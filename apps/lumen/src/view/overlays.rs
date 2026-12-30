@@ -1,13 +1,13 @@
 //! Hover tooltips: the label for a control key and the overlay that shows it.
 
-use crate::state::CenterTab;
-use crate::state::i18n::Arg;
+use crate::theme_tokens::{SPACE_SM, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::ICON_XS;
 use crate::view::theme::{FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over};
 use crate::view::widgets::{fixed_label, overlay_root};
+use lumen_i18n::Arg;
 
 pub(super) fn shortcut(letter: &str) -> String {
     if cfg!(target_os = "macos") {
@@ -95,7 +95,6 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "newtab.create.browser" => Some(tr("shell.newtab.create_browser")),
         "newtab.create.file" => Some(tr("shell.newtab.create_file")),
         "newtab.create.chat" => Some(tr("shell.newtab.create_chat")),
-        "newtab.create.settings" => Some(tr("shell.newtab.create_settings")),
         "status.files" => Some(tr_args(
             "shell.status.cwd",
             &[("cwd", Arg::Str(&state.cwd_display()))],
@@ -211,7 +210,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             "sidebar_home.tip.sort",
             &[(
                 "value",
-                Arg::Str(&crate::state::i18n::tr_source(
+                Arg::Str(&lumen_i18n::tr_source(
                     state.workspace_list_view().sort.label(),
                 )),
             )],
@@ -220,7 +219,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             "sidebar_home.tip.group",
             &[(
                 "value",
-                Arg::Str(&crate::state::i18n::tr_source(
+                Arg::Str(&lumen_i18n::tr_source(
                     state.workspace_list_view().group_by.label(),
                 )),
             )],
@@ -251,15 +250,6 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "tab.overflow" => Some(tr("overlays.more_tabs")),
         "terminal.copy" => Some(tr("overlays.copy_terminal")),
         "terminal.restart" => Some(tr("overlays.restart_terminal")),
-        "terminal.chat" => {
-            let split_mode = state.terminal_split_active()
-                || (state.panels().split_terminal && state.panels().center_tab == CenterTab::Chat);
-            Some(if split_mode {
-                tr("overlays.close_split")
-            } else {
-                tr("overlays.back_to_chat")
-            })
-        }
         "resize.left" | "resize.right" => Some(tr("overlays.drag_resize")),
         "chat.find.close" => Some(tr("overlays.close_find")),
         "chat.find.next" => Some(tr("overlays.next_match")),
@@ -325,9 +315,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         key if key.ends_with("terminal.hint") => {
             Some(crate::view::terminal::terminal_hint_tooltip(state))
         }
-        key if key.ends_with("terminal.cwd") => {
-            state.terminal_view().and_then(|view| view.cwd.clone())
-        }
+        key if key.ends_with("terminal.cwd") => state.terminal_view().and_then(|view| view.cwd),
         key if key.ends_with("terminal.empty") || key.ends_with("terminal.empty.text") => {
             Some(tr("shell_ux.terminal.not_started"))
         }
@@ -453,7 +441,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .size(Size::Grow(1.0), Size::Fixed(h - 12.0))
             .gap(0.0)
             .child(
-                El::text(heading.clone(), FS_SMALL, fg_text())
+                El::text(heading, FS_SMALL, fg_text())
                     .semibold()
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
             )
@@ -469,7 +457,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .fill(t().popover)
             .border(over(t().border, t().popover), 1.0)
             .radius(RADIUS_MD)
-            .padding(Edges::xy(12.0, 6.0))
+            .padding(Edges::xy(SPACE_XL, SPACE_SM))
             .align(Align::Start)
             .child(tip_col);
         return Some(
@@ -512,7 +500,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         .enter(tooltip_enter(above))
         .fill(t().foreground)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 6.0))
+        .padding(Edges::xy(SPACE_XL, SPACE_SM))
         .align(Align::Center)
         .child(text_col);
     Some(
@@ -531,4 +519,4 @@ fn tooltip_enter(above: bool) -> lumen_framework::Enter {
 }
 
 /// Small filled diamond behind a tooltip pointing back at the hovered control.
-const TOOLTIP_ARROW: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12"><rect x="3.4" y="3.4" width="6.8" height="6.8" rx="1.2" transform="rotate(45 6.8 6.8)" fill="currentColor"/></svg>"#;
+const TOOLTIP_ARROW: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" data-optical=""><rect x="3.4" y="3.4" width="6.8" height="6.8" rx="1.2" transform="rotate(45 6.8 6.8)" fill="currentColor"/></svg>"#;

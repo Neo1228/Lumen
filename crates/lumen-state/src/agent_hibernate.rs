@@ -23,9 +23,9 @@ use lumen_agents::sleep::{
 use lumen_core::jobs::{Job, JobPoll};
 
 use crate::State;
-use crate::agent_launch_sessions::discover_agent_sessions;
 use crate::status::StatusMessage;
-use crate::util::home_dir;
+use lumen_agent_history::workspace_sessions::discover_agent_sessions;
+use lumen_common::host::home_dir;
 
 /// How often the planner looks at the background tabs.
 const CHECK_EVERY: Duration = Duration::from_secs(15);
@@ -131,18 +131,18 @@ impl State {
     /// Status key of agent run `run` in the shown dock group. One key per run, so two agent
     /// tabs in one group never share a status row.
     pub(crate) fn agent_run_key(&self, run: u64) -> String {
-        format!("pane:{}:a{run}", self.term.group)
+        format!("pane:{}:a{run}", self.terms.term.group)
     }
 
     /// Reserve the status key of the agent run that the next terminal program starts.
     pub(crate) fn begin_agent_run(&mut self) -> u64 {
-        let run = self.agent_launch.hibernate.next_id();
-        self.agent_launch.hibernate.pending_run = Some(run);
+        let run = self.fleet.agent_launch.hibernate.next_id();
+        self.fleet.agent_launch.hibernate.pending_run = Some(run);
         run
     }
 
     fn hibernate_settings(&self) -> Settings {
-        let prefs = &self.agent_launch.prefs;
+        let prefs = &self.fleet.agent_launch.prefs;
         Settings {
             enabled: prefs.hibernate_agents,
             idle_ms: u64::from(prefs.hibernate_idle_minutes.clamp(1, 1_440)) * 60_000,
@@ -152,7 +152,8 @@ impl State {
     /// Tabs (other than the active one) that are asleep.
     #[must_use]
     pub fn sleeping_agent_tabs(&self) -> usize {
-        self.term
+        self.terms
+            .term
             .tabs
             .iter()
             .filter(|tab| tab.agent.as_ref().is_some_and(|a| a.sleeping.is_some()))
@@ -163,23 +164,24 @@ impl State {
     /// from `tick`. True when a tab changed.
     pub(crate) fn poll_agent_hibernation(&mut self) -> bool {
         let mut changed = false;
-        if let Some((run, job)) = self.agent_launch.hibernate.scan.as_ref() {
+        if let Some((run, job)) = self.fleet.agent_launch.hibernate.scan.as_ref() {
             let run = *run;
             match job.poll() {
                 JobPoll::Pending => return false,
                 JobPoll::Done(found) => {
-                    self.agent_launch.hibernate.scan = None;
+                    self.fleet.agent_launch.hibernate.scan = None;
                     changed = self.finish_scan(run, found);
                 }
-                JobPoll::Lost => self.agent_launch.hibernate.scan = None,
+                JobPoll::Lost => self.fleet.agent_launch.hibernate.scan = None,
             }
         }
         let settings = self.hibernate_settings();
-        if !settings.enabled || self.headless {
+        if !settings.enabled || self.host.headless {
             return changed;
         }
         let now = Instant::now();
         if self
+            .fleet
             .agent_launch
             .hibernate
             .last_check
@@ -187,24 +189,24 @@ impl State {
         {
             return changed;
         }
-        self.agent_launch.hibernate.last_check = Some(now);
+        self.fleet.agent_launch.hibernate.last_check = Some(now);
         changed | self.plan_hibernation(&settings, now)
     }
 
     fn plan_hibernation(&mut self, settings: &Settings, now: Instant) -> bool {
         #[cfg(test)]
-        let skew = self.agent_launch.hibernate.skew;
+        let skew = self.fleet.agent_launch.hibernate.skew;
         #[cfg(not(test))]
         let skew = Duration::ZERO;
         let now_ms = CLOCK_BASE_MS
-            + u64::try_from(self.agent_launch.hibernate.base.elapsed().as_millis())
+            + u64::try_from(self.fleet.agent_launch.hibernate.base.elapsed().as_millis())
                 .unwrap_or(0)
                 .saturating_add(u64::try_from(skew.as_millis()).unwrap_or(0));
         let mut sleep_now: Option<u64> = None;
         let mut scan_for: Option<(u64, &'static str, PathBuf, u64)> = None;
         // Conversations the status feed reported, applied after the pass (the loop borrows tabs).
         let mut learned: Vec<(u64, SessionRef)> = Vec::new();
-        for tab in &self.term.tabs {
+        for tab in &self.terms.term.tabs {
             let (Some(agent), Some(session)) = (tab.agent.as_ref(), tab.session.as_ref()) else {
                 continue;
             };
@@ -237,7 +239,8 @@ impl State {
                     0,
                 ),
             };
-            let scannable = matches!(agent.agent, "claude" | "codex");
+            let scannable =
+                lumen_agents::spec(agent.agent).is_some_and(|spec| spec.has_transcripts);
             let snapshot = TabSnapshot {
                 tab: agent.id,
                 agent: agent.agent.to_owned(),
@@ -273,6 +276,7 @@ impl State {
         }
         for (run, found) in learned {
             if let Some(agent) = self
+                .terms
                 .term
                 .tabs
                 .iter_mut()
@@ -286,12 +290,12 @@ impl State {
             return self.sleep_agent_tab(tab);
         }
         if let Some((run, agent, cwd, launched)) = scan_for {
-            let home = self.agent_launch.sessions_home().or_else(home_dir);
+            let home = self.fleet.agent_launch.sessions_home().or_else(home_dir);
             let Some(home) = home else {
                 self.mark_scan_retry(run);
                 return false;
             };
-            self.agent_launch.hibernate.scan = Some((
+            self.fleet.agent_launch.hibernate.scan = Some((
                 run,
                 Job::spawn(move || find_session(&home, &cwd, agent, launched)),
             ));
@@ -302,8 +306,8 @@ impl State {
     /// What the status feed knows about the tab whose status key is `pane_key`: its state, when
     /// that state began on the planner's clock, live children and the conversation id.
     fn feed_facts(&self, pane_key: &str, now_ms: u64, skew: Duration) -> Option<FeedFacts> {
-        use crate::agent_status::StatusOrigin;
-        let row = self.agent_status.store.row(pane_key).filter(|row| {
+        use lumen_agent_status::StatusOrigin;
+        let row = self.fleet.agent_status.store.row(pane_key).filter(|row| {
             matches!(row.origin, StatusOrigin::Hook | StatusOrigin::Osc) && !row.stale
         })?;
         let age = crate::agent_status::real_now_ms()
@@ -313,7 +317,7 @@ impl State {
             .payload
             .subagents
             .iter()
-            .filter(|child| child.state != crate::agent_status::AgentStatusState::Done)
+            .filter(|child| child.state != lumen_agent_status::AgentStatusState::Done)
             .count()
             + row.payload.background_tasks;
         Some(FeedFacts {
@@ -334,6 +338,7 @@ impl State {
 
     fn mark_scan_retry(&mut self, run: u64) {
         if let Some(agent) = self
+            .terms
             .term
             .tabs
             .iter_mut()
@@ -350,6 +355,7 @@ impl State {
             return false;
         };
         if let Some(agent) = self
+            .terms
             .term
             .tabs
             .iter_mut()
@@ -359,13 +365,14 @@ impl State {
             agent.session = Some(session);
         }
         // The next planner pass sleeps the tab if it is still idle.
-        self.agent_launch.hibernate.last_check = None;
+        self.fleet.agent_launch.hibernate.last_check = None;
         true
     }
 
     /// Stop the process of the background tab running agent run `run` and keep what wakes it.
     fn sleep_agent_tab(&mut self, run: u64) -> bool {
         let Some(tab) = self
+            .terms
             .term
             .tabs
             .iter_mut()
@@ -381,7 +388,7 @@ impl State {
         };
         session.kill();
         let key = agent.pane_key.clone();
-        self.agent_status.store.clear_pane(&key);
+        self.fleet.agent_status.store.clear_pane(&key);
         let name = lumen_agents::spec(agent.agent).map_or(agent.agent, |spec| spec.label);
         agent.sleeping = Some(SleepRecord {
             agent: agent.agent.to_owned(),
@@ -394,9 +401,9 @@ impl State {
             slept_at: lumen_core::timeutil::now_secs(),
         });
         tab.session = None;
-        tab.title = Some(crate::i18n::tr_args(
+        tab.title = Some(lumen_i18n::tr_args(
             "state.msg.name_asleep",
-            &[("name", crate::i18n::Arg::Str(name))],
+            &[("name", lumen_i18n::Arg::Str(name))],
         ));
         true
     }
@@ -405,6 +412,7 @@ impl State {
     /// shown.
     pub(crate) fn wake_sleeping_agent(&mut self) {
         let Some(record) = self
+            .terms
             .term
             .agent
             .as_ref()
@@ -426,8 +434,8 @@ impl State {
         }
         let title = spec.label.to_owned();
         // The shell starts in the folder the agent ran in, not in the current workspace.
-        let run = self.term.agent.as_ref().map(|agent| agent.id);
-        self.agent_launch.hibernate.pending_run = run;
+        let run = self.terms.term.agent.as_ref().map(|agent| agent.id);
+        self.fleet.agent_launch.hibernate.pending_run = run;
         let started = self.open_terminal_program_in(
             std::path::Path::new(&record.cwd),
             &planned.program,
@@ -435,21 +443,21 @@ impl State {
             &planned.env,
             &title,
         );
-        self.agent_launch.hibernate.spawned_run = None;
+        self.fleet.agent_launch.hibernate.spawned_run = None;
         match started {
             Ok(()) => {
                 let key = run.map(|run| self.agent_run_key(run));
-                if let Some(agent) = self.term.agent.as_mut() {
+                if let Some(agent) = self.terms.term.agent.as_mut() {
                     agent.sleeping = None;
                     agent.launched = lumen_core::timeutil::now_secs();
                     if let Some(key) = key {
                         agent.pane_key = key;
                     }
                 }
-                self.agent_launch.running = Some(spec.id);
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.fleet.agent_launch.running = Some(spec.id);
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.name_resumed_after_sleeping",
-                    &[("name", crate::i18n::Arg::Str(spec.label))],
+                    &[("name", lumen_i18n::Arg::Str(spec.label))],
                 ));
             }
             Err(_) => {
@@ -460,18 +468,18 @@ impl State {
 
     /// Remember how the agent in the active tab was launched, for hibernation.
     pub(crate) fn register_tab_agent(&mut self, launch: AgentLaunchRecord) {
-        let id = match self.agent_launch.hibernate.spawned_run.take() {
+        let id = match self.fleet.agent_launch.hibernate.spawned_run.take() {
             Some(id) => id,
-            None => self.agent_launch.hibernate.next_id(),
+            None => self.fleet.agent_launch.hibernate.next_id(),
         };
         let key = self.agent_run_key(id);
-        self.term.agent = Some(TabAgent::new(id, key, launch, self.cwd.clone()));
+        self.terms.term.agent = Some(TabAgent::new(id, key, launch, self.ws.cwd.clone()));
     }
 
     #[cfg(all(test, unix))]
     pub(crate) fn skew_hibernation_clock_for_test(&mut self, by: Duration) {
-        self.agent_launch.hibernate.skew = by;
-        self.agent_launch.hibernate.last_check = None;
+        self.fleet.agent_launch.hibernate.skew = by;
+        self.fleet.agent_launch.hibernate.last_check = None;
     }
 }
 
@@ -483,8 +491,8 @@ struct FeedFacts {
     session: Option<SessionRef>,
 }
 
-fn feed_state(state: Option<crate::agent_status::AgentStatusState>) -> AgentState {
-    use crate::agent_status::AgentStatusState as S;
+fn feed_state(state: Option<lumen_agent_status::AgentStatusState>) -> AgentState {
+    use lumen_agent_status::AgentStatusState as S;
     match state {
         Some(S::Done) => AgentState::Done,
         Some(S::Blocked) => AgentState::Blocked,

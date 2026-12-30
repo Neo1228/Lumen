@@ -159,7 +159,7 @@ impl CapabilityKind {
     }
 
     /// Whether the capability reaches outside the plugin's own folders; the consent dialog marks these.
-    pub fn is_sensitive(self) -> bool {
+    pub(crate) fn is_sensitive(self) -> bool {
         matches!(
             self,
             Self::FsWrite
@@ -267,7 +267,7 @@ impl Capability {
 }
 
 /// Parse one `capabilities[i]` entry: `"storage:own"` or `{"kind": ..., "roots"|"hosts"|"programs": [...]}`.
-pub fn parse_capability(value: &Value, at: &str) -> Result<Capability, String> {
+pub(crate) fn parse_capability(value: &Value, at: &str) -> Result<Capability, String> {
     let (name, object) = match value {
         Value::String(name) => (name.as_str(), None),
         Value::Object(object) => {
@@ -375,7 +375,7 @@ fn scope_list(
 }
 
 /// `api.acme.dev` or `*.acme.dev`; no schemes, ports, paths, bare `*` or IP literals.
-pub fn validate_host_pattern(text: &str, at: &str) -> Result<String, String> {
+pub(crate) fn validate_host_pattern(text: &str, at: &str) -> Result<String, String> {
     let host = text.to_ascii_lowercase();
     let body = host.strip_prefix("*.").unwrap_or(&host);
     let labels: Vec<&str> = body.split('.').collect();
@@ -447,7 +447,7 @@ pub fn fingerprint(capabilities: &[Capability]) -> String {
 }
 
 /// The newest host API version any capability in the set needs.
-pub fn required_api(capabilities: &[Capability]) -> (u32, u32) {
+pub(crate) fn required_api(capabilities: &[Capability]) -> (u32, u32) {
     capabilities
         .iter()
         .map(|c| c.kind.since())
@@ -456,7 +456,7 @@ pub fn required_api(capabilities: &[Capability]) -> (u32, u32) {
 }
 
 /// Check a manifest's `engines.hostApi` string against the capabilities it asks for.
-pub fn check_api_floor(declared: &str, capabilities: &[Capability]) -> Result<(), String> {
+pub(crate) fn check_api_floor(declared: &str, capabilities: &[Capability]) -> Result<(), String> {
     let floor = parse_api(declared)
         .ok_or_else(|| format!("engines.hostApi: \"{declared}\" is not major.minor"))?;
     let needed = required_api(capabilities);

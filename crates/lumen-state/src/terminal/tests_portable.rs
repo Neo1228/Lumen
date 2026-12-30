@@ -5,7 +5,7 @@ use crate::State;
 #[test]
 fn terminal_palette_and_scrollback_preferences_round_trip() {
     use lumen_terminal::terminal::TerminalPalette;
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-terminal", "portable");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-terminal", "portable");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.set_terminal_palette(TerminalPalette::Ember);
     state.set_terminal_scrollback(2_000);
@@ -14,8 +14,8 @@ fn terminal_palette_and_scrollback_preferences_round_trip() {
         state.terminal_colors().background,
         TerminalPalette::Ember.colors().background
     );
-    assert_eq!(state.settings_ui.prefs().terminal_scrollback(), 2_000);
-    let config = state.settings_ui.prefs().terminal_config();
+    assert_eq!(state.app.settings_ui.prefs().terminal_scrollback(), 2_000);
+    let config = state.app.settings_ui.prefs().terminal_config();
     assert_eq!(config.scrollback, Some(2_000));
     assert_eq!(config.palette, TerminalPalette::Ember);
     // The font preference feeds the grid metric estimates.
@@ -33,7 +33,7 @@ fn lumen_state_prefs_file(dir: &std::path::Path) -> String {
 
 #[test]
 fn mobile_viewport_restore_without_a_view_recovers_the_desktop_grid() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-terminal", "portable");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-terminal", "portable");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     let (cols, rows, _, _) = state.terminal_mobile_viewport_info();
     state.terminal_mobile_viewport(45, 20);

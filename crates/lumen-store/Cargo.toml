@@ -1,0 +1,26 @@
+[package]
+name = "lumen-store"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Session-store IO: streamed snapshot encoding and purge scrubbing."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "persistence", "sessions"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-core.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+lumen-core = { workspace = true, features = ["test-support"] }
+
+[features]
+test-support = []

@@ -12,8 +12,8 @@ use crate::types::{
     ApprovalDecision, ApprovalHook, ApprovalRequest, ChatEvent, ChatRequest, Effort, HarnessMode,
 };
 
-fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-patch-e2e", tag).canonical()
+fn temp_root(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-patch-e2e", tag).canonical()
 }
 
 fn request_with(cwd: &std::path::Path, approval: Option<ApprovalHook>) -> ChatRequest {
@@ -46,12 +46,11 @@ fn fake_provider_partial_hunk_approval_applies_only_selected_hunk() {
     let text = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\n";
     let _ = fs::write(root.join("b.txt"), text);
     let patch = "--- a/b.txt\n+++ b/b.txt\n@@ -1,4 +1,4 @@\n one\n two\n three\n-four\n+FOUR\n@@ -9,4 +9,4 @@\n nine\n ten\n eleven\n-twelve\n+TWELVE\n";
-    let (base, _requests) = match recording_stub_server(vec![
+    let Some((base, _requests)) = recording_stub_server(vec![
         (200, tool_call_reply("apply_patch", json!({"patch": patch}))),
         (200, final_reply("done")),
-    ]) {
-        Some(pair) => pair,
-        None => return,
+    ]) else {
+        return;
     };
     let hook: ApprovalHook = Arc::new(|request: ApprovalRequest| {
         let Some(preview) = request.preview else {
@@ -97,7 +96,7 @@ fn fake_provider_denied_patch_leaves_files_untouched() {
     let root = temp_root("deny");
     let _ = fs::write(root.join("c.txt"), "keep\n");
     let patch = "*** Update File: c.txt\n<<<<<<< SEARCH\nkeep\n=======\nchanged\n>>>>>>> REPLACE\n";
-    let (base, _requests) = match recording_stub_server(vec![
+    let Some((base, _requests)) = recording_stub_server(vec![
         (
             200,
             tool_call_reply(
@@ -106,9 +105,8 @@ fn fake_provider_denied_patch_leaves_files_untouched() {
             ),
         ),
         (200, final_reply("done")),
-    ]) {
-        Some(pair) => pair,
-        None => return,
+    ]) else {
+        return;
     };
     let hook: ApprovalHook = Arc::new(|request: ApprovalRequest| {
         assert_eq!(request.tool, "edit");
@@ -324,4 +322,282 @@ fn odd_length_utf16_stays_binary() {
             }
         ));
     }
+}
+
+/// Apply `patch` to a file holding `before`; the new text, or the error.
+fn hunked(before: &str, patch: &str) -> Result<String, String> {
+    use super::fs_tools::ToolOutcome;
+    let root = temp_root("hunks");
+    let _ = fs::write(root.join("a.py"), before);
+    let patch = format!("*** Begin Patch\n*** Update File: a.py\n{patch}*** End Patch\n");
+    match super::patch::apply_patch(&root, &json!({"patch": patch}), false, None).outcome {
+        ToolOutcome::Done(_) => Ok(fs::read_to_string(root.join("a.py")).unwrap_or_default()),
+        ToolOutcome::Denied(text) | ToolOutcome::Error(text) => Err(text),
+    }
+}
+
+const TWO_CLASSES: &str = "class A:\n    def f(self):\n        return 1\n\nclass B:\n    def f(self):\n        return 1\n";
+
+#[test]
+fn context_hunks_change_the_place_their_anchors_name() {
+    assert_eq!(
+        hunked(
+            TWO_CLASSES,
+            "@@ class B:\n@@     def f(self):\n-        return 1\n+        return 2\n",
+        )
+        .as_deref(),
+        Ok(
+            "class A:\n    def f(self):\n        return 1\n\nclass B:\n    def f(self):\n        return 2\n"
+        )
+    );
+    // Hunks follow each other, without anchors once the context says where; a blank context line
+    // may lose its space, and the last one may be pinned to the end of the file.
+    assert_eq!(
+        hunked(
+            TWO_CLASSES,
+            "@@\n class A:\n     def f(self):\n-        return 1\n+        return 0\n\n class B:\n@@\n-        return 1\n+        return 3\n*** End of File\n",
+        )
+        .as_deref(),
+        Ok(
+            "class A:\n    def f(self):\n        return 0\n\nclass B:\n    def f(self):\n        return 3\n"
+        )
+    );
+    // The first hunk may come without `@@`, and additions alone go to the end.
+    assert_eq!(
+        hunked("a\nb\n", " a\n+x\n b\n@@\n+c\n").as_deref(),
+        Ok("a\nx\nb\nc\n")
+    );
+    // Indentation the model left out is taken from the file.
+    assert_eq!(
+        hunked("if x:\n    y = 1\n", "@@ if x:\n-y = 1\n+y = 2\n").as_deref(),
+        Ok("if x:\n    y = 2\n")
+    );
+}
+
+#[test]
+fn an_anchor_that_is_only_part_of_a_line_must_point_to_one_place() {
+    let two = "fn new_with() {\n    a();\n}\nfn new_from() {\n    a();\n}\n";
+    let patch = "@@ fn new\n-    a();\n+    b();\n";
+    let error = hunked(two, patch).unwrap_err();
+    assert!(
+        error.contains("anchor `fn new` matches 2 places"),
+        "{error}"
+    );
+    // One such line is enough, but then the context has to be unambiguous too.
+    let error = hunked(two, "@@ new_with\n-    a();\n+    b();\n").unwrap_err();
+    assert!(error.contains("matches 2 places"), "{error}");
+    assert_eq!(
+        hunked(two, "@@ new_from\n-    a();\n+    b();\n").as_deref(),
+        Ok("fn new_with() {\n    a();\n}\nfn new_from() {\n    b();\n}\n")
+    );
+    // A whole-line anchor still picks the first match after it.
+    assert_eq!(
+        hunked(two, "@@ fn new_with() {\n-    a();\n+    b();\n").as_deref(),
+        Ok("fn new_with() {\n    b();\n}\nfn new_from() {\n    a();\n}\n")
+    );
+}
+
+#[test]
+fn context_hunks_refuse_what_they_cannot_place() {
+    for (patch, expected) in [
+        (
+            "@@\n-        return 1\n+        return 2\n",
+            "matches 2 places",
+        ),
+        (
+            "@@ class C:\n-        return 1\n",
+            "anchor `class C:` is not in the file",
+        ),
+        (
+            "@@\n-        return 9\n+        return 2\n",
+            "hunk 1 did not match",
+        ),
+        ("@@ class B:\n+    x = 1\n", "needs a context line"),
+        ("@@\nreturn 1\n", "a hunk line starts with"),
+    ] {
+        let error = hunked(TWO_CLASSES, patch).unwrap_err();
+        assert!(error.contains(expected), "{patch:?}: {error}");
+    }
+}
+
+const RENAME: &str = "*** Begin Patch\n*** Update File: old/run.sh\n*** Move to: new/deep/run.sh\n@@\n-echo one\n+echo two\n*** End Patch\n";
+
+/// A workspace with `old/run.sh`, and `patch` applied to it with `selection`.
+fn renaming(
+    tag: &str,
+    prepare: impl FnOnce(&std::path::Path),
+    patch: &str,
+    selection: Option<&[String]>,
+) -> (lumen_common::testutil::TestDir, super::patch::PatchResult) {
+    let root = temp_root(tag);
+    let _ = fs::create_dir_all(root.join("old"));
+    let _ = fs::write(root.join("old/run.sh"), "#!/usr/bin/env sh\necho one\n");
+    prepare(&root);
+    let result = super::patch::apply_patch(&root, &json!({"patch": patch}), false, selection);
+    (root, result)
+}
+
+fn read(root: &std::path::Path, path: &str) -> Option<String> {
+    fs::read_to_string(root.join(path)).ok()
+}
+
+#[test]
+fn a_move_renames_the_file_and_records_both_sides() {
+    let (root, result) = renaming(
+        "move",
+        |root| {
+            #[cfg(not(unix))]
+            let _ = root;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ =
+                    fs::set_permissions(root.join("old/run.sh"), fs::Permissions::from_mode(0o755));
+            }
+        },
+        RENAME,
+        None,
+    );
+    assert_eq!(read(&root, "old/run.sh"), None);
+    assert_eq!(
+        read(&root, "new/deep/run.sh").as_deref(),
+        Some("#!/usr/bin/env sh\necho two\n")
+    );
+    let sides: Vec<(&str, bool, bool)> = result
+        .changes
+        .iter()
+        .map(|change| {
+            (
+                change.path.as_str(),
+                change.before.bytes().is_some(),
+                change.after.bytes().is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sides,
+        [
+            ("new/deep/run.sh", false, true),
+            ("old/run.sh", true, false)
+        ]
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(root.join("new/deep/run.sh"))
+            .map(|meta| meta.permissions().mode() & 0o777);
+        assert_eq!(mode.ok(), Some(0o755));
+        assert!(result.changes.iter().all(|change| change.executable));
+    }
+    // The unified form of a rename is the same operation.
+    let unified = "--- a/old/run.sh\n+++ b/moved.sh\n@@ -2,1 +2,1 @@\n-echo one\n+echo three\n";
+    let (root, _) = renaming("move-unified", |_| {}, unified, None);
+    assert_eq!(read(&root, "old/run.sh"), None);
+    assert_eq!(
+        read(&root, "moved.sh").as_deref(),
+        Some("#!/usr/bin/env sh\necho three\n")
+    );
+}
+
+#[test]
+fn a_move_onto_an_existing_file_overwrites_it_and_keeps_its_content_on_record() {
+    let prepare = |root: &std::path::Path| {
+        let _ = fs::create_dir_all(root.join("new/deep"));
+        let _ = fs::write(root.join("new/deep/run.sh"), "kept\n");
+    };
+    let root = temp_root("move-preview");
+    let _ = fs::create_dir_all(root.join("old"));
+    let _ = fs::write(root.join("old/run.sh"), "#!/usr/bin/env sh\necho one\n");
+    prepare(&root);
+    // The card shows what is lost on the way.
+    let preview =
+        super::patch::patch_preview(&root, &json!({"patch": RENAME}), false).map(|preview| {
+            preview
+                .files
+                .into_iter()
+                .map(|file| (file.path, file.removed > 0))
+                .collect::<Vec<_>>()
+        });
+    assert_eq!(
+        preview.ok(),
+        Some(vec![
+            ("old/run.sh".to_owned(), true),
+            ("new/deep/run.sh".to_owned(), true)
+        ])
+    );
+    let (root, result) = renaming("move-onto", prepare, RENAME, None);
+    assert_eq!(
+        read(&root, "new/deep/run.sh").as_deref(),
+        Some("#!/usr/bin/env sh\necho two\n")
+    );
+    let overwritten = result
+        .changes
+        .first()
+        .and_then(|change| change.before.bytes());
+    assert_eq!(overwritten, Some(&b"kept\n"[..]));
+}
+
+#[test]
+fn a_move_is_as_guarded_as_a_write_and_a_delete() {
+    use super::fs_tools::ToolOutcome;
+    let moving = |from: &str, to: &str| {
+        format!("*** Update File: {from}\n*** Move to: {to}\n@@\n-echo one\n+echo two\n")
+    };
+    for (patch, expected) in [
+        (moving("old/run.sh", ".git/config"), "refuses to modify"),
+        (moving(".git/config", "stolen"), "refuses to modify"),
+        (moving("old/run.sh", "../out.sh"), "escapes"),
+        (moving("old/none.sh", "new.sh"), "does not exist"),
+        #[cfg(unix)]
+        (moving("old/run.sh", "linked.sh"), "are the same file"),
+        (
+            "*** Update File: old/run.sh\n*** Move to: new.sh\n".to_owned(),
+            "has no `@@` hunks",
+        ),
+    ] {
+        let (root, result) = renaming(
+            "move-refused",
+            |root| {
+                let _ = fs::create_dir_all(root.join(".git"));
+                let _ = fs::write(root.join(".git/config"), "echo one\n");
+                let _ = fs::hard_link(root.join("old/run.sh"), root.join("linked.sh"));
+            },
+            &patch,
+            None,
+        );
+        let (ToolOutcome::Done(text) | ToolOutcome::Denied(text) | ToolOutcome::Error(text)) =
+            result.outcome;
+        assert!(text.contains(expected), "{patch:?}: {text}");
+        assert!(result.changes.is_empty());
+        assert_eq!(
+            read(&root, "old/run.sh").as_deref(),
+            Some("#!/usr/bin/env sh\necho one\n")
+        );
+    }
+    #[cfg(windows)]
+    {
+        let (root, _) = renaming(
+            "move-linked",
+            |root| {
+                let _ = fs::hard_link(root.join("old/run.sh"), root.join("linked.sh"));
+            },
+            &moving("old/run.sh", "linked.sh"),
+            None,
+        );
+        assert_eq!(
+            read(&root, "linked.sh").as_deref(),
+            Some("#!/usr/bin/env sh\necho two\n"),
+            "a hard link is replaced, never lost"
+        );
+    }
+    // Approving only one side would duplicate the file or lose it.
+    let half = ["f1.h0".to_owned()];
+    let (root, result) = renaming("move-half", |_| {}, RENAME, Some(&half));
+    assert!(matches!(result.outcome, ToolOutcome::Error(text) if text.contains("rename")));
+    assert!(read(&root, "old/run.sh").is_some());
+    assert_eq!(read(&root, "new/deep/run.sh"), None);
+    assert_eq!(
+        crate::approval_risk::classify("edit", &format!("edit:\n{RENAME}")),
+        Some(crate::approval_risk::ApprovalRisk::Delete)
+    );
 }

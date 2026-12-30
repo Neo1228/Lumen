@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lumen_core::testutil::{TestDir, wait_for};
+use lumen_common::testutil::{TestDir, wait_for};
 use lumen_provider::{ChatEvent, ChatRequest, FileChange, FileContent, ToolActivity, spill};
 
 use super::*;
@@ -36,8 +36,8 @@ fn fake(
         }
         respond(request, emit);
     }));
-    state.provider = provider.into();
-    state.model = MODEL.into();
+    state.models.provider = provider.into();
+    state.models.model = MODEL.into();
     seen
 }
 
@@ -88,7 +88,7 @@ fn long_chat(state: &mut State) {
 }
 
 fn submit(state: &mut State, text: &str) {
-    state.draft = text.into();
+    state.composer.draft = text.into();
     state.submit();
 }
 
@@ -97,13 +97,13 @@ fn settle(state: &mut State) {
     // provider thread has ended, which a slow machine reaches later.
     wait_for("the turn and compaction to end", || {
         state.tick();
-        let stopping = state.turn.sessions().iter().any(|id| {
-            state
-                .turn
-                .chat(id)
-                .is_some_and(|machine| machine.kind() == crate::turn_machine::PhaseKind::Stopping)
-        });
-        !state.turn.busy() && !stopping && !state.context.compacting
+        let stopping =
+            state.chat.turn.sessions().iter().any(|id| {
+                state.chat.turn.chat(id).is_some_and(|machine| {
+                    machine.kind() == crate::turn_machine::PhaseKind::Stopping
+                })
+            });
+        !state.chat.turn.busy() && !stopping && !state.chat.context.compacting
     });
 }
 
@@ -267,9 +267,9 @@ fn a_fork_during_compact_carries_no_placeholder() {
     );
     release.store(true, Ordering::SeqCst);
     settle(&mut state);
-    let at = state.session_position(&source).expect("source");
+    let at = state.chats.session_position(&source).expect("source");
     assert!(
-        state.sessions[at]
+        state.chats.sessions[at]
             .messages
             .iter()
             .any(|msg| msg.text == format!("{COMPACT_MARKER}\nSUMMARY"))
@@ -295,9 +295,12 @@ fn a_second_window_sends_the_history_while_another_compacts() {
     first.save();
     first.flush_saves();
     second.ingest_external_sessions();
-    let at = second.session_position(&chat).expect("same chat");
+    let at = second.chats.session_position(&chat).expect("same chat");
     assert!(
-        second.sessions[at].messages.iter().any(is_pending_summary),
+        second.chats.sessions[at]
+            .messages
+            .iter()
+            .any(is_pending_summary),
         "the second window sees the running compaction"
     );
     second.select_session(at);
@@ -466,7 +469,7 @@ fn a_looped_turn_does_not_calibrate() {
         submit(&mut state, "go on");
         settle(&mut state);
         state.active_session_mut().expect("session").messages = history;
-        state.context.invalidate();
+        state.chat.context.invalidate();
         (before, state.context_summary().history_tokens)
     };
     let (before, after) = measured(false);
@@ -500,7 +503,7 @@ fn a_deleted_chat_takes_its_spills() {
     state.tick();
     assert!(file.exists(), "undo still needs it");
     assert!(state.undo_session_delete());
-    let at = state.session_position(&chat).expect("restored");
+    let at = state.chats.session_position(&chat).expect("restored");
     state.delete_session_now(at, false);
     state.store.clock.advance(UNDO_WINDOW);
     wait_for("the stored text to go", || {
@@ -535,9 +538,9 @@ fn a_failed_compaction_is_still_billed() {
     submit(&mut state, "/compact");
     settle(&mut state);
     assert!(
-        (state.total_cost - 0.5).abs() < 1e-9,
+        (state.chats.total_cost - 0.5).abs() < 1e-9,
         "{}",
-        state.total_cost
+        state.chats.total_cost
     );
 }
 
@@ -551,7 +554,7 @@ fn compaction_sees_attached_content() {
 
 #[test]
 fn one_of_anything_is_said_in_the_singular() {
-    use crate::i18n::{Arg, Language, tr_args};
+    use lumen_i18n::{Arg, Language, tr_args};
     let one = [
         ("tools", Arg::Usize(1)),
         ("blocks", Arg::Usize(1)),
@@ -586,7 +589,7 @@ fn one_of_anything_is_said_in_the_singular() {
             ["1 mensagem ", "1 registro ", "1 bloco,", "1 imagem,"],
         ),
     ] {
-        crate::i18n::set_current(language);
+        lumen_i18n::set_current(language);
         let restored = tr_args("shake.restored", &one);
         assert!(restored.contains(words[0]), "{restored}");
         let shaken = tr_args("shake.status", &one);
@@ -651,9 +654,9 @@ fn a_rewind_drops_the_selection_the_hits_and_the_scroll_into_removed_rows() {
     let count = |state: &State| state.chat_find_bar().map_or(0, |bar| bar.match_count);
     assert_eq!(count(&state), 4);
     state.chat_select_all();
-    state.scroll_up = 500.0;
+    state.transcript.scroll_up = 500.0;
     assert!(state.rewind_to_message(4));
     assert!(!state.has_chat_selection(), "it reached the removed rows");
     assert_eq!(count(&state), 2);
-    assert!(state.scroll_up.abs() < f32::EPSILON);
+    assert!(state.transcript.scroll_up.abs() < f32::EPSILON);
 }

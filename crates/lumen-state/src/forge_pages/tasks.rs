@@ -55,9 +55,9 @@ impl State {
     /// repositories, project members and recent workspaces, deduplicated by canonical path.
     pub fn task_repos(&self) -> Vec<TaskRepo> {
         let mut paths: Vec<PathBuf> = Vec::new();
-        paths.push(self.cwd.clone());
-        if let Some(active) = &self.projects.active
-            && let Some(project) = self.projects.projects.iter().find(|p| &p.id == active)
+        paths.push(self.ws.cwd.clone());
+        if let Some(active) = &self.ws.projects.active
+            && let Some(project) = self.ws.projects.projects.iter().find(|p| &p.id == active)
         {
             for member in &project.members {
                 paths.push(PathBuf::from(&member.path));
@@ -69,7 +69,7 @@ impl State {
                 }
             }
         }
-        for project in &self.projects.projects {
+        for project in &self.ws.projects.projects {
             for member in &project.members {
                 paths.push(PathBuf::from(&member.path));
             }
@@ -77,11 +77,11 @@ impl State {
         for root in self.scanned_repo_roots() {
             paths.push(root);
         }
-        for recent in &self.recent_workspaces {
+        for recent in &self.ws.recent_workspaces {
             paths.push(PathBuf::from(recent));
         }
         let cwd_canon =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let mut seen: Vec<PathBuf> = Vec::new();
         let mut out: Vec<TaskRepo> = Vec::new();
         for path in paths {
@@ -155,7 +155,7 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
         "github" => {
             let mut result = TaskFetch::default();
             if !github_available() {
-                result.error = Some(crate::i18n::tr(
+                result.error = Some(lumen_i18n::tr(
                     "korean.msg.gh_is_not_installed_or_not_on_path",
                 ));
                 return result;
@@ -195,7 +195,7 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
         "gitlab" => {
             let mut result = TaskFetch::default();
             if !gitlab_available() {
-                result.error = Some(crate::i18n::tr(
+                result.error = Some(lumen_i18n::tr(
                     "korean.msg.glab_is_not_installed_or_not_on_path",
                 ));
                 return result;
@@ -228,29 +228,28 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
         "linear" => {
             let mut result = TaskFetch::default();
             if !linear_configured() {
-                result.error = Some(crate::i18n::tr(
+                result.error = Some(lumen_i18n::tr(
                     "korean.msg.not_configured_set_linear_api_key_2",
                 ));
                 return result;
             }
             match linear_issues("", ROW_LIMIT) {
                 Ok(issues) => result.items = tasks_from_issues(&issues),
-                Err(err) => result.error = Some(crate::error_text::localize(&err)),
+                Err(err) => result.error = Some(lumen_i18n::error_text::localize(&err)),
             }
             result
         }
         _ => {
             let mut result = TaskFetch::default();
             if !jira_configured() {
-                result.error = Some(
-                    crate::i18n::tr("korean.msg.not_configured_set_jira_base_url_jira_em")
-                        .to_owned(),
-                );
+                result.error = Some(lumen_i18n::tr(
+                    "korean.msg.not_configured_set_jira_base_url_jira_em",
+                ));
                 return result;
             }
             match jira_issues("", ROW_LIMIT) {
                 Ok(issues) => result.items = tasks_from_issues(&issues),
-                Err(err) => result.error = Some(crate::error_text::localize(&err)),
+                Err(err) => result.error = Some(lumen_i18n::error_text::localize(&err)),
             }
             result
         }

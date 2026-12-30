@@ -74,10 +74,10 @@ fn files_holding(dir: &Path, needle: &str) -> Vec<std::path::PathBuf> {
 
 #[test]
 fn a_secret_card_is_approved_only_with_its_value_and_keeps_it_nowhere() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-secret-card", "value");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-secret-card", "value");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     // Even with approvals on auto, the person is asked.
-    state.approval_mode = ApprovalMode::Auto;
+    state.chat.approval_mode = ApprovalMode::Auto;
     let slot = SecretSlot::default();
     let asked = raise(&state, secret_kind(&slot), "request_secret TOKEN");
     let id = wait_pending(&state);
@@ -85,10 +85,13 @@ fn a_secret_card_is_approved_only_with_its_value_and_keeps_it_nowhere() {
     // Nothing but the value answers it: not the key, not "approve", not the composer.
     state.decide_approval(id, ApprovalDecision::Approve);
     state.decide_pending_approval(true);
-    state.draft = CANARY.into();
+    state.composer.draft = CANARY.into();
     assert!(state.answer_pending_with_draft(CANARY));
-    assert_eq!(state.draft, CANARY, "the words stay where they were typed");
-    state.draft.clear();
+    assert_eq!(
+        state.composer.draft, CANARY,
+        "the words stay where they were typed"
+    );
+    state.composer.draft.clear();
     assert_eq!(state.pending_approvals().len(), 1);
 
     state.secret_field_edit(id, "abc");
@@ -97,7 +100,7 @@ fn a_secret_card_is_approved_only_with_its_value_and_keeps_it_nowhere() {
     state.secret_field_edit(id, CANARY);
     let shown = state.secret_field_shown(id);
     assert_eq!(shown, "•".repeat(CANARY.len()));
-    assert!(!format!("{:?}", state.approval.ui.secret).contains(CANARY));
+    assert!(!format!("{:?}", state.chat.approval.ui.secret).contains(CANARY));
     let phone = state.companion_json().expect("snapshot");
     assert!(phone.contains("\"secret\": \"TOKEN\"") && !phone.contains(CANARY));
 
@@ -115,7 +118,7 @@ fn a_secret_card_is_approved_only_with_its_value_and_keeps_it_nowhere() {
 
 #[test]
 fn a_value_from_a_paired_phone_answers_the_card() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-secret-card", "phone");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-secret-card", "phone");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     let slot = SecretSlot::default();
     let asked = raise(&state, secret_kind(&slot), "request_secret TOKEN");
@@ -132,12 +135,12 @@ fn a_value_from_a_paired_phone_answers_the_card() {
 
 #[test]
 fn declining_sends_no_typed_words_and_a_step_takes_a_reply() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-secret-card", "decline");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-secret-card", "decline");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     let slot = SecretSlot::default();
     let asked = raise(&state, secret_kind(&slot), "request_secret TOKEN");
     let id = wait_pending(&state);
-    state.draft = CANARY.into();
+    state.composer.draft = CANARY.into();
     state.deny_with_draft(id);
     assert_eq!(
         asked.join().expect("hook"),

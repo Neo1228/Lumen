@@ -1,0 +1,218 @@
+//! Crash-safe file replacement: unique sibling temp file, fsync, rename, directory fsync.
+//! `lumen_core::fsutil` re-exports these for the stores.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Unique sibling temp path so concurrent writers never share a temp file.
+fn unique_tmp_path(target: &Path) -> PathBuf {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let mut name = target.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(
+        ".tmp-{}-{}",
+        std::process::id(),
+        SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    ));
+    target.with_file_name(name)
+}
+
+/// Write `contents` to a unique sibling temp file, flush it to disk, rename it over `target`
+/// and flush the directory entry, so a crash leaves either the old or the new file and never a
+/// torn one. An existing target keeps its permission bits (a script stays executable); a new
+/// file gets the default mode. For files other users must not read, use [`write_private`].
+///
+/// The temp file is removed when any step fails.
+pub fn write_atomic(target: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    write_durably(target, contents.as_ref(), false)
+}
+
+/// [`write_atomic`] for application data (sessions, tokens, state): the file is owner-only
+/// (`0600` on Unix) from the moment it exists, never briefly world-readable.
+pub fn write_private(target: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    write_durably(target, contents.as_ref(), true)
+}
+
+/// [`write_private`], creating the missing parent folders first.
+///
+/// # Errors
+/// Whatever creating the folders or writing the file reports.
+pub fn write_private_with_parents(
+    target: &Path,
+    contents: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    write_private(target, contents)
+}
+
+/// [`write_private`] for content produced piece by piece: `fill` writes into the temp file (wrap
+/// it in a `BufWriter`), so a large store never has to exist in memory as one string. Same
+/// guarantees as [`write_private`]; when `fill` fails the temp file is removed and `target` is
+/// untouched.
+pub fn write_private_with(
+    target: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    write_durably_with(target, true, fill)
+}
+
+fn write_durably(target: &Path, contents: &[u8], private: bool) -> std::io::Result<()> {
+    write_durably_with(target, private, |file| file.write_all(contents))
+}
+
+fn write_durably_with(
+    target: &Path,
+    private: bool,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    write_steps(target, private, fill).map_err(|failed| failed.error)
+}
+
+/// Where a replacement failed, for callers whose error text names the step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Creating the temp file.
+    Create,
+    /// Filling the temp file.
+    Write,
+    /// Flushing it to disk.
+    Flush,
+    /// Renaming it over the target.
+    Rename,
+}
+
+/// A failed replacement; the temp file is already removed.
+#[derive(Debug)]
+pub struct StepError {
+    /// The step that failed.
+    pub step: Step,
+    /// The temp file that step worked on.
+    pub temp: PathBuf,
+    /// The operating system's reason.
+    pub error: std::io::Error,
+}
+
+/// [`write_atomic`] that also says which step failed.
+///
+/// # Errors
+/// [`StepError`] for the first step that failed; `target` is then untouched.
+pub fn write_atomic_steps(target: &Path, contents: &[u8]) -> Result<(), StepError> {
+    write_steps(target, false, |file| file.write_all(contents))
+}
+
+/// [`write_private`] that also says which step failed.
+///
+/// # Errors
+/// [`StepError`] for the first step that failed; `target` is then untouched.
+pub fn write_private_steps(target: &Path, contents: &[u8]) -> Result<(), StepError> {
+    write_steps(target, true, |file| file.write_all(contents))
+}
+
+fn write_steps(
+    target: &Path,
+    private: bool,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> Result<(), StepError> {
+    let tmp = unique_tmp_path(target);
+    let at = |step| {
+        let temp = tmp.clone();
+        move |error| StepError { step, temp, error }
+    };
+    let result = (|| {
+        let mut file = create_tmp(&tmp, private).map_err(at(Step::Create))?;
+        fill(&mut file).map_err(at(Step::Write))?;
+        if !private && let Ok(meta) = std::fs::metadata(target) {
+            // Best effort: keep the mode of the file being replaced.
+            let _ = file.set_permissions(meta.permissions());
+        }
+        file.sync_all().map_err(at(Step::Flush))?;
+        drop(file);
+        std::fs::rename(&tmp, target).map_err(at(Step::Rename))?;
+        sync_parent(target);
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+#[cfg(unix)]
+fn create_tmp(path: &Path, private: bool) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    if private {
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+#[cfg(not(unix))]
+fn create_tmp(path: &Path, _private: bool) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+}
+
+/// Flush the directory entry of a renamed file (Unix; elsewhere the rename is already durable
+/// enough and a directory cannot be opened).
+fn sync_parent(target: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = target.parent()
+        && let Ok(dir) = std::fs::File::open(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })
+    {
+        let _ = dir.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = target;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::TestDir;
+
+    #[test]
+    fn a_failed_replacement_names_its_step() {
+        let dir = TestDir::new("fs-atomic-step");
+        let blocked = dir.join("blocked");
+        std::fs::create_dir(&blocked).unwrap();
+        let failed = write_private_steps(&blocked, b"x").unwrap_err();
+        assert_eq!(failed.step, Step::Rename);
+        let missing = dir.join("missing").join("file");
+        let failed = write_private_steps(&missing, b"x").unwrap_err();
+        assert_eq!(failed.step, Step::Create);
+    }
+
+    #[test]
+    fn missing_parents_are_created() {
+        let dir = TestDir::new("fs-atomic-parents");
+        let target = dir.join("a/b/file");
+        write_private_with_parents(&target, b"x").unwrap();
+        assert_eq!(std::fs::read(target).unwrap(), b"x");
+    }
+
+    #[test]
+    fn private_writes_replace_the_file_and_leave_no_temp_behind() {
+        let dir = TestDir::new("fs-atomic");
+        let target = dir.join("state.json");
+        write_private(&target, b"one").unwrap();
+        write_private(&target, b"two").unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(&*dir).unwrap().count(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+}

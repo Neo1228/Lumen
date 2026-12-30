@@ -6,9 +6,9 @@ use lumen_core::jobs::Job;
 use lumen_core::textfield::{Lines, TextField};
 use lumen_input::KeyInput;
 
-use super::super::git_status::GitRead;
 use super::view::InlineMode;
-use crate::file_trash::Trashed;
+use lumen_git::status::GitRead;
+use lumen_workspace::file_ops::FileOp;
 
 /// Longest history of reversible file operations.
 pub(super) const HISTORY_MAX: usize = 50;
@@ -16,81 +16,6 @@ pub(super) const HISTORY_MAX: usize = 50;
 pub(super) const TYPEAHEAD_WINDOW: Duration = Duration::from_secs(1);
 /// Pointer travel before a pressed explorer row becomes a drag.
 pub(super) const FILE_DRAG_SLOP: f32 = 6.0;
-
-/// A reversible file-tree operation kept on the undo stack.
-#[derive(Clone, Debug)]
-pub(crate) enum FileOp {
-    /// Newly created empty file(s) or folder(s), workspace-relative.
-    Created { paths: Vec<String>, is_dir: bool },
-    /// Renames and moves: `(from, to)` workspace-relative pairs.
-    Renamed { pairs: Vec<(String, String)> },
-    /// Paths moved to the Trash.
-    Trashed { items: Vec<Trashed> },
-}
-
-impl FileOp {
-    pub(super) fn describe(&self) -> String {
-        match self {
-            Self::Created { paths, is_dir } => {
-                let what = if *is_dir {
-                    crate::i18n::tr("state.msg.folder")
-                } else {
-                    crate::i18n::tr("state.msg.file")
-                };
-                match paths.first() {
-                    Some(path) => crate::i18n::tr_args(
-                        "state.msg.creating_path",
-                        &[(
-                            "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
-                        )],
-                    ),
-                    None => crate::i18n::tr_args(
-                        "state.msg.creating_what",
-                        &[(
-                            "what",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
-                        )],
-                    ),
-                }
-            }
-            Self::Renamed { pairs } => match pairs.first() {
-                Some((from, to)) => crate::i18n::tr_args(
-                    "state.msg.moving_from_to_to",
-                    &[
-                        (
-                            "from",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&from)),
-                        ),
-                        ("to", crate::i18n::Arg::Str(&crate::i18n::display_arg(&to))),
-                    ],
-                ),
-                None => crate::i18n::tr("state.msg.moving_files"),
-            },
-            Self::Trashed { items } => match items.len() {
-                1 => crate::i18n::tr_args(
-                    "state.msg.deleting_path",
-                    &[(
-                        "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                            &(items
-                                .first()
-                                .map(|item| item.original.display().to_string())
-                                .unwrap_or_default()),
-                        )),
-                    )],
-                ),
-                n => crate::i18n::tr_args(
-                    "a11y_i18n.plural.state.msg.deleting_count_items",
-                    &[(
-                        "count",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)),
-                    )],
-                ),
-            },
-        }
-    }
-}
 
 /// An open inline input.
 #[derive(Clone, Debug)]

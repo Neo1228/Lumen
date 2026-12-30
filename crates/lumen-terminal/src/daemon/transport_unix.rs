@@ -1,9 +1,10 @@
 //! The daemon's endpoint on Unix: a socket in the data folder, mode `0600`.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+pub(super) use lumen_core::fsutil::write_private;
+use std::fs::{self, File};
+use std::io::Read;
 use std::net::Shutdown;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -44,19 +45,6 @@ pub(super) fn new_token() -> Result<String, String> {
         .and_then(|mut file| file.read_exact(&mut bytes))
         .map_err(|err| format!("cannot read randomness: {err}"))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-pub(super) fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    let _ = fs::remove_file(&tmp);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&tmp, path)
 }
 
 pub(super) struct Listener(UnixListener);

@@ -1,6 +1,6 @@
 //! Rendered terminal cells: grid cells resolved to RGB with their text decorations.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
@@ -263,13 +263,20 @@ fn brighten(color: Color) -> Color {
     }
 }
 
+/// An sRGB channel in linear light. A table of the 256 values: a minimum contrast reads six
+/// channels or more per cell, and a `powf` for each made a full redraw many times slower.
 fn channel_luminance(value: u8) -> f32 {
-    let c = f32::from(value) / 255.0;
-    if c <= 0.039_28 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|value| {
+            let c = value as f32 / 255.0;
+            if c <= 0.039_28 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    LINEAR[usize::from(value)]
 }
 
 fn luminance(rgb: Rgb8) -> f32 {

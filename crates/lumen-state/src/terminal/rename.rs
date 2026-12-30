@@ -34,33 +34,33 @@ impl State {
     pub fn terminal_rename_open(&mut self) {
         self.sync_terminal_pane();
         self.focus_terminal();
-        let current = self.term.title.clone().unwrap_or_default();
-        self.term.rename.open = true;
-        self.term.rename.field = TextField::new(Lines::Single).with_limit(MAX_TITLE_CHARS);
-        self.term.rename.field.set_text(
+        let current = self.terms.term.title.clone().unwrap_or_default();
+        self.terms.term.rename.open = true;
+        self.terms.term.rename.field = TextField::new(Lines::Single).with_limit(MAX_TITLE_CHARS);
+        self.terms.term.rename.field.set_text(
             current
                 .chars()
                 .take(MAX_TITLE_CHARS)
                 .collect::<String>()
                 .as_str(),
         );
-        self.term.rename.field.select_all();
+        self.terms.term.rename.field.select_all();
     }
 
     pub fn terminal_rename_cancel(&mut self) {
-        self.term.rename.reset();
+        self.terms.term.rename.reset();
     }
 
     /// Apply the typed title and close the field.
     pub fn terminal_rename_commit(&mut self) {
-        let title = self.term.rename.field.text().to_owned();
-        self.term.rename.reset();
+        let title = self.terms.term.rename.field.text().to_owned();
+        self.terms.term.rename.reset();
         self.terminal_set_title(&title);
     }
 
     /// Keys while the rename field is open. True when consumed.
     pub(crate) fn terminal_rename_key(&mut self, key: &KeyInput) -> bool {
-        if !self.term.rename.open {
+        if !self.terms.term.rename.open {
             return false;
         }
         if matches!(key, KeyInput::Enter) {
@@ -71,7 +71,7 @@ impl State {
             self.terminal_rename_cancel();
             return true;
         }
-        let rename = &mut self.term.rename;
+        let rename = &mut self.terms.term.rename;
         let edited = match key {
             KeyInput::Text(text) => {
                 let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();

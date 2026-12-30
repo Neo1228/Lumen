@@ -137,6 +137,7 @@ fn serve(
     events: &Sender<KernelEvent>,
 ) -> Result<(), String> {
     let mut command = proc::command(&program.0);
+    proc::withhold_lumen_secrets(&mut command);
     command
         .args(&program.1)
         .arg("-c")
@@ -288,7 +289,7 @@ mod size_tests {
 
     #[test]
     fn a_reply_line_over_the_limit_fails_the_cell() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-kernel", "long");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-kernel", "long");
         let script = "read line; head -c 9000000 /dev/zero | tr '\\0' a; echo; read line";
         let outputs = run(("/bin/sh".into(), vec!["-c".into(), script.into()]), &dir);
         assert_eq!(outputs[0]["ename"], "OutputTooLarge");
@@ -300,7 +301,7 @@ mod size_tests {
         let Some(python) = proc::find_on_path("python3", &path) else {
             return;
         };
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-kernel", "huge");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-kernel", "huge");
         let package = dir.join("jupyter_client");
         std::fs::create_dir_all(&package).expect("package");
         std::fs::write(package.join("__init__.py"), "").expect("init");
@@ -325,5 +326,23 @@ mod size_tests {
             "{}",
             text.len()
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod env_secret_tests {
+    use super::*;
+    use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+
+    #[test]
+    fn a_notebook_kernel_gets_no_lumen_secret() {
+        if rerun_with_secrets(module_path!(), "a_notebook_kernel_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let program = env_dumper(&dir);
+        let program = (program, Vec::new());
+        let _host = KernelHost::start(Some(program), "python3", &dir).expect("host");
+        assert_clean(&dir);
     }
 }

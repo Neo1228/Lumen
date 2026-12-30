@@ -126,7 +126,7 @@ impl State {
             BarAction::Replace => self.replace_current(),
             BarAction::ReplaceAll => self.replace_all_matches(),
             BarAction::ToggleCase | BarAction::ToggleWord | BarAction::ToggleRegex => {
-                if let Some(bar) = self.tools.bar.as_mut() {
+                if let Some(bar) = self.code.tools.bar.as_mut() {
                     match action {
                         BarAction::ToggleCase => {
                             bar.options.case_sensitive = !bar.options.case_sensitive
@@ -139,7 +139,7 @@ impl State {
                 self.after_query_change();
             }
             BarAction::FocusQuery | BarAction::FocusReplacement => {
-                if let Some(bar) = self.tools.bar.as_mut() {
+                if let Some(bar) = self.code.tools.bar.as_mut() {
                     bar.focus = if action == BarAction::FocusQuery {
                         BarField::Query
                     } else {
@@ -149,7 +149,7 @@ impl State {
             }
             BarAction::Close => {
                 self.close_bar();
-                self.status = StatusMessage::info(crate::i18n::tr("settings.editing"));
+                self.status = StatusMessage::info(lumen_i18n::tr("settings.editing"));
             }
         }
     }
@@ -164,23 +164,23 @@ impl State {
     }
 
     pub(crate) fn open_bar(&mut self, kind: BarKind) {
-        if self.editor.is_none() {
+        if self.code.editor.is_none() {
             return;
         }
-        let selected = self.editor.as_ref().and_then(|editor| {
+        let selected = self.code.editor.as_ref().and_then(|editor| {
             let anchor = editor.anchor?;
             let (a, b) = (anchor.min(editor.cursor), anchor.max(editor.cursor));
             let picked = editor.text.get(a..b)?;
             (!picked.contains('\n') && !picked.is_empty()).then(|| picked.to_owned())
         });
-        let previous = self.tools.bar.take();
+        let previous = self.code.tools.bar.take();
         let mut bar = previous.unwrap_or_else(|| EditorBar {
             kind,
             focus: BarField::Query,
-            query: self.tools.last_query.clone(),
-            replacement: self.tools.last_replacement.clone(),
+            query: self.code.tools.last_query.clone(),
+            replacement: self.code.tools.last_replacement.clone(),
             goto: String::new(),
-            options: self.tools.last_find_options,
+            options: self.code.tools.last_find_options,
             error: None,
         });
         bar.kind = kind;
@@ -192,29 +192,29 @@ impl State {
             bar.query = self.word_at_caret();
         }
         bar.goto.clear();
-        self.tools.bar = Some(bar);
+        self.code.tools.bar = Some(bar);
         self.refresh_bar_matches();
         self.status = StatusMessage::from(match kind {
             BarKind::Find => {
-                crate::i18n::tr("state.msg.find_enter_next_shift_enter_previous_esc_closes")
+                lumen_i18n::tr("state.msg.find_enter_next_shift_enter_previous_esc_closes")
             }
-            BarKind::Replace => crate::i18n::tr_args(
+            BarKind::Replace => lumen_i18n::tr_args(
                 "state.msg.replace_enter_replaces_modifier_enter_replaces_all",
                 &[(
                     "modifier",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(crate::os::mod_name()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(crate::os::mod_name()))),
                 )],
             ),
-            BarKind::GotoLine => crate::i18n::tr("state.msg.go_to_line_type_a_number_enter_jumps"),
+            BarKind::GotoLine => lumen_i18n::tr("state.msg.go_to_line_type_a_number_enter_jumps"),
             BarKind::Rename => {
-                crate::i18n::tr("state.msg.rename_symbol_type_the_new_name_enter_applies")
+                lumen_i18n::tr("state.msg.rename_symbol_type_the_new_name_enter_applies")
             }
         });
     }
 
     /// The identifier under (or just before) the caret.
     pub(crate) fn word_at_caret(&self) -> String {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return String::new();
         };
         let text = &editor.text;
@@ -231,22 +231,22 @@ impl State {
     }
 
     pub(crate) fn close_bar(&mut self) {
-        if let Some(bar) = self.tools.bar.take() {
-            self.tools.last_query = bar.query;
-            self.tools.last_replacement = bar.replacement;
-            self.tools.last_find_options = bar.options;
+        if let Some(bar) = self.code.tools.bar.take() {
+            self.code.tools.last_query = bar.query;
+            self.code.tools.last_replacement = bar.replacement;
+            self.code.tools.last_find_options = bar.options;
         }
-        self.tools.matches.replace(MatchCache::default());
+        self.code.tools.matches.replace(MatchCache::default());
     }
 
     pub fn editor_bar(&self) -> Option<BarView> {
-        let bar = self.tools.bar.clone()?;
+        let bar = self.code.tools.bar.clone()?;
         let (current, total, capped) = if !bar.kind.searches() {
             (None, 0, false)
         } else {
             let cache = self.matches();
-            let cursor = self.editor.as_ref().map_or(0, |e| e.cursor);
-            let anchor = self.editor.as_ref().and_then(|e| e.anchor);
+            let cursor = self.code.editor.as_ref().map_or(0, |e| e.cursor);
+            let anchor = self.code.editor.as_ref().and_then(|e| e.anchor);
             let selected_start = anchor.map(|a| a.min(cursor)).unwrap_or(cursor);
             let current = cache
                 .ranges
@@ -265,8 +265,8 @@ impl State {
 
     /// Matches of whatever should be highlighted now: the bar's query, else Vim's search.
     pub(crate) fn matches(&self) -> std::cell::Ref<'_, MatchCache> {
-        let rev = self.tools.text_rev;
-        let spec: Option<MatchSpec> = match (&self.tools.bar, self.vim_mode) {
+        let rev = self.code.tools.text_rev;
+        let spec: Option<MatchSpec> = match (&self.code.tools.bar, self.code.vim_mode) {
             (Some(bar), _) if bar.kind.searches() && !bar.query.is_empty() => {
                 let (query, options) = (bar.query.clone(), bar.options);
                 Some(MatchSpec::Bar(
@@ -275,6 +275,7 @@ impl State {
                 ))
             }
             (None, true) => self
+                .code
                 .tools
                 .vim
                 .highlight_pattern()
@@ -284,8 +285,8 @@ impl State {
             _ => None,
         };
         {
-            let mut cache = self.tools.matches.borrow_mut();
-            match (&spec, self.editor.as_ref()) {
+            let mut cache = self.code.tools.matches.borrow_mut();
+            match (&spec, self.code.editor.as_ref()) {
                 (Some(MatchSpec::Bar(key, build)), Some(editor)) => {
                     if cache.key != *key || cache.rev != rev {
                         *cache = match build() {
@@ -312,6 +313,7 @@ impl State {
                 (Some(MatchSpec::Vim(key)), Some(editor)) => {
                     if cache.key != *key || cache.rev != rev {
                         let found = self
+                            .code
                             .tools
                             .vim
                             .highlight_ranges(&editor.text, MAX_HIGHLIGHTS);
@@ -334,21 +336,21 @@ impl State {
                 }
             }
         }
-        self.tools.matches.borrow()
+        self.code.tools.matches.borrow()
     }
 
     fn refresh_bar_matches(&mut self) {
         let error = self.matches().error.clone();
-        if let Some(bar) = self.tools.bar.as_mut() {
-            bar.error = error.map(|text| crate::error_text::localize(&text));
+        if let Some(bar) = self.code.tools.bar.as_mut() {
+            bar.error = error.map(|text| lumen_i18n::error_text::localize(&text));
         }
     }
 
     /// Select match number `index` (0-based) and scroll to it.
     fn select_match(&mut self, range: Range<usize>) {
-        if self.vim_mode {
+        if self.code.vim_mode {
             // Vim has no selection model outside Visual mode: put the cursor on the match.
-            if let Some(editor) = self.editor.as_mut() {
+            if let Some(editor) = self.code.editor.as_mut() {
                 editor.cursor = range.start;
                 editor.anchor = Some(range.end);
             }
@@ -370,14 +372,14 @@ impl State {
 
     /// Next (or previous) match from the caret, wrapping.
     pub(crate) fn find_step(&mut self, forward: bool) {
-        let Some(bar) = self.tools.bar.as_ref() else {
+        let Some(bar) = self.code.tools.bar.as_ref() else {
             return;
         };
         let query = bar.query.clone();
         if query.is_empty() {
             return;
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let Some(finder) = self.bar_finder() else {
@@ -398,21 +400,21 @@ impl State {
             Some((found, wrapped)) => {
                 self.select_match(found.range());
                 self.status = StatusMessage::from(if wrapped {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.find_wrapped_around_position",
                         &[(
                             "position",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(self.match_position_text()),
                             )),
                         )],
                     )
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.find_position",
                         &[(
                             "position",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(self.match_position_text()),
                             )),
                         )],
@@ -420,11 +422,11 @@ impl State {
                 });
             }
             None => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.find_no_match_for_query",
                     &[(
                         "query",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&query)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&query)),
                     )],
                 ))
             }
@@ -448,7 +450,7 @@ impl State {
     /// Select every match of the active query as a cursor (primary plus extra selections) so
     /// typing or replacing edits all of them in one step. Capped for responsiveness.
     pub(crate) fn select_all_matches(&mut self) {
-        let Some(bar) = self.tools.bar.as_ref() else {
+        let Some(bar) = self.code.tools.bar.as_ref() else {
             return;
         };
         if !bar.kind.searches() || bar.query.is_empty() {
@@ -460,21 +462,21 @@ impl State {
             (cache.ranges.clone(), cache.error.clone())
         };
         if let Some(error) = error {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.find_error",
                 &[(
                     "error",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                 )],
             ));
             return;
         }
         if ranges.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.find_no_match_for_query",
                 &[(
                     "query",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&query)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&query)),
                 )],
             ));
             return;
@@ -483,9 +485,9 @@ impl State {
         let total = ranges.len();
         let picked: Vec<Range<usize>> = ranges.into_iter().take(MAX_CURSORS).collect();
         let first = picked[0].clone();
-        self.tools.multi.cursors.clear();
+        self.code.tools.multi.cursors.clear();
         self.edit_buffer(|field| field.select(first));
-        self.tools.multi.cursors = picked[1..]
+        self.code.tools.multi.cursors = picked[1..]
             .iter()
             .map(|range| multi::CursorSpan {
                 caret: range.end,
@@ -493,16 +495,16 @@ impl State {
             })
             .collect();
         self.mark_dirty();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.total_matches_selected_as_cursors_arg0",
             &[
                 (
                     "total",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&total)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if total > MAX_CURSORS {
                             format!(" (first {MAX_CURSORS})")
                         } else {
@@ -516,16 +518,16 @@ impl State {
 
     /// Replace the selected match (or move to the next one when nothing is selected).
     pub(crate) fn replace_current(&mut self) {
-        let Some(bar) = self.tools.bar.clone() else {
+        let Some(bar) = self.code.tools.bar.clone() else {
             return;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let Some(finder) = self.bar_finder() else {
             return;
         };
-        if !self.tools.multi.cursors.is_empty() {
+        if !self.code.tools.multi.cursors.is_empty() {
             self.replace_selected_cursors(&bar.replacement, &finder);
             return;
         }
@@ -547,11 +549,11 @@ impl State {
         };
         self.replace_range(start..end, &replacement);
         self.find_step(true);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.replaced_status",
             &[(
                 "status",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.status))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.status))),
             )],
         ));
     }
@@ -559,7 +561,7 @@ impl State {
     /// Replace the text selected by every cursor when it matches the find query, as one undo
     /// step. Falls back to stepping to the next match when no cursor holds a full match.
     fn replace_selected_cursors(&mut self, replacement: &str, finder: &Finder) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = editor.text.clone();
@@ -568,7 +570,7 @@ impl State {
             caret: editor.cursor,
             anchor: editor.anchor,
         });
-        spans.extend(self.tools.multi.cursors.iter().copied());
+        spans.extend(self.code.tools.multi.cursors.iter().copied());
         let mut edits: Vec<(usize, usize, String, usize)> = Vec::new();
         for (index, span) in spans.iter().enumerate() {
             let Some((start, end)) = span.range() else {
@@ -625,16 +627,16 @@ impl State {
             .map(|(start, end, insert, _)| (start..end, insert))
             .collect();
         self.multi_commit(edits, new_primary, Vec::new());
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.replaced_count_selection_arg0",
             &[
                 (
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if count == 1 { "" } else { "s" }),
                     )),
                 ),
@@ -644,10 +646,10 @@ impl State {
 
     /// Replace every match; one undo step.
     pub(crate) fn replace_all_matches(&mut self) {
-        let Some(bar) = self.tools.bar.clone() else {
+        let Some(bar) = self.code.tools.bar.clone() else {
             return;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let Some(finder) = self.bar_finder() else {
@@ -656,27 +658,27 @@ impl State {
         let (new_text, count) =
             finder.replace_within(&editor.text, 0..editor.text.len(), &bar.replacement);
         if count == 0 {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.replace_no_match_for_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(bar.query))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(bar.query))),
                 )],
             ));
             return;
         }
         let len = editor.text.len();
         self.replace_range(0..len, &new_text);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.replaced_count_match_arg0",
             &[
                 (
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if count == 1 { "" } else { "es" }),
                     )),
                 ),
@@ -686,7 +688,7 @@ impl State {
 
     /// Replace `range` of the buffer with `with` as one undoable step, in either editing mode.
     pub(crate) fn replace_range(&mut self, range: Range<usize>, with: &str) {
-        if self.vim_mode {
+        if self.code.vim_mode {
             let cursor = range.start + with.len();
             self.vim_external_edit(|buf| {
                 buf.replace(range, with);
@@ -703,17 +705,17 @@ impl State {
     pub(super) fn goto_line(&mut self, text: &str) {
         let (line_part, col_part) = text.split_once(':').unwrap_or((text, ""));
         let Ok(line) = line_part.trim().parse::<usize>() else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.go_to_line_text_is_not_a_line_number",
                 &[(
                     "text",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&text)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&text)),
                 )],
             ));
             return;
         };
         let col = col_part.trim().parse::<usize>().unwrap_or(1).max(1);
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let total = editor.text.matches('\n').count() + usize::from(!editor.text.ends_with('\n'));
@@ -727,16 +729,16 @@ impl State {
         let at = boundary::at_column(&editor.text, start, col - 1);
         self.note_navigation_point();
         self.move_caret_to(at);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.line_line_of_total",
             &[
                 (
                     "line",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&line)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&line)),
                 ),
                 (
                     "total",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&total)),
                 ),
             ],
         ));
@@ -744,8 +746,8 @@ impl State {
 
     /// Put the caret at byte `at` of the buffer and bring it into view.
     pub(crate) fn move_caret_to(&mut self, at: usize) {
-        if self.vim_mode {
-            if let Some(editor) = self.editor.as_mut() {
+        if self.code.vim_mode {
+            if let Some(editor) = self.code.editor.as_mut() {
                 editor.cursor = at;
                 editor.anchor = None;
             }
@@ -758,14 +760,14 @@ impl State {
 
     /// Keys while the bar is open. Returns whether the key was consumed.
     pub(super) fn bar_key(&mut self, key: &KeyInput) -> bool {
-        let Some(bar) = self.tools.bar.as_mut() else {
+        let Some(bar) = self.code.tools.bar.as_mut() else {
             return false;
         };
         let kind = bar.kind;
         match key {
             KeyInput::Escape => {
                 self.close_bar();
-                self.status = StatusMessage::info(crate::i18n::tr("settings.editing"));
+                self.status = StatusMessage::info(lumen_i18n::tr("settings.editing"));
             }
             KeyInput::Text(text) => {
                 let clean: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -828,13 +830,13 @@ impl State {
 
     /// While typing a query the first match from the caret is shown.
     fn after_query_change(&mut self) {
-        let Some(bar) = self.tools.bar.as_ref() else {
+        let Some(bar) = self.code.tools.bar.as_ref() else {
             return;
         };
         if !bar.kind.searches() || bar.query.is_empty() {
             return;
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let start = editor
@@ -846,11 +848,11 @@ impl State {
         if let Some((found, _)) = finder.next(&editor.text, start) {
             self.select_match(found.range());
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.find_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.match_position_text()))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.match_position_text()))),
             )],
         ));
     }
@@ -859,7 +861,7 @@ impl State {
     pub(super) fn find_chord(&mut self, chord: Chord) -> bool {
         let mods = chord.mods;
         let ChordKey::Char(ch) = chord.key else {
-            if chord.key == ChordKey::Enter && self.tools.bar.is_some() {
+            if chord.key == ChordKey::Enter && self.code.tools.bar.is_some() {
                 if mods.alt {
                     self.select_all_matches();
                     return true;
@@ -879,15 +881,15 @@ impl State {
             ('f', false, true) => self.open_bar(BarKind::Replace),
             ('l', false, false) => self.open_bar(BarKind::GotoLine),
             ('g', shift, false)
-                if self.tools.bar.is_some() || !self.tools.last_query.is_empty() =>
+                if self.code.tools.bar.is_some() || !self.code.tools.last_query.is_empty() =>
             {
-                if self.tools.bar.is_none() {
+                if self.code.tools.bar.is_none() {
                     self.open_bar(BarKind::Find);
                 }
                 self.find_step(!shift);
             }
-            ('c' | 'w' | 'r', false, true) if self.tools.bar.is_some() => {
-                if let Some(bar) = self.tools.bar.as_mut() {
+            ('c' | 'w' | 'r', false, true) if self.code.tools.bar.is_some() => {
+                if let Some(bar) = self.code.tools.bar.as_mut() {
                     match ch {
                         'c' => bar.options.case_sensitive = !bar.options.case_sensitive,
                         'w' => bar.options.whole_word = !bar.options.whole_word,

@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use lumen_common::secrets::constant_time_eq;
+
 use crate::State;
 
 /// Set on `ssh` (and inherited by its askpass): `address#token` of the running app.
@@ -74,6 +76,7 @@ impl AskpassServer {
         let port = listener.local_addr()?.port();
         let token = format!("{:032x}", rand::random::<u128>());
         let address = format!("127.0.0.1:{port}#{token}");
+        // Unbounded: each helper connection asks once and waits for its answer.
         let (sender, questions) = mpsc::channel();
         std::thread::Builder::new()
             .name("lumen-askpass".to_owned())
@@ -100,7 +103,8 @@ fn serve(mut stream: TcpStream, token: &str, questions: &Sender<AskpassPrompt>) 
     else {
         return;
     };
-    if request.get("token").and_then(Value::as_str) != Some(token) {
+    let sent = request.get("token").and_then(Value::as_str);
+    if !sent.is_some_and(|sent| constant_time_eq(sent.as_bytes(), token.as_bytes())) {
         return;
     }
     let prompt = request
@@ -108,6 +112,7 @@ fn serve(mut stream: TcpStream, token: &str, questions: &Sender<AskpassPrompt>) 
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
+    // Unbounded: one answer.
     let (reply, answer) = mpsc::channel();
     let question = AskpassPrompt {
         secret: !prompt.contains("(yes/no"),
@@ -158,10 +163,10 @@ impl State {
     /// Environment that makes `ssh` ask its questions in this window. Empty without a window,
     /// and when the user already configured an askpass program.
     pub(crate) fn askpass_env(&mut self) -> Vec<(String, String)> {
-        if self.headless || lumen_common::proc::login_env::var_os("SSH_ASKPASS").is_some() {
+        if self.host.headless || lumen_common::proc::login_env::var_os("SSH_ASKPASS").is_some() {
             return Vec::new();
         }
-        let ui = &mut self.settings_ui.remote;
+        let ui = &mut self.app.settings_ui.remote;
         if ui.askpass.is_none() {
             ui.askpass = AskpassServer::start().ok();
         }
@@ -179,12 +184,12 @@ impl State {
     /// The question on screen, if any.
     #[must_use]
     pub fn askpass_prompt(&self) -> Option<&AskpassPrompt> {
-        self.settings_ui.remote.question.as_ref()
+        self.app.settings_ui.remote.question.as_ref()
     }
 
     /// The field now shows `shown`: leading masks are kept characters, the rest was typed.
     pub fn askpass_set_input(&mut self, shown: &str) {
-        let Some(question) = self.settings_ui.remote.question.as_mut() else {
+        let Some(question) = self.app.settings_ui.remote.question.as_mut() else {
             return;
         };
         if !question.secret {
@@ -199,14 +204,14 @@ impl State {
 
     /// Hand the answer to `ssh` (`accept`) or cancel the question.
     pub fn askpass_answer(&mut self, accept: bool) {
-        if let Some(question) = self.settings_ui.remote.question.take() {
+        if let Some(question) = self.app.settings_ui.remote.question.take() {
             let _ = question.reply.send(accept.then_some(question.input));
         }
     }
 
     /// Put the next waiting question on screen. True when it changed.
     pub(crate) fn poll_askpass(&mut self) -> bool {
-        let ui = &mut self.settings_ui.remote;
+        let ui = &mut self.app.settings_ui.remote;
         if ui.question.is_some() {
             return false;
         }
@@ -218,7 +223,7 @@ impl State {
             return false;
         };
         ui.question = Some(question);
-        self.pending_focus_key = Some("remote.askpass.input".to_owned());
+        self.layout.pending_focus_key = Some("remote.askpass.input".to_owned());
         true
     }
 }
@@ -252,11 +257,23 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_token_of_the_same_length_asks_nothing() {
+        let server = AskpassServer::start().expect("server");
+        let (address, token) = server.address.split_once('#').expect("token");
+        let mut wrong = token.to_owned();
+        let last = wrong.pop().expect("token is not empty");
+        wrong.push(if last == '0' { '1' } else { '0' });
+        assert_eq!(wrong.len(), token.len());
+        assert_eq!(ask(&format!("{address}#{wrong}"), "Password:"), None);
+        assert!(server.questions.try_recv().is_err());
+    }
+
+    #[test]
     fn secrets_are_masked_while_typed_and_yes_no_answers_are_not() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-askpass", "mask");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-askpass", "mask");
         let mut state = State::headless_with_data_dir(dir.join("data"));
         let (reply, answer) = mpsc::channel();
-        state.settings_ui.remote.question = Some(AskpassPrompt {
+        state.app.settings_ui.remote.question = Some(AskpassPrompt {
             prompt: "Password:".to_owned(),
             secret: true,
             input: String::new(),

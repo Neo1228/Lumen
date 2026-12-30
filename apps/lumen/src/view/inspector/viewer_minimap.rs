@@ -7,17 +7,17 @@ use std::rc::Rc;
 
 use lumen_editor::minimap::{BarKind, MinimapBar, bars, viewport};
 
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::theme::{accent, divider};
+use crate::view::theme::{TARGET_MIN, accent, divider};
+use lumen_i18n::Arg;
 
 /// Width of the map.
 pub(super) const MINIMAP_W: f32 = 64.0;
 /// Horizontal inset of the bars inside the map.
 const PAD_X: f32 = 6.0;
-/// Press strips along the map's height.
+/// Most press strips along the map's height; a short map has fewer so each stays a full target.
 const STRIPS: usize = 20;
 /// Tallest a bar is drawn.
 const BAR_H: f32 = 2.0;
@@ -93,13 +93,16 @@ pub(super) fn minimap_overlay(
             .fill(fg_u8(ALPHA_HOVER))
             .border(accent().alpha(90), 1.0),
     );
-    let strip_h = view_h / STRIPS as f32;
-    for index in 0..STRIPS {
-        let fraction = (index as f32 + 0.5) / STRIPS as f32;
+    let strips = ((view_h / TARGET_MIN) as usize).clamp(1, STRIPS);
+    let strip_h = view_h / strips as f32;
+    for index in 0..strips {
+        // Keys name one of the `STRIPS` positions the pointer dispatch maps back to a place.
+        let slot = ((index as f32 + 0.5) / strips as f32 * STRIPS as f32) as usize;
+        let fraction = (slot as f32 + 0.5) / STRIPS as f32;
         let percent = (fraction * 100.0).round() as usize;
         map = map.child(
             crate::view::widgets::press::Pressable::new(
-                format!("viewer.minimap.{index}"),
+                format!("viewer.minimap.{slot}"),
                 tr_args(
                     "inspector.viewer.minimap_jump",
                     &[("percent", Arg::Usize(percent))],

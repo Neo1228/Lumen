@@ -295,8 +295,45 @@ pub(super) const ALPHA_SOFT: u8 = 14;
 pub(super) const ALPHA_HOVER: u8 = 18;
 pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
 
-/// Opacity of a disabled control's ink (`disabled:opacity-50`).
-pub(super) const DISABLED_ALPHA: f32 = 0.5;
+/// Spacing, control, elevation, material and state tokens (`theme_tokens_scale.rs`).
+pub(super) use crate::theme_tokens::{
+    CONTROL_LG, CONTROL_MD, CONTROL_SM, CONTROL_XL, CONTROL_XS, Elevation, FOCUS_RING_W, HAIRLINE,
+    Material, ROW_DETAIL_H, ROW_DETAIL_H_COMPACT, ROW_H, ROW_H_COMPACT, SPACE_2XL, SPACE_2XS,
+    SPACE_2XS_PLUS, SPACE_3XL, SPACE_4XL, SPACE_5XL, SPACE_6XL, SPACE_LG, SPACE_LG_PLUS, SPACE_MD,
+    SPACE_SM, SPACE_XL, SPACE_XL_PLUS, SPACE_XS, SPACE_XS_PLUS, disabled, focus_ring, state_hover,
+    state_selected,
+};
+
+/// A step of the type hierarchy: size, line box and weight.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct TextStyle {
+    pub size: f32,
+    pub line: f32,
+    pub weight: lumen_framework::FontWeight,
+}
+
+/// Heading and text roles, so panes pick a level instead of a size and weight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TextRole {
+    /// A group header inside a section or sidebar.
+    GroupTitle,
+    /// Row titles and control labels.
+    Label,
+    /// Secondary detail and hints.
+    Caption,
+}
+
+impl TextRole {
+    pub(super) const fn style(self) -> TextStyle {
+        use lumen_framework::FontWeight::{Regular, SemiBold};
+        let (size, line, weight) = match self {
+            Self::GroupTitle => (FS_SMALL, LINE_H_SMALL, SemiBold),
+            Self::Label => (FS_SMALL, LINE_H_SMALL, Regular),
+            Self::Caption => (FS_TINY, LINE_H_SMALL, Regular),
+        };
+        TextStyle { size, line, weight }
+    }
+}
 
 /// `base` at `alpha` (0..=255): the one helper for a translucent wash of a token colour.
 pub(super) fn wash(base: Color, alpha: u8) -> Color {
@@ -326,10 +363,10 @@ pub(super) const RADIUS_LG: f32 = crate::theme_tokens::RADIUS_LG;
 pub(super) const RADIUS_XL: f32 = crate::theme_tokens::RADIUS_XL;
 #[allow(dead_code, reason = "design-token step documented for view owners")]
 pub(super) const RADIUS_2XL: f32 = crate::theme_tokens::RADIUS_2XL;
-/// Fully rounded pill ends.
-#[allow(dead_code, reason = "design-token step adopted as call sites migrate")]
 /// Square corners, stated where a shared control rounds by default.
+#[allow(dead_code, reason = "design-token step adopted as call sites migrate")]
 pub(super) const RADIUS_NONE: f32 = 0.0;
+/// Fully rounded pill ends.
 pub(super) const RADIUS_PILL: f32 = 999.0;
 
 /// Font sizes (px) of the chat/shell type scale.
@@ -340,20 +377,12 @@ pub(super) const FS_CAPTION: f32 = 11.5;
 pub(super) const FS_SMALL: f32 = 12.0;
 pub(super) const FS_LABEL: f32 = 12.5;
 pub(super) const FS_BODY: f32 = 13.0;
-#[allow(
-    dead_code,
-    reason = "type-scale steps above body adopted as call sites migrate"
-)]
 pub(super) const FS_MD: f32 = 14.0;
 #[allow(
     dead_code,
     reason = "type-scale steps above body adopted as call sites migrate"
 )]
 pub(super) const FS_LG: f32 = 16.0;
-#[allow(
-    dead_code,
-    reason = "type-scale steps above body adopted as call sites migrate"
-)]
 pub(super) const FS_XL: f32 = 18.0;
 #[allow(
     dead_code,
@@ -379,11 +408,18 @@ pub(super) const LINE_H_MICRO: f32 = 14.0;
 pub(super) const LINE_H_SMALL: f32 = 16.0;
 pub(super) const LINE_H_BODY: f32 = 18.0;
 
-/// Modal scrim opacity: 140 of 255.
-pub(super) const SCRIM_ALPHA: u8 = 140;
-/// Translucent scrims: the browser/worker sheet (`96/255`) and the faint click-away behind menus.
-pub(super) const SHEET_SCRIM_ALPHA: u8 = 96;
-pub(super) const MENU_SCRIM_ALPHA: u8 = 12;
+/// Smallest pointer target (WCAG 2.2 SC 2.5.8).
+pub(super) const TARGET_MIN: f32 = 24.0;
+
+/// Text box height of a code line in a row `row_h` tall: the body line box at the default size.
+pub(super) fn code_line_h(font_size: f32, row_h: f32) -> f32 {
+    (font_size * 1.4).round().min(row_h)
+}
+
+/// Scrim opacities of the overlay materials.
+pub(super) const SCRIM_ALPHA: u8 = Material::ModalScrim.alpha();
+pub(super) const SHEET_SCRIM_ALPHA: u8 = Material::SheetScrim.alpha();
+pub(super) const MENU_SCRIM_ALPHA: u8 = Material::MenuScrim.alpha();
 
 /// Tab strip: `min-w-[88px]` pill down to 44px, 220px content cap, 6px gap, 26px controls.
 pub(super) const TAB_MIN_W_PX: f32 = 88.0;
@@ -428,6 +464,12 @@ pub(super) const ICON_2XS: f32 = 8.0;
 pub(super) const ICON_LG_PLUS: f32 = 18.0;
 pub(super) const ICON_2XL: f32 = 24.0;
 pub(super) const ICON_3XL: f32 = 32.0;
+/// Half steps that several rows already share.
+pub(super) const ICON_XS_PLUS: f32 = 11.0;
+pub(super) const ICON_SM_PLUS: f32 = 13.0;
+pub(super) const ICON_MD_PLUS: f32 = 15.0;
+/// Height of a framed icon-only button.
+pub(super) const ICON_BUTTON_H: f32 = 28.0;
 pub(super) const FS_HERO: f32 = 24.0;
 pub(super) const FS_3XL: f32 = 26.0;
 pub(super) const FS_DISPLAY: f32 = 28.0;

@@ -3,7 +3,6 @@
 //! per-match/per-file/all apply, and streaming results grouped by file with highlighted matches.
 
 use super::fit_path::fit_middle;
-use crate::state::i18n::Arg;
 use crate::state::{FieldBox, SearchField, SearchPhase, SearchRow};
 use crate::theme_tokens::mix_alpha;
 use crate::view::field::{FieldLook, key_rects, single_line_body};
@@ -15,13 +14,15 @@ use crate::view::inspector::source_control_field::field_fill;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px, text_width_px_weight};
 use crate::view::theme::ICON_MD;
+use crate::view::theme::ICON_XS;
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, edges,
-    fg_text, inspector_surface, muted, over,
+    FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS,
+    SPACE_MD, SPACE_XS, dim, edges, fg_text, inspector_surface, muted, over,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
+use lumen_i18n::Arg;
 
 const FIELD_H: f32 = 28.0;
 const GLOB_H: f32 = 28.0;
@@ -54,7 +55,7 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(inspector_surface())
-        .padding(edges(PAD_X, 8.0, PAD_X, 0.0))
+        .padding(edges(PAD_X, SPACE_MD, PAD_X, 0.0))
         .gap(0.0);
     body = body
         .child(field(state, SearchField::Query, inner_w, FIELD_H))
@@ -133,7 +134,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
             SearchField::Query if structural => tr("editor_files.search.structural_placeholder"),
             SearchField::Include => tr("editor_files.search.include_placeholder"),
             SearchField::Exclude => tr("editor_files.search.exclude_placeholder"),
-            _ => crate::state::i18n::tr_source(field.placeholder()),
+            _ => lumen_i18n::tr_source(field.placeholder()),
         },
         budget,
         FieldLook {
@@ -147,7 +148,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
     row()
         .key(field.key())
         .role("textbox")
-        .label(crate::state::i18n::tr_source(field.label()))
+        .label(lumen_i18n::tr_source(field.label()))
         .focusable(true)
         .access(
             lumen_framework::AccessInfo::default()
@@ -167,7 +168,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
         .on_press(move |s: &mut State| s.search_focus_field(field))
         .child(body)
@@ -237,9 +238,9 @@ fn toggles_row(state: &State, width: f32) -> El {
     let chip_w = ((width - replace_w - TOGGLE_H - 20.0) / 4.0).clamp(30.0, 46.0);
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
-        .child(chip(
+        .child(match_toggle(
             state,
             "search.toggle.structural",
             "{}",
@@ -251,7 +252,7 @@ fn toggles_row(state: &State, width: f32) -> El {
     // Case, whole word and regular expression are text matching; a code pattern has none.
     if !panel.structural {
         row_el = row_el
-            .child(chip(
+            .child(match_toggle(
                 state,
                 "search.toggle.case",
                 "Aa",
@@ -260,7 +261,7 @@ fn toggles_row(state: &State, width: f32) -> El {
                 chip_w,
                 |s: &mut State| s.search_toggle_case(),
             ))
-            .child(chip(
+            .child(match_toggle(
                 state,
                 "search.toggle.word",
                 "ab",
@@ -269,7 +270,7 @@ fn toggles_row(state: &State, width: f32) -> El {
                 chip_w,
                 |s: &mut State| s.search_toggle_word(),
             ))
-            .child(chip(
+            .child(match_toggle(
                 state,
                 "search.toggle.regex",
                 ".*",
@@ -294,7 +295,7 @@ fn toggles_row(state: &State, width: f32) -> El {
     row_el
 }
 
-fn chip(
+fn match_toggle(
     state: &State,
     key: &str,
     text: &str,
@@ -397,7 +398,7 @@ fn summary_row(state: &State, width: f32) -> El {
     let mut line = row()
         .size(Size::Fixed(width), Size::Fixed(SUMMARY_H))
         .align(Align::Center)
-        .gap(4.0);
+        .gap(SPACE_XS);
     line = line.child(
         El::text(
             fit_text(&summary, FS_TINY, (width - action_w - 4.0).max(40.0), false),
@@ -651,8 +652,8 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
                 .checked(!collapsed)
                 .size(Size::Fixed(inner_w), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
-                .padding(edges(4.0, 0.0, 4.0, 0.0))
-                .gap(4.0)
+                .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(
                     row()
@@ -664,7 +665,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
                         .child(crate::view::widgets::disclosure_chevron(
                             format!("search.file.chev.{path}"),
                             !collapsed,
-                            10.0,
+                            ICON_XS,
                             muted(),
                         )),
                 )
@@ -681,9 +682,9 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         );
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(FILE_ROW_H))
-        .padding(edges(ROW_INSET, 0.0, 2.0, 0.0))
+        .padding(edges(ROW_INSET, 0.0, SPACE_2XS, 0.0))
         .align(Align::Center)
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(toggle);
     if replace_open {
         let target = path.to_string();
@@ -743,8 +744,8 @@ fn match_row(
     let label = format!("{path}:{line}");
     let mut match_line = row()
         .size(Size::Fixed(width - ROW_INSET), Size::Fixed(MATCH_ROW_H))
-        .padding(edges(4.0, 0.0, 2.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XS, 0.0, SPACE_2XS, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             El::mono(line_text, FS_TINY, dim())
@@ -760,7 +761,7 @@ fn match_row(
         let replace_path = path.to_string();
         match_line = match_line.child(
             crate::view::widgets::press::Pressable::new(
-                format!("search.replace.match.{}:{}:{}", path, line, column),
+                format!("search.replace.match.{path}:{line}:{column}"),
                 tr("inspector.search.replace_match"),
             )
             .focusable(true)
@@ -832,8 +833,8 @@ fn preview_line(
     let (start, changed) = replaced_stretch(original, preview, column, length);
     row()
         .size(Size::Fixed(width - ROW_INSET), Size::Fixed(PREVIEW_ROW_H))
-        .padding(edges(4.0, 0.0, 2.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XS, 0.0, SPACE_2XS, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             El::mono(arrow.trim().to_owned(), FS_TINY, dim())

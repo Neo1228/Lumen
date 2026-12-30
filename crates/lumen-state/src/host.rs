@@ -60,9 +60,9 @@ impl State {
         self.is_active()
             || self.tooltip_pending()
             || self.image_animation_playing()
-            || self.settings_glide.is_some()
-            || self.viewer_glide.is_some()
-            || (self.scene_snap_scrolls && self.has_pending_io())
+            || self.frame.settings_glide.is_some()
+            || self.frame.viewer_glide.is_some()
+            || (self.host.scene_snap_scrolls && self.has_pending_io())
     }
 
     /// How long the host may sleep before the next idle tick.
@@ -75,6 +75,7 @@ impl State {
         let read = self.background_read_wait();
         let wait = if self.terminal_visible_live() {
             if self
+                .terms
                 .term
                 .session
                 .as_ref()
@@ -91,7 +92,7 @@ impl State {
         };
         let wait = read.map_or(wait, |read| read.min(wait));
         // A read resting after the last one has a time of its own.
-        Some(self.tree.explorer.git_due.map_or(wait, |due| {
+        Some(self.files.tree.explorer.git_due.map_or(wait, |due| {
             due.saturating_duration_since(Instant::now())
                 .max(MIN_WAKE)
                 .min(wait)
@@ -116,7 +117,7 @@ impl State {
 
     /// Next due timer while no source is open.
     fn quiet_poll_interval(&self) -> Duration {
-        let next = if self.edit_mode && self.editor.is_some() {
+        let next = if self.code.edit_mode && self.code.editor.is_some() {
             QUIET_POLL_EDITING
         } else {
             QUIET_POLL
@@ -137,15 +138,16 @@ impl State {
             || self.store.save_requested.is_some()
             || self.store.save_status != SaveStatus::Idle
             || self
+                .terms
                 .term
                 .session
                 .as_ref()
                 .is_some_and(|t| !t.exited && t.quiet_for() < TERMINAL_BURST)
-            || self.tools.lsp.is_some()
-            || self.tools.debug.live()
-            || self.dap.rx.is_some()
+            || self.code.tools.lsp.is_some()
+            || self.code.tools.debug.live()
+            || self.code.dap.rx.is_some()
             || self.info_reads_pending()
-            || self.agents.iter().any(|run| run.rx.is_some())
+            || self.fleet.agents.iter().any(|run| run.rx.is_some())
             || self.tooltip_pending()
             || self.store.spill_job.is_some()
             || crate::view_jobs::pending()
@@ -168,15 +170,15 @@ mod tests {
 
     #[test]
     fn a_background_read_asks_for_no_frames_and_is_polled() {
-        let dir = lumen_core::testutil::TestDir::new("host-read");
+        let dir = lumen_common::testutil::TestDir::new("host-read");
         let mut state = State::new_with_data_dir(dir.join("data"));
-        lumen_core::testutil::wait_for("the startup reads", || {
+        lumen_common::testutil::wait_for("the startup reads", || {
             state.tick();
             !state.has_pending_io()
         });
         let (release, hold) = std::sync::mpsc::channel::<()>();
-        state.tree.explorer.git_job = Some((
-            state.cwd.clone(),
+        state.files.tree.explorer.git_job = Some((
+            state.ws.cwd.clone(),
             lumen_core::jobs::Job::spawn(move || {
                 let _ = hold.recv();
                 Default::default()
@@ -187,7 +189,7 @@ mod tests {
         let wait = state.idle_poll_interval().expect("an interval");
         assert!(wait <= Duration::from_millis(10), "{wait:?}");
         // A snapshot still waits for it.
-        state.scene_snap_scrolls = true;
+        state.host.scene_snap_scrolls = true;
         assert!(state.wants_frames());
         let _ = release.send(());
     }

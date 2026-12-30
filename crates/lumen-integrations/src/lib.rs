@@ -15,10 +15,11 @@ pub use error::IntegrationsError;
 pub mod forge;
 mod http;
 pub mod keepawake;
+pub mod links;
 pub mod oauth;
 pub mod rest;
 #[cfg(test)]
-use lumen_core::testutil::http as testserver;
+use lumen_common::testutil::http as testserver;
 
 pub use http::{PinnedResponse, fetch_once_pinned, fetch_with_limits};
 pub use keepawake::{KeepAwakeGuard, KeepAwakeMode};

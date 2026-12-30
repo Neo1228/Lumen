@@ -6,7 +6,6 @@
 //! asked about one call at a time, a rate limit pauses all of them, and a file one subagent changed
 //! cannot be overwritten by another that has not read it since.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -17,15 +16,20 @@ use lumen_common::ToolStatus;
 use serde_json::Value;
 
 use crate::config::truncate_chars;
-use crate::native::approval::preview_for_call;
-use crate::native::context::head_tail;
 use crate::native::defs::{arg_str, tool_summary};
 use crate::native::gate::Gates;
 use crate::native::paths::resolve_tool_path;
 use crate::types::{
     ApprovalDecision, ApprovalHook, ChatEvent, ChatMessage, ChatRequest, FileChange, HarnessMode,
-    Role, SubagentRef, ToolActivity,
+    Role, SubagentRef,
 };
+
+mod ledger;
+mod running;
+
+use ledger::Ledger;
+pub(super) use ledger::{file_key, targets, written_files};
+use running::{Running, Spent, row};
 
 /// Longest prompt a `task` tool call may pass to a subagent.
 const PROMPT_MAX_BYTES: usize = 32 * 1024;
@@ -33,8 +37,6 @@ const PROMPT_MAX_BYTES: usize = 32 * 1024;
 const RESULT_CHARS: usize = 16_000;
 /// Characters of a subagent's prompt shown to tell it apart from its siblings.
 const LABEL_CHARS: usize = 60;
-/// Characters of what a subagent said that are kept on its row.
-const SAID_KEEP_CHARS: usize = 2_000;
 /// How often the turn looks for a stop while its subagents work.
 const POLL: Duration = Duration::from_millis(25);
 
@@ -69,101 +71,6 @@ struct Shared {
     ledger: Mutex<Ledger>,
     /// No request leaves before this, after a rate limit.
     resume_at: Mutex<Option<Instant>>,
-}
-
-#[derive(Default)]
-struct FileState {
-    /// Changes made to the file by this batch.
-    changes: u64,
-    /// The number of each subagent's latest change.
-    by: HashMap<usize, u64>,
-}
-
-/// Who changed which file, and what each subagent has seen of it.
-#[derive(Default)]
-struct Ledger {
-    files: HashMap<String, FileState>,
-    /// The change count of a file when a subagent last read or wrote it.
-    seen: HashMap<(usize, String), u64>,
-}
-
-impl Ledger {
-    fn read(&mut self, who: usize, file: String) {
-        let changes = self.files.get(&file).map_or(0, |state| state.changes);
-        self.seen.insert((who, file), changes);
-    }
-
-    /// Another subagent that changed `file` since `who` last saw it.
-    fn unseen_by(&self, who: usize, file: &str) -> Option<usize> {
-        let seen = self
-            .seen
-            .get(&(who, file.to_owned()))
-            .copied()
-            .unwrap_or_default();
-        self.files
-            .get(file)?
-            .by
-            .iter()
-            .find(|(by, change)| **by != who && **change > seen)
-            .map(|(by, _)| *by)
-    }
-
-    fn wrote(&mut self, who: usize, file: String) {
-        // A command can change a file its subagent never read; that one stays out of date.
-        let current = self.unseen_by(who, &file).is_none();
-        let state = self.files.entry(file.clone()).or_default();
-        state.changes += 1;
-        state.by.insert(who, state.changes);
-        if current {
-            let changes = state.changes;
-            self.seen.insert((who, file), changes);
-        }
-    }
-}
-
-/// One spelling per file. The default file systems of macOS and Windows ignore case.
-pub(super) fn file_key(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    if cfg!(any(target_os = "macos", windows)) {
-        text.to_lowercase()
-    } else {
-        text.into_owned()
-    }
-}
-
-/// Every file a patch call writes, as the patch names it. The preview shows only the first
-/// ones; rules and protected files have to see all of them.
-pub(super) fn written_files(root: &Path, name: &str, args: &Value) -> Vec<String> {
-    let Some(preview) = preview_for_call(root, HarnessMode::Full, name, args)
-        .ok()
-        .flatten()
-    else {
-        return Vec::new();
-    };
-    if preview.truncated {
-        return super::patch::planned_paths(root, args);
-    }
-    preview.files.into_iter().map(|file| file.path).collect()
-}
-
-/// The files a call is about to change, as far as its arguments tell.
-pub(super) fn targets(root: &Path, name: &str, args: &Value) -> Vec<String> {
-    let resolve = |path: &str| {
-        resolve_tool_path(root, path, true)
-            .ok()
-            .map(|path| file_key(&path))
-    };
-    match name {
-        "write_file" | "replace_in_file" => arg_str(args, "path")
-            .and_then(resolve)
-            .into_iter()
-            .collect(),
-        "apply_patch" | "edit" => written_files(root, name, args)
-            .iter()
-            .filter_map(|path| resolve(path))
-            .collect(),
-        _ => Vec::new(),
-    }
 }
 
 /// One subagent's link to the batch it runs in.
@@ -354,6 +261,7 @@ fn prepare(args: &Value, parent: &ChatRequest, root: &Path, number: usize) -> Re
         role: Role::User,
         content: prompt.to_string(),
         images: Vec::new(),
+        rounds: Vec::new(),
     }];
     let line = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok(Job {
@@ -388,152 +296,6 @@ pub(super) struct TaskResult {
 enum Report {
     Event(usize, ChatEvent),
     Finished(usize, Result<String, String>),
-}
-
-/// Tokens and cost of one subagent so far.
-#[derive(Default)]
-struct Spent {
-    input: u64,
-    output: u64,
-    cost: f64,
-}
-
-/// The turn's view of one running subagent.
-struct Running {
-    row_id: String,
-    detail: String,
-    /// Provider and model, to price usage the server reports without a cost.
-    priced_as: (String, String),
-    cancel: Arc<AtomicBool>,
-    spent: Spent,
-    /// Text of the message the subagent is writing.
-    said: String,
-    messages: usize,
-    /// Its calls that have not reported an end.
-    open: Vec<ToolActivity>,
-}
-
-fn row(id: String, parent: &str, name: &str, detail: String, status: ToolStatus) -> ToolActivity {
-    ToolActivity {
-        id,
-        parent: parent.to_owned(),
-        name: name.to_owned(),
-        detail,
-        status,
-        result: String::new(),
-    }
-}
-
-impl Running {
-    /// The row of the message being written, when there is one.
-    fn said_row(&self, status: ToolStatus) -> Option<ToolActivity> {
-        let text = self.said.trim();
-        if text.is_empty() {
-            return None;
-        }
-        let line = text.lines().last().unwrap_or_default();
-        let mut said = row(
-            format!("{}/say{}", self.row_id, self.messages),
-            &self.row_id,
-            crate::SUBAGENT_MESSAGE,
-            truncate_chars(line, 160),
-            status,
-        );
-        said.result = head_tail(text, SAID_KEEP_CHARS);
-        Some(said)
-    }
-
-    fn end_message(&mut self, emit: &mut dyn FnMut(ChatEvent)) {
-        if let Some(said) = self.said_row(ToolStatus::Done) {
-            emit(ChatEvent::Tool(said));
-            self.messages += 1;
-        }
-        self.said.clear();
-    }
-
-    fn usage_row(&self, status: ToolStatus) -> ToolActivity {
-        row(
-            format!("{}/usage", self.row_id),
-            &self.row_id,
-            crate::SUBAGENT_USAGE,
-            format!(
-                "{} {} {:.6}",
-                self.spent.input, self.spent.output, self.spent.cost
-            ),
-            status,
-        )
-    }
-
-    /// One event of the subagent, passed on as the turn's own.
-    fn forward(&mut self, event: ChatEvent, emit: &mut dyn FnMut(ChatEvent)) {
-        match event {
-            ChatEvent::Delta(delta) => {
-                self.said.push_str(&delta);
-                if let Some(said) = self.said_row(ToolStatus::Running) {
-                    emit(ChatEvent::Tool(said));
-                }
-            }
-            ChatEvent::Tool(mut tool) => {
-                self.end_message(emit);
-                tool.id = format!("{}/{}", self.row_id, tool.id);
-                tool.parent.clone_from(&self.row_id);
-                self.open.retain(|open| open.id != tool.id);
-                if tool.status == ToolStatus::Running {
-                    self.open.push(tool.clone());
-                }
-                emit(ChatEvent::Tool(tool));
-            }
-            event @ (ChatEvent::FileChange(_) | ChatEvent::ResponseHeaders(_)) => emit(event),
-            event @ (ChatEvent::Usage { .. } | ChatEvent::RoutedUsage { .. }) => {
-                self.add_usage(&event);
-                emit(event);
-                emit(ChatEvent::Tool(self.usage_row(ToolStatus::Running)));
-            }
-            // The subagent's end arrives as its result; the rest is not the turn's to show.
-            _ => {}
-        }
-    }
-
-    fn add_usage(&mut self, event: &ChatEvent) {
-        let (model, input_tokens, output_tokens, cached_input_tokens, cost_usd) = match event {
-            ChatEvent::Usage {
-                input_tokens,
-                output_tokens,
-                cached_input_tokens,
-                cost_usd,
-            } => (
-                &self.priced_as.1,
-                *input_tokens,
-                *output_tokens,
-                *cached_input_tokens,
-                *cost_usd,
-            ),
-            ChatEvent::RoutedUsage {
-                model,
-                input_tokens,
-                output_tokens,
-                cached_input_tokens,
-                cost_usd,
-                ..
-            } => (
-                model,
-                *input_tokens,
-                *output_tokens,
-                *cached_input_tokens,
-                *cost_usd,
-            ),
-            _ => return,
-        };
-        self.spent.cost += if cost_usd > 0.0 {
-            cost_usd
-        } else {
-            crate::model_table::model_info(&self.priced_as.0, model)
-                .pricing
-                .cost_usd(input_tokens, cached_input_tokens, output_tokens)
-        };
-        self.spent.input = self.spent.input.saturating_add(input_tokens);
-        self.spent.output = self.spent.output.saturating_add(output_tokens);
-    }
 }
 
 /// Sends the end of a subagent even when its thread unwinds.
@@ -740,6 +502,7 @@ impl Batch<'_> {
                     if matches!(
                         event,
                         ChatEvent::FileChange(_)
+                            | ChatEvent::CacheWrite { .. }
                             | ChatEvent::Usage { .. }
                             | ChatEvent::RoutedUsage { .. }
                     ) {
@@ -884,6 +647,7 @@ fn start(
             priced_as: (batch.request.provider.clone(), batch.request.model.clone()),
             cancel: Arc::clone(&cancel),
             spent: Spent::default(),
+            cache_write: 0,
             said: String::new(),
             messages: 0,
             open: Vec::new(),

@@ -11,8 +11,8 @@ use lumen_workspace::search::{
 };
 
 use crate::State;
-use crate::files::{is_secret_component, is_secret_path};
 use crate::status::StatusMessage;
+use lumen_common::secret_paths::{is_secret_component, is_secret_path};
 
 /// Most files one replace run may change.
 const MAX_REPLACE_FILES: usize = 500;
@@ -202,28 +202,28 @@ fn run_apply(
             break;
         }
         let Some(full) = resolve_file(&root, &path) else {
-            outcome.errors.push(crate::i18n::tr_with(
+            outcome.errors.push(lumen_i18n::tr_with(
                 "korean.msg.skipped_outside_workspace_secret_or_unre",
                 &[("path", &path)],
             ));
             continue;
         };
         let Ok(meta) = fs::metadata(&full) else {
-            outcome.errors.push(crate::i18n::tr_with(
+            outcome.errors.push(lumen_i18n::tr_with(
                 "korean.msg.cannot_inspect",
                 &[("path", &path)],
             ));
             continue;
         };
         if meta.len() > MAX_FILE_BYTES {
-            outcome.errors.push(crate::i18n::tr_with(
+            outcome.errors.push(lumen_i18n::tr_with(
                 "korean.msg.skipped_larger_than_5_mb",
                 &[("path", &path)],
             ));
             continue;
         }
         let Ok(text) = fs::read_to_string(&full) else {
-            outcome.errors.push(crate::i18n::tr_with(
+            outcome.errors.push(lumen_i18n::tr_with(
                 "korean.msg.skipped_not_utf_8_text",
                 &[("path", &path)],
             ));
@@ -239,9 +239,10 @@ fn run_apply(
             Ok(Some(replaced)) => replaced,
             Ok(None) => continue,
             Err(error) => {
-                outcome
-                    .errors
-                    .push(format!("{path}: {}", crate::error_text::localize(&error)));
+                outcome.errors.push(format!(
+                    "{path}: {}",
+                    lumen_i18n::error_text::localize(&error)
+                ));
                 continue;
             }
         };
@@ -249,7 +250,7 @@ fn run_apply(
             continue;
         }
         if lumen_core::fsutil::write_atomic(&full, new_text.as_bytes()).is_err() {
-            outcome.errors.push(crate::i18n::tr_with(
+            outcome.errors.push(lumen_i18n::tr_with(
                 "korean.msg.cannot_write",
                 &[("path", &path)],
             ));
@@ -271,7 +272,7 @@ fn run_undo(root: PathBuf, files: Vec<ReplacedFile>) -> ReplaceOutcome {
     let mut outcome = ReplaceOutcome::empty();
     for file in files {
         let Some(full) = resolve_file(&root, &file.path) else {
-            outcome.errors.push(crate::i18n::tr_with(
+            outcome.errors.push(lumen_i18n::tr_with(
                 "korean.msg.skipped_outside_workspace_secret_or_unre_2",
                 &[("a1", &file.path)],
             ));
@@ -279,14 +280,14 @@ fn run_undo(root: PathBuf, files: Vec<ReplacedFile>) -> ReplaceOutcome {
         };
         let now = fs::read(&full).map(|bytes| lumen_common::hash::sha256_hex(&bytes));
         if !now.is_ok_and(|now| now == file.written) {
-            outcome.errors.push(crate::i18n::tr_with(
+            outcome.errors.push(lumen_i18n::tr_with(
                 "state.msg.replace_undo_kept_later_edits",
                 &[("path", &file.path)],
             ));
             continue;
         }
         if lumen_core::fsutil::write_atomic(&full, file.before.as_bytes()).is_err() {
-            outcome.errors.push(crate::i18n::tr_with(
+            outcome.errors.push(lumen_i18n::tr_with(
                 "korean.msg.cannot_write_2",
                 &[("a1", &file.path)],
             ));
@@ -301,6 +302,7 @@ impl State {
     /// Replace the one match at `path:line:column` (its length comes from the results).
     pub fn search_apply_match(&mut self, path: &str, line: u32, column: u32) {
         let shown = self
+            .files
             .search_panel
             .results
             .iter()
@@ -312,7 +314,7 @@ impl State {
             })
             .cloned();
         let Some(shown) = shown else {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.that_match_is_no_longer_in_the_results",
             ));
             return;
@@ -334,13 +336,14 @@ impl State {
     /// Replace every match in every result file.
     pub fn search_apply_all(&mut self) {
         let paths: Vec<String> = self
+            .files
             .search_panel
             .results
             .iter()
             .map(|file| file.path.clone())
             .collect();
         if paths.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_matches_to_replace"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_matches_to_replace"));
             return;
         }
         self.spawn_replace(ReplaceTarget::Paths(paths));
@@ -348,56 +351,57 @@ impl State {
 
     /// Put back every file the last apply wrote. Uses the checkpoint before the replace.
     pub fn search_undo_replace(&mut self) {
-        if self.search_panel.replace_job.is_some() {
+        if self.files.search_panel.replace_job.is_some() {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.replace_is_already_running"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.replace_is_already_running"));
             return;
         }
-        let Some(checkpoint) = self.search_panel.checkpoint.clone() else {
+        let Some(checkpoint) = self.files.search_panel.checkpoint.clone() else {
             self.status = StatusMessage::info(crate::status::nothing_to_undo());
             return;
         };
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
-        let files = checkpoint.files.clone();
-        self.search_panel.replace_job = Some(ReplaceJob {
-            job: Job::spawn(crate::i18n::inherit(move || run_undo(root, files))),
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
+        let files = checkpoint.files;
+        self.files.search_panel.replace_job = Some(ReplaceJob {
+            job: Job::spawn(lumen_i18n::inherit(move || run_undo(root, files))),
             kind: ReplaceKind::Undo,
         });
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.restoring_files"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.restoring_files"));
     }
 
     fn spawn_replace(&mut self, target: ReplaceTarget) {
-        if self.search_panel.replace_job.is_some() {
+        if self.files.search_panel.replace_job.is_some() {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.replace_is_already_running"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.replace_is_already_running"));
             return;
         }
         let options = self.search_options();
         if options.query.trim().is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_replace"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_replace"));
             return;
         }
         if let Err(error) = Replacer::new(&options, String::new()) {
             self.report_invalid_pattern(&error);
             return;
         }
-        let replacement = self.search_panel.replacement.text().to_owned();
+        let replacement = self.files.search_panel.replacement.text().to_owned();
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let count = match &target {
             ReplaceTarget::Match { .. } => 1,
             ReplaceTarget::File(path) => self
+                .files
                 .search_panel
                 .results
                 .iter()
                 .find(|file| file.path == *path)
                 .map_or(0, |file| file.matches.len()),
-            ReplaceTarget::Paths(_) => self.search_panel.match_count(),
+            ReplaceTarget::Paths(_) => self.files.search_panel.match_count(),
         };
         let tracker = self.authorship_tracker();
-        self.search_panel.replace_job = Some(ReplaceJob {
-            job: Job::spawn(crate::i18n::inherit(move || {
+        self.files.search_panel.replace_job = Some(ReplaceJob {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 let outcome = run_apply(root.clone(), options, target, replacement);
                 if let Some(tracker) = tracker {
                     for file in &outcome.changed {
@@ -408,18 +412,18 @@ impl State {
             })),
             kind: ReplaceKind::Apply,
         });
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.replacing_count_matches",
             &[(
                 "count",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
             )],
         ));
     }
 
     /// Drain the replacement job; `true` when it finished.
     pub(crate) fn poll_search_replace(&mut self) -> bool {
-        let Some(job) = self.search_panel.replace_job.as_ref() else {
+        let Some(job) = self.files.search_panel.replace_job.as_ref() else {
             return false;
         };
         let outcome = match job.job.poll() {
@@ -427,12 +431,12 @@ impl State {
             JobPoll::Done(outcome) => Some(outcome),
             JobPoll::Lost => None,
         };
-        let Some(job) = self.search_panel.replace_job.take() else {
+        let Some(job) = self.files.search_panel.replace_job.take() else {
             return false;
         };
         let Some(outcome) = outcome else {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.replace_stopped_unexpectedly"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.replace_stopped_unexpectedly"));
             return true;
         };
         match job.kind {
@@ -445,91 +449,86 @@ impl State {
     fn finish_apply(&mut self, outcome: ReplaceOutcome) {
         let changed = outcome.changed.len();
         if !outcome.changed.is_empty() {
-            self.search_panel.checkpoint = Some(ReplaceCheckpoint {
+            self.files.search_panel.checkpoint = Some(ReplaceCheckpoint {
                 files: outcome.changed,
                 replacements: outcome.replacements,
             });
         }
         let error = outcome.errors.first();
         let mut text = if outcome.replacements == 0 {
-            crate::i18n::tr("state.msg.no_matches_replaced")
+            lumen_i18n::tr("state.msg.no_matches_replaced")
         } else {
             let m = if outcome.replacements == 1 {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.n_match",
                     &[(
                         "n",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.replacements))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(outcome.replacements))),
                     )],
                 )
             } else {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "a11y_i18n.plural.state.msg.n_matches",
                     &[(
                         "n",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.replacements))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(outcome.replacements))),
                     )],
                 )
             };
             let f = if changed == 1 {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.n_file",
                     &[(
                         "n",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&changed)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&changed)),
                     )],
                 )
             } else {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "a11y_i18n.plural.state.msg.n_files",
                     &[(
                         "n",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&changed)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&changed)),
                     )],
                 )
             };
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.replaced_matches_in_files",
                 &[
                     (
                         "matches",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&m)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&m)),
                     ),
-                    (
-                        "files",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&f)),
-                    ),
+                    ("files", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&f))),
                 ],
             )
         };
         if outcome.stopped {
-            text.push_str(&crate::i18n::tr(
-                "state.msg.stopped_at_the_checkpoint_limit",
-            ));
+            text.push_str(&lumen_i18n::tr("state.msg.stopped_at_the_checkpoint_limit"));
         }
         if let Some(error) = error {
             if outcome.errors.len() > 1 {
-                text.push_str(&crate::i18n::tr_args(
+                text.push_str(&lumen_i18n::tr_args(
                     "state.msg.error_n_more",
                     &[
                         (
                             "error",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                         ),
                         (
                             "n",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(outcome.errors.len() - 1),
                             )),
                         ),
                     ],
                 ));
             } else {
-                text.push_str(&crate::i18n::tr_args(
+                text.push_str(&lumen_i18n::tr_args(
                     "state.msg.error",
                     &[(
                         "error",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                     )],
                 ));
             }
@@ -548,42 +547,39 @@ impl State {
 
     fn finish_undo(&mut self, outcome: ReplaceOutcome) {
         if outcome.restored > 0 {
-            self.search_panel.checkpoint = None;
+            self.files.search_panel.checkpoint = None;
         }
         let mut text = if outcome.restored == 0 {
-            crate::i18n::tr("state.msg.nothing_restored")
+            lumen_i18n::tr("state.msg.nothing_restored")
         } else {
             let f = if outcome.restored == 1 {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.n_file",
                     &[(
                         "n",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.restored))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(outcome.restored))),
                     )],
                 )
             } else {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "a11y_i18n.plural.state.msg.n_files",
                     &[(
                         "n",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.restored))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(outcome.restored))),
                     )],
                 )
             };
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.restored_files",
-                &[(
-                    "files",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&f)),
-                )],
+                &[("files", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&f)))],
             )
         };
         if let Some(error) = outcome.errors.first() {
-            text.push_str(&crate::i18n::tr_args(
+            text.push_str(&lumen_i18n::tr_args(
                 "state.msg.error",
                 &[(
                     "error",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                 )],
             ));
         }
@@ -600,7 +596,7 @@ impl State {
     /// The preview line for a match when preview is on: the displayed line with that match
     /// replaced. `None` when preview is off, replace is closed, or the match no longer matches.
     pub fn search_preview_for(&self, m: &SearchMatch) -> Option<String> {
-        if !self.search_panel.preview || !self.search_panel.replace_open {
+        if !self.files.search_panel.preview || !self.files.search_panel.replace_open {
             return None;
         }
         let options = self.search_options();
@@ -610,9 +606,9 @@ impl State {
         if options.structural {
             return structural_preview(m);
         }
-        let replacement = self.search_panel.replacement.text();
+        let replacement = self.files.search_panel.replacement.text();
         // Every listed row asks, so the pattern is compiled once per set of options.
-        let mut cache = self.search_panel.preview_pattern.borrow_mut();
+        let mut cache = self.files.search_panel.preview_pattern.borrow_mut();
         if cache.as_ref().is_none_or(|(known, _)| *known != options) {
             let pattern = LinePattern::new(&options).ok();
             *cache = Some((options, pattern));
@@ -656,7 +652,7 @@ mod undo_tests {
 
     #[test]
     fn replacing_one_match_leaves_a_line_that_no_longer_reads_as_listed() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-replace", "stale");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-replace", "stale");
         fs::write(dir.join("a.txt"), "keep old\n").expect("write");
         let shown = SearchMatch {
             line: 1,
@@ -684,7 +680,7 @@ mod undo_tests {
 
     #[test]
     fn a_structural_rewrite_applies_across_lines_and_can_be_undone() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-replace", "structural");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-replace", "structural");
         let source = "fn f() {\n    a\n        .map(g)\n        .unwrap_or(false);\n}\n";
         fs::write(dir.join("a.rs"), source).expect("write");
         fs::write(dir.join("a.md"), source).expect("write");
@@ -708,7 +704,7 @@ mod undo_tests {
 
     #[test]
     fn undo_leaves_a_file_edited_after_the_replace() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-replace", "undo");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-replace", "undo");
         fs::write(dir.join("a.txt"), "old\nkeep\n").expect("write");
         let done = run_apply(
             dir.to_path_buf(),

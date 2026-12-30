@@ -112,7 +112,7 @@ pub fn copy_includes(root: &Path, dest: &Path) {
 /// Copy repository files matched by the include globs of `.lumen/repo.json` into `dest`.
 /// Symlinks, `.git`, `target` and `node_modules` are skipped, existing files are never
 /// overwritten, and at most 500 files are copied.
-pub fn copy_globs(root: &Path, dest: &Path, patterns: &[String]) {
+pub(crate) fn copy_globs(root: &Path, dest: &Path, patterns: &[String]) {
     if patterns.is_empty() || !root.is_dir() || !dest.is_dir() {
         return;
     }
@@ -227,7 +227,7 @@ fn copy_tree_bounded(src: &Path, dst: &Path, copied: &mut usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn destination_is_a_sibling_of_the_repository() {
@@ -273,7 +273,7 @@ mod tests {
 #[cfg(all(test, unix))]
 mod include_tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn an_include_that_passes_through_a_symlinked_directory_is_not_copied() {

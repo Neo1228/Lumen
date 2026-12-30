@@ -16,6 +16,7 @@ fn test_request(provider: &str, model: &str) -> ChatRequest {
             role: Role::User,
             content: "Say OK".to_string(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         ..ChatRequest::for_test()
     }

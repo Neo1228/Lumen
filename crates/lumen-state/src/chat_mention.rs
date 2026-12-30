@@ -70,13 +70,13 @@ pub fn mention_token_at(text: &str, caret: usize) -> Option<(usize, usize, Strin
 
 impl State {
     pub(crate) fn mention_token(&self) -> Option<(usize, usize, String)> {
-        if !self.preedit.is_empty() || self.searching {
+        if !self.composer.preedit.is_empty() || self.chats.searching {
             return None;
         }
-        let token = mention_token_at(&self.draft, self.cursor)?;
-        if let Some((at, text)) = &self.mention_popup.dismissed
+        let token = mention_token_at(&self.composer.draft, self.composer.cursor)?;
+        if let Some((at, text)) = &self.composer.mention_popup.dismissed
             && *at == token.0
-            && *text == self.draft[token.0..token.1]
+            && *text == self.composer.draft[token.0..token.1]
         {
             return None;
         }
@@ -108,8 +108,8 @@ impl State {
             return self.remote_mention_paths(&self.mention_query()).is_some();
         }
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
-        self.quick_root.as_deref() == Some(root.as_path())
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
+        self.palette.quick_root.as_deref() == Some(root.as_path())
     }
 
     /// Files matching the `@token` at the caret, best first (empty when there is no token, the
@@ -141,18 +141,18 @@ impl State {
         }
         let key = (
             query.clone(),
-            self.quick_index.tracked.len() + self.quick_index.ignored.len(),
-            self.recent_files.len(),
+            self.palette.quick_index.tracked.len() + self.palette.quick_index.ignored.len(),
+            self.ws.recent_files.len(),
         );
-        if let Some((cached, rows)) = &*self.mention_popup.cache.borrow()
+        if let Some((cached, rows)) = &*self.composer.mention_popup.cache.borrow()
             && *cached == key
         {
             return rows.clone();
         }
         let rows: Vec<MentionRow> = lumen_workspace::quick::rank(
-            &self.quick_index,
+            &self.palette.quick_index,
             &query,
-            &self.recent_files,
+            &self.ws.recent_files,
             MENTION_ROWS * 4,
         )
         .into_iter()
@@ -170,7 +170,7 @@ impl State {
             }
         })
         .collect();
-        *self.mention_popup.cache.borrow_mut() = Some((key, rows.clone()));
+        *self.composer.mention_popup.cache.borrow_mut() = Some((key, rows.clone()));
         rows
     }
 
@@ -178,7 +178,10 @@ impl State {
     #[must_use]
     pub fn mention_popup_selected(&self) -> usize {
         let len = self.mention_popup_rows().len();
-        self.mention_popup.selected.min(len.saturating_sub(1))
+        self.composer
+            .mention_popup
+            .selected
+            .min(len.saturating_sub(1))
     }
 
     /// Insert row `index` in place of the token at the caret.
@@ -191,7 +194,7 @@ impl State {
         };
         let insert = format!("@{} ", row.path);
         // A space that already follows the token is reused.
-        let end = if self.draft[end..].starts_with(' ') {
+        let end = if self.composer.draft[end..].starts_with(' ') {
             end + 1
         } else {
             end
@@ -200,8 +203,8 @@ impl State {
             field.select(start..end);
             field.insert(&insert);
         });
-        self.mention_popup.selected = 0;
-        self.mention_popup.last_query = None;
+        self.composer.mention_popup.selected = 0;
+        self.composer.mention_popup.last_query = None;
         self.focus_composer();
     }
 
@@ -213,20 +216,22 @@ impl State {
             if matches!(key, KeyInput::Escape)
                 && let Some((start, end, _)) = self.mention_token()
             {
-                self.mention_popup.dismissed = Some((start, self.draft[start..end].to_owned()));
-                self.mention_popup.selected = 0;
+                self.composer.mention_popup.dismissed =
+                    Some((start, self.composer.draft[start..end].to_owned()));
+                self.composer.mention_popup.selected = 0;
                 return true;
             }
             return false;
         }
-        let current = self.mention_popup.selected.min(len - 1);
+        let current = self.composer.mention_popup.selected.min(len - 1);
         match key {
             KeyInput::Up => {
-                self.mention_popup.selected = if current == 0 { len - 1 } else { current - 1 };
+                self.composer.mention_popup.selected =
+                    if current == 0 { len - 1 } else { current - 1 };
                 true
             }
             KeyInput::Down => {
-                self.mention_popup.selected = (current + 1) % len;
+                self.composer.mention_popup.selected = (current + 1) % len;
                 true
             }
             KeyInput::Tab | KeyInput::Enter => {
@@ -235,9 +240,10 @@ impl State {
             }
             KeyInput::Escape => {
                 if let Some((start, end, _)) = self.mention_token() {
-                    self.mention_popup.dismissed = Some((start, self.draft[start..end].to_owned()));
+                    self.composer.mention_popup.dismissed =
+                        Some((start, self.composer.draft[start..end].to_owned()));
                 }
-                self.mention_popup.selected = 0;
+                self.composer.mention_popup.selected = 0;
                 true
             }
             _ => false,
@@ -248,21 +254,21 @@ impl State {
     /// the query changed. True when the view should repaint.
     pub(crate) fn poll_mention_popup(&mut self) -> bool {
         let Some((_, _, query)) = self.mention_token() else {
-            if self.mention_popup.last_query.take().is_some() {
-                self.mention_popup.selected = 0;
+            if self.composer.mention_popup.last_query.take().is_some() {
+                self.composer.mention_popup.selected = 0;
                 return true;
             }
             return false;
         };
         let mut changed = false;
-        if self.mention_popup.last_query.as_deref() != Some(query.as_str()) {
-            self.mention_popup.last_query = Some(query);
-            self.mention_popup.selected = 0;
+        if self.composer.mention_popup.last_query.as_deref() != Some(query.as_str()) {
+            self.composer.mention_popup.last_query = Some(query);
+            self.composer.mention_popup.selected = 0;
             changed = true;
         }
         if !self.mention_index_ready() {
-            let root =
-                lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            let root = lumen_common::paths::canonicalize(&self.ws.cwd)
+                .unwrap_or_else(|_| self.ws.cwd.clone());
             self.start_quick_job(&root, false);
             changed = true;
         }
@@ -273,13 +279,13 @@ impl State {
 impl State {
     fn scene_mention_files(&mut self, draft: &str, files: &[&str]) {
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
-        self.quick_index.tracked = files.iter().map(|file| (*file).to_string()).collect();
-        self.quick_index.ignored.clear();
-        self.quick_root = Some(root);
-        self.draft = draft.into();
-        self.cursor = self.draft.len();
-        self.mention_popup.selected = 0;
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
+        self.palette.quick_index.tracked = files.iter().map(|file| (*file).to_string()).collect();
+        self.palette.quick_index.ignored.clear();
+        self.palette.quick_root = Some(root);
+        self.composer.draft = draft.into();
+        self.composer.caret_to_end();
+        self.composer.mention_popup.selected = 0;
     }
 
     /// Scene: very long file names and deep folders, many rows.
@@ -295,7 +301,7 @@ impl State {
                 "re.rs",
             ],
         );
-        self.mention_popup.selected = 1;
+        self.composer.mention_popup.selected = 1;
     }
 
     /// Scene: Korean file names.

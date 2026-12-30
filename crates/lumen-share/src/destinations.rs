@@ -616,7 +616,10 @@ fn is_loopback_host(host: &str) -> bool {
 }
 
 /// Validate a base URL for API calls: HTTPS, or loopback HTTP for local testing and self-hosting.
-pub fn validate_base_url(raw: &str, allow_loopback_http: bool) -> Result<String, ShareError> {
+pub(crate) fn validate_base_url(
+    raw: &str,
+    allow_loopback_http: bool,
+) -> Result<String, ShareError> {
     let (scheme, host, port, target) = lumen_common::web_policy::split_url(raw)
         .map_err(|err| ShareError::Config(format!("invalid base URL: {err}")))?;
     if target != "/" {
@@ -895,8 +898,8 @@ mod tests {
         .0
     }
 
-    fn temp_dir(label: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-share", label)
+    fn temp_dir(label: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-share", label)
     }
 
     #[test]
@@ -995,7 +998,7 @@ mod tests {
         });
         let dest = S3Destination {
             config: S3Config {
-                endpoint: base.clone(),
+                endpoint: base,
                 bucket: "bucket".into(),
                 region: "us-east-1".into(),
                 access_key: "AKID".into(),

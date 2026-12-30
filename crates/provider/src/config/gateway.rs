@@ -382,9 +382,7 @@ pub(crate) fn direct_api_models(provider: &str) -> Vec<(String, String)> {
 pub(crate) fn default_direct_models(provider: &str) -> Vec<(String, String)> {
     match provider {
         "anthropic" => vec![
-            // Current ids, read 2026-12-28 from
-            // <https://platform.claude.com/docs/en/models/overview>. Sonnet 4.5 and Opus 4.1 are
-            // retired on Anthropic's own API.
+            // Current ids. Sonnet 4.5 and Opus 4.1 are retired on Anthropic's own API.
             (
                 "claude-sonnet-5-6".to_string(),
                 "Claude Sonnet 5.6".to_string(),
@@ -396,7 +394,7 @@ pub(crate) fn default_direct_models(provider: &str) -> Vec<(String, String)> {
             ),
         ],
         // The documented replacements of the 2.5 names, which the API has routed to them since
-        // 2026-12-01 (<https://ai.google.dev/gemini-api/docs/deprecations>).
+        // 2026-12-01.
         "gemini" => vec![
             (
                 "gemini-3.8-flash".to_string(),

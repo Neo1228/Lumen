@@ -3,7 +3,8 @@
 use crate::view::i18n::tr;
 use crate::view::lift;
 use crate::view::prelude::*;
-use crate::view::theme::sidebar_surface;
+use crate::view::theme::{Elevation, sidebar_surface};
+use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::{overlay_root, scrim};
 
 /// Scrim alpha: enough to show the chat is behind the panel, not enough to hide it.
@@ -19,6 +20,7 @@ pub(in crate::view) fn inspector_drawer(
 ) -> El {
     let rtl = crate::view::i18n::is_rtl();
     let x = if rtl { 0.0 } else { width - panel_w };
+    let edge = if rtl { Side::Left } else { Side::Right };
     overlay_root(width, area_h)
         .absolute(0.0, top)
         .child(scrim(
@@ -33,7 +35,8 @@ pub(in crate::view) fn inspector_drawer(
             col()
                 .size(Size::Fixed(panel_w), Size::Fixed(area_h))
                 .fill(sidebar_surface())
-                .shadow(lumen_framework::Shadow::sm())
+                .shadow(Elevation::Raised.shadow())
+                .enter(enter::drawer("inspector.drawer", edge))
                 .child(panel)
                 .absolute(x, 0.0),
         )

@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::native::{ToolScope, tool_definitions_for, user_input_definitions};
+use crate::registry::table::{BuiltinTools, lookup};
 
 /// Estimated tokens of the built-in tool definitions a turn of `provider`/`model` sends; `0` for
 /// providers that offer none. MCP tools, and the browser and computer tools a turn may not be
@@ -14,16 +15,17 @@ pub fn tool_definition_tokens(provider: &str, model: &str, plan: bool) -> usize 
         browser: false,
         computer: false,
     };
-    let definitions = match provider {
-        "lumen-native" | "openai" => tool_definitions_for(&[], true, scope),
-        "anthropic" | "gemini" => match tool_definitions_for(&[], false, scope) {
+    let tools = lookup(provider).map_or(BuiltinTools::None, |row| row.tools);
+    let definitions = match tools {
+        BuiltinTools::Native => tool_definitions_for(&[], true, scope),
+        BuiltinTools::Direct => match tool_definitions_for(&[], false, scope) {
             Value::Array(mut items) => {
                 items.extend(user_input_definitions());
                 Value::Array(items)
             }
             other => other,
         },
-        _ => return 0,
+        BuiltinTools::None => return 0,
     };
     crate::estimate_tokens(provider, model, &definitions.to_string())
 }

@@ -178,27 +178,12 @@ pub fn find_tool(search_dirs: &[PathBuf]) -> Option<(PdfTool, PathBuf)> {
     for tool in [PdfTool::Pdftoppm, PdfTool::Mutool, PdfTool::QuickLook] {
         for dir in search_dirs {
             let candidate = dir.join(tool.program());
-            if is_executable(&candidate) {
+            if lumen_core::proc::is_program(&candidate) {
                 return Some((tool, candidate));
             }
         }
     }
     None
-}
-
-fn is_executable(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
 }
 
 /// A renderer invocation and the PNG file it produces.
@@ -273,7 +258,7 @@ pub fn render_plan(
                 args: vec![
                     "-t".to_owned(),
                     "-s".to_owned(),
-                    ((dpi as u64 * 8).min(4096)).to_string(),
+                    ((u64::from(dpi) * 8).min(4096)).to_string(),
                     "-o".to_owned(),
                     out_dir.to_string_lossy().into_owned(),
                     pdf.to_string_lossy().into_owned(),
@@ -287,6 +272,7 @@ pub fn render_plan(
 /// Run a plan and return the PNG bytes; the temporary output file is removed.
 pub fn run_plan(plan: &RenderPlan) -> Result<Vec<u8>, String> {
     let mut command = lumen_core::proc::command(&plan.program);
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
     command
         .args(&plan.args)
         .stdin(Stdio::null())
@@ -416,7 +402,7 @@ impl PdfPageCache {
 mod tests {
     use super::*;
     #[cfg(unix)]
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     const PDF_BYTES: &[u8] = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R >> endobj\n5 0 obj << /Title (Quarterly \\(draft\\) report) /Encrypt 1 0 R >> endobj\n";
 
@@ -427,6 +413,23 @@ mod tests {
         assert_eq!(info.version.as_deref(), Some("1.7"));
         assert_eq!(info.title.as_deref(), Some("Quarterly (draft) report"));
         assert!(info.encrypted);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_renderer_gets_no_lumen_secret() {
+        use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+        if rerun_with_secrets(module_path!(), "the_renderer_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = TestDir::new("pdf-env");
+        let plan = RenderPlan {
+            program: env_dumper(&dir),
+            args: Vec::new(),
+            output: dir.join("page.png"),
+        };
+        assert!(run_plan(&plan).is_err(), "the probe writes no PNG");
+        assert_clean(&dir);
     }
 
     #[cfg(unix)]

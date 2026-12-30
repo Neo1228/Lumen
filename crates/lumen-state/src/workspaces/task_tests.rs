@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use lumen_core::testutil::{TestDir, git, init_repo};
+use lumen_common::testutil::{TestDir, git, init_repo};
 use lumen_input::KeyInput;
 
 use super::create::WorkspaceAgent;
@@ -37,8 +37,8 @@ fn repo(root: &TestDir, name: &str) -> PathBuf {
 
 fn state_on(dir: &TestDir, cwd: &Path) -> State {
     let mut state = State::new_with_data_dir(dir.join("data"));
-    state.provider = "missing-provider".into();
-    state.model = "missing-model".into();
+    state.models.provider = "missing-provider".into();
+    state.models.model = "missing-model".into();
     state.set_workspace(cwd);
     state.enable_nav_scans();
     state
@@ -46,9 +46,9 @@ fn state_on(dir: &TestDir, cwd: &Path) -> State {
 
 /// Open the creation dialog on `primary` with `also` chosen and `name` typed, and submit.
 fn submit_task(state: &mut State, primary: &Path, also: &Path, name: &str) {
-    state.recent_workspaces = vec![also.to_string_lossy().into_owned()];
+    state.ws.recent_workspaces = vec![also.to_string_lossy().into_owned()];
     state.request_workspace_scan();
-    wait_for(state, |s| s.nav.list.repos.len() == 2);
+    wait_for(state, |s| s.ws.nav.list.repos.len() == 2);
     state.open_new_workspace_in(Some(primary), None);
     wait_for(state, |s| {
         s.new_workspace_view()
@@ -85,7 +85,7 @@ fn creating_a_task_shares_exactly_its_worktrees_and_survives_a_restart() {
     submit_task(&mut state, &a, &b, "login");
     let primary = dir.join("a-login");
     let other = dir.join("b-login");
-    wait_for(&mut state, |s| s.cwd == primary);
+    wait_for(&mut state, |s| s.ws.cwd == primary);
     assert!(primary.join("a.txt").is_file() && other.join("a.txt").is_file());
 
     assert_eq!(state.task_extra_roots(&primary), vec![other.clone()]);
@@ -150,7 +150,7 @@ fn removing_a_task_asks_before_deleting_uncommitted_work() {
     let mut state = state_on(&dir, &a);
     submit_task(&mut state, &a, &b, "tidy");
     let (first, second) = (dir.join("a-tidy"), dir.join("b-tidy"));
-    wait_for(&mut state, |s| s.cwd == first);
+    wait_for(&mut state, |s| s.ws.cwd == first);
     assert!(std::fs::write(second.join("draft.txt"), "keep me\n").is_ok());
 
     state.open_task_group("tidy");
@@ -183,7 +183,7 @@ fn removing_a_task_asks_before_deleting_uncommitted_work() {
     wait_for(&mut state, |s| s.task_groups().is_empty());
     assert!(!first.exists() && !second.exists());
     // The open workspace was in the task: the app moved to the project first.
-    assert_eq!(state.cwd, a);
+    assert_eq!(state.ws.cwd, a);
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn an_edit_in_another_repository_is_checkpointed_there() {
     let mut state = state_on(&dir, &a);
     submit_task(&mut state, &a, &b, "undo");
     let (first, second) = (dir.join("a-undo"), dir.join("b-undo"));
-    wait_for(&mut state, |s| s.cwd == first);
+    wait_for(&mut state, |s| s.ws.cwd == first);
     let session = state.active_session_id();
     state.push_system("turn");
     let at = state
@@ -226,7 +226,7 @@ fn committing_from_the_view_commits_every_repository_with_changes() {
     let mut state = state_on(&dir, &a);
     submit_task(&mut state, &a, &b, "ship");
     let (first, second) = (dir.join("a-ship"), dir.join("b-ship"));
-    wait_for(&mut state, |s| s.cwd == first);
+    wait_for(&mut state, |s| s.ws.cwd == first);
     assert!(std::fs::write(first.join("x.txt"), "x\n").is_ok());
 
     state.open_task_group("ship");
@@ -268,16 +268,12 @@ fn a_typed_commit_message_stays_with_its_task() {
         };
         assert!(lumen_workspace::task_group::begin(&data, &group).is_ok());
     }
-    let typed = |state: &State| {
-        state
-            .task_group_view()
-            .map(|view| view.message.text().to_owned())
-    };
+    let typed = |state: &State| state.task_group_view().map(|view| view.message.text());
     state.open_task_group("one");
-    state.nav.tasks.message.set_text("fix the first");
+    state.ws.nav.tasks.message.set_text("fix the first");
     state.open_task_group("two");
     assert_eq!(typed(&state).as_deref(), Some(""));
-    state.nav.tasks.message.set_text("fix the second");
+    state.ws.nav.tasks.message.set_text("fix the second");
     state.open_task_group("one");
     assert_eq!(typed(&state).as_deref(), Some("fix the first"));
     state.open_task_group("two");

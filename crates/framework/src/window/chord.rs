@@ -33,7 +33,7 @@ pub(super) fn mods_from_state(modifiers: ModifiersState, mac: bool) -> ChordMods
 ///   AltGr text input.
 pub(super) fn chord_for(
     logical: &Key,
-    physical: &PhysicalKey,
+    physical: PhysicalKey,
     modifiers: ModifiersState,
     mac: bool,
 ) -> Option<Chord> {
@@ -68,7 +68,7 @@ pub(super) fn chord_for(
     None
 }
 
-pub(super) fn named_chord_key(logical: &Key, physical: &PhysicalKey) -> Option<ChordKey> {
+pub(super) fn named_chord_key(logical: &Key, physical: PhysicalKey) -> Option<ChordKey> {
     if let Key::Named(named) = logical {
         return Some(match named {
             NamedKey::ArrowLeft => ChordKey::Left,
@@ -83,7 +83,7 @@ pub(super) fn named_chord_key(logical: &Key, physical: &PhysicalKey) -> Option<C
             NamedKey::Delete => ChordKey::Delete,
             NamedKey::Enter => ChordKey::Enter,
             NamedKey::Insert => ChordKey::Insert,
-            other => return function_key(other).map(ChordKey::F),
+            other => return function_key(*other).map(ChordKey::F),
         });
     }
     match physical {
@@ -93,7 +93,7 @@ pub(super) fn named_chord_key(logical: &Key, physical: &PhysicalKey) -> Option<C
 }
 
 /// `1..=12` for `F1`..`F12`.
-fn function_key(key: &NamedKey) -> Option<u8> {
+fn function_key(key: NamedKey) -> Option<u8> {
     Some(match key {
         NamedKey::F1 => 1,
         NamedKey::F2 => 2,
@@ -115,7 +115,7 @@ fn function_key(key: &NamedKey) -> Option<u8> {
 /// press is ordinary text or a key the regular paths own.
 pub(super) fn raw_chord_for(
     logical: &Key,
-    physical: &PhysicalKey,
+    physical: PhysicalKey,
     modifiers: ModifiersState,
     mac: bool,
 ) -> Option<RawChord> {
@@ -153,7 +153,7 @@ pub(super) fn raw_chord_for(
 }
 
 /// The character a physical key prints on a US layout (lowercase).
-fn physical_char(physical: &PhysicalKey) -> Option<char> {
+fn physical_char(physical: PhysicalKey) -> Option<char> {
     chord_char(
         &Key::Unidentified(winit::keyboard::NativeKey::Unidentified),
         physical,
@@ -163,7 +163,7 @@ fn physical_char(physical: &PhysicalKey) -> Option<char> {
 /// Lowercase ASCII character of the key: the logical character first (so
 /// non-QWERTY layouts keep their printed shortcut), the physical letter /
 /// digit for layouts that type non-ASCII.
-pub(super) fn chord_char(logical: &Key, physical: &PhysicalKey) -> Option<char> {
+pub(super) fn chord_char(logical: &Key, physical: PhysicalKey) -> Option<char> {
     if let Key::Character(value) = logical {
         let mut chars = value.chars();
         if let (Some(ch), None) = (chars.next(), chars.next())
@@ -263,7 +263,7 @@ impl<S: 'static> super::WindowState<S> {
 
     /// Offer a key press to `on_raw_chord` (terminal-style apps; only while
     /// `wants_raw_ctrl`). True when the app consumed it.
-    pub(super) fn dispatch_raw_chord(&mut self, logical: &Key, physical: &PhysicalKey) -> bool {
+    pub(super) fn dispatch_raw_chord(&mut self, logical: &Key, physical: PhysicalKey) -> bool {
         let Some(on_raw_chord) = self.on_raw_chord else {
             return false;
         };
@@ -311,7 +311,7 @@ impl<S: 'static> super::WindowState<S> {
     pub(super) fn dispatch_chord(
         &mut self,
         logical: &Key,
-        physical: &PhysicalKey,
+        physical: PhysicalKey,
         repeat: bool,
     ) -> bool {
         if self.runtime.focused_input().is_some()
@@ -326,7 +326,7 @@ impl<S: 'static> super::WindowState<S> {
         self.dispatch_app_chord(logical, physical, repeat)
     }
 
-    fn dispatch_app_chord(&mut self, logical: &Key, physical: &PhysicalKey, repeat: bool) -> bool {
+    fn dispatch_app_chord(&mut self, logical: &Key, physical: PhysicalKey, repeat: bool) -> bool {
         let Some(on_chord) = self.on_chord else {
             return false;
         };

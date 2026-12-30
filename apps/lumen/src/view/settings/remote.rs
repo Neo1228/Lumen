@@ -5,6 +5,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{DEFAULT_REMOTE_PORT, RemoteSession, RemoteStatus, RemoteTab, SettingsField};
+use crate::theme_tokens::SPACE_SM_PLUS;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, locked_button, named_button, text_field};
 use crate::view::settings::i18n::tr;
@@ -12,7 +13,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row,
 };
-use crate::view::theme::{FS_LABEL, FS_TINY, FS_XL};
+use crate::view::theme::{FS_LABEL, FS_TINY, FS_XL, SPACE_MD, SPACE_XS};
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_PAD, footer_button};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 
@@ -21,7 +22,7 @@ const WORKSPACE_ROWS: usize = 40;
 /// Most tailnet devices listed.
 const TAILNET_ROWS: usize = 50;
 
-pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let hosts = state.remote_hosts();
     let mut rows = vec![settings_group_marker_desc(
         "Saved hosts",
@@ -241,11 +242,11 @@ fn session_rows(
     let mut rows = vec![settings_group_marker(&crate::view::i18n::tr_args(
         "korean.settings.remote_session",
         &[
-            ("name", crate::state::i18n::Arg::Str(&host.label)),
-            ("host", crate::state::i18n::Arg::Str(&host.host)),
+            ("name", lumen_i18n::Arg::Str(&host.label)),
+            ("host", lumen_i18n::Arg::Str(&host.host)),
         ],
     ))];
-    let mut status = tr(session.status.label()).to_string();
+    let mut status = tr(session.status.label());
     if let Some(error) = &session.error {
         status = format!("{status}: {error}");
     } else if session.status == RemoteStatus::Connected && !session.version.is_empty() {
@@ -258,10 +259,7 @@ fn session_rows(
                 "{status} · {}",
                 crate::view::i18n::tr_args(
                     "settings_a.remote.version_differs",
-                    &[(
-                        "version",
-                        crate::state::i18n::Arg::Str(env!("CARGO_PKG_VERSION"))
-                    )],
+                    &[("version", lumen_i18n::Arg::Str(env!("CARGO_PKG_VERSION")))],
                 )
             );
         }
@@ -331,8 +329,8 @@ fn session_rows(
             rows.push(settings_group_marker(&crate::view::i18n::tr_args(
                 "korean.settings.remote_workspaces",
                 &[
-                    ("name", crate::state::i18n::Arg::Str(&host.label)),
-                    ("host", crate::state::i18n::Arg::Str(&host.host)),
+                    ("name", lumen_i18n::Arg::Str(&host.label)),
+                    ("host", lumen_i18n::Arg::Str(&host.host)),
                 ],
             )));
             for (ws_index, workspace) in session.workspaces.iter().take(WORKSPACE_ROWS).enumerate()
@@ -368,9 +366,7 @@ fn session_rows(
                         "terminal_browser.remote.more",
                         &[(
                             "n",
-                            crate::state::i18n::Arg::Usize(
-                                session.workspaces.len() - WORKSPACE_ROWS,
-                            ),
+                            lumen_i18n::Arg::Usize(session.workspaces.len() - WORKSPACE_ROWS),
                         )],
                     ),
                 ));
@@ -383,8 +379,8 @@ fn session_rows(
         rows.push(settings_group_marker(&crate::view::i18n::tr_args(
             "korean.settings.remote_workspace",
             &[
-                ("name", crate::state::i18n::Arg::Str(&host.label)),
-                ("host", crate::state::i18n::Arg::Str(&host.host)),
+                ("name", lumen_i18n::Arg::Str(&host.label)),
+                ("host", lumen_i18n::Arg::Str(&host.host)),
             ],
         )));
         rows.push(settings_action_row(
@@ -398,10 +394,7 @@ fn session_rows(
                 "Reload",
                 crate::view::i18n::tr_args(
                     "korean.misc.reload",
-                    &[(
-                        "what",
-                        crate::state::i18n::Arg::Str(&tr("Remote workspace")),
-                    )],
+                    &[("what", lumen_i18n::Arg::Str(&tr("Remote workspace")))],
                 ),
                 move |s| s.settings_remote_refresh_tree(index),
             )],
@@ -458,7 +451,7 @@ fn forward_row(
 
 /// A question `ssh` asks (passphrase, password, new host key), answered in the window.
 fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
-    use crate::view::terminal_browser_parts::dialog_kit::{
+    use crate::view::shell::dialog_kit::{
         FIELD_BLOCK_H, PAD, button, field, footer, frame, panel_height, stacked,
     };
     use crate::view::theme::{FS_SMALL, fg_text, muted};
@@ -473,7 +466,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let text_h = 30.0 + line_h * shown as f32;
     let text = col()
         .size(Size::Fixed(inner), Size::Fixed(text_h))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(
             El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
@@ -534,9 +527,9 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     if let Some(dialog) = askpass_overlay(state, width, height) {
         return Some(dialog);
     }
-    if let Some(dialog) = crate::view::terminal_browser_parts::remote_panel::remote_panel_overlay(
-        state, width, height,
-    ) {
+    if let Some(dialog) =
+        crate::view::settings::remote_panel::remote_panel_overlay(state, width, height)
+    {
         return Some(dialog);
     }
     if !state.pane_prefs().remote_dialog_open {
@@ -559,7 +552,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .align(Align::Center)
         .padding(Edges::xy(DIALOG_PAD, 0.0))
         .child(
-            El::text(title.clone(), FS_XL, fg_text())
+            El::text(title, FS_XL, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(26.0)),
         )
@@ -574,7 +567,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         let mut col_el = col()
             // Label, field and hint at their own heights, so the next label keeps its gap.
             .size(Size::Fixed(inner_w), Size::Fixed(77.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(
                 El::text(label.to_owned(), FS_LABEL, crate::view::theme::muted())
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
@@ -597,7 +590,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let body = col()
         .size(Size::Fixed(panel_w), Size::Grow(1.0))
         .padding(Edges::xy(DIALOG_PAD, 0.0))
-        .gap(7.0)
+        .gap(SPACE_SM_PLUS)
         .child(field_col(
             &tr("Label"),
             SettingsField::RemoteLabel,
@@ -618,7 +611,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
                 "terminal_browser.ssh.port_desc",
                 &[(
                     "port",
-                    crate::state::i18n::Arg::Str(&DEFAULT_REMOTE_PORT.to_string()),
+                    lumen_i18n::Arg::Str(&DEFAULT_REMOTE_PORT.to_string()),
                 )],
             ),
         ))
@@ -639,7 +632,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .align(Align::Center)
         .justify(Justify::End)
         .padding(Edges::xy(DIALOG_PAD, 0.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(footer_button(
             state,
             "settings.remote.dialog.cancel",

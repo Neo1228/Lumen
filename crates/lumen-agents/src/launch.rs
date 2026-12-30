@@ -260,11 +260,6 @@ pub fn supports_permission(spec: &AgentSpec, mode: Permission) -> bool {
     mode == Permission::Manual || !args.is_empty() || !env.is_empty()
 }
 
-/// Claude and its Agent Teams mode refuse the bypass flag as root.
-fn refuses_root_bypass(spec: &AgentSpec) -> bool {
-    matches!(spec.id, "claude" | "claude-agent-teams")
-}
-
 /// Claude lets bypass run as root inside a declared sandbox.
 fn declares_sandbox(env: &[(String, String)]) -> bool {
     env.iter().any(|(key, value)| {
@@ -374,7 +369,7 @@ fn plan_allowed(req: &LaunchRequest<'_>, admin_flags: &[String]) -> LaunchPlan {
     let mut preset_args: Vec<String> = preset_args.iter().map(|a| (*a).to_owned()).collect();
     if req.permission == Permission::Yolo
         && req.is_root
-        && refuses_root_bypass(spec)
+        && spec.refuses_root_bypass
         && !declares_sandbox(req.user_env)
         && preset_args
             .iter()

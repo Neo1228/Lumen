@@ -45,6 +45,7 @@ const CLI_COMMANDS: &[&str] = &[
     "update",
     "telemetry",
     "crash",
+    "uninstall",
     "version",
     "help",
     "agent",

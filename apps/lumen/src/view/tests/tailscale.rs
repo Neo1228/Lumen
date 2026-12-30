@@ -33,7 +33,7 @@ fn fake_cli(dir: &Path, status: &str, serve: &str) -> PathBuf {
     let body = format!(
         "#!/bin/sh\ncase \"$1 $2\" in\n\"status --json\") printf '%s' '{status}' ;;\n\"serve status\") printf '%s' '{serve}' ;;\n*) exit 1 ;;\nesac\n"
     );
-    lumen_core::testutil::write_script(&path, &body);
+    lumen_common::testutil::write_script(&path, &body);
     path
 }
 
@@ -51,13 +51,13 @@ fn show(pane: SettingsPane, lang: Lang, status: &str, serve: &str) -> Shown {
     state.show_settings_pane(pane);
     if pane == SettingsPane::Remote {
         state.remote_tailnet_find();
-        lumen_core::testutil::wait_for("the device list", || {
+        lumen_common::testutil::wait_for("the device list", || {
             state.tick();
             state.remote_tailnet().is_some()
         });
     } else {
         state.mobile_tailscale_probe();
-        lumen_core::testutil::wait_for("the status probe", || {
+        lumen_common::testutil::wait_for("the status probe", || {
             state.tick();
             match state.settings_ui().mobile().tailscale() {
                 // On a loaded machine `serve status` can miss the CLI timeout: ask again, as

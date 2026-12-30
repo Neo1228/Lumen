@@ -6,6 +6,7 @@
 //! such as `localhost`, `2130706433` and `[::ffff:127.0.0.1]` cannot reach the local machine or its
 //! metadata services. Redirects must be re-validated by the caller on every hop.
 
+pub use crate::text::ellipsize_chars as truncate_chars;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// Default extracted text cap in characters.
 pub const MAX_TEXT_CHARS: usize = 40_000;
 /// Default whole-request budget.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Default connect budget.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -61,7 +62,7 @@ pub struct ValidatedUrl {
 
 /// True when `ip` is not a public unicast address.
 #[must_use]
-pub fn is_blocked_ip(ip: IpAddr) -> bool {
+pub(crate) fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_blocked_v4(v4),
         IpAddr::V6(v6) => is_blocked_v6(v6),
@@ -308,7 +309,7 @@ pub fn resolve_redirect(current: &str, location: &str) -> Result<String, String>
     let host_part = if host.contains(':') {
         format!("[{host}]")
     } else {
-        host.clone()
+        host
     };
     let port = port.unwrap_or(default_port);
     let authority = if port == default_port {
@@ -616,17 +617,6 @@ fn squeeze_lines(text: &str) -> String {
         lines.pop();
     }
     lines.join("\n")
-}
-
-/// Truncate `text` to at most `max` characters, marking the cut.
-#[must_use]
-pub fn truncate_chars(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 #[cfg(test)]

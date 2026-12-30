@@ -32,6 +32,7 @@ fn any_kind(state: &State, rng: &mut Rng) -> TabKind {
     let mut kinds = vec![TabKind::Settings, TabKind::Inbox, TabKind::Terminal];
     kinds.extend(
         state
+            .chats
             .sessions
             .iter()
             .map(|s| TabKind::Session(s.id.clone())),
@@ -49,7 +50,7 @@ fn any_group(state: &State, rng: &mut Rng) -> u32 {
 fn tab_keys(state: &State) -> Vec<String> {
     let mut keys = Vec::new();
     for group in state.dock().leaf_groups() {
-        let Some(model) = state.bench.group(group) else {
+        let Some(model) = state.layout.bench.group(group) else {
             continue;
         };
         for tab in &model.tabs {
@@ -110,7 +111,7 @@ fn apply(state: &mut State, rng: &mut Rng) -> String {
             "new_session".into()
         }
         7 => {
-            let index = rng.below(state.sessions.len());
+            let index = rng.below(state.chats.sessions.len());
             state.select_session(index);
             format!("select_session({index})")
         }
@@ -194,8 +195,8 @@ fn apply(state: &mut State, rng: &mut Rng) -> String {
             format!("drag {key} ({x0},{y0}) -> ({x1},{y1})")
         }
         21 => {
-            if state.sessions.len() > 1 {
-                let index = rng.below(state.sessions.len());
+            if state.chats.sessions.len() > 1 {
+                let index = rng.below(state.chats.sessions.len());
                 state.delete_session_at(index);
                 format!("delete_session_at({index})")
             } else {
@@ -290,8 +291,8 @@ fn a_restart_in_the_middle_of_any_layout_restores_a_consistent_state() {
         let before_tabs = state.tabs().tabs.clone();
         drop(state);
         state = State::new_with_data_dir(data.clone());
-        state.provider = "missing-provider".into();
-        state.model = "missing-model".into();
+        state.models.provider = "missing-provider".into();
+        state.models.model = "missing-model".into();
         let _ = state.tick();
         if let Err(problem) = state.check_invariants() {
             panic!("round {round}: {problem}\nafter: {trail:#?}");
@@ -331,7 +332,7 @@ fn corrupted_persisted_tabs_dock_and_focus_still_start_a_consistent_state() {
     let store = data.join("sessions.json");
     let original: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&store).unwrap()).unwrap();
-    let session_ids: Vec<String> = state.sessions.iter().map(|s| s.id.clone()).collect();
+    let session_ids: Vec<String> = state.chats.sessions.iter().map(|s| s.id.clone()).collect();
     drop(state);
 
     let tab = |n: usize| match n % 6 {
@@ -372,7 +373,10 @@ fn corrupted_persisted_tabs_dock_and_focus_still_start_a_consistent_state() {
         if let Err(problem) = state.check_invariants() {
             panic!("round {round}: {problem}\npersisted: {broken}");
         }
-        assert!(state.sessions.len() >= 3, "round {round}: sessions kept");
+        assert!(
+            state.chats.sessions.len() >= 3,
+            "round {round}: sessions kept"
+        );
         // And it keeps working afterwards.
         state.open_inbox();
         state.select_center_chat();
@@ -387,11 +391,16 @@ fn corrupted_persisted_tabs_dock_and_focus_still_start_a_consistent_state() {
 fn closing_a_split_sessions_tab_never_leaves_a_ghost_pane() {
     let (mut state, _dir) = fresh_state("tab-inv-ghost");
     state.new_session();
-    let id = state.sessions[state.active_index()].id.clone();
+    let id = state.chats.sessions[state.active_index()].id.clone();
     state.open_tab_in_split_at(TabKind::Session(id.clone()), PRIMARY_GROUP, DockEdge::Right);
     state.check_invariants().unwrap();
     // Selecting that session brings it to the primary pane instead of showing it twice.
-    let index = state.sessions.iter().position(|s| s.id == id).unwrap();
+    let index = state
+        .chats
+        .sessions
+        .iter()
+        .position(|s| s.id == id)
+        .unwrap();
     state.select_session(index);
     state.check_invariants().unwrap();
     let panes_with_it = state
@@ -400,6 +409,7 @@ fn closing_a_split_sessions_tab_never_leaves_a_ghost_pane() {
         .into_iter()
         .filter(|group| {
             state
+                .layout
                 .bench
                 .group(*group)
                 .is_some_and(|model| model.tabs.contains(&TabKind::Session(id.clone())))

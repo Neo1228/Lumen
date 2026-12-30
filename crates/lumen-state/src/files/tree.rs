@@ -5,10 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::watcher::{HOT_BUDGET, WatchEvent, WatchKind, WatchThread};
 use super::*;
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_workspace::watch::{HOT_BUDGET, WatchEvent, WatchKind, WatchThread};
 
 /// Entries returned by one directory scan page; larger folders load more on demand.
 pub(crate) const FILE_PAGE_SIZE: usize = 500;
@@ -127,7 +127,7 @@ pub(super) fn scan_dir_job(
                 entries: Vec::new(),
                 offset,
                 has_more: false,
-                error: Some(crate::error_text::localize(&message)),
+                error: Some(lumen_i18n::error_text::localize(&message)),
             }
         }
     }
@@ -137,6 +137,7 @@ pub(super) fn scan_dir_job(
 /// folder's sorted listing until the tree epoch changes, so loading page two never re-reads
 /// or re-sorts the folder.
 pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<ScanRequest> {
+    // Unbounded: at most one request per folder not already loading.
     let (request_tx, request_rx) = mpsc::channel::<ScanRequest>();
     std::thread::spawn(move || {
         let mut cache: HashMap<String, DirListing> = HashMap::new();
@@ -177,7 +178,7 @@ pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<Sc
                                 entries: Vec::new(),
                                 offset: request.offset,
                                 has_more: false,
-                                error: Some(crate::error_text::localize(&message)),
+                                error: Some(lumen_i18n::error_text::localize(&message)),
                             }
                         }
                     }
@@ -213,34 +214,31 @@ impl State {
     /// The files pane's reload button: rescan the tree from the top.
     pub fn reload_files(&mut self) {
         self.refresh_files();
-        self.files_scroll = 0;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.refreshing_files"));
+        self.layout.files_scroll = 0;
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.refreshing_files"));
     }
 
     pub(crate) fn refresh_files(&mut self) {
-        if self.headless {
+        if self.host.headless {
             return;
         }
         self.start_file_git_job();
-        let root = match lumen_common::paths::canonicalize(&self.cwd) {
-            Ok(root) => root,
-            Err(_) => {
-                self.tree.dir_children.clear();
-                self.tree.expanded_dirs.clear();
-                self.tree.loading_dirs.clear();
-                self.bump_file_tree();
-                self.file_rows_changed();
-                return;
-            }
+        let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) else {
+            self.files.tree.dir_children.clear();
+            self.files.tree.expanded_dirs.clear();
+            self.files.tree.loading_dirs.clear();
+            self.bump_file_tree();
+            self.file_rows_changed();
+            return;
         };
-        self.tree.epoch = self.tree.epoch.wrapping_add(1);
+        self.files.tree.epoch = self.files.tree.epoch.wrapping_add(1);
         // Start (or re-baseline) the polling watcher on the resolved root.
-        self.tree.watcher = WatchThread::spawn(root.clone());
-        self.tree.dir_children.clear();
-        self.tree.expanded_dirs.clear();
-        self.tree.loading_dirs.clear();
-        self.tree.dir_more.clear();
-        self.tree.scan_side.clear();
+        self.files.tree.watcher = WatchThread::spawn(root.clone());
+        self.files.tree.dir_children.clear();
+        self.files.tree.expanded_dirs.clear();
+        self.files.tree.loading_dirs.clear();
+        self.files.tree.dir_more.clear();
+        self.files.tree.scan_side.clear();
         self.bump_file_tree();
         self.file_rows_changed();
         self.request_dir_scan(root, String::new());
@@ -253,15 +251,15 @@ impl State {
 
     fn request_dir_scan_page(&mut self, root: PathBuf, dir: String, offset: usize) {
         self.ensure_file_channel();
-        let Some(tx) = self.tree.scan_request_tx.clone() else {
+        let Some(tx) = self.files.tree.scan_request_tx.clone() else {
             return;
         };
-        if !self.tree.loading_dirs.insert(dir.clone()) {
+        if !self.files.tree.loading_dirs.insert(dir.clone()) {
             return;
         }
-        let epoch = self.tree.epoch;
-        let side = std::sync::Arc::clone(&self.tree.scan_side);
-        self.tree.pending_scans += 1;
+        let epoch = self.files.tree.epoch;
+        let side = std::sync::Arc::clone(&self.files.tree.scan_side);
+        self.files.tree.pending_scans += 1;
         let _ = tx.send(ScanRequest {
             root,
             dir,
@@ -274,7 +272,7 @@ impl State {
     /// Scan a folder again after its listing failed.
     pub fn retry_dir_scan(&mut self, rel: &str) {
         let rel = rel.trim_matches('/').to_owned();
-        if let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) {
+        if let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) {
             self.request_dir_scan(root, rel);
         }
         self.bump_file_tree();
@@ -284,41 +282,43 @@ impl State {
     /// The system message of a folder whose listing failed.
     #[must_use]
     pub fn dir_error(&self, rel: &str) -> Option<String> {
-        self.tree.scan_side.error(rel.trim_matches('/'))
+        self.files.tree.scan_side.error(rel.trim_matches('/'))
     }
 
     /// Load the next page of a folder that reported more entries.
     pub fn load_more_in_dir(&mut self, rel: &str) {
         let rel = rel.trim_matches('/').to_owned();
-        if !self.tree.dir_more.contains(&rel) || self.tree.loading_dirs.contains(&rel) {
+        if !self.files.tree.dir_more.contains(&rel) || self.files.tree.loading_dirs.contains(&rel) {
             return;
         }
-        let offset = self.tree.dir_children.get(&rel).map_or(0, Vec::len);
+        let offset = self.files.tree.dir_children.get(&rel).map_or(0, Vec::len);
         if offset == 0 {
-            self.tree.dir_more.remove(&rel);
+            self.files.tree.dir_more.remove(&rel);
             return;
         }
-        if let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) {
+        if let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) {
             self.request_dir_scan_page(root, rel, offset);
         }
     }
 
     pub fn toggle_dir(&mut self, rel: &str) {
         let rel = rel.trim_matches('/');
-        if self.tree.expanded_dirs.contains(rel) {
-            self.tree.expanded_dirs.remove(rel);
+        if self.files.tree.expanded_dirs.contains(rel) {
+            self.files.tree.expanded_dirs.remove(rel);
             let prefix = format!("{rel}/");
-            self.tree
+            self.files
+                .tree
                 .expanded_dirs
                 .retain(|path| path != rel && !path.starts_with(&prefix));
-            self.tree
+            self.files
+                .tree
                 .loading_dirs
                 .retain(|path| path != rel && !path.starts_with(&prefix));
         } else {
-            self.tree.expanded_dirs.insert(rel.to_owned());
-            if !self.tree.dir_children.contains_key(rel)
-                && !self.tree.loading_dirs.contains(rel)
-                && let Ok(root) = lumen_common::paths::canonicalize(&self.cwd)
+            self.files.tree.expanded_dirs.insert(rel.to_owned());
+            if !self.files.tree.dir_children.contains_key(rel)
+                && !self.files.tree.loading_dirs.contains(rel)
+                && let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd)
             {
                 self.request_dir_scan(root, rel.to_owned());
             }
@@ -330,13 +330,18 @@ impl State {
     /// Poll the workspace watcher; rescans affected loaded folders and refreshes git status
     /// when something changed outside the app. Returns true when a scan was queued.
     pub(crate) fn poll_file_watcher(&mut self) -> bool {
-        if self.headless {
+        if self.host.headless {
             return false;
         }
         let focused = self.window_focused();
-        let due = self.tree.watcher.as_ref().is_some_and(WatchThread::hot_due);
+        let due = self
+            .files
+            .tree
+            .watcher
+            .as_ref()
+            .is_some_and(WatchThread::hot_due);
         let shown = due.then(|| self.shown_paths());
-        let Some(watcher) = self.tree.watcher.as_mut() else {
+        let Some(watcher) = self.files.tree.watcher.as_mut() else {
             return false;
         };
         watcher.set_focused(focused);
@@ -347,11 +352,11 @@ impl State {
         if events.is_empty() {
             return false;
         }
-        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) else {
             return false;
         };
         if watcher.root() != root.as_path() {
-            self.tree.watcher = WatchThread::spawn(root);
+            self.files.tree.watcher = WatchThread::spawn(root);
             return false;
         }
         self.apply_watch_events(&events)
@@ -360,19 +365,19 @@ impl State {
     /// What to watch most closely, most urgent first: the open editor buffers, the tree rows on
     /// screen, then the rows of the other expanded folders until the watcher's budget is full.
     fn shown_paths(&self) -> (Vec<PathBuf>, Vec<PathBuf>) {
-        let Some(root) = self.tree.watcher.as_ref().map(WatchThread::root) else {
+        let Some(root) = self.files.tree.watcher.as_ref().map(WatchThread::root) else {
             return (Vec::new(), Vec::new());
         };
         let rows = self.file_rows();
         let visible = rows.len().saturating_sub(self.max_files_scroll()).max(1);
-        let top = self.files_scroll.min(rows.len());
+        let top = self.layout.files_scroll.min(rows.len());
         let mut dirs = vec![root.to_path_buf()];
         let mut seen = HashSet::new();
         let mut files = Vec::new();
         for tab in self.editor_tabs() {
             files.push(root.join(tab.path));
         }
-        if let Some(viewer) = self.viewer.as_ref() {
+        if let Some(viewer) = self.preview.viewer.as_ref() {
             files.push(root.join(&viewer.path));
         }
         seen.extend(files.iter().cloned());
@@ -391,7 +396,7 @@ impl State {
                 if seen.insert(path.clone()) {
                     files.push(path);
                 }
-            } else if self.tree.expanded_dirs.contains(&row.path) {
+            } else if self.files.tree.expanded_dirs.contains(&row.path) {
                 dirs.push(root.join(&row.path));
             }
         }
@@ -400,7 +405,7 @@ impl State {
 
     /// Apply events from the watcher directly (tests and a forced rescan).
     pub(crate) fn apply_watch_events(&mut self, events: &[WatchEvent]) -> bool {
-        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) else {
             return false;
         };
         // Anything observed may move the repository's status, shown folder or not.
@@ -421,8 +426,12 @@ impl State {
             let parent = rel.parent().unwrap_or_else(|| Path::new(""));
             let parent_text = parent.to_string_lossy().replace('\\', "/");
             if parent_text.is_empty()
-                || self.tree.expanded_dirs.contains(parent_text.as_str())
-                || self.tree.dir_children.contains_key(parent_text.as_str())
+                || self.files.tree.expanded_dirs.contains(parent_text.as_str())
+                || self
+                    .files
+                    .tree
+                    .dir_children
+                    .contains_key(parent_text.as_str())
             {
                 parents.insert(parent_text);
             }
@@ -436,7 +445,7 @@ impl State {
             return repo_moved;
         }
         for parent in parents {
-            self.tree.dir_more.remove(&parent);
+            self.files.tree.dir_more.remove(&parent);
             self.request_dir_scan(root.clone(), parent);
         }
         self.file_git_changed();
@@ -445,20 +454,20 @@ impl State {
 
     /// Mark the flattened rows stale: call after any change to `dir_children` or `expanded_dirs`.
     pub(crate) fn bump_file_tree(&mut self) {
-        self.tree.rev = self.tree.rev.wrapping_add(1);
+        self.files.tree.rev = self.files.tree.rev.wrapping_add(1);
     }
 
     /// The visible tree, flattened. Cached until the tree or an expansion changes, so a
     /// frame (and each scroll event) shares one allocation instead of rebuilding every row.
     pub fn file_rows(&self) -> Rc<[FileTreeEntry]> {
-        let key = (self.tree.rev, self.tree.scan_side.rev());
-        if let Some((rev, rows)) = self.tree.rows_cache.borrow().as_ref()
+        let key = (self.files.tree.rev, self.files.tree.scan_side.rev());
+        if let Some((rev, rows)) = self.files.tree.rows_cache.borrow().as_ref()
             && *rev == key
         {
             return Rc::clone(rows);
         }
         let rows: Rc<[FileTreeEntry]> = self.flatten_file_rows().into();
-        *self.tree.rows_cache.borrow_mut() = Some((key, Rc::clone(&rows)));
+        *self.files.tree.rows_cache.borrow_mut() = Some((key, Rc::clone(&rows)));
         rows
     }
 
@@ -467,15 +476,15 @@ impl State {
         reason = "one linear sequence of steps; splitting would hide the order"
     )]
     pub(super) fn flatten_file_rows(&self) -> Vec<FileTreeEntry> {
-        let children = &self.tree.dir_children;
-        let expanded = &self.tree.expanded_dirs;
-        let explorer = &self.tree.explorer;
+        let children = &self.files.tree.dir_children;
+        let expanded = &self.files.tree.expanded_dirs;
+        let explorer = &self.files.tree.explorer;
         let dotfiles = explorer.visible.dotfiles;
         let show_ignored = explorer.visible.ignored;
         let query = self.file_filter_query();
-        let more_dirs = &self.tree.dir_more;
-        let symlinks = &self.tree.scan_side.symlinks();
-        let errors = &self.tree.scan_side.errors();
+        let more_dirs = &self.files.tree.dir_more;
+        let symlinks = &self.files.tree.scan_side.symlinks();
+        let errors = &self.files.tree.scan_side.errors();
         let mark_for = |path: &str| explorer.git.mark(path);
         let ignored_for =
             |path: &str| explorer.git.is_ignored(path) || path.split('/').any(is_noise_dir);
@@ -494,7 +503,7 @@ impl State {
             retry: false,
         };
         let more_row = |dir: &str, depth: usize| FileTreeEntry {
-            name: crate::i18n::tr("inspector.files.load_more"),
+            name: lumen_i18n::tr("inspector.files.load_more"),
             path: dir.to_owned(),
             is_dir: false,
             depth,
@@ -505,7 +514,7 @@ impl State {
             retry: false,
         };
         let error_row = |dir: &str, depth: usize| FileTreeEntry {
-            name: crate::i18n::tr("editor_files.files.read_error"),
+            name: lumen_i18n::tr("editor_files.files.read_error"),
             path: dir.to_owned(),
             is_dir: false,
             depth,
@@ -633,7 +642,10 @@ impl State {
     }
 
     pub fn expanded_dirs_contains(&self, rel: &str) -> bool {
-        self.tree.expanded_dirs.contains(rel.trim_matches('/'))
+        self.files
+            .tree
+            .expanded_dirs
+            .contains(rel.trim_matches('/'))
     }
 }
 
@@ -643,7 +655,7 @@ mod tests {
 
     #[test]
     fn directory_scan_pages_past_five_hundred_entries_in_natural_order() {
-        let dir = lumen_core::testutil::TestDir::new("tree-paging");
+        let dir = lumen_common::testutil::TestDir::new("tree-paging");
         for index in 0..1200 {
             let name = format!("f{index}.txt");
             if let Err(err) = fs::write(dir.join(&name), b"") {
@@ -679,7 +691,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn links_are_leaves_and_unreadable_folders_report_an_error() {
-        let dir = lumen_core::testutil::TestDir::new("tree-links");
+        let dir = lumen_common::testutil::TestDir::new("tree-links");
         fs::create_dir(dir.join("real")).expect("dir");
         fs::write(dir.join("real").join("a.txt"), b"x").expect("file");
         std::os::unix::fs::symlink(dir.join("real"), dir.join("alias")).expect("link");

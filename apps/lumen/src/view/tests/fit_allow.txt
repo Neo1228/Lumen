@@ -1,3 +1,21 @@
-# Reviewed fit-audit allow-list. One identity per line: category|file|key|detail.
-# Every entry is an intentional case; a new finding fails the fit_audit_scenes_* tests.
+# Reviewed fit-audit allow-list, sorted. One identity per line: category|file|key|detail.
+# The list only shrinks: a new finding fails the fit_audit_scenes_* tests and is fixed in the view.
 # Remove an entry by hand once its view no longer produces the finding.
+font-size|view/inspector/**|inspector.tab.source-control|size 9.0
+font-size|view/other.rs|unkeyed|size 10.5
+font-size|view/other.rs|unkeyed|size 10.8
+font-size|view/other.rs|unkeyed|size 9.0
+font-size|view/other.rs|unkeyed|size 9.5
+font-size|view/settings/**|settings.agents.surface.chat|size 10.5
+font-size|view/settings/**|settings.agents.surface.chat|size 10.8
+font-size|view/settings/**|settings.agents.surface.chat|size 9.0
+font-size|view/settings/**|settings.agents.surface.chat|size 9.5
+font-size|view/settings/**|settings.agents.surface.terminal|size 10.5
+icon-aspect|view/onboarding.rs|onboarding.demo.cursor|13.0x17.0
+line-height|view/other.rs|unkeyed|size 11.0
+off-pixel|view/other.rs|feature.click.ring|grid
+off-pixel|view/other.rs|tour.ring|grid
+off-pixel|view/shell/panes.rs|dock.#.terminal.grid|grid
+sibling-aspect|view/forge_pages.rs|pr.comment.#|aspect
+text-clipped|view/inspector/source_control*.rs|scm.branch.feature/retry-backoff|size 10.0 clip1 w27 '↑2 ↓1'
+text-clipped|view/other.rs|feature.marquee.track|size 11.0 clip43 w54 'Antigravity'

@@ -16,6 +16,7 @@
     clippy::return_self_not_must_use
 )]
 
+pub mod chord;
 mod glass;
 mod host;
 mod key;
@@ -23,7 +24,7 @@ mod menu;
 
 pub use glass::{GlassPhase, GlassStatus};
 pub use host::{
-    Clipboard, MEASURE_GENERATION_CAP, TextMeasure, TextMeasureCache, clipboard_text,
+    Clipboard, KeyHasher, MEASURE_GENERATION_CAP, TextMeasure, TextMeasureCache, clipboard_text,
     has_text_measure, install_clipboard, install_text_measure, invalidate_text_measure,
     measure_text, measure_text_cached_with, measure_text_cached_with_family, measure_text_family,
     measure_text_weight, set_clipboard, set_text_measure_context, text_measure_epoch,

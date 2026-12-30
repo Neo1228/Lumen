@@ -42,7 +42,7 @@ pub(crate) struct PdfUi {
     page: usize,
     zoom: PdfZoom,
     thumbs: bool,
-    pages: HashMap<(usize, u32), Arc<Vec<u8>>>,
+    pages: HashMap<(usize, u32), Arc<[u8]>>,
     order: Vec<(usize, u32)>,
     tool: Option<PdfTool>,
     error: Option<String>,
@@ -60,7 +60,7 @@ pub(crate) struct PdfUi {
 const REMEMBERED_DOCS: usize = 24;
 
 /// One seeded page: `(page, width)` and its PNG bytes.
-type SeedPage = ((usize, u32), Arc<Vec<u8>>);
+type SeedPage = ((usize, u32), Arc<[u8]>);
 
 impl PdfUi {
     /// Keep the shown document's page and zoom for when it comes back.
@@ -148,7 +148,7 @@ impl PdfUi {
         key: &str,
         page: usize,
         dpi: u32,
-        result: Result<(Arc<Vec<u8>>, PdfTool), String>,
+        result: Result<(Arc<[u8]>, PdfTool), String>,
     ) {
         if self.key != key {
             return;
@@ -163,7 +163,7 @@ impl PdfUi {
                 }
                 self.trim();
             }
-            Err(err) => self.error = Some(crate::error_text::localize(&err)),
+            Err(err) => self.error = Some(lumen_i18n::error_text::localize(&err)),
         }
     }
 
@@ -213,9 +213,9 @@ pub(crate) fn render(
     dpi: u32,
     out_dir: &Path,
     dirs: &[PathBuf],
-) -> Result<(Arc<Vec<u8>>, PdfTool), String> {
+) -> Result<(Arc<[u8]>, PdfTool), String> {
     std::fs::create_dir_all(out_dir).map_err(|err| format!("pdf work dir: {err}"))?;
-    render_page(path, page, dpi, out_dir, dirs).map(|(png, tool)| (Arc::new(png), tool))
+    render_page(path, page, dpi, out_dir, dirs).map(|(png, tool)| (png.into(), tool))
 }
 
 /// What the PDF viewer shows.
@@ -241,7 +241,7 @@ pub struct PdfSnapshot {
 impl State {
     /// Key and absolute path of the open PDF.
     pub(crate) fn viewer_pdf_key(&self) -> Option<(String, PathBuf)> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         if viewer.image_png.is_some() {
             return None;
         }
@@ -249,7 +249,7 @@ impl State {
             .path
             .to_ascii_lowercase()
             .ends_with(".pdf")
-            .then(|| (viewer.path.clone(), self.cwd.join(&viewer.path)))
+            .then(|| (viewer.path.clone(), self.ws.cwd.join(&viewer.path)))
     }
 
     /// Whether the open file is a PDF shown by the page viewer.
@@ -260,9 +260,9 @@ impl State {
     /// The viewer's page state.
     pub fn viewer_pdf(&self) -> Option<PdfSnapshot> {
         let (key, _) = self.viewer_pdf_key()?;
-        let ui = &self.tools.ext.pdf;
+        let ui = &self.code.tools.ext.pdf;
         let ready = ui.key == key;
-        let available = ui.tool.is_some() || find_tool(&self.tools.ext.tool_dirs()).is_some();
+        let available = ui.tool.is_some() || find_tool(&self.code.tools.ext.tool_dirs()).is_some();
         Some(PdfSnapshot {
             pages: ready
                 .then(|| ui.info.as_ref().map(|info| info.pages.max(1)))
@@ -289,16 +289,16 @@ impl State {
     }
 
     /// PNG of `page` at `dpi` when rendered; otherwise queues the render and returns `None`.
-    pub fn pdf_page_png(&self, page: usize, dpi: u32) -> Option<Arc<Vec<u8>>> {
+    pub fn pdf_page_png(&self, page: usize, dpi: u32) -> Option<Arc<[u8]>> {
         let (key, path) = self.viewer_pdf_key()?;
-        let ui = &self.tools.ext.pdf;
+        let ui = &self.code.tools.ext.pdf;
         if ui.key == key
             && let Some(png) = ui.pages.get(&(page, dpi))
         {
             return Some(Arc::clone(png));
         }
         if ui.error.is_none() && ui.info.is_some() {
-            self.tools.ext.want(Request::PdfPage {
+            self.code.tools.ext.want(Request::PdfPage {
                 path,
                 key,
                 page,
@@ -309,8 +309,8 @@ impl State {
     }
 
     /// Any rendered size of `page` with its dpi (the placeholder while the right size renders).
-    pub fn pdf_page_any(&self, page: usize) -> Option<(Arc<Vec<u8>>, u32)> {
-        let ui = &self.tools.ext.pdf;
+    pub fn pdf_page_any(&self, page: usize) -> Option<(Arc<[u8]>, u32)> {
+        let ui = &self.code.tools.ext.pdf;
         ui.pages
             .iter()
             .filter(|((p, dpi), _)| *p == page && *dpi != THUMB_DPI)
@@ -319,13 +319,13 @@ impl State {
     }
 
     /// Thumbnail PNG of `page`; queues the render when it is missing.
-    pub fn pdf_thumb_png(&self, page: usize) -> Option<Arc<Vec<u8>>> {
+    pub fn pdf_thumb_png(&self, page: usize) -> Option<Arc<[u8]>> {
         self.pdf_page_png(page, THUMB_DPI)
     }
 
     /// Dots per inch to render at for the current zoom (2x of the shown size for sharpness).
     pub fn pdf_dpi(&self) -> u32 {
-        match self.tools.ext.pdf.zoom {
+        match self.code.tools.ext.pdf.zoom {
             PdfZoom::FitWidth | PdfZoom::FitPage => 144,
             PdfZoom::Percent(percent) => {
                 let wanted = u32::from(percent) * 72 / 100 * 2;
@@ -338,7 +338,8 @@ impl State {
     }
 
     fn pdf_pages(&self) -> usize {
-        self.tools
+        self.code
+            .tools
             .ext
             .pdf
             .info
@@ -349,11 +350,11 @@ impl State {
     /// Show page `page` (1-based, clamped).
     pub fn pdf_goto(&mut self, page: usize) {
         let last = self.pdf_pages();
-        let ui = &mut self.tools.ext.pdf;
+        let ui = &mut self.code.tools.ext.pdf;
         let page = page.clamp(1, last);
         if ui.page != page {
             ui.page = page;
-            self.viewer_scroll = 0.0;
+            self.preview.viewer_scroll = 0.0;
             let visible = ui.thumb_visible.get().max(1);
             if page - 1 < ui.thumb_top {
                 ui.thumb_top = page - 1;
@@ -367,13 +368,13 @@ impl State {
 
     /// The view reports how many thumbnails fit in the strip.
     pub fn report_pdf_thumbs_visible(&self, per: usize) {
-        self.tools.ext.pdf.thumb_visible.set(per.max(1));
+        self.code.tools.ext.pdf.thumb_visible.set(per.max(1));
     }
 
     /// Scroll the thumbnail strip by `delta` pixels (positive scrolls up). Returns whether it moved.
     pub fn pdf_scroll_thumbs(&mut self, delta: f32) -> bool {
         let last = self.pdf_pages();
-        let ui = &mut self.tools.ext.pdf;
+        let ui = &mut self.code.tools.ext.pdf;
         let visible = ui.thumb_visible.get().max(1);
         let max_top = last.saturating_sub(visible);
         let step = 1;
@@ -393,30 +394,30 @@ impl State {
 
     /// Whether paging up at the top asked to land at the bottom of the current page.
     pub fn pdf_bottom_pending(&self) -> bool {
-        self.tools.ext.pdf.bottom_pending.get()
+        self.code.tools.ext.pdf.bottom_pending.get()
     }
 
     /// Clear the "land at the bottom" request once the next wheel scroll consumes it.
     pub(crate) fn pdf_clear_bottom_pending(&self) {
-        self.tools.ext.pdf.bottom_pending.set(false);
+        self.code.tools.ext.pdf.bottom_pending.set(false);
     }
 
     pub fn pdf_next(&mut self) {
-        let page = self.tools.ext.pdf.page + 1;
+        let page = self.code.tools.ext.pdf.page + 1;
         self.pdf_goto(page);
     }
 
     pub fn pdf_prev(&mut self) {
-        let page = self.tools.ext.pdf.page.saturating_sub(1);
+        let page = self.code.tools.ext.pdf.page.saturating_sub(1);
         self.pdf_goto(page);
     }
 
     /// Page to the previous page and land at its bottom (continuous-scroll boundary).
     pub(crate) fn pdf_prev_at_bottom(&mut self) -> bool {
-        let before = self.tools.ext.pdf.page;
+        let before = self.code.tools.ext.pdf.page;
         self.pdf_prev();
-        if self.tools.ext.pdf.page != before {
-            self.tools.ext.pdf.bottom_pending.set(true);
+        if self.code.tools.ext.pdf.page != before {
+            self.code.tools.ext.pdf.bottom_pending.set(true);
             true
         } else {
             false
@@ -425,9 +426,9 @@ impl State {
 
     /// Page to the next page (continuous-scroll boundary).
     pub(crate) fn pdf_next_from_bottom(&mut self) -> bool {
-        let before = self.tools.ext.pdf.page;
+        let before = self.code.tools.ext.pdf.page;
         self.pdf_next();
-        self.tools.ext.pdf.page != before
+        self.code.tools.ext.pdf.page != before
     }
 
     pub fn pdf_first(&mut self) {
@@ -440,9 +441,9 @@ impl State {
     }
 
     fn set_pdf_zoom(&mut self, zoom: PdfZoom) {
-        if self.tools.ext.pdf.zoom != zoom {
-            self.tools.ext.pdf.zoom = zoom;
-            self.viewer_scroll = 0.0;
+        if self.code.tools.ext.pdf.zoom != zoom {
+            self.code.tools.ext.pdf.zoom = zoom;
+            self.preview.viewer_scroll = 0.0;
             self.mark_dirty();
         }
     }
@@ -461,7 +462,7 @@ impl State {
 
     /// Percent a fit mode stands for is unknown here: stepping starts from 100%.
     fn pdf_current_percent(&self) -> u16 {
-        match self.tools.ext.pdf.zoom {
+        match self.code.tools.ext.pdf.zoom {
             PdfZoom::Percent(percent) => percent,
             _ => 100,
         }
@@ -487,7 +488,7 @@ impl State {
     }
 
     pub fn pdf_toggle_thumbs(&mut self) {
-        self.tools.ext.pdf.thumbs = !self.tools.ext.pdf.thumbs;
+        self.code.tools.ext.pdf.thumbs = !self.code.tools.ext.pdf.thumbs;
         self.mark_dirty();
     }
 

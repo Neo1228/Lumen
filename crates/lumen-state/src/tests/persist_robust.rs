@@ -32,6 +32,7 @@ fn names(data: &Path) -> Vec<String> {
 
 fn has_note(state: &State, needle: &str) -> bool {
     state
+        .chats
         .sessions
         .iter()
         .flat_map(|session| &session.messages)
@@ -44,10 +45,10 @@ fn a_v3_store_loads_every_field_and_keeps_an_explicit_approval_choice() {
     let data = data_dir(&dir);
     fs::write(data.join("sessions.json"), V3_FIXTURE).unwrap();
     let state = State::new_with_data_dir(data);
-    assert_eq!(state.sessions.len(), 2);
-    assert_eq!(state.sessions[1].title, "Second");
+    assert_eq!(state.chats.sessions.len(), 2);
+    assert_eq!(state.chats.sessions[1].title, "Second");
     assert_eq!(
-        state.approval_mode,
+        state.chat.approval_mode,
         ApprovalMode::Deny,
         "a deliberate non-default choice stays"
     );
@@ -55,7 +56,7 @@ fn a_v3_store_loads_every_field_and_keeps_an_explicit_approval_choice() {
         !has_note(&state, "reset"),
         "nothing was changed, so nothing is announced"
     );
-    assert!(!state.theme_dark && state.vim_mode && state.format_on_save);
+    assert!(!state.app.theme_dark && state.code.vim_mode && state.code.format_on_save);
 }
 
 #[test]
@@ -66,7 +67,7 @@ fn a_stored_auto_approval_is_reset_to_ask_once_and_the_user_is_told() {
     assert_ne!(old, V3_FIXTURE, "the fixture stores an approval mode");
     fs::write(data.join("sessions.json"), old).unwrap();
     let mut state = State::new_with_data_dir(data.clone());
-    assert_eq!(state.approval_mode, ApprovalMode::Ask);
+    assert_eq!(state.chat.approval_mode, ApprovalMode::Ask);
     assert!(has_note(&state, "Tool approvals were reset"));
     // The user's later choice sticks: it is written as a v4 store and never migrated again.
     state.set_approval_mode(ApprovalMode::Auto);
@@ -74,8 +75,9 @@ fn a_stored_auto_approval_is_reset_to_ask_once_and_the_user_is_told() {
     let on_disk = fs::read_to_string(data.join("sessions.json")).unwrap();
     assert!(on_disk.contains("\"version\": 4"), "{}", &on_disk[..60]);
     let again = State::new_with_data_dir(data);
-    assert_eq!(again.approval_mode, ApprovalMode::Auto);
+    assert_eq!(again.chat.approval_mode, ApprovalMode::Auto);
     let notes = again
+        .chats
         .sessions
         .iter()
         .flat_map(|session| &session.messages)
@@ -139,7 +141,10 @@ fn an_oversized_store_is_never_read_into_memory() {
         names(&data)
     );
     assert!(has_note(&state, "past the 256 MiB"), "{}", state.status);
-    assert!(!state.sessions.is_empty(), "a clean store was started");
+    assert!(
+        !state.chats.sessions.is_empty(),
+        "a clean store was started"
+    );
 }
 
 const CHILD_DIR_VAR: &str = "LUMEN_CRASH_TEST_DIR";
@@ -208,7 +213,7 @@ fn a_killed_writer_leaves_the_previous_store_intact() {
         seen_rounds = seen_rounds.max(sessions);
         // And the next start reads it like any other store.
         let state = State::new_with_data_dir(data.clone());
-        assert!(!state.sessions.is_empty());
+        assert!(!state.chats.sessions.is_empty());
         assert!(
             !names(&data).iter().any(|name| name.contains(".corrupt-")),
             "attempt {attempt}: a killed write must not look like corruption"

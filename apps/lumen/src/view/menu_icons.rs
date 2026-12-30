@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 
 use crate::icons::{self, AppIcon};
 use crate::state::{
-    EditorMenuAction, InspectorTab, MenuAction, Pick, RowOp, ScmCommitOp, ScmRowOp, State,
-    TabAction, TerminalAction,
+    EditorMenuAction, MenuAction, Pick, RowOp, ScmCommitOp, ScmRowOp, State, TabAction,
+    TerminalAction,
 };
 use crate::view::app_glyphs::open_in_glyph;
 
@@ -20,7 +20,7 @@ fn thin(svg: &str) -> String {
 
 macro_rules! glyphs {
     ($($id:ident => $svg:expr),* $(,)?) => {
-        $(static $id: LazyLock<String> = LazyLock::new(|| thin($svg));)*
+        $(pub(super) static $id: LazyLock<String> = LazyLock::new(|| thin($svg));)*
     };
 }
 
@@ -297,17 +297,12 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::NewSession => &PLUS,
         MenuAction::OpenBrowserPanel => &GLOBE,
         MenuAction::OpenTasks => &LIST_CHECKS,
-        MenuAction::OpenAgentCatalog => &BOT,
+        MenuAction::OpenAgentCatalog | MenuAction::HandToBot { bot: None, .. } => &BOT,
+        // One row per bot: a set of choices, like the picks above.
+        MenuAction::HandToBot { .. } => &BLANK,
         MenuAction::ToggleSidebar => &SIDEBAR,
         MenuAction::ToggleInspector => &PANEL_RIGHT,
-        MenuAction::ShowInspectorTab(tab) => match tab {
-            InspectorTab::Files => &FILES,
-            InspectorTab::Agents => &HISTORY,
-            InspectorTab::SourceControl => &GIT_BRANCH,
-            InspectorTab::Search => &SEARCH,
-            InspectorTab::Notes => &FILE_TEXT,
-            InspectorTab::Plugins => &PLUG,
-        },
+        MenuAction::ShowInspectorTab(tab) => crate::view::panes::inspector_view(*tab).menu_icon,
         MenuAction::ShowInspectorChecks => &LIST_CHECKS,
         MenuAction::OpenSettings => &SETTINGS,
         MenuAction::OpenSetupGuide => &LIST_CHECKS,

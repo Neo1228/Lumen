@@ -105,53 +105,15 @@ pub fn login_shell_path() -> Option<String> {
 }
 
 /// File names that can start `program` on `platform` (PATHEXT on Windows).
-#[must_use]
 pub fn candidate_names(program: &str, platform: Platform) -> Vec<String> {
-    if platform == Platform::Windows {
-        vec![
-            format!("{program}.exe"),
-            format!("{program}.cmd"),
-            format!("{program}.bat"),
-            format!("{program}.com"),
-            program.to_owned(),
-        ]
-    } else {
-        vec![program.to_owned()]
-    }
-}
-
-fn is_executable(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
+    lumen_core::proc::executable_names(program, platform == Platform::Windows)
 }
 
 /// First executable named `program` in `search.path_var`, then in `search.extra`.
-#[must_use]
 pub fn find_program(program: &str, search: &Search) -> Option<PathBuf> {
     let names = candidate_names(program, search.platform);
     let dirs = std::env::split_paths(&search.path_var).chain(search.extra.iter().cloned());
-    for dir in dirs {
-        if dir.as_os_str().is_empty() {
-            continue;
-        }
-        for name in &names {
-            let candidate = dir.join(name);
-            if is_executable(&candidate) && lumen_common::host::allows(&candidate) {
-                return Some(candidate);
-            }
-        }
-    }
-    None
+    lumen_core::proc::programs_in(names, dirs).find(|found| lumen_common::host::allows(found))
 }
 
 /// Find `spec` without running it: the first detect command present, and every required command.

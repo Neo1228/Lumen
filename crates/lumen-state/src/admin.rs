@@ -8,9 +8,9 @@ use lumen_platform::updater::Channel;
 use lumen_provider::HarnessMode;
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::settings::SettingsPane;
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 impl State {
     /// Why `mode` cannot be selected.
@@ -37,7 +37,7 @@ impl State {
     /// The policy the controls show: the one in force, or a scene's when this machine has none.
     fn shown_policy(&self) -> Arc<AdminPolicy> {
         let live = lumen_common::admin_policy::current();
-        match &self.scene_policy {
+        match &self.host.scene_policy {
             Some(shown) if !live.is_managed() => Arc::clone(shown),
             _ => live,
         }
@@ -49,7 +49,7 @@ impl State {
             std::path::Path::new("/etc/lumen/policy.json"),
             r#"{"version":1,"companion":false}"#,
         );
-        self.scene_policy = Some(Arc::new(policy));
+        self.host.scene_policy = Some(Arc::new(policy));
         self.show_settings_pane(SettingsPane::Mobile);
     }
 
@@ -58,19 +58,19 @@ impl State {
         lumen_common::admin_policy::current()
             .update_channel()
             .and_then(Channel::parse)
-            .unwrap_or(self.updates.settings.channel)
+            .unwrap_or(self.app.updates.settings.channel)
     }
 
     /// Apply what the policy pins, after the stored settings have been loaded.
     pub(crate) fn enforce_admin_policy(&mut self) {
         self.enforce_admin_mode();
-        self.updates.settings.channel = self.update_channel_in_force();
+        self.app.updates.settings.channel = self.update_channel_in_force();
     }
 
     /// Take the stored mode, as far as the policy allows it.
     pub(crate) fn restore_mode(&mut self, stored: &str) {
         if let Some(mode) = HarnessMode::parse(stored) {
-            self.mode = mode;
+            self.models.mode = mode;
         }
         self.enforce_admin_mode();
     }
@@ -78,12 +78,12 @@ impl State {
     /// Move to an allowed mode if the current one is not.
     pub(crate) fn enforce_admin_mode(&mut self) {
         let policy = lumen_common::admin_policy::current();
-        if policy.check_mode(self.mode.as_str()).is_err()
+        if policy.check_mode(self.models.mode.as_str()).is_err()
             && let Some(mode) = policy
-                .clamp_mode(self.mode.as_str())
+                .clamp_mode(self.models.mode.as_str())
                 .and_then(HarnessMode::parse)
         {
-            self.mode = mode;
+            self.models.mode = mode;
         }
     }
 
@@ -114,7 +114,7 @@ fn policy_problem(policy: &AdminPolicy) -> Option<String> {
 
 fn listed(items: &[String]) -> String {
     if items.is_empty() {
-        tr("admin.none").to_string()
+        tr("admin.none")
     } else {
         items.join(", ")
     }
@@ -132,7 +132,7 @@ fn notes(policy: &AdminPolicy, pane: SettingsPane) -> Vec<String> {
     if let Some(rules) = policy.rules() {
         pane_notes(rules, pane, &mut out);
         if !out.is_empty() {
-            out.insert(0, tr("admin.managed").to_string());
+            out.insert(0, tr("admin.managed"));
         }
     }
     out
@@ -174,7 +174,7 @@ fn pane_notes(rules: &Rules, pane: SettingsPane, out: &mut Vec<String>) {
         }
         SettingsPane::Mobile => {
             if rules.companion == Some(false) {
-                out.push(tr("admin.companion_off").to_string());
+                out.push(tr("admin.companion_off"));
             }
         }
         SettingsPane::Remote => {
@@ -201,7 +201,7 @@ mod tests {
     use std::path::Path;
 
     use lumen_common::admin_policy::{AdminPolicy, scoped};
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     use super::*;
 
@@ -221,13 +221,13 @@ mod tests {
         let dir = TestDir::with_prefix("lumen-admin", "modes");
         let mut state = state(&dir);
         // The default, `build`, is not allowed: the stricter `plan` takes its place.
-        assert_eq!(state.mode, HarnessMode::Plan);
+        assert_eq!(state.models.mode, HarnessMode::Plan);
         state.select_mode(HarnessMode::Full);
-        assert_eq!(state.mode, HarnessMode::Plan);
+        assert_eq!(state.models.mode, HarnessMode::Plan);
         state.cycle_mode();
-        assert_eq!(state.mode, HarnessMode::AcceptEdits);
+        assert_eq!(state.models.mode, HarnessMode::AcceptEdits);
         state.cycle_mode();
-        assert_eq!(state.mode, HarnessMode::Plan);
+        assert_eq!(state.models.mode, HarnessMode::Plan);
         assert!(state.mode_lock(HarnessMode::Build).is_some());
         assert!(state.admin_notes(SettingsPane::Agent).len() >= 2);
         assert!(state.admin_notes(SettingsPane::Appearance).is_empty());

@@ -2,8 +2,8 @@
 //! toolbar menu (`files.toolbar`).
 
 use crate::State;
-use crate::git::shell_quote;
 use crate::status::StatusMessage;
+use lumen_common::proc::shell_word;
 
 use super::file_ops::reveal_label;
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
@@ -154,7 +154,7 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
             let targets = state.file_menu_targets(&rel);
             let paths: Vec<String> = targets
                 .iter()
-                .map(|item| state.cwd.join(item).display().to_string())
+                .map(|item| state.ws.cwd.join(item).display().to_string())
                 .collect();
             let what = if paths.len() == 1 { "path" } else { "paths" };
             state.copy_text(&paths.join("\n"), what);
@@ -176,13 +176,13 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
         MenuAction::OpenInTerminal(rel) => {
             state.open_terminal();
             state.terminal_leave_remote();
-            let abs = state.cwd.join(&rel);
-            state.terminal_send(format!("cd {}\r", shell_quote(&abs.to_string_lossy())).as_bytes());
+            let abs = state.ws.cwd.join(&rel);
+            state.terminal_send(format!("cd {}\r", shell_word(&abs.to_string_lossy())).as_bytes());
         }
         MenuAction::ViewFile(rel) => state.open_file(&rel),
         MenuAction::OpenMarkdownPreview(rel) => {
             state.open_file(&rel);
-            state.tree.pending_preview = true;
+            state.files.tree.pending_preview = true;
         }
         MenuAction::CollapseFolder(rel) => {
             if state.expanded_dirs_contains(&rel) {
@@ -190,17 +190,14 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
             }
         }
         MenuAction::RevealInFileManager(rel) => {
-            let abs = state.cwd.join(&rel);
+            let abs = state.ws.cwd.join(&rel);
             state.status = StatusMessage::from(if super::file_ops::reveal_in_file_manager(&abs) {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.revealed_rel",
-                    &[(
-                        "rel",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-                    )],
+                    &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
                 )
             } else {
-                crate::i18n::tr("state.msg.could_not_open_the_file_manager")
+                lumen_i18n::tr("state.msg.could_not_open_the_file_manager")
             });
         }
         MenuAction::FindInFolder(rel) => state.find_in_folder(&rel),

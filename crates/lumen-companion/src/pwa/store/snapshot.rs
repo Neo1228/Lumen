@@ -107,7 +107,7 @@ fn redact_approvals(state: &mut Value) {
             *tool = reveal(tool).into_owned();
         }
         // Model-written words shown beside the field or the steps.
-        for key in ["reason", "instructions", "title"] {
+        for key in ["reason", "instructions", "title", "headline", "risk", "why"] {
             if let Some(Value::String(words)) = approval.get_mut(key) {
                 *words = reveal_prose(&lumen_share::redact_text(words, None).0).into_owned();
             }
@@ -275,6 +275,28 @@ fn parse_stored(path: &Path) -> Option<Sessions> {
         model,
         previews,
     })
+}
+
+#[cfg(test)]
+mod summary_tests {
+    #[test]
+    fn the_summary_reaches_the_phone_masked_and_revealed() {
+        let mut state = serde_json::json!({"approvals": [{
+            "id": 1, "tool": "write_file", "detail": "write_file a",
+            "headline": "Edits a\u{202e}b", "undo": "files", "why": "Asks first.",
+            "reason": "token ghp_0123456789abcdefghijklmnopqrstuvwxyz",
+        }]});
+        super::redact_approvals(&mut state);
+        let card = &state["approvals"][0];
+        let headline = card["headline"].as_str().unwrap_or_default();
+        assert!(
+            headline.starts_with("Edits a") && !headline.contains('\u{202e}'),
+            "{card}"
+        );
+        assert_eq!(card["undo"], "files");
+        assert_eq!(card["why"], "Asks first.");
+        assert!(!card["reason"].to_string().contains("ghp_0123"), "{card}");
+    }
 }
 
 #[cfg(test)]

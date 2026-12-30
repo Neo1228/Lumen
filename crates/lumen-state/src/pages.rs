@@ -15,126 +15,37 @@ use crate::automations_ui::AutomationsUi;
 use crate::cli_accounts::CliAccountsState;
 use crate::dashboard::DashboardState;
 use crate::history::HistoryState;
+use crate::pane_kinds::PageKind;
 use crate::session_nav::Place;
 use crate::skills::SkillsState;
 use crate::stats::StatsState;
 use crate::types::FocusArea;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PageKind {
-    Stats,
-    History,
-    Artifacts,
-    Skills,
-    Automations,
-    Dashboard,
-    Orchestration,
-    Mobile,
-    /// A panel or page a plugin draws, or a plugin's detail; not in [`PageKind::ALL`].
-    Plugin,
-    Inbox,
-    Tasks,
-    Settings,
-    /// What the chat on screen ran, changed and spent.
-    Evidence,
-}
-
 impl PageKind {
-    pub const ALL: [Self; 12] = [
-        Self::Stats,
-        Self::History,
-        Self::Artifacts,
-        Self::Skills,
-        Self::Automations,
-        Self::Dashboard,
-        Self::Orchestration,
-        Self::Mobile,
-        Self::Evidence,
-        Self::Inbox,
-        Self::Tasks,
-        Self::Settings,
-    ];
-
+    #[must_use]
     pub const fn title(self) -> &'static str {
-        match self {
-            Self::Stats => "Usage & cost",
-            Self::History => "Session history",
-            Self::Artifacts => "Artifacts",
-            Self::Skills => "Skills",
-            Self::Automations => "Automations",
-            Self::Dashboard => "Dashboard",
-            Self::Orchestration => "Orchestration",
-            Self::Mobile => "Mobile",
-            Self::Plugin => "Plugin",
-            Self::Inbox => "Inbox",
-            Self::Tasks => "Tasks",
-            Self::Settings => "Settings",
-            Self::Evidence => "Evidence",
-        }
+        self.spec().title
     }
 
+    #[must_use]
     pub const fn subtitle(self) -> &'static str {
-        match self {
-            Self::Stats => "Tokens and cost by day, model and session",
-            Self::History => {
-                "Every session across workspaces: search, filter, fork, export, delete"
-            }
-            Self::Artifacts => "Files the agent created or changed in each session",
-            Self::Skills => "Skills and commands from .claude, .agents and .lumen",
-            Self::Automations => "Scheduled prompts, run history and fresh worktrees",
-            Self::Dashboard => "Agents grouped by what they need from you",
-            Self::Orchestration => "Task graphs, agent dispatches, gates and messages",
-            Self::Mobile => "Pair your phone and control Lumen remotely",
-            Self::Plugin => "Drawn by a plugin",
-            Self::Inbox => "Turns, approvals and jobs that finished while you were elsewhere",
-            Self::Tasks => "Issues and pull requests from your task sources",
-            Self::Settings => "Preferences for Lumen",
-            Self::Evidence => {
-                "What each turn ran, changed and spent, next to what the reply claimed"
-            }
-        }
+        self.spec().subtitle
     }
 
+    #[must_use]
     pub const fn key(self) -> &'static str {
-        match self {
-            Self::Stats => "stats",
-            Self::History => "history",
-            Self::Artifacts => "artifacts",
-            Self::Skills => "skills",
-            Self::Automations => "automations",
-            Self::Dashboard => "dashboard",
-            Self::Orchestration => "orchestration",
-            Self::Mobile => "mobile",
-            Self::Plugin => "plugin",
-            Self::Inbox => "inbox",
-            Self::Tasks => "tasks",
-            Self::Settings => "settings",
-            Self::Evidence => "evidence",
-        }
+        self.spec().key
     }
 
     /// Inbox, Tasks and Settings lay themselves out and keep their own scroll and keys; every
     /// other page scrolls and takes keys through the page host.
+    #[must_use]
     pub const fn hosts_itself(self) -> bool {
-        matches!(self, Self::Inbox | Self::Tasks | Self::Settings)
+        self.spec().hosts_itself
     }
 
     const fn slot(self) -> usize {
-        match self {
-            Self::Stats => 0,
-            Self::History => 1,
-            Self::Artifacts => 2,
-            Self::Skills => 3,
-            Self::Automations => 4,
-            Self::Dashboard => 5,
-            Self::Orchestration => 6,
-            Self::Mobile => 7,
-            Self::Plugin => 8,
-            Self::Inbox => 9,
-            Self::Tasks => 10,
-            Self::Settings => 11,
-            Self::Evidence => 12,
-        }
+        self as usize
     }
 }
 
@@ -142,7 +53,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [Cell<f32>; 13],
+    scroll: [Cell<f32>; PageKind::ALL.len() + 1],
     /// Element a keyboard move asked the page to scroll into view, until the view has.
     reveal: RefCell<Option<String>>,
     /// Content and visible height last reported by the view for the open page.
@@ -189,7 +100,7 @@ impl State {
         }
         let from = self.place();
         self.drop_page();
-        if self.browser_ui.open {
+        if self.preview.browser_ui.open {
             self.browser_hide_panel();
         }
         self.pages.open(kind);
@@ -202,10 +113,10 @@ impl State {
     pub(crate) fn drop_destination_tabs(&mut self) {
         let mut emptied = false;
         for legacy in [TabKind::Settings, TabKind::Inbox, TabKind::Tasks] {
-            emptied |= self.bench.close(&legacy).primary_emptied;
+            emptied |= self.layout.bench.close(&legacy).primary_emptied;
         }
         if emptied && let Some(id) = self.active_session().map(|session| session.id.clone()) {
-            self.bench.show_in_primary(TabKind::Session(id));
+            self.layout.bench.show_in_primary(TabKind::Session(id));
         }
     }
 
@@ -216,11 +127,11 @@ impl State {
         };
         self.drop_page();
         if kind == PageKind::Settings
-            && let Some(key) = self.settings_ui.rail_focus.take()
+            && let Some(key) = self.app.settings_ui.rail_focus.take()
         {
             self.request_focus_key(&key);
         }
-        match self.bench.center() {
+        match self.layout.bench.center() {
             TabKind::Browser => self.browser_show_panel(),
             TabKind::Terminal => self.set_focus(FocusArea::Terminal),
             _ => {}
@@ -260,7 +171,7 @@ impl State {
     pub(crate) fn show_tab(&mut self, tab: TabKind) {
         let from = self.pages.open.map(Place::Page);
         self.drop_page();
-        self.bench.show_in_primary(tab);
+        self.layout.bench.show_in_primary(tab);
         if let Some(from) = from {
             self.note_navigation(from);
         }
@@ -328,26 +239,7 @@ impl State {
 
     /// Open one of the full pages by command name (`stats`, `history`, `artifacts`, `skills`).
     pub fn open_page(&mut self, kind: PageKind) {
-        match kind {
-            PageKind::Stats => self.open_stats_page(),
-            PageKind::History => self.open_history_page(),
-            PageKind::Artifacts => self.open_artifacts_page(),
-            PageKind::Skills => self.open_skills_page(),
-            PageKind::Automations => self.open_automations_page(),
-            PageKind::Dashboard => self.open_dashboard_page(),
-            PageKind::Orchestration => self.open_orchestration_page(),
-            PageKind::Mobile => self.open_mobile_page(),
-            PageKind::Inbox => self.open_inbox(),
-            PageKind::Tasks => self.open_tasks(),
-            PageKind::Settings => self.show_settings(),
-            PageKind::Evidence => self.open_evidence_page(),
-            // Opened with a surface (`open_plugin_surface`); without one there is nothing to show.
-            PageKind::Plugin => {
-                if self.plugin_surface_view().is_some() {
-                    self.route_to_page(PageKind::Plugin);
-                }
-            }
-        }
+        (kind.spec().open)(self);
     }
 
     /// Keys while a page is open: Escape closes it; History and Skills take typed search text.
@@ -360,117 +252,43 @@ impl State {
         let Some(kind) = self.pages.open else {
             return false;
         };
-        // The device screen takes typing while it is on show.
-        if kind == PageKind::Mobile && self.emulator_screen_key(key) {
-            return true;
-        }
+        let keys = &kind.spec().keys;
         // These keep their own key handling, keyed on the centre tab they report.
         if kind.hosts_itself() {
             return false;
         }
-        if kind == PageKind::Automations && self.automation_page_key(key) {
-            return true;
-        }
-        if kind == PageKind::Skills && self.skills_page_key(key) {
-            return true;
-        }
-        if kind == PageKind::Artifacts
-            && matches!(
-                key,
-                KeyInput::Text(_)
-                    | KeyInput::Backspace
-                    | KeyInput::Delete
-                    | KeyInput::Left
-                    | KeyInput::Right
-                    | KeyInput::Home
-                    | KeyInput::End
-            )
-        {
-            crate::composer_field::field::edit_field_key(&mut self.pages.artifacts.query, key);
-            self.artifacts_filter_changed();
+        if keys.first.is_some_and(|first| first(self, key)) {
             return true;
         }
         match key {
-            KeyInput::Escape => {
-                self.close_page();
-                true
-            }
-            KeyInput::Text(text)
-                if matches!(
-                    kind,
-                    PageKind::History | PageKind::Skills | PageKind::Dashboard
-                ) =>
-            {
+            KeyInput::Escape => self.close_page(),
+            KeyInput::Text(text) => {
+                let Some((query, set)) = keys.search else {
+                    return false;
+                };
                 let clean: String = text.chars().filter(|ch| !ch.is_control()).collect();
-                if clean.is_empty() {
-                    return true;
+                if !clean.is_empty() {
+                    let mut text = query(self);
+                    text.push_str(&clean);
+                    set(self, &text);
                 }
-                if kind == PageKind::Dashboard {
-                    let mut query = self.dashboard_query().to_owned();
-                    query.push_str(&clean);
-                    self.dashboard_set_query(&query);
-                } else if kind == PageKind::History {
-                    let mut query = self.history_query().to_owned();
-                    query.push_str(&clean);
-                    self.history_set_query(&query);
-                } else {
-                    let mut query = self.pages.skills.query.clone();
-                    query.push_str(&clean);
-                    self.skills_set_query(&query);
-                }
-                true
             }
-            KeyInput::Backspace
-                if matches!(
-                    kind,
-                    PageKind::History | PageKind::Skills | PageKind::Dashboard
-                ) =>
-            {
-                if kind == PageKind::Dashboard {
-                    let mut query = self.dashboard_query().to_owned();
-                    query.pop();
-                    self.dashboard_set_query(&query);
-                } else if kind == PageKind::History {
-                    let mut query = self.history_query().to_owned();
-                    query.pop();
-                    self.history_set_query(&query);
-                } else {
-                    let mut query = self.pages.skills.query.clone();
-                    query.pop();
-                    self.skills_set_query(&query);
-                }
-                true
+            KeyInput::Backspace => {
+                let Some((query, set)) = keys.search else {
+                    return false;
+                };
+                let mut text = query(self);
+                text.pop();
+                set(self, &text);
             }
-            KeyInput::Down if kind == PageKind::Artifacts => {
-                let count = self.artifacts().len();
-                if count > 0 {
-                    let next = (self.artifacts_selected() + 1).min(count.saturating_sub(1));
-                    self.artifacts_select(next);
-                }
-                true
+            KeyInput::Down | KeyInput::Up => {
+                let Some(step) = keys.step else {
+                    return false;
+                };
+                step(self, matches!(key, KeyInput::Down));
             }
-            KeyInput::Up if kind == PageKind::Artifacts => {
-                let current = self.artifacts_selected();
-                self.artifacts_select(current.saturating_sub(1));
-                true
-            }
-            KeyInput::Down | KeyInput::Up if kind == PageKind::History => {
-                self.history_focus_step(matches!(key, KeyInput::Down));
-                true
-            }
-            KeyInput::Down | KeyInput::Up if kind == PageKind::Skills => {
-                let count = self.skills_visible().len();
-                if count > 0 {
-                    let step = if matches!(key, KeyInput::Down) { 1 } else { -1 };
-                    let current = self.pages.skills.selected as isize + step;
-                    let next = current.clamp(0, count as isize - 1) as usize;
-                    self.pages.skills.selected = next;
-                    // Focus follows, so Enter opens the entry and Shift+F10 its menu.
-                    self.focus_page_row(&format!("skills.item.{next}"));
-                }
-                true
-            }
-            _ => false,
+            _ => return false,
         }
+        true
     }
 }

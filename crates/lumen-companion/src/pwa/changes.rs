@@ -92,7 +92,7 @@ impl FileDiff {
 
 /// Run `git -C dir args`; the exit status and stdout, `Err` when git could not run or hung.
 fn git(dir: &Path, args: &[&str], cap: usize) -> Result<(bool, Vec<u8>, bool), String> {
-    let mut command = proc::command(proc::resolve_program("git"));
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(dir)

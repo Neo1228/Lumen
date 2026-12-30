@@ -127,23 +127,20 @@ pub fn connect_session(
             })
             .map_err(IntegrationsError::from);
     }
-    let (client, fell_back) = match first {
-        Ok(attached) => attached,
-        Err(_) => {
-            // The browser vanished between launching and attaching: relaunch once.
-            let relaunched = launch_browser(workspace, data_dir, url_hint)?;
-            let (retry, fallback) = attach(relaunched.port, target_id, url_hint)
-                .map_err(|err| format!("browser connection failed after restart: {err}"))?;
-            return Ok(BrowserHandle {
-                client: retry,
+    let Ok((client, fell_back)) = first else {
+        // The browser vanished between launching and attaching: relaunch once.
+        let relaunched = launch_browser(workspace, data_dir, url_hint)?;
+        let (retry, fallback) = attach(relaunched.port, target_id, url_hint)
+            .map_err(|err| format!("browser connection failed after restart: {err}"))?;
+        return Ok(BrowserHandle {
+            client: retry,
+            port: relaunched.port,
+            status: BrowserStatus::Recovered {
                 port: relaunched.port,
-                status: BrowserStatus::Recovered {
-                    port: relaunched.port,
-                    reason: "browser restarted after disconnect".to_owned(),
-                },
-                fell_back_to_other_page: fallback,
-            });
-        }
+                reason: "browser restarted after disconnect".to_owned(),
+            },
+            fell_back_to_other_page: fallback,
+        });
     };
     if !endpoint_alive(profile.port) {
         let relaunched = launch_browser(workspace, data_dir, url_hint)?;

@@ -8,7 +8,7 @@ use crate::model::{Bot, BotScope};
 use crate::store::BotStore;
 
 /// Days a clean unmerged bot worktree may sit before it is removed.
-pub const IDLE_DAYS: u32 = 7;
+pub(crate) const IDLE_DAYS: u32 = 7;
 
 /// One removed worktree.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub struct SweepReport {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = lumen_common::proc::command("git")
+    let output = lumen_common::proc::git_command()
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -42,7 +42,7 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 }
 
 fn git_ok(dir: &Path, args: &[&str]) -> bool {
-    lumen_common::proc::command("git")
+    lumen_common::proc::git_command()
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -84,7 +84,7 @@ fn branch_history(root: &Path, branch: &str) -> (bool, u64) {
 
 /// The worktree folder a bot with worktree scope uses (`<repo>-bot-<folder>`).
 #[must_use]
-pub fn bot_worktree(bot: &Bot) -> Option<(PathBuf, PathBuf, String, String)> {
+pub(crate) fn bot_worktree(bot: &Bot) -> Option<(PathBuf, PathBuf, String, String)> {
     let BotScope::Worktree { repo, base } = &bot.scope else {
         return None;
     };
@@ -174,7 +174,7 @@ pub fn sweep(bots: &[Bot], _store: &BotStore, now: u64, idle_days: u32) -> Sweep
 mod tests {
     use super::*;
     use crate::model::BotScope;
-    use lumen_core::testutil::{TestDir, git as run_git, init_repo};
+    use lumen_common::testutil::{TestDir, git as run_git, init_repo};
 
     fn repo_with_worktree(dir: &TestDir) -> (PathBuf, Bot) {
         let root = dir.join("repo");
@@ -239,10 +239,10 @@ mod tests {
         assert_eq!(report.removed[0].reason, "idle");
         assert_eq!(report.removed[0].branch, "bot/ada");
         assert!(!dest.exists());
-        let root = PathBuf::from(match &bot.scope {
-            BotScope::Worktree { repo, .. } => repo,
-            _ => unreachable!(),
-        });
+        let BotScope::Worktree { repo, .. } = &bot.scope else {
+            panic!("worktree bot expected");
+        };
+        let root = PathBuf::from(repo);
         let branches = git(&root, &["branch", "--list", "bot/ada"]).unwrap_or_default();
         assert!(branches.contains("bot/ada"));
     }

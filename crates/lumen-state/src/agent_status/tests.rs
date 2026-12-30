@@ -1,8 +1,13 @@
 //! Golden state-machine, precedence, quiet-gate and State-glue tests for external agent status.
 
-use super::*;
+use lumen_agent_status::{
+    AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState, AgentStatusStore,
+    HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, StatusOrigin, StatusTransition,
+    normalize_hook,
+};
+
 use crate::State;
-use lumen_terminal::terminal::{
+use lumen_core::program_status::{
     BlockedKind, ProgramState, ProgramStatusEvent, ProgramStatusReport, ReportedState,
 };
 use serde_json::json;
@@ -391,8 +396,8 @@ fn golden_hooks_beat_osc_and_silence_yields_after_two_minutes() {
     assert_eq!(row.state(), Some(AgentStatusState::Done));
 }
 
-fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-agent-status", tag)
+fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-agent-status", tag)
 }
 
 #[test]
@@ -401,7 +406,12 @@ fn state_loopback_server_accepts_fake_hook_payloads() {
     let dir = temp_dir("loopback");
     let mut state = State::headless_with_data_dir(dir.to_path_buf());
     state.agent_status_start_server().expect("server");
-    let server = state.agent_status.server.as_ref().expect("server running");
+    let server = state
+        .fleet
+        .agent_status
+        .server
+        .as_ref()
+        .expect("server running");
     let port = server.port();
     let token = server.endpoint().token.clone();
     let body = json!({
@@ -422,6 +432,7 @@ fn state_loopback_server_accepts_fake_hook_payloads() {
     assert!(response.ends_with("{}"));
     state.agent_status_tick_at(5_000);
     let row = state
+        .fleet
         .agent_status
         .store
         .row("pane:1")

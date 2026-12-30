@@ -131,7 +131,7 @@ fn ui_node() -> Value {
 }
 
 /// The manifest JSON Schema (draft 2020-12).
-pub fn manifest_schema() -> Value {
+pub(crate) fn manifest_schema() -> Value {
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "https://raw.githubusercontent.com/Neo1228/Lumen/main/docs/schemas/plugins/lumen-plugin.v2.schema.json",

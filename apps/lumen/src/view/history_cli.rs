@@ -1,16 +1,17 @@
 //! Session history page, agent CLI mode: the mode tabs, the source filter and the rows for
 //! sessions the external agent CLIs keep on disk, each with Resume, Import and Copy.
 
-use crate::state::i18n::Arg;
 use crate::state::{CliSessionRow, State};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{pill_button, pill_width};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, short_time_ago};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, cyan, dim, divider, fg_text, muted,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, cyan, dim, divider,
+    fg_text, muted,
 };
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, spacer};
+use lumen_i18n::Arg;
 
 const MODE_H: f32 = 30.0;
 const FILTER_H: f32 = 30.0;
@@ -30,7 +31,7 @@ pub(super) fn mode_row(state: &State, width: f32) -> El {
         .role("group")
         .size(Size::Fixed(width), Size::Fixed(MODE_H))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(
             pill_button(
                 state,
@@ -77,7 +78,7 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
         .key("history.cli.filters")
         .size(Size::Fixed(width), Size::Fixed(FILTER_H))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(
             pill_button(
                 state,
@@ -156,7 +157,7 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
             .key("history.cli.empty")
             .size(Size::Fixed(width), Size::Fixed(h))
             .center()
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(fixed_label_medium(
                 &fit_text(&tr(title), FS_BODY, width - 16.0, false),
                 FS_BODY,
@@ -245,7 +246,7 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
             Size::Fixed(if stacked { 46.0 } else { 44.0 }),
         )
         .justify(Justify::Center)
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(fixed_label_medium(
             &fit_text(&title, FS_BODY, text_w, false),
             FS_BODY,
@@ -268,7 +269,7 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
         .size(Size::Fixed(actions_w), Size::Fixed(28.0))
         .align(Align::Center)
         .justify(Justify::End)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(
             pill_button(
                 state,
@@ -309,8 +310,8 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
         col()
             .key(format!("history.cli.row.{index}"))
             .size(Size::Fixed(width), Size::Fixed(ROW_H_STACKED))
-            .padding(Edges::xy(8.0, 8.0))
-            .gap(6.0)
+            .padding(Edges::xy(SPACE_MD, SPACE_MD))
+            .gap(SPACE_SM)
             .child(content)
             .child(
                 row()
@@ -322,9 +323,9 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
         row()
             .key(format!("history.cli.row.{index}"))
             .size(Size::Fixed(width), Size::Fixed(ROW_H))
-            .padding(Edges::xy(8.0, 0.0))
+            .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(content)
             .child(actions)
     };

@@ -2,7 +2,6 @@
 //! errors, then open, fork, export, delete or act on a selection.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{HistoryRow, State};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -10,14 +9,17 @@ use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
 use crate::view::settings::select;
 use crate::view::text::{fit_text, format_tokens, short_time_ago, text_width_px_weight};
-use crate::view::theme::{ALPHA_HOVER, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_MD, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XL,
+};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, dim, divider, fg_text, muted, red,
 };
+use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
-use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
-};
+use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 const SEARCH_H: f32 = 34.0;
 const FILTER_H: f32 = 34.0;
@@ -88,24 +90,22 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
 
     if rows.is_empty() {
         let h = 120.0;
+        // No rows yet is not "nothing found" while cold transcripts are still being read.
+        let message = if state.history_search_pending() {
+            crate::view::widgets::loading_pane(&tr("inspector.search.searching"), width, h)
+        } else {
+            crate::view::widgets::inline_empty(
+                &tr("history.empty_title"),
+                &tr("history.empty_hint"),
+                width,
+            )
+        };
         blocks.push(
             col()
                 .key("history.empty")
                 .size(Size::Fixed(width), Size::Fixed(h))
                 .center()
-                .gap(6.0)
-                .child(fixed_label_semibold(
-                    &tr("history.empty_title"),
-                    FS_BODY,
-                    fg_text(),
-                    20.0,
-                ))
-                .child(fixed_label(
-                    &tr("history.empty_hint"),
-                    FS_SMALL,
-                    muted(),
-                    18.0,
-                )),
+                .child(message),
         );
         total += h;
     } else {
@@ -134,7 +134,7 @@ fn search_row(state: &State, width: f32) -> El {
         tr("history.search_placeholder")
     };
     let shown = if query.is_empty() {
-        placeholder.to_owned()
+        placeholder.clone()
     } else {
         query.clone()
     };
@@ -143,14 +143,14 @@ fn search_row(state: &State, width: f32) -> El {
         .key("history.search")
         .role("textbox")
         .focusable(true)
-        .label(placeholder.clone())
+        .label(placeholder)
         .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
         .fill(crate::view::settings::fields::control_fill())
         .border(crate::view::theme::control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .on_press(|_s: &mut State| {})
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(line(
@@ -272,7 +272,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             )],
         )
     } else {
-        workspace.clone()
+        workspace
     };
     let model_label = if compact && state.history_model_filter().is_some() {
         tr_args(
@@ -280,7 +280,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             &[("name", Arg::Str(&fit_text(&model, FS_SMALL, 80.0, false)))],
         )
     } else {
-        model.clone()
+        model
     };
     let pills = [
         FilterPill {
@@ -302,7 +302,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
         FilterPill {
             label: tr_args(
                 "history.date_filter",
-                &[("range", Arg::Str(&crate::state::i18n::tr_source(range)))],
+                &[("range", Arg::Str(&lumen_i18n::tr_source(range)))],
             ),
             key: "history.filter.range",
             min: 108.0,
@@ -383,9 +383,9 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
         .fill(t().panel_surface)
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(fixed_label_medium(
             &tr_args("history.selected_n", &[("n", Arg::Usize(selected))]),
             FS_SMALL,
@@ -421,18 +421,18 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
                 s.history_export_selected();
             }),
         )
-        .child({
-            let delete_label = if armed {
-                tr("history.press_again")
-            } else {
-                tr("history.delete_selected")
-            };
-            pill_button(state, &delete_label, "history.bulk.delete", 116.0, armed).on_press(
-                |s: &mut State| {
-                    s.history_delete_selected_armed();
-                },
-            )
-        })
+        .child(
+            ConfirmButton {
+                key: "history.bulk.delete",
+                label: &tr("history.delete_selected"),
+                confirm: &tr("history.press_again"),
+                armed,
+                height: CONTROL_MD,
+            }
+            .build(state, |s: &mut State| {
+                s.history_delete_selected_armed();
+            }),
+        )
 }
 
 /// The row's selection box: a 16px mark inside a 24px checkbox target.
@@ -504,12 +504,12 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
     let mut content = col()
         .size(Size::Fixed(text_w), Size::Fixed(52.0))
         .justify(Justify::Center)
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(fixed_label_medium(
                     &fit_text(&title, FS_BODY, text_w - 60.0, false),
                     FS_BODY,
@@ -590,7 +590,7 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
     row()
         .key(format!("history.row.{index}"))
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(GAP)
         .child(checkbox)
@@ -605,4 +605,53 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
         })
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Set `LUMEN_CROPS_DIR` to also write the page at 2x in both themes.
+    #[test]
+    fn a_pending_search_shows_loading_instead_of_no_results() {
+        for dark in [false, true] {
+            for pending in [false, true] {
+                let dir = lumen_common::testutil::short_temp_dir();
+                let mut state = State::new_with_data_dir(dir.join("data"));
+                state.set_theme(dark);
+                state.history_set_query("no such words");
+                if pending {
+                    state.hold_history_search_pending();
+                }
+                let runtime = lumen_framework::render_scene(
+                    &crate::app_spec(),
+                    state,
+                    Some("history"),
+                    (1100.0, 700.0),
+                    1.0,
+                )
+                .expect("renders the history scene");
+                let tree = runtime.tree_text();
+                assert_eq!(tree.contains(&tr("inspector.search.searching")), pending);
+                assert_eq!(tree.contains(&tr("history.empty_title")), !pending);
+                let Some(out) = lumen_common::proc::login_env::var_os("LUMEN_CROPS_DIR") else {
+                    continue;
+                };
+                let shot = lumen_framework::render::render_headless(
+                    &runtime.scene().scaled_for_render(2.0),
+                    2200,
+                    1400,
+                )
+                .expect("renders offscreen");
+                let name = format!(
+                    "history-{}-{}.png",
+                    if pending { "searching" } else { "empty" },
+                    if dark { "dark" } else { "light" }
+                );
+                lumen_framework::render::write_png(std::path::PathBuf::from(out).join(name), &shot)
+                    .expect("writes the frame");
+            }
+        }
+        crate::theme_tokens::set_dark(true);
+    }
 }

@@ -12,11 +12,11 @@ use lumen_provider::{ChatMessage, ChatRequest, HarnessMode, Role};
 
 use crate::State;
 use crate::chat_compact::{SummaryOutcome, summarize_routed};
-use crate::content_pins::{self, Snapshot};
 use crate::evidence::{EvidenceItem, ledger_path, read_records};
 use crate::model::{Msg, RoleKind};
 use crate::session::shareable_text;
 use crate::status::StatusMessage;
+use lumen_workspace::content_pins::{self, Snapshot};
 
 /// Most characters of transcript and ledger the model reads; the middle of a longer one is left
 /// out.
@@ -188,23 +188,10 @@ fn local_draft(messages: &[Msg], record: &Record) -> String {
 
 /// A folder name for the skill: lowercase ASCII words of `text` joined by dashes.
 fn slug(text: &str) -> String {
-    let mut out = String::new();
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with('-') {
-            out.push('-');
-        }
-        if out.len() >= NAME_CHARS {
-            break;
-        }
-    }
-    let out = out.trim_end_matches('-').to_owned();
-    if out.is_empty() {
-        "saved-skill".to_owned()
-    } else {
-        out
-    }
+    let slug = lumen_common::text::slug_or(text, "saved-skill");
+    lumen_common::text::prefix_chars(&slug, NAME_CHARS)
+        .trim_end_matches('-')
+        .to_owned()
 }
 
 /// The front matter of a skill named `name` over `text`, keeping the description `text` offers.
@@ -252,8 +239,9 @@ impl State {
     /// Whether chat `session` can be drafted into a skill now.
     #[must_use]
     pub fn can_save_as_skill(&self, session: &str) -> bool {
-        !self.turn.busy_in(session)
+        !self.chat.turn.busy_in(session)
             && self
+                .chats
                 .sessions
                 .iter()
                 .find(|known| known.id == session)
@@ -278,25 +266,24 @@ impl State {
         // An older chat's messages may still be on disk only.
         self.hydrate_session(session);
         if !self.can_save_as_skill(session) {
-            self.status =
-                StatusMessage::info(crate::i18n::tr("sidebar_home.save_skill.unfinished"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.save_skill.unfinished"));
             return;
         }
         if self.pages.skills.drafting {
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.save_skill.working"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.save_skill.working"));
             return;
         }
-        let Some(chat) = self.sessions.iter().find(|known| known.id == session) else {
+        let Some(chat) = self.chats.sessions.iter().find(|known| known.id == session) else {
             return;
         };
-        let workspace = self.cwd.clone();
+        let workspace = self.ws.cwd.clone();
         let title = redacted(&chat.title, &workspace);
         let name = slug(if name.trim().is_empty() {
             &chat.title
         } else {
             name
         });
-        let record = record_of(&self.data_dir, session);
+        let record = record_of(&self.host.data_dir, session);
         let messages: Vec<Msg> = chat
             .messages
             .iter()
@@ -312,8 +299,9 @@ impl State {
             .unwrap_or_default();
 
         let spec = self
+            .models
             .providers
-            .find(&self.provider, &self.model)
+            .find(&self.models.provider, &self.models.model)
             .filter(|spec| spec.available)
             .cloned();
         let Some(spec) = spec else {
@@ -324,7 +312,7 @@ impl State {
         let request = ChatRequest {
             provider: spec.provider.clone(),
             model: spec.id.clone(),
-            effort: self.effort,
+            effort: self.models.effort,
             mode: HarnessMode::Plan,
             cwd: workspace.clone(),
             extra_roots: Vec::new(),
@@ -333,30 +321,31 @@ impl State {
                 role: Role::User,
                 content: input,
                 images: Vec::new(),
+                rounds: Vec::new(),
             }],
             cancel: Arc::new(AtomicBool::new(false)),
             approval: None,
             mcp_servers: Vec::new(),
             budget: Default::default(),
             agent_session: None,
+            diagnostics: None,
             side: true,
         };
         let side = self.routed_on(crate::RoutedWork::Side, &spec.provider);
-        let providers = Arc::clone(&self.providers);
+        let providers = Arc::clone(&self.models.providers);
         let session = session.to_owned();
         self.pages.skills.drafting = true;
         self.spawn_task(
-            crate::i18n::tr("sidebar_home.save_skill.working"),
+            lumen_i18n::tr("sidebar_home.save_skill.working"),
             move || summarize_routed(&providers, &request, side.as_deref(), None),
             move |state, result: Result<SummaryOutcome, String>| {
                 state.pages.skills.drafting = false;
                 let (text, drafted) = match result {
                     Ok(outcome) => {
-                        state.total_tokens = state
-                            .total_tokens
-                            .saturating_add(outcome.input_tokens)
-                            .saturating_add(outcome.output_tokens);
-                        state.total_cost += outcome.cost_usd;
+                        state.count_spend(
+                            outcome.input_tokens.saturating_add(outcome.output_tokens),
+                            outcome.cost_usd,
+                        );
                         state.record_side_spend(&session, "side", &outcome);
                         (redacted(&outcome.text, &workspace), true)
                     }
@@ -371,8 +360,8 @@ impl State {
     /// Open `text` as the unsaved `SKILL.md` of a new workspace skill.
     fn open_skill_draft(&mut self, workspace: &Path, name: &str, text: String, drafted: bool) {
         // The path below is relative to the folder the chat was drafted in.
-        if workspace != self.cwd {
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.save_skill.moved"));
+        if workspace != self.ws.cwd {
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.save_skill.moved"));
             return;
         }
         let root = workspace.join(lumen_core::paths::LUMEN_DIR).join("skills");
@@ -391,7 +380,7 @@ impl State {
                     && self.editor_tab_for_request(relative).is_none()
             });
         let Some((folder, relative)) = free else {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.a_skill_with_that_name_already_exists",
             ));
             return;
@@ -404,24 +393,21 @@ impl State {
         );
         let dir = root.join(&folder);
         if let Err(err) = std::fs::create_dir_all(&dir) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_folder_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return;
         }
         self.open_unsaved_file(&relative, text);
         self.pages.skills.draft_target = Some(dir.join("SKILL.md"));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             if drafted {
                 "sidebar_home.save_skill.review"
             } else {
                 "sidebar_home.save_skill.review_local"
             },
-            &[("key", crate::i18n::Arg::Str(crate::os::mod_name()))],
+            &[("key", lumen_i18n::Arg::Str(crate::os::mod_name()))],
         ));
         self.save();
     }
@@ -447,7 +433,7 @@ impl State {
         {
             self.status = StatusMessage::error(err);
         }
-        self.context.invalidate();
+        self.chat.context.invalidate();
         self.skills_invalidate();
         true
     }

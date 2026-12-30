@@ -15,11 +15,11 @@ use crate::model::Session;
 use crate::types::FocusArea;
 
 use self::store::{PERSIST_VERSION, Store};
-use self::stream::{Blob, MainPayload, Splice};
-use super::companion::{self, CompanionShare};
 use super::writer::{self, SaveStatus};
 use super::*;
 use crate::status::{StatusKind, StatusMessage};
+use lumen_companion::snapshot_share::{self, CompanionShare};
+use lumen_store::stream::{Blob, MainPayload, Splice};
 
 /// Snapshot sizes at or below this keep rewriting `sessions.json` on every save (small and cheap).
 const SMALL_COMPACT_BYTES: u64 = 512 * 1024;
@@ -85,8 +85,8 @@ impl State {
     /// Request a save when the tabs, panes or focus changed since the last request, whoever
     /// changed them: a path that moves a tab without calling `save` still persists the layout.
     pub(crate) fn save_if_workbench_changed(&mut self) {
-        if self.bench != self.store.bench_seen {
-            self.store.bench_seen = self.bench.clone();
+        if self.layout.bench != self.store.bench_seen {
+            self.store.bench_seen = self.layout.bench.clone();
             self.save();
         }
     }
@@ -146,9 +146,8 @@ impl State {
         };
         if ensure_private_dir(&parent).is_err() {
             self.store.save_requested = None;
-            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
-                "korean.msg.the_data_folder_is_not_writable",
-            ));
+            self.store.save_status =
+                SaveStatus::Failed(lumen_i18n::tr("korean.msg.the_data_folder_is_not_writable"));
             return;
         }
         let now = self.store.clock.now();
@@ -162,7 +161,7 @@ impl State {
                 .open(&lock_path);
             if openable.is_err() {
                 self.store.save_requested = None;
-                self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                self.store.save_status = SaveStatus::Failed(lumen_i18n::tr(
                     "korean.msg.the_data_folder_is_not_writable",
                 ));
                 return;
@@ -278,7 +277,7 @@ impl State {
                 self.store.save_backoff =
                     (self.store.save_backoff * 2).clamp(SAVE_BACKOFF_MIN, SAVE_BACKOFF_MAX);
                 self.store.save_requested = Some(self.store.clock.now());
-                self.status = StatusMessage::save_failed(crate::i18n::tr_with(
+                self.status = StatusMessage::save_failed(lumen_i18n::tr_with(
                     "korean.msg.could_not_save",
                     &[("reason", &reason)],
                 ));
@@ -318,29 +317,30 @@ impl State {
             FocusArea::Terminal => "Terminal",
         };
         let viewer_path = self
+            .preview
             .viewer
             .as_ref()
             .map(|viewer| viewer.path.as_str())
             .filter(|path| !path.starts_with("git diff") && !path.starts_with("git status"))
             .unwrap_or_default();
         let open_buffers = self.open_buffer_records();
-        let viewer_cursor = self.editor.as_ref().map_or(0, |editor| editor.cursor);
+        let viewer_cursor = self.code.editor.as_ref().map_or(0, |editor| editor.cursor);
         Store {
             version: PERSIST_VERSION,
             sessions,
-            active: self.active,
-            provider: Cow::Borrowed(&self.provider),
-            model: Cow::Borrowed(&self.model),
-            effort: Cow::Borrowed(self.effort.as_str()),
-            mode: Cow::Borrowed(self.mode.as_str()),
-            total_tokens: self.total_tokens,
-            total_cost: self.total_cost,
-            cwd: self.cwd.to_string_lossy(),
-            counter: self.counter,
-            keepawake: Cow::Borrowed(self.keepawake_mode.label()),
-            notify: self.notifications,
+            active: self.chats.active,
+            provider: Cow::Borrowed(&self.models.provider),
+            model: Cow::Borrowed(&self.models.model),
+            effort: Cow::Borrowed(self.models.effort.as_str()),
+            mode: Cow::Borrowed(self.models.mode.as_str()),
+            total_tokens: self.chats.total_tokens,
+            total_cost: self.chats.total_cost,
+            cwd: self.ws.cwd.to_string_lossy(),
+            counter: self.chats.serial(),
+            keepawake: Cow::Borrowed(self.attention.keepawake_mode.label()),
+            notify: self.attention.notifications,
             tabs: Some(Cow::Borrowed(self.tabs())),
-            theme_dark: self.theme_dark,
+            theme_dark: self.app.theme_dark,
             open_tabs: self
                 .tabs()
                 .tabs
@@ -356,39 +356,42 @@ impl State {
                     TabKind::PullRequest => Some(crate::PULL_REQUEST_TAB.to_owned()),
                 })
                 .collect(),
-            sample_data: self.sample_data,
+            sample_data: self.host.sample_data,
             // The draft lives in `DRAFT_FILE`; keeping it out of here makes typing free.
             draft: Cow::Borrowed(""),
             cursor: 0,
-            sidebar_open: self.sidebar_open,
-            sidebar_width: self.sidebar_width,
-            inspector_open: self.inspector_open,
-            inspector_width: self.inspector_width,
-            inspector_wide: self.inspector_wide,
+            sidebar_open: self.layout.sidebar_open,
+            sidebar_width: self.layout.sidebar_width,
+            inspector_open: self.layout.inspector_open,
+            inspector_width: self.layout.inspector_width,
+            inspector_wide: self.layout.inspector_wide,
             inspector_tab: Cow::Borrowed(self.scm.tab.key()),
-            ui_zoom: self.keys.zoom,
+            ui_zoom: self.app.keys.zoom,
             split_terminal: self.dock().is_split(),
             split_ratio: self.dock().root_ratio(),
             dock: Cow::Borrowed(self.dock()),
             split_diff: self.split_diff_record(),
-            approval: Cow::Borrowed(self.approval_mode.label()),
+            approval: Cow::Borrowed(self.chat.approval_mode.label()),
             focus: Cow::Borrowed(focus),
             viewer_path: Cow::Borrowed(viewer_path),
-            viewer_scroll: self.viewer_scroll,
+            viewer_scroll: self.preview.viewer_scroll,
             open_buffers,
             viewer_cursor,
-            recent_files: Cow::Borrowed(&self.recent_files),
-            recent_workspaces: Cow::Borrowed(&self.recent_workspaces),
-            inbox: Cow::Borrowed(&self.inbox),
-            muted_workspaces: Cow::Borrowed(&self.muted_workspaces),
-            workspace_meta: Cow::Borrowed(&self.workspace_meta),
-            workspace_sessions: ws_state::map_without_active(&self.workspace_sessions, &self.cwd),
-            diag_completed: self.diag.completed,
-            vim_mode: self.vim_mode,
-            format_on_save: self.format_on_save,
-            hide_turn_diffs: self.hide_turn_diffs,
-            remote_schemas: self.remote_schemas,
-            tool_models: self.chat_only_picked && self.provider == "opengateway",
+            recent_files: Cow::Borrowed(&self.ws.recent_files),
+            recent_workspaces: Cow::Borrowed(&self.ws.recent_workspaces),
+            inbox: Cow::Borrowed(&self.attention.inbox),
+            muted_workspaces: Cow::Borrowed(self.attention.muted_workspaces()),
+            workspace_meta: Cow::Borrowed(&self.ws.workspace_meta),
+            workspace_sessions: ws_state::map_without_active(
+                &self.ws.workspace_sessions,
+                &self.ws.cwd,
+            ),
+            diag_completed: self.code.diag.completed,
+            vim_mode: self.code.vim_mode,
+            format_on_save: self.code.format_on_save,
+            hide_turn_diffs: self.transcript.hide_turn_diffs,
+            remote_schemas: self.code.remote_schemas,
+            tool_models: self.models.chat_only_picked && self.models.provider == "opengateway",
         }
     }
 
@@ -422,6 +425,7 @@ impl State {
                 // The fsync runs off this thread, and the store write still waits for it: text
                 // that moved from the transcript into the composer is durable before the
                 // transcript without it is.
+                // Unbounded: closes once.
                 let (done, after) = std::sync::mpsc::channel();
                 self.start_draft_write(Some(done));
                 job.after = Some(after);
@@ -434,7 +438,7 @@ impl State {
             .store
             .sessions_cache
             .borrow_mut()
-            .refresh(&self.sessions);
+            .refresh(&self.chats.sessions);
         let Some(refresh) = refreshed else {
             self.refuse_save();
             return;
@@ -445,7 +449,7 @@ impl State {
             .set(self.store.save_stats.session_serializations.get() + refresh.encoded);
         let rest_store = self.store_view::<&[Session]>(&[]);
         let rest_json = if self.store.session_only_writer {
-            journal::disk_rest_json(&self.store.path, self.counter)
+            journal::disk_rest_json(&self.store.path, self.chats.serial())
         } else {
             None
         }
@@ -470,7 +474,7 @@ impl State {
             }
             return;
         }
-        let order: Vec<&str> = self.sessions.iter().map(|s| s.id.as_str()).collect();
+        let order: Vec<&str> = self.chats.sessions.iter().map(|s| s.id.as_str()).collect();
         let delta = {
             let cache = self.store.sessions_cache.borrow();
             journal::delta_payload(
@@ -502,7 +506,11 @@ impl State {
             || delta_trigger
             || oversized;
         if compact {
-            let blobs = self.store.sessions_cache.borrow_mut().blobs(&self.sessions);
+            let blobs = self
+                .store
+                .sessions_cache
+                .borrow_mut()
+                .blobs(&self.chats.sessions);
             let Some((blobs, _encoded)) = blobs else {
                 self.refuse_save();
                 return;
@@ -534,7 +542,7 @@ impl State {
     /// changes as seen, or no later journal line would carry them.
     fn refuse_save(&mut self) {
         self.forget_cached_changes();
-        self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+        self.store.save_status = SaveStatus::Failed(lumen_i18n::tr(
             "korean.msg.a_transcript_could_not_be_encoded_or_rea",
         ));
     }
@@ -558,7 +566,7 @@ impl State {
             } else {
                 self.store.writer = None;
                 self.store.save_status =
-                    SaveStatus::Failed(crate::i18n::tr("korean.msg.the_save_worker_stopped"));
+                    SaveStatus::Failed(lumen_i18n::tr("korean.msg.the_save_worker_stopped"));
             }
         } else {
             let done = writer::run(job);
@@ -632,6 +640,28 @@ impl State {
                         card["detail"] = markdown.into();
                     }
                     _ => {
+                        // What the computer's card says above the request, in its words; the
+                        // phone words only the undo answer itself.
+                        if let Some(summary) = self.approval_summary(item.id) {
+                            card["headline"] = summary.headline.into();
+                            if let Some(undo) = summary.undo {
+                                card["undo"] = match undo {
+                                    crate::Undo::All => "all",
+                                    crate::Undo::Files => "files",
+                                    crate::Undo::No => "no",
+                                }
+                                .into();
+                            }
+                        }
+                        if let Some(risk) = self.approval_risk(item.id) {
+                            card["risk"] = lumen_i18n::tr(risk.message_key()).into();
+                        }
+                        if let Some(reason) = extra.context.reason {
+                            card["reason"] = reason.into();
+                        }
+                        if let Some(why) = self.approval_default_why(item.id) {
+                            card["why"] = why.into();
+                        }
                         if extra.context.network {
                             card["needs_network"] = true.into();
                         }
@@ -653,7 +683,7 @@ impl State {
             .collect::<Vec<_>>();
         self.retire_phone_diffs(&approvals);
         let companion = serde_json::json!({
-            "workspace": self.cwd.to_string_lossy(),
+            "workspace": self.ws.cwd.to_string_lossy(),
             "workspaces": self.phone_workspaces(),
             "projects": self.phone_projects(),
             "machine": self.pane_prefs().mobile_machine_name.trim(),
@@ -662,9 +692,9 @@ impl State {
             "detail": self.status.text(),
             "running_session": self
                 .streaming()
-                .and_then(|(index, _)| self.sessions.get(index))
+                .and_then(|(index, _)| self.chats.sessions.get(index))
                 .map(|session| session.id.as_str()),
-            "sessions": self.sessions.iter().enumerate().map(|(index, session)| serde_json::json!({
+            "sessions": self.chats.sessions.iter().enumerate().map(|(index, session)| serde_json::json!({
                 "id": session.id,
                 "title": session.title,
                 "unread": session.unread,
@@ -676,7 +706,7 @@ impl State {
             })).collect::<Vec<_>>(),
             "approvals": approvals,
         });
-        let (json, left_out) = companion::render(companion).ok()?;
+        let (json, left_out) = snapshot_share::render(companion).ok()?;
         for item in pending.iter().filter(|item| left_out.contains(&item.id)) {
             self.keep_whole_diff_for_phones(item);
         }

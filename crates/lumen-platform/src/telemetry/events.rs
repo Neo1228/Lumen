@@ -213,8 +213,8 @@ pub fn validate(name: &str, props: Map<String, Value>, now: u64) -> Result<Event
 }
 
 /// The taxonomy as a Markdown table (the body of `docs/reference/telemetry.md`).
-#[must_use]
-pub fn markdown_table() -> String {
+#[cfg(test)]
+fn markdown_table() -> String {
     let mut out = String::from(
         "| Event | When | Properties (allowed values) | Max per minute |\n|---|---|---|---|\n",
     );

@@ -19,6 +19,8 @@ pub mod mdns;
 pub mod pwa;
 pub mod tailnet;
 pub mod tailscale;
+pub mod window_registry;
 
+pub mod snapshot_share;
 #[cfg(test)]
 mod test_dir;

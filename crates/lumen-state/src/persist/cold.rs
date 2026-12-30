@@ -9,12 +9,13 @@
 //!
 //! What a stub changes for readers: `Session::messages` is empty and `State::cold_message_count`
 //! has the real count. Export, fork, search and `sessions.read` use `State::transcript`, which
-//! reads the spill file without loading the session back. Quick-open shows `State::cold_preview`.
+//! reads the spill file without loading the session back; search reads it on a worker.
+//! Quick-open shows `State::cold_preview`.
 //! The 24-message model context never reads a cold session: only the active one is sent.
 
+use lumen_core::session::ToolRound;
 use std::borrow::Cow;
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -26,11 +27,13 @@ use lumen_core::session::{Msg, RoleKind, Session, ToolNote, session_fingerprint}
 use lumen_core::textutil::fnv1a64;
 use lumen_core::timeutil::now_secs;
 
-use super::store::{JsonText, Spill};
+use super::store::Spill;
 use super::{Persisted, read_persisted};
 use crate::State;
+use crate::session::{ColdHits, Needle};
 use crate::status::StatusMessage;
 use crate::util::shorten;
+use lumen_store::stream::JsonText;
 
 /// Sessions shorter than this stay in memory whatever their age.
 pub(crate) const COLD_MIN_MESSAGES: usize = 2_000;
@@ -39,21 +42,17 @@ pub(crate) const COLD_MIN_MESSAGES: usize = 2_000;
 /// (a few huge tool outputs weigh more than two thousand short chat lines).
 pub(crate) const COLD_MIN_BYTES: usize = 8 * 1024 * 1024;
 
-/// Queries remembered per cold transcript before the answers are dropped.
-const MATCH_CACHE: usize = 64;
-
 /// What readers need from a transcript that is not in memory.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ColdSummary {
     tokens: u64,
     cost: f64,
     errors: usize,
+    usage: crate::cost::UsageSummary,
     /// Role and first line of the last non-empty message.
     last_line: Option<(RoleKind, String)>,
     /// Hashes of the attached images, so pruning keeps their files.
     images: Vec<String>,
-    /// Text search answers; the spill file never changes, so they stay valid with the entry.
-    matches: RefCell<HashMap<String, bool>>,
 }
 
 impl ColdSummary {
@@ -63,9 +62,9 @@ impl ColdSummary {
             tokens,
             cost,
             errors,
+            usage: crate::cost::UsageSummary::of(messages.iter()),
             last_line: last_line(messages),
             images: image_hashes(messages).map(str::to_owned).collect(),
-            matches: RefCell::default(),
         }
     }
 }
@@ -97,10 +96,26 @@ fn image_hashes(messages: &[Msg]) -> impl Iterator<Item = &str> {
         .flat_map(|msg| msg.images.iter().map(|image| image.sha256.as_str()))
 }
 
-fn contains_text(messages: &[Msg], query: &str) -> bool {
-    messages
+/// The ids of `targets` whose transcript holds `needle`; the store stands in for a spill file
+/// that is gone. Reads files, so it runs on a worker.
+fn scan_cold(
+    targets: &[(String, PathBuf, usize)],
+    store: &Path,
+    needle: &Needle,
+) -> HashSet<String> {
+    let mut stored: Option<Option<Persisted>> = None;
+    targets
         .iter()
-        .any(|msg| msg.text.to_lowercase().contains(query))
+        .filter(|(id, path, len)| match read_spill(path, *len) {
+            Some((messages, _)) => needle.matches_any(&messages),
+            None => stored
+                .get_or_insert_with(|| read_persisted(store))
+                .iter()
+                .flat_map(|persisted| &persisted.sessions)
+                .any(|session| session.id == *id && needle.matches_any(&session.messages)),
+        })
+        .map(|(id, _, _)| id.clone())
+        .collect()
 }
 
 /// The messages in a spill file, when it is still the one that was written.
@@ -177,32 +192,59 @@ impl State {
         Some(Cow::Owned(messages))
     }
 
-    /// Whether any message of `session` contains `query` (already lowercased).
-    pub(crate) fn transcript_contains(&self, session: &Session, query: &str) -> bool {
-        if contains_text(&session.messages, query) {
-            return true;
-        }
-        let known = {
+    /// Whether any message of `session` holds `needle`; `cold` answers for the spilled ones.
+    pub(crate) fn transcript_contains(
+        &self,
+        session: &Session,
+        needle: &Needle,
+        cold: &ColdHits,
+    ) -> bool {
+        self.chats
+            .search_index
+            .borrow_mut()
+            .contains(session, needle)
+            || cold.as_ref().is_some_and(|hits| hits.contains(&session.id))
+    }
+
+    /// The cold sessions holding `needle`; `None` while a worker is still reading their files.
+    /// The finished flag of [`crate::view_jobs`] redraws the view, which asks again.
+    pub(crate) fn cold_hits(&self, needle: &Needle) -> ColdHits {
+        let targets: Vec<(String, PathBuf, usize)> = {
             let cache = self.store.sessions_cache.borrow();
-            let Some(spill) = cache.spill_of(&session.id) else {
-                return false;
-            };
-            spill.summary.matches.borrow().get(query).copied()
+            self.chats
+                .sessions
+                .iter()
+                .filter_map(|session| {
+                    let spill = cache.spill_of(&session.id)?;
+                    Some((session.id.clone(), spill.path.clone(), spill.len))
+                })
+                .collect()
         };
-        if let Some(hit) = known {
-            return hit;
+        if targets.is_empty() {
+            return Some(Arc::default());
         }
-        let hit = self
-            .transcript(session)
-            .is_some_and(|messages| contains_text(&messages, query));
-        if let Some(spill) = self.store.sessions_cache.borrow().spill_of(&session.id) {
-            let mut matches = spill.summary.matches.borrow_mut();
-            if matches.len() >= MATCH_CACHE {
-                matches.clear();
-            }
-            matches.insert(query.to_owned(), hit);
+        let key = (needle.as_str().to_owned(), targets);
+        let mut index = self.chats.search_index.borrow_mut();
+        if let Some(running) = index.scanning.clone()
+            && running != key
+            && index.scans.get(running, || None).is_none()
+        {
+            return None;
         }
-        hit
+        index.scanning = Some(key.clone());
+        let (targets, store, needle) = (key.1.clone(), self.store.path.clone(), needle.clone());
+        index.scans.get(key, move || {
+            Some(Arc::new(scan_cold(&targets, &store, &needle)))
+        })
+    }
+
+    /// The usage breakdown of a cold session's spilled messages; `None` when it is in memory.
+    pub(crate) fn cold_usage(&self, id: &str) -> Option<crate::cost::UsageSummary> {
+        self.store
+            .sessions_cache
+            .borrow()
+            .spill_of(id)
+            .map(|spill| spill.summary.usage.clone())
     }
 
     /// Tokens, cost and failed messages of `session`, cold or not.
@@ -233,7 +275,7 @@ impl State {
     pub(crate) fn referenced_images(&self) -> HashSet<String> {
         let mut hashes = HashSet::new();
         let cache = self.store.sessions_cache.borrow();
-        for session in self.sessions.iter().chain(self.deleted_transcripts()) {
+        for session in self.chats.sessions.iter().chain(self.deleted_transcripts()) {
             hashes.extend(image_hashes(&session.messages).map(str::to_owned));
             if let Some(spill) = cache.spill_of(&session.id) {
                 hashes.extend(spill.summary.images.iter().cloned());
@@ -248,7 +290,10 @@ impl State {
     }
 
     fn spill_dir(&self) -> PathBuf {
-        self.data_dir.join(SPILL_DIR).join(&self.store.spill_subdir)
+        self.host
+            .data_dir
+            .join(SPILL_DIR)
+            .join(&self.store.spill_subdir)
     }
 
     fn spill_path(&self, id: &str, fingerprint: u64) -> PathBuf {
@@ -313,12 +358,13 @@ impl State {
         let unchanged = written
             && self.quiet_for_eviction()
             && self
+                .chats
                 .sessions
                 .iter()
                 .position(|session| session.id == plan.id)
                 .filter(|index| *index != self.active_index())
                 .is_some_and(|index| {
-                    session_fingerprint(&self.sessions[index]) == plan.fingerprint
+                    session_fingerprint(&self.chats.sessions[index]) == plan.fingerprint
                         && self.drop_messages(index, &plan)
                 });
         if unchanged {
@@ -349,10 +395,10 @@ impl State {
 
     fn quiet_for_eviction(&self) -> bool {
         !self.busy()
-            && self.tasks.is_empty()
+            && self.host.tasks.is_empty()
             && self.active_agents() == 0
-            && self.turn.queue.is_empty()
-            && self.file_jobs.is_empty()
+            && self.chat.turn.queue.is_empty()
+            && self.files.file_jobs.is_empty()
             && self.store.save_requested.is_none()
             && self.store.writer.as_ref().is_none_or(|w| !w.in_flight)
     }
@@ -365,6 +411,7 @@ impl State {
         let now = now_secs();
         let active = self.active_index();
         let mut candidates: Vec<(usize, usize)> = self
+            .chats
             .sessions
             .iter()
             .enumerate()
@@ -385,12 +432,12 @@ impl State {
 
     fn after_eviction(&mut self) {
         self.sweep_stale_spills();
-        self.search_cache.borrow_mut().take();
+        self.chats.search_cache.borrow_mut().take();
     }
 
     /// What to write for session `index`: only a transcript the cache holds exactly as it is now.
     fn spill_plan(&self, index: usize) -> Option<SpillPlan> {
-        let session = self.sessions.get(index)?;
+        let session = self.chats.sessions.get(index)?;
         let fingerprint = session_fingerprint(session);
         let raw = self
             .store
@@ -413,7 +460,7 @@ impl State {
             .borrow()
             .session(&plan.id)
             .is_some_and(|(cached, _)| cached == plan.fingerprint);
-        let Some(session) = self.sessions.get_mut(index) else {
+        let Some(session) = self.chats.sessions.get_mut(index) else {
             return false;
         };
         if !still_cached {
@@ -448,7 +495,7 @@ impl State {
     fn sweep_stale_spills(&self) {
         let own = self.spill_dir();
         let own_pid = format!("{}-", std::process::id());
-        let Ok(entries) = fs::read_dir(self.data_dir.join(SPILL_DIR)) else {
+        let Ok(entries) = fs::read_dir(self.host.data_dir.join(SPILL_DIR)) else {
             return;
         };
         for entry in entries.flatten() {
@@ -480,7 +527,7 @@ impl State {
         if dir.is_dir() {
             let _ = fs::remove_dir_all(&dir);
             // Leaves the shared folder only when no other process still uses it.
-            let _ = fs::remove_dir(self.data_dir.join(SPILL_DIR));
+            let _ = fs::remove_dir(self.host.data_dir.join(SPILL_DIR));
         }
     }
 
@@ -490,14 +537,19 @@ impl State {
     pub(crate) fn reconcile_cold(&mut self) {
         let ids = self.store.sessions_cache.borrow().spilled_ids();
         for id in ids {
-            let Some(index) = self.sessions.iter().position(|session| session.id == id) else {
+            let Some(index) = self
+                .chats
+                .sessions
+                .iter()
+                .position(|session| session.id == id)
+            else {
                 self.drop_cold_entry(&id);
                 continue;
             };
             let sound = {
                 let cache = self.store.sessions_cache.borrow();
                 cache
-                    .untouched_spilled_fingerprint(&self.sessions[index])
+                    .untouched_spilled_fingerprint(&self.chats.sessions[index])
                     .is_some()
                     && cache
                         .spill_of(&id)
@@ -525,26 +577,31 @@ impl State {
         let Some(spill) = self.store.sessions_cache.borrow().spill_of(id).cloned() else {
             return false;
         };
-        let Some(index) = self.sessions.iter().position(|session| session.id == id) else {
+        let Some(index) = self
+            .chats
+            .sessions
+            .iter()
+            .position(|session| session.id == id)
+        else {
             self.drop_cold_entry(id);
             return true;
         };
-        let untouched = session_fingerprint(&self.sessions[index]) == spill.stub;
+        let untouched = session_fingerprint(&self.chats.sessions[index]) == spill.stub;
         let from_spill = read_spill(&spill.path, spill.len);
         let (mut loaded, text) = match from_spill {
             Some((messages, text)) => (messages, Some(text)),
             None => match messages_from_store(self, id) {
                 Some(messages) => (messages, None),
                 None => {
-                    self.status = StatusMessage::error(crate::i18n::tr_with(
+                    self.status = StatusMessage::error(lumen_i18n::tr_with(
                         "korean.msg.the_transcript_of_could_not_be_read_back",
-                        &[("a1", &(self.sessions[index].title))],
+                        &[("a1", &(self.chats.sessions[index].title))],
                     ));
                     return true;
                 }
             },
         };
-        let session = &mut self.sessions[index];
+        let session = &mut self.chats.sessions[index];
         loaded.append(&mut session.messages);
         session.messages = loaded;
         let mut cache = self.store.sessions_cache.borrow_mut();
@@ -554,7 +611,7 @@ impl State {
         }
         drop(cache);
         let _ = fs::remove_file(&spill.path);
-        self.search_cache.borrow_mut().take();
+        self.chats.search_cache.borrow_mut().take();
         true
     }
 
@@ -632,6 +689,8 @@ fn session_heap_bytes(session: &Session) -> usize {
                             + tool.result.capacity()
                     })
                     .sum::<usize>()
+                + msg.rounds.capacity() * size_of::<ToolRound>()
+                + msg.rounds.iter().map(ToolRound::text_bytes).sum::<usize>()
         })
         .sum();
     session.messages.capacity() * size_of::<Msg>() + per_message
@@ -643,13 +702,39 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn a_long_session_of_recorded_calls_is_weighed_like_its_text() {
+        let session = |rounds: usize| {
+            let call = lumen_core::session::ToolExchange {
+                id: "call_1".into(),
+                name: "read_file".into(),
+                arguments: "{}".into(),
+                result: "x".repeat(8_000),
+            };
+            let mut reply = Msg::assistant("done");
+            reply.rounds = vec![
+                ToolRound {
+                    calls: vec![call],
+                    ..ToolRound::default()
+                };
+                rounds
+            ];
+            let mut session: Session = serde_json::from_str("{}").expect("an empty session");
+            session.messages = vec![reply; 50];
+            session
+        };
+        let held = session_heap_bytes(&session(10)) - session_heap_bytes(&session(0));
+        let text = 50 * 10 * 8_000;
+        assert!((text..text + text / 10).contains(&held), "{held}");
+    }
+
+    #[test]
     #[allow(
         clippy::assertions_on_constants,
         reason = "these assertions pin the relationships between compile-time constants"
     )]
     fn cold_thresholds_and_store_caps_stay_consistent() {
         assert!(COLD_MIN_MESSAGES > 0);
-        assert!((COLD_IDLE_SECS as u128) > 0);
+        assert!(u128::from(COLD_IDLE_SECS) > 0);
         assert!(
             COLD_CHECK_INTERVAL < Duration::from_secs(COLD_IDLE_SECS),
             "eviction polling must run faster than the idle threshold"

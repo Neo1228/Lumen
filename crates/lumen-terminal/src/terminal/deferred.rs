@@ -273,7 +273,7 @@ fn resolve(
     };
     match daemon::spawn_parts(&target(key, open.replace), &program, config) {
         Ok(parts) => Ok((parts, Vec::new())),
-        Err(_) => local_parts(&run.cwd, &run.program, &args, &env, rows, cols)
+        Err(_) => local_parts(&run.cwd, &run.program, &args, &[], &env, rows, cols)
             .map(|parts| (parts, Vec::new())),
     }
 }
@@ -490,7 +490,7 @@ mod tests {
     use super::*;
 
     fn settle(session: &mut TerminalSession, done: impl Fn(&TerminalSession) -> bool) {
-        lumen_core::testutil::wait_for("the session to settle", || {
+        lumen_common::testutil::wait_for("the session to settle", || {
             if done(session) {
                 return true;
             }

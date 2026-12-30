@@ -68,7 +68,7 @@ impl State {
         let language = self.lang();
         let start = move || -> Poll {
             let job = Job::spawn(move || {
-                crate::i18n::set_current(language);
+                lumen_i18n::set_current(language);
                 work()
             });
             let mut done = Some(done);
@@ -86,10 +86,10 @@ impl State {
                 .active_session()
                 .map(|session| session.id.clone())
                 .unwrap_or_default(),
-            workspace: self.cwd.clone(),
+            workspace: self.ws.cwd.clone(),
             foreground: false,
         };
-        self.tasks.push(Task {
+        self.host.tasks.push(Task {
             label,
             origin,
             work: Work::Queued(Box::new(start)),
@@ -100,65 +100,66 @@ impl State {
     /// Give waiting tasks the free slots, oldest first.
     fn start_queued_tasks(&mut self) {
         let mut running = self
+            .host
             .tasks
             .iter()
             .filter(|task| matches!(task.work, Work::Running(_)))
             .count();
-        for index in 0..self.tasks.len() {
+        for index in 0..self.host.tasks.len() {
             if running >= MAX_TASKS {
                 return;
             }
-            if matches!(self.tasks[index].work, Work::Running(_)) {
+            if matches!(self.host.tasks[index].work, Work::Running(_)) {
                 continue;
             }
-            let task = self.tasks.remove(index);
+            let task = self.host.tasks.remove(index);
             let work = match task.work {
                 Work::Queued(start) => Work::Running(start()),
                 running @ Work::Running(_) => running,
             };
-            self.tasks.insert(index, Task { work, ..task });
+            self.host.tasks.insert(index, Task { work, ..task });
             running += 1;
         }
     }
 
     /// False when a new task would have to wait for a slot; periodic refreshes skip then.
     pub(crate) fn can_spawn_task(&self) -> bool {
-        self.tasks.len() < MAX_TASKS
+        self.host.tasks.len() < MAX_TASKS
     }
 
     /// True while a background command is still running.
     #[cfg(test)]
     pub(crate) fn has_running_tasks(&self) -> bool {
-        !self.tasks.is_empty()
+        !self.host.tasks.is_empty()
     }
 
     /// Apply finished tasks. Returns true when any continuation ran.
     pub(crate) fn poll_tasks(&mut self) -> bool {
-        if self.tasks.is_empty() {
+        if self.host.tasks.is_empty() {
             return false;
         }
         let mut changed = false;
-        for mut task in std::mem::take(&mut self.tasks) {
+        for mut task in std::mem::take(&mut self.host.tasks) {
             let poll = match &mut task.work {
                 Work::Running(poll) => poll(),
                 Work::Queued(_) => TaskPoll::Pending,
             };
             match poll {
-                TaskPoll::Pending => self.tasks.push(task),
+                TaskPoll::Pending => self.host.tasks.push(task),
                 TaskPoll::Done(done) => {
                     self.run_in_origin(task.origin, done);
                     changed = true;
                 }
                 TaskPoll::Lost => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.background_command_failed_arg0",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.label))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(task.label))),
                         )],
                     ));
                     self.record_error(
-                        &crate::i18n::tr("state.msg.background_command_failed"),
+                        &lumen_i18n::tr("state.msg.background_command_failed"),
                         &task.label,
                     );
                     changed = true;
@@ -166,7 +167,7 @@ impl State {
             }
         }
         self.start_queued_tasks();
-        if changed && self.tasks.is_empty() && self.status.kind() == StatusKind::Working {
+        if changed && self.host.tasks.is_empty() && self.status.kind() == StatusKind::Working {
             self.status = StatusMessage::ready();
         }
         changed
@@ -181,21 +182,22 @@ impl State {
             .map(|session| session.id.clone())
             .unwrap_or_default();
         let target = self
+            .chats
             .sessions
             .iter()
             .position(|session| session.id == origin.session_id);
         let moved = target.filter(|index| *index != self.active_index());
         if let Some(index) = moved {
-            self.active = index;
+            self.chats.active = index;
             self.follow_draft(&user);
         }
         origin.foreground = moved.is_none();
         let issuing = origin.session_id.clone();
         let user_on_chat = self.center_tab() == CenterTab::Chat;
         let messages_before = self.message_count_of(&issuing);
-        self.task_origin = Some(origin);
+        self.host.task_origin = Some(origin);
         done(self);
-        self.task_origin = None;
+        self.host.task_origin = None;
         // Unread dot: output that lands where the user is not looking waits for them.
         let off_screen = moved.is_some() || !user_on_chat;
         if off_screen && self.message_count_of(&issuing) > messages_before {
@@ -205,14 +207,15 @@ impl State {
             && self
                 .active_session()
                 .is_some_and(|session| session.id == issuing);
-        if still_there && let Some(index) = self.sessions.iter().position(|s| s.id == user) {
-            self.active = index;
+        if still_there && let Some(index) = self.chats.sessions.iter().position(|s| s.id == user) {
+            self.chats.active = index;
             self.follow_draft(&issuing);
         }
     }
 
     fn message_count_of(&self, session_id: &str) -> usize {
-        self.sessions
+        self.chats
+            .sessions
             .iter()
             .find(|session| session.id == session_id)
             .map_or(0, |session| session.messages.len())
@@ -220,6 +223,7 @@ impl State {
 
     fn mark_unread(&mut self, session_id: &str) {
         if let Some(session) = self
+            .chats
             .sessions
             .iter_mut()
             .find(|session| session.id == session_id)
@@ -230,7 +234,8 @@ impl State {
 
     /// Workspace that issued the task whose continuation is running; `None` outside one.
     pub(crate) fn task_workspace(&self) -> Option<&Path> {
-        self.task_origin
+        self.host
+            .task_origin
             .as_ref()
             .map(|origin| origin.workspace.as_path())
     }
@@ -238,12 +243,13 @@ impl State {
     /// False when the workspace changed while the running task's command was in flight.
     pub(crate) fn task_workspace_is_current(&self) -> bool {
         self.task_workspace()
-            .is_none_or(|workspace| workspace == self.cwd)
+            .is_none_or(|workspace| workspace == self.ws.cwd)
     }
 
     /// True when the running continuation's session is on screen (also true outside a task).
     pub(crate) fn task_in_foreground(&self) -> bool {
-        self.task_origin
+        self.host
+            .task_origin
             .as_ref()
             .is_none_or(|origin| origin.foreground)
     }

@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::home::{self, HomeError, MEMORY_FILE};
 
 /// Most facts one memory keeps.
-pub const MEMORY_CAP: usize = 200;
+pub(crate) const MEMORY_CAP: usize = 200;
 /// Longest single fact, in characters.
-pub const FACT_MAX_CHARS: usize = 600;
+pub(crate) const FACT_MAX_CHARS: usize = 600;
 const HEADER: &str = "# Memory\n\n";
 const ANCHOR_OPEN: &str = "<!-- m:";
 const ANCHOR_CLOSE: &str = " -->";
@@ -444,7 +444,11 @@ impl<'a> MemoryFiles<'a> {
     ///
     /// # Errors
     /// I/O failures.
-    pub fn replace_with_model(&self, facts: &[String], now: u64) -> Result<usize, HomeError> {
+    pub(crate) fn replace_with_model(
+        &self,
+        facts: &[String],
+        now: u64,
+    ) -> Result<usize, HomeError> {
         let old = self.load()?;
         if facts.is_empty()
             || facts.len() == old.facts().len()
@@ -563,7 +567,7 @@ impl<'a> MemoryFiles<'a> {
 /// The prompt sent to the model to tidy `memory`: deduplicate and merge facts into short
 /// bullets, keeping every distinct fact.
 #[must_use]
-pub fn tidy_prompt(memory: &Memory) -> String {
+pub(crate) fn tidy_prompt(memory: &Memory) -> String {
     let mut out = String::from(
         "Rewrite this memory list as short, deduplicated facts.\n\
          Rules: merge facts that say the same thing; keep every distinct fact; one fact per line; \
@@ -581,7 +585,7 @@ pub fn tidy_prompt(memory: &Memory) -> String {
 /// Parse a model's tidy answer into facts: bullet lines only (a leading `-`, `*` or `•`), trimmed,
 /// deduplicated case-insensitively and capped.
 #[must_use]
-pub fn parse_tidy_reply(reply: &str) -> Vec<String> {
+pub(crate) fn parse_tidy_reply(reply: &str) -> Vec<String> {
     let mut facts: Vec<String> = Vec::new();
     for line in reply.lines() {
         let line = line.trim();
@@ -625,7 +629,7 @@ pub fn prompt_block(memory: &Memory) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn parse_render_round_trip_keeps_anchors() {

@@ -16,7 +16,7 @@ fn args(words: &[&str]) -> Vec<String> {
 }
 
 struct App {
-    dir: lumen_core::testutil::TestDir,
+    dir: lumen_common::testutil::TestDir,
     server: Arc<Server>,
     stop: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -25,7 +25,7 @@ struct App {
 
 impl App {
     fn start() -> Self {
-        let dir = lumen_core::testutil::short_temp_dir();
+        let dir = lumen_common::testutil::short_temp_dir();
         let server = Arc::new(Server::start(&dir, "9.9.9").expect("server"));
         let stop = Arc::new(AtomicBool::new(false));
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -166,7 +166,7 @@ fn session_send_and_open_prefer_the_endpoint_and_skip_the_queue() {
 
 #[test]
 fn without_a_running_app_prompts_and_opens_fall_back_to_the_queue() {
-    let dir = lumen_core::testutil::short_temp_dir();
+    let dir = lumen_common::testutil::short_temp_dir();
     assert_eq!(
         run_with_data_dir(&args(&["session", "send", "later"]), Some(&dir)).expect("send"),
         0
@@ -215,7 +215,7 @@ fn ipc_tokens_are_issued_listed_and_revoked_through_the_cli() {
 
 #[test]
 fn update_signing_tools_round_trip_and_refuse_to_overwrite_keys() {
-    let dir = lumen_core::testutil::temp_dir("cli-update-keys");
+    let dir = lumen_common::testutil::temp_dir("cli-update-keys");
     let out = dir.join("keys");
     let out_s = out.to_str().expect("utf8");
     assert_eq!(
@@ -265,7 +265,7 @@ fn status_prefers_the_running_app_and_falls_back_to_stored_state() {
     let app = App::start();
     assert_eq!(app.run(&["status", "--json"]).expect("live status"), 0);
     assert!(app.methods().contains(&"status".to_owned()));
-    let idle = lumen_core::testutil::short_temp_dir();
+    let idle = lumen_common::testutil::short_temp_dir();
     assert_eq!(
         run_with_data_dir(&args(&["status"]), Some(&idle)).expect("stored status"),
         1

@@ -55,6 +55,7 @@ fn summarizable(msg: &Msg) -> bool {
 fn message_tokens(msg: &Msg, estimate: &dyn Fn(&str) -> usize, shake: bool) -> usize {
     estimate(&replay_content(msg, shake))
         .saturating_add(replayed_images(msg, shake).saturating_mul(1_024))
+        .saturating_add(crate::chat_context::reasoning_tokens(msg, shake))
 }
 
 /// Plan a manual `/compact`: keep the newest four messages (aligned to a user turn when
@@ -267,12 +268,14 @@ pub(crate) fn summary_request(
             role: Role::User,
             content: transcript,
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         cancel,
         approval: None,
         mcp_servers: Vec::new(),
         budget: Default::default(),
         agent_session: None,
+        diagnostics: None,
         side: true,
     }
 }
@@ -417,7 +420,7 @@ fn attempt(
                     emit(if routed {
                         ChatEvent::RoutedUsage {
                             model: request.model.clone(),
-                            purpose: lumen_provider::Purpose::Side,
+                            purpose: lumen_provider::Purpose::Compaction,
                             input_tokens,
                             output_tokens,
                             cached_input_tokens,
@@ -431,6 +434,11 @@ fn attempt(
                             cost_usd,
                         }
                     });
+                }
+            }
+            ChatEvent::CacheWrite { tokens } => {
+                if let Some(emit) = emit.as_deref_mut() {
+                    emit(ChatEvent::CacheWrite { tokens });
                 }
             }
             _ => {}
@@ -544,7 +552,7 @@ pub(crate) fn pending_at(messages: &[Msg]) -> Option<usize> {
 pub(crate) fn retire_pending(messages: &mut [Msg]) -> bool {
     let mut any = false;
     for msg in messages.iter_mut().filter(|msg| is_pending_summary(msg)) {
-        msg.text = crate::i18n::tr("shake.compaction_unfinished");
+        msg.text = lumen_i18n::tr("shake.compaction_unfinished");
         any = true;
     }
     any

@@ -5,13 +5,15 @@ use crate::native::defs::{approval_detail, escape_controls};
 use crate::native::fs_tools::ToolOutcome;
 #[cfg(unix)]
 use crate::types::ChatEvent;
-use crate::types::{ApprovalDecision, ApprovalHook, ChatRequest, Effort, HarnessMode};
+use crate::types::{ApprovalDecision, ApprovalHook, HarnessMode};
+#[cfg(unix)]
+use crate::types::{ChatRequest, Effort};
 use serde_json::{Value, json};
 use std::fs;
 use std::sync::Arc;
 
-fn workspace(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-native-sec", tag).canonical()
+fn workspace(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-native-sec", tag).canonical()
 }
 
 fn run(
@@ -296,30 +298,6 @@ fn a_missing_approval_hook_denies_mutating_tools_in_build_mode() {
     assert!(check_tool_approval(HarnessMode::Full, "run_command", "x", None).is_ok());
     let auto = crate::auto_approve_hook();
     assert!(check_tool_approval(HarnessMode::Build, "run_command", "x", Some(&auto)).is_ok());
-}
-
-#[test]
-fn external_agent_clis_refuse_to_run_when_approvals_are_enforced() {
-    use crate::emit::refuse_unapprovable;
-    let hook: ApprovalHook = Arc::new(|_| ApprovalDecision::Approve);
-    let request = |mode, approval: Option<ApprovalHook>| ChatRequest {
-        provider: "claude-code".into(),
-        effort: Effort::Medium,
-        mode,
-        approval,
-        ..ChatRequest::for_test()
-    };
-    // Ask/Deny (a hook) in a mode that can write: the CLI would run unprompted. Refused.
-    for mode in [HarnessMode::Build, HarnessMode::Full] {
-        let err = refuse_unapprovable(&request(mode, Some(Arc::clone(&hook))), "Claude Code")
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_default();
-        assert!(err.contains("cannot ask for approval"), "{err}");
-    }
-    // Auto (no hook) is the user's explicit choice; Plan is read-only.
-    assert!(refuse_unapprovable(&request(HarnessMode::Build, None), "Claude Code").is_ok());
-    assert!(refuse_unapprovable(&request(HarnessMode::Plan, Some(hook)), "Claude Code").is_ok());
 }
 
 #[cfg(unix)]

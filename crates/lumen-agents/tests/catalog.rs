@@ -108,3 +108,42 @@ fn a_piped_installer_without_a_windows_entry_is_not_offered_there() {
         "a package manager line works in both shells"
     );
 }
+
+/// The values from when callers matched the ids themselves: a changed row has to change here.
+#[test]
+fn every_row_sets_what_callers_used_to_decide_by_id() {
+    for spec in &AGENTS {
+        let claude = matches!(spec.id, "claude" | "claude-agent-teams");
+        assert_eq!(spec.refuses_root_bypass, claude, "{}", spec.id);
+        let policy = match spec.id {
+            "claude" | "claude-agent-teams" => Some("claude-cli"),
+            "codex" => Some("codex-cli"),
+            _ => None,
+        };
+        assert_eq!(spec.policy_cli.map(|cli| cli.id), policy, "{}", spec.id);
+        let home_env = match spec.id {
+            "claude" => Some("CLAUDE_CONFIG_DIR"),
+            "codex" => Some("CODEX_HOME"),
+            _ => None,
+        };
+        assert_eq!(spec.home_env, home_env, "{}", spec.id);
+        let skills = match spec.id {
+            "claude" => Some(".claude"),
+            "codex" | "opencode" => Some(".agents"),
+            _ => None,
+        };
+        assert_eq!(spec.skills_dir, skills, "{}", spec.id);
+        assert_eq!(
+            spec.fork.is_some(),
+            matches!(spec.id, "claude" | "codex"),
+            "{}",
+            spec.id
+        );
+        // The accounts, transcripts and policy rows of a CLI go together.
+        assert!(
+            spec.home_env.is_none() || spec.policy_cli.is_some(),
+            "{}",
+            spec.id
+        );
+    }
+}

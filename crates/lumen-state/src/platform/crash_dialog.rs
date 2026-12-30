@@ -35,8 +35,9 @@ impl CrashDialog {
 
 impl State {
     pub(crate) fn load_crash_dialog(&mut self) {
-        self.platform.crash_dialog =
-            self.platform
+        self.app.platform.crash_dialog =
+            self.app
+                .platform
                 .crash_store
                 .latest_pending()
                 .map(|report| CrashDialog {
@@ -44,27 +45,27 @@ impl State {
                     note: String::new(),
                     last_error: None,
                 });
-        if let Some(dialog) = self.platform.crash_dialog.as_ref() {
+        if let Some(dialog) = self.app.platform.crash_dialog.as_ref() {
             crash::crumb("crash", "report found at start");
             // A report kept only in the store (a hang report, or a run where `crash.json`
             // could not be written) still needs the dialog's base fields.
-            if self.crash_report.is_none() {
-                self.crash_report = Some(crash_report_from(&dialog.report));
+            if self.app.crash_report.is_none() {
+                self.app.crash_report = Some(crash_report_from(&dialog.report));
             }
         }
     }
 
     /// Help > Report Crash…: reopen the newest stored report, or say there is none.
     pub fn open_latest_crash_report(&mut self) {
-        if self.crash_report.is_some() || self.platform.crash_dialog.is_some() {
+        if self.app.crash_report.is_some() || self.app.platform.crash_dialog.is_some() {
             return;
         }
-        let Some(report) = self.platform.crash_store.all().into_iter().next() else {
+        let Some(report) = self.app.platform.crash_store.all().into_iter().next() else {
             self.platform_info("platform.crash.none", &[]);
             return;
         };
-        self.crash_report = Some(crash_report_from(&report));
-        self.platform.crash_dialog = Some(CrashDialog {
+        self.app.crash_report = Some(crash_report_from(&report));
+        self.app.platform.crash_dialog = Some(CrashDialog {
             report,
             note: String::new(),
             last_error: None,
@@ -74,13 +75,13 @@ impl State {
     /// The report shown by the dialog, with its full text.
     #[must_use]
     pub fn crash_dialog(&self) -> Option<&CrashDialog> {
-        self.platform.crash_dialog.as_ref()
+        self.app.platform.crash_dialog.as_ref()
     }
 
     /// The configured crash upload endpoint, empty when none.
     #[must_use]
     pub fn crash_endpoint(&self) -> String {
-        crash::upload::endpoint(&self.data_dir)
+        crash::upload::endpoint(&self.host.data_dir)
     }
 
     /// True when "Send report" would reach an endpoint the user configured.
@@ -91,7 +92,7 @@ impl State {
 
     /// Configure (or, empty, clear) the crash upload endpoint.
     pub fn set_crash_endpoint(&mut self, url: &str) {
-        match crash::upload::set_endpoint(&self.data_dir, url) {
+        match crash::upload::set_endpoint(&self.host.data_dir, url) {
             Ok(()) => self.platform_info("platform.crash.endpoint_saved", &[]),
             Err(err) => self.platform_error(
                 "platform.crash.endpoint_invalid",
@@ -101,8 +102,9 @@ impl State {
     }
 
     fn close_crash_dialog(&mut self, status: Status) {
-        if let Some(dialog) = self.platform.crash_dialog.take() {
+        if let Some(dialog) = self.app.platform.crash_dialog.take() {
             let _ = self
+                .app
                 .platform
                 .crash_store
                 .set_status(&dialog.report.id, status);
@@ -112,7 +114,13 @@ impl State {
 
     /// Copy the report text.
     pub fn copy_crash_report(&mut self) {
-        if let Some(text) = self.platform.crash_dialog.as_ref().map(CrashDialog::text) {
+        if let Some(text) = self
+            .app
+            .platform
+            .crash_dialog
+            .as_ref()
+            .map(CrashDialog::text)
+        {
             self.copy_text(&text, "crash report");
             self.record_event("crash_dialog", serde_json::json!({ "action": "copied" }));
         }
@@ -120,8 +128,8 @@ impl State {
 
     /// Delete the report and close the dialog.
     pub fn delete_crash_report(&mut self) {
-        if let Some(dialog) = self.platform.crash_dialog.take() {
-            let _ = self.platform.crash_store.delete(&dialog.report.id);
+        if let Some(dialog) = self.app.platform.crash_dialog.take() {
+            let _ = self.app.platform.crash_store.delete(&dialog.report.id);
             self.record_event("crash_dialog", serde_json::json!({ "action": "deleted" }));
         }
         self.dismiss_crash_report();
@@ -131,6 +139,7 @@ impl State {
     /// Open the prefilled issue page in the browser (the user reviews it before sending).
     pub fn open_crash_issue(&mut self) {
         let Some(url) = self
+            .app
             .platform
             .crash_dialog
             .as_ref()
@@ -152,6 +161,7 @@ impl State {
     /// Upload the previewed report to the user's endpoint (explicit click only).
     pub fn send_crash_report(&mut self) {
         let Some((report, note)) = self
+            .app
             .platform
             .crash_dialog
             .as_ref()
@@ -159,15 +169,15 @@ impl State {
         else {
             return;
         };
-        match crash::upload::send(&self.data_dir, &report, &note) {
+        match crash::upload::send(&self.host.data_dir, &report, &note) {
             Ok(()) => {
                 self.record_event("crash_dialog", serde_json::json!({ "action": "sent" }));
                 self.close_crash_dialog(Status::Sent);
                 self.platform_info("platform.crash.sent", &[]);
             }
             Err(err) => {
-                if let Some(dialog) = self.platform.crash_dialog.as_mut() {
-                    dialog.last_error = Some(crate::error_text::localize(&err.to_string()));
+                if let Some(dialog) = self.app.platform.crash_dialog.as_mut() {
+                    dialog.last_error = Some(lumen_i18n::error_text::localize(&err.to_string()));
                 }
                 self.platform_error(
                     "platform.crash.send_failed",

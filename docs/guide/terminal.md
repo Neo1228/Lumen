@@ -41,7 +41,7 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 - **Broadcast** in the toolbar (visible when more than one terminal pane exists) selects a pane for broadcast input. While the typed-in pane is also selected, keystrokes, pastes and picked history commands go to every selected terminal pane; deselecting the source stops fan-out. A bell rings the pane's border briefly and flashes a yellow overlay; when the terminal pane is not focused (or the window is unfocused) it also raises a **Terminal bell** inbox entry, in-app toast and, when allowed, a desktop notification.
 - **Set title…** in the context menu turns the toolbar title into an inline field with the current name selected: typing edits it, `Enter` applies it and `Esc` discards it without touching the composer. `/terminal rename` still works from the command line.
 - While the dock is split, the terminal context menu also offers **Equalize pane sizes**, which resets every split ratio to a 50/50 split, and **Expand pane**, which paints the focused pane across the whole dock card with the seams hidden; the same row reads **Collapse pane** to restore the split. Closing the split clears an expanded pane.
-- The bottom hint row shows a **Shell integration** indicator (filled dot) when the shell has emitted OSC 133 prompt markers, or **No integration** when it has not; the indicator hides in panes narrower than 420 px.
+- The bottom hint row shows a **Shell integration** indicator (filled dot) when the shell has emitted OSC 133 prompt markers, or **No integration** when it has not; the indicator hides in panes narrower than 420 px. See [Shell integration and commands](#shell-integration-and-commands).
 - A terminal tab with no shell session yet shows a centered empty state with a **Restart** button that starts the shell.
 - The toolbar reserves its right-hand controls first and shortens the title and tab strip to the pane width; below 420 px it folds History, Copy, Restart and Broadcast into the context menu while keeping New tab, Find and the pane controls. Exited tabs carry a red dot. Hovering a shortened title, tab label, working directory, hint, find query or find summary shows the full text in a tooltip.
 - The find bar drops the **All tabs** toggle and match summary when the pane is too narrow for them, keeping the query field and navigation usable.
@@ -50,12 +50,23 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 
 ## Shell integration and commands
 
-Lumen reads OSC 133 shell integration markers (`A` prompt start, `B` prompt end, `C` command start, `D;<exit>` command finish) from the PTY stream. It never edits shell startup files; shells that emit the markers get:
+Lumen reads OSC 133 shell integration markers (`A` prompt start, `B` prompt end, `C` command start, `D;<exit>` command finish) and the OSC 7 working directory from the PTY stream. New shells emit them without setup:
+
+| Shell | How the integration is added |
+| --- | --- |
+| zsh | `ZDOTDIR` points at a `.zshenv` that restores yours, runs it, and adds the hooks at the first prompt. Your other startup files are read as usual. |
+| bash (3.2 and later) | `--init-file` runs your startup files, then adds the hooks. A login shell reads `/etc/profile`, your profile and, on `exit` or `logout`, `~/.bash_logout`. `shopt -q login_shell` reads false; turning Shell integration off restores a plain login shell. |
+| fish | A `vendor_conf.d` file found through `XDG_DATA_DIRS` adds what your fish does not write itself. |
+| PowerShell | Loaded after your profiles. Commands are marked when PSReadLine is loaded. A script execution policy that blocks the file leaves the shell unchanged. |
+
+No startup file of yours is edited; the scripts live in `shell-integration` in the data folder. Only interactive shells get them: programs, `-c` commands and agent CLIs do not. A prompt or hook that already writes OSC 133 keeps its own marks, and Lumen adds none. Turn it off with **Settings → Terminal → Shell integration**; the change applies to new shells. Other shells, `cmd.exe`, WSL (including its `bash.exe`) and remote hosts need their own integration; on Windows, bash gets it only when the shell is the full path of a Git Bash or MSYS2 `bash.exe`.
+
+Shells that emit the markers get:
 
 - `Cmd+Up` and `Cmd+Down` jump to the previous and next prompt while the view is in the scrollback.
 - Finished commands show a small exit badge at the right edge of their last row; a non-zero exit is red.
 - The terminal context menu's **Copy last command output** copies the output between the last command's `C` and `D` markers.
-- The command history picker (toolbar History button, `Cmd+R` / `Ctrl+Shift+R`, **Command history…** in the context menu, `/terminal history`) lists the finished commands of this session newest first, extracted from the text between each command's `B` and `C` marks. Typing filters case-insensitively, `Up`/`Down` select, `Enter` pastes and runs the command (broadcast when active), and `Esc` closes. The picker reports when no commands with marks have finished yet.
+- The command history picker (toolbar History button, `Cmd+R` / `Ctrl+Shift+R`, **Command history…** in the context menu, `/terminal history`) lists the finished commands of this session newest first: the command line the shell reported with its `C` mark (zsh, fish, PowerShell), else the text between the `B` and `C` marks. Typing filters case-insensitively, `Up`/`Down` select, `Enter` pastes and runs the command (broadcast when active), and `Esc` closes. The picker reports when no commands with marks have finished yet.
 
 ## Shell and appearance
 

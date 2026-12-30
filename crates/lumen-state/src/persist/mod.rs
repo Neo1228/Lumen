@@ -6,8 +6,10 @@
 //! - `log`: checkpoint + delta recovery log records.
 //! - this file: `State`'s load/save/sync behaviour.
 
+mod drafts;
+mod sync;
+
 pub(crate) mod cold;
-mod companion;
 #[cfg(test)]
 mod companion_tests;
 #[cfg(test)]
@@ -16,14 +18,12 @@ mod journal;
 mod log;
 mod read;
 mod save;
-mod scrub;
 mod store;
-mod stream;
 mod writer;
 mod ws_state;
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -233,32 +233,32 @@ impl State {
             // Too large to trust: set it aside like any damaged store.
             Err(failure) => {
                 if let LoadFailure::TooLarge(size) = failure {
-                    self.notices.push(crate::i18n::tr_with(
+                    self.host.note(lumen_i18n::tr_with(
                         "korean.msg.the_session_store_is_mib_past_the_mib_lu",
                         &[("a1", &(size >> 20)), ("a2", &(MAX_STORE_BYTES >> 20))],
                     ));
                 }
                 let aside = quarantine(&self.store.path);
                 let shown = aside.as_deref().map_or_else(
-                    || crate::i18n::tr("korean.msg.it_could_not_be_moved"),
+                    || lumen_i18n::tr("korean.msg.it_could_not_be_moved"),
                     |p| p.display().to_string(),
                 );
                 if self.load_log_fallback(true) {
-                    self.status = StatusMessage::info(crate::i18n::tr_with(
+                    self.status = StatusMessage::info(lumen_i18n::tr_with(
                         "korean.msg.recovered_from_append_only_log_after_unr",
                         &[("shown", &shown)],
                     ));
-                    self.notices.push(crate::i18n::tr_with(
+                    self.host.note(lumen_i18n::tr_with(
                         "korean.msg.the_session_store_could_not_be_read_your",
                         &[("shown", &shown)],
                     ));
                     return true;
                 }
-                self.status = StatusMessage::info(crate::i18n::tr_with(
+                self.status = StatusMessage::info(lumen_i18n::tr_with(
                     "korean.msg.recovered_from_unreadable_session_store",
                     &[("shown", &shown)],
                 ));
-                self.notices.push(crate::i18n::tr_with(
+                self.host.note(lumen_i18n::tr_with(
                     "korean.msg.the_session_store_could_not_be_read_and",
                     &[("shown", &shown)],
                 ));
@@ -274,7 +274,7 @@ impl State {
             if !backup.exists() {
                 let _ = fs::copy(&self.store.path, &backup);
             }
-            self.status = StatusMessage::info(crate::i18n::tr_with(
+            self.status = StatusMessage::info(lumen_i18n::tr_with(
                 "korean.msg.store_was_written_by_a_newer_lumen_v_bac",
                 &[("version", &persisted.version), ("path", &backup.display())],
             ));
@@ -284,204 +284,6 @@ impl State {
             self.seed_store_cache();
         }
         loaded
-    }
-
-    /// Fingerprint of the on-disk store used to notice writes by other processes.
-    pub(super) fn store_stamp(&self) -> StoreStamp {
-        fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
-            let meta = fs::metadata(path).ok()?;
-            Some((meta.modified().ok()?, meta.len()))
-        }
-        StoreStamp {
-            store: stamp(&self.store.path),
-            log: stamp(&self.store.log_path),
-        }
-    }
-
-    /// Fill the session cache and digest from a freshly loaded store so an unchanged save does
-    /// no work and the next changed save can append a patch.
-    fn seed_store_cache(&mut self) {
-        let list = {
-            let mut cache = self.store.sessions_cache.borrow_mut();
-            cache.seed(&self.sessions);
-            cache.list_fingerprint().unwrap_or(0)
-        };
-        let rest = serde_json::to_string(&self.store_view::<&[Session]>(&[]));
-        if let Ok(rest) = rest {
-            self.store
-                .saved_digest
-                .set(journal::snapshot_digest(&rest, list));
-        }
-        let snapshot_bytes = fs::metadata(&self.store.path).map_or(0, |meta| meta.len());
-        self.store.snapshot_bytes.set(snapshot_bytes);
-        let ready = snapshot_bytes > 0
-            && journal::read_header(&self.store.log_path)
-                .is_some_and(|header| header.base == self.store.saved_digest.get());
-        self.store.journal_ready.set(ready);
-        self.store.log_checkpoint_due.set(!ready);
-        self.store.journal_delta_bytes.set(if ready {
-            fs::metadata(&self.store.log_path).map_or(0, |meta| meta.len())
-        } else {
-            0
-        });
-    }
-
-    /// Record the in-memory sessions as matching the store on disk.
-    pub(super) fn mark_sessions_synced(&mut self, stamp: StoreStamp) {
-        let cache = self.store.sessions_cache.borrow();
-        let mut synced = HashMap::with_capacity(self.sessions.len());
-        for session in &self.sessions {
-            // A cold session's messages are not in memory: it counts as synced at the
-            // fingerprint it had when it left.
-            let fingerprint = cache
-                .untouched_spilled_fingerprint(session)
-                .or_else(|| cache.fingerprint(&session.id))
-                .unwrap_or_else(|| session_fingerprint(session));
-            synced.insert(session.id.clone(), fingerprint);
-        }
-        drop(cache);
-        self.store.session_sync.synced = synced;
-        self.store.session_sync.stamp = stamp;
-    }
-
-    /// Merge sessions written to `sessions.json` by another Lumen process into memory, reading the
-    /// store here. Returns true when the in-memory sessions changed. Cheap when nothing was written.
-    /// `save` uses this form: it must merge before it overwrites. The desktop poll reads on a worker
-    /// instead ([`State::poll_external_sessions`]).
-    pub(super) fn ingest_external_sessions(&mut self) -> bool {
-        let stamp = self.store_stamp();
-        if stamp == self.store.session_sync.stamp {
-            return false;
-        }
-        // Stamp first, read second: a write landing in between is seen on the next call.
-        self.store.session_sync.stamp = stamp;
-        let Some(persisted) = read_persisted(&self.store.path) else {
-            return false;
-        };
-        self.merge_external_sessions(persisted)
-    }
-
-    fn merge_external_sessions(&mut self, persisted: Persisted) -> bool {
-        if persisted.sessions.is_empty() {
-            // A store without sessions is a reset or a damaged write, never a deletion of all.
-            return false;
-        }
-        let active_id = self.active_session().map(|session| session.id.clone());
-        let disk_fps: HashMap<String, u64> = persisted
-            .sessions
-            .iter()
-            .map(|session| (session.id.clone(), session_fingerprint(session)))
-            .collect();
-        // The merge compares whole transcripts. Keep an untouched cold transcript out of memory
-        // when the disk copy is still the one it left at; only a spilled session the merge has to
-        // look at (changed on disk, deleted there, or touched locally) is loaded back.
-        let mut removed_cold = false;
-        let spilled = self.store.sessions_cache.borrow().spilled_ids();
-        for id in spilled {
-            let Some(index) = self.sessions.iter().position(|session| session.id == id) else {
-                self.drop_cold_entry(&id);
-                continue;
-            };
-            let spill_fp = {
-                let cache = self.store.sessions_cache.borrow();
-                cache.untouched_spilled_fingerprint(&self.sessions[index])
-            };
-            let synced_fp = self.store.session_sync.synced.get(&id).copied();
-            let unchanged = spill_fp
-                .filter(|spill_fp| synced_fp == Some(*spill_fp))
-                .is_some_and(|spill_fp| disk_fps.get(&id) == Some(&spill_fp));
-            if unchanged {
-                continue;
-            }
-            match spill_fp {
-                Some(spill_fp) if synced_fp == Some(spill_fp) && !disk_fps.contains_key(&id) => {
-                    self.sessions.retain(|session| session.id != id);
-                    self.drop_cold_entry(&id);
-                    removed_cold = true;
-                }
-                _ => {
-                    self.hydrate_session(&id);
-                }
-            }
-        }
-        let changed = merge_sessions(
-            &mut self.sessions,
-            persisted.sessions,
-            &mut self.store.session_sync.synced,
-        ) || removed_cold;
-        for (id, fingerprint) in disk_fps {
-            self.store.session_sync.synced.insert(id, fingerprint);
-        }
-        self.counter = self.counter.max(persisted.counter);
-        if !changed {
-            return false;
-        }
-        let left = active_id.clone().unwrap_or_default();
-        if let Some(active_id) = active_id
-            && let Some(index) = self.sessions.iter().position(|s| s.id == active_id)
-        {
-            self.active = index;
-        }
-        self.active = self.active.min(self.sessions.len().saturating_sub(1));
-        self.follow_draft(&left);
-        self.sync_open_tabs();
-        true
-    }
-
-    /// Desktop poll for sessions appended by `lumen ask`, `lumen remote` or another window. A
-    /// changed store is read and parsed on a worker and merged here when it lands; true when the
-    /// merge changed the sessions.
-    pub(super) fn poll_external_sessions(&mut self) -> bool {
-        let changed = self.finish_external_read();
-        if self
-            .store
-            .session_sync
-            .last_poll
-            .is_some_and(|at| self.store.clock.since(at) < EXTERNAL_SESSION_POLL)
-        {
-            return changed;
-        }
-        self.store.session_sync.last_poll = Some(self.store.clock.now());
-        self.start_external_read();
-        changed
-    }
-
-    fn start_external_read(&mut self) {
-        if self.store.session_sync.read.is_some() {
-            return;
-        }
-        let stamp = self.store_stamp();
-        if stamp == self.store.session_sync.stamp {
-            return;
-        }
-        let reader = self.store.session_sync.reader;
-        let path = self.store.path.clone();
-        self.store.session_sync.read = Some(ExternalRead {
-            job: Job::spawn(move || reader(&path)),
-            stamp,
-            base: self.store.session_sync.stamp,
-        });
-    }
-
-    fn finish_external_read(&mut self) -> bool {
-        let Some(read) = self.store.session_sync.read.as_ref() else {
-            return false;
-        };
-        let persisted = match read.job.poll() {
-            JobPoll::Pending => return false,
-            JobPoll::Done(persisted) => persisted,
-            JobPoll::Lost => None,
-        };
-        let Some(read) = self.store.session_sync.read.take() else {
-            return false;
-        };
-        if self.store.session_sync.stamp != read.base {
-            // A save (or a synchronous ingest) merged this store, or a newer one, while the worker
-            // read: this result is stale and the next poll looks again.
-            return false;
-        }
-        self.store.session_sync.stamp = read.stamp;
-        persisted.is_some_and(|persisted| self.merge_external_sessions(persisted))
     }
 
     fn load_log_fallback(&mut self, corrupt: bool) -> bool {
@@ -505,7 +307,7 @@ impl State {
                 loaded
             }) {
                 if corrupt {
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "korean.msg.recovered_from_append_only_session_log",
                     ));
                 }
@@ -516,18 +318,18 @@ impl State {
     }
 
     fn restore_ui_prefs(&mut self, persisted: &Persisted) {
-        self.theme_dark = persisted.theme_dark;
-        self.draft = persisted.draft.clone().into_owned();
-        self.cursor = clamp_boundary(&self.draft, persisted.cursor);
-        self.sidebar_open = persisted.sidebar_open;
-        self.sidebar_width = persisted.sidebar_width.clamp(220.0, 500.0);
-        self.inspector_open = persisted.inspector_open;
-        self.inspector_width = persisted.inspector_width.clamp(220.0, 480.0);
-        self.inspector_wide = persisted.inspector_wide;
+        self.app.theme_dark = persisted.theme_dark;
+        self.composer.draft = persisted.draft.clone().into_owned();
+        self.composer.cursor = clamp_boundary(&self.composer.draft, persisted.cursor);
+        self.layout.sidebar_open = persisted.sidebar_open;
+        self.layout.sidebar_width = persisted.sidebar_width.clamp(220.0, 500.0);
+        self.layout.inspector_open = persisted.inspector_open;
+        self.layout.inspector_width = persisted.inspector_width.clamp(220.0, 480.0);
+        self.layout.inspector_wide = persisted.inspector_wide;
         if let Some(tab) = crate::InspectorTab::parse(&persisted.inspector_tab) {
             self.scm.tab = tab;
         }
-        self.keys.zoom = if persisted.ui_zoom.is_finite() {
+        self.app.keys.zoom = if persisted.ui_zoom.is_finite() {
             persisted
                 .ui_zoom
                 .clamp(crate::keymap::ZOOM_MIN, crate::keymap::ZOOM_MAX)
@@ -539,13 +341,21 @@ impl State {
     /// Earlier versions chose the entry without tools by themselves: move such a choice once,
     /// unless the person picked it (`picked`).
     fn adopt_tool_model(&mut self, picked: bool) {
-        self.chat_only_picked = picked;
+        self.models.chat_only_picked = picked;
         if !picked
-            && self.provider == "opengateway"
-            && self.providers.find("lumen-native", &self.model).is_some()
+            && self.models.provider == "opengateway"
+            && self
+                .models
+                .providers
+                .find("lumen-native", &self.models.model)
+                .is_some()
         {
-            self.provider = "lumen-native".to_owned();
+            self.models.provider = "lumen-native".to_owned();
         }
+    }
+
+    pub(super) fn ensure_session_ids(&mut self) {
+        self.chats.ensure_ids();
     }
 
     fn apply_persisted(&mut self, mut persisted: Persisted) -> bool {
@@ -553,30 +363,32 @@ impl State {
             return false;
         }
         if let Some(note) = store::migrate(&mut persisted) {
-            self.notices.push(note);
+            self.host.note(note);
         }
         self.restore_ui_prefs(&persisted);
-        self.sessions = persisted.sessions;
-        self.active = persisted.active.min(self.sessions.len().saturating_sub(1));
+        self.chats.sessions = persisted.sessions;
+        self.chats.active = persisted
+            .active
+            .min(self.chats.sessions.len().saturating_sub(1));
         if !persisted.provider.is_empty() && !persisted.model.is_empty() {
-            self.provider = persisted.provider.into_owned();
-            self.model = persisted.model.into_owned();
+            self.models.provider = persisted.provider.into_owned();
+            self.models.model = persisted.model.into_owned();
         }
         self.adopt_tool_model(persisted.tool_models);
         if let Some(effort) = Effort::parse(&persisted.effort) {
-            self.effort = effort;
+            self.models.effort = effort;
         }
         self.restore_mode(&persisted.mode);
-        self.total_tokens = persisted.total_tokens;
-        self.total_cost = persisted.total_cost;
+        self.chats.total_tokens = persisted.total_tokens;
+        self.chats.total_cost = persisted.total_cost;
         if !persisted.cwd.is_empty() && Path::new(&*persisted.cwd).is_dir() {
-            self.cwd = PathBuf::from(plain_path_text(persisted.cwd.into_owned()));
+            self.ws.cwd = PathBuf::from(plain_path_text(persisted.cwd.into_owned()));
         }
-        self.counter = persisted.counter.max(self.sessions.len() as u64);
+        self.chats.load_serial(persisted.counter);
         if let Some(mode) = KeepAwakeMode::parse(&persisted.keepawake) {
-            self.keepawake_mode = mode;
+            self.attention.keepawake_mode = mode;
         }
-        self.notifications = persisted.notify;
+        self.attention.notifications = persisted.notify;
         let mut primary = if let Some(tabs) = persisted.tabs {
             tabs.into_owned()
         } else {
@@ -612,7 +424,7 @@ impl State {
         primary
             .pinned
             .retain(|tab| !matches!(tab, TabKind::Diff | TabKind::Browser));
-        self.sample_data = persisted.sample_data;
+        self.host.sample_data = persisted.sample_data;
         let mut dock = persisted.dock.into_owned();
         if !dock.is_split() && persisted.split_terminal {
             dock.open_secondary(TabKind::Terminal, &mut primary);
@@ -626,34 +438,35 @@ impl State {
         };
         // The persisted tabs, panes and focus are untrusted input: restoring repairs duplicates,
         // dangling panes, unknown sessions and an impossible focus.
-        let session_ids: Vec<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
-        self.bench = Workbench::restore(primary, dock, area, &session_ids);
+        let session_ids: Vec<String> = self.chats.sessions.iter().map(|s| s.id.clone()).collect();
+        self.layout.bench = Workbench::restore(primary, dock, area, &session_ids);
         self.drop_destination_tabs();
         self.restore_split_diff(persisted.split_diff);
         self.sync_browser_pane();
         if let Some(mode) = ApprovalMode::parse(&persisted.approval) {
-            self.approval_mode = mode;
+            self.chat.approval_mode = mode;
         }
-        self.recent_files = persisted.recent_files.into_owned();
+        self.ws.recent_files = persisted.recent_files.into_owned();
         let recent = persisted.recent_workspaces.into_owned();
-        self.recent_workspaces = recent.into_iter().map(plain_path_text).collect();
-        self.inbox = persisted.inbox.into_owned();
+        self.ws.recent_workspaces = recent.into_iter().map(plain_path_text).collect();
+        self.attention.inbox = persisted.inbox.into_owned();
         let muted = persisted.muted_workspaces.into_owned();
-        self.muted_workspaces = muted.into_iter().map(plain_path_text).collect();
-        self.workspace_meta = plain_keys(persisted.workspace_meta.into_owned());
+        self.attention
+            .load_muted(muted.into_iter().map(plain_path_text).collect());
+        self.ws.workspace_meta = plain_keys(persisted.workspace_meta.into_owned());
         let mut workspace_sessions = plain_keys(persisted.workspace_sessions.into_owned());
-        workspace_sessions.remove(&ws_state::key(&self.cwd));
-        self.workspace_sessions = workspace_sessions;
-        self.workspace_attached = true;
-        self.diag.completed = persisted.diag_completed;
-        self.vim_mode = persisted.vim_mode;
-        self.format_on_save = persisted.format_on_save;
-        self.hide_turn_diffs = persisted.hide_turn_diffs;
-        self.remote_schemas = persisted.remote_schemas;
-        self.draft_dirty = false;
+        workspace_sessions.remove(&ws_state::key(&self.ws.cwd));
+        self.ws.workspace_sessions = workspace_sessions;
+        self.ws.workspace_attached = true;
+        self.code.diag.completed = persisted.diag_completed;
+        self.code.vim_mode = persisted.vim_mode;
+        self.code.format_on_save = persisted.format_on_save;
+        self.transcript.hide_turn_diffs = persisted.hide_turn_diffs;
+        self.code.remote_schemas = persisted.remote_schemas;
+        self.composer.draft_dirty = false;
         if !persisted.viewer_path.is_empty() {
-            self.tree.viewer_restore_path = persisted.viewer_path.into_owned();
-            self.restore_scroll = Some(persisted.viewer_scroll.max(0.0));
+            self.files.tree.viewer_restore_path = persisted.viewer_path.into_owned();
+            self.ws.restore_scroll = Some(persisted.viewer_scroll.max(0.0));
         }
         if !persisted.open_buffers.is_empty() {
             let cursor = (persisted.viewer_cursor > 0).then_some(persisted.viewer_cursor);
@@ -661,239 +474,8 @@ impl State {
             self.seed_restore_buffers(buffers, cursor);
         }
         // v0 -> v1 migration: assign stable ids + parent links when missing.
-        let needs_ids = self.sessions.iter().any(|s| s.id.is_empty());
-        if needs_ids || persisted.version == 0 {
-            let mut counter = self.counter;
-            for session in &mut self.sessions {
-                if session.id.is_empty() {
-                    counter = counter.saturating_add(1);
-                    session.id = format!("s{counter}-{}", session.updated);
-                }
-            }
-            self.counter = counter;
-        }
+        self.chats.assign_missing_ids();
         true
-    }
-
-    pub(super) fn ensure_session_ids(&mut self) {
-        let mut counter = self.counter;
-        let mut kept: HashSet<String> = HashSet::new();
-        let mut reserved: HashSet<String> = self
-            .sessions
-            .iter()
-            .filter(|session| !session.id.is_empty())
-            .map(|session| session.id.clone())
-            .collect();
-        for session in &mut self.sessions {
-            if !session.id.is_empty() && kept.insert(session.id.clone()) {
-                continue;
-            }
-            loop {
-                counter = counter.saturating_add(1);
-                let candidate = format!("s{counter}-{}", session.updated);
-                if reserved.insert(candidate.clone()) {
-                    if !session.id.is_empty() {
-                        kept.insert(candidate.clone());
-                    }
-                    session.id = candidate;
-                    break;
-                }
-            }
-        }
-        self.counter = counter.max(self.counter);
-    }
-
-    /// The sidecar's content: the composer's draft and the drafts of the other sessions.
-    fn draft_record(&self) -> serde_json::Value {
-        let mut record = serde_json::json!({
-            "draft": self.draft, "cursor": self.cursor, "session": self.draft_key(),
-        });
-        // Newest first, within half of what is read back.
-        let mut budget = MAX_DRAFT_BYTES as usize / 2;
-        let parked: Vec<serde_json::Value> = self
-            .parked_drafts
-            .iter()
-            .rev()
-            .filter(|d| !d.text.is_empty())
-            .map_while(|d| {
-                budget = budget.checked_sub(d.text.len())?;
-                Some(serde_json::json!({
-                    "session": d.session, "draft": d.text, "cursor": d.cursor,
-                }))
-            })
-            .collect();
-        if !parked.is_empty() {
-            record["drafts"] = parked.into();
-        }
-        record
-    }
-
-    /// Persist the unsent draft in its own tiny file so typing never rewrites the transcript.
-    pub(super) fn save_draft(&self) {
-        // A write the idle autosave started must land first, or it could replace this newer one.
-        self.finish_draft_write_blocking();
-        let Some(parent) = self.store.path.parent() else {
-            return;
-        };
-        let record = self.draft_record();
-        let text = record.to_string();
-        let digest = lumen_core::textutil::fnv1a64(text.as_bytes());
-        if digest == self.store.saved_draft_digest.get() {
-            return;
-        }
-        if ensure_private_dir(parent).is_err() {
-            self.store.save_stats.draft_failed.set(true);
-            return;
-        }
-        let target = parent.join(DRAFT_FILE);
-        let written = write_private(&target, &text).is_ok();
-        self.store.save_stats.draft_failed.set(!written);
-        if written {
-            self.store.saved_draft_digest.set(digest);
-            self.store
-                .save_stats
-                .draft_writes
-                .set(self.store.save_stats.draft_writes.get() + 1);
-        }
-    }
-
-    /// The idle autosave: the same write as [`State::save_draft`], on a worker (it ends in an
-    /// fsync, which can stall the UI thread for as long as the disk likes). One write at a time;
-    /// a draft that changes meanwhile is written by the next autosave. False when it is still
-    /// waiting for the write in flight.
-    pub(super) fn save_draft_in_background(&mut self) -> bool {
-        self.start_draft_write(None)
-    }
-
-    /// [`State::save_draft_in_background`]; `done` closes once the write is on disk (or failed,
-    /// or there was nothing to write), which is what a store write queued behind it waits for.
-    pub(super) fn start_draft_write(&mut self, done: Option<std::sync::mpsc::Sender<()>>) -> bool {
-        if self.store.draft_write.borrow().is_some() {
-            return false;
-        }
-        let Some(parent) = self.store.path.parent() else {
-            return true;
-        };
-        let text = self.draft_record().to_string();
-        let digest = lumen_core::textutil::fnv1a64(text.as_bytes());
-        if digest == self.store.saved_draft_digest.get() {
-            return true;
-        }
-        let parent = parent.to_path_buf();
-        let job = Job::spawn(move || {
-            let written = ensure_private_dir(&parent).is_ok()
-                && write_private(&parent.join(DRAFT_FILE), &text).is_ok();
-            drop(done);
-            written
-        });
-        *self.store.draft_write.borrow_mut() = Some((job, digest));
-        true
-    }
-
-    /// Record a finished background draft write.
-    pub(crate) fn poll_draft_write(&self) {
-        let state = match self.store.draft_write.borrow().as_ref() {
-            Some((job, digest)) => match job.poll() {
-                JobPoll::Pending => return,
-                JobPoll::Done(written) => Some((written, *digest)),
-                JobPoll::Lost => None,
-            },
-            None => return,
-        };
-        self.store.draft_write.borrow_mut().take();
-        self.store
-            .save_stats
-            .draft_failed
-            .set(!matches!(state, Some((true, _))));
-        if let Some((true, digest)) = state {
-            self.store.saved_draft_digest.set(digest);
-            let writes = &self.store.save_stats.draft_writes;
-            writes.set(writes.get() + 1);
-        }
-    }
-
-    /// Wait (bounded) for the background draft write, then record it.
-    pub(super) fn finish_draft_write_blocking(&self) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let state = match self.store.draft_write.borrow().as_ref() {
-                None => return,
-                Some((job, digest)) => match job.poll() {
-                    JobPoll::Pending => None,
-                    JobPoll::Done(written) => Some((written, *digest)),
-                    JobPoll::Lost => Some((false, *digest)),
-                },
-            };
-            match state {
-                Some((written, digest)) => {
-                    self.store.draft_write.borrow_mut().take();
-                    if written {
-                        self.store.saved_draft_digest.set(digest);
-                        let writes = &self.store.save_stats.draft_writes;
-                        writes.set(writes.get() + 1);
-                    }
-                    return;
-                }
-                None if Instant::now() >= deadline => {
-                    self.store.draft_write.borrow_mut().take();
-                    return;
-                }
-                None => std::thread::sleep(Duration::from_millis(1)),
-            }
-        }
-    }
-
-    pub(super) fn load_draft_sidecar(&mut self) {
-        let Some(parent) = self.store.path.parent() else {
-            return;
-        };
-        let Ok(text) = read_capped_at(&parent.join(DRAFT_FILE), MAX_DRAFT_BYTES) else {
-            return;
-        };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-            return;
-        };
-        let record = |value: &serde_json::Value| {
-            let draft = value.get("draft")?.as_str()?.to_owned();
-            let cursor = value
-                .get("cursor")
-                .and_then(serde_json::Value::as_u64)
-                .map_or(0, |cursor| cursor as usize);
-            let session = value
-                .get("session")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-            Some((session, draft, cursor))
-        };
-        let Some(top) = record(&value) else {
-            return;
-        };
-        // A sidecar written before drafts were per session names none: it is the active one's.
-        let active = self.draft_key();
-        let others = value
-            .get("drafts")
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .rev()
-            .filter_map(record);
-        for (session, draft, cursor) in others.chain([top]) {
-            let session = session.unwrap_or_else(|| active.clone());
-            if session == active {
-                self.cursor = clamp_boundary(&draft, cursor);
-                self.draft = draft;
-            } else {
-                self.park_draft(crate::draft::ParkedDraft {
-                    session,
-                    text: draft,
-                    cursor,
-                    images: Vec::new(),
-                });
-            }
-        }
-        self.store
-            .saved_draft_digest
-            .set(lumen_core::textutil::fnv1a64(text.as_bytes()));
     }
 }
 
@@ -936,7 +518,7 @@ pub(crate) struct PersistState {
     pub(crate) saved_digest: Cell<u64>,
     pub(crate) saved_companion_digest: Cell<u64>,
     /// This window's share of the phone snapshot.
-    companion: Arc<companion::CompanionShare>,
+    companion: Arc<lumen_companion::snapshot_share::CompanionShare>,
     /// Size of the last snapshot (`sessions.json`) and delta bytes appended since it.
     pub(crate) snapshot_bytes: Cell<u64>,
     pub(crate) journal_delta_bytes: Cell<u64>,
@@ -986,7 +568,9 @@ impl PersistState {
     pub(crate) fn new(path: PathBuf, log_path: PathBuf) -> Self {
         let data_dir = path.parent().unwrap_or(Path::new("."));
         Self {
-            companion: Arc::new(companion::CompanionShare::new(data_dir)),
+            companion: Arc::new(lumen_companion::snapshot_share::CompanionShare::new(
+                data_dir,
+            )),
             path,
             log_path,
             saved_digest: Cell::new(0),

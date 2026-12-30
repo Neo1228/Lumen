@@ -9,6 +9,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -204,7 +205,7 @@ pub fn parse_clone_progress(line: &str) -> Option<(String, u8)> {
 
 /// A catalog message by a computed id (the id-literal lint only reads literal ids).
 fn catalog_text(id: &str) -> String {
-    crate::i18n::tr(id)
+    lumen_i18n::tr(id)
 }
 
 /// The message for a failed `git clone`, from the last lines git printed.
@@ -233,7 +234,7 @@ fn clone_error(tail: &[String]) -> String {
             .rev()
             .find(|line| !line.trim().is_empty())
             .map_or_else(
-                || crate::i18n::tr("addrepo.err.failed"),
+                || lumen_i18n::tr("addrepo.err.failed"),
                 |line| line.trim().trim_start_matches("fatal: ").to_owned(),
             );
     };
@@ -242,6 +243,46 @@ fn clone_error(tail: &[String]) -> String {
 
 /// A clone that runs this long is stopped; a hung remote must not hold the worker forever.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// Progress lines waiting for the clone worker. A full queue holds the reader, and with it git's
+/// stderr pipe: a chatty remote cannot fill memory, and no line is lost.
+const PROGRESS_QUEUE: usize = 64;
+/// Longest stderr line kept; the rest of a longer one is dropped.
+const MAX_PROGRESS_LINE: usize = 4096;
+
+/// Read git's stderr on a thread of its own. Git rewrites its progress line with `\r`: split on
+/// both separators. Drop the receiver before joining, or a full queue never lets the thread end.
+fn progress_reader(mut stderr: impl Read + Send + 'static) -> (Receiver<String>, JoinHandle<()>) {
+    let (sender, receiver) = mpsc::sync_channel::<String>(PROGRESS_QUEUE);
+    let reader = std::thread::spawn(lumen_i18n::inherit(move || {
+        let mut chunk = [0u8; 2048];
+        let mut line = Vec::new();
+        while let Ok(count) = stderr.read(&mut chunk) {
+            if count == 0 {
+                break;
+            }
+            for byte in &chunk[..count] {
+                if *byte == b'\r' || *byte == b'\n' {
+                    if !line.is_empty() {
+                        if sender
+                            .send(String::from_utf8_lossy(&line).into_owned())
+                            .is_err()
+                        {
+                            return;
+                        }
+                        line.clear();
+                    }
+                } else if line.len() < MAX_PROGRESS_LINE {
+                    line.push(*byte);
+                }
+            }
+        }
+        if !line.is_empty() {
+            let _ = sender.send(String::from_utf8_lossy(&line).into_owned());
+        }
+    }));
+    (receiver, reader)
+}
 
 /// Worker half of a clone: run `git clone --progress`, publish phase and percentage, stop when
 /// `cancel` is set (removing what the clone created).
@@ -252,7 +293,7 @@ fn clone_worker(
     cancel: &AtomicBool,
 ) -> Result<PathBuf, String> {
     let existed = dest.exists();
-    let mut command = lumen_common::proc::command("git");
+    let mut command = lumen_common::proc::git_command();
     command
         .args(["clone", "--progress", "--"])
         .arg(url)
@@ -264,47 +305,25 @@ fn clone_worker(
     // Own process group: cancelling must also stop `git-remote-https` or `ssh`, which would
     // otherwise keep the stderr pipe open and block the reader join below.
     let mut child = lumen_common::proc::spawn_group(&mut command).map_err(|error| {
-        crate::i18n::tr_with("korean.msg.could_not_run_git_2", &[("error", &error)])
+        lumen_i18n::tr_with("korean.msg.could_not_run_git_2", &[("error", &error)])
     })?;
     let started = std::time::Instant::now();
-    let Some(mut stderr) = child.stderr.take() else {
-        return Err(crate::i18n::tr("addrepo.err.failed"));
+    let Some(stderr) = child.stderr.take() else {
+        return Err(lumen_i18n::tr("addrepo.err.failed"));
     };
-    let (sender, receiver) = mpsc::channel::<String>();
-    // Git rewrites its progress line with `\r`: split on both separators.
-    let reader = std::thread::spawn(crate::i18n::inherit(move || {
-        let mut chunk = [0u8; 2048];
-        let mut line = Vec::new();
-        while let Ok(count) = stderr.read(&mut chunk) {
-            if count == 0 {
-                break;
-            }
-            for byte in &chunk[..count] {
-                if *byte == b'\r' || *byte == b'\n' {
-                    if !line.is_empty() {
-                        let _ = sender.send(String::from_utf8_lossy(&line).into_owned());
-                        line.clear();
-                    }
-                } else {
-                    line.push(*byte);
-                }
-            }
-        }
-        if !line.is_empty() {
-            let _ = sender.send(String::from_utf8_lossy(&line).into_owned());
-        }
-    }));
+    let (receiver, reader) = progress_reader(stderr);
     let mut tail: Vec<String> = Vec::new();
     let status = loop {
         let timed_out = started.elapsed() >= CLONE_TIMEOUT;
         if cancel.load(Ordering::Relaxed) || timed_out {
             lumen_common::proc::kill_tree(&mut child);
             let _ = child.wait();
+            drop(receiver);
             let _ = reader.join();
             if !existed {
                 let _ = std::fs::remove_dir_all(dest);
             }
-            return Err(crate::i18n::tr(if timed_out {
+            return Err(lumen_i18n::tr(if timed_out {
                 "addrepo.err.failed"
             } else {
                 "addrepo.err.cancelled"
@@ -366,24 +385,25 @@ impl State {
     pub fn open_add_repo(&mut self) {
         let mut add = AddRepoState::default();
         let parent = self
+            .ws
             .nav
             .list
             .repos
             .first()
             .and_then(|repo| repo.root.parent())
             .map(Path::to_path_buf)
-            .or_else(|| self.cwd.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| self.cwd.clone());
+            .or_else(|| self.ws.cwd.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| self.ws.cwd.clone());
         add.parent = field(&parent.to_string_lossy());
-        add.path = field(&self.cwd.to_string_lossy());
-        self.nav.add_repo = add;
-        self.nav.overlay = NavOverlay::AddRepo;
+        add.path = field(&self.ws.cwd.to_string_lossy());
+        self.ws.nav.add_repo = add;
+        self.ws.nav.overlay = NavOverlay::AddRepo;
     }
 
     /// Open the dialog on its Open page with `path` filled in (a folder dropped on the sidebar).
     pub fn open_add_repo_with_path(&mut self, path: &Path) {
         self.open_add_repo();
-        let add = &mut self.nav.add_repo;
+        let add = &mut self.ws.nav.add_repo;
         add.step = AddRepoStep::Open;
         add.focus = AddRepoField::Path;
         add.path = field(&path.to_string_lossy());
@@ -393,17 +413,17 @@ impl State {
     /// `File > Open Folder…`: the add-project dialog on its Open page with the system folder
     /// chooser already up. Without a chooser the path field takes the folder.
     pub fn open_folder_dialog(&mut self) {
-        self.open_add_repo_with_path(&self.cwd.clone());
+        self.open_add_repo_with_path(&self.ws.cwd.clone());
         self.add_repo_browse(AddRepoField::Path);
-        self.nav.add_repo.open_on_pick = self.nav.add_repo.picker.is_some();
+        self.ws.nav.add_repo.open_on_pick = self.ws.nav.add_repo.picker.is_some();
     }
 
     /// The dialog as drawn; `None` while it is closed.
     pub fn add_repo_view(&self) -> Option<AddRepoView> {
-        if self.nav.overlay != NavOverlay::AddRepo {
+        if self.ws.nav.overlay != NavOverlay::AddRepo {
             return None;
         }
-        let add = &self.nav.add_repo;
+        let add = &self.ws.nav.add_repo;
         let (phase, percent) = add
             .run
             .as_ref()
@@ -431,9 +451,9 @@ impl State {
             phase,
             percent,
             target: target.map(|path| path.to_string_lossy().into_owned()),
-            projects: self.recent_workspaces.len(),
+            projects: self.ws.recent_workspaces.len(),
             hosts: std::iter::once((
-                crate::i18n::tr(if cfg!(target_os = "macos") {
+                lumen_i18n::tr(if cfg!(target_os = "macos") {
                     "addrepo.host_local_mac"
                 } else {
                     "addrepo.host_local"
@@ -452,7 +472,7 @@ impl State {
     }
 
     pub fn add_repo_go(&mut self, step: AddRepoStep) {
-        let add = &mut self.nav.add_repo;
+        let add = &mut self.ws.nav.add_repo;
         if add.run.is_some() {
             return;
         }
@@ -463,7 +483,7 @@ impl State {
 
     /// Open or close the host menu of the start page.
     pub fn add_repo_toggle_host_menu(&mut self) {
-        let add = &mut self.nav.add_repo;
+        let add = &mut self.ws.nav.add_repo;
         if add.run.is_none() && add.step == AddRepoStep::Start {
             add.host_open = !add.host_open;
         }
@@ -472,7 +492,7 @@ impl State {
     /// Choose where the project lives: `0` is this computer, `n` saved remote host `n - 1`.
     pub fn add_repo_select_host(&mut self, host: usize) {
         let count = self.remote_hosts().len();
-        let add = &mut self.nav.add_repo;
+        let add = &mut self.ws.nav.add_repo;
         add.host = host.min(count);
         add.host_open = false;
         add.error = None;
@@ -481,7 +501,7 @@ impl State {
     /// A start-page row: this computer goes to the page; a remote host has only `Open a folder`,
     /// which connects it and shows its workspaces in `Settings > Remote hosts`.
     pub fn add_repo_choose(&mut self, step: AddRepoStep) {
-        let host = self.nav.add_repo.host;
+        let host = self.ws.nav.add_repo.host;
         if host == 0 || self.remote_hosts().get(host - 1).is_none() {
             self.add_repo_go(step);
             return;
@@ -499,42 +519,42 @@ impl State {
 
     /// Back arrow: to the start page, or cancel a running clone.
     pub fn add_repo_back(&mut self) {
-        if self.nav.add_repo.run.is_some() {
+        if self.ws.nav.add_repo.run.is_some() {
             self.add_repo_cancel();
-        } else if self.nav.add_repo.step != AddRepoStep::Start {
+        } else if self.ws.nav.add_repo.step != AddRepoStep::Start {
             self.add_repo_go(AddRepoStep::Start);
         }
     }
 
     pub fn add_repo_cancel(&mut self) {
-        if let Some(run) = &self.nav.add_repo.run {
+        if let Some(run) = &self.ws.nav.add_repo.run {
             run.cancel.store(true, Ordering::Relaxed);
         }
     }
 
     pub fn add_repo_focus(&mut self, focus: AddRepoField) {
-        if self.nav.add_repo.step.fields().contains(&focus) {
-            self.nav.add_repo.focus = focus;
+        if self.ws.nav.add_repo.step.fields().contains(&focus) {
+            self.ws.nav.add_repo.focus = focus;
         }
     }
 
     fn add_repo_fail(&mut self, id: &str) {
-        self.nav.add_repo.error = Some(crate::i18n::tr(id));
+        self.ws.nav.add_repo.error = Some(lumen_i18n::tr(id));
     }
 
     /// The primary button of the current page.
     pub fn add_repo_submit(&mut self) {
-        if self.nav.add_repo.run.is_some() {
+        if self.ws.nav.add_repo.run.is_some() {
             return;
         }
-        self.nav.add_repo.error = None;
-        match self.nav.add_repo.step {
+        self.ws.nav.add_repo.error = None;
+        match self.ws.nav.add_repo.step {
             AddRepoStep::Start => {
-                if self.nav.add_repo.host_open {
-                    self.nav.add_repo.host_open = false;
+                if self.ws.nav.add_repo.host_open {
+                    self.ws.nav.add_repo.host_open = false;
                     return;
                 }
-                let step = ADD_REPO_ACTIONS[self.nav.add_repo.cursor.min(2)];
+                let step = ADD_REPO_ACTIONS[self.ws.nav.add_repo.cursor.min(2)];
                 self.add_repo_choose(step);
             }
             AddRepoStep::Open => self.add_repo_open_folder(),
@@ -544,7 +564,7 @@ impl State {
     }
 
     fn add_repo_open_folder(&mut self) {
-        let text = self.nav.add_repo.path.text();
+        let text = self.ws.nav.add_repo.path.text();
         if text.trim().is_empty() {
             return self.add_repo_fail("addrepo.err.path_empty");
         }
@@ -556,7 +576,7 @@ impl State {
     }
 
     fn add_repo_parent(&mut self) -> Option<PathBuf> {
-        let text = self.nav.add_repo.parent.text();
+        let text = self.ws.nav.add_repo.parent.text();
         if text.trim().is_empty() {
             self.add_repo_fail("addrepo.err.parent_empty");
             return None;
@@ -570,7 +590,7 @@ impl State {
     }
 
     fn add_repo_clone(&mut self) {
-        let url = self.nav.add_repo.url.text().trim().to_owned();
+        let url = self.ws.nav.add_repo.url.text().trim().to_owned();
         if url.is_empty() {
             return self.add_repo_fail("addrepo.err.url_empty");
         }
@@ -592,17 +612,17 @@ impl State {
             return self.add_repo_fail("addrepo.err.exists");
         }
         if let Err(error) = std::fs::create_dir_all(&parent) {
-            self.nav.add_repo.error = Some(crate::i18n::tr_args(
+            self.ws.nav.add_repo.error = Some(lumen_i18n::tr_args(
                 "addrepo.err.parent_create",
-                &[("reason", crate::i18n::Arg::Str(&error.to_string()))],
+                &[("reason", lumen_i18n::Arg::Str(&error.to_string()))],
             ));
             return;
         }
         let progress = Arc::new(Mutex::new((String::new(), 0u8)));
         let cancel = Arc::new(AtomicBool::new(false));
         let (worker_progress, worker_cancel) = (Arc::clone(&progress), Arc::clone(&cancel));
-        self.nav.add_repo.run = Some(CloneRun {
-            job: Job::spawn(crate::i18n::inherit(move || {
+        self.ws.nav.add_repo.run = Some(CloneRun {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 clone_worker(&url, &dest, &worker_progress, &worker_cancel)
             })),
             progress,
@@ -611,7 +631,7 @@ impl State {
     }
 
     fn add_repo_create(&mut self) {
-        let name = self.nav.add_repo.name.text().to_string();
+        let name = self.ws.nav.add_repo.name.text().to_string();
         if name.trim().is_empty() {
             return self.add_repo_fail("addrepo.err.name_empty");
         }
@@ -626,13 +646,13 @@ impl State {
             return self.add_repo_fail("addrepo.err.exists");
         }
         if let Err(error) = std::fs::create_dir_all(&dest) {
-            self.nav.add_repo.error = Some(crate::i18n::tr_args(
+            self.ws.nav.add_repo.error = Some(lumen_i18n::tr_args(
                 "addrepo.err.parent_create",
-                &[("reason", crate::i18n::Arg::Str(&error.to_string()))],
+                &[("reason", lumen_i18n::Arg::Str(&error.to_string()))],
             ));
             return;
         }
-        let init = lumen_common::proc::command("git")
+        let init = lumen_common::proc::git_command()
             .arg("-C")
             .arg(&dest)
             .args(["init", "-q", "-b", "main"])
@@ -649,11 +669,12 @@ impl State {
                     .lines()
                     .map(str::to_owned)
                     .collect();
-                self.nav.add_repo.error = Some(clone_error(&tail));
+                self.ws.nav.add_repo.error = Some(clone_error(&tail));
             }
             Err(error) => {
                 let _ = std::fs::remove_dir(&dest);
-                self.nav.add_repo.error = Some(crate::error_text::localize(&error.to_string()));
+                self.ws.nav.add_repo.error =
+                    Some(lumen_i18n::error_text::localize(&error.to_string()));
             }
         }
     }
@@ -661,69 +682,70 @@ impl State {
     /// The project is on disk: switch to it and close the dialog.
     fn add_repo_finish(&mut self, path: &Path) {
         if !super::lineage::is_project_root(path) && !path.join(".git").exists() {
-            self.nav.add_repo.error = Some(crate::i18n::tr("state_fix.project.home_or_root"));
+            self.ws.nav.add_repo.error = Some(lumen_i18n::tr("state_fix.project.home_or_root"));
             return;
         }
         self.close_nav_overlay();
         self.set_workspace(path);
         self.remember_folder_project(path);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "addrepo.added",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path.display())),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path.display())),
             )],
         ));
     }
 
     /// Open the native folder chooser; its answer fills `field`.
     pub fn add_repo_browse(&mut self, field: AddRepoField) {
-        if self.nav.add_repo.picker.is_some() {
+        if self.ws.nav.add_repo.picker.is_some() {
             return;
         }
         let Some(command) = crate::settings::folder_chooser() else {
             return;
         };
+        // Unbounded: one folder-dialog answer.
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("lumen-folder-picker".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = tx.send(crate::settings::run_folder_chooser(command));
             }));
         if spawned.is_ok() {
-            self.nav.add_repo.picker = Some((field, rx));
+            self.ws.nav.add_repo.picker = Some((field, rx));
         }
     }
 
     /// First-run setup: the same chooser, answering into the onboarding folder field.
     pub fn onboarding_browse(&mut self) {
-        if self.nav.add_repo.picker.is_some() {
+        if self.ws.nav.add_repo.picker.is_some() {
             return;
         }
         self.add_repo_browse(AddRepoField::Path);
-        self.nav.add_repo.pick_for_onboarding = self.nav.add_repo.picker.is_some();
+        self.ws.nav.add_repo.pick_for_onboarding = self.ws.nav.add_repo.picker.is_some();
     }
 
     fn land_add_repo_picker(&mut self) -> bool {
-        let Some((target, rx)) = self.nav.add_repo.picker.take() else {
+        let Some((target, rx)) = self.ws.nav.add_repo.picker.take() else {
             return false;
         };
         let picked = match rx.try_recv() {
             Ok(picked) => picked,
             Err(TryRecvError::Empty) => {
-                self.nav.add_repo.picker = Some((target, rx));
+                self.ws.nav.add_repo.picker = Some((target, rx));
                 return false;
             }
             Err(TryRecvError::Disconnected) => None,
         };
-        if std::mem::take(&mut self.nav.add_repo.pick_for_onboarding) {
+        if std::mem::take(&mut self.ws.nav.add_repo.pick_for_onboarding) {
             if let Some(path) = picked {
                 self.onboarding_folder_picked(&path.to_string_lossy());
             }
             return true;
         }
         if let Some(path) = picked {
-            let add = &mut self.nav.add_repo;
+            let add = &mut self.ws.nav.add_repo;
             let text = field(&path.to_string_lossy());
             match target {
                 AddRepoField::Path => add.path = text,
@@ -740,22 +762,22 @@ impl State {
 
     pub(super) fn poll_add_repo(&mut self) -> bool {
         let landed = self.land_add_repo_picker();
-        let Some(run) = self.nav.add_repo.run.take() else {
+        let Some(run) = self.ws.nav.add_repo.run.take() else {
             return landed;
         };
         match run.job.poll() {
             JobPoll::Pending => {
-                self.nav.add_repo.run = Some(run);
+                self.ws.nav.add_repo.run = Some(run);
                 true
             }
             JobPoll::Done(Ok(path)) => {
-                if self.nav.overlay == NavOverlay::AddRepo {
+                if self.ws.nav.overlay == NavOverlay::AddRepo {
                     self.add_repo_finish(&path);
                 }
                 true
             }
             JobPoll::Done(Err(message)) => {
-                self.nav.add_repo.error = Some(crate::error_text::localize(&message));
+                self.ws.nav.add_repo.error = Some(lumen_i18n::error_text::localize(&message));
                 true
             }
             JobPoll::Lost => {
@@ -767,7 +789,7 @@ impl State {
 
     /// View key of the field that takes keys on the current page.
     pub(crate) fn add_repo_focused_key(&self) -> Option<&'static str> {
-        let add = &self.nav.add_repo;
+        let add = &self.ws.nav.add_repo;
         if add.run.is_some() || !add.step.fields().contains(&add.focus) {
             return None;
         }
@@ -780,25 +802,25 @@ impl State {
     }
 
     pub(super) fn add_repo_pending(&self) -> bool {
-        if self.nav.add_repo.picker.is_some() {
+        if self.ws.nav.add_repo.picker.is_some() {
             return true;
         }
-        self.nav.add_repo.run.is_some()
+        self.ws.nav.add_repo.run.is_some()
     }
 
     /// Keys while the dialog is open; always consumed.
     pub(super) fn add_repo_key(&mut self, key: &KeyInput) {
-        if self.nav.add_repo.run.is_some() {
+        if self.ws.nav.add_repo.run.is_some() {
             if matches!(key, KeyInput::Escape) {
                 self.add_repo_cancel();
             }
             return;
         }
-        let step = self.nav.add_repo.step;
+        let step = self.ws.nav.add_repo.step;
         match key {
             KeyInput::Escape => {
-                if self.nav.add_repo.host_open {
-                    self.nav.add_repo.host_open = false;
+                if self.ws.nav.add_repo.host_open {
+                    self.ws.nav.add_repo.host_open = false;
                 } else if step == AddRepoStep::Start {
                     self.close_nav_overlay();
                 } else {
@@ -813,28 +835,28 @@ impl State {
                 }
                 let at = fields
                     .iter()
-                    .position(|candidate| *candidate == self.nav.add_repo.focus)
+                    .position(|candidate| *candidate == self.ws.nav.add_repo.focus)
                     .unwrap_or(0);
                 let next = if matches!(key, KeyInput::Tab) {
                     (at + 1) % fields.len()
                 } else {
                     (at + fields.len() - 1) % fields.len()
                 };
-                self.nav.add_repo.focus = fields[next];
+                self.ws.nav.add_repo.focus = fields[next];
             }
             _ if step == AddRepoStep::Start => match key {
                 KeyInput::Up => {
-                    let cursor = &mut self.nav.add_repo.cursor;
+                    let cursor = &mut self.ws.nav.add_repo.cursor;
                     *cursor = cursor.saturating_sub(1);
                 }
                 KeyInput::Down => {
-                    let cursor = &mut self.nav.add_repo.cursor;
+                    let cursor = &mut self.ws.nav.add_repo.cursor;
                     *cursor = (*cursor + 1).min(ADD_REPO_ACTIONS.len() - 1);
                 }
                 _ => {}
             },
             _ => {
-                let add = &mut self.nav.add_repo;
+                let add = &mut self.ws.nav.add_repo;
                 let target = match add.focus {
                     AddRepoField::Path => &mut add.path,
                     AddRepoField::Url => &mut add.url,
@@ -852,6 +874,31 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flood_of_clone_output_waits_for_the_worker_and_ends_when_it_stops_listening() {
+        let flood = "remote: noise\n".repeat(PROGRESS_QUEUE * 100);
+        let (receiver, reader) = progress_reader(std::io::Cursor::new(flood));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!reader.is_finished(), "the full queue holds the reader");
+        drop(receiver);
+        reader.join().expect("reader ends");
+    }
+
+    #[test]
+    fn every_clone_line_arrives_in_order_and_a_runaway_line_is_cut() {
+        let count = PROGRESS_QUEUE * 3;
+        let mut text: String = (0..count).map(|n| format!("line {n}\r")).collect();
+        text.push_str(&"x".repeat(MAX_PROGRESS_LINE * 2));
+        let (receiver, reader) = progress_reader(std::io::Cursor::new(text));
+        let lines: Vec<String> = receiver.iter().collect();
+        reader.join().expect("reader ends");
+        assert_eq!(lines.len(), count + 1);
+        for (n, line) in lines[..count].iter().enumerate() {
+            assert_eq!(line, &format!("line {n}"));
+        }
+        assert_eq!(lines[count].len(), MAX_PROGRESS_LINE);
+    }
 
     #[test]
     fn folder_names_come_from_the_last_url_segment() {
@@ -909,9 +956,9 @@ mod tests {
     #[test]
     fn clone_failures_get_a_plain_message() {
         let auth = clone_error(&["fatal: Authentication failed for 'https://x/y.git/'".into()]);
-        assert_eq!(auth, crate::i18n::tr("addrepo.err.auth"));
+        assert_eq!(auth, lumen_i18n::tr("addrepo.err.auth"));
         let missing = clone_error(&["remote: Repository not found.".into()]);
-        assert_eq!(missing, crate::i18n::tr("addrepo.err.not_found"));
+        assert_eq!(missing, lumen_i18n::tr("addrepo.err.not_found"));
         let other = clone_error(&["fatal: something odd".into()]);
         assert_eq!(other, "something odd");
     }

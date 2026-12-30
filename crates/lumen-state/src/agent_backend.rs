@@ -15,13 +15,7 @@ use crate::status::StatusMessage;
 
 /// Providers that run the built-in agent loop, whose subagents can be stopped one at a time.
 fn runs_native_loop(provider: &str) -> bool {
-    provider == "lumen-native" || provider == "openai"
-}
-
-/// Providers that run an external agent CLI behind a structured protocol.
-#[must_use]
-pub(crate) fn is_external_agent(provider: &str) -> bool {
-    provider == "claude-cli" || provider == "codex-cli" || provider.starts_with("acp-")
+    lumen_provider::provider_traits(provider).native_loop
 }
 
 const STORE_FILE: &str = "agent_sessions.json";
@@ -373,13 +367,13 @@ impl State {
     /// Kind and remember-choice label of pending request `id`.
     #[must_use]
     pub fn approval_extra(&self, id: u64) -> ApprovalExtra {
-        self.approval.gate.extra(id)
+        self.chat.approval.gate.extra(id)
     }
 
     /// Questions of pending request `id` (empty unless it is a question card).
     #[must_use]
     pub fn approval_questions(&self, id: u64) -> Vec<AgentQuestion> {
-        match self.approval.gate.extra(id).kind {
+        match self.chat.approval.gate.extra(id).kind {
             ApprovalKind::Questions(questions) => questions,
             _ => Vec::new(),
         }
@@ -390,6 +384,7 @@ impl State {
     pub fn question_ui(&self, id: u64) -> QuestionUi {
         let count = self.approval_questions(id).len();
         let mut ui = self
+            .chat
             .approval
             .ui
             .questions
@@ -407,7 +402,7 @@ impl State {
         if count == 0 {
             return None;
         }
-        let ui = self.approval.ui.questions.entry(id).or_default();
+        let ui = self.chat.approval.ui.questions.entry(id).or_default();
         if ui.picks.len() != count {
             *ui = QuestionUi::sized(count);
         }
@@ -428,7 +423,7 @@ impl State {
         }
         let multi = question.multi_select;
         let previews = question_shows_previews(question);
-        self.approval.ui.advance = None;
+        self.chat.approval.ui.advance = None;
         let Some(ui) = self.question_ui_mut(id) else {
             return;
         };
@@ -448,19 +443,19 @@ impl State {
         ui.other[index].clear();
         if !previews {
             let due = self.store.clock.now() + QUESTION_ADVANCE_DELAY;
-            self.approval.ui.advance = Some((id, due));
+            self.chat.approval.ui.advance = Some((id, due));
         }
     }
 
     /// Fire a due auto-advance of a single-choice pick. True when the card moved.
     pub(crate) fn question_tick(&mut self) -> bool {
-        let Some((id, due)) = self.approval.ui.advance else {
+        let Some((id, due)) = self.chat.approval.ui.advance else {
             return false;
         };
         if self.store.clock.now() < due {
             return false;
         }
-        self.approval.ui.advance = None;
+        self.chat.approval.ui.advance = None;
         if self.approval_questions(id).is_empty() {
             return false;
         }
@@ -490,7 +485,7 @@ impl State {
     /// The footer button: the next question, or on the last one the answers (every answered
     /// question goes, an empty one sends nothing); with nothing answered the last step dismisses.
     pub fn question_confirm(&mut self, id: u64) {
-        self.approval.ui.advance = None;
+        self.chat.approval.ui.advance = None;
         let total = self.approval_questions(id).len();
         if total == 0 {
             return;
@@ -507,14 +502,14 @@ impl State {
 
     /// Previous question (`Back`).
     pub fn question_back(&mut self, id: u64) {
-        self.approval.ui.advance = None;
+        self.chat.approval.ui.advance = None;
         let current = self.question_ui(id).current;
         self.question_go(id, current.saturating_sub(1));
     }
 
     /// Show question `index`.
     pub fn question_go(&mut self, id: u64, index: usize) {
-        self.approval.ui.advance = None;
+        self.chat.approval.ui.advance = None;
         let count = self.approval_questions(id).len();
         if let Some(ui) = self.question_ui_mut(id) {
             ui.current = index.min(count.saturating_sub(1));
@@ -548,7 +543,7 @@ impl State {
     /// Send the answers (only when every question has one).
     pub fn question_submit(&mut self, id: u64) {
         if !self.question_complete(id) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.answer_every_question"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.answer_every_question"));
             return;
         }
         self.question_send(id);
@@ -559,14 +554,14 @@ impl State {
         let questions = self.approval_questions(id);
         let ui = self.question_ui(id);
         let answers = answers_of(&questions, &ui);
-        self.approval.ui.questions.remove(&id);
+        self.chat.approval.ui.questions.remove(&id);
         self.decide_approval(id, ApprovalDecision::Answers(answers));
     }
 
     /// Dismiss the card without answering.
     pub fn question_dismiss(&mut self, id: u64) {
-        self.approval.ui.advance = None;
-        self.approval.ui.questions.remove(&id);
+        self.chat.approval.ui.advance = None;
+        self.chat.approval.ui.questions.remove(&id);
         self.decide_approval(id, ApprovalDecision::Deny);
     }
 
@@ -581,7 +576,7 @@ impl State {
         if text.is_empty() {
             return false;
         }
-        let consumed = match self.approval.gate.extra(item.id).kind {
+        let consumed = match self.chat.approval.gate.extra(item.id).kind {
             ApprovalKind::Questions(questions) => {
                 let current = self.question_ui(item.id).current;
                 let multi = questions.get(current).is_some_and(|q| q.multi_select);
@@ -602,15 +597,15 @@ impl State {
             // Composer text may be the secret itself: it goes nowhere, and stays where it is.
             ApprovalKind::Secret(_) => {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("chat_agents.secret.not_in_composer"));
+                    StatusMessage::info(lumen_i18n::tr("chat_agents.secret.not_in_composer"));
                 return true;
             }
             ApprovalKind::Tool => false,
         };
         if consumed {
-            self.draft.clear();
-            self.cursor = 0;
-            self.preedit.clear();
+            self.composer.draft.clear();
+            self.composer.cursor = 0;
+            self.composer.preedit.clear();
             self.clear_draft_history();
         }
         consumed
@@ -618,11 +613,11 @@ impl State {
 
     /// Deny the pending tool call and tell the agent why, with the composer text as the reason.
     pub fn deny_with_draft(&mut self, id: u64) {
-        let reply = self.draft.trim().to_string();
+        let reply = self.composer.draft.trim().to_string();
         if !reply.is_empty() {
-            self.draft.clear();
-            self.cursor = 0;
-            self.preedit.clear();
+            self.composer.draft.clear();
+            self.composer.cursor = 0;
+            self.composer.preedit.clear();
             self.clear_draft_history();
         }
         let decision = if reply.is_empty() {
@@ -638,13 +633,13 @@ impl State {
     /// card or approves a plan. True when the key was used.
     pub(crate) fn agent_card_key(&mut self, key: &lumen_input::KeyInput) -> bool {
         use lumen_input::KeyInput;
-        if !self.draft.is_empty() || !self.preedit.is_empty() {
+        if !self.composer.draft.is_empty() || !self.composer.preedit.is_empty() {
             return false;
         }
         let Some(item) = self.visible_approvals().into_iter().next() else {
             return false;
         };
-        match self.approval.gate.extra(item.id).kind {
+        match self.chat.approval.gate.extra(item.id).kind {
             ApprovalKind::Questions(questions) => {
                 let current = self.question_ui(item.id).current;
                 match key {
@@ -694,20 +689,20 @@ impl State {
 
     /// Read the remembered agent conversations, once, so menus can offer to continue them.
     pub(crate) fn load_agent_sessions(&mut self) {
-        let dir = self.data_dir.clone();
-        self.approval.agent_sessions.ensure_loaded(&dir);
+        let dir = self.host.data_dir.clone();
+        self.chat.approval.agent_sessions.ensure_loaded(&dir);
     }
 
     /// Whether chat `session_id` has an agent conversation a terminal could resume.
     pub(crate) fn chat_has_agent_session(&self, session_id: &str) -> bool {
-        self.approval.agent_sessions.knows(session_id)
+        self.chat.approval.agent_sessions.knows(session_id)
     }
 
     /// Persist external agent sessions after a turn.
     pub(crate) fn flush_agent_sessions(&mut self) {
         let now = lumen_core::timeutil::now_secs();
-        let (turn, sessions) = (&self.turn, &self.sessions);
-        self.approval.agent_sessions.flush(
+        let (turn, sessions) = (&self.chat.turn, &self.chats.sessions);
+        self.chat.approval.agent_sessions.flush(
             now,
             &|id| {
                 turn.chat(id).is_some_and(|machine| {
@@ -732,16 +727,18 @@ impl State {
         history_before: usize,
         history_after: usize,
     ) -> Option<Arc<AgentSession>> {
-        if !is_external_agent(provider) && !runs_native_loop(provider) {
+        if !lumen_provider::provider_traits(provider).external_agent && !runs_native_loop(provider)
+        {
             return None;
         }
-        let dir = self.data_dir.clone();
+        let dir = self.host.data_dir.clone();
         let history = self
+            .chats
             .sessions
             .iter()
             .find(|session| session.id == session_id)
             .and_then(|session| session.messages.get(..history_before));
-        Some(self.approval.agent_sessions.slot(
+        Some(self.chat.approval.agent_sessions.slot(
             &dir,
             session_id,
             provider,

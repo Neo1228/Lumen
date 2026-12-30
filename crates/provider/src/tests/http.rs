@@ -16,7 +16,7 @@ fn serve_once(pieces: Vec<Vec<u8>>) -> String {
         let Ok((mut stream, _)) = listener.accept() else {
             return;
         };
-        let _ = lumen_core::testutil::read_http_request(&mut stream);
+        let _ = lumen_common::testutil::read_http_request(&mut stream);
         for piece in pieces {
             let _ = stream.write_all(&piece);
             let _ = stream.flush();
@@ -33,6 +33,7 @@ fn request() -> ChatRequest {
             role: Role::User,
             content: "hi".into(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         ..ChatRequest::for_test()
     }
@@ -42,7 +43,10 @@ fn run(base: &str) -> (Result<(), ProviderError>, Vec<ChatEvent>) {
     let agent = new_agent(|config| config.timeout_global(Some(Duration::from_secs(10))));
     let mut events = Vec::new();
     let result = send_opengateway(&agent, base, "key", &request(), &mut |event| {
-        events.push(event);
+        // Sent before the request; its causes are tested with the prefix watch.
+        if !matches!(event, ChatEvent::CacheBreak { .. }) {
+            events.push(event);
+        }
     });
     (result, events)
 }

@@ -60,7 +60,7 @@ fn tool_events_update_in_place_and_only_finished_writes_ask_for_diagnostics() {
         state.tick();
         // The flag is consumed by the same tick: a started run is the observable effect.
         assert_eq!(
-            state.diag.running || state.diag.completed,
+            state.code.diag.running || state.code.diag.completed,
             expect,
             "{name} {status:?}"
         );
@@ -83,7 +83,7 @@ fn tool_events_update_in_place_and_only_finished_writes_ask_for_diagnostics() {
 #[test]
 fn usage_events_sum_into_the_message_and_the_session_totals() {
     let (mut state, _dir, tx) = streaming_state("tt-usage");
-    let before = (state.total_tokens, state.total_cost);
+    let before = (state.chats.total_tokens, state.chats.total_cost);
     let _ = tx.send(ChatEvent::Usage {
         input_tokens: 10,
         output_tokens: 5,
@@ -97,8 +97,8 @@ fn usage_events_sum_into_the_message_and_the_session_totals() {
         cost_usd: 0.5,
     });
     state.tick();
-    assert_eq!(state.total_tokens, before.0 + 18);
-    assert!((state.total_cost - (before.1 + 0.75)).abs() < 1e-9);
+    assert_eq!(state.chats.total_tokens, before.0 + 18);
+    assert!((state.chats.total_cost - (before.1 + 0.75)).abs() < 1e-9);
     let msg = last_msg(&state);
     assert_eq!(msg.tokens, 18);
     assert!((msg.cost_usd - 0.75).abs() < 1e-9);
@@ -190,7 +190,7 @@ fn assert_no_turn_left(state: &State, how: &str) {
     assert!(!state.busy(), "{how}: busy");
     assert!(state.streaming().is_none(), "{how}: streaming");
     assert!(
-        state.turn.running().next().is_none(),
+        state.chat.turn.running().next().is_none(),
         "{how}: a running turn is left"
     );
 }
@@ -210,10 +210,10 @@ fn stop_cancels_at_once_and_the_turn_settles_when_the_provider_ends() {
     assert_no_turn_left(&state, "stop");
     assert_eq!(last_msg(&state).text, "_Stopped_");
     // A new prompt waits while the provider winds down, and says why.
-    state.draft = "next question".into();
+    state.composer.draft = "next question".into();
     state.submit();
     assert_eq!(state.status, "Stopping the previous turn…");
-    assert_eq!(state.draft, "next question", "the draft is kept");
+    assert_eq!(state.composer.draft, "next question", "the draft is kept");
     // Late events from the stopped turn change nothing.
     let _ = tx.send(ChatEvent::Delta("late".into()));
     state.tick();
@@ -294,7 +294,7 @@ fn a_provider_that_ignores_the_cancel_is_given_up_on_after_the_grace_period() {
 fn a_pending_approval_parks_the_turn_and_answering_it_resumes() {
     let (mut state, _dir, _tx) = streaming_state("tt-approval");
     state.set_approval_mode(ApprovalMode::Ask);
-    let gate = Arc::clone(&state.approval.gate);
+    let gate = Arc::clone(&state.chat.approval.gate);
     let owner = state.turn_owner();
     let waiter = std::thread::spawn(move || {
         gate.request(
@@ -309,7 +309,7 @@ fn a_pending_approval_parks_the_turn_and_answering_it_resumes() {
             },
         )
     });
-    assert!(wait_until(|| state.approval.gate.pending_count() == 1));
+    assert!(wait_until(|| state.chat.approval.gate.pending_count() == 1));
     state.tick();
     assert_eq!(state.turn_kind(), PhaseKind::AwaitingApproval);
     assert!(state.busy(), "a parked turn still blocks a new one");

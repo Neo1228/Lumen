@@ -6,7 +6,6 @@
 
 mod io;
 mod jobs;
-mod jobs_parts;
 mod login_env;
 mod queue;
 #[cfg(test)]
@@ -16,7 +15,6 @@ mod turn;
 use std::time::{Duration, Instant};
 
 use crate::State;
-use crate::layout::TOOLTIP_DELAY;
 use crate::persist::{DRAFT_AUTOSAVE_DELAY, EXTERNAL_SESSION_POLL};
 use crate::status::{StatusKind, StatusMessage};
 
@@ -65,22 +63,17 @@ impl State {
         self.status.keep_fresh();
         self.hold_toasts_for_snapshot();
         // Scroll glides are wall-clock animations: a snapshot jumps to where they end.
-        self.scene_snap_scrolls = true;
-        if let Some(glide) = self.settings_glide.take() {
-            self.settings_scroll = glide.to.clamp(0.0, self.max_settings_scroll().max(0.0));
+        self.host.scene_snap_scrolls = true;
+        if let Some(glide) = self.frame.settings_glide.take() {
+            self.layout.settings_scroll = glide.to.clamp(0.0, self.max_settings_scroll().max(0.0));
         }
-        if let Some(glide) = self.viewer_glide.take() {
-            self.viewer_scroll = glide.to.clamp(0.0, self.max_viewer_scroll().max(0.0));
+        if let Some(glide) = self.frame.viewer_glide.take() {
+            self.preview.viewer_scroll = glide.to.clamp(0.0, self.max_viewer_scroll().max(0.0));
         }
         // Same for the hover tooltip: it appears after a rest of wall-clock time, so a slow
         // render must not decide whether a scene shows one. A tooltip that appeared only because
-        // the tick was delayed is dropped again; a pinned one (a scene that wants it) stays.
-        if self.tooltip_shown && !self.tooltip_pinned {
-            self.tooltip_shown = false;
-        }
-        if !self.tooltip_shown && self.hovered.is_some() {
-            self.hover_since = Some(Instant::now());
-        }
+        // the tick was delayed is dropped again.
+        self.frame.restart_hover_clock();
         in_flight
     }
 
@@ -100,7 +93,7 @@ impl State {
         }
         changed |= self.sync_todos();
         changed |= self.sync_os_accessibility();
-        changed |= self.sync_seam_hover();
+        changed |= self.frame.sync_seam_hover();
         changed |= self.sync_centre_tabs();
         self.note_tab_active();
         changed |= self.autosave_tick();
@@ -133,32 +126,14 @@ impl State {
     fn step_scroll_glides(&mut self) -> bool {
         let now = self.store.clock.now();
         let mut changed = false;
-        if let Some(glide) = self.viewer_glide {
+        if let Some(glide) = self.frame.viewer_glide {
             let (value, done) = glide.step(now);
             let max = self.max_viewer_scroll();
-            self.viewer_scroll = value.clamp(0.0, max.max(0.0));
+            self.preview.viewer_scroll = value.clamp(0.0, max.max(0.0));
             if done {
-                self.viewer_glide = None;
+                self.frame.viewer_glide = None;
             }
             changed = true;
-        }
-        changed
-    }
-
-    /// Show the hover tooltip once the pointer rested long enough; hide it with the hover.
-    fn tick_tooltip(&mut self) -> bool {
-        let mut changed = false;
-        if self.hovered.is_some()
-            && !self.tooltip_shown
-            && self
-                .hover_since
-                .is_some_and(|since| since.elapsed() >= TOOLTIP_DELAY)
-        {
-            self.tooltip_shown = true;
-            changed = true;
-        }
-        if self.hovered.is_none() {
-            self.tooltip_shown = false;
         }
         changed
     }
@@ -168,15 +143,19 @@ impl State {
         let mut changed = false;
         // Queue files are stat-polled at the session-sync cadence, not every frame.
         let queues_due = self
+            .host
             .external
             .last_queue_poll
             .is_none_or(|at| self.store.clock.since(at) >= EXTERNAL_SESSION_POLL);
         if queues_due {
-            self.external.last_queue_poll = Some(self.store.clock.now());
+            self.host.external.last_queue_poll = Some(self.store.clock.now());
             changed |= self.poll_cli_queue();
             changed |= self.windows_tick();
         }
-        if !self.context.compacting && !self.turn.queue.is_empty() && self.drain_pending_prompt() {
+        if !self.chat.context.compacting
+            && !self.chat.turn.queue.is_empty()
+            && self.drain_pending_prompt()
+        {
             changed = true;
         }
         if queues_due && self.poll_companion_approvals() {
@@ -196,7 +175,7 @@ impl State {
 
     fn poll_hook_failures(&mut self) -> bool {
         let mut changed = false;
-        while let Ok(failure) = self.approval.hook_rx.try_recv() {
+        while let Ok(failure) = self.chat.approval.hook_rx.try_recv() {
             self.status = StatusMessage::from(failure);
             changed = true;
         }
@@ -205,12 +184,12 @@ impl State {
 
     fn autosave_draft(&mut self) {
         self.poll_draft_write();
-        if self.draft_dirty
-            && self.last_autosave.elapsed() >= DRAFT_AUTOSAVE_DELAY
+        if self.composer.draft_dirty
+            && self.composer.last_autosave.elapsed() >= DRAFT_AUTOSAVE_DELAY
             && self.save_draft_in_background()
         {
-            self.draft_dirty = false;
-            self.last_autosave = Instant::now();
+            self.composer.draft_dirty = false;
+            self.composer.last_autosave = Instant::now();
         }
     }
 }

@@ -16,19 +16,26 @@
 pub(crate) const READ_CHUNK_BYTES: usize = 8 * 1024;
 
 pub mod brackets;
+pub mod code_scan;
 pub mod dap;
 pub mod debug;
 pub mod diagnostics;
 pub mod editor;
+pub mod editor_import;
 pub mod editor_tools;
+#[cfg(all(test, unix))]
+#[expect(clippy::expect_used, reason = "a failed expect is a failed test")]
+mod env_probe;
 pub mod fold;
 pub mod image_compare;
 pub mod image_decode;
 pub mod image_info;
 pub mod indent;
+pub mod intel;
 pub mod lsp;
 pub mod media_info;
 pub mod mermaid;
+pub mod metrics;
 pub mod minimap;
 pub mod notebook;
 pub mod notebook_kernel;

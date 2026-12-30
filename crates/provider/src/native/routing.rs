@@ -22,8 +22,10 @@ pub struct Routing {
 pub enum Purpose {
     /// An exploration subagent.
     Explore,
-    /// A request without tools, such as a context summary or a commit message.
+    /// A request without tools, such as a commit message.
     Side,
+    /// A request that summarises earlier messages to shorten the history.
+    Compaction,
 }
 
 impl Purpose {
@@ -32,6 +34,17 @@ impl Purpose {
         match self {
             Self::Explore => "explore",
             Self::Side => "side",
+            Self::Compaction => "compaction",
+        }
+    }
+
+    /// Whether the call only serves the task, without doing any of its work: hosts count these
+    /// apart from the turn's own spend.
+    #[must_use]
+    pub const fn is_auxiliary(self) -> bool {
+        match self {
+            Self::Explore => false,
+            Self::Side | Self::Compaction => true,
         }
     }
 }

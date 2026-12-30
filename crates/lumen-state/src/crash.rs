@@ -5,7 +5,6 @@ use std::borrow::Cow;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use lumen_core::textutil::truncate_with;
 use lumen_input::KeyInput;
@@ -138,37 +137,19 @@ pub(crate) fn open_folder(path: &Path) -> bool {
         command.arg(path);
         command
     };
-    spawn_reaped(command).is_some()
-}
-
-/// Spawn a short-lived launcher process and reap it off the UI thread (a dropped `Child`
-/// stays a zombie on Unix until the editor exits).
-pub(crate) fn spawn_reaped(mut command: Command) -> Option<u32> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let pid = child.id();
-    let _ = std::thread::Builder::new()
-        .name("reap-launcher".to_owned())
-        .spawn(move || {
-            let _ = child.wait();
-        });
-    Some(pid)
+    lumen_platform::process::spawn_reaped(command).is_some()
 }
 
 impl State {
     /// The crash record waiting to be shown, if the previous run left one.
     #[must_use]
     pub fn crash_report(&self) -> Option<&CrashReport> {
-        self.crash_report.as_ref()
+        self.app.crash_report.as_ref()
     }
 
     /// Read `crash.json` from the data directory at startup.
     pub(crate) fn load_crash_report(&mut self) {
-        let path = crash_path(&self.data_dir);
+        let path = crash_path(&self.host.data_dir);
         let Ok(file) = fs::File::open(&path) else {
             return;
         };
@@ -199,33 +180,33 @@ impl State {
                 ..CrashReport::default()
             })
         };
-        self.crash_report = Some(report);
+        self.app.crash_report = Some(report);
     }
 
     /// Dismiss the crash dialog and remove the local crash file.
     pub fn dismiss_crash_report(&mut self) {
-        if self.crash_report.take().is_some() {
-            let _ = fs::remove_file(crash_path(&self.data_dir));
+        if self.app.crash_report.take().is_some() {
+            let _ = fs::remove_file(crash_path(&self.host.data_dir));
         }
     }
 
     /// Open the data folder that holds the crash record.
     pub fn open_crash_folder(&mut self) {
-        let dir = self.data_dir.clone();
+        let dir = self.host.data_dir.clone();
         if open_folder(&dir) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.opened_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(dir.display()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(dir.display()))),
                 )],
             ));
         } else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_open_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(dir.display()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(dir.display()))),
                 )],
             ));
         }
@@ -233,7 +214,7 @@ impl State {
 
     /// Keys while the crash dialog is open: Escape/Enter dismiss it, everything else is consumed.
     pub(crate) fn crash_key(&mut self, key: &KeyInput) -> bool {
-        if self.crash_report.is_none() {
+        if self.app.crash_report.is_none() {
             return false;
         }
         if matches!(key, KeyInput::Escape | KeyInput::Enter) {
@@ -247,8 +228,8 @@ impl State {
 mod tests {
     use super::*;
 
-    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-crash", name)
+    fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-crash", name)
     }
 
     #[test]
@@ -328,29 +309,5 @@ mod tests {
         assert!(report.message.chars().count() <= MESSAGE_MAX + 1);
         assert!(report.message.chars().count() >= MESSAGE_MAX);
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    /// A dropped `Child` stays a zombie after it exits; `spawn_reaped` must collect it.
-    #[cfg(unix)]
-    #[test]
-    fn launcher_children_are_reaped_not_left_zombies() {
-        let pid = spawn_reaped(lumen_common::proc::command("true")).expect("spawn true");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let output = lumen_common::proc::command("ps")
-                .args(["-o", "stat=", "-p", &pid.to_string()])
-                .output();
-            let stat = output
-                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-                .unwrap_or_default();
-            if stat.is_empty() {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "child {pid} was not reaped: {stat}"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
     }
 }

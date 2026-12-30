@@ -12,6 +12,7 @@ use crate::State;
 use crate::editor::hex_dump;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
+use lumen_common::secret_paths::{is_secret_component, is_secret_path};
 
 /// The viewer reads at most this many bytes of a file; the footer says so beyond it. The view
 /// only lays out the rows on screen, so the cap bounds memory, not frame time.
@@ -40,23 +41,23 @@ pub(crate) fn read_file_job(
         encoding: None,
         eol: None,
         truncated: false,
-        error: Some(crate::error_text::localize(&error)),
+        error: Some(lumen_i18n::error_text::localize(&error)),
     };
     let Ok(path) = lumen_common::paths::canonicalize(&requested) else {
-        return fail(crate::i18n::tr_args(
+        return fail(lumen_i18n::tr_args(
             "state.msg.file_not_found_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
             )],
         ));
     };
     if !path.starts_with(&root) && !lumen_editor::editor::in_external_root(&path) {
-        return fail(crate::i18n::tr_args(
+        return fail(lumen_i18n::tr_args(
             "state.msg.blocked_outside_workspace_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
             )],
         ));
     }
@@ -65,38 +66,38 @@ pub(crate) fn read_file_job(
         .file_name()
         .is_some_and(|name| is_secret_component(&name.to_string_lossy()))
     {
-        return fail(crate::i18n::tr_args(
+        return fail(lumen_i18n::tr_args(
             "state.msg.blocked_secret_file_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
             )],
         ));
     }
     if is_secret_path(relative_path) {
-        return fail(crate::i18n::tr_args(
+        return fail(lumen_i18n::tr_args(
             "state.msg.blocked_secret_path_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
             )],
         ));
     }
     let Ok(meta) = fs::metadata(&path) else {
-        return fail(crate::i18n::tr_args(
+        return fail(lumen_i18n::tr_args(
             "state.msg.cannot_inspect_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
             )],
         ));
     };
     if !meta.is_file() {
-        return fail(crate::i18n::tr_args(
+        return fail(lumen_i18n::tr_args(
             "state.msg.not_a_file_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
             )],
         ));
     }
@@ -106,17 +107,14 @@ pub(crate) fn read_file_job(
     {
         Ok(_) => {}
         Err(err) => {
-            return fail(crate::i18n::tr_args(
+            return fail(lumen_i18n::tr_args(
                 "state.msg.cannot_read_path_err",
                 &[
                     (
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
                     ),
-                    (
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    ),
+                    ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                 ],
             ));
         }
@@ -221,14 +219,14 @@ impl State {
     pub(crate) fn refresh_dir_of(&mut self, rel: &str) {
         let rel = rel.trim_matches('/');
         let parent = rel.rsplit_once('/').map_or("", |(dir, _)| dir);
-        if !parent.is_empty() && !self.tree.dir_children.contains_key(parent) {
+        if !parent.is_empty() && !self.files.tree.dir_children.contains_key(parent) {
             return;
         }
-        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) else {
             return;
         };
         // A scan already in flight may have read the directory before the write: ask again.
-        self.tree.loading_dirs.remove(parent);
+        self.files.tree.loading_dirs.remove(parent);
         self.request_dir_scan(root, parent.to_owned());
     }
     /// Select a 1-based line in the buffer switched to for an existing tab request.
@@ -237,17 +235,17 @@ impl State {
             return;
         };
         let selected = line.saturating_sub(1);
-        if let Some(viewer) = self.viewer.as_mut() {
+        if let Some(viewer) = self.preview.viewer.as_mut() {
             viewer.selected_line = Some(selected);
         }
-        if self.edit_mode
-            && let Some(editor) = self.editor.as_ref()
+        if self.code.edit_mode
+            && let Some(editor) = self.code.editor.as_ref()
         {
             let at = lumen_editor::lsp::position_to_offset(
                 &editor.text,
                 u32::try_from(selected).unwrap_or(u32::MAX),
                 0,
-                self.tools.lsp_encoding,
+                self.code.tools.lsp_encoding,
             );
             self.set_caret(at);
         }
@@ -258,15 +256,15 @@ impl State {
         reason = "one file-open entry point: resolve path, classify and route to a tab"
     )]
     pub fn open_file(&mut self, raw_path: &str) {
-        let preview_intent = std::mem::take(&mut self.tools.tabs.open_preview)
-            && self.settings_ui.prefs.preview_tabs;
+        let preview_intent = std::mem::take(&mut self.code.tools.tabs.open_preview)
+            && self.app.settings_ui.prefs.preview_tabs;
         let mut base = raw_path
             .trim()
             .trim_matches(['"', '\'', '(', ')', '`'])
             .trim_start_matches("./")
             .to_owned();
         if base.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.empty_file_path"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.empty_file_path"));
             return;
         }
         self.note_feature("editor");
@@ -315,34 +313,40 @@ impl State {
         });
         let cleaned = base.as_str();
         if cleaned.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.empty_file_path"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.empty_file_path"));
             return;
         }
         if let Some(index) = self.editor_tab_for_request(cleaned) {
             self.switch_editor_tab(index);
             // A link that opened an already-visible document still answers the click: tint the
             // editor view for 1.2 s.
-            self.editor_reveal_flash = Some(self.editor_reveal_flash.unwrap_or(0).wrapping_add(1));
+            self.frame.editor_reveal_flash =
+                Some(self.frame.editor_reveal_flash.unwrap_or(0).wrapping_add(1));
             if !preview_intent {
                 self.make_editor_tab_permanent(index);
             }
             self.apply_line_hint(line_hint);
-            if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+            if let Some(path) = self
+                .preview
+                .viewer
+                .as_ref()
+                .map(|viewer| viewer.path.clone())
+            {
                 self.show_editor_centre(&path);
             }
             self.after_file_shown();
             return;
         }
-        if let Some(editor) = self.editor.as_ref().filter(|editor| editor.dirty) {
+        if let Some(editor) = self.code.editor.as_ref().filter(|editor| editor.dirty) {
             let editor_full = if Path::new(&editor.path).is_absolute() {
                 PathBuf::from(&editor.path)
             } else {
-                self.cwd.join(&editor.path)
+                self.ws.cwd.join(&editor.path)
             };
             let target_full = if Path::new(cleaned).is_absolute() {
                 PathBuf::from(cleaned)
             } else {
-                self.cwd.join(cleaned)
+                self.ws.cwd.join(cleaned)
             };
             let same_file = editor.path == cleaned
                 || (lumen_common::paths::canonicalize(&editor_full)
@@ -358,21 +362,21 @@ impl State {
                 self.guard_unsaved(crate::editor::PendingAction::Open(raw));
                 return;
             }
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.editing_arg0_unsaved_save_or_reload_to_refresh",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(editor.path))),
                 )],
             ));
             return;
         }
-        self.tree.pending_open_line = line_hint;
+        self.files.tree.pending_open_line = line_hint;
         // A line hint scrolls once the file is read: the row of a line depends on how the lines
         // above it wrap, which the open result's text tells (`show_opened_file`).
-        self.restore_scroll = None;
-        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_unavailable"));
+        self.ws.restore_scroll = None;
+        let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) else {
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.workspace_unavailable"));
             return;
         };
         // Registers the mirror of remote files as openable, also for restored tabs.
@@ -382,30 +386,31 @@ impl State {
         } else {
             root.join(cleaned)
         };
-        if self.tree.open_tx.is_none() || self.tree.open_rx.is_none() {
+        if self.files.tree.open_tx.is_none() || self.files.tree.open_rx.is_none() {
+            // Unbounded: one result per file the user opens.
             let (tx, rx) = mpsc::channel();
-            self.tree.open_tx = Some(tx);
-            self.tree.open_rx = Some(rx);
+            self.files.tree.open_tx = Some(tx);
+            self.files.tree.open_rx = Some(rx);
         }
-        let Some(tx) = self.tree.open_tx.clone() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.file_reader_unavailable"));
+        let Some(tx) = self.files.tree.open_tx.clone() else {
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.file_reader_unavailable"));
             return;
         };
-        self.tree.open_seq = self.tree.open_seq.saturating_add(1);
-        let seq = self.tree.open_seq;
-        self.tree.pending_open += 1;
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.files.tree.open_seq = self.files.tree.open_seq.saturating_add(1);
+        let seq = self.files.tree.open_seq;
+        self.files.tree.pending_open += 1;
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.opening_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(cleaned)))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(path_label(cleaned)))),
             )],
         ));
-        self.tools.tabs.pending_preview_intent = preview_intent;
+        self.code.tools.tabs.pending_preview_intent = preview_intent;
         let cleaned_owned = cleaned.to_owned();
-        let language = crate::i18n::current();
-        std::thread::spawn(crate::i18n::inherit(move || {
-            crate::i18n::set_current(language);
+        let language = lumen_i18n::current();
+        std::thread::spawn(lumen_i18n::inherit(move || {
+            lumen_i18n::set_current(language);
             let _ = tx.send(read_file_job(root, requested, cleaned_owned, seq));
             lumen_core::jobs::notify_completion();
         }));
@@ -414,79 +419,69 @@ impl State {
 
 impl State {
     pub fn toggle_viewer_preview(&mut self) {
-        let Some(viewer) = self.viewer.as_ref() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
+        let Some(viewer) = self.preview.viewer.as_ref() else {
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.no_open_file"));
             return;
         };
         let lower = viewer.path.to_lowercase();
         let markdown = lower.ends_with(".md") || lower.ends_with(".markdown");
         let previewable = !viewer.is_binary && (markdown || self.open_notebook().is_some());
         if !previewable {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.preview_is_available_for_markdown_files",
             ));
             return;
         }
-        self.viewer_preview = !self.viewer_preview;
-        if self.viewer_preview {
-            self.viewer_split_preview = false;
-        }
-        self.viewer_scroll = 0.0;
-        self.status = StatusMessage::from(if self.viewer_preview {
-            crate::i18n::tr("state.msg.markdown_preview")
+        self.preview.toggle_rendered();
+        self.status = StatusMessage::from(if self.preview.viewer_preview {
+            lumen_i18n::tr("state.msg.markdown_preview")
         } else {
-            crate::i18n::tr("state.msg.source_view")
+            lumen_i18n::tr("state.msg.source_view")
         });
     }
 
     /// Toggle the Markdown split preview: source on the left, rendered page on the right.
     pub fn toggle_viewer_split_preview(&mut self) {
-        let Some(viewer) = self.viewer.as_ref() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
+        let Some(viewer) = self.preview.viewer.as_ref() else {
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.no_open_file"));
             return;
         };
         let markdown = viewer.path.to_lowercase().ends_with(".md")
             || viewer.path.to_lowercase().ends_with(".markdown");
         if !markdown || viewer.is_binary {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.preview_is_available_for_markdown_files",
             ));
             return;
         }
-        self.viewer_split_preview = !self.viewer_split_preview;
-        if self.viewer_split_preview {
-            self.viewer_preview = false;
-        }
-        self.viewer_scroll = 0.0;
-        self.status = StatusMessage::info(if self.viewer_split_preview {
-            crate::i18n::tr("state.msg.markdown_split_preview")
+        self.preview.toggle_split();
+        self.status = StatusMessage::info(if self.preview.viewer_split_preview {
+            lumen_i18n::tr("state.msg.markdown_split_preview")
         } else {
-            crate::i18n::tr("state.msg.source_view")
+            lumen_i18n::tr("state.msg.source_view")
         });
     }
 
     /// Select the source view (closing rendered and split previews).
     pub fn show_viewer_source(&mut self) {
-        self.viewer_preview = false;
-        self.viewer_split_preview = false;
-        self.viewer_scroll = 0.0;
+        self.preview.show_source();
     }
 }
 
 impl State {
     pub fn files_loading(&self) -> bool {
-        self.tree.pending_scans > 0
+        self.files.tree.pending_scans > 0
     }
 
     pub fn close_viewer(&mut self) {
         if self.guard_close_viewer() {
             return;
         }
-        self.viewer = None;
-        self.viewer_scroll = 0.0;
-        self.viewer_split_preview = false;
+        self.preview.viewer = None;
+        self.preview.viewer_scroll = 0.0;
+        self.preview.viewer_split_preview = false;
         self.reset_editor_tabs();
-        if self.inspector_open {
+        if self.layout.inspector_open {
             self.set_focus(FocusArea::Files);
             self.set_focused_group(PRIMARY_GROUP);
         }
@@ -494,16 +489,17 @@ impl State {
     }
 
     pub fn viewer_content(&self) -> String {
-        self.viewer
+        self.preview
+            .viewer
             .as_ref()
             .map(|viewer| viewer.lines.join("\n"))
             .unwrap_or_default()
     }
 
     pub(crate) fn remember_file(&mut self, path: &str) {
-        self.recent_files.retain(|entry| entry != path);
-        self.recent_files.insert(0, path.to_owned());
-        self.recent_files.truncate(RECENT_FILES_MAX);
+        self.ws.recent_files.retain(|entry| entry != path);
+        self.ws.recent_files.insert(0, path.to_owned());
+        self.ws.recent_files.truncate(RECENT_FILES_MAX);
     }
 
     pub fn attach_dropped_path(&mut self, path: &Path) {
@@ -515,8 +511,8 @@ impl State {
             .map(|canonical| {
                 canonical
                     .strip_prefix(
-                        lumen_common::paths::canonicalize(&self.cwd)
-                            .unwrap_or_else(|_| self.cwd.clone()),
+                        lumen_common::paths::canonicalize(&self.ws.cwd)
+                            .unwrap_or_else(|_| self.ws.cwd.clone()),
                     )
                     .map(|rel| rel.to_string_lossy().replace('\\', "/"))
                     .unwrap_or_else(|_| canonical.to_string_lossy().into_owned())
@@ -524,7 +520,7 @@ impl State {
             .unwrap_or_else(|| path.to_string_lossy().into_owned());
         // Dropping a file on the file pane or file viewer opens it there, as in an editor;
         // dropping on the chat keeps attaching it as an @mention.
-        if self.inspector_open
+        if self.layout.inspector_open
             && matches!(self.focus(), FocusArea::Viewer | FocusArea::Files)
             && path.is_file()
         {
@@ -536,37 +532,37 @@ impl State {
             return;
         }
         self.snapshot_draft();
-        if !self.draft.is_empty() && !self.draft.ends_with(char::is_whitespace) {
-            self.draft.push(' ');
+        if !self.composer.draft.is_empty() && !self.composer.draft.ends_with(char::is_whitespace) {
+            self.composer.draft.push(' ');
         }
-        self.draft.push('@');
-        self.draft.push_str(&display);
-        self.draft.push(' ');
-        self.cursor = self.draft.len();
+        self.composer.draft.push('@');
+        self.composer.draft.push_str(&display);
+        self.composer.draft.push(' ');
+        self.composer.caret_to_end();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.attached_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(&display)))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(path_label(&display)))),
             )],
         ));
         self.mark_dirty();
     }
 
     pub fn select_viewer_line(&mut self, line: usize) {
-        if let Some(viewer) = self.viewer.as_mut() {
+        if let Some(viewer) = self.preview.viewer.as_mut() {
             viewer.selected_line = Some(line);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_arg1_selected_note_text_to_send_feedback",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(viewer.path))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(viewer.path))),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(line + 1))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(line + 1))),
                     ),
                 ],
             ));

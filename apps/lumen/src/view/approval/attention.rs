@@ -3,19 +3,20 @@
 
 use crate::state::approval_reading::approval_shown_text;
 use crate::state::attention_list::{AttentionItem, AttentionOwner, ResolvedAttention};
-use crate::state::i18n::Arg;
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::composer::composer_row_height;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::queue_panel::{queue_panel_height, turn_line_height};
+use crate::view::queue_panel::trays;
 use crate::view::text::{fit_text, fit_text_weight, humanize_tool, text_width_px};
 use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_LG, dim, edges, fg_body, muted};
-use crate::view::todo_panel::todo_panel_height;
+use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec, icon_button,
 };
 use crate::view::widgets::{blank, sized_label, spacer};
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 use super::reading::{ROW_H, excerpt_within};
 use super::{Excerpt, foreign_height, shield_icon};
@@ -23,9 +24,9 @@ use super::{Excerpt, foreign_height, shield_icon};
 const HEADER_H: f32 = 24.0;
 const LINE_H: f32 = 16.0;
 const ACTIONS_H: f32 = 32.0;
-const PAD_Y: f32 = 8.0;
+const PAD_Y: f32 = SPACE_MD;
 /// Gap between the card and what sits above it.
-const GAP: f32 = 6.0;
+const GAP: f32 = SPACE_SM;
 const RESOLVED_H: f32 = 30.0;
 /// The requests of bots and workers; chat and agent cards are drawn as cards of their own.
 fn external(state: &State) -> Vec<AttentionItem> {
@@ -105,9 +106,7 @@ fn rows_at_once(state: &State, chat_w: f32) -> usize {
     const TAKEN: f32 = 88.0 + 24.0 + 2.0 * PAD_Y + HEADER_H + 6.0 + ACTIONS_H + GAP + 28.0;
     let viewport = state.panels().viewport.1;
     let under = composer_row_height(state, chat_w, viewport - 88.0)
-        + todo_panel_height(state)
-        + queue_panel_height(state)
-        + turn_line_height(state);
+        + trays(state, chat_w, viewport - 88.0).total();
     let rows = state.resolved_attention().len().min(1) + state.missed_attention().min(1);
     let room = viewport - TAKEN - under - rows as f32 * RESOLVED_H - foreign_height(state);
     ((room / ROW_H).floor().max(1.0) as usize).min(state.approval_rows_at_once())
@@ -216,10 +215,10 @@ fn waiting_row(state: &State, chat_w: f32, item: &AttentionItem, more: usize) ->
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(10.0, 0.0, 10.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
-        .child(shield_icon(muted(), 14.0))
+        .child(shield_icon(muted(), ICON_MD))
         .child(
             El::text(
                 fit_text_weight(&text, FS_SMALL, room, FontWeight::Regular),
@@ -301,7 +300,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
     let request = request_of(state, item, chat_w);
     let armed = state.place_answers("dock", id);
     let unread = state.approval_unread(id);
-    let mut announce = owner.clone();
+    let mut announce = owner;
     for line in &request.rows {
         announce.push_str(". ");
         announce.push_str(line);
@@ -309,8 +308,8 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
     let mut header = row()
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .align(Align::Center)
-        .gap(6.0)
-        .child(shield_icon(dim(), 14.0))
+        .gap(SPACE_SM)
+        .child(shield_icon(dim(), ICON_MD))
         .child(sized_label(
             title,
             FS_BODY,
@@ -338,7 +337,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
         .fill(t().card)
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(12.0, PAD_Y, 12.0, PAD_Y))
+        .padding(edges(SPACE_XL, PAD_Y, SPACE_XL, PAD_Y))
         .gap(0.0)
         .child(header);
     for el in request.elements(state, FS_SMALL, t().chat_code_foreground, 0.0) {
@@ -357,7 +356,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
     let mut actions = row()
         .size(Size::Grow(1.0), Size::Fixed(ACTIONS_H))
         .align(Align::End)
-        .gap(8.0);
+        .gap(SPACE_MD);
     if more > 0 {
         let note = tr_args("chat.approval.more_waiting", &[("n", Arg::Usize(more))]);
         // Centred on the buttons it sits beside.
@@ -431,10 +430,10 @@ fn resolved_row(state: &State, chat_w: f32, ended: &ResolvedAttention, folded: u
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(10.0, 0.0, 2.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_2XS, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
-        .child(shield_icon(muted(), 14.0))
+        .child(shield_icon(muted(), ICON_MD))
         .child(
             El::text(
                 fit_text(&owner, FS_SMALL, owner_w, false),
@@ -470,7 +469,7 @@ fn resolved_row(state: &State, chat_w: f32, ended: &ResolvedAttention, folded: u
                 crate::icons::svg(crate::icons::AppIcon::Close),
             )
             .size(24.0)
-            .icon_size(12.0)
+            .icon_size(ICON_SM)
             .ink(muted()),
             move |s: &mut State| s.dismiss_resolved_attention(id),
         ))
@@ -492,10 +491,10 @@ fn missed_row(state: &State, chat_w: f32) -> El {
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(10.0, 0.0, 2.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_2XS, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
-        .child(shield_icon(muted(), 14.0))
+        .child(shield_icon(muted(), ICON_MD))
         .child(
             El::text(fit_text(&text, FS_SMALL, room, false), FS_SMALL, fg_body())
                 .size(Size::Fixed(room), Size::Fixed(LINE_H)),
@@ -509,7 +508,7 @@ fn missed_row(state: &State, chat_w: f32) -> El {
                 crate::icons::svg(crate::icons::AppIcon::Close),
             )
             .size(24.0)
-            .icon_size(12.0)
+            .icon_size(ICON_SM)
             .ink(muted()),
             |s: &mut State| s.dismiss_missed_attention(),
         ))
@@ -517,7 +516,7 @@ fn missed_row(state: &State, chat_w: f32) -> El {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_framework::{Env, Runtime};
     use lumen_provider::ApprovalDecision;
 

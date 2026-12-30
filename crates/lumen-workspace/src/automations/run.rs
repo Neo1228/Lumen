@@ -34,6 +34,7 @@ pub(crate) fn precheck(
         return Ok(());
     }
     let mut command = proc::shell_command(script);
+    proc::withhold_lumen_secrets(&mut command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -520,5 +521,61 @@ mod tests {
         assert_ne!(first_path, second_path);
         assert!(Path::new(&second_path).join("README.md").is_file());
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(all(test, unix))]
+#[expect(clippy::expect_used, reason = "a failed expect is a failed test")]
+mod env_secret_tests {
+    use super::*;
+
+    /// Runs `test` of this module again in a process that holds planted Lumen secrets, standing
+    /// in for Lumen; true in the process that only waits for it.
+    fn rerun_with_secrets(test: &str) -> bool {
+        const PROBE: &str = "LUMEN_ENV_PROBE";
+        if proc::login_env::var_os(PROBE).is_some() {
+            return false;
+        }
+        let module = module_path!()
+            .split_once("::")
+            .map_or("", |(_, module)| module);
+        let out = proc::command(std::env::current_exe().expect("test binary"))
+            .args([&format!("{module}::{test}"), "--exact"])
+            .env(PROBE, "1")
+            .env("LUMEN_ASKPASS", "planted")
+            .env("LUMEN_REMOTE_PASSWORD", "planted")
+            .output()
+            .expect("run the test binary");
+        let report = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && report.contains("1 passed"),
+            "{report}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        true
+    }
+
+    fn assert_clean(env: &str) {
+        assert!(env.contains("PATH="), "{env}");
+        assert!(
+            !env.contains("=planted"),
+            "a Lumen secret reached the child"
+        );
+    }
+
+    #[test]
+    fn a_precheck_gets_no_lumen_secret() {
+        if rerun_with_secrets("a_precheck_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "precheck");
+        let automation: Automation = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "a", "schedule": "", "prompt": "", "enabled": true,
+            "workspace": dir.to_path_buf(),
+            "precheck": "env > seen.tmp && mv seen.tmp seen",
+        }))
+        .expect("automation");
+        precheck(&automation, 60_000, 65_536).expect("precheck");
+        assert_clean(&std::fs::read_to_string(dir.join("seen")).expect("seen"));
     }
 }

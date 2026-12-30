@@ -129,7 +129,7 @@ else:
 
 # ---- 7. CLI reference covers every spec command path; no placeholder flag help.
 cli_doc = (root / "docs/reference/cli.md").read_text(encoding="utf-8", errors="replace")
-for spec in [root / "crates/lumen-cli/src/cli/spec.rs", root / "crates/lumen-cli/src/cli/spec_more.rs"]:
+for spec in [root / "crates/lumen-cli/src/cli" / name for name in ("spec.rs", "spec/table.rs", "spec/surface_table.rs")]:
     src = spec.read_text(encoding="utf-8", errors="replace")
     for phrase in ["Option value for this command", "Toggle option for this command"]:
         if phrase in src:

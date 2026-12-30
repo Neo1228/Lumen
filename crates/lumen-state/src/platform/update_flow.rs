@@ -102,12 +102,12 @@ fn running(version: &str) -> Running {
 
 fn block_text(block: &Block) -> String {
     match block {
-        Block::NotInstalled => crate::i18n::tr("platform.update.not_installed"),
-        Block::ExternallyManaged(_) => crate::i18n::tr("platform.update.managed"),
-        Block::NoPayload => crate::i18n::tr("platform.update.no_download"),
-        Block::OsTooOld { required } => crate::i18n::tr_args(
+        Block::NotInstalled => lumen_i18n::tr("platform.update.not_installed"),
+        Block::ExternallyManaged(_) => lumen_i18n::tr("platform.update.managed"),
+        Block::NoPayload => lumen_i18n::tr("platform.update.no_download"),
+        Block::OsTooOld { required } => lumen_i18n::tr_args(
             "platform.update.os_too_old",
-            &[("required", crate::i18n::Arg::Str(required))],
+            &[("required", lumen_i18n::Arg::Str(required))],
         ),
     }
 }
@@ -116,19 +116,20 @@ impl State {
     /// Updater preferences.
     #[must_use]
     pub fn update_settings(&self) -> &crate::updates::UpdateSettings {
-        &self.updates.settings
+        &self.app.updates.settings
     }
 
     /// Stage of the offered update.
     #[must_use]
     pub fn update_stage(&self) -> &UpdateStage {
-        &self.platform.flow.stage
+        &self.app.platform.flow.stage
     }
 
     /// Release notes of the offered update.
     #[must_use]
     pub fn update_notes(&self) -> Option<&str> {
-        self.platform
+        self.app
+            .platform
             .flow
             .release
             .as_ref()
@@ -138,7 +139,8 @@ impl State {
     /// How the offered release's files are vouched for.
     #[must_use]
     pub fn update_assurance(&self) -> Option<lumen_platform::updater::Assurance> {
-        self.platform
+        self.app
+            .platform
             .flow
             .release
             .as_ref()
@@ -148,7 +150,8 @@ impl State {
     /// Download progress in whole percent.
     #[must_use]
     pub fn update_percent(&self) -> Option<u8> {
-        self.platform
+        self.app
+            .platform
             .flow
             .progress
             .lock()
@@ -159,17 +162,17 @@ impl State {
     /// The version a rollback would restore.
     #[must_use]
     pub fn update_rollback_version(&self) -> Option<String> {
-        install::rollback_version(&self.data_dir)
+        install::rollback_version(&self.host.data_dir)
     }
 
     /// What the sidebar footer should show: an available, downloading or ready update the user
     /// has not dismissed.
     #[must_use]
     pub fn update_pill(&self) -> Option<UpdatePill> {
-        let release = self.platform.flow.release.as_ref()?;
+        let release = self.app.platform.flow.release.as_ref()?;
         let version = release.version.to_string();
-        let stage = self.platform.flow.stage.clone();
-        let offered = matches!(self.updates.status, UpdateStatus::Available { .. });
+        let stage = self.app.platform.flow.stage.clone();
+        let offered = matches!(self.app.updates.status, UpdateStatus::Available { .. });
         if stage == UpdateStage::None && (!offered || self.update_dismissed_version() == version) {
             return None;
         }
@@ -181,7 +184,7 @@ impl State {
     }
 
     fn persist_updates(&self) {
-        self.updates.persist(&self.data_dir);
+        self.app.updates.persist(&self.host.data_dir);
     }
 
     /// Switch between the stable and beta channels.
@@ -192,10 +195,10 @@ impl State {
             self.status = crate::status::StatusMessage::error(reason);
             return;
         }
-        self.updates.settings.channel = channel;
-        self.platform.flow.release = None;
-        self.platform.flow.stage = UpdateStage::None;
-        self.updates.status = UpdateStatus::Idle;
+        self.app.updates.settings.channel = channel;
+        self.app.platform.flow.release = None;
+        self.app.platform.flow.stage = UpdateStage::None;
+        self.app.updates.status = UpdateStatus::Idle;
         self.persist_updates();
         self.platform_info(
             "platform.update.channel_set",
@@ -205,7 +208,7 @@ impl State {
 
     /// Choose what the app may do about updates on its own.
     pub fn set_update_mode(&mut self, mode: Mode) {
-        self.updates.settings.mode = mode;
+        self.app.updates.settings.mode = mode;
         self.persist_updates();
         self.platform_info("platform.update.mode_set", &[("mode", mode.as_str())]);
     }
@@ -213,7 +216,7 @@ impl State {
     /// Set the adoption delay to one of the offered values.
     pub fn set_update_delay_days(&mut self, days: u32) {
         if lumen_platform::updater::schedule::DELAYS.contains(&days) {
-            self.updates.settings.delay_days = days;
+            self.app.updates.settings.delay_days = days;
             self.persist_updates();
             let text = days.to_string();
             self.platform_info(
@@ -225,34 +228,17 @@ impl State {
 
     /// Developer opt-in: install releases that no trusted signature covers.
     pub fn set_update_allow_unsigned(&mut self, allow: bool) {
-        self.updates.settings.allow_unsigned = allow;
+        self.app.updates.settings.allow_unsigned = allow;
         self.persist_updates();
-    }
-
-    /// Save the release-signing public key (blank returns to the built-in key).
-    pub fn set_update_public_key(&mut self, text: &str) {
-        let trimmed = text.trim();
-        if !trimmed.is_empty()
-            && let Err(err) = lumen_platform::updater::trust_key(trimmed)
-        {
-            self.platform_error(
-                "platform.update.key_invalid",
-                &[("reason", &err.to_string())],
-            );
-            return;
-        }
-        self.updates.settings.public_key = trimmed.to_owned();
-        self.persist_updates();
-        self.platform_info("platform.update.key_saved", &[]);
     }
 
     /// Start downloading and verifying the offered release. Never installs.
     pub fn download_update(&mut self) {
-        let Some(release) = self.platform.flow.release.clone() else {
+        let Some(release) = self.app.platform.flow.release.clone() else {
             return;
         };
         if matches!(
-            self.platform.flow.stage,
+            self.app.platform.flow.stage,
             UpdateStage::Downloading | UpdateStage::Ready
         ) {
             return;
@@ -261,38 +247,38 @@ impl State {
         if let Some(artifact) = release.artifact_for(target)
             && !artifact.kind.installable()
         {
-            self.platform.flow.stage =
-                UpdateStage::Blocked(crate::i18n::tr("platform.update.no_download"));
+            self.app.platform.flow.stage =
+                UpdateStage::Blocked(lumen_i18n::tr("platform.update.no_download"));
             return;
         }
-        let allow_unsigned = self.updates.settings.allow_unsigned;
+        let allow_unsigned = self.app.updates.settings.allow_unsigned;
         if lumen_platform::updater::require_trusted(&release, allow_unsigned).is_err() {
-            self.platform.flow.stage =
-                UpdateStage::Blocked(crate::i18n::tr("platform_cli.update.unsigned_blocked"));
+            self.app.platform.flow.stage =
+                UpdateStage::Blocked(lumen_i18n::tr("platform_cli.update.unsigned_blocked"));
             return;
         }
-        if self.updates.settings.is_replayed(&release) {
-            self.platform.flow.stage =
-                UpdateStage::Blocked(crate::i18n::tr("platform_cli.update.older_than_seen"));
+        if self.app.updates.settings.is_replayed(&release) {
+            self.app.platform.flow.stage =
+                UpdateStage::Blocked(lumen_i18n::tr("platform_cli.update.older_than_seen"));
             return;
         }
         let os_version = install::current_os_version(target);
         if let Err(block) = install::check_os(&release, target, os_version.as_deref()) {
-            self.platform.flow.stage = UpdateStage::Blocked(block_text(&block));
+            self.app.platform.flow.stage = UpdateStage::Blocked(block_text(&block));
             return;
         }
-        self.platform.flow.cancel = Arc::new(AtomicBool::new(false));
-        self.platform.flow.progress = Arc::default();
-        self.platform.flow.stage = UpdateStage::Downloading;
+        self.app.platform.flow.cancel = Arc::new(AtomicBool::new(false));
+        self.app.platform.flow.progress = Arc::default();
+        self.app.platform.flow.stage = UpdateStage::Downloading;
         let (progress, cancel) = (
-            Arc::clone(&self.platform.flow.progress),
-            Arc::clone(&self.platform.flow.cancel),
+            Arc::clone(&self.app.platform.flow.progress),
+            Arc::clone(&self.app.platform.flow.cancel),
         );
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         lumen_platform::crash::crumb("update", "download started");
         let version = release.version.to_string();
         lumen_platform::logging::event("info", "update_download_started", &[("version", &version)]);
-        self.platform.flow.job = Some(Job::spawn(move || {
+        self.app.platform.flow.job = Some(Job::spawn(move || {
             lumen_platform::updater::prepare(
                 &data_dir,
                 &release,
@@ -307,6 +293,7 @@ impl State {
             )
         }));
         let version = self
+            .app
             .platform
             .flow
             .release
@@ -318,45 +305,45 @@ impl State {
 
     /// Cancel a running download; the partial file is kept so a later attempt resumes.
     pub fn cancel_update_download(&mut self) {
-        self.platform.flow.cancel.store(true, Ordering::Relaxed);
+        self.app.platform.flow.cancel.store(true, Ordering::Relaxed);
     }
 
     /// True while a check or download job is in flight.
     pub(crate) fn platform_has_pending_jobs(&self) -> bool {
-        self.platform.flow.job.is_some() || self.platform.flow.auto_job.is_some()
+        self.app.platform.flow.job.is_some() || self.app.platform.flow.auto_job.is_some()
     }
 
     pub(crate) fn poll_update_jobs(&mut self) -> bool {
         let mut changed = false;
-        if let Some(job) = &self.platform.flow.auto_job {
+        if let Some(job) = &self.app.platform.flow.auto_job {
             match job.poll() {
                 JobPoll::Pending => {}
                 JobPoll::Done(result) => {
-                    self.platform.flow.auto_job = None;
+                    self.app.platform.flow.auto_job = None;
                     self.apply_check(result, true);
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.platform.flow.auto_job = None;
-                    self.updates.status = UpdateStatus::Idle;
+                    self.app.platform.flow.auto_job = None;
+                    self.app.updates.status = UpdateStatus::Idle;
                     changed = true;
                 }
             }
         }
-        if let Some(job) = &self.platform.flow.job {
+        if let Some(job) = &self.app.platform.flow.job {
             match job.poll() {
                 JobPoll::Pending => {
-                    changed |= self.platform.flow.stage == UpdateStage::Downloading;
+                    changed |= self.app.platform.flow.stage == UpdateStage::Downloading;
                 }
                 JobPoll::Done(result) => {
-                    self.platform.flow.job = None;
+                    self.app.platform.flow.job = None;
                     self.finish_prepare(result);
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.platform.flow.job = None;
-                    self.platform.flow.stage =
-                        UpdateStage::Failed(crate::i18n::tr("platform.update.download_lost"));
+                    self.app.platform.flow.job = None;
+                    self.app.platform.flow.stage =
+                        UpdateStage::Failed(lumen_i18n::tr("platform.update.download_lost"));
                     changed = true;
                 }
             }
@@ -369,7 +356,7 @@ impl State {
             Ok(prepared) => {
                 let target = Target::current();
                 let plan = install::plan(
-                    &self.data_dir,
+                    &self.host.data_dir,
                     prepared.kind,
                     &prepared.staged,
                     &prepared.version,
@@ -379,23 +366,23 @@ impl State {
                 match plan {
                     Ok(plan) => {
                         let version = prepared.version.to_string();
-                        self.platform.flow.prepared = Some((prepared, plan));
-                        self.platform.flow.stage = UpdateStage::Ready;
+                        self.app.platform.flow.prepared = Some((prepared, plan));
+                        self.app.platform.flow.stage = UpdateStage::Ready;
                         self.platform_info("platform.update.ready", &[("version", &version)]);
                     }
                     Err(block) => {
-                        self.platform.flow.stage = UpdateStage::Blocked(block_text(&block));
+                        self.app.platform.flow.stage = UpdateStage::Blocked(block_text(&block));
                     }
                 }
             }
             Err(lumen_platform::PlatformError::Cancelled) => {
-                self.platform.flow.stage = UpdateStage::None;
+                self.app.platform.flow.stage = UpdateStage::None;
                 self.platform_info("platform.update.cancelled", &[]);
             }
             Err(err) => {
                 let text = err.to_string();
                 self.platform_error("platform.update.failed", &[("reason", &text)]);
-                self.platform.flow.stage = UpdateStage::Failed(text);
+                self.app.platform.flow.stage = UpdateStage::Failed(text);
             }
         }
     }
@@ -403,7 +390,7 @@ impl State {
     /// Run the install helper and close this window. Only on an explicit click, only for a
     /// verified, unpacked update, and not while agents are running.
     pub fn install_update(&mut self) {
-        if self.platform.flow.stage != UpdateStage::Ready {
+        if self.app.platform.flow.stage != UpdateStage::Ready {
             return;
         }
         if self.active_agents() > 0 || self.busy() {
@@ -416,7 +403,7 @@ impl State {
             return;
         }
         // Other windows share the same install folder; replacing it under them would break them.
-        if crate::window_registry::live_windows(&self.data_dir)
+        if crate::window_registry::live_windows(&self.host.data_dir)
             .iter()
             .filter(|window| window.pid != std::process::id())
             .count()
@@ -425,7 +412,7 @@ impl State {
             self.platform_error("platform.update.other_windows", &[]);
             return;
         }
-        let Some((prepared, plan)) = self.platform.flow.prepared.clone() else {
+        let Some((prepared, plan)) = self.app.platform.flow.prepared.clone() else {
             return;
         };
         self.request_install(PendingInstall {
@@ -440,7 +427,7 @@ impl State {
         if self.allow_close() {
             self.run_install(install);
         } else {
-            self.platform.flow.after_quit = Some(install);
+            self.app.platform.flow.after_quit = Some(install);
         }
     }
 
@@ -472,7 +459,7 @@ impl State {
                         ("rollback", if rollback { "true" } else { "false" }),
                     ],
                 );
-                self.platform.flow.stage = UpdateStage::Installing;
+                self.app.platform.flow.stage = UpdateStage::Installing;
                 self.save();
                 // Quitting is settled, so neither the close nor the watchdog may be refused.
                 self.approve_close();
@@ -494,7 +481,7 @@ impl State {
                     &[("version", version), ("reason", &text)],
                 );
                 self.platform_error("platform.update.failed", &[("reason", &text)]);
-                self.platform.flow.stage = UpdateStage::Failed(text);
+                self.app.platform.flow.stage = UpdateStage::Failed(text);
                 false
             }
         }
@@ -521,7 +508,7 @@ impl State {
             return;
         }
         match install::rollback_plan(
-            &self.data_dir,
+            &self.host.data_dir,
             &running(env!("CARGO_PKG_VERSION")),
             Target::current(),
             &version,
@@ -533,18 +520,18 @@ impl State {
             }),
             Err(block) => {
                 let text = block_text(&block);
-                self.platform.flow.stage = UpdateStage::Blocked(text);
+                self.app.platform.flow.stage = UpdateStage::Blocked(text);
             }
         }
     }
 
     /// Report what the previous install attempt did (called once at startup).
     pub(crate) fn report_install_outcome(&mut self) {
-        let Some(outcome) = install::finish_pending(&self.data_dir, env!("CARGO_PKG_VERSION"))
+        let Some(outcome) = install::finish_pending(&self.host.data_dir, env!("CARGO_PKG_VERSION"))
         else {
             return;
         };
-        let channel = self.updates.settings.channel.as_str();
+        let channel = self.app.updates.settings.channel.as_str();
         match outcome {
             install::Outcome::Applied { version } => {
                 self.record_event(
@@ -565,30 +552,30 @@ impl State {
 
     /// Background check when the mode allows and the schedule says it is due.
     pub(crate) fn schedule_update_check(&mut self) -> bool {
-        if self.headless || self.platform.flow.auto_job.is_some() {
+        if self.host.headless || self.app.platform.flow.auto_job.is_some() {
             return false;
         }
-        let mode = self.updates.settings.mode;
-        let failures = self.platform.flow.failures;
+        let mode = self.app.updates.settings.mode;
+        let failures = self.app.platform.flow.failures;
         let now = lumen_core::timeutil::now_secs();
-        if let Some(until) = self.updates.delayed_until {
+        if let Some(until) = self.app.updates.delayed_until {
             if now < until {
                 return false;
             }
             // The delayed release is ready now: wake the check without waiting a full interval.
-            self.updates.delayed_until = None;
-            self.updates.settings.last_check = 0;
+            self.app.updates.delayed_until = None;
+            self.app.updates.settings.last_check = 0;
         }
         if !lumen_platform::updater::schedule::check_due(
             mode,
             now,
-            self.updates.settings.last_check,
+            self.app.updates.settings.last_check,
             failures,
         ) {
             return false;
         }
         // Count the attempt now so a failing feed backs off instead of retrying every tick.
-        self.updates.settings.last_check = now;
+        self.app.updates.settings.last_check = now;
         self.check_updates(true);
         true
     }

@@ -155,7 +155,7 @@ fn sorted_unique(mut spans: Vec<CursorSpan>) -> Vec<CursorSpan> {
 
 impl State {
     fn primary_span(&self) -> Option<CursorSpan> {
-        self.editor.as_ref().map(|editor| CursorSpan {
+        self.code.editor.as_ref().map(|editor| CursorSpan {
             caret: editor.cursor,
             anchor: editor.anchor,
         })
@@ -163,16 +163,17 @@ impl State {
 
     /// Number of edit cursors (the primary plus the extra ones).
     pub fn editor_cursor_count(&self) -> usize {
-        1 + usize::from(self.editor.is_some()) * self.tools.multi.cursors.len()
+        1 + usize::from(self.code.editor.is_some()) * self.code.tools.multi.cursors.len()
     }
 
     /// All carets of the open buffer as (line, character column) pairs, for painting.
     pub(crate) fn editor_extra_carets(&self) -> Vec<CaretSpan> {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return Vec::new();
         };
         let text = &editor.text;
-        self.tools
+        self.code
+            .tools
             .multi
             .cursors
             .iter()
@@ -191,7 +192,7 @@ impl State {
 
     /// Cmd+Alt+Up/Down: add a caret one line above or below the outermost caret, at its column.
     pub fn multi_add_cursor_vertical(&mut self, down: bool) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = &editor.text;
@@ -200,7 +201,8 @@ impl State {
         let primary_line = boundary::line_of(text, editor.cursor);
         let lines: Vec<usize> = std::iter::once(primary_line)
             .chain(
-                self.tools
+                self.code
+                    .tools
                     .multi
                     .cursors
                     .iter()
@@ -223,6 +225,7 @@ impl State {
         let offset = offset_at(text, target, column);
         if offset == editor.cursor
             || self
+                .code
                 .tools
                 .multi
                 .cursors
@@ -231,16 +234,17 @@ impl State {
         {
             return;
         }
-        self.tools.multi.cursors.push(CursorSpan {
+        self.code.tools.multi.cursors.push(CursorSpan {
             caret: offset,
             anchor: None,
         });
-        self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.code.tools.multi.cursors =
+            sorted_unique(std::mem::take(&mut self.code.tools.multi.cursors));
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.arg0_cursors",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.editor_cursor_count()))),
             )],
         ));
         self.mark_dirty();
@@ -248,28 +252,30 @@ impl State {
 
     /// Alt+click: add a caret at `offset` (without removing the existing ones).
     pub fn multi_add_cursor_at(&mut self, offset: usize) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let offset = boundary::floor(&editor.text, offset);
         if offset != editor.cursor
             && !self
+                .code
                 .tools
                 .multi
                 .cursors
                 .iter()
                 .any(|span| span.caret == offset)
         {
-            self.tools.multi.cursors.push(CursorSpan {
+            self.code.tools.multi.cursors.push(CursorSpan {
                 caret: offset,
                 anchor: None,
             });
-            self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.code.tools.multi.cursors =
+                sorted_unique(std::mem::take(&mut self.code.tools.multi.cursors));
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.arg0_cursors",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.editor_cursor_count()))),
                 )],
             ));
         }
@@ -278,30 +284,30 @@ impl State {
 
     /// Drop every extra cursor (Escape), leaving the primary selection intact.
     pub fn clear_multi_cursors(&mut self) -> bool {
-        if self.tools.multi.cursors.is_empty() {
+        if self.code.tools.multi.cursors.is_empty() {
             return false;
         }
-        self.tools.multi.cursors.clear();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.single_cursor"));
+        self.code.tools.multi.cursors.clear();
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.single_cursor"));
         self.mark_dirty();
         true
     }
 
     /// Normalized column selection `((top_line, left_col), (bottom_line, right_col))`.
     pub fn editor_block_selection(&self) -> Option<((usize, usize), (usize, usize))> {
-        self.editor.as_ref()?;
-        self.tools.multi.block.map(BlockSelection::normalized)
+        self.code.editor.as_ref()?;
+        self.code.tools.multi.block.map(BlockSelection::normalized)
     }
 
     /// Start a column selection at the byte `offset` (Alt+Shift press): one corner is fixed and
     /// the head follows the pointer until release.
     pub fn multi_start_box_selection(&mut self, offset: usize) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let position = line_column(&editor.text, offset);
-        self.tools.multi.cursors.clear();
-        self.tools.multi.block = Some(BlockSelection {
+        self.code.tools.multi.cursors.clear();
+        self.code.tools.multi.block = Some(BlockSelection {
             anchor: position,
             head: position,
         });
@@ -311,17 +317,17 @@ impl State {
 
     /// Extend the column selection to the byte `offset`. True when the head moved.
     pub fn multi_extend_box_selection(&mut self, offset: usize) -> bool {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return false;
         };
-        let Some(block) = self.tools.multi.block else {
+        let Some(block) = self.code.tools.multi.block else {
             return false;
         };
         let head = line_column(&editor.text, offset);
         if block.head == head {
             return false;
         }
-        if let Some(block) = self.tools.multi.block.as_mut() {
+        if let Some(block) = self.code.tools.multi.block.as_mut() {
             block.head = head;
         }
         self.mark_dirty();
@@ -330,7 +336,7 @@ impl State {
 
     /// Drop the column selection without editing. True when one was active.
     pub fn clear_box_selection(&mut self) -> bool {
-        if self.tools.multi.block.take().is_some() {
+        if self.code.tools.multi.block.take().is_some() {
             self.mark_dirty();
             true
         } else {
@@ -343,7 +349,7 @@ impl State {
         let Some(((first_line, left), (last_line, right))) = self.editor_block_selection() else {
             return;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = editor.text.clone();
@@ -372,11 +378,11 @@ impl State {
             }
         }
         if edits.is_empty() {
-            self.tools.multi.block = None;
+            self.code.tools.multi.block = None;
             return;
         }
         let first_caret = edits[0].0 + insert.len();
-        self.tools.multi.block = None;
+        self.code.tools.multi.block = None;
         let primary = CursorSpan {
             caret: first_caret,
             anchor: None,
@@ -391,14 +397,14 @@ impl State {
     /// Keys while a column selection is active: typing replaces the rectangle, Backspace and
     /// Delete clear it, Escape drops it, and other keys dismiss it and continue normally.
     pub(super) fn block_editor_key(&mut self, key: &KeyInput) -> bool {
-        if self.tools.multi.block.is_none() {
+        if self.code.tools.multi.block.is_none() {
             return false;
         }
         match key {
             KeyInput::Escape => {
                 self.clear_box_selection();
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.column_selection_cleared"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.column_selection_cleared"));
                 true
             }
             KeyInput::Text(text) => {
@@ -417,7 +423,7 @@ impl State {
                 true
             }
             KeyInput::Tab => {
-                let unit = self.tools.indent.unit();
+                let unit = self.code.tools.indent.unit();
                 self.note_edit_time();
                 self.block_replace(&unit);
                 true
@@ -438,7 +444,7 @@ impl State {
     /// Cmd+D: select the word under the caret, then add the next occurrence as an extra cursor
     /// selection on each press.
     pub fn multi_select_next_occurrence(&mut self) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = editor.text.clone();
@@ -455,7 +461,7 @@ impl State {
             _ => match word_at(&text, primary.caret) {
                 Some((start, end)) => (text[start..end].to_owned(), start, end),
                 None => {
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "state.msg.nothing_to_select_at_the_caret",
                     ));
                     return;
@@ -463,13 +469,13 @@ impl State {
             },
         };
         // First press with no selection and no extra cursors: just select the word.
-        if primary.range().is_none() && self.tools.multi.cursors.is_empty() {
+        if primary.range().is_none() && self.code.tools.multi.cursors.is_empty() {
             self.edit_buffer(|field| field.select(first_start..first_end));
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.selected_needle_press_again_for_next",
                 &[(
                     "needle",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&needle)),
                 )],
             ));
             return;
@@ -477,7 +483,8 @@ impl State {
         // Already-selected ranges (primary plus extras) decide what counts as the next match.
         let mut taken: Vec<(usize, usize)> = primary.range().into_iter().collect();
         taken.extend(
-            self.tools
+            self.code
+                .tools
                 .multi
                 .cursors
                 .iter()
@@ -516,38 +523,39 @@ impl State {
             }
         }
         let Some((start, end)) = found else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_more_matches_for_needle",
                 &[(
                     "needle",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&needle)),
                 )],
             ));
             return;
         };
         // Make sure the primary holds the first selection so the primary range covers a match.
         if primary.range().is_none()
-            && let Some(editor) = self.editor.as_mut()
+            && let Some(editor) = self.code.editor.as_mut()
         {
             editor.anchor = Some(first_start);
             editor.cursor = first_end;
-            self.tools.field = lumen_core::textfield::TextField::default();
+            self.code.tools.field = lumen_core::textfield::TextField::default();
         }
-        self.tools.multi.cursors.push(CursorSpan {
+        self.code.tools.multi.cursors.push(CursorSpan {
             caret: end,
             anchor: Some(start),
         });
-        self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.code.tools.multi.cursors =
+            sorted_unique(std::mem::take(&mut self.code.tools.multi.cursors));
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.arg0_cursors_arg1_selected",
             &[
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.editor_cursor_count()))),
                 ),
                 (
                     "arg1",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&needle)),
                 ),
             ],
         ));
@@ -556,7 +564,7 @@ impl State {
 
     /// Put the carets where `primary` and `extras` say and bring the view up to date.
     fn multi_place(&mut self, primary: CursorSpan, extras: Vec<CursorSpan>, text_changed: bool) {
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.code.editor.as_mut() else {
             return;
         };
         editor.cursor = boundary::floor(&editor.text, primary.caret);
@@ -565,14 +573,14 @@ impl State {
             .filter(|anchor| *anchor != editor.cursor && *anchor <= editor.text.len());
         editor.dirty = editor.text != editor.original_text;
         let (cursor, anchor) = (editor.cursor, editor.anchor);
-        self.tools.multi.cursors = sorted_unique(extras);
+        self.code.tools.multi.cursors = sorted_unique(extras);
         // The shared field remembers a selection of its own; bring it to the same place.
-        let mut field = std::mem::take(&mut self.tools.field);
+        let mut field = std::mem::take(&mut self.code.tools.field);
         field.swap_in(std::mem::take(&mut editor.text), cursor);
         field.move_to(anchor.unwrap_or(cursor), false);
         field.move_to(cursor, anchor.is_some());
         editor.text = field.swap_out().0;
-        self.tools.field = field;
+        self.code.tools.field = field;
         if text_changed && editor.dirty {
             self.promote_preview_active();
         }
@@ -591,9 +599,9 @@ impl State {
         let Some(primary) = self.primary_span() else {
             return;
         };
-        let before = carets(primary, &self.tools.multi.cursors);
+        let before = carets(primary, &self.code.tools.multi.cursors);
         let after = carets(new_primary, &new_extras);
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.code.editor.as_mut() else {
             return;
         };
         let step = Transaction::replace_ranges(&mut editor.text, edits, before, after);
@@ -610,7 +618,7 @@ impl State {
     /// Cmd+Z / Cmd+Shift+Z of the plain editor: one step of the buffer's history, with the
     /// carets it had. `false` with nothing left to undo or redo.
     pub(super) fn plain_undo_redo(&mut self, redo: bool) -> bool {
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.code.editor.as_mut() else {
             return false;
         };
         let step = if redo { editor.redo() } else { editor.undo() };
@@ -627,9 +635,9 @@ impl State {
         self.multi_place(CursorSpan::from_history(carets.primary), extras, true);
         if several {
             self.status = StatusMessage::info(if redo {
-                crate::i18n::tr("state.msg.redo")
+                lumen_i18n::tr("state.msg.redo")
             } else {
-                crate::i18n::tr("inspector.search.undo")
+                lumen_i18n::tr("inspector.search.undo")
             });
         }
         true
@@ -637,10 +645,10 @@ impl State {
 
     fn all_spans(&self) -> Option<(Vec<CursorSpan>, CursorSpan)> {
         let primary = self.primary_span()?;
-        if self.tools.multi.cursors.is_empty() {
+        if self.code.tools.multi.cursors.is_empty() {
             return None;
         }
-        Some((self.tools.multi.cursors.clone(), primary))
+        Some((self.code.tools.multi.cursors.clone(), primary))
     }
 
     /// Insert `insert` at every cursor, replacing each selection. A single typed character
@@ -649,7 +657,7 @@ impl State {
         let Some((extras, primary)) = self.all_spans() else {
             return;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = editor.text.clone();
@@ -693,7 +701,7 @@ impl State {
         let Some((extras, primary)) = self.all_spans() else {
             return;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = editor.text.clone();
@@ -721,7 +729,7 @@ impl State {
         let Some((extras, primary)) = self.all_spans() else {
             return;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = editor.text.clone();
@@ -749,7 +757,7 @@ impl State {
         let Some((extras, primary)) = self.all_spans() else {
             return;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = editor.text.clone();
@@ -863,7 +871,7 @@ impl State {
         let Some((extras, primary)) = self.all_spans() else {
             return false;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return false;
         };
         let text = editor.text.clone();
@@ -909,7 +917,7 @@ impl State {
         let new_primary = move_one(primary, key);
         let new_extras: Vec<CursorSpan> =
             extras.into_iter().map(|span| move_one(span, key)).collect();
-        if let Some(editor) = self.editor.as_mut() {
+        if let Some(editor) = self.code.editor.as_mut() {
             editor.history.break_run();
         }
         self.multi_place(new_primary, new_extras, false);
@@ -932,7 +940,7 @@ impl State {
 
     /// Plain editor keys while extra cursors are active. Returns true when handled.
     pub(super) fn multi_editor_key(&mut self, key: &KeyInput) -> bool {
-        if !self.tools.multi.has_cursors() {
+        if !self.code.tools.multi.has_cursors() {
             return false;
         }
         match key {
@@ -962,13 +970,13 @@ impl State {
                 true
             }
             KeyInput::Tab => {
-                let unit = self.tools.indent.unit();
+                let unit = self.code.tools.indent.unit();
                 self.note_edit_time();
                 self.multi_insert_text(&unit);
                 true
             }
             KeyInput::BackTab => {
-                let unit = self.tools.indent.unit();
+                let unit = self.code.tools.indent.unit();
                 let _ = unit;
                 true
             }

@@ -9,27 +9,21 @@ use lumen_core::dock::PRIMARY_GROUP;
 use crate::State;
 use crate::types::FocusArea;
 
-mod clipboard_files;
-mod import;
 mod os_drop;
-pub(crate) mod watcher;
 
 mod explorer;
-mod git_status;
 mod open;
 mod search;
-mod secrets;
 mod tree;
 
 pub use self::explorer::{FileInlineView, InlineMode, OpenInApp, SelectMode};
-pub use self::git_status::GitMark;
 #[cfg(test)]
 pub(crate) use self::open::read_file_job;
 #[cfg(not(test))]
 pub(crate) use self::open::read_file_job;
 pub(super) use self::search::GrepJob;
-pub(crate) use self::secrets::{is_secret_component, is_secret_path};
 pub(super) use self::tree::is_ignored_entry;
+pub(crate) use lumen_git::status::GitMark;
 
 /// Largest file the workspace text search reads.
 const SEARCH_FILE_MAX_BYTES: u64 = 512 * 1024;
@@ -166,35 +160,29 @@ pub(super) fn path_label(path: &str) -> String {
 
 impl State {
     pub fn toggle_sidebar(&mut self) {
-        if self.sidebar_open && self.viewport.0 < 760.0 && !self.sidebar_peek {
-            // Folded by the narrow window: the first press shows it.
-            self.sidebar_peek = true;
-        } else {
-            self.sidebar_open = !self.sidebar_open;
-            self.sidebar_peek = self.sidebar_open;
-        }
+        self.layout.toggle_sidebar();
         self.save();
     }
 
     pub fn show_files(&mut self) {
         self.reveal_inspector();
-        self.viewer = None;
-        self.viewer_scroll = 0.0;
-        self.viewer_preview = false;
+        self.preview.viewer = None;
+        self.preview.viewer_scroll = 0.0;
+        self.preview.viewer_preview = false;
         self.set_focus(FocusArea::Files);
         self.set_focused_group(PRIMARY_GROUP);
-        self.focused_seam = None;
-        self.files_scroll = 0;
+        self.layout.focused_seam = None;
+        self.layout.files_scroll = 0;
         self.refresh_files();
         self.save();
     }
 
     pub fn toggle_inspector(&mut self) {
         // Narrow windows toggle the drawer; wide ones the column.
-        if self.viewport.0 >= 1040.0 {
-            self.inspector_open = !self.inspector_open;
+        if self.layout.viewport.0 >= 1040.0 {
+            self.layout.inspector_open = !self.layout.inspector_open;
         } else if self.inspector_shown() {
-            self.inspector_peek = false;
+            self.layout.close_inspector_drawer();
         } else {
             self.reveal_inspector();
         }
@@ -218,17 +206,18 @@ impl State {
     }
 
     pub fn toggle_inspector_wide(&mut self) {
-        self.inspector_wide = !self.inspector_wide;
+        self.layout.inspector_wide = !self.layout.inspector_wide;
         self.save();
     }
 
     fn ensure_file_channel(&mut self) {
-        if self.tree.scan_tx.is_none() || self.tree.scan_rx.is_none() {
+        if self.files.tree.scan_tx.is_none() || self.files.tree.scan_rx.is_none() {
+            // Unbounded: one result per scan request.
             let (tx, rx) = mpsc::channel();
             let request_tx = tree::start_scan_worker(tx.clone());
-            self.tree.scan_tx = Some(tx);
-            self.tree.scan_rx = Some(rx);
-            self.tree.scan_request_tx = Some(request_tx);
+            self.files.tree.scan_tx = Some(tx);
+            self.files.tree.scan_rx = Some(rx);
+            self.files.tree.scan_request_tx = Some(request_tx);
         }
     }
 }
@@ -245,7 +234,7 @@ pub(crate) struct FileTreeState {
     /// Folders whose listing has another page to load.
     pub(crate) dir_more: HashSet<String>,
     /// Stat-polling workspace watcher (live tree updates for external changes).
-    pub(crate) watcher: Option<watcher::WatchThread>,
+    pub(crate) watcher: Option<lumen_workspace::watch::WatchThread>,
     pub(crate) scan_tx: Option<mpsc::Sender<ScanResult>>,
     pub(crate) scan_rx: Option<mpsc::Receiver<ScanResult>>,
     pub(crate) scan_request_tx: Option<mpsc::Sender<tree::ScanRequest>>,

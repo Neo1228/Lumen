@@ -6,26 +6,27 @@
 //! same state action as its chord or palette row.
 
 use crate::view::theme::{ALPHA_EDGE, ALPHA_HOVER, RADIUS_SM};
+use crate::view::theme::{Elevation, RADIUS_CARD};
 use crate::view::widgets::menu::{MenuItem, menu_separator};
 
-use crate::state::i18n::Arg;
 use crate::state::{AppMenuId, AppMenuItem};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, text_width_px_weight};
+use lumen_i18n::Arg;
 
 use crate::view::theme::{
     FS_SMALL, MENU_SCRIM_ALPHA, edges, fg_body, fg_text, frame_divider, sidebar_surface,
 };
-use crate::view::widgets::{drop_shadow, fixed_label, is_hovered, overlay_root, popover_surface};
+use crate::view::widgets::{elevate, fixed_label, is_hovered, overlay_root, popover_surface};
 use lumen_framework::AccessInfo;
 
 /// Height of the menu bar band above the 36px header.
 pub(in crate::view) const MENU_BAR_H: f32 = lumen_core::layout::MENU_BAR_H;
 /// The menu's title in the interface language.
 fn title_of(id: AppMenuId) -> String {
-    crate::state::i18n::tr_source(id.title())
+    lumen_i18n::tr_source(id.title())
 }
 
 const BAR_H: f32 = 25.0;
@@ -183,15 +184,13 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
         submenu_open,
     );
     // The same lift as the context menu: a 1px border alone has no edge on a light window.
-    for layer in drop_shadow(
+    for layer in elevate(
+        Elevation::Popover,
         left,
         top,
         panel_w,
         panel_height(&items),
-        12.0,
-        12.0,
-        32.0,
-        (0.45, 0.14),
+        RADIUS_CARD,
     ) {
         wrapper = wrapper.child(layer);
     }
@@ -221,15 +220,13 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
             sub_active,
             false,
         );
-        for layer in drop_shadow(
+        for layer in elevate(
+            Elevation::Popover,
             sub_left,
             sub_top,
             sub_w,
             sub_h,
-            12.0,
-            12.0,
-            32.0,
-            (0.45, 0.14),
+            RADIUS_CARD,
         ) {
             wrapper = wrapper.child(layer);
         }

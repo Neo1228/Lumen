@@ -7,16 +7,6 @@ use lumen_common::admin_policy::AdminPolicy;
 
 use crate::launch::{LaunchRequest, Permission};
 
-/// The provider id the policy knows a catalog agent by.
-#[must_use]
-pub fn provider_id(agent: &str) -> String {
-    match agent {
-        "claude" | "claude-agent-teams" => "claude-cli".to_owned(),
-        "codex" => "codex-cli".to_owned(),
-        other => format!("acp-{other}"),
-    }
-}
-
 /// The launch as the policy lets it happen.
 pub(crate) struct Allowed {
     pub permission: Permission,
@@ -31,15 +21,13 @@ pub(crate) struct Allowed {
 
 pub(crate) fn allowed(policy: &AdminPolicy, req: &LaunchRequest<'_>) -> Result<Allowed, String> {
     let spec = req.spec;
-    let provider = provider_id(spec.id);
-    let claude = provider == "claude-cli";
-    policy.check_provider(&provider)?;
-    let base_var = match provider.as_str() {
-        "claude-cli" => Some("ANTHROPIC_BASE_URL"),
-        "codex-cli" => Some("OPENAI_BASE_URL"),
-        _ => None,
-    };
-    if let Some(var) = base_var {
+    let cli = spec.policy_cli;
+    let takes_deny_rules = cli.is_some_and(|cli| cli.takes_deny_rules);
+    match cli {
+        Some(cli) => policy.check_provider(cli.id)?,
+        None => policy.check_provider(&format!("acp-{}", spec.id))?,
+    }
+    if let Some(var) = cli.map(|cli| cli.base_url_env) {
         let own = req.user_env.iter().find(|(key, _)| key == var);
         let value = own
             .map(|(_, value)| value.clone())
@@ -65,7 +53,7 @@ pub(crate) fn allowed(policy: &AdminPolicy, req: &LaunchRequest<'_>) -> Result<A
         .iter()
         .skip(from)
         // Only Claude Code takes deny rules, so others must keep asking.
-        .filter(|(step, _)| claude || !tools || *step == Permission::Manual)
+        .filter(|(step, _)| takes_deny_rules || !tools || *step == Permission::Manual)
         .find(|(_, mode)| policy.check_mode(mode).is_ok())
         .map(|(step, _)| *step);
     let Some(permission) = permission else {
@@ -91,7 +79,7 @@ pub(crate) fn allowed(policy: &AdminPolicy, req: &LaunchRequest<'_>) -> Result<A
         prefix_args,
         user_args,
         user_env,
-        flags: if claude {
+        flags: if takes_deny_rules {
             policy.claude_flags()
         } else {
             Vec::new()

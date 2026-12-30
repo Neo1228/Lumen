@@ -78,9 +78,8 @@ fn fetch_models(base: &str) -> Vec<ModelSpec> {
             .timeout_connect(Some(DISCOVER_TIMEOUT))
     });
     let url = format!("{base}/api/tags");
-    let mut resp = match agent.get(&url).call() {
-        Ok(r) => r,
-        Err(_) => return Vec::new(),
+    let Ok(mut resp) = agent.get(&url).call() else {
+        return Vec::new();
     };
     if !resp.status().is_success() {
         return Vec::new();

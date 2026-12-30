@@ -1,0 +1,117 @@
+---
+title: 설정과 데이터 디렉터리
+description: 데이터 디렉터리 우선순위, 워크스페이스별 파일, 제공자 설정 순서, 설정이 저장되는 곳
+editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/configuration.mdx
+translationOf: docs/getting-started/configuration.md
+sourceSha256: d3c5ccae4847
+sidebar:
+  order: 4
+---
+
+Lumen은 데이터 디렉터리 하나와 워크스페이스마다 `.lumen/` 디렉터리 하나를 씁니다. 데스크톱 앱, CLI, 컴패니언 서버는 같은 경로 규칙을 따릅니다.
+
+## 데이터 디렉터리를 찾는 순서
+
+| 순서 | 조건 | 경로 |
+| --- | --- | --- |
+| 1 | `LUMEN_HOME`이 설정됨 | `$LUMEN_HOME` |
+| 2 | `XDG_DATA_HOME`이 설정됨 | `$XDG_DATA_HOME/lumen/lumen` |
+| 3 | macOS | `~/.lumen` |
+| 4 | Windows (`APPDATA`) | `%APPDATA%\lumen\lumen` |
+| 5 | 그 밖 (Linux) | `~/.local/share/lumen/lumen` |
+
+이 표의 디렉터리가 없고 이전 릴리스가 남긴 디렉터리가 있으면, Lumen은 이전 디렉터리를 그 자리에서 계속 씁니다. [환경 변수](../../reference/environment/)(영문)의 `LUMEN_HOME` 항목을 보세요.
+
+실행을 따로 분리하려면 `LUMEN_HOME`을 임시 디렉터리로 지정합니다. 새 데이터 디렉터리에 시작 대화를 넣으려면 `LUMEN_SEED_DATA=1`을 함께 지정합니다.
+
+## 데이터 디렉터리의 내용
+
+| 파일 또는 디렉터리 | 용도 |
+| --- | --- |
+| `sessions.json` | 세션, 탭, 레이아웃, 설정 스냅숏 (스키마 v4) |
+| `sessions.log.jsonl` | 세션 증분 저널: 헤더, 복구 체크포인트, 변경분 |
+| `sessions.lock` | 세션 저장소 잠금 |
+| `transcripts/` | 오래된 대화 기록 보관 |
+| `draft.json` | 아직 보내지 않은 입력창 초안 |
+| `preferences.json` | 언어, 알림, 글꼴 크기, 줄 바꿈, 터미널 환경설정 |
+| `keybindings.json` | 사용자 단축키 변경 |
+| `mcp.json` | 사용자 MCP 서버 정의 |
+| `workspace-trust.json` | 워크스페이스 훅과 MCP 신뢰 승인 |
+| `mcp-tools.json` | 승인한 MCP 도구 정의 |
+| `plugin-state.json` | 플러그인 신뢰와 사용 여부 |
+| `automations.json`, `automations.runs.jsonl` | 자동화 정의와 실행 기록 |
+| `projects.json` | 여러 저장소를 묶은 프로젝트 |
+| `onboarding.json` | 온보딩 완료 표시 |
+| `updates.json` | 업데이트 릴리스 URL |
+| `companion.json`, `companion-state.json` | 컴패니언 페어링과 스냅숏 |
+| `cli-queue.json` | 데스크톱 앱에 전달할 CLI 요청 대기열 |
+| `terminals.json`, `debug-state.json` | 터미널 스냅숏, 중단점, 디버그 상태 |
+| `workspace-nav.json`, `quick-commands.json` | 워크스페이스 목록 환경설정과 빠른 명령 |
+| `crash.json` | 로컬 패닉 기록 |
+| `browser-screenshots/`, `browser-history.json`, `design-annotations.json` | 브라우저 캡처, 방문 기록, Design Mode 주석 |
+| `usage.jsonl` | 통계 페이지용 턴별 사용량 기록 (크기 제한 있음) |
+| `provider.json` | `LUMEN_PROVIDER_CONFIG`가 없을 때 쓰는 계정 프로필과 사용 중인 제공자 블록 (0600) |
+| `model-catalog.json`, `tool-oauth.json` | 보고된 모델과 명령, MCP 로그인 토큰 (0600) |
+| `skills-state.json` | 스킬 페이지에서 끈 스킬과 명령 |
+| `content-pins.json` | 승인한 스킬, 명령, 프로젝트 지침 파일의 내용 |
+| `exports/` | `/export`의 Markdown 출력과 사용량 CSV 내보내기 |
+
+각 항목의 필드는 [파일 형식과 데이터 구조](../../reference/file-formats/)(영문)에 있습니다.
+
+## 워크스페이스별 `.lumen/`
+
+| 경로 | 용도 |
+| --- | --- |
+| `.lumen/hooks.json` | 라이프사이클 훅 명령. 신뢰하기 전에는 실행하지 않음 |
+| `.lumen/mcp.json` | 워크스페이스 MCP 서버. 신뢰하기 전에는 시작하지 않음 |
+| `.lumen/plugins/<id>/lumen-plugin.json` | 저장소 플러그인 매니페스트 |
+| `.lumen/notes/*.md` | Markdown 노트 |
+| `.lumen/todos.json` | `todo` 도구가 쓰고 채팅 패널에 보여 주는 워크스페이스 할 일 목록 |
+| `.lumen/launch.json`, `.lumen/tasks.json` | 디버그 실행 구성과 작업 (없으면 `.vscode/` 사용) |
+| `.worktreeinclude` | 새 워크트리에 복사할 상대 경로 |
+
+`mcp.json`은 워크스페이스 루트에서도 읽습니다.
+
+## 제공자 설정 우선순위
+
+OpenGateway API 키는 다음 순서로 합치고 중복은 뺍니다.
+
+1. 환경 변수 `OPENGATEWAY_API_KEYS`, `OPENGATEWAY_API_KEY`
+2. `LUMEN_PROVIDER_CONFIG` 파일의 `opengateway.api_keys`
+3. `~/.omp/agent/.env`의 같은 변수
+
+기본 URL은 `LUMEN_OPENGATEWAY_BASE_URL` → 제공자 설정의 `opengateway.base_url` → 내장 기본 URL → `LUMEN_OPENGATEWAY_FALLBACK_URLS` 순서로 정합니다. 루프백이 아닌 `http://` URL은 `LUMEN_ALLOW_INSECURE_HTTP=1`이 없으면 무시합니다. API 키가 암호화되지 않은 채 네트워크로 나가기 때문입니다.
+
+모델 목록은 다음 순서로 찾습니다.
+
+1. `LUMEN_PROVIDER_CONFIG` 파일의 `opengateway.models`
+2. `LUMEN_MODELS_FILE`
+3. `$XDG_CONFIG_HOME/lumen/models.yml`
+4. `~/.config/lumen/models.yml`
+5. `~/.omp/agent/models.yml`
+
+재시도 대기의 기본 시간은 `LUMEN_PROVIDER_RETRY_BASE_MS`(기본 150 ms)입니다. 사용자 메시지 하나에서 Lumen Native가 주고받는 횟수는 `LUMEN_NATIVE_MAX_TURNS`(1–200, 기본 50)로 제한합니다.
+
+직접 연결하는 API 제공자도 같은 방식으로 키와 주소를 읽습니다.
+
+| 제공자 | 환경 변수 | 제공자 설정 항목 | 기본 URL |
+| --- | --- | --- | --- |
+| `anthropic` | `ANTHROPIC_API_KEYS`, `ANTHROPIC_API_KEY`, `LUMEN_ANTHROPIC_BASE_URL` | `anthropic.api_keys` / `api_key`, `base_url`, `models` | `https://api.anthropic.com` |
+| `gemini` | `GEMINI_API_KEYS`, `GEMINI_API_KEY`, `LUMEN_GEMINI_BASE_URL` | `gemini.api_keys` / `api_key`, `base_url`, `models` | `https://generativelanguage.googleapis.com` |
+
+키는 환경 변수, 제공자 설정 항목, `~/.omp/agent/.env` 순서로 합칩니다. 루프백이 아닌 `http://` 기본 URL은 `LUMEN_ALLOW_INSECURE_HTTP=1`이 없으면 무시합니다. `models` 목록이 없으면 Anthropic은 Claude Sonnet 4.5, Claude Haiku 4.5, Claude Opus 4.1을, Gemini는 Gemini 2.5 Pro와 Gemini 2.5 Flash를 보여 줍니다.
+
+## 설정이 저장되는 곳
+
+- 화면 설정은 **설정** 화면에서 바꿉니다. `Cmd/Ctrl+,`로 열며 여섯 묶음에 24개 패널이 있습니다. 창 전체를 차지하고, 닫으면 이전 탭으로 돌아갑니다. 바꾼 내용은 바로 저장됩니다.
+- 세션 상태, 레이아웃, 승인 정책, Vim 모드, 저장 시 서식 적용은 `sessions.json`과 저널 `sessions.log.jsonl`에 저장됩니다.
+- 언어, 알림 상세 수준, 글꼴 크기, 터미널 셸, 스크롤백, 줄 바꿈은 `preferences.json`에 저장됩니다.
+- 단축키 변경은 `keybindings.json`에 저장합니다. 단축키 패널에서 직접 눌러 기록할 수도 있습니다.
+
+## 관련 문서
+
+- [환경 변수](../../reference/environment/) (영문)
+- [파일 형식과 데이터 구조](../../reference/file-formats/) (영문)
+- [설정 키와 패널](../../reference/settings/) (영문)
+- [보안 모델](../../architecture/security/) (영문)
+- [문서 개요](../../) (영문)

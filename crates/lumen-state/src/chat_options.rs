@@ -4,8 +4,8 @@
 use lumen_provider::{Effort, HarnessMode};
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 /// Longest goal kept, in characters: it rides on every request's system prompt.
 const GOAL_CHARS: usize = 600;
@@ -14,7 +14,7 @@ impl State {
     /// The standing objective every turn of this window works toward, if one is set.
     #[must_use]
     pub fn goal(&self) -> Option<&str> {
-        self.chat_extras.goal.as_deref()
+        self.transcript.chat_extras.goal.as_deref()
     }
 
     /// Set the goal (blank clears it). The text reaches the model as part of the system prompt.
@@ -25,26 +25,26 @@ impl State {
             return;
         }
         let goal = lumen_core::textutil::head(text, GOAL_CHARS).to_owned();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.goal_set",
             &[("goal", Arg::Str(&goal))],
         ));
-        self.chat_extras.goal = Some(goal);
+        self.transcript.chat_extras.goal = Some(goal);
         self.reset_goal_progress();
     }
 
     /// Leave goal mode: the objective stops riding on requests.
     pub fn exit_goal_mode(&mut self) {
-        if self.chat_extras.goal.take().is_some() {
+        if self.transcript.chat_extras.goal.take().is_some() {
             self.reset_goal_progress();
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.goal_cleared"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.goal_cleared"));
         }
     }
 
     /// True while plan mode is on: the agent investigates read-only and proposes a plan first.
     #[must_use]
     pub fn plan_mode(&self) -> bool {
-        self.mode == HarnessMode::Plan
+        self.models.mode == HarnessMode::Plan
     }
 
     /// Turn plan mode on, or off back to Build.
@@ -57,7 +57,7 @@ impl State {
         } else {
             HarnessMode::Build
         });
-        self.status = StatusMessage::info(crate::i18n::tr(if on {
+        self.status = StatusMessage::info(lumen_i18n::tr(if on {
             "state.msg.plan_on"
         } else {
             "state.msg.plan_off"
@@ -70,9 +70,9 @@ impl State {
             "" => {
                 self.status = StatusMessage::info(match self.goal() {
                     Some(goal) => {
-                        crate::i18n::tr_args("state.msg.goal_current", &[("goal", Arg::Str(goal))])
+                        lumen_i18n::tr_args("state.msg.goal_current", &[("goal", Arg::Str(goal))])
                     }
-                    None => crate::i18n::tr("state.msg.goal_none"),
+                    None => lumen_i18n::tr("state.msg.goal_none"),
                 });
             }
             "clear" | "off" => self.exit_goal_mode(),
@@ -89,7 +89,7 @@ impl State {
     /// the run is interrupted so it starts at once. Otherwise it is a plain send. False when
     /// there is nothing to send.
     pub fn steer_composer_draft(&mut self) -> bool {
-        let raw = self.draft.trim();
+        let raw = self.composer.draft.trim();
         if raw.is_empty() {
             return false;
         }
@@ -101,10 +101,10 @@ impl State {
         if !self.queue_composer_draft() {
             return false;
         }
-        let last = self.turn.queue.len().saturating_sub(1);
+        let last = self.chat.turn.queue.len().saturating_sub(1);
         let sent = self.send_queued_now(last);
         if sent {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.steering"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.steering"));
         }
         sent
     }
@@ -112,15 +112,15 @@ impl State {
     /// What Enter does with the current draft while a turn runs: queue it behind the run.
     #[must_use]
     pub fn enter_queues(&self) -> bool {
-        self.enter_would_queue() && !self.draft.trim().is_empty()
+        self.enter_would_queue() && !self.composer.draft.trim().is_empty()
     }
 
     pub(crate) fn steer_chord(&mut self, chord: lumen_input::Chord) -> bool {
         use lumen_input::ChordKey;
         if !chord.is(ChordKey::Enter, false, false, true)
             || self.text_target() != crate::composer_field::TextTarget::Composer
-            || self.searching
-            || !self.preedit.is_empty()
+            || self.chats.searching
+            || !self.composer.preedit.is_empty()
         {
             return false;
         }
@@ -130,14 +130,14 @@ impl State {
     /// True when the last attempt to write the draft to disk failed and the draft is not empty.
     #[must_use]
     pub fn draft_unsaved(&self) -> bool {
-        self.store.save_stats.draft_failed.get() && !self.draft.trim().is_empty()
+        self.store.save_stats.draft_failed.get() && !self.composer.draft.trim().is_empty()
     }
 
     /// Providers (agents / backends) that offer models, as `(id, label)` in list order.
     #[must_use]
     pub fn model_providers(&self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = Vec::new();
-        for model in self.providers.models() {
+        for model in self.models.providers.models() {
             if !out.iter().any(|(id, _)| *id == model.provider) {
                 out.push((model.provider.clone(), model.provider_label.clone()));
             }
@@ -148,14 +148,14 @@ impl State {
     /// The provider the model popover is narrowed to, if any.
     #[must_use]
     pub fn provider_filter(&self) -> Option<&str> {
-        self.chat_extras.provider_filter.as_deref()
+        self.transcript.chat_extras.provider_filter.as_deref()
     }
 
     /// Narrow the model list to one provider; pressing the same one again shows all.
     pub fn toggle_provider_filter(&mut self, provider: &str) {
         let same = self.provider_filter() == Some(provider);
-        self.chat_extras.provider_filter = (!same).then(|| provider.to_owned());
-        self.picker_index = 0;
+        self.transcript.chat_extras.provider_filter = (!same).then(|| provider.to_owned());
+        self.palette.picker_index = 0;
     }
 
     /// Efforts the selected model offers, lowest first.
@@ -170,14 +170,14 @@ impl State {
         if !self.effort_stops().contains(&effort) {
             return;
         }
-        self.effort = effort;
+        self.models.effort = effort;
         self.save();
     }
 
     /// Step the slider one stop (`forward` = more effort), clamped at the ends.
     pub fn step_effort_stop(&mut self, forward: bool) {
         let stops = self.effort_stops();
-        let Some(at) = stops.iter().position(|e| *e == self.effort) else {
+        let Some(at) = stops.iter().position(|e| *e == self.models.effort) else {
             return;
         };
         let next = if forward {

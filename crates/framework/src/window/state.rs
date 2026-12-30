@@ -17,7 +17,7 @@ impl<S: 'static> WindowState<S> {
         window: Arc<Window>,
         accessibility_adapter: accesskit_winit::Adapter,
         event_loop: &ActiveEventLoop,
-        spec: AppSpec<S>,
+        spec: &AppSpec<S>,
         scene: Option<&str>,
         mut vibrancy: super::vibrancy::Vibrancy,
     ) -> Result<Self, RunError> {
@@ -42,13 +42,13 @@ impl<S: 'static> WindowState<S> {
             event_loop.owned_display_handle(),
             &window,
             (width, height),
-            crate::window::shape_wanted(&spec),
+            crate::window::shape_wanted(spec),
             vibrancy.transparent_requested(),
         )?;
         vibrancy.set_alpha_surface(alpha);
         let renderer = Renderer::new(&device, &queue, config.format)?;
 
-        let runtime = initial_runtime(&spec, scene, (width, height), scale)?;
+        let runtime = initial_runtime(spec, scene, (width, height), scale)?;
 
         Ok(Self {
             instance,
@@ -137,7 +137,7 @@ impl<S: 'static> WindowState<S> {
             on_close_request: spec.on_close_request,
             force_render: true,
             gate: Default::default(),
-            chrome: super::menu::Chrome::new(&spec),
+            chrome: super::menu::Chrome::new(spec),
             scaled_scene: None,
             window,
         })

@@ -237,16 +237,9 @@ fn folder_key(folder: &Path, platform: Platform) -> String {
 }
 
 fn iso_utc(secs: u64) -> String {
-    let days = i64::try_from(secs / 86_400).unwrap_or(0) + 719_468;
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rem = secs % 86_400;
-    let era = days.div_euclid(146_097);
-    let doe = days.rem_euclid(146_097);
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (year, month, day) = lumen_common::civil::civil_from_days(days);
     format!(
         "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.000Z",
         rem / 3_600,
@@ -453,13 +446,10 @@ fn grant_json_array(path: &Path, key_path: &[&str], folder: &Path) -> Result<Out
             return Ok(Outcome::Unchanged);
         }
     }
-    let edited = match jsonc::append_to_string_array(&body, key_path, &entry) {
-        Ok(text) => text,
-        Err(_) => {
-            return Ok(Outcome::Skipped(SkipReason::Unparseable(
-                path.to_path_buf(),
-            )));
-        }
+    let Ok(edited) = jsonc::append_to_string_array(&body, key_path, &entry) else {
+        return Ok(Outcome::Skipped(SkipReason::Unparseable(
+            path.to_path_buf(),
+        )));
     };
     write_file(path, &edited, existed)?;
     Ok(Outcome::Granted(path.to_path_buf()))
@@ -514,7 +504,7 @@ pub fn kimi_trust_key(root: &Path, platform: Platform) -> String {
     };
     let _ = platform;
     let digest = Sha256::digest(normalized.as_bytes());
-    let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+    let hex = lumen_common::hash::hex_encode(&digest[..6]);
     format!("wd_{name}_{hex}")
 }
 
@@ -535,10 +525,10 @@ fn grant_kimi(folder: &Path, ctx: &TrustContext<'_>) -> Result<Outcome, TrustErr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::temp_dir;
+    use lumen_common::testutil::temp_dir;
 
     struct Fixture {
-        _root: lumen_core::testutil::TestDir,
+        _root: lumen_common::testutil::TestDir,
         home: PathBuf,
         project: PathBuf,
     }

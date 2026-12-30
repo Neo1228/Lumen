@@ -5,8 +5,8 @@ use common::{all_prefs, fixture_home, limits, write_file};
 use lumen_agent_history::{
     ScanLimits, Source, fork_recipe, load_transcript, resume_recipe, scan, scan_source,
 };
+use lumen_common::testutil::TestDir;
 use lumen_core::session::RoleKind;
-use lumen_core::testutil::TestDir;
 
 #[test]
 fn opt_out_prefs_read_nothing() {

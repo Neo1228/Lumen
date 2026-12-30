@@ -16,17 +16,17 @@ fn scroll_offsets_are_clamped_to_content() {
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.show_center(CenterTab::Settings);
     state.handle_scroll_at(1000.0, 400.0, -10_000.0);
-    assert!(state.settings_scroll <= state.max_settings_scroll());
+    assert!(state.layout.settings_scroll <= state.max_settings_scroll());
     state.show_center(CenterTab::Inbox);
     state.push_inbox("a", "b", "turn", "s");
     state.push_inbox("c", "d", "turn", "s");
     state.handle_scroll_at(1000.0, 400.0, -10_000.0);
-    assert!(state.inbox_scroll <= state.inbox.len());
+    assert!(state.layout.inbox_scroll <= state.attention.inbox.len());
     state.show_center(CenterTab::Chat);
     let widths = state.layout_widths();
     state.handle_scroll_at(widths.rail + 20.0, 400.0, -10_000.0);
-    assert!(state.sidebar_scroll <= state.filtered_sessions().len());
-    state.viewer = Some(ViewerState {
+    assert!(state.layout.sidebar_scroll <= state.filtered_sessions().len());
+    state.preview.viewer = Some(ViewerState {
         rev: 0,
         path: "a.txt".into(),
         is_binary: false,
@@ -43,13 +43,13 @@ fn scroll_offsets_are_clamped_to_content() {
     });
     state.set_focus(FocusArea::Viewer);
     state.handle_scroll(-10_000.0);
-    assert!(state.viewer_scroll >= 0.0);
-    assert!(state.viewer_scroll <= state.max_viewer_scroll());
+    assert!(state.preview.viewer_scroll >= 0.0);
+    assert!(state.preview.viewer_scroll <= state.max_viewer_scroll());
     for _ in 0..20 {
         state.handle_scroll_at(1000.0, 400.0, -10_000.0);
     }
-    assert!(state.scroll_up.is_finite());
-    assert!(state.scroll_up <= state.max_chat_scroll());
+    assert!(state.transcript.scroll_up.is_finite());
+    assert!(state.transcript.scroll_up <= state.max_chat_scroll());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -60,6 +60,7 @@ fn split_session_pane_is_read_only_and_keeps_secondary_focus() {
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.new_session();
     let ids: Vec<String> = state
+        .chats
         .sessions
         .iter()
         .take(2)
@@ -79,11 +80,11 @@ fn split_session_pane_is_read_only_and_keeps_secondary_focus() {
     let rect = state.dock_geometry_abs().group(group).expect("group rect");
     state.handle_pointer_down(rect.x + rect.w * 0.5, rect.y + 80.0, None);
     assert_eq!(state.focused_group(), group);
-    state.draft = "primary draft".into();
-    state.cursor = state.draft.len();
+    state.composer.draft = "primary draft".into();
+    state.composer.caret_to_end();
     state.handle_key(KeyInput::Text("x".into()));
     assert_eq!(state.focused_group(), group);
-    assert_eq!(state.draft, "primary draft");
+    assert_eq!(state.composer.draft, "primary draft");
     assert!(
         state.status.contains("read-only"),
         "status={}",
@@ -91,7 +92,7 @@ fn split_session_pane_is_read_only_and_keeps_secondary_focus() {
     );
     state.handle_key(KeyInput::Backspace);
     state.handle_key(KeyInput::Enter);
-    assert_eq!(state.draft, "primary draft");
+    assert_eq!(state.composer.draft, "primary draft");
     assert!(!state.busy());
     let _ = fs::remove_dir_all(&dir);
 }

@@ -2,7 +2,7 @@
 //! used to host, sized to the pane, then the facts footer while reading. A second file pane,
 //! whose buffer is not the live one, shows its text and takes over when pressed.
 
-use crate::state::i18n::Arg;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::{
@@ -12,6 +12,7 @@ use crate::view::inspector::viewer_markdown::set_preview_anchor;
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, mono_width};
 use crate::view::theme::{FS_CAPTION, FS_LABEL, canvas, fg_text, muted};
+use lumen_i18n::Arg;
 
 /// The diff or conflict view of the Source Control tab, drawn in the centre pane.
 pub(in crate::view) fn diff_pane(state: &State, width: f32, height: f32) -> El {
@@ -62,7 +63,7 @@ fn peek_pane(
         let mut text = row()
             .size(Size::Fixed(width), Size::Fixed(row_h))
             .absolute(0.0, y)
-            .padding(Edges::xy(10.0, 0.0))
+            .padding(Edges::xy(SPACE_LG, 0.0))
             .gap(0.0)
             .child(
                 El::mono(format!("{:>4}  ", index + 1), FS_CAPTION, muted())
@@ -87,8 +88,8 @@ fn peek_pane(
     };
     let head = row()
         .size(Size::Fixed(width), Size::Fixed(HEAD_H))
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             El::text(title, FS_LABEL, fg_text())

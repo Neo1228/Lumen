@@ -74,7 +74,7 @@ impl TokenCalibration {
     }
 
     /// Multiplier for `family`; `1.0` when no measurements exist.
-    pub fn factor_for(&self, family: ModelFamily) -> f64 {
+    pub(crate) fn factor_for(&self, family: ModelFamily) -> f64 {
         self.entries
             .get(family.name())
             .map_or(1.0, |entry| entry.factor.clamp(MIN_FACTOR, MAX_FACTOR))
@@ -130,8 +130,8 @@ impl TokenCalibration {
 mod tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-calibration", tag)
+    fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-calibration", tag)
     }
 
     #[test]

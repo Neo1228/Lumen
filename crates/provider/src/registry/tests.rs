@@ -320,6 +320,7 @@ mod rotation {
                 role: Role::User,
                 content: "hi".into(),
                 images: Vec::new(),
+                rounds: Vec::new(),
             }],
             ..ChatRequest::for_test()
         }
@@ -480,7 +481,7 @@ mod rotation {
 
     #[test]
     fn a_typed_model_id_is_offered_kept_and_sendable() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-custom-model", "registry");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-custom-model", "registry");
         let mut base = registry(&["key"], "http://127.0.0.1:9");
         base.data_dir = dir.to_path_buf();
         let targets = base.custom_model_targets("vendor/next-model");

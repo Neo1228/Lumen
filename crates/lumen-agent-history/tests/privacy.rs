@@ -4,7 +4,7 @@ mod common;
 use common::write_file;
 use lumen_agent_history::{PREFS_FILE, load_prefs, prefs_path, save_prefs};
 use lumen_agent_history::{Source, SourcePrefs};
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 #[test]
 fn missing_or_damaged_prefs_mean_every_source_off() {

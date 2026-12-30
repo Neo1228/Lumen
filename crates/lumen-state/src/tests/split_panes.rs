@@ -9,8 +9,8 @@ use lumen_core::tabs::TabKind;
 use lumen_input::KeyInput;
 
 use super::support::*;
-use crate::git::DiffSource;
 use crate::*;
+use lumen_git::diff::DiffSource;
 
 fn editor(path: &str) -> TabKind {
     TabKind::Editor(path.to_owned())
@@ -43,13 +43,13 @@ fn keys_go_to_the_focused_pane() {
         state.editor_tab_info("a.rs").is_some_and(|info| info.dirty),
         "the focused file pane takes the typing"
     );
-    let typed = state.editor.as_ref().map(|editor| editor.text.clone());
+    let typed = state.code.editor.as_ref().map(|editor| editor.text.clone());
 
     state.focus_composer();
     state.handle_key(KeyInput::Text("hello".into()));
-    assert_eq!(state.draft, "hello");
+    assert_eq!(state.composer.draft, "hello");
     assert_eq!(
-        state.editor.as_ref().map(|editor| editor.text.clone()),
+        state.code.editor.as_ref().map(|editor| editor.text.clone()),
         typed,
         "the file pane no longer has the keys"
     );
@@ -64,12 +64,18 @@ fn two_file_panes_keep_one_live_buffer_that_follows_focus() {
     split_right(&mut state, "tab.editor.b.rs");
     let pane = state.group_showing(&editor("b.rs")).expect("split");
     assert_eq!(state.tabs().active, editor("a.rs"));
-    assert_eq!(state.viewer.as_ref().map(|v| v.path.as_str()), Some("b.rs"));
+    assert_eq!(
+        state.preview.viewer.as_ref().map(|v| v.path.as_str()),
+        Some("b.rs")
+    );
     let peek = state.editor_peek("a.rs").expect("the other pane has text");
     assert_eq!(peek.lines.first().map(String::as_str), Some("// a.rs"));
 
     state.focus_pane(PRIMARY_GROUP);
-    assert_eq!(state.viewer.as_ref().map(|v| v.path.as_str()), Some("a.rs"));
+    assert_eq!(
+        state.preview.viewer.as_ref().map(|v| v.path.as_str()),
+        Some("a.rs")
+    );
     assert_eq!(state.focused_group(), PRIMARY_GROUP);
     assert_eq!(state.group_showing(&editor("b.rs")), Some(pane));
     assert!(state.editor_peek("b.rs").is_some());
@@ -91,14 +97,14 @@ fn a_file_opened_from_the_chat_lands_in_the_file_pane() {
 fn a_markdown_preview_stays_rendered_when_its_tab_splits_off() {
     let (mut state, _dir) = workspace_with("split-preview", &["notes.md"]);
     open_in(&mut state, "notes.md");
-    if !state.viewer_preview {
+    if !state.preview.viewer_preview {
         state.toggle_viewer_preview();
     }
     split_right(&mut state, "tab.editor.notes.md");
-    assert!(state.viewer_preview);
+    assert!(state.preview.viewer_preview);
     state.focus_composer();
     state.focus_pane(state.group_showing(&editor("notes.md")).expect("split"));
-    assert!(state.viewer_preview);
+    assert!(state.preview.viewer_preview);
 }
 
 #[test]
@@ -129,7 +135,7 @@ fn a_file_pane_comes_back_after_a_restart() {
 
     let mut restored = State::new_with_data_dir(dir.join("data"));
     restored.handle_resize(1512.0, 900.0);
-    wait_for(&mut restored, |s| s.viewer.is_some());
+    wait_for(&mut restored, |s| s.preview.viewer.is_some());
     restored.tick();
     assert_eq!(restored.group_showing(&editor("a.rs")), Some(pane));
     assert_eq!(restored.center_tab(), CenterTab::Chat);
@@ -202,5 +208,5 @@ fn a_file_splits_beside_a_terminal_and_takes_the_keys_from_it() {
     state.focus_pane(pane);
     assert!(!state.terminal_input_active(), "the file pane has the keys");
     state.focus_pane(PRIMARY_GROUP);
-    assert!(state.terminal_input_active() || state.term.session.is_none());
+    assert!(state.terminal_input_active() || state.terms.term.session.is_none());
 }

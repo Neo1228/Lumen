@@ -24,14 +24,14 @@ fn scripted(tag: &str, scripts: Vec<Script>) -> (State, TestDir) {
             emit(event);
         }
     }));
-    state.provider = "fake".into();
-    state.model = "main".into();
+    state.models.provider = "fake".into();
+    state.models.model = "main".into();
     state.new_session();
     (state, dir)
 }
 
 fn turn(state: &mut State, prompt: &str) {
-    state.draft = prompt.into();
+    state.composer.draft = prompt.into();
     state.submit();
     wait_for(state, |state| !state.busy());
 }
@@ -74,8 +74,11 @@ fn what_a_credential_file_held_is_not_recorded() {
         ]],
     );
     turn(&mut state, "what is configured?");
-    let ledger = fs::read_to_string(ledger_path(&state.data_dir, &state.active_session_id()))
-        .expect("ledger");
+    let ledger = fs::read_to_string(ledger_path(
+        &state.host.data_dir,
+        &state.active_session_id(),
+    ))
+    .expect("ledger");
     assert!(ledger.contains("cat .env"), "{ledger}");
     assert!(!ledger.contains("hunter2marker"), "{ledger}");
 }
@@ -159,7 +162,7 @@ fn the_ledger_is_redacted_private_and_exportable() {
         ]],
     );
     turn(&mut state, &format!("use the key {secret}"));
-    let path = ledger_path(&state.data_dir, &state.active_session_id());
+    let path = ledger_path(&state.host.data_dir, &state.active_session_id());
     let written = fs::read_to_string(&path).expect("ledger");
     assert!(!written.contains(secret), "{written}");
     #[cfg(unix)]
@@ -182,7 +185,7 @@ fn turning_the_ledger_off_records_nothing() {
     state.set_evidence_ledger(false);
     turn(&mut state, "hello");
     assert!(verdicts(&state, "All tests pass.").is_empty());
-    assert!(!ledger_path(&state.data_dir, &state.active_session_id()).exists());
+    assert!(!ledger_path(&state.host.data_dir, &state.active_session_id()).exists());
 }
 
 #[test]
@@ -190,10 +193,11 @@ fn a_deleted_chats_ledger_returns_with_undo_and_is_dropped_by_the_next_delete() 
     let (mut state, _dir) = scripted("evidence-delete", vec![vec![says("one")]]);
     turn(&mut state, "hello");
     let id = state.active_session_id();
-    let path = ledger_path(&state.data_dir, &id);
+    let path = ledger_path(&state.host.data_dir, &id);
     let other = push_session_with(&mut state, "keep");
     let index = |state: &State, id: &str| {
         state
+            .chats
             .sessions
             .iter()
             .position(|session| session.id == id)
@@ -214,7 +218,7 @@ fn a_deleted_chats_ledger_returns_with_undo_and_is_dropped_by_the_next_delete() 
 fn a_full_ledger_keeps_its_newest_records() {
     let (mut state, _dir) = scripted("evidence-bound", Vec::new());
     let session = state.active_session_id();
-    let path = ledger_path(&state.data_dir, &session);
+    let path = ledger_path(&state.host.data_dir, &session);
     fs::create_dir_all(path.parent().expect("folder")).expect("create");
     let line = |n: usize| {
         format!("{{\"ts\":{n},\"kind\":\"file\",\"path\":\"f\",\"added\":1,\"removed\":0}}\n")
@@ -251,8 +255,8 @@ fn side_requests_use_the_cheaper_model_and_escalate_when_it_fails() {
             }
         }));
     }
-    state.provider = "side".into();
-    state.model = "cheap".into();
+    state.models.provider = "side".into();
+    state.models.model = "cheap".into();
     state.set_routed_model(RoutedWork::Side, true);
     assert_eq!(
         state.routed_on(RoutedWork::Side, "side").as_deref(),
@@ -265,15 +269,15 @@ fn side_requests_use_the_cheaper_model_and_escalate_when_it_fails() {
     let request = crate::chat_compact::summary_request(
         "side",
         "big",
-        state.effort,
-        &state.cwd,
+        state.models.effort,
+        &state.ws.cwd,
         &[crate::model::Msg::user("hello")],
         "",
         Arc::default(),
     );
     let ask = |side: &str, emitted: &mut Vec<String>| {
         crate::chat_compact::summarize_routed(
-            &state.providers,
+            &state.models.providers,
             &request,
             Some(side),
             Some(&mut |event: ChatEvent| match event {

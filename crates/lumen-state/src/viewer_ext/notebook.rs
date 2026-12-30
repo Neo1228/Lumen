@@ -32,6 +32,7 @@ impl State {
     pub fn notebook_edit_cell(&mut self, index: usize) {
         self.enter_edit_mode();
         let Some(at) = self
+            .code
             .editor
             .as_ref()
             .filter(|editor| editor.notebook.is_some())
@@ -50,6 +51,7 @@ impl State {
             && !chord.mods.alt
             && self.editor_has_keys()
             && self
+                .code
                 .editor
                 .as_ref()
                 .is_some_and(|editor| editor.notebook.is_some());
@@ -63,11 +65,12 @@ impl State {
     /// the file holds. `None` for any other file or a notebook that cannot be read.
     #[must_use]
     pub fn open_notebook(&self) -> Option<(String, Rc<Notebook>)> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         if viewer.is_binary || !is_notebook_path(&viewer.path) {
             return None;
         }
         let edited = self
+            .code
             .editor
             .as_ref()
             .filter(|editor| editor.path == viewer.path && editor.notebook.is_some());
@@ -96,7 +99,7 @@ impl State {
 
     #[must_use]
     pub fn viewer_notebook_lines(&self) -> Option<Rc<Vec<String>>> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         if viewer.is_binary || viewer.truncated || !is_notebook_path(&viewer.path) {
             return None;
         }

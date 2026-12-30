@@ -1,0 +1,16 @@
+//! Git reads, the diff model, conflicts and line authorship behind the source-control views.
+//!
+//! See the [crate layout](../../../docs/architecture/crates.md).
+
+#![warn(unused_qualifications, rust_2018_idioms, unreachable_pub)]
+#![warn(missing_debug_implementations, redundant_imports)]
+
+pub mod authorship;
+pub mod conflict;
+pub mod diff;
+mod error;
+pub mod notes;
+pub mod scm;
+pub mod status;
+
+pub use error::{GitError, git_command, run_shell_in};

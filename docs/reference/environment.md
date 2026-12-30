@@ -6,12 +6,13 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 
 | Variable | Purpose | Default when unset |
 | --- | --- | --- |
-| `LUMEN_HOME` | Override the data directory | Platform data directory (`$XDG_DATA_HOME/lumen/lumen`, `~/.lumen` on macOS with legacy `~/.hearth/lumen` fallback, `%APPDATA%\lumen\lumen`, `~/.local/share/lumen/lumen`) |
+| `LUMEN_HOME` | Override the data directory | Platform data directory (`$XDG_DATA_HOME/lumen/lumen`, `~/.lumen` on macOS, or the legacy data directory when only that one exists, `%APPDATA%\lumen\lumen`, `~/.local/share/lumen/lumen`) |
 | `LUMEN_SEED_DATA` | Set `1`, `true`, `yes`, or `on` to seed the starter conversation on a fresh data directory. `0` forces clean | Clean |
 | `LUMEN_RELEASES_URL` | Release feed URL for **Check for updates** | `updates.json` `releases_url`, otherwise the project GitHub releases |
 | `LUMEN_PLUGIN_DIR` | Directory of the active plugin, set by Lumen for MCP servers declared by a plugin | Unset |
 | `LUMEN_WINDOW_DEBUG` | Any value enables window-host debug logging | Unset |
 | `LUMEN_FONTS` | `bundled` skips the system font scan and uses only the bundled fonts (and JetBrains Mono as the monospace face), so text measures identically on every machine. Used by `scripts/regression_gate.sh`, `scripts/screenshots.sh`, `scripts/capture.sh` and the headless tools. Bundled Geist + Pretendard cover Latin, Korean and symbols; a bundled NotoSansSC Han subset covers common Han glyphs and full Han coverage falls back to system fonts | System fonts plus bundled fonts |
+| `LUMEN_PSEUDO_LOCALE` | `1` renders every message pseudo-localized (accented, bracketed, about 40% longer) to find hard-coded strings and truncation | Unset |
 | `LUMEN_FONT_CACHE` | `off` or `0` disables the font scan cache | Cache enabled |
 | `LUMEN_FONT_CACHE_DIR` | Directory for the font scan cache file | Platform cache directory (`~/Library/Caches/lumen` on macOS, `$XDG_CACHE_HOME/lumen` or `~/.cache/lumen` on Linux, `%LOCALAPPDATA%\lumen` on Windows) |
 
@@ -44,6 +45,9 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | Variable | Purpose |
 | --- | --- |
 | `LUMEN_ALLOW_INSECURE_HTTP` | Set `1` to allow non-loopback plain HTTP for OpenGateway base URLs and Jira base URLs |
+| `LUMEN_SSH` | SSH client used for remote hosts (default `ssh` on `PATH`) |
+| `LUMEN_TAILSCALE` | Path of the `tailscale` CLI |
+| `LUMEN_COMPUTER_KILL_SWITCH` | `1`, `true` or `on` blocks all computer-use actions |
 | `LUMEN_BROWSER`, `CHROME_PATH`, `CHROMIUM_PATH` | Explicit browser executable path |
 | `LUMEN_WINDOWS_TERMINAL_DAEMON` | Set `1` on Windows to keep terminal shells running in the background daemon after the app quits. Off by default |
 | `LINEAR_API_KEY` | Linear GraphQL API key |
@@ -91,11 +95,12 @@ Every terminal pane receives these when managed agent status hooks are enabled (
 | Variable | Purpose |
 | --- | --- |
 | `LUMEN_ORCHESTRATION_RUN_ID`, `LUMEN_ORCHESTRATION_TASK_ID`, `LUMEN_ORCHESTRATION_ROLE`, `LUMEN_ORCHESTRATION_WORKTREE`, `LUMEN_ORCHESTRATION_DISPATCH_ID`, `LUMEN_ORCHESTRATION_DEPTH`, `LUMEN_ORCHESTRATION_DATA_DIR` | Set for orchestration child agents (run/task identity, role, worktree, dispatch and data directory) |
+| `LUMEN_PORT`, `LUMEN_WORKTREE`, `LUMEN_WORKSPACE_NAME`, `LUMEN_ROOT` | Workspace port, worktree path, workspace name and repository root, set for worktree scripts |
 | `LUMEN_PROMPT` | Initial task prompt passed to an orchestration worker |
 | `LUMEN_NOTEBOOK_PYTHON` | Python interpreter that runs notebook cells |
 | `LUMEN_WHISPER_BIN`, `LUMEN_DICTATION_RECORDER` | Local dictation binary overrides (`whisper-cli`, recorder) |
 | `LUMEN_MDNS_BIN`, `LUMEN_MDNS_TOOL` | mDNS advertiser binary/tool override for companion discovery |
-| `LUMEN_PLUGIN_ID`, `LUMEN_PLUGIN_DATA`, `LUMEN_PLUGIN_HOST_API` | Plugin identity, data directory and host API version for plugin processes |
+| `LUMEN_PLUGIN_ID`, `LUMEN_PLUGIN_DATA`, `LUMEN_HOST_API` | Plugin identity, data directory and host API version for plugin processes |
 | `LUMEN_COMPUTER_*` | Computer-use helper process variables |
 | `LUMEN_SCENE_*` | Headless scene QA overrides |
 | `LUMEN_LOGIN_ENVIRONMENT` | Set in children of a window that has the login shell's environment, so a Lumen started by Lumen does not ask the shell again |
@@ -136,13 +141,12 @@ These are used by opt-in test suites, headless QA, and diagnostics rather than n
 | --- | --- |
 | `LUMEN_CHROME_E2E` | Enable the ignored real-browser CDP tests (including the live stream/input test) when set to `1` |
 | `LUMEN_BENCH_STORE` | Headless persistence benchmark switch |
-| `LUMEN_RECORD_GOLDEN`, `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | Golden output harness controls |
+| `LUMEN_RECORD_GOLDEN` | Re-record the session store golden files |
 | `LUMEN_VIM_FAIL_DUMP` | Vim test failure dump path |
-| `LUMEN_SOAK_REPORT` | Write a soak test report |
-| `LUMEN_RA_BIN`, `LUMEN_RA_ROOT` | Rust-analyzer binary and workspace root for the ignored LSP tests |
-| `LUMEN_DAP_BIN`, `LUMEN_DAP_RUSTC`, `LUMEN_DEBUGPY` | Adapter, compiler, and debugpy switches for ignored debug tests |
 | `LUMEN_CRASH_TEST_DIR` | Child-process crash recovery test data directory |
-| `LUMEN_STUB_GH_DIR`, `LUMEN_STUB_GLAB_DIR` | Stub CLI directories used by forge tests |
+| `LUMEN_FIT_WIDTHS`, `LUMEN_STRICT_FIT` | Widths of the fit sweeps; enforce them outside macOS |
+| `UPDATE_TOKEN_RATCHET`, `TOKEN_RATCHET_STRICT` | Rewrite, or strictly check, the design-token ratchet |
+| `LUMEN_LOG_SLOW_TICKS` | Any value logs slow state ticks |
 
 ## Related pages
 
@@ -160,4 +164,5 @@ These are used by opt-in test suites, headless QA, and diagnostics rather than n
 | `LUMEN_TELEMETRY_DISABLED` | `1` forces telemetry off whatever the setting says |
 | `DO_NOT_TRACK` | `1` forces telemetry off |
 | `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `TF_BUILD`, `JENKINS_URL` | Any of them forces telemetry off |
+| `LUMEN_UPDATE_PUBKEY` | Build time: release public key compiled into the app; it overrides any key in `updates.json` |
 | `LUMEN_UPDATE_KEY` | Path of the signing key used by `scripts/release_checksums.sh`; in the release workflow the secret holds the private key seed and signs `SHA256SUMS` |

@@ -122,13 +122,13 @@ impl std::fmt::Display for Version {
 }
 
 /// Parse an `engines` floor such as `>=0.1.0`.
-pub fn parse_floor(text: &str) -> Option<Version> {
+pub(crate) fn parse_floor(text: &str) -> Option<Version> {
     let rest = text.trim().strip_prefix(">=")?;
     Version::parse(rest.trim())
 }
 
 /// Parse a host API version `major.minor` (`1.4`).
-pub fn parse_api(text: &str) -> Option<(u32, u32)> {
+pub(crate) fn parse_api(text: &str) -> Option<(u32, u32)> {
     let (major, minor) = text.trim().split_once('.')?;
     let major = number(major)?.try_into().ok()?;
     let minor = number(minor)?.try_into().ok()?;

@@ -154,34 +154,35 @@ pub(super) fn thumb_fractions(offset: usize, history: usize, rows: u16) -> Optio
 impl State {
     /// The view reports where it drew the terminal grid (`None`: no terminal drawn this frame).
     pub fn report_terminal_grid(&self, grid: Option<TerminalGrid>) {
-        self.term.grid_report.set(grid);
+        self.terms.term.grid_report.set(grid);
     }
 
     /// The grid the view reported for the last frame.
     pub fn reported_terminal_grid(&self) -> Option<TerminalGrid> {
-        self.term.grid_report.get()
+        self.terms.term.grid_report.get()
     }
 
     /// The live terminal for this frame, `None` without a session (a restored snapshot or the
     /// error is drawn from [`State::terminal_screen`]).
     pub fn terminal_view(&self) -> Option<TerminalView> {
-        let session = self.term.session.as_ref()?;
-        let search = &self.term.search;
+        let session = self.terms.term.session.as_ref()?;
+        let search = &self.terms.term.search;
         let overlay = Overlay {
             matches: &search.matches,
             current: search.current,
-            hover: self.term.hover.as_ref(),
+            hover: self.terms.term.hover.as_ref(),
         };
         let snapshot = session.snapshot(&overlay);
         let thumb = thumb_fractions(snapshot.offset, snapshot.history, snapshot.rows);
         Some(TerminalView {
             title: self
+                .terms
                 .term
                 .title
                 .clone()
                 .or_else(|| self.shell_title(Some(session))),
             cwd: self.terminal_cwd_label(),
-            preedit: self.term.preedit.clone(),
+            preedit: self.terms.term.preedit.clone(),
             thumb,
             exit: session.exited.then(|| {
                 session
@@ -189,14 +190,14 @@ impl State {
                     .map_or_else(|| "exited".into(), |info| info.describe())
             }),
             search: search.open.then(|| search.bar()),
-            rename: self.term.rename.view(),
+            rename: self.terms.term.rename.view(),
             shell_integration: !session.commands().is_empty() || !session.prompt_lines().is_empty(),
             snapshot,
-            bell_flash: self.term.bell_flash.is_some(),
-            bell_serial: self.term.bell_serial,
+            bell_flash: self.terms.term.bell_flash.is_some(),
+            bell_serial: self.terms.term.bell_serial,
             history: self.terminal_history_view(),
             paste: self.terminal_paste_view(),
-            broadcast: self.term.broadcast,
+            broadcast: self.terms.term.broadcast,
         })
     }
 }

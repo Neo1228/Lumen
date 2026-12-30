@@ -15,19 +15,19 @@ impl State {
     /// Repository root whose `.lumen/repo.json` the Repository pane shows.
     #[must_use]
     pub fn settings_repo_root(&self) -> PathBuf {
-        repo_config::main_root(&self.cwd)
+        repo_config::main_root(&self.ws.cwd)
     }
 
     /// Trust state of the repository settings file.
     pub fn settings_repo_trust(&self) -> WorkspaceMcpTrust {
-        self.settings_ui.git.repo_trust()
+        self.app.settings_ui.git.repo_trust()
     }
 
     /// Load `.lumen/repo.json` facts and fill the fields unless the user is editing one.
     pub(crate) fn refresh_repo_settings(&mut self) {
         let root = self.settings_repo_root();
         let settings = repo_config::load(&root);
-        let trust = match repo_config::trust_state(&self.data_dir, &root) {
+        let trust = match repo_config::trust_state(&self.host.data_dir, &root) {
             Ok(TrustState::NoFile) => WorkspaceMcpTrust::NoFile,
             Ok(TrustState::Trusted) => WorkspaceMcpTrust::Trusted,
             Ok(TrustState::Pending { changed }) => WorkspaceMcpTrust::Pending { changed },
@@ -42,7 +42,7 @@ impl State {
                 shared: true,
             })
             .chain(
-                worktree_env::local_env(&self.data_dir, &root)
+                worktree_env::local_env(&self.host.data_dir, &root)
                     .into_keys()
                     .map(|name| RepoEnvRow {
                         name,
@@ -51,11 +51,12 @@ impl State {
                     }),
             )
             .collect();
-        let git = &mut self.settings_ui.git;
+        let git = &mut self.app.settings_ui.git;
         git.repo_env = env;
         git.repo_root = root.to_string_lossy().into_owned();
         git.repo_trust = Some(trust);
         let editing = self
+            .app
             .settings_ui
             .focus()
             .is_some_and(|field| SettingsField::REPO_FORM.contains(&field));
@@ -77,21 +78,25 @@ impl State {
     pub fn settings_repo_save(&mut self) {
         let root = self.settings_repo_root();
         let base = self
+            .app
             .settings_ui
             .text(SettingsField::RepoBase)
             .trim()
             .to_owned();
         let branch_prefix = self
+            .app
             .settings_ui
             .text(SettingsField::RepoPrefix)
             .trim()
             .to_owned();
         let script = self
+            .app
             .settings_ui
             .text(SettingsField::RepoScript)
             .trim()
             .to_owned();
         let timeout_raw = self
+            .app
             .settings_ui
             .text(SettingsField::RepoTimeout)
             .trim()
@@ -102,15 +107,16 @@ impl State {
             match timeout_raw.parse::<u32>() {
                 Ok(value) => value,
                 Err(_) => {
-                    self.status = StatusMessage::error(crate::i18n::tr(
+                    self.status = StatusMessage::error(lumen_i18n::tr(
                         "state.msg.setup_timeout_must_be_a_whole_number_of_seconds",
                     ));
                     return;
                 }
             }
         };
-        let globs = split_globs(self.settings_ui.text(SettingsField::RepoGlobs));
+        let globs = split_globs(self.app.settings_ui.text(SettingsField::RepoGlobs));
         let run_script = self
+            .app
             .settings_ui
             .text(SettingsField::RepoRun)
             .trim()
@@ -131,17 +137,14 @@ impl State {
             Ok(()) => {
                 self.settings_blur();
                 self.refresh_git_facts();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.repository_settings_saved_to_lumen_repo_json",
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_save_repository_settings_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -150,9 +153,9 @@ impl State {
     /// Add the `NAME=value` typed into the variable field, to the committed repository settings
     /// (`shared`) or to the list kept only on this computer.
     pub fn settings_repo_env_add(&mut self, shared: bool) {
-        let line = self.settings_ui.text(SettingsField::RepoEnv).to_owned();
+        let line = self.app.settings_ui.text(SettingsField::RepoEnv).to_owned();
         let Some((name, value)) = worktree_env::parse_assignment(&line) else {
-            self.status = StatusMessage::error(crate::i18n::tr("review_loop.env.invalid"));
+            self.status = StatusMessage::error(lumen_i18n::tr("review_loop.env.invalid"));
             return;
         };
         if self.settings_repo_env_store(shared, &name, Some(&value)) {
@@ -173,7 +176,7 @@ impl State {
         let root = self.settings_repo_root();
         let result = if shared {
             // Editing a file the user trusts keeps it trusted: the change is their own.
-            let trusted = repo_config::trust_state(&self.data_dir, &root)
+            let trusted = repo_config::trust_state(&self.host.data_dir, &root)
                 .is_ok_and(|state| matches!(state, TrustState::Trusted | TrustState::NoFile));
             let mut settings = repo_config::load(&root);
             match value {
@@ -181,23 +184,20 @@ impl State {
                 None => settings.env.remove(name),
             };
             repo_config::save(&root, &settings).and_then(|()| {
-                match repo_config::pending_trust(&self.data_dir, &root) {
-                    Some(pending) if trusted => repo_config::trust(&self.data_dir, &pending),
+                match repo_config::pending_trust(&self.host.data_dir, &root) {
+                    Some(pending) if trusted => repo_config::trust(&self.host.data_dir, &pending),
                     _ => Ok(()),
                 }
             })
         } else {
-            worktree_env::set_local_env(&self.data_dir, &root, name, value)
+            worktree_env::set_local_env(&self.host.data_dir, &root, name, value)
         };
         match result {
             Ok(()) => true,
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_save_repository_settings_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 false
             }
@@ -207,33 +207,30 @@ impl State {
     /// Trust `.lumen/repo.json` as it is on disk now.
     pub fn repo_settings_trust_workspace(&mut self) {
         let root = self.settings_repo_root();
-        let Some(pending) = repo_config::pending_trust(&self.data_dir, &root) else {
-            match repo_config::trust_state(&self.data_dir, &root) {
+        let Some(pending) = repo_config::pending_trust(&self.host.data_dir, &root) else {
+            match repo_config::trust_state(&self.host.data_dir, &root) {
                 Ok(TrustState::Trusted) => {
-                    self.settings_note(crate::i18n::tr(
+                    self.settings_note(lumen_i18n::tr(
                         "state.msg.repository_settings_are_already_trusted",
                     ));
                 }
-                _ => self.settings_note(crate::i18n::tr(
+                _ => self.settings_note(lumen_i18n::tr(
                     "state.msg.there_is_no_lumen_repo_json_to_trust",
                 )),
             }
             return;
         };
-        match repo_config::trust(&self.data_dir, &pending) {
+        match repo_config::trust(&self.host.data_dir, &pending) {
             Ok(()) => {
                 self.refresh_git_facts();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.repository_settings_trusted_the_setup_script_runs_in_new_d8a37fc",
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_trust_repository_settings_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -242,20 +239,17 @@ impl State {
     /// Withdraw trust from the repository settings file.
     pub fn repo_settings_untrust_workspace(&mut self) {
         let root = self.settings_repo_root();
-        match repo_config::untrust(&self.data_dir, &root) {
+        match repo_config::untrust(&self.host.data_dir, &root) {
             Ok(()) => {
                 self.refresh_git_facts();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.repository_settings_are_no_longer_trusted",
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_withdraw_repository_settings_trust_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }

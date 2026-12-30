@@ -1,6 +1,11 @@
 //! External agent catalog: detection wiring, launch settings, command building, failure cards,
 //! session resume and catalog keyboard handling.
 
+use super::support::fresh_state;
+#[cfg(unix)]
+use super::support::*;
+use crate::State;
+use crate::*;
 use std::fs;
 #[cfg(unix)]
 use std::path::Path;
@@ -8,9 +13,6 @@ use std::path::Path;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::time::Duration;
-
-use super::support::*;
-use crate::*;
 
 #[cfg(unix)]
 fn installed(path: &Path, version: &str) -> AgentCliStatus {
@@ -23,7 +25,7 @@ fn installed(path: &Path, version: &str) -> AgentCliStatus {
 #[cfg(unix)]
 fn fake_cli(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    lumen_core::testutil::write_script(&path, body);
+    lumen_common::testutil::write_script(&path, body);
     path
 }
 
@@ -135,12 +137,12 @@ fn a_background_launch_runs_in_its_folder_and_leaves_the_shown_one() {
     let out = dir.join("pwd.log");
     state.set_agent_cli_status_for_test("claude", installed(&script, "2.1.0"));
     assert!(state.set_agent_env("claude", &format!("OUT_FILE={}", out.display())));
-    let cwd = state.cwd.clone();
+    let cwd = state.ws.cwd.clone();
     let focus = state.focus();
     let tabs = state.terminal_tab_count();
     let other = lumen_common::paths::canonicalize(&other).expect("canonical");
     assert!(state.launch_agent_cli_in_background(&other, "claude", "audit"));
-    assert_eq!(state.cwd, cwd);
+    assert_eq!(state.ws.cwd, cwd);
     assert_eq!(state.focus(), focus);
     assert_eq!(state.terminal_tab_count(), tabs);
     wait_for(&mut state, |_| {
@@ -169,8 +171,14 @@ fn a_background_launch_from_a_split_is_shown_in_its_folder() {
     state.set_workspace(&other);
     state.show_center(CenterTab::Terminal);
     state.tick();
-    assert!(state.term.agent.is_some(), "the agent's tab is shown");
-    assert!(state.term_panes.values().all(|pane| pane.agent.is_none()));
+    assert!(state.terms.term.agent.is_some(), "the agent's tab is shown");
+    assert!(
+        state
+            .terms
+            .term_panes
+            .values()
+            .all(|pane| pane.agent.is_none())
+    );
 }
 
 #[cfg(unix)]
@@ -382,7 +390,7 @@ fn an_idle_background_agent_tab_sleeps_and_wakes_with_the_same_conversation() {
     let workspace = lumen_common::paths::canonicalize(dir.join("workspace")).expect("workspace");
     let slug_dir = home
         .join(".claude/projects")
-        .join(agent_launch_sessions::claude_project_slug(&workspace));
+        .join(lumen_agent_history::workspace_sessions::claude_project_slug(&workspace));
     fs::create_dir_all(&slug_dir).expect("claude project dir");
     fs::write(
         slug_dir.join("sess-h1.jsonl"),
@@ -419,7 +427,7 @@ fn an_idle_background_agent_tab_sleeps_and_wakes_with_the_same_conversation() {
 
 #[test]
 fn ids_saved_by_an_earlier_version_migrate() {
-    let dir = lumen_core::testutil::temp_dir("agent-legacy-ids");
+    let dir = lumen_common::testutil::temp_dir("agent-legacy-ids");
     let data = dir.join("data");
     fs::create_dir_all(&data).expect("data");
     fs::write(
@@ -529,14 +537,34 @@ fn a_conversation_resumed_from_history_is_an_agent_tab_in_its_own_folder() {
     state.set_agent_history_source(lumen_agent_history::Source::Claude, true);
     assert!(state.resume_agent_history_session(0));
     assert_eq!(
-        state.cwd,
+        state.ws.cwd,
         lumen_common::paths::canonicalize(&project).expect("folder")
     );
     assert!(
-        state.term.agent.is_some(),
+        state.terms.term.agent.is_some(),
         "the tab is registered as an agent"
     );
     wait_for(&mut state, |_| {
         fs::read_to_string(&out).is_ok_and(|text| text.contains(id))
     });
+}
+
+#[test]
+fn an_agent_preset_is_saved_from_the_editor_and_survives_a_restart() {
+    let (mut state, dir) = fresh_state("agent-preset");
+    state.quick_editor_new();
+    state.quick_editor_toggle_agent();
+    state.quick_editor_set(QuickEditorField::Command, "Review the diff");
+    state.quick_editor_next_model();
+    state.quick_editor_next_permission();
+    state.quick_editor_submit();
+    let saved = State::new_with_data_dir(dir.join("data"))
+        .quick_commands()
+        .last()
+        .cloned()
+        .expect("preset");
+    assert!(saved.is_agent_prompt());
+    assert_eq!(saved.command, "Review the diff");
+    assert!(!saved.model.is_empty());
+    assert_eq!(saved.permission, Some(AgentPermission::Ask));
 }

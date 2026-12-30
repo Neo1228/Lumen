@@ -252,9 +252,8 @@ pub(super) fn serve(
     let tailnet_url = tailnet.as_ref().and_then(TailnetServe::pair_url);
     let pair_url = tailnet_url.clone().unwrap_or_else(|| server.pair_url());
     // A phone can only scan an address it can reach.
-    let scannable = tailnet_url
-        .clone()
-        .or_else(|| (!server.addr().ip().is_loopback()).then(|| server.pair_qr_url()));
+    let scannable =
+        tailnet_url.or_else(|| (!server.addr().ip().is_loopback()).then(|| server.pair_qr_url()));
     let banner = (|| -> std::io::Result<()> {
         if options.json_out {
             let doc = serde_json::json!({

@@ -32,17 +32,15 @@ pub(super) enum WorktreeError {
 impl std::fmt::Display for WorktreeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotRepo => f.write_str(&crate::i18n::tr("settings.not_inside_a_git_repository")),
-            Self::NoRepoName => f.write_str(&crate::i18n::tr(
+            Self::NotRepo => f.write_str(&lumen_i18n::tr("settings.not_inside_a_git_repository")),
+            Self::NoRepoName => f.write_str(&lumen_i18n::tr(
                 "korean.msg.cannot_determine_repository_name",
             )),
-            Self::Exists(path) => f.write_str(&crate::i18n::tr_with(
+            Self::Exists(path) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.worktree_path_already_exists",
                 &[("path", &path)],
             )),
-            Self::Branch => {
-                f.write_str(&crate::i18n::tr("korean.msg.invalid_worktree_branch_name"))
-            }
+            Self::Branch => f.write_str(&lumen_i18n::tr("korean.msg.invalid_worktree_branch_name")),
             Self::Failed(message) => f.write_str(message),
         }
     }
@@ -149,7 +147,7 @@ pub(super) fn create_worktree(
                 &mut sink,
             );
             if !outcome.ok {
-                log.push(crate::i18n::tr_with(
+                log.push(lumen_i18n::tr_with(
                     "korean.msg.setup_script_failed",
                     &[("a1", &outcome.command)],
                 ));
@@ -169,7 +167,7 @@ impl State {
         let rest = rest.trim_start();
         let parts: Vec<&str> = rest.split_whitespace().collect();
         let Some(action) = parts.first().copied() else {
-            self.push_system(crate::i18n::tr_source(WORKTREE_USAGE));
+            self.push_system(lumen_i18n::tr_source(WORKTREE_USAGE));
             return;
         };
         self.note_feature("git");
@@ -178,7 +176,7 @@ impl State {
             "set" | "checkpoint" => self.handle_worktree_set(&rest[action.len()..]),
             "list" | "ls" => self.git_task(&["worktree", "list"], |s, result| match result {
                 Ok(text) => s.push_system(text),
-                Err(err) => s.push_system(crate::i18n::tr_with(
+                Err(err) => s.push_system(lumen_i18n::tr_with(
                     "korean.msg.git_worktree_list_failed",
                     &[("err", &err)],
                 )),
@@ -194,15 +192,20 @@ impl State {
                 {
                     self.set_workspace(&path);
                 } else {
-                    self.push_system(crate::i18n::tr_source(WORKTREE_USAGE));
+                    self.push_system(lumen_i18n::tr_source(WORKTREE_USAGE));
                 }
             }
         }
     }
 
     fn worktree_current(&mut self) {
-        let key = self.cwd.to_string_lossy().into_owned();
-        let meta = self.workspace_meta.get(&key).cloned().unwrap_or_default();
+        let key = self.ws.cwd.to_string_lossy().into_owned();
+        let meta = self
+            .ws
+            .workspace_meta
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
         self.push_system(format!(
             "Worktree: {}\nStatus: {}\nComment: {}",
             key,
@@ -225,13 +228,13 @@ impl State {
         if target.is_absolute() {
             target
         } else {
-            self.cwd.join(target)
+            self.ws.cwd.join(target)
         }
     }
 
     fn worktree_open(&mut self, raw_path: &str) {
         if raw_path.trim_matches(['"', '\'']).is_empty() {
-            self.push_system(crate::i18n::tr("korean.msg.usage_worktree_open_path"));
+            self.push_system(lumen_i18n::tr("korean.msg.usage_worktree_open_path"));
             return;
         }
         let target = self.worktree_target(raw_path);
@@ -239,11 +242,11 @@ impl State {
             Ok(path) if path.is_dir() => {
                 self.set_workspace(&path);
             }
-            Ok(_) => self.push_system(crate::i18n::tr_with(
+            Ok(_) => self.push_system(lumen_i18n::tr_with(
                 "korean.msg.not_a_directory_2",
                 &[("target", &target.display())],
             )),
-            Err(err) => self.push_system(crate::i18n::tr_with(
+            Err(err) => self.push_system(lumen_i18n::tr_with(
                 "korean.msg.could_not_open",
                 &[("target", &target.display()), ("err", &err)],
             )),
@@ -256,8 +259,8 @@ impl State {
             self.push_system("Usage: /worktree rename <name>");
             return;
         }
-        let key = lumen_common::paths::canonicalize(&self.cwd)
-            .unwrap_or_else(|_| self.cwd.clone())
+        let key = lumen_common::paths::canonicalize(&self.ws.cwd)
+            .unwrap_or_else(|_| self.ws.cwd.clone())
             .to_string_lossy()
             .into_owned();
         self.set_workspace_title(&key, title);
@@ -271,7 +274,7 @@ impl State {
             .any(|t| *t == "--delete-branch" || *t == "--prune-branch");
         let delete_ignored = flags.contains(&"--delete-ignored");
         if path_text.trim_matches(['"', '\'']).is_empty() {
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.usage_worktree_remove_path_force_delete",
             ));
             return;
@@ -280,9 +283,9 @@ impl State {
         let canonical =
             lumen_common::paths::canonicalize(&target).unwrap_or_else(|_| target.clone());
         if canonical.starts_with(
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()),
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone()),
         ) {
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.cannot_remove_the_active_workspace_switc",
             ));
             return;
@@ -291,8 +294,8 @@ impl State {
             self.push_system(self.status.to_string());
             return;
         }
-        let cwd = self.cwd.clone();
-        let data_dir = self.data_dir.clone();
+        let cwd = self.ws.cwd.clone();
+        let data_dir = self.host.data_dir.clone();
         self.spawn_task(
             format!("git worktree remove {}", target.display()),
             move || -> Result<String, String> {
@@ -310,13 +313,13 @@ impl State {
                     let base = worktree_scan::default_base(&root);
                     let evidence = worktree_scan::evidence(&target, &base);
                     if evidence.dirty > 0 {
-                        return Err(crate::i18n::tr_with(
+                        return Err(lumen_i18n::tr_with(
                             "korean.msg.worktree_has_uncommitted_change_s_commit",
                             &[("a1", &evidence.dirty)],
                         ));
                     }
                     if entry.is_none() {
-                        return Err(crate::i18n::tr(
+                        return Err(lumen_i18n::tr(
                             "korean.msg.path_is_not_a_registered_worktree_of_thi",
                         ));
                     }
@@ -327,7 +330,7 @@ impl State {
                             let name = target.file_name().map_or_else(String::new, |name| {
                                 name.to_string_lossy().into_owned()
                             });
-                            return Err(crate::i18n::tr_with(
+                            return Err(lumen_i18n::tr_with(
                                 "git.ignored.slash",
                                 &[
                                     ("name", &name),
@@ -353,7 +356,7 @@ impl State {
                     branch
                         .filter(|name| worktree_scan::branches(&root).iter().any(|b| b == name))
                         .map(|name| {
-                            crate::i18n::tr_with(
+                            lumen_i18n::tr_with(
                                 "korean.msg.branch_kept_not_merged",
                                 &[("name", &name)],
                             )
@@ -362,7 +365,7 @@ impl State {
                 } else {
                     String::new()
                 };
-                Ok(crate::i18n::tr_with(
+                Ok(lumen_i18n::tr_with(
                     "korean.msg.removed_worktree",
                     &[("target", &target.display()), ("kept", &kept)],
                 ))
@@ -372,7 +375,7 @@ impl State {
                     s.push_system(message);
                     s.save();
                 }
-                Err(err) => s.push_system(crate::error_text::localize(&err)),
+                Err(err) => s.push_system(lumen_i18n::error_text::localize(&err)),
             },
         );
     }
@@ -381,26 +384,27 @@ impl State {
     /// UI thread; the task's result is the new worktree's path, or the message to report.
     fn worktree_new(&mut self, parts: &[&str]) {
         let Some(name) = parts.get(1).copied() else {
-            self.push_system(crate::i18n::tr("korean.msg.usage_worktree_new_name_branch"));
+            self.push_system(lumen_i18n::tr("korean.msg.usage_worktree_new_name_branch"));
             return;
         };
         if !name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
         {
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.worktree_name_may_only_contain_letters_d",
             ));
             return;
         }
-        let repo = worktree_scan::main_checkout(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let repo =
+            worktree_scan::main_checkout(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let branch = parts
             .get(2)
             .map_or_else(|| self.default_branch(&repo, name), |b| (*b).to_owned());
         let placement = self.workspace_placement();
         let home = self.home_for_settings();
         // The repository's own base (`.lumen/repo.json`) wins over the Git settings one.
-        let repo_base = worktree_scan::main_checkout(&self.cwd)
+        let repo_base = worktree_scan::main_checkout(&self.ws.cwd)
             .map(|root| lumen_workspace::repo_config::load(&root).default_base)
             .unwrap_or_default();
         let base = if repo_base.trim().is_empty() {
@@ -408,9 +412,9 @@ impl State {
         } else {
             repo_base.trim().to_owned()
         };
-        let cwd = self.cwd.clone();
-        let timeout = self.shell_timeout;
-        let data_dir = self.data_dir.clone();
+        let cwd = self.ws.cwd.clone();
+        let timeout = self.ws.shell_timeout;
+        let data_dir = self.host.data_dir.clone();
         let update_base = self.settings_ui().workflow().update_local_base_branch;
         let name = name.to_owned();
         let work_name = name.clone();
@@ -447,29 +451,29 @@ impl State {
                         session.title = format!("Worktree {name}");
                         session.updated = now_secs();
                     }
-                    s.status = StatusMessage::info(crate::i18n::tr_args(
+                    s.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.worktree_name_branch",
                         &[
                             (
                                 "name",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                             ),
                             (
                                 "branch",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&branch)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&branch)),
                             ),
                         ],
                     ));
-                    s.push_system(crate::i18n::tr_with(
+                    s.push_system(lumen_i18n::tr_with(
                         "korean.msg.created_worktree_on_branch_2",
-                        &[("a1", &s.cwd.display()), ("branch", &branch)],
+                        &[("a1", &s.ws.cwd.display()), ("branch", &branch)],
                     ));
                     if !log.is_empty() {
                         s.push_system(log.join("\n"));
                     }
                     s.save();
                 }
-                Err(err) => s.push_system(crate::error_text::localize(&err.to_string())),
+                Err(err) => s.push_system(lumen_i18n::error_text::localize(&err.to_string())),
             },
         );
     }
@@ -482,7 +486,7 @@ impl State {
         status: Option<String>,
     ) -> WorkspaceMeta {
         let key = workspace.to_string_lossy().into_owned();
-        let meta = self.workspace_meta.entry(key.clone()).or_default();
+        let meta = self.ws.workspace_meta.entry(key.clone()).or_default();
         if let Some(text) = comment {
             meta.comment = shorten(&text, 500);
         }
@@ -516,7 +520,7 @@ impl State {
                         index += 2;
                         continue;
                     }
-                    self.push_system(crate::i18n::tr(
+                    self.push_system(lumen_i18n::tr(
                         "korean.msg.usage_worktree_set_comment_text_workspac",
                     ));
                     return;
@@ -525,7 +529,7 @@ impl State {
                     if let Some(value) = tokens.get(index + 1) {
                         let clean = clean_status(value);
                         if clean.is_empty() {
-                            self.push_system(crate::i18n::tr(
+                            self.push_system(lumen_i18n::tr(
                                 "korean.msg.workspace_status_must_be_letters_digits",
                             ));
                             return;
@@ -534,7 +538,7 @@ impl State {
                         index += 2;
                         continue;
                     }
-                    self.push_system(crate::i18n::tr(
+                    self.push_system(lumen_i18n::tr(
                         "korean.msg.usage_worktree_set_comment_text_workspac_2",
                     ));
                     return;
@@ -549,19 +553,19 @@ impl State {
             comment = Some(free.join(" "));
         }
         if comment.is_none() && status.is_none() {
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.usage_worktree_set_comment_text_workspac",
             ));
             return;
         }
-        let current = self.cwd.clone();
+        let current = self.ws.cwd.clone();
         let meta = self.set_checkpoint(&current, comment, status);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.checkpoint_arg0_arg1",
             &[
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if meta.status.is_empty() {
                             "todo"
                         } else {
@@ -571,11 +575,11 @@ impl State {
                 ),
                 (
                     "arg1",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(shorten(&meta.comment, 48)))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(shorten(&meta.comment, 48)))),
                 ),
             ],
         ));
-        self.push_system(crate::i18n::tr_with(
+        self.push_system(lumen_i18n::tr_with(
             "korean.msg.checkpoint_saved",
             &[
                 (

@@ -9,8 +9,8 @@ use lumen_core::timeutil::now_secs;
 
 use crate::State;
 use crate::checkpoints::{MAX_OBJECT_BYTES, PendingFileRewind};
-use crate::i18n::{Arg, display_arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// How long a requested restore stays confirmable.
 pub(crate) const RESTORE_EXPIRY: Duration = Duration::from_secs(600);
@@ -111,7 +111,7 @@ impl State {
     }
 
     pub fn confirm_file_rewind(&mut self) -> bool {
-        let Some(rewind) = self.checkpoints.pending_rewind() else {
+        let Some(rewind) = self.chat.checkpoints.pending_rewind() else {
             self.status =
                 StatusMessage::error(tr("state.msg.no_file_restore_is_waiting_for_confirmation"));
             return false;
@@ -122,7 +122,7 @@ impl State {
             return false;
         }
         if self.store.clock.since(rewind.requested) > RESTORE_EXPIRY {
-            self.checkpoints.cancel_rewind();
+            self.chat.checkpoints.cancel_rewind();
             self.status = StatusMessage::error(tr("checkpoint.restore.expired"));
             return false;
         }
@@ -130,7 +130,7 @@ impl State {
             self.status = StatusMessage::error(tr("checkpoint.restore.busy"));
             return false;
         }
-        match self.checkpoints.confirm_rewind() {
+        match self.chat.checkpoints.confirm_rewind() {
             Ok((count, backup)) => {
                 let mut text = tr_args(
                     "a11y_i18n.plural.state.msg.restored_count_file_s_to_the_checkpoint",

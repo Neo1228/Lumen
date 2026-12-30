@@ -3,8 +3,8 @@ use crate::config::paths::{DataDirEnv, lumen_data_dir_for};
 use crate::config::provider_config::{ProviderConfig, parse_provider_config};
 use std::fs;
 
-fn fresh_home(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-home", tag).canonical()
+fn fresh_home(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-home", tag).canonical()
 }
 
 #[test]

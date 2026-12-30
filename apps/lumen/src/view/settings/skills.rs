@@ -121,7 +121,7 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 &crate::view::i18n::tr("sidebar_home.pins.settings_title"),
                 &crate::view::i18n::tr_args(
                     "sidebar_home.pins.settings_desc",
-                    &[("n", crate::state::i18n::Arg::Usize(waiting))],
+                    &[("n", lumen_i18n::Arg::Usize(waiting))],
                 ),
                 vec![action_button(state, kp, "skills.changed", "Open", |s| {
                     s.open_skills_page();
@@ -153,8 +153,8 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 crate::view::i18n::tr_args(
                     "korean.settings.digest_commit",
                     &[
-                        ("digest", crate::state::i18n::Arg::Str(&digest)),
-                        ("commit", crate::state::i18n::Arg::Str(&record.commit)),
+                        ("digest", lumen_i18n::Arg::Str(&digest)),
+                        ("commit", lumen_i18n::Arg::Str(&record.commit)),
                     ],
                 )
             };

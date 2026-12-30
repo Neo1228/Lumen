@@ -22,7 +22,8 @@ impl State {
 
     /// Whether the editable buffer sits in the right-hand pane of the open split.
     pub fn split_editor_on_right(&self) -> bool {
-        self.tools
+        self.code
+            .tools
             .tabs
             .split
             .as_ref()
@@ -51,10 +52,14 @@ impl State {
 
     /// Caret (line, column) when `path` is the buffer being edited, for the split's caret mark.
     pub(super) fn split_caret_for(&self, path: &str) -> Option<(usize, usize)> {
-        if !self.edit_mode {
+        if !self.code.edit_mode {
             return None;
         }
-        let editor = self.editor.as_ref().filter(|editor| editor.path == path)?;
+        let editor = self
+            .code
+            .editor
+            .as_ref()
+            .filter(|editor| editor.path == path)?;
         let caret = boundary::floor(&editor.text, editor.cursor);
         let before = &editor.text[..caret];
         let line = before.matches('\n').count();
@@ -66,7 +71,7 @@ impl State {
     /// the same file or the split buffer is not an open tab.
     fn swap_split_with_primary(&mut self) -> bool {
         let Some((split_path, split_scroll, sync, right)) =
-            self.tools.tabs.split.as_ref().map(|split| {
+            self.code.tools.tabs.split.as_ref().map(|split| {
                 (
                     split.viewer.path.clone(),
                     split.scroll,
@@ -77,7 +82,12 @@ impl State {
         else {
             return false;
         };
-        let Some(prev_path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) else {
+        let Some(prev_path) = self
+            .preview
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.path.clone())
+        else {
             return false;
         };
         if prev_path == split_path {
@@ -86,16 +96,22 @@ impl State {
         let Some(index) = self.editor_tab_for_path(&split_path) else {
             return false;
         };
-        let prev_scroll = self.viewer_scroll;
+        let prev_scroll = self.preview.viewer_scroll;
         let shown_scroll = if sync { prev_scroll } else { split_scroll };
         self.switch_editor_tab(index);
-        if self.viewer.as_ref().map(|viewer| viewer.path.as_str()) != Some(split_path.as_str()) {
+        if self
+            .preview
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.path.as_str())
+            != Some(split_path.as_str())
+        {
             return false;
         }
         self.split_show_path(&prev_path);
         let max = self.max_viewer_scroll();
-        self.viewer_scroll = shown_scroll.clamp(0.0, max);
-        if let Some(split) = self.tools.tabs.split.as_mut() {
+        self.preview.viewer_scroll = shown_scroll.clamp(0.0, max);
+        if let Some(split) = self.code.tools.tabs.split.as_mut() {
             split.scroll = prev_scroll;
             split.focused = false;
             split.editor_right = !right;
@@ -115,12 +131,13 @@ impl State {
     /// A press on line `line` of the split pane: focus it and, while editing, put the caret under
     /// the pointer.
     pub fn split_line_press(&mut self, line: usize) {
-        let rel = self.pointer.0 - self.split_text_left();
+        let rel = self.frame.pointer.0 - self.split_text_left();
         self.activate_split_pane();
-        if !self.edit_mode {
+        if !self.code.edit_mode {
             return;
         }
         let Some(offset) = self
+            .code
             .editor
             .as_ref()
             .and_then(|editor| offset_in_line(&editor.text, line, rel))
@@ -132,10 +149,16 @@ impl State {
 
     /// While the split pane has the keyboard on the shared buffer, keep the caret row visible there.
     pub(super) fn split_follow_caret(&mut self) {
-        let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) else {
+        let Some(path) = self
+            .preview
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.path.clone())
+        else {
             return;
         };
         let focused_same = self
+            .code
             .tools
             .tabs
             .split
@@ -150,12 +173,13 @@ impl State {
         let row = self.split_row_height();
         let max = self.max_split_scroll();
         let sync = self
+            .code
             .tools
             .tabs
             .split
             .as_ref()
             .is_some_and(|split| split.scroll_sync);
-        let Some(split) = self.tools.tabs.split.as_mut() else {
+        let Some(split) = self.code.tools.tabs.split.as_mut() else {
             return;
         };
         let view_h = split.view_h.get().max(row);

@@ -109,3 +109,44 @@ fn gradient_paints_resolve_instead_of_falling_back_to_black() {
         at(2, 32)
     );
 }
+
+#[test]
+fn an_off_centre_glyph_is_centred_on_whole_pixels_and_keeps_its_size() {
+    let svg = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 2h8v8h-8z"/></svg>"#;
+    let Some(ink) = icon_ink(svg) else {
+        assert!(false, "no ink");
+        return;
+    };
+    let placement = ink.placement(48.0, 48.0);
+    assert_eq!(
+        (placement.scale, placement.dx, placement.dy),
+        (1.0, 12.0, 12.0)
+    );
+}
+
+#[test]
+fn ink_past_the_view_box_shrinks_to_fit_and_marked_glyphs_stay() {
+    let svg = r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="4"><path d="M0 12h24"/><path d="M12 0v24"/></svg>"#;
+    let big = icon_ink(svg).map(|ink| ink.placement(24.0, 24.0));
+    assert!(big.is_some_and(|p| p.scale <= 1.0));
+    let data = rasterize_icon(
+        r#"<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="currentColor"/></svg>"#,
+        32,
+        32,
+        Color::rgb(255, 255, 255),
+        Placement {
+            scale: 0.75,
+            dx: 0.0,
+            dy: 0.0,
+        },
+    );
+    let Some(data) = data else {
+        assert!(false, "rasterize failed");
+        return;
+    };
+    assert_eq!(pixel(&data, 32, 1, 16)[3], 0);
+    assert_eq!(pixel(&data, 32, 16, 16)[3], 255);
+
+    let marked = r#"<svg data-optical="" viewBox="0 0 24 24" stroke="currentColor"><path d="M2 2h8"/></svg>"#;
+    assert!(icon_ink(marked).is_some_and(|ink| ink.placement(48.0, 48.0) == Placement::AUTHORED));
+}

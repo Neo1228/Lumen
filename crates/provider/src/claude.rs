@@ -1,13 +1,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use lumen_agents::launch::running_as_root;
 use lumen_common::ToolStatus;
 use serde_json::Value;
 
 use crate::config::{
     ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt, truncate_bytes, truncate_chars,
 };
-use crate::emit::{cancelled, check_cancel, fail, refuse_unapprovable};
+use crate::decide::{Decision, decide};
+use crate::emit::{cancelled, check_cancel, fail, unapprovable};
 use crate::openai::MAX_RESPONSE_BYTES;
 use crate::process::StreamingChild;
 use crate::types::{
@@ -87,26 +89,6 @@ pub(crate) fn command_args(request: &ChatRequest) -> Vec<String> {
         "--permission-mode".to_string(),
         permission_mode(request.mode).to_string(),
     ]
-}
-
-/// True when the current process runs as root (Unix).
-pub(crate) fn running_as_root() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::MetadataExt;
-        std::fs::metadata("/proc/self").is_ok_and(|meta| meta.uid() == 0)
-    }
-    #[cfg(all(unix, not(target_os = "linux")))]
-    {
-        lumen_common::proc::command("id")
-            .arg("-u")
-            .output()
-            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
 }
 
 fn sandbox_declared() -> bool {
@@ -629,6 +611,13 @@ impl ClaudeParser {
             if cost_usd == 0.0 {
                 cost_usd = value_f64(value.get("total_cost_usd"));
             }
+            if let Some(tokens) = usage
+                .get("cache_creation_input_tokens")
+                .and_then(Value::as_u64)
+                .filter(|tokens| *tokens > 0)
+            {
+                emit(ChatEvent::CacheWrite { tokens });
+            }
             emit(ChatEvent::Usage {
                 input_tokens: numbers.input_tokens,
                 output_tokens: numbers.output_tokens,
@@ -732,8 +721,11 @@ pub(crate) fn send_claude(
     if request.approval.is_some() {
         return crate::agentproto::claude::send_claude_stream(executable, request, emit);
     }
-    if let Err(err) = refuse_unapprovable(request, "Claude Code") {
-        return fail(emit, err);
+    // One-shot nothing can be answered, and Build and Accept edits run as `acceptEdits`, which
+    // edits unasked: only Plan and full access may run without a hook.
+    let plan = request.mode == HarnessMode::Plan;
+    if decide(request.mode, false, plan, false) == Decision::Refuse {
+        return fail(emit, unapprovable("Claude Code"));
     }
     let prompt = crate::config::slash_command(&request.messages).map_or_else(
         || build_prompt(&request.system, &request.messages, PROMPT_HISTORY),

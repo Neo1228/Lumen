@@ -131,7 +131,7 @@ pub struct SetupSummary {
 }
 
 fn git(path: &Path, args: &[&str]) -> Result<(Option<i32>, String, String), WorkspaceError> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(path)
@@ -189,7 +189,7 @@ fn failure_reason(stderr: &str) -> &str {
 
 /// Parse `git worktree list --porcelain`.
 #[must_use]
-pub fn parse_porcelain(text: &str) -> Vec<WorktreeEntry> {
+pub(crate) fn parse_porcelain(text: &str) -> Vec<WorktreeEntry> {
     let mut out = Vec::new();
     let mut current: Option<WorktreeEntry> = None;
     for line in text.lines() {
@@ -417,7 +417,7 @@ fn never_committed(path: &Path) -> bool {
 /// Stdout of `git -C path args` fed `input` on stdin; `None` when git fails.
 fn git_with_input(path: &Path, args: &[&str], input: &str) -> Option<String> {
     use std::io::Write;
-    let mut child = proc::command("git")
+    let mut child = proc::git_command()
         .arg("-C")
         .arg(path)
         .args(args)
@@ -866,7 +866,7 @@ pub fn blame_line(root: &Path, file: &Path, line: usize) -> Option<Blame> {
 /// Bytes of `file` (workspace-relative) at `HEAD`; `None` for an untracked file or a failure.
 #[must_use]
 pub fn head_file_bytes(root: &Path, file: &str) -> Option<Vec<u8>> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(root)
@@ -893,7 +893,7 @@ pub fn head_file_bytes(root: &Path, file: &str) -> Option<Vec<u8>> {
 
 /// Parse `git blame --porcelain` for one line.
 #[must_use]
-pub fn parse_blame(text: &str) -> Option<Blame> {
+pub(crate) fn parse_blame(text: &str) -> Option<Blame> {
     let first = text.lines().next()?;
     let sha = first.split_whitespace().next()?;
     let mut blame = Blame {
@@ -945,11 +945,11 @@ mod tests {
 
     fn run_git(dir: &Path, args: &[&str]) {
         let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@test.local"];
-        lumen_core::testutil::git(dir, &[&identity[..], args].concat());
+        lumen_common::testutil::git(dir, &[&identity[..], args].concat());
     }
 
     fn git_out(dir: &Path, args: &[&str]) -> String {
-        lumen_core::testutil::git(dir, args)
+        lumen_common::testutil::git(dir, args)
     }
 
     fn init_repo(root: &Path) {
@@ -971,7 +971,7 @@ mod tests {
 
     #[test]
     fn update_local_base_fast_forwards_only_a_clean_branch() {
-        let dir = crate::test_dir::TestDir::new("scan-update-base");
+        let dir = lumen_common::testutil::TestDir::new("scan-update-base");
         let origin = dir.join("origin");
         init_repo(&origin);
         let root = dir.join("clone");
@@ -1001,7 +1001,7 @@ mod tests {
 
     #[test]
     fn evidence_detects_an_ancestor_merge() {
-        let dir = crate::test_dir::TestDir::new("scan-merge-ancestor");
+        let dir = lumen_common::testutil::TestDir::new("scan-merge-ancestor");
         let root = dir.join("repo");
         init_repo(&root);
         run_git(&root, &["checkout", "-q", "-b", "feat"]);
@@ -1019,7 +1019,7 @@ mod tests {
 
     #[test]
     fn evidence_does_not_call_a_branch_without_commits_merged() {
-        let dir = crate::test_dir::TestDir::new("scan-no-commits");
+        let dir = lumen_common::testutil::TestDir::new("scan-no-commits");
         let root = dir.join("repo");
         init_repo(&root);
         run_git(&root, &["checkout", "-q", "-b", "fresh"]);
@@ -1030,7 +1030,7 @@ mod tests {
 
     #[test]
     fn evidence_leaves_unmerged_work_unmerged() {
-        let dir = crate::test_dir::TestDir::new("scan-merge-none");
+        let dir = lumen_common::testutil::TestDir::new("scan-merge-none");
         let root = dir.join("repo");
         init_repo(&root);
         run_git(&root, &["checkout", "-q", "-b", "feat"]);
@@ -1046,7 +1046,7 @@ mod tests {
 
     #[test]
     fn create_applies_sparse_checkout_and_copies_include_globs() {
-        let dir = crate::test_dir::TestDir::new("scan-sparse");
+        let dir = lumen_common::testutil::TestDir::new("scan-sparse");
         let root = dir.join("repo");
         init_repo(&root);
         assert!(fs::write(root.join(".env.local"), "SECRET=1\n").is_ok());

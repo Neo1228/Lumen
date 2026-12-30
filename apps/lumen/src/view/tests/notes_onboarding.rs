@@ -150,7 +150,7 @@ fn notes_tab_lists_notes_and_opens_them_with_live_split() {
     // Open plan.md so the split preview shows its text.
     runtime.state_mut().open_note("plan.md");
     // The file is read on a worker: wait by deadline, not by a count of yields.
-    lumen_core::testutil::wait_for("the note to open in the editor", || {
+    lumen_common::testutil::wait_for("the note to open in the editor", || {
         runtime.state_mut().tick();
         runtime.state().inspector().edit_mode
     });

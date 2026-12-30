@@ -68,7 +68,7 @@ Claude Code, Codex and every ACP agent run behind their own machine protocols, s
 
 - **Subagents** (Claude Code's Task/Agent tool): their messages and tool calls are listed under the call that runs them, never mixed into the reply. A collapsed running task shows its latest step; **Stop this subagent** ends that task and the turn goes on.
 - **Slash commands** that are not Lumen's go to the agent as typed (`/review`, your `~/.claude/commands`, plugin commands), and the suggestion list includes the commands the agent reports.
-- **Approvals** use the normal approval card. An agent that can remember a choice adds an **Always allow …** button; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). In `auto` approvals the agent's tool calls are approved but questions and plan reviews still ask you.
+- **Approvals** use the normal approval card. An agent that can remember a choice adds an **Always allow …** button; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). In `auto` approvals the agent's tool calls are approved but questions and plan reviews still ask you. In **Build** and **Accept edits**, Codex asks before each command and patch; Codex older than 0.149 still runs commands it considers safe without asking.
 - **Question card**: tabs per question, numbered options (press `1`–`9` while the composer is empty), multi-select, and a typed answer from the composer (Enter). A single choice moves to the next unanswered question; **Submit answers** (or Enter) sends them. Answered cards leave an `ask_user` row in the transcript.
 - **Plan review card**: the plan the agent proposes (Claude `ExitPlanMode`, ACP plan approval). **Approve plan** (Enter with an empty composer) lets it start; **Keep planning** sends the composer text back as feedback.
 - **Files and commands**: `fs/*` is confined to the workspace (no `..`, no symlink escapes, no writes inside `.git`); writes show a diff approval first unless you already approved an edit this turn, and are refused in Plan mode. `terminal/*` runs the requested program with its arguments directly (never through a shell string), with bounded output, after an approval.
@@ -160,7 +160,7 @@ Runs nobody watches (headless, automations without an approval channel, bots) ge
 File-editing calls open an approval card with the real diff before anything is written:
 
 - Switch between inline and split diff rows with the **Inline** / **Split** button; colours, gutters and syntax highlighting match the Source Control diff viewer.
-- Use **Deny file** / **Allow file** on a file header and **Skip** / **Allow** on each hunk header. The primary button approves the current selection; deny everything with **Deny**.
+- Use **Deny file** / **Allow file** on a file header and **Skip** / **Allow** on each hunk header. The primary button approves the current selection. To say no to everything, press **Skip this step**, which tells the agent to go on without it (the Deny key only denies); **Try another way** says no and asks for a different approach, and **Stop run** ends the turn.
 - When the selection is partial, only the approved preview hunks are applied. A file that changed after the preview is rejected so the model can re-read it.
 - A truncated preview (very large patch) is decided as a whole.
 
@@ -168,7 +168,7 @@ File-editing calls open an approval card with the real diff before anything is w
 
 After a turn that edited files, the assistant message shows the changed-files list with per-file actions and line totals.
 
-- **Restore files** asks for confirmation on that turn's card; **Confirm restore** / **Cancel** complete or drop the rollback.
+- **Undo changes** on the latest turn's card puts the files back to how they were before it; on an earlier card, **Undo from here** takes that turn and all later ones back. The card lists what each file gets, then **Confirm undo** / **Cancel**. `/rewind files [n]` instead restores to the end of a turn.
 - Checkpoints snapshot every file an editing tool changed (created, modified or deleted) as content-addressed objects under `<data dir>/checkpoints/`, bounded to 200 turns, 200 files per turn, 2 MiB per object and 64 MiB of objects. Larger files are still listed but cannot be rolled back. `run_command` also snapshots workspace files before and after the command with a bounded walk (skipping `.git`, `.lumen`, dependency and build folders), so files a shell command creates, edits or deletes are rolled back with the turn.
 - Restoring validates every relative path and refuses symlinks, `..`, absolute paths, and protected `.git` / `.lumen` targets. Files created after the chosen turn are removed and files deleted before it are restored.
 
@@ -180,7 +180,7 @@ After a turn that edited files, the assistant message shows the changed-files li
 
 ## Queued messages
 
-While a turn runs, `Enter` queues the draft instead of sending it. Queued prompts appear as cards above the composer, first to send first, with a numbered row each (a prompt with more lines shows `+N lines`; hover shows the whole text). Each row has buttons to **send now** (stops the running reply and starts that prompt at once), **edit** (moves the text back into the composer, ahead of any draft already there), **move up**, **move down** (hidden when only one prompt is queued) and **remove**. The card lists four rows and then `+N more queued`; at most 32 prompts wait.
+While a turn runs, `Enter` queues the draft instead of sending it. Queued prompts appear as cards above the composer, first to send first, with a numbered row each (a prompt with more lines shows `+N lines`; hover shows the whole text). Each row has buttons to **send now** (stops the running reply and starts that prompt at once), **edit** (moves the text back into the composer, ahead of any draft already there), **move up**, **move down** (hidden when only one prompt is queued) and **remove**. The card lists up to six rows and then `+N more`. A window too short for all of them lists fewer: `+N more` then turns to the next page, and **Back to start** returns. The composer always stays in the window. At most 32 prompts wait.
 
 ## Large pastes
 

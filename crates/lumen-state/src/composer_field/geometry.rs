@@ -10,15 +10,16 @@ impl State {
     // ---- geometry ----------------------------------------------------------------------------
 
     pub(super) fn draft_display(&self) -> (String, usize) {
-        let cursor = crate::util::clamp_boundary(&self.draft, self.cursor);
-        if self.preedit.is_empty() {
-            return (self.draft.clone(), cursor);
+        let cursor = crate::util::clamp_boundary(&self.composer.draft, self.composer.cursor);
+        if self.composer.preedit.is_empty() {
+            return (self.composer.draft.clone(), cursor);
         }
-        let mut display = String::with_capacity(self.draft.len() + self.preedit.len());
-        display.push_str(&self.draft[..cursor]);
-        display.push_str(&self.preedit);
-        display.push_str(&self.draft[cursor..]);
-        (display, cursor + self.preedit.len())
+        let mut display =
+            String::with_capacity(self.composer.draft.len() + self.composer.preedit.len());
+        display.push_str(&self.composer.draft[..cursor]);
+        display.push_str(&self.composer.preedit);
+        display.push_str(&self.composer.draft[cursor..]);
+        (display, cursor + self.composer.preedit.len())
     }
 
     /// Geometry of the composer for a lane `lane_w` wide in a pane `pane_h` tall (the view's
@@ -35,29 +36,34 @@ impl State {
         let geometry = ComposerGeometry::new(display, lane_w, pane_h)
             .with_chips(self.composer_chips_h())
             .with_banner(self.composer_banner_h(lane_w));
-        let preedit = (!self.preedit.is_empty()).then(|| caret - self.preedit.len()..caret);
-        let selection = if self.preedit.is_empty() {
+        let preedit =
+            (!self.composer.preedit.is_empty()).then(|| caret - self.composer.preedit.len()..caret);
+        let selection = if self.composer.preedit.is_empty() {
             self.fields_selection()
         } else {
             None
         };
-        let scroll = self.fields.scroll.clamp(0.0, geometry.max_scroll());
+        let scroll = self
+            .composer
+            .fields
+            .scroll
+            .clamp(0.0, geometry.max_scroll());
         ComposerPaint {
             geometry,
             selection,
             preedit,
             caret,
             caret_visible: self.focus() == FocusArea::Chat
-                && self.picker == PickerKind::None
-                && !self.searching
+                && self.palette.picker == PickerKind::None
+                && !self.chats.searching
                 && !self.chat_find_is_open(),
             scroll,
         }
     }
 
     pub(super) fn fields_selection(&self) -> Option<std::ops::Range<usize>> {
-        let cursor = crate::util::clamp_boundary(&self.draft, self.cursor);
-        let anchor = self.fields.draft.anchor_if_caret_at(cursor)?;
+        let cursor = crate::util::clamp_boundary(&self.composer.draft, self.composer.cursor);
+        let anchor = self.composer.fields.draft.anchor_if_caret_at(cursor)?;
         Some(anchor.min(cursor)..anchor.max(cursor))
     }
 
@@ -70,9 +76,10 @@ impl State {
         }
         let widths = self.layout_widths();
         let card_w = (widths.main - if widths.inspector > 0.0 { 0.0 } else { 6.0 }).max(320.0);
-        let card_h =
-            (self.viewport.1.max(200.0) - self.status_bar_h() - lumen_core::layout::APP_HEADER_H)
-                .max(220.0);
+        let card_h = (self.layout.viewport.1.max(200.0)
+            - self.status_bar_h()
+            - lumen_core::layout::APP_HEADER_H)
+            .max(220.0);
         let body_h = card_h.max(180.0);
         let geometry = self.dock().group_rects(
             lumen_core::dock::DockRect {
@@ -124,7 +131,11 @@ impl State {
             .display
             .get(line.start..caret.clamp(line.start, line.end))
             .unwrap_or("");
-        let scroll = self.fields.scroll.clamp(0.0, geometry.max_scroll());
+        let scroll = self
+            .composer
+            .fields
+            .scroll
+            .clamp(0.0, geometry.max_scroll());
         Some((
             boxed.text_left + composer_measure(prefix),
             boxed.text_top + line_index as f32 * COMPOSER_LINE_H - scroll,
@@ -149,7 +160,11 @@ impl State {
     /// Byte offset in the draft nearest to the screen point.
     pub(super) fn composer_index_at(&self, x: f32, y: f32) -> Option<usize> {
         let (boxed, geometry) = self.composer_box()?;
-        let scroll = self.fields.scroll.clamp(0.0, geometry.max_scroll());
+        let scroll = self
+            .composer
+            .fields
+            .scroll
+            .clamp(0.0, geometry.max_scroll());
         let row = ((y - boxed.text_top + scroll) / COMPOSER_LINE_H).floor();
         let row = if row.is_finite() {
             row.max(0.0) as usize
@@ -163,8 +178,8 @@ impl State {
             x - boxed.text_left,
             &composer_measure,
         );
-        let cursor = crate::util::clamp_boundary(&self.draft, self.cursor);
-        let plen = self.preedit.len();
+        let cursor = crate::util::clamp_boundary(&self.composer.draft, self.composer.cursor);
+        let plen = self.composer.preedit.len();
         Some(if plen == 0 || display_index <= cursor {
             display_index
         } else if display_index < cursor + plen {
@@ -180,7 +195,7 @@ impl State {
             return;
         };
         let caret = self.draft_display().1;
-        self.fields.scroll = geometry.scroll_to_caret(self.fields.scroll, caret);
+        self.composer.fields.scroll = geometry.scroll_to_caret(self.composer.fields.scroll, caret);
     }
 
     /// Scroll the composer field by the wheel (`delta` > 0 scrolls up). `true` when the pointer
@@ -195,7 +210,8 @@ impl State {
         if geometry.max_scroll() <= 0.0 {
             return false;
         }
-        self.fields.scroll = (self.fields.scroll - delta).clamp(0.0, geometry.max_scroll());
+        self.composer.fields.scroll =
+            (self.composer.fields.scroll - delta).clamp(0.0, geometry.max_scroll());
         true
     }
 }

@@ -17,4 +17,4 @@ See [Computer use](../../docs/guide/computer-use.md) and the [crate layout](../.
 
 ## Dependencies
 
-`serde`, `serde_json`, `png`; macOS: `core-foundation`, `core-graphics`; Linux: `x11rb`; Linux and Windows: `enigo`, `xcap`.
+`lumen-common`, `serde`, `serde_json`, `png`; macOS: `core-foundation`, `core-graphics`; Linux: `x11rb`; Linux and Windows: `enigo`, `xcap`.

@@ -7,10 +7,7 @@ mod actions;
 mod check_log;
 pub(crate) mod edit;
 mod lifecycle;
-mod merge_state;
-mod model;
 mod projects;
-mod query;
 mod review;
 mod scroll;
 mod task_page;
@@ -18,16 +15,20 @@ mod tasks;
 #[cfg(test)]
 mod tests;
 
-pub use self::edit::{PrEditField, PrEditScope, PrEditor, ReactSpot};
+use lumen_integrations::forge::pages::model;
+
 pub use self::lifecycle::PrLifecycle;
-pub use self::merge_state::{
-    AutoMerge, MergeButton, MergeDecision, MergeTone, ReviewKind, merge_decision, review_kind,
-};
-pub(crate) use self::model::ForgeUi;
-pub use self::model::{
+pub use lumen_integrations::forge::pages::editor::{PrEditField, PrEditScope, PrEditor, ReactSpot};
+pub use lumen_integrations::forge::pages::model::{
     CheckLog, ChecksPanel, PrDiff, PrDraft, PrDraftTarget, PrFileView, PrFilesState, PrLoad,
     PrPage, PrTab, ProjectCellEdit, ProjectInputFocus, ProjectsPage, TaskKindFilter, TaskRepo,
     TaskSourceFilter, TaskStateFilter, TasksPage,
 };
-pub(crate) use self::query::preset_query;
-pub use self::query::{QueryState, TaskQuery, parse_task_query};
+
+/// All forge page state owned by [`State`].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ForgeUi {
+    pub tasks: TasksPage,
+    pub pr: PrPage,
+    pub checks: ChecksPanel,
+}

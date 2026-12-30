@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
 /// Methods answered from a published snapshot.
-pub const SNAPSHOT_METHODS: [&str; 8] = [
+pub(crate) const SNAPSHOT_METHODS: [&str; 8] = [
     "workspace.readContext",
     "workspace.list",
     "terminal.list",
@@ -20,7 +20,7 @@ pub const SNAPSHOT_METHODS: [&str; 8] = [
 ];
 
 /// Methods that become an action for the app to perform.
-pub const EFFECT_METHODS: [&str; 17] = [
+pub(crate) const EFFECT_METHODS: [&str; 17] = [
     "notifications.show",
     "terminal.sendText",
     "terminal.create",

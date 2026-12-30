@@ -1,12 +1,12 @@
 //! Header of the inspector's file viewer: title row, mode controls and the `N lines · size` note.
 
-use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::theme_tokens::SPACE_XL_PLUS;
+use crate::view::theme::{ICON_MD, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
 use crate::icons::{self, AppIcon};
 use crate::state::BarKind;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -16,8 +16,10 @@ use crate::view::theme::{
     edges, muted, over, sidebar_surface,
 };
 use crate::view::widgets::{
-    fixed_label, hairline, icon_button, is_hovered, small_button, small_button_with_icon, spacer,
+    badge_pill, fixed_label, hairline, icon_button, is_hovered, small_button,
+    small_button_with_icon, spacer,
 };
+use lumen_i18n::Arg;
 /// `N lines · size · flags` summary of the open file, as shown under its path.
 pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
     state
@@ -125,7 +127,7 @@ pub(in crate::view) fn centre_viewer_footer(state: &State, width: f32) -> El {
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H - 1.0))
-                .padding(edges(14.0, 0.0, 14.0, 0.0))
+                .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_XL_PLUS, 0.0))
                 .align(Align::Center)
                 .child(viewer_meta_row(state, &meta, false, false, None)),
         )
@@ -237,7 +239,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H - 1.0))
                     .fill(t().editor_surface)
-                    .padding(edges(14.0, 0.0, 8.0, 0.0))
+                    .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(title_row),
             )
@@ -253,14 +255,14 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(36.0))
                 .fill(sidebar_surface())
-                .padding(Edges::xy(10.0, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(title_row),
         )
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(38.0))
-                .padding(edges(10.0, 4.0, 10.0, 4.0))
+                .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_XS))
                 .align(Align::Center)
                 .child(meta_row),
         )
@@ -343,7 +345,7 @@ fn viewer_title_row(
     let mut row1 = row()
         .size(Size::Grow(1.0), Size::Fixed(30.0))
         .padding(edges(0.0, 0.0, controls_inset, 0.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .then_if(!centre, |row_el| {
             row_el.child(
@@ -417,7 +419,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
     let mut cluster = row()
         .key("viewer.modes")
         .size(Size::Fixed(cluster_w), Size::Fixed(24.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center);
     if state.inspector().edit_mode {
         let dirty = state.inspector().editor.is_some_and(|editor| editor.dirty);
@@ -429,7 +431,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                         AppIcon::Play,
                         "viewer.notebook.run_cell",
                         &tr("editor_files.notebook.run_cell"),
-                        14.0,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(State::notebook_run_at_caret),
@@ -441,7 +443,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                     AppIcon::Search,
                     "viewer.find",
                     &tr("inspector.viewer.find_in_file"),
-                    14.0,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(|s: &mut State| s.open_editor_bar(BarKind::Find)),
@@ -470,7 +472,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                     AppIcon::Refresh,
                     "viewer.reload",
                     &tr("inspector.viewer.reload_file"),
-                    14.0,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(|s: &mut State| s.reload_editor()),
@@ -570,7 +572,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                     .center()
                     .child(El::icon(
                         icons::svg(AppIcon::LayoutGrid),
-                        ICON_SM,
+                        ICON_MD,
                         if table_on { accent() } else { muted() },
                     )),
                 |s: &mut State| s.toggle_table_view(),
@@ -593,7 +595,7 @@ fn viewer_segment(
     crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new(key, label, icons::svg(icon))
-            .icon_size(13.0)
+            .icon_size(ICON_MD)
             .ink(if active { accent() } else { muted() })
             .fill(if active {
                 fg_u8(ALPHA_HOVER)
@@ -647,7 +649,7 @@ fn viewer_wrap_button(state: &State) -> El {
         AppIcon::WrapText,
         "viewer.wrap",
         &label,
-        14.0,
+        ICON_MD,
         if on { accent() } else { muted() },
     )
     .checked(on)
@@ -663,7 +665,7 @@ fn inspector_close_button(state: &State) -> El {
         AppIcon::Close,
         "inspector.close",
         &tr("inspector.files.close_inspector"),
-        14.0,
+        ICON_MD,
         muted(),
     )
     .on_press(|s: &mut State| s.toggle_inspector())
@@ -680,7 +682,7 @@ fn viewer_meta_row(
     let compact = modes.is_some();
     let mut row2 = row()
         .size(Size::Grow(1.0), Size::Fixed(30.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center);
     if let Some(modes) = modes {
         row2 = row2.child(modes);
@@ -692,17 +694,22 @@ fn viewer_meta_row(
         .child(spacer())
         .then_if(viewer_read_only_label(state).is_some(), |row_el| {
             let label = viewer_read_only_label(state).unwrap_or_default();
-            let w = (text_width_px(&label, FS_CAPTION, false) + 16.0).ceil();
             row_el.child(
-                row()
-                    .key("viewer.readonly")
-                    .role("status")
-                    .label(label.clone())
-                    .size(Size::Fixed(w), Size::Fixed(20.0))
-                    .fill(fg_u8(ALPHA_SOFT))
-                    .radius(RADIUS_SM)
-                    .center()
-                    .child(El::text(label, FS_CAPTION, muted())),
+                badge_pill(
+                    &label,
+                    FS_CAPTION,
+                    false,
+                    muted(),
+                    fg_u8(ALPHA_SOFT),
+                    None,
+                    SPACE_MD,
+                    20.0,
+                    RADIUS_SM,
+                    None,
+                )
+                .key("viewer.readonly")
+                .role("status")
+                .label(label.clone()),
             )
         })
         .child(
@@ -712,7 +719,7 @@ fn viewer_meta_row(
                     AppIcon::Copy,
                     "viewer.copy",
                     &tr("inspector.viewer.copy_file"),
-                    14.0,
+                    ICON_MD,
                     muted(),
                 )
             } else {

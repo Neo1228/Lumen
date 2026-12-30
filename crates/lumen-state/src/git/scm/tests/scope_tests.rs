@@ -5,9 +5,10 @@ use std::path::Path;
 
 use super::{git, open_panel, seeded, settle, wait_until, write};
 use crate::State;
-use crate::git::DiffSource;
-use crate::git::scm::depth::{HistoryLoad, ScmView};
-use crate::git::scm::{ChangeScope, ScmArea, ScmRow};
+use crate::git::scm::{ChangeScope, ScmRow};
+use lumen_git::diff::DiffSource;
+use lumen_git::scm::ScmArea;
+use lumen_git::scm::history::{HistoryLoad, ScmView};
 
 fn commit_file(dir: &Path, name: &str, text: &str, message: &str) {
     write(dir, name, text);
@@ -74,7 +75,7 @@ fn scopes_narrow_the_list_and_pick_the_diff_source() {
     wait_until(&mut state, "diff", |s| {
         s.diff().is_some_and(|d| {
             d.source == DiffSource::Commit("HEAD".to_owned())
-                && d.load == crate::git::DiffLoad::Ready
+                && d.load == lumen_git::diff::DiffLoad::Ready
         })
     });
     assert!(
@@ -93,9 +94,9 @@ fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
     open_panel(&mut state);
     state.new_session();
     let session = state.active_session().expect("session").id.clone();
-    let cwd = state.cwd.clone();
-    state.checkpoints.begin_turn(&session, 0, &cwd);
-    state.checkpoints.record_change(
+    let cwd = state.ws.cwd.clone();
+    state.chat.checkpoints.begin_turn(&session, 0, &cwd);
+    state.chat.checkpoints.record_change(
         &session,
         lumen_provider::FileChange {
             path: "turn.txt".into(),
@@ -106,7 +107,7 @@ fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
             executable: false,
         },
     );
-    state.checkpoints.commit_turn(&session);
+    state.chat.checkpoints.commit_turn(&session);
     write(&repo.0, "turn.txt", "new\n");
     settle(&mut state);
     state.scm_set_scope(ChangeScope::LastTurn);
@@ -122,7 +123,7 @@ fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
     state.scm_open_entry(&entry);
     wait_until(&mut state, "turn diff", |s| {
         s.diff().is_some_and(|d| {
-            matches!(d.source, DiffSource::Turn(_)) && d.load == crate::git::DiffLoad::Ready
+            matches!(d.source, DiffSource::Turn(_)) && d.load == lumen_git::diff::DiffLoad::Ready
         })
     });
     let lines = &state.diff().expect("diff").lines;
@@ -167,7 +168,8 @@ fn a_range_of_commits_lists_their_combined_files() {
     state.scm_open_entry(&entry);
     wait_until(&mut state, "range diff", |s| {
         s.diff().is_some_and(|d| {
-            matches!(d.source, DiffSource::Range { .. }) && d.load == crate::git::DiffLoad::Ready
+            matches!(d.source, DiffSource::Range { .. })
+                && d.load == lumen_git::diff::DiffLoad::Ready
         })
     });
     // Back to everything: the sections return and the commit scope's files are gone.

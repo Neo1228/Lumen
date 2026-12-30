@@ -26,7 +26,7 @@ fn tree_signature_tracks_only_accessibility_relevant_changes() {
     assert_ne!(tree_signature(&scene, None, (500, 300), 1.0), base);
     scene.hits[0].label = Some("Opened".into());
     assert_ne!(tree_signature(&scene, None, (400, 300), 1.0), base);
-    scene.hits[0].label = item.label.clone();
+    scene.hits[0].label = item.label;
     scene.hits[0].rect = LogicalRect::new(11.0, 20.0, 80.0, 30.0);
     assert_ne!(tree_signature(&scene, None, (400, 300), 1.0), base);
 }

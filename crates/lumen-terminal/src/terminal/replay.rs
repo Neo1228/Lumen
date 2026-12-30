@@ -2,11 +2,13 @@
 //! and the program's input modes in a fresh emulator, and the output tap that follows them.
 //!
 //! The dump and the tap are installed under the emulator lock. The reader thread feeds the
-//! emulator and forwards the same bytes to the tap inside that lock too, so a client sees the
-//! replay first and every later byte exactly once.
+//! emulator and picks the tap for those bytes under that lock too, then sends them after it, so a
+//! client sees the replay first and every later byte exactly once.
 
 #[cfg(any(unix, windows))]
-use std::sync::mpsc::Sender;
+use std::sync::atomic::Ordering;
+#[cfg(any(unix, windows))]
+use std::sync::mpsc::SyncSender;
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line};
@@ -206,11 +208,16 @@ pub(super) fn replay_bytes(emu: &Emulator) -> Vec<u8> {
 impl TerminalSession {
     /// Start forwarding every byte the program prints to `tap` and return the replay of the
     /// screen as it is at that instant. Replaces an earlier tap.
-    pub(crate) fn attach_tap(&self, tap: Sender<Vec<u8>>) -> Vec<u8> {
+    pub(crate) fn attach_tap(&self, tap: SyncSender<Vec<u8>>) -> Vec<u8> {
         let emu = self.shared.emu.lock();
         let replay = replay_bytes(&emu);
         *lock(&self.shared.tap) = Some(tap);
         replay
+    }
+
+    /// The reader saw end of file: every byte of output has been sent to the tap.
+    pub(crate) fn output_ended(&self) -> bool {
+        self.shared.eof.load(Ordering::Acquire)
     }
 
     /// Stop forwarding output.

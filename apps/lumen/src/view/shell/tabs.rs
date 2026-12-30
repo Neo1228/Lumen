@@ -1,9 +1,10 @@
 //! Tab strip of a split group: tab pills with drag-and-drop, the overflow menu and the strip controls.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::tabs::TabKind;
+use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{
@@ -11,6 +12,7 @@ use crate::view::text::{
     text_width,
 };
 use crate::view::theme::ICON_SM;
+use crate::view::theme::ICON_SM_PLUS;
 use crate::view::theme::{
     ALPHA_HOVER_STRONG, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text,
     muted, tab_active_for,
@@ -18,6 +20,7 @@ use crate::view::theme::{
 use crate::view::theme::{ALPHA_SECONDARY, ALPHA_SUBDUED, ALPHA_TRACK, RADIUS_CHIP, RADIUS_XXS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 pub(in crate::view) fn group_tab_meta(
     state: &State,
@@ -140,8 +143,8 @@ pub(in crate::view) fn group_tab_strip(
             Size::Fixed(crate::theme_tokens::TAB_STRIP_H - 1.0),
         )
         .fill(base)
-        .padding(edges(6.0, 5.0, 6.0, 4.0))
-        .gap(6.0)
+        .padding(edges(SPACE_SM, SPACE_XS_PLUS, SPACE_SM, SPACE_XS))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .clip();
     for (index, (kind, raw_title, key_id, leading)) in metas.into_iter().enumerate() {
@@ -201,9 +204,9 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     let mut tab = row()
         .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .clip();
     if active {
         tab = tab.fill(tab_active_for(base));
@@ -343,7 +346,7 @@ pub(super) fn tab_label_row_styled(
         .size(Size::Grow(1.0), Size::Fixed(crate::theme_tokens::PILL_H))
         .padding(Edges::xy(0.0, 0.0))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(El::icon(icons::svg(leading), ICON_SM, foreground))
         .child(
             El::text(title.to_owned(), FS_SMALL, foreground)
@@ -474,7 +477,7 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
             &tr("shell.tabs.toggle_split"),
             icons::svg(axis_icon),
         )
-        .icon_size(13.0)
+        .icon_size(ICON_SM_PLUS)
         .ink(if axis_hovered { fg_text() } else { muted() })
         .radius(RADIUS_SM),
         move |s: &mut State| s.toggle_group_axis(group_id),
@@ -490,7 +493,7 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
             ),
             icons::svg(AppIcon::Close),
         )
-        .icon_size(13.0)
+        .icon_size(ICON_SM_PLUS)
         .ink(if close_hovered { fg_text() } else { muted() })
         .radius(RADIUS_SM),
         move |s: &mut State| s.close_dock_group(group_id),
@@ -527,13 +530,13 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
         .fill(t().popover)
         .border(fg_u8(ALPHA_SUBDUED), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(4.0, 4.0))
+        .padding(Edges::xy(SPACE_XS, SPACE_XS))
         .gap(0.0)
         .clip();
     panel = panel.child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(22.0))
-            .padding(Edges::xy(6.0, 0.0))
+            .padding(Edges::xy(SPACE_SM, 0.0))
             .align(Align::Center)
             .child(
                 El::text(tr("overlays.switch_tab"), FS_TINY, muted())
@@ -550,8 +553,8 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
             .label(item.label.clone())
             .checked(selected)
             .size(Size::Fixed(inner_w), Size::Fixed(row_h))
-            .padding(Edges::xy(6.0, 0.0))
-            .gap(6.0)
+            .padding(Edges::xy(SPACE_SM, 0.0))
+            .gap(SPACE_SM)
             .radius(RADIUS_XS)
             .align(Align::Center);
         if selected {

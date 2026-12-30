@@ -78,7 +78,7 @@ pub(super) fn fetch(ctx: &HostContext, params: &Value) -> HostResult {
         let request = NetRequest {
             url: validated.normalized.clone(),
             host: validated.host.clone(),
-            addrs: validated.addrs.clone(),
+            addrs: validated.addrs,
             method: method.clone(),
             headers: if hop == 0 {
                 headers.clone()

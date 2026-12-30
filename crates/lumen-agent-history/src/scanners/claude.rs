@@ -121,8 +121,7 @@ fn parse_meta(file: &FoundFile, limits: &ScanLimits) -> Option<SessionMeta> {
                     let cache_read = u64_of(usage, "cache_read_input_tokens").unwrap_or(0);
                     let cache_write = u64_of(usage, "cache_creation_input_tokens").unwrap_or(0);
                     if input + output + cache_read + cache_write > 0 {
-                        let key =
-                            dedupe_key(&record).unwrap_or_else(|| format!("line:{}", updated));
+                        let key = dedupe_key(&record).unwrap_or_else(|| format!("line:{updated}"));
                         let slot = usage_by_key.entry(key).or_insert((0, 0, 0, 0));
                         slot.0 = slot.0.max(input);
                         slot.1 = slot.1.max(output);

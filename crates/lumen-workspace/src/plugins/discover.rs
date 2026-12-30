@@ -54,7 +54,18 @@ pub fn load_dev_paths(data_dir: &Path) -> Vec<String> {
 /// repository's canonical path: trusting a plugin in one repository never trusts a look-alike in another,
 /// and editing a script revokes trust just as editing the manifest does.
 pub fn discover(cwd: &Path, data_dir: &Path) -> Vec<Plugin> {
-    scan(cwd, data_dir).0
+    gated(scan(cwd, data_dir).0, lumen_common::safe_mode::active())
+}
+
+/// Safe mode keeps every plugin listed, so a bad one can still be removed, but none enabled.
+/// The stored choice is not touched.
+fn gated(mut plugins: Vec<Plugin>, safe_mode: bool) -> Vec<Plugin> {
+    if safe_mode {
+        for plugin in &mut plugins {
+            plugin.enabled = false;
+        }
+    }
+    plugins
 }
 
 /// Why each plugin directory that was skipped was skipped: `("<dir name>", "<reason>")`.
@@ -460,3 +471,22 @@ mod trust_scope_tests {
 
 #[cfg(test)]
 mod legacy_workspace_tests {}
+
+#[cfg(test)]
+mod safe_mode_tests {
+    use super::*;
+    use crate::plugins::test_support::{test_dir, write_manifest};
+
+    #[test]
+    fn safe_mode_lists_plugins_but_enables_none() {
+        let root = test_dir("safe-mode-plugins");
+        let (cwd, data) = (root.join("repo"), root.join("data"));
+        let base = cwd.join(".lumen").join("plugins");
+        write_manifest(&base, "p", r#"{"name":"P","version":"1"}"#);
+        let found = gated(scan(&cwd, &data).0, false);
+        assert!(found.iter().all(|plugin| plugin.enabled) && found.len() == 1);
+        let safe = gated(scan(&cwd, &data).0, true);
+        assert!(safe.len() == 1 && !safe[0].enabled);
+        let _ = fs::remove_dir_all(&root);
+    }
+}

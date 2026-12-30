@@ -17,7 +17,7 @@ use crate::model::{Bot, BotMode, BotScope};
 use crate::store::BotStore;
 
 /// Turns of history sent with a prompt.
-pub const HISTORY_TURNS: usize = 20;
+pub(crate) const HISTORY_TURNS: usize = 20;
 
 /// One earlier message of a conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,12 +188,14 @@ impl AgentRunner for ProviderRunner {
                 },
                 content: turn.text.clone(),
                 images: Vec::new(),
+                rounds: Vec::new(),
             })
             .collect();
         messages.push(ChatMessage {
             role: Role::User,
             content: request.prompt.clone(),
             images: Vec::new(),
+            rounds: Vec::new(),
         });
         let chat = ChatRequest {
             provider,
@@ -215,6 +217,7 @@ impl AgentRunner for ProviderRunner {
             mcp_servers: request.mcp_servers.clone(),
             budget: Default::default(),
             agent_session: None,
+            diagnostics: None,
             side: false,
         };
         let mut streamed = String::new();
@@ -322,7 +325,7 @@ pub fn resolve_cwd(store: &BotStore, bot: &Bot) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_provider::ModelSpec;
     use std::sync::Mutex;
 

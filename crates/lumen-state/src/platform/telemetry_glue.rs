@@ -21,6 +21,7 @@ impl State {
     pub(crate) fn record_event(&mut self, name: &str, props: Value) {
         let props: Map<String, Value> = props.as_object().cloned().unwrap_or_default();
         let _ = self
+            .app
             .platform
             .telemetry
             .record(name, props, lumen_core::timeutil::now_secs());
@@ -32,7 +33,7 @@ impl State {
         if !lumen_platform::telemetry::events::FEATURES.contains(&feature) {
             return;
         }
-        if self.platform.features_seen.insert(feature) {
+        if self.app.platform.features_seen.insert(feature) {
             self.record_event("feature_used", serde_json::json!({ "feature": feature }));
         }
     }
@@ -40,7 +41,7 @@ impl State {
     /// Snapshot of the telemetry settings.
     #[must_use]
     pub fn telemetry_pane(&self) -> TelemetryPane {
-        let view = self.platform.telemetry.view();
+        let view = self.app.platform.telemetry.view();
         let off_reason = match view.effective {
             Effective::Enabled => None,
             Effective::Disabled(Disabled::NotAsked) => Some("platform.telemetry.off_not_asked"),
@@ -61,18 +62,21 @@ impl State {
     /// True while the first-run consent dialog is up (never while another start-up card is).
     #[must_use]
     pub fn consent_dialog_open(&self) -> bool {
-        self.platform.consent_open && self.crash_report().is_none() && !self.onboarding_visible()
+        self.app.platform.consent_open
+            && self.crash_report().is_none()
+            && !self.onboarding_visible()
     }
 
     /// Answer the consent dialog or flip the Privacy toggle.
     pub fn set_telemetry_choice(&mut self, opted_in: bool) {
-        self.platform.consent_open = false;
+        self.app.platform.consent_open = false;
         let choice = if opted_in {
             Choice::OptedIn
         } else {
             Choice::OptedOut
         };
         match self
+            .app
             .platform
             .telemetry
             .set_choice(choice, lumen_core::timeutil::now_secs())
@@ -93,13 +97,13 @@ impl State {
 
     /// Flip the Privacy toggle.
     pub fn toggle_telemetry(&mut self) {
-        let on = self.platform.telemetry.effective().enabled();
+        let on = self.app.platform.telemetry.effective().enabled();
         self.set_telemetry_choice(!on);
     }
 
     /// Set (or clear) the endpoint batches are sent to. Lumen ships none.
     pub fn set_telemetry_endpoint(&mut self, url: &str) {
-        match self.platform.telemetry.set_endpoint(url) {
+        match self.app.platform.telemetry.set_endpoint(url) {
             Ok(()) => self.platform_info(
                 if url.trim().is_empty() {
                     "platform.telemetry.endpoint_cleared"
@@ -117,7 +121,7 @@ impl State {
 
     /// Delete the local log and the outbox.
     pub fn delete_telemetry_data(&mut self) {
-        self.platform.telemetry.delete_all();
+        self.app.platform.telemetry.delete_all();
         self.platform_info("platform.telemetry.deleted", &[]);
     }
 
@@ -126,19 +130,19 @@ impl State {
         if open {
             self.close_other_modals();
         }
-        self.platform.telemetry_viewer_open = open;
+        self.app.platform.telemetry_viewer_open = open;
     }
 
     /// True while the viewer is open.
     #[must_use]
     pub fn telemetry_viewer_open(&self) -> bool {
-        self.platform.telemetry_viewer_open
+        self.app.platform.telemetry_viewer_open
     }
 
     /// The newest `limit` logged events, newest first.
     #[must_use]
     pub fn telemetry_events(&self, limit: usize) -> Vec<Event> {
-        let mut events = self.platform.telemetry.log();
+        let mut events = self.app.platform.telemetry.log();
         events.reverse();
         events.truncate(limit);
         events
@@ -163,12 +167,12 @@ impl State {
     /// The exact request body the next upload would send.
     #[must_use]
     pub fn telemetry_preview(&self) -> Option<String> {
-        self.platform.telemetry.preview()
+        self.app.platform.telemetry.preview()
     }
 
     /// Try to upload queued events now (no-op without opt-in and an endpoint).
     pub fn flush_telemetry(&mut self) {
-        match self.platform.telemetry.flush() {
+        match self.app.platform.telemetry.flush() {
             Ok(0) => {}
             Ok(_) => self.platform_info("platform.telemetry.sent", &[]),
             Err(err) => {

@@ -31,6 +31,7 @@ pub(super) fn alt(ch: char) -> Chord {
 
 pub(super) fn text(state: &State) -> String {
     state
+        .code
         .editor
         .as_ref()
         .map(|e| e.text.clone())
@@ -38,7 +39,7 @@ pub(super) fn text(state: &State) -> String {
 }
 
 pub(super) fn caret(state: &State) -> usize {
-    state.editor.as_ref().map_or(0, |e| e.cursor)
+    state.code.editor.as_ref().map_or(0, |e| e.cursor)
 }
 
 pub(super) fn type_text(state: &mut State, text: &str) {
@@ -58,7 +59,7 @@ pub(super) fn lsp_state(
     }
     let (mut state, dir) = fresh_state(tag);
     let log = dir.join("server.log");
-    state.tools.set_lsp_override(LspPlanForTests {
+    state.code.tools.set_lsp_override(LspPlanForTests {
         binary: PathBuf::from("python3"),
         args: [STUB.to_owned(), log.to_string_lossy().into_owned()]
             .into_iter()
@@ -69,10 +70,10 @@ pub(super) fn lsp_state(
     state.open_file("note.rs");
     assert!(wait_until(|| {
         state.tick();
-        state.viewer.is_some()
+        state.preview.viewer.is_some()
     }));
     state.enter_edit_mode();
-    assert!(state.edit_mode, "{}", state.status);
+    assert!(state.code.edit_mode, "{}", state.status);
     Some((state, dir, log))
 }
 
@@ -80,7 +81,8 @@ pub(super) fn ready(state: &mut State) {
     assert!(
         wait_until(|| {
             state.tick();
-            state.tools.lsp.as_ref().is_some_and(|s| s.is_ready()) && state.tools.lsp_caps.is_some()
+            state.code.tools.lsp.as_ref().is_some_and(|s| s.is_ready())
+                && state.code.tools.lsp_caps.is_some()
         }),
         "server never became ready: {}",
         state.status
@@ -217,7 +219,7 @@ fn a_crashing_server_restarts_after_its_backoff_and_diagnostics_return() {
     assert!(
         wait_until(|| {
             state.tick();
-            state.tools.lsp.is_none() && state.tools.lsp_note.is_some()
+            state.code.tools.lsp.is_none() && state.code.tools.lsp_note.is_some()
         }),
         "{}",
         state.status
@@ -231,7 +233,7 @@ fn a_crashing_server_restarts_after_its_backoff_and_diagnostics_return() {
     state.handle_key(KeyInput::SelectAll);
     type_text(&mut state, "TODO fixed\n");
     state.tick();
-    assert!(state.tools.lsp.is_none(), "not before the delay");
+    assert!(state.code.tools.lsp.is_none(), "not before the delay");
     state.store.clock.advance(Duration::from_millis(1100));
     ready(&mut state);
     assert!(
@@ -255,7 +257,7 @@ fn no_server_for_the_language_says_so_instead_of_failing_silently() {
     state.open_file("readme.txt");
     assert!(wait_until(|| {
         state.tick();
-        state.viewer.is_some()
+        state.preview.viewer.is_some()
     }));
     state.enter_edit_mode();
     state.handle_command("/lsp hover");
@@ -266,7 +268,7 @@ fn no_server_for_the_language_says_so_instead_of_failing_silently() {
         "{}",
         state.status
     );
-    assert!(state.tools.lsp.is_none());
+    assert!(state.code.tools.lsp.is_none());
     state.handle_command("/lsp def");
     assert!(state.status.contains("plaintext"), "{}", state.status);
 }
@@ -326,7 +328,11 @@ fn a_server_answering_content_modified_shows_an_indexing_chip_until_it_answers()
     };
     ready(&mut state);
     // Keep the editor's own re-asking out of the first part of the test.
-    state.tools.lsp_load.probe_every(Duration::from_secs(3600));
+    state
+        .code
+        .tools
+        .lsp_load
+        .probe_every(Duration::from_secs(3600));
     assert!(
         !indexing_chip(&state),
         "a fresh server is not called indexing"
@@ -345,7 +351,7 @@ fn a_server_answering_content_modified_shows_an_indexing_chip_until_it_answers()
 
     // The editor asks again by itself: the second answer is still "content modified", the third
     // is real. The chip clears with no key pressed and no popup appears.
-    state.tools.lsp_load.probe_every(Duration::ZERO);
+    state.code.tools.lsp_load.probe_every(Duration::ZERO);
     assert!(wait_until(|| {
         state.tick();
         !indexing_chip(&state)
@@ -369,4 +375,161 @@ fn a_server_answering_content_modified_shows_an_indexing_chip_until_it_answers()
         state.status.text() == "No hover information here"
     }));
     assert!(!indexing_chip(&state));
+}
+
+/// Run the turn's callback on a worker, as the agent loop does, while the UI keeps ticking.
+fn ask_diagnostics(state: &mut State, file: PathBuf) -> Vec<lumen_provider::PostEditError> {
+    let hook = state.diagnostics_hook();
+    let worker = std::thread::spawn(move || hook(&[file]));
+    assert!(wait_until(|| {
+        state.tick();
+        worker.is_finished()
+    }));
+    worker.join().expect("hook")
+}
+
+#[test]
+fn an_agent_edit_gets_the_new_errors_from_the_running_server_only() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-agent", "BROKEN before\n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    assert!(wait_until(|| {
+        state.tick();
+        state.editor_footer().is_some_and(|f| f.errors == 1)
+    }));
+    let open = dir.join("workspace/note.rs");
+    fs::write(&open, "BROKEN before\nok BROKEN\n").expect("edit");
+    let errors = ask_diagnostics(&mut state, open);
+    assert_eq!(
+        errors
+            .iter()
+            .map(|e| (e.path.as_str(), e.line, e.column, e.message.as_str()))
+            .collect::<Vec<_>>(),
+        [("note.rs", 2, 4, "broken here")],
+        "the error that was there before the turn is not repeated"
+    );
+
+    // A file the editor does not have open is opened for the check.
+    let other = dir.join("workspace/other.rs");
+    fs::write(&other, "BROKEN\n").expect("edit");
+    let errors = ask_diagnostics(&mut state, other);
+    assert_eq!(
+        errors.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        ["other.rs"]
+    );
+}
+
+#[test]
+fn an_agent_edit_never_waits_without_a_server() {
+    let (state, dir) = fresh_state("lspe-agent-none");
+    let file = dir.join("workspace/note.rs");
+    fs::write(&file, "BROKEN\n").expect("edit");
+    // No tick runs, so anything but an immediate answer would sit until the timeout.
+    let hook = state.diagnostics_hook();
+    assert!(hook(&[file]).is_empty());
+    assert!(!state.code.tools.agent_lsp.has_work(), "nothing was queued");
+}
+
+#[test]
+fn an_agent_check_leaves_a_dirty_background_tab_alone() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-agent-tab", "clean\n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    fs::write(dir.join("workspace/two.rs"), "two\n").expect("write");
+    state.open_file("two.rs");
+    assert!(wait_until(|| {
+        state.tick();
+        state.editor_tabs().len() == 2
+    }));
+    state.switch_editor_tab(0);
+    state.enter_edit_mode();
+    type_text(&mut state, "unsaved ");
+    state.switch_editor_tab(1);
+    assert!(state.editor_tabs()[0].dirty, "note.rs rests dirty");
+    let note = dir.join("workspace/note.rs");
+    assert!(ask_diagnostics(&mut state, note).is_empty());
+    let documents = state.code.tools.lsp.as_ref().map(|s| s.open_documents());
+    assert!(
+        documents
+            .into_iter()
+            .flatten()
+            .any(|(path, _, text)| path.ends_with("note.rs") && text.contains("unsaved")),
+        "the server keeps the unsaved text"
+    );
+}
+
+#[test]
+fn a_document_two_agent_checks_share_closes_after_the_last() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-agent-two", "clean\n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    let other = dir.join("workspace/other.rs");
+    fs::write(&other, "BROKEN\n").expect("edit");
+    let workers: Vec<_> = (0..2)
+        .map(|_| {
+            let (hook, file) = (state.diagnostics_hook(), other.clone());
+            std::thread::spawn(move || hook(&[file]))
+        })
+        .collect();
+    assert!(wait_until(|| state.code.tools.agent_lsp.queued() == 2));
+    let held = |state: &State| {
+        state.code.tools.lsp.as_ref().is_some_and(|s| {
+            let documents = s.open_documents();
+            documents
+                .iter()
+                .any(|(path, ..)| path.ends_with("other.rs"))
+        })
+    };
+    state.poll_agent_lsp();
+    state.code.tools.agent_lsp.expire_oldest();
+    state.poll_agent_lsp();
+    assert!(held(&state), "the second check still needs the document");
+    state.code.tools.agent_lsp.expire_oldest();
+    state.poll_agent_lsp();
+    assert!(!held(&state));
+    for worker in workers {
+        worker.join().expect("hook");
+    }
+}
+
+#[test]
+fn a_server_that_keeps_timing_out_is_not_waited_for_until_it_publishes() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-agent-slow", "clean\n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    let other = dir.join("workspace/other.rs");
+    // Queue one check and hand it to the server without reading what the server says.
+    let ask = |state: &mut State, text: &str| {
+        fs::write(&other, text).expect("edit");
+        let (hook, file) = (state.diagnostics_hook(), other.clone());
+        let worker = std::thread::spawn(move || hook(&[file]));
+        assert!(wait_until(|| state.code.tools.agent_lsp.queued() == 1));
+        state.poll_agent_lsp();
+        worker
+    };
+    for round in 0..3 {
+        let worker = ask(&mut state, &format!("round {round}\n"));
+        state.code.tools.agent_lsp.expire_oldest();
+        state.poll_agent_lsp();
+        worker.join().expect("hook");
+    }
+    let skipped = ask(&mut state, "fourth\n");
+    // Answered by the single poll above, with the check still open for the publish.
+    assert!(skipped.join().expect("hook").is_empty());
+    assert!(state.code.tools.agent_lsp.has_work());
+    assert!(wait_until(|| {
+        state.tick();
+        !state.code.tools.agent_lsp.has_work()
+    }));
+    // The publish arrived, so the next edit is waited for again and gets its error.
+    let worker = ask(&mut state, "BROKEN\n");
+    assert!(wait_until(|| {
+        state.tick();
+        worker.is_finished()
+    }));
+    assert_eq!(worker.join().expect("hook").len(), 1);
 }

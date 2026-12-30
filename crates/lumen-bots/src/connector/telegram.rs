@@ -1,5 +1,7 @@
 //! Telegram Bot API over long polling: `getMe`, `getUpdates`, `sendMessage`.
 
+use super::resume;
+use super::session;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -15,7 +17,7 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Media, Poster, StatusCell, backoff, deliver,
     hold_position, set_status, sleep_unless_stopped,
 };
-use crate::model::ConnectorKind;
+use super::{ConnectorForm, ConnectorKind, ConnectorSpec};
 
 const DEFAULT_BASE: &str = "https://api.telegram.org";
 /// Allowed update kinds; everything else is never delivered.
@@ -387,26 +389,29 @@ fn attach_media(dir: &std::path::Path, api: &Api, message: &mut Inbound) {
 }
 
 fn offset_path(env: &ConnectorEnv) -> Option<std::path::PathBuf> {
-    env.state_dir
-        .as_ref()
-        .map(|dir| dir.join(format!("telegram-{}.offset", env.bot_id)))
+    resume::state_path(env, "telegram", "offset")
 }
 
 fn load_offset(env: &ConnectorEnv) -> i64 {
-    offset_path(env)
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| text.trim().parse().ok())
-        .unwrap_or(0)
+    resume::load(offset_path(env)).unwrap_or(0)
 }
 
 fn save_offset(env: &ConnectorEnv, offset: i64) {
-    if let Some(path) = offset_path(env) {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = lumen_core::fsutil::write_atomic(&path, offset.to_string());
-    }
+    resume::save(offset_path(env), &offset.to_string());
 }
+
+pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
+    slug: "telegram",
+    title: "Telegram",
+    message_limit: 4096,
+    secret_fields: &[("bot_token", "Bot token")],
+    form: ConnectorForm {
+        pairing_code: true,
+        rooms: true,
+        ..ConnectorForm::BOT
+    },
+    spawn,
+};
 
 pub(super) fn spawn(
     env: ConnectorEnv,
@@ -451,38 +456,22 @@ fn run(
         set_status(status, ConnectorStatus::Failed(problem));
         return;
     }
-    let mut attempt = 0u32;
-    let (username, bot_id) = loop {
-        if stop.load(Ordering::SeqCst) {
-            return;
-        }
-        match api.call("getMe", &json!({})) {
-            Ok(me) => {
-                break (
-                    me.get("username")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                    me.get("id").and_then(Value::as_i64).unwrap_or_default(),
-                );
-            }
-            Err(err) if err.kind == ErrorKind::Auth => {
-                set_status(
-                    status,
-                    ConnectorStatus::Failed(
-                        "Token rejected. Reconnect with a new token.".to_owned(),
-                    ),
-                );
-                return;
-            }
-            Err(err) => {
-                set_status(status, ConnectorStatus::Retrying(err.message));
-                if !sleep_unless_stopped(backoff(attempt), stop) {
-                    return;
-                }
-                attempt += 1;
-            }
-        }
+    let Some((username, bot_id)) = session::connect(
+        status,
+        stop,
+        |_| "Token rejected. Reconnect with a new token.".to_owned(),
+        || {
+            let me = api.call("getMe", &json!({}))?;
+            Ok((
+                me.get("username")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                me.get("id").and_then(Value::as_i64).unwrap_or_default(),
+            ))
+        },
+    ) else {
+        return;
     };
     set_status(status, ConnectorStatus::Connected(format!("@{username}")));
     let saved = offset_path(env);
@@ -491,7 +480,7 @@ fn run(
     else {
         return;
     };
-    attempt = 0;
+    let mut attempt = 0u32;
     while !stop.load(Ordering::SeqCst) {
         let body = json!({"offset": offset, "timeout": env.poll_secs.max(1), "allowed_updates": ALLOWED_UPDATES});
         let reply = api.call("getUpdates", &body);
@@ -577,7 +566,7 @@ mod tests {
 
     #[test]
     fn old_downloads_are_pruned() {
-        let dir = lumen_core::testutil::TestDir::new("telegram-media");
+        let dir = lumen_common::testutil::TestDir::new("telegram-media");
         for n in 0..5 {
             std::fs::write(dir.join(format!("{n}.bin")), "x").expect("write");
         }

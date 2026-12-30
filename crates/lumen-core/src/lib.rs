@@ -28,13 +28,13 @@ pub mod layout;
 pub mod markdown;
 pub mod natural;
 pub mod paths;
+pub mod prefs;
+pub mod program_status;
 pub mod qr;
 pub mod session;
 pub mod shake;
 pub mod shutdown;
 pub mod tabs;
-#[cfg(any(test, feature = "test-support"))]
-pub mod testutil;
 pub mod text;
 pub mod textfield;
 pub mod textutil;

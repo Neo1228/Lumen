@@ -39,11 +39,11 @@ struct Seen {
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<Seen> {
-    let request = lumen_core::testutil::read_http_request(stream);
+    let request = lumen_common::testutil::read_http_request(stream);
     if !request.windows(4).any(|window| window == b"\r\n\r\n") {
         return None;
     }
-    let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+    let (head, body) = lumen_common::testutil::http::split_http_request(&request);
     let body = serde_json::from_slice(body).unwrap_or(Value::Null);
     Some(Seen { head, body })
 }

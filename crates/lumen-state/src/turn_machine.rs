@@ -103,6 +103,8 @@ pub(crate) struct Run {
     pub(crate) rx: Option<Receiver<ChatEvent>>,
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) started: Instant,
+    /// When the provider was last heard from, or the user answered it.
+    pub(crate) progressed: Instant,
     /// The last whole second of running time the screen was told about.
     pub(crate) shown_secs: u64,
     /// The workspace the turn runs in (its completion notice names it even if the user moved on).
@@ -137,6 +139,7 @@ impl Run {
             rx,
             cancel,
             started: Instant::now(),
+            progressed: Instant::now(),
             shown_secs: 0,
             folder: cwd.clone(),
             cwd,
@@ -266,6 +269,17 @@ impl TurnMachine {
         self.run().map(|run| run.started)
     }
 
+    pub(crate) fn progressed(&self) -> Option<Instant> {
+        self.run().map(|run| run.progressed)
+    }
+
+    /// Scenes and tests show a turn that has been quiet for a while.
+    pub(crate) fn backdate_progress(&mut self, by: Duration) {
+        if let Some(run) = self.run_mut() {
+            run.progressed = run.progressed.checked_sub(by).unwrap_or(run.progressed);
+        }
+    }
+
     /// The turn's run, while running or winding down.
     pub(crate) fn current(&self) -> Option<&Run> {
         self.run()
@@ -324,6 +338,9 @@ impl TurnMachine {
 
     /// The provider said something (`Queued` -> `Streaming`).
     pub(crate) fn provider_spoke(&mut self) {
+        if let Some(run) = self.run_mut() {
+            run.progressed = Instant::now();
+        }
         if matches!(self.phase, Phase::Queued(_))
             && self.step(Event::ProviderSpoke)
             && let Phase::Queued(run) = std::mem::replace(&mut self.phase, Phase::Idle)
@@ -345,7 +362,11 @@ impl TurnMachine {
         }
         self.phase = match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Queued(run) | Phase::Streaming(run) if pending => Phase::AwaitingApproval(run),
-            Phase::AwaitingApproval(run) => Phase::Streaming(run),
+            Phase::AwaitingApproval(mut run) => {
+                // The wait was the user's, not the provider's silence.
+                run.progressed = Instant::now();
+                Phase::Streaming(run)
+            }
             other => other,
         };
         true
@@ -459,7 +480,8 @@ impl TurnMachine {
 impl crate::State {
     /// The on-screen chat's machine phase (idle when it has none).
     pub(crate) fn turn_kind(&self) -> PhaseKind {
-        self.turn
+        self.chat
+            .turn
             .chat(&self.active_session_id())
             .map_or(PhaseKind::Idle, TurnMachine::kind)
     }
@@ -467,6 +489,7 @@ impl crate::State {
     /// The owner of the approvals the on-screen chat's turn raises.
     pub(crate) fn turn_owner(&self) -> crate::approvals::Owner {
         let id = self
+            .chat
             .turn
             .chat(&self.active_session_id())
             .and_then(TurnMachine::current)
@@ -476,7 +499,8 @@ impl crate::State {
 
     pub(crate) fn turn_cancel_flag(&self) -> Arc<AtomicBool> {
         let id = self.active_session_id();
-        self.turn
+        self.chat
+            .turn
             .chat(&id)
             .and_then(TurnMachine::cancel_flag)
             .unwrap_or_default()
@@ -485,15 +509,15 @@ impl crate::State {
     /// Put the machine into a running turn that streams into `slot` and reads `rx` (tests that
     /// script a provider with their own channel).
     pub(crate) fn script_turn(&mut self, slot: (usize, usize), rx: Receiver<ChatEvent>) {
-        let id = self.sessions[slot.0].id.clone();
-        self.turn.abort(&id);
+        let id = self.chats.sessions[slot.0].id.clone();
+        self.chat.turn.abort(&id);
         let mut run = Run::new(
             Some(rx),
             Arc::new(AtomicBool::new(false)),
-            self.cwd.clone(),
+            self.ws.cwd.clone(),
             slot.1,
         );
-        run.id = self.turn.next_id();
-        let _ = self.turn.begin(&id, run);
+        run.id = self.chat.turn.next_id();
+        let _ = self.chat.turn.begin(&id, run);
     }
 }

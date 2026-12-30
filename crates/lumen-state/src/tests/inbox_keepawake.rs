@@ -24,12 +24,12 @@ fn fork_session_at_keeps_messages_through_the_assistant_row() {
         .unwrap_or_default();
     assert!(!state.fork_session_at(0), "user rows are not fork points");
     assert!(!state.fork_session_at(9));
-    assert_eq!(state.sessions.len(), 1);
+    assert_eq!(state.chats.sessions.len(), 1);
     assert!(state.fork_session_at(1));
     let fork = state.active_session().cloned();
     assert_eq!(fork.as_ref().map(|s| s.messages.len()), Some(2));
     assert_eq!(fork.and_then(|s| s.parent_id), Some(source_id.clone()));
-    let source = state.sessions.iter().find(|s| s.id == source_id);
+    let source = state.chats.sessions.iter().find(|s| s.id == source_id);
     assert_eq!(
         source.map(|s| s.messages.len()),
         Some(4),
@@ -42,7 +42,7 @@ fn fork_session_at_keeps_messages_through_the_assistant_row() {
 fn opening_and_approving_a_toast_targets_the_source_session_and_pending_call() {
     let (mut state, dir) = fresh_state("toast-actions");
     state.new_session();
-    let first = state.sessions[0].id.clone();
+    let first = state.chats.sessions[0].id.clone();
     let id = state.push_toast(ToastKind::Turn, "Turn complete", "done", &first, None);
     assert!(state.open_toast(id));
     assert_eq!(state.center_tab(), CenterTab::Chat);
@@ -50,8 +50,14 @@ fn opening_and_approving_a_toast_targets_the_source_session_and_pending_call() {
     assert!(state.toasts().is_empty());
 
     {
-        let mut inner = state.approval.gate.inner.lock().unwrap();
-        let approval_id = state.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut inner = state.chat.approval.gate.inner.lock().unwrap();
+        let approval_id = state
+            .chat
+            .approval
+            .gate
+            .next_id
+            .fetch_add(1, Ordering::Relaxed)
+            + 1;
         inner.pending.push(Arc::new(approvals::PendingApproval {
             id: approval_id,
             tool: "run_command".into(),
@@ -95,7 +101,7 @@ fn opening_and_approving_a_toast_targets_the_source_session_and_pending_call() {
 #[test]
 fn delivery_policy_honours_events_focus_mute_dnd_and_quiet_hours() {
     let (mut state, dir) = fresh_state("notify-policy");
-    let cwd = state.cwd.clone();
+    let cwd = state.ws.cwd.clone();
     assert_eq!(
         state.delivery_decision("turn", &cwd, false).blocked,
         Some(DeliveryBlock::GlobalOff)
@@ -168,7 +174,7 @@ fn delivery_policy_honours_events_focus_mute_dnd_and_quiet_hours() {
 fn terminal_agent_notice_opens_its_pane() {
     let (mut state, _dir) = fresh_state("pane-notice");
     let key = state.terminal_pane_key();
-    let cwd = state.cwd.to_string_lossy().into_owned();
+    let cwd = state.ws.cwd.to_string_lossy().into_owned();
     let target = dashboard::agent_rows::pane_target(&cwd, &key);
     state.push_toast(ToastKind::Approval, "needs you", "", &target, None);
     let id = state.toasts()[0].id;

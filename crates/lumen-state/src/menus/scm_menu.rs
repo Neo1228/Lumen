@@ -3,8 +3,8 @@
 //! (view, stage, unstage, discard) and add the path actions every file row offers.
 
 use crate::State;
-use crate::git::{ScmArea, ScmEntry, ScmKind};
 use crate::status::StatusMessage;
+use lumen_git::scm::{ScmArea, ScmEntry, ScmKind};
 
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 
@@ -78,7 +78,7 @@ fn path_rows(
 ) -> Vec<MenuEntry> {
     let absolute = root.join(path);
     let terminal_dir = if is_dir {
-        absolute.clone()
+        absolute
     } else {
         absolute
             .parent()
@@ -137,31 +137,31 @@ impl State {
         };
         Some(vec![
             entry(
-                &crate::i18n::tr("git.history.open_remote"),
+                &lumen_i18n::tr("git.history.open_remote"),
                 commit(ScmCommitOp::OpenRemote),
             ),
             entry(
-                &crate::i18n::tr("git.history.copy_hash"),
+                &lumen_i18n::tr("git.history.copy_hash"),
                 commit(ScmCommitOp::CopyHash),
             ),
             entry(
-                &crate::i18n::tr("git.history.copy_message"),
+                &lumen_i18n::tr("git.history.copy_message"),
                 commit(ScmCommitOp::CopyMessage),
             ),
             after_separator(entry(
-                &crate::i18n::tr("git.history.explain"),
+                &lumen_i18n::tr("git.history.explain"),
                 commit(ScmCommitOp::Explain),
             )),
             after_separator(entry(
-                &crate::i18n::tr("git.history.create_branch"),
+                &lumen_i18n::tr("git.history.create_branch"),
                 commit(ScmCommitOp::CreateBranch),
             )),
             entry(
-                &crate::i18n::tr("git.history.merge"),
+                &lumen_i18n::tr("git.history.merge"),
                 commit(ScmCommitOp::Merge),
             ),
             entry(
-                &crate::i18n::tr("git.history.rebase"),
+                &lumen_i18n::tr("git.history.rebase"),
                 commit(ScmCommitOp::Rebase),
             ),
         ])
@@ -177,9 +177,9 @@ impl State {
                     Ok(text) => {
                         let ok = s.clipboard_set(text.trim_end());
                         s.status = StatusMessage::from(if ok {
-                            crate::i18n::tr("git.history.message_copied")
+                            lumen_i18n::tr("git.history.message_copied")
                         } else {
-                            crate::status::copy_failed().to_owned()
+                            crate::status::copy_failed()
                         });
                     }
                     Err(err) => s.status = StatusMessage::error(err.to_string()),
@@ -200,10 +200,10 @@ impl State {
                         Some(url) if crate::os::open_in_browser(&url) => {
                             StatusMessage::success(url)
                         }
-                        Some(_) => StatusMessage::error(crate::i18n::tr(
+                        Some(_) => StatusMessage::error(lumen_i18n::tr(
                             "state.msg.browser_open_external_failed",
                         )),
-                        None => StatusMessage::error(crate::i18n::tr("git.history.no_remote")),
+                        None => StatusMessage::error(lumen_i18n::tr("git.history.no_remote")),
                     };
                 });
             }
@@ -219,13 +219,13 @@ impl State {
                     .find(|c| c.id == id)
                     .map(|c| c.subject.clone())
                     .unwrap_or_default();
-                let prompt = crate::i18n::tr_args(
+                let prompt = lumen_i18n::tr_args(
                     "git.history.explain_prompt",
                     &[
-                        ("id", crate::i18n::Arg::Str(id)),
+                        ("id", lumen_i18n::Arg::Str(id)),
                         (
                             "subject",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&subject)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&subject)),
                         ),
                     ],
                 );
@@ -245,7 +245,7 @@ impl State {
                 rows.insert(
                     0,
                     entry(
-                        &crate::i18n::tr("git.scm.add_gitignore"),
+                        &lumen_i18n::tr("git.scm.add_gitignore"),
                         op(area, &path, ScmRowOp::AddToGitignore),
                     ),
                 );
@@ -275,25 +275,25 @@ impl State {
             ScmArea::Conflicts if self.scm_conflict_is_deletion(&path) => {
                 rows.push(disabled_unless(
                     after_separator(entry(
-                        &crate::i18n::tr("git.conflict.keep_file"),
+                        &lumen_i18n::tr("git.conflict.keep_file"),
                         op(area, &path, ScmRowOp::KeepFile),
                     )),
                     exists,
                 ));
                 rows.push(entry(
-                    &crate::i18n::tr("git.conflict.keep_deletion"),
+                    &lumen_i18n::tr("git.conflict.keep_deletion"),
                     op(area, &path, ScmRowOp::KeepDeletion),
                 ));
             }
             ScmArea::Conflicts => rows.push(after_separator(entry(
-                &crate::i18n::tr("git.conflict.mark_resolved"),
+                &lumen_i18n::tr("git.conflict.mark_resolved"),
                 op(area, &path, ScmRowOp::Stage),
             ))),
             _ => {}
         }
         if area == ScmArea::Untracked {
             rows.push(entry(
-                &crate::i18n::tr("git.scm.add_gitignore"),
+                &lumen_i18n::tr("git.scm.add_gitignore"),
                 op(area, &path, ScmRowOp::AddToGitignore),
             ));
         }
@@ -312,7 +312,7 @@ impl State {
         }
         if self.scm_submodule_label(&path).is_some() {
             rows.push(entry(
-                &crate::i18n::tr("git.submodule.update"),
+                &lumen_i18n::tr("git.submodule.update"),
                 op(area, &path, ScmRowOp::UpdateSubmodule),
             ));
         }
@@ -366,15 +366,12 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
             let absolute = state.scm_root().join(&path);
             state.status =
                 StatusMessage::from(if super::file_ops::reveal_in_file_manager(&absolute) {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.revealed_rel",
-                        &[(
-                            "rel",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
-                        )],
+                        &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)))],
                     )
                 } else {
-                    crate::i18n::tr("state.msg.could_not_open_the_file_manager")
+                    lumen_i18n::tr("state.msg.could_not_open_the_file_manager")
                 });
         }
     }

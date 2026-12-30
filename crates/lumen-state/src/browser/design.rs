@@ -1,7 +1,8 @@
 //! Design Mode: an element picked on the page, the note typed about it, and the message
 //! (text plus element screenshot) that goes into the composer draft.
 
-use lumen_integrations::browser::{BrowserProfile, add_annotation};
+use lumen_integrations::browser::add_annotation;
+use lumen_integrations::browser::ops::DesignPick;
 use lumen_provider::{ImageAttachment, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE, base64_encode};
 
 use crate::State;
@@ -14,20 +15,6 @@ pub const DESIGN_NOTE_KEY: &str = "browser.design.note";
 const DRAFT_HTML_CHARS: usize = 2000;
 const DRAFT_CSS_CHARS: usize = 1500;
 
-/// The element a Design Mode press picked, waiting for the note.
-#[derive(Clone, Debug, Default)]
-pub struct DesignPick {
-    pub url: String,
-    pub selector: String,
-    pub html: String,
-    pub css: String,
-    /// PNG of the element alone; `None` when the page could not be captured.
-    pub shot: Option<Vec<u8>>,
-    pub note: String,
-}
-
-pub(super) type Design = Result<(BrowserProfile, DesignPick), String>;
-
 /// Markdown fence longer than any backtick run inside `body`.
 fn fenced(language: &str, body: &str, max_chars: usize) -> String {
     let body = lumen_core::textutil::ellipsize(body.trim(), max_chars);
@@ -38,11 +25,11 @@ fn fenced(language: &str, body: &str, max_chars: usize) -> String {
 
 /// The draft text for a picked element: what to change, where, and its markup and style.
 fn draft_text(pick: &DesignPick) -> String {
-    let mut out = crate::i18n::tr_args(
+    let mut out = lumen_i18n::tr_args(
         "shell_ux.design.draft",
         &[
-            ("selector", crate::i18n::Arg::Str(&pick.selector)),
-            ("url", crate::i18n::Arg::Str(&pick.url)),
+            ("selector", lumen_i18n::Arg::Str(&pick.selector)),
+            ("url", lumen_i18n::Arg::Str(&pick.url)),
         ],
     );
     let note = pick.note.trim();
@@ -61,15 +48,15 @@ fn draft_text(pick: &DesignPick) -> String {
 impl State {
     /// Show the note card for a freshly captured element.
     pub(crate) fn browser_design_show(&mut self, pick: DesignPick) {
-        self.browser_ui.design = Some(pick);
-        self.browser_ui.page_focused = false;
-        self.browser_ui.notice = None;
+        self.preview.browser_ui.design = Some(pick);
+        self.preview.browser_ui.page_focused = false;
+        self.preview.browser_ui.notice = None;
         self.request_focus_key(DESIGN_NOTE_KEY);
     }
 
     /// The toolbar button: arm the element picker, or leave Design Mode.
     pub fn browser_toggle_design(&mut self) {
-        if self.browser_ui.design.is_some() {
+        if self.preview.browser_ui.design.is_some() {
             self.browser_design_cancel();
         } else if !self.browser_cancel_pick() {
             self.browser_start_pick(super::PickMode::Annotate);
@@ -77,23 +64,23 @@ impl State {
     }
 
     pub fn browser_design_note(&mut self, note: &str) {
-        if let Some(pick) = self.browser_ui.design.as_mut() {
+        if let Some(pick) = self.preview.browser_ui.design.as_mut() {
             pick.note = note.to_owned();
         }
     }
 
     /// Drop the picked element without adding it to the message.
     pub fn browser_design_cancel(&mut self) {
-        self.browser_ui.design = None;
-        self.fields.kb_focus = None;
+        self.preview.browser_ui.design = None;
+        self.composer.fields.kb_focus = None;
     }
 
     /// Add the picked element and its note to the composer draft.
     pub fn browser_design_submit(&mut self) {
-        let Some(pick) = self.browser_ui.design.take() else {
+        let Some(pick) = self.preview.browser_ui.design.take() else {
             return;
         };
-        self.fields.kb_focus = None;
+        self.composer.fields.kb_focus = None;
         self.browser_design_deliver(pick);
     }
 
@@ -104,9 +91,9 @@ impl State {
         let mut image_missing = true;
         if let Some(shot) = pick.shot.as_deref()
             && shot.len() <= MAX_IMAGE_BYTES
-            && self.pending_images.len() < MAX_IMAGES_PER_MESSAGE
+            && self.composer.pending_images.len() < MAX_IMAGES_PER_MESSAGE
         {
-            self.pending_images.push(ImageAttachment {
+            self.composer.pending_images.push(ImageAttachment {
                 name: "element.png".to_owned(),
                 media_type: "image/png".to_owned(),
                 data: base64_encode(shot),
@@ -115,18 +102,18 @@ impl State {
         }
         self.select_center_chat();
         self.set_focus(FocusArea::Chat);
-        if !self.draft.is_empty() {
+        if !self.composer.draft.is_empty() {
             self.insert_draft("\n");
         }
         self.insert_draft(&text);
-        self.status = StatusMessage::info(crate::i18n::tr(if image_missing {
+        self.status = StatusMessage::info(lumen_i18n::tr(if image_missing {
             "shell_ux.design.added_no_shot"
         } else {
             "shell_ux.design.added"
         }));
         self.mark_dirty();
 
-        let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
+        let (cwd, data_dir) = (self.ws.cwd.clone(), self.host.data_dir.clone());
         self.spawn_task(
             "browser annotation",
             move || {
@@ -141,7 +128,7 @@ impl State {
                 )
                 .map(|_| ())
                 .map_err(|err| {
-                    crate::i18n::tr_with("korean.msg.design_annotation_failed", &[("err", &err)])
+                    lumen_i18n::tr_with("korean.msg.design_annotation_failed", &[("err", &err)])
                 })
             },
             |s, result| {
@@ -156,7 +143,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn state(tag: &str) -> (State, TestDir) {
         let dir = TestDir::with_prefix("lumen-design", tag).canonical();
@@ -176,11 +163,15 @@ mod tests {
         });
         state.browser_design_note("make it blue");
         state.browser_design_submit();
-        assert!(state.draft.contains("main > button"), "{}", state.draft);
-        assert!(state.draft.contains("make it blue"));
-        assert!(state.draft.contains("<button>Save</button>"));
+        assert!(
+            state.composer.draft.contains("main > button"),
+            "{}",
+            state.composer.draft
+        );
+        assert!(state.composer.draft.contains("make it blue"));
+        assert!(state.composer.draft.contains("<button>Save</button>"));
         assert_eq!(state.pending_images().len(), 1);
-        assert!(state.browser_ui.design.is_none());
+        assert!(state.preview.browser_ui.design.is_none());
     }
 
     #[test]
@@ -188,7 +179,7 @@ mod tests {
         let (mut state, _dir) = state("cancel");
         state.browser_design_show(DesignPick::default());
         state.browser_design_cancel();
-        assert!(state.draft.is_empty());
+        assert!(state.composer.draft.is_empty());
         assert!(state.pending_images().is_empty());
     }
 }

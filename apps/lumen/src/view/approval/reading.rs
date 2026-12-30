@@ -1,18 +1,19 @@
 //! The words of a request on an approval card. A short one is drawn whole. A long one starts
 //! folded, is read part by part, and the card's Allow stays off until its end was on screen.
 
+use crate::theme_tokens::SPACE_MD;
 use std::sync::Arc;
 
 use crate::state::approval_reading::{
     ApprovalPager, DiffPart, approval_rows, approval_text_is_long, approval_text_key,
 };
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px};
 use crate::view::theme::{FS_SMALL, edges, muted};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::spacer;
+use lumen_i18n::Arg;
 use lumen_provider::{ApprovalPreview, PreviewHunk};
 
 /// Height of one row of request text.
@@ -47,7 +48,7 @@ pub(in crate::view) struct Nav {
 
 /// The diff of an approval card that folds, at the size the card has now.
 pub(in crate::view) struct DiffScreen {
-    pub(in crate::view) parts: Arc<Vec<DiffPart>>,
+    pub(in crate::view) parts: Arc<[DiffPart]>,
     /// The part on screen; `None` while the card shows its short form.
     pub(in crate::view) part: Option<usize>,
     /// The "Show all" row, or the row that moves between parts.
@@ -286,7 +287,7 @@ impl Nav {
             .size(Size::Grow(1.0), Size::Fixed(NAV_H))
             .padding(edges(indent, 0.0, 0.0, 0.0))
             .align(Align::Center)
-            .gap(8.0);
+            .gap(SPACE_MD);
         if self.folded {
             line = line.child(button(
                 "all",
@@ -342,7 +343,7 @@ impl Nav {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_framework::{Env, Runtime};
 
     use super::*;

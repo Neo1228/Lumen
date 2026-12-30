@@ -3,6 +3,7 @@
 //! before the table scrolls sideways.
 
 use crate::markdown::inline_spans;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::chat::blocks::MarkdownCtx;
 use crate::view::chat::code::stable_key_of;
 use crate::view::chat::code_block::SCROLLBAR_STRIP;
@@ -18,13 +19,13 @@ use crate::view::widgets::{blank, hairline};
 use std::rc::Rc;
 
 /// `px-2` on each side of a cell.
-pub(super) const CELL_PAD_X: f32 = 8.0;
+pub(super) const CELL_PAD_X: f32 = SPACE_MD;
 /// Slack added to the measured text (rounding of the shaped width).
 pub(super) const CELL_SLACK: f32 = 2.0;
 pub(super) const LINE_H: f32 = 20.0;
 /// `min-width: calc(var(--spacing) * 18)` on every `th`/`td`.
 pub(super) const CELL_MIN_W: f32 = 72.0;
-pub(super) const CELL_PAD_Y: f32 = 6.0;
+pub(super) const CELL_PAD_Y: f32 = SPACE_SM;
 
 /// Column widths and the width of the whole table.
 #[derive(Debug, PartialEq)]
@@ -139,7 +140,7 @@ fn row_text(cells: &[String], widths: &TableWidths) -> RowText {
 }
 
 /// The text of a whole table for a screen reader.
-fn whole_text(headers: &[String], rows: &[Vec<String>]) -> Rc<String> {
+fn whole_text(headers: &[String], rows: &[Vec<String>]) -> String {
     let cells = || {
         headers
             .iter()
@@ -149,7 +150,7 @@ fn whole_text(headers: &[String], rows: &[Vec<String>]) -> Rc<String> {
     let shape = [headers.len() as u64];
     let key = MemoKey::new(MemoKind::TableText, cells(), &shape);
     let cost = cells().map(str::len).sum();
-    memo(key, cost, || {
+    String::clone(&memo(key, cost, || {
         std::iter::once(headers)
             .chain(rows.iter().map(Vec::as_slice))
             .map(|row| {
@@ -160,7 +161,7 @@ fn whole_text(headers: &[String], rows: &[Vec<String>]) -> Rc<String> {
             })
             .collect::<Vec<_>>()
             .join("\n")
-    })
+    }))
 }
 
 /// Char offset of every cell (header first) in the table's plain text: cells tab-separated, rows
@@ -400,7 +401,7 @@ pub(super) fn table_items(
             .child(inner);
         // Rows that are not built are not there to read: the table says all of itself.
         if windowed {
-            table = table.label((*whole_text(headers, rows)).clone());
+            table = table.label(whole_text(headers, rows));
         }
         table
     });

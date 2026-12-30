@@ -1,7 +1,6 @@
 //! Accounts section of the Chat & agent pane: provider profiles (API key sets, base URLs,
 //! default models) with a switcher, inline editing and the last rate-limit/quota note.
 
-use crate::state::i18n::Arg;
 use crate::state::{AccountRow, CliAccountRow, CliKind, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -13,15 +12,17 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
 use crate::view::theme::FS_BODY;
-use crate::view::theme::{FS_LABEL, FS_SMALL, dim, fg_body, green};
+use crate::view::theme::ICON_LG;
+use crate::view::theme::{FS_LABEL, FS_SMALL, SPACE_2XS, SPACE_LG, dim, fg_body, green};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::small_button;
+use lumen_i18n::Arg;
 
 const ROW_H: f32 = 48.0;
 
 /// The one column "Use" and "Active" share: as wide as the longer of the two words.
 /// Side of the provider mark in a profile row.
-const ICON_MARK: f32 = 16.0;
+const ICON_MARK: f32 = ICON_LG;
 
 fn use_slot_w() -> f32 {
     crate::view::settings::fields::status_word_width("settings.active")
@@ -81,7 +82,7 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             let text = col()
                 .size(Size::Grow(1.0), Size::Fixed(40.0))
                 .justify(Justify::Center)
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(
                     El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
                         .size(Size::Grow(1.0), Size::Fixed(18.0)),
@@ -93,7 +94,7 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             let line = row()
                 .size(Size::Grow(1.0), Size::Fixed(40.0))
                 .align(Align::Center)
-                .gap(10.0);
+                .gap(SPACE_LG);
             match mark {
                 Some(mark) => line.child(mark),
                 None => line,
@@ -190,7 +191,7 @@ fn cli_entry_row(cols: SettingsCols, name: String, detail: String, trailing: Vec
             col()
                 .size(Size::Grow(1.0), Size::Fixed(40.0))
                 .justify(Justify::Center)
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(
                     El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
                         .size(Size::Grow(1.0), Size::Fixed(18.0)),
@@ -279,15 +280,6 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         "settings.accounts",
         "settings.provider_profiles_and_the_api_keys_and_endpoints_they_use",
     )];
-    out.push(anchored(
-        state,
-        kp,
-        "accounts-host",
-        settings_info_row(
-            "settings_a.accounts.this_device",
-            tr("settings_a.accounts.this_device_desc"),
-        ),
-    ));
     out.push(anchored(
         state,
         kp,
@@ -555,24 +547,21 @@ fn footer_rows(state: &State) -> Vec<El> {
             header_text,
         ));
     }
-    let limit_text = match state.accounts_limit_note() {
-        Some(note) => {
-            let age = short_time_ago(note.since, now_secs());
-            tr_args(
-                "settings.text_session_session_age_the_figure_comes_from_the_provider_s_fa",
-                &[
-                    ("text", Arg::Str(&note.text)),
-                    (
-                        "session",
-                        Arg::Str(&fit_text(&note.session, FS_LABEL, 160.0, false)),
-                    ),
-                    ("age", Arg::Str(&age)),
-                ],
-            )
-        }
-        None => tr("settings.no_rate_limit_or_quota_event_in_the_sessions_header_figures_from"),
-    };
-    out.push(settings_info_row("settings.rate_limit_quota", limit_text));
+    if let Some(note) = state.accounts_limit_note() {
+        let age = short_time_ago(note.since, now_secs());
+        let limit_text = tr_args(
+            "settings.text_session_session_age_the_figure_comes_from_the_provider_s_fa",
+            &[
+                ("text", Arg::Str(&note.text)),
+                (
+                    "session",
+                    Arg::Str(&fit_text(&note.session, FS_LABEL, 160.0, false)),
+                ),
+                ("age", Arg::Str(&age)),
+            ],
+        );
+        out.push(settings_info_row("settings.rate_limit_quota", limit_text));
+    }
     out
 }
 

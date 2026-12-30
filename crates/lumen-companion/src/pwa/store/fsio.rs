@@ -1,11 +1,8 @@
 //! Private (0600) file helpers shared by the companion stores.
 
 use std::fs::OpenOptions;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+use std::io::Read;
+use std::path::Path;
 
 fn private_options() -> OpenOptions {
     #[cfg_attr(not(unix), allow(unused_mut, reason = "mode is set only on Unix"))]
@@ -25,37 +22,17 @@ pub(crate) fn open_private_append(path: &Path) -> std::io::Result<std::fs::File>
     options.open(path)
 }
 
-/// Unique sibling temp path (`.<name>.<pid>.<n>.tmp`) so concurrent writers never share one.
-fn temp_sibling(target: &Path) -> PathBuf {
-    let name = target
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    target.with_file_name(format!(
-        ".{name}.{}.{}.tmp",
-        std::process::id(),
-        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-/// Replace `target` with `contents` atomically. The temp file is created owner-only, so the
-/// data is never readable by others, not even briefly.
+/// Replace `target` with `contents` atomically. The data is never readable by others, not even
+/// briefly.
 pub(crate) fn write_private_atomic(target: &Path, contents: &[u8]) -> Result<(), String> {
-    let tmp = temp_sibling(target);
-    let mut options = private_options();
-    options.write(true).create_new(true);
-    let written = options
-        .open(&tmp)
-        .and_then(|mut file| file.write_all(contents));
-    if let Err(err) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("io: could not write {}: {err}", tmp.display()));
-    }
-    if let Err(err) = std::fs::rename(&tmp, target) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("io: could not replace {}: {err}", target.display()));
-    }
-    Ok(())
+    use lumen_common::fs_atomic::{Step, write_private_steps};
+    write_private_steps(target, contents).map_err(|failed| {
+        let (verb, file) = match failed.step {
+            Step::Rename => ("replace", target),
+            Step::Create | Step::Write | Step::Flush => ("write", failed.temp.as_path()),
+        };
+        format!("io: could not {verb} {}: {}", file.display(), failed.error)
+    })
 }
 
 /// Read a whole file, or `None` when it is missing, unreadable or longer than `cap` bytes.
@@ -86,7 +63,7 @@ mod tests {
         let leftovers = std::fs::read_dir(&dir)
             .map_err(|e| e.to_string())?
             .filter_map(Result::ok)
-            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp"))
             .count();
         assert_eq!(leftovers, 0);
         #[cfg(unix)]

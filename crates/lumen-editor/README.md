@@ -12,7 +12,7 @@ Code-editing backend with no UI or `State` coupling: text buffer, Vim modal stat
 
 ## Dependencies
 
-`lumen-core`, `serde`, `serde_json`, `unicode-segmentation`; dev: `lumen-core` with `test-support`. Also `regex`.
+`lumen-common`, `lumen-i18n`, `lumen-input`, `lumen-core`, `serde`, `serde_json`, `unicode-segmentation`; dev: `lumen-core` with `test-support`. Also `regex`.
 
 ## Test
 

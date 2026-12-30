@@ -33,12 +33,12 @@ impl State {
 
     /// The selected cell as (row, column) of the drawn grid.
     pub fn table_selection(&self) -> Option<(usize, usize)> {
-        self.tools.table.selected
+        self.code.tools.table.selected
     }
 
     /// The cell being typed into.
     pub fn table_cell_edit(&self) -> Option<CellEditView> {
-        let edit = self.tools.table.editing.as_ref()?;
+        let edit = self.code.tools.table.editing.as_ref()?;
         Some(CellEditView {
             row: edit.row,
             column: edit.column,
@@ -58,7 +58,7 @@ impl State {
         let Some((rows, columns)) = self.table_dims() else {
             return;
         };
-        self.tools.table.selected = Some((
+        self.code.tools.table.selected = Some((
             row.min(rows.saturating_sub(1)),
             column.min(columns.saturating_sub(1)),
         ));
@@ -72,12 +72,12 @@ impl State {
             return;
         };
         self.table_commit_edit();
-        let (row, column) = self.tools.table.selected.unwrap_or((0, 0));
+        let (row, column) = self.code.tools.table.selected.unwrap_or((0, 0));
         let row = row.saturating_add_signed(d_row).min(rows.saturating_sub(1));
         let column = column
             .saturating_add_signed(d_col)
             .min(columns.saturating_sub(1));
-        self.tools.table.selected = Some((row, column));
+        self.code.tools.table.selected = Some((row, column));
         self.mark_dirty();
     }
 
@@ -86,7 +86,7 @@ impl State {
         let Some(table) = self.viewer_table_editable() else {
             return false;
         };
-        let (row, column) = self.tools.table.selected.unwrap_or((0, 0));
+        let (row, column) = self.code.tools.table.selected.unwrap_or((0, 0));
         let text = if row == 0 {
             table.columns.get(column).cloned()
         } else {
@@ -97,8 +97,8 @@ impl State {
         };
         let mut field = TextField::with_text(Lines::Single, &text);
         field.move_line_end(false);
-        self.tools.table.selected = Some((row, column));
-        self.tools.table.editing = Some(CellEdit { row, column, field });
+        self.code.tools.table.selected = Some((row, column));
+        self.code.tools.table.editing = Some(CellEdit { row, column, field });
         self.set_focus(FocusArea::Viewer);
         self.mark_dirty();
         true
@@ -106,7 +106,7 @@ impl State {
 
     /// Write the cell being typed into back to the table (and the editor buffer).
     pub fn table_commit_edit(&mut self) -> bool {
-        let Some(edit) = self.tools.table.editing.take() else {
+        let Some(edit) = self.code.tools.table.editing.take() else {
             return false;
         };
         let value = edit.field.text().to_owned();
@@ -114,10 +114,7 @@ impl State {
         let applied = if row == 0 {
             self.table_mutate(|table| {
                 let cell = table.columns.get_mut(column).ok_or_else(|| {
-                    crate::i18n::tr_with(
-                        "korean.msg.column_is_out_of_range",
-                        &[("column", &column)],
-                    )
+                    lumen_i18n::tr_with("korean.msg.column_is_out_of_range", &[("column", &column)])
                 })?;
                 if *cell == value {
                     return Ok(false);
@@ -140,7 +137,7 @@ impl State {
 
     /// Drop the cell edit without writing it.
     pub fn table_cancel_edit(&mut self) {
-        if self.tools.table.editing.take().is_some() {
+        if self.code.tools.table.editing.take().is_some() {
             self.mark_dirty();
         }
     }
@@ -165,7 +162,7 @@ impl State {
     /// Insert an empty row below the selection (at the end without one).
     pub fn table_add_row(&mut self) -> bool {
         self.table_commit_edit();
-        let (row, column) = self.tools.table.selected.unwrap_or((usize::MAX, 0));
+        let (row, column) = self.code.tools.table.selected.unwrap_or((usize::MAX, 0));
         let at = if row == usize::MAX { usize::MAX } else { row };
         let done = self.table_mutate(|table| {
             table.insert_row(at)?;
@@ -177,7 +174,7 @@ impl State {
                     .map_or(0, |t| t.rows.len())
                     .saturating_sub(1),
             ) + 1;
-            self.tools.table.selected = Some((target.max(1), column));
+            self.code.tools.table.selected = Some((target.max(1), column));
         }
         done
     }
@@ -186,15 +183,20 @@ impl State {
     pub fn table_add_column(&mut self) -> bool {
         self.table_commit_edit();
         let columns = self.table_dims().map_or(0, |(_, c)| c);
-        let at = self.tools.table.selected.map_or(columns, |(_, c)| c + 1);
+        let at = self
+            .code
+            .tools
+            .table
+            .selected
+            .map_or(columns, |(_, c)| c + 1);
         let name = format!("column{}", columns + 1);
         let done = self.table_mutate(|table| {
             table.insert_column(at, &name)?;
             Ok(true)
         });
         if done {
-            let row = self.tools.table.selected.map_or(0, |(r, _)| r);
-            self.tools.table.selected = Some((row, at));
+            let row = self.code.tools.table.selected.map_or(0, |(r, _)| r);
+            self.code.tools.table.selected = Some((row, at));
         }
         done
     }
@@ -202,11 +204,11 @@ impl State {
     /// Remove the selected data row.
     pub fn table_remove_row(&mut self) -> bool {
         self.table_commit_edit();
-        let Some((row, column)) = self.tools.table.selected else {
+        let Some((row, column)) = self.code.tools.table.selected else {
             return false;
         };
         if row == 0 {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.table_header_row_stays"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.table_header_row_stays"));
             return false;
         }
         let done = self.table_mutate(|table| {
@@ -215,7 +217,7 @@ impl State {
         });
         if done {
             let rows = self.table_dims().map_or(1, |(r, _)| r);
-            self.tools.table.selected = Some((row.min(rows.saturating_sub(1)), column));
+            self.code.tools.table.selected = Some((row.min(rows.saturating_sub(1)), column));
         }
         done
     }
@@ -223,7 +225,7 @@ impl State {
     /// Remove the selected column.
     pub fn table_remove_column(&mut self) -> bool {
         self.table_commit_edit();
-        let Some((row, column)) = self.tools.table.selected else {
+        let Some((row, column)) = self.code.tools.table.selected else {
             return false;
         };
         let done = self.table_mutate(|table| {
@@ -232,7 +234,7 @@ impl State {
         });
         if done {
             let columns = self.table_dims().map_or(1, |(_, c)| c);
-            self.tools.table.selected = Some((row, column.min(columns.saturating_sub(1))));
+            self.code.tools.table.selected = Some((row, column.min(columns.saturating_sub(1))));
         }
         done
     }
@@ -240,8 +242,8 @@ impl State {
     /// Save the table to its file.
     pub fn table_save(&mut self) -> bool {
         self.table_commit_edit();
-        if !self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.table_nothing_to_save"));
+        if !self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.table_nothing_to_save"));
             return false;
         }
         self.save_editor(false);
@@ -253,10 +255,10 @@ impl State {
         if self.focus() != FocusArea::Viewer || !self.table_cells_editable() {
             return false;
         }
-        if self.tools.prompt.is_some() {
+        if self.code.tools.prompt.is_some() {
             return false;
         }
-        if self.tools.table.editing.is_some() {
+        if self.code.tools.table.editing.is_some() {
             return self.table_edit_key(key);
         }
         match key {
@@ -269,23 +271,24 @@ impl State {
                 return self.table_begin_edit();
             }
             KeyInput::Delete | KeyInput::Backspace => {
-                if self.tools.table.selected.is_none() {
+                if self.code.tools.table.selected.is_none() {
                     return false;
                 }
-                self.tools.table.editing = None;
+                self.code.tools.table.editing = None;
                 self.table_begin_edit();
-                if let Some(edit) = self.tools.table.editing.as_mut() {
+                if let Some(edit) = self.code.tools.table.editing.as_mut() {
                     edit.field.set_text("");
                 }
                 self.table_commit_edit();
             }
             KeyInput::Text(text)
-                if !text.chars().any(char::is_control) && self.tools.table.selected.is_some() =>
+                if !text.chars().any(char::is_control)
+                    && self.code.tools.table.selected.is_some() =>
             {
                 if !self.table_begin_edit() {
                     return false;
                 }
-                if let Some(edit) = self.tools.table.editing.as_mut() {
+                if let Some(edit) = self.code.tools.table.editing.as_mut() {
                     edit.field.set_text("");
                     edit.field.insert(text);
                 }
@@ -312,7 +315,7 @@ impl State {
             }
             KeyInput::Escape => self.table_cancel_edit(),
             other => {
-                let Some(edit) = self.tools.table.editing.as_mut() else {
+                let Some(edit) = self.code.tools.table.editing.as_mut() else {
                     return false;
                 };
                 let handled = crate::composer_field::field::edit_field_key(&mut edit.field, other);

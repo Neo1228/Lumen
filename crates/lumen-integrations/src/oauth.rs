@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::codec::{base64_encode, percent_encode, random_bytes};
+use crate::codec::{base64_encode, percent_encode};
 use crate::error::IntegrationsError;
 use crate::rest::Call;
 
@@ -257,12 +257,6 @@ fn base64url(bytes: &[u8]) -> String {
         .replace('/', "_")
 }
 
-fn hex_bytes(hex: &str) -> Vec<u8> {
-    (0..hex.len() / 2)
-        .filter_map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok())
-        .collect()
-}
-
 /// A PKCE verifier and its S256 challenge.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Pkce {
@@ -284,13 +278,13 @@ impl Pkce {
     /// Fresh random pair.
     #[must_use]
     pub fn generate() -> Self {
-        Self::from_verifier(base64url(&random_bytes::<32>()))
+        Self::from_verifier(base64url(&lumen_common::random::bytes::<32>()))
     }
 
     /// The pair for a given verifier (tests use the RFC 7636 reference vector).
     #[must_use]
-    pub fn from_verifier(verifier: String) -> Self {
-        let digest = hex_bytes(&lumen_common::hash::sha256_hex(verifier.as_bytes()));
+    pub(crate) fn from_verifier(verifier: String) -> Self {
+        let digest = lumen_common::hash::sha256(verifier.as_bytes());
         Self {
             challenge: base64url(&digest),
             verifier,
@@ -486,36 +480,8 @@ impl Loopback {
 fn query_value(query: &str, key: &str) -> Option<String> {
     query.split('&').find_map(|pair| {
         let (k, v) = pair.split_once('=')?;
-        (k == key).then(|| percent_decode(v))
+        (k == key).then(|| lumen_common::percent::decode_lossy(v, true))
     })
-}
-
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'%' if i + 2 < bytes.len() => {
-                if let Ok(byte) = u8::from_str_radix(&text[i + 1..i + 3], 16) {
-                    out.push(byte);
-                    i += 3;
-                    continue;
-                }
-                out.push(b'%');
-                i += 1;
-            }
-            b'+' => {
-                out.push(b' ');
-                i += 1;
-            }
-            other => {
-                out.push(other);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn respond(mut stream: std::net::TcpStream, status: &str, body: &str) {

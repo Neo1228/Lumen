@@ -24,7 +24,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub use linux::bwrap_args;
+pub use linux::{APPARMOR_BLOCKS_BWRAP, bwrap_args};
 pub use macos::{profile, sbpl_quote};
 pub use policy::Policy;
 #[cfg(any(test, feature = "test-support"))]

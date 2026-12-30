@@ -5,7 +5,6 @@
 //! switch is a sentinel file checked before every desktop action, plus an environment override.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -86,30 +85,16 @@ impl ToolSettings {
 
 /// Write `bytes` to `path` atomically with `0600` permissions on Unix.
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| "target has no parent directory".to_owned())?;
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("file");
-    let tmp = parent.join(format!(".{file_name}.{}.tmp", std::process::id()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(&tmp)
-        .map_err(|err| format!("open {}: {err}", tmp.display()))?;
-    file.write_all(bytes)
-        .map_err(|err| format!("write {}: {err}", tmp.display()))?;
-    file.flush()
-        .map_err(|err| format!("flush {}: {err}", tmp.display()))?;
-    drop(file);
-    fs::rename(&tmp, path).map_err(|err| format!("rename {}: {err}", path.display()))
+    use lumen_common::fs_atomic::Step;
+    lumen_common::fs_atomic::write_private_steps(path, bytes).map_err(|failed| {
+        let (verb, file) = match failed.step {
+            Step::Create => ("open", failed.temp.as_path()),
+            Step::Write => ("write", failed.temp.as_path()),
+            Step::Flush => ("flush", failed.temp.as_path()),
+            Step::Rename => ("rename", path),
+        };
+        format!("{verb} {}: {}", file.display(), failed.error)
+    })
 }
 
 /// Path of the kill-switch sentinel file.

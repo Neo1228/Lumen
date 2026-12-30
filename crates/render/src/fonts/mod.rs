@@ -255,25 +255,21 @@ fn share_face_data(faces: &mut [FaceInfo], locale: &str) {
         }
     }
     let mapped: HashMap<PathBuf, Source> = std::thread::scope(|scope| {
-        let handles: Vec<_> = shards
-            .into_iter()
-            .map(|db| {
-                scope.spawn(move || {
-                    let mut fonts = FontSystem::new_with_locale_and_db(locale.to_owned(), db);
-                    warm_face_data(&mut fonts);
-                    fonts
-                        .db()
-                        .faces()
-                        .filter_map(|face| match &face.source {
-                            Source::SharedFile(path, _) => {
-                                Some((path.clone(), face.source.clone()))
-                            }
-                            Source::File(_) | Source::Binary(_) => None,
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
+        let mut handles = Vec::with_capacity(shards.len());
+        for db in shards {
+            handles.push(scope.spawn(move || {
+                let mut fonts = FontSystem::new_with_locale_and_db(locale.to_owned(), db);
+                warm_face_data(&mut fonts);
+                fonts
+                    .db()
+                    .faces()
+                    .filter_map(|face| match &face.source {
+                        Source::SharedFile(path, _) => Some((path.clone(), face.source.clone())),
+                        Source::File(_) | Source::Binary(_) => None,
+                    })
+                    .collect::<Vec<_>>()
+            }));
+        }
         handles
             .into_iter()
             .filter_map(|handle| handle.join().ok())

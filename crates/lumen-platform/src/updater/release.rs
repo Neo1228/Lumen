@@ -29,7 +29,7 @@ pub enum ArtifactKind {
 impl ArtifactKind {
     /// Kind from a file name; `None` for files that are not payloads (checksums, signatures).
     #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         let lower = name.to_ascii_lowercase();
         if lower.ends_with(".sig")
             || lower.ends_with(".minisig")
@@ -163,38 +163,10 @@ fn arch_from_name(name: &str) -> Option<Arch> {
     tokens(name).iter().find_map(|token| Arch::parse(token))
 }
 
-/// `2026-12-01T10:00:00Z` (also with a fractional part or `+00:00`) as Unix seconds.
+/// An ISO-8601 timestamp as Unix seconds; `None` before 1970 or when it does not parse.
 #[must_use]
 pub fn parse_iso8601(text: &str) -> Option<u64> {
-    let text = text.trim();
-    let (date, time) = text.split_once(['T', ' '])?;
-    let mut date = date.split('-');
-    let year: i64 = date.next()?.parse().ok()?;
-    let month: i64 = date.next()?.parse().ok()?;
-    let day: i64 = date.next()?.parse().ok()?;
-    let time = time.trim_end_matches('Z');
-    let time = time.split(['+', '.']).next()?;
-    let mut parts = time.split(':');
-    let hour: i64 = parts.next()?.parse().ok()?;
-    let minute: i64 = parts.next()?.parse().ok()?;
-    let second: i64 = parts.next().unwrap_or("0").parse().ok()?;
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 60
-    {
-        return None;
-    }
-    // Days from civil (Howard Hinnant's algorithm).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second).ok()
+    u64::try_from(lumen_common::civil::parse_iso8601(text)?).ok()
 }
 
 #[derive(Deserialize)]
@@ -224,7 +196,7 @@ struct GhRelease {
 }
 
 /// Names of the checksum and signature assets of a GitHub release.
-pub const SUMS_NAME: &str = "SHA256SUMS";
+pub(crate) const SUMS_NAME: &str = "SHA256SUMS";
 
 /// A GitHub release as the release plus the URLs of its `SHA256SUMS` and signature assets.
 #[derive(Clone, Debug)]

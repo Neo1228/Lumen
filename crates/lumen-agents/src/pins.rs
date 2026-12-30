@@ -217,11 +217,7 @@ fn digest(resolved: &Path) -> Result<String, String> {
         }
         hasher.update(&chunk[..read]);
     }
-    let hash: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let hash: String = lumen_common::hash::hex_encode(&hasher.finalize());
     if let Some(now) = now {
         DIGESTS
             .lock()
@@ -276,7 +272,7 @@ fn version_of(resolved: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn a_changed_executable_is_reported_until_allowed() {

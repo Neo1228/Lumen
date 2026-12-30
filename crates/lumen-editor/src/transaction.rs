@@ -370,12 +370,6 @@ impl History {
         }
     }
 
-    /// Cursor the open command started from.
-    #[must_use]
-    pub fn group_cursor(&self) -> Option<usize> {
-        self.group.as_ref().map(|group| group.before.primary.cursor)
-    }
-
     // ---- undo and redo -------------------------------------------------------------------------
 
     /// Take back the newest step, returning it (its `before` carets are where to go). `None` with

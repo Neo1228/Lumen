@@ -352,7 +352,7 @@ impl CdpClient {
     }
 
     /// Enable the page/runtime/log/network domains so events flow into the logs.
-    pub fn enable_observability(&mut self) -> Result<(), IntegrationsError> {
+    pub(crate) fn enable_observability(&mut self) -> Result<(), IntegrationsError> {
         self.call("Page.enable", json!({}))?;
         self.call("Runtime.enable", json!({}))?;
         self.call("Log.enable", json!({}))?;
@@ -528,7 +528,7 @@ impl CdpClient {
     }
 
     /// Session history of the attached page.
-    pub fn navigation_history(&mut self) -> Result<NavigationHistory, IntegrationsError> {
+    pub(crate) fn navigation_history(&mut self) -> Result<NavigationHistory, IntegrationsError> {
         let result = self.call("Page.getNavigationHistory", json!({}))?;
         from_result(result, "Page.getNavigationHistory")
     }

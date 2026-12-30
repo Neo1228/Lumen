@@ -1,6 +1,7 @@
 //! HTTP plumbing shared by the connectors: a bounded JSON client, error classification that
 //! never leaks a token, and endpoint checks.
 
+use lumen_common::percent::encode;
 use std::fmt;
 use std::time::Duration;
 
@@ -61,19 +62,6 @@ pub(crate) fn redact(text: &str, secrets: &[&str]) -> String {
     let mut out = text.to_owned();
     for secret in secrets.iter().filter(|s| s.len() >= 4) {
         out = out.replace(secret, "***");
-    }
-    out
-}
-
-/// Percent-encode a query or form component (RFC 3986 unreserved characters stay).
-fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
     }
     out
 }
@@ -277,7 +265,7 @@ impl Http {
     ) -> Result<Reply, ConnectorError> {
         let body = pairs
             .iter()
-            .map(|(key, value)| format!("{}={}", percent_encode(key), percent_encode(value)))
+            .map(|(key, value)| format!("{}={}", encode(key, b""), encode(value, b"")))
             .collect::<Vec<_>>()
             .join("&");
         let mut request = self.agent.post(url);

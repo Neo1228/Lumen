@@ -58,7 +58,7 @@ pub(crate) enum Outcome {
         key: String,
         page: usize,
         dpi: u32,
-        result: Result<(std::sync::Arc<Vec<u8>>, lumen_editor::pdf::PdfTool), String>,
+        result: Result<(std::sync::Arc<[u8]>, lumen_editor::pdf::PdfTool), String>,
     },
     Media {
         key: String,
@@ -101,7 +101,7 @@ fn launch_default(command: &PlayerCommand) -> Result<(), String> {
         .spawn()
         .map_err(|err| err.to_string())?;
     // Reap the launcher so it never lingers as a zombie; the player itself is detached.
-    std::thread::spawn(crate::i18n::inherit(move || {
+    std::thread::spawn(lumen_i18n::inherit(move || {
         let _ = child.wait();
     }));
     Ok(())
@@ -151,14 +151,14 @@ impl ViewerExt {
 impl State {
     /// Directory for rendered pages and diagrams (inside the data directory).
     pub(crate) fn viewer_cache_dir(&self, name: &str) -> PathBuf {
-        self.data_dir.join("viewer-cache").join(name)
+        self.host.data_dir.join("viewer-cache").join(name)
     }
 
     /// Whether viewer work is queued or running (keeps the tick loop awake).
     pub(crate) fn viewer_ext_pending(&self) -> bool {
-        self.tools.ext.job.is_some()
-            || !self.tools.ext.queue.borrow().is_empty()
-            || self.tools.ext.kernel.pending()
+        self.code.tools.ext.job.is_some()
+            || !self.code.tools.ext.queue.borrow().is_empty()
+            || self.code.tools.ext.kernel.pending()
     }
 
     /// Advance the viewer worker: collect a finished request, then start the next. `true` when
@@ -166,10 +166,10 @@ impl State {
     pub(crate) fn poll_viewer_ext(&mut self) -> bool {
         let mut changed = self.sync_viewer_ext();
         changed |= self.poll_notebook_kernel();
-        if let Some(running) = self.tools.ext.job.take() {
+        if let Some(running) = self.code.tools.ext.job.take() {
             match running.job.poll() {
                 JobPoll::Pending => {
-                    self.tools.ext.job = Some(running);
+                    self.code.tools.ext.job = Some(running);
                     return changed;
                 }
                 JobPoll::Lost => changed = true,
@@ -180,7 +180,7 @@ impl State {
             }
         }
         loop {
-            let next = self.tools.ext.queue.borrow_mut().pop_front();
+            let next = self.code.tools.ext.queue.borrow_mut().pop_front();
             let Some(request) = next else { break };
             if self.ext_request_satisfied(&request) {
                 continue;
@@ -193,21 +193,21 @@ impl State {
 
     fn ext_request_satisfied(&self, request: &Request) -> bool {
         match request {
-            Request::PdfInfo { key, .. } => self.tools.ext.pdf.has_info(key),
+            Request::PdfInfo { key, .. } => self.code.tools.ext.pdf.has_info(key),
             Request::PdfPage { key, page, dpi, .. } => {
-                self.tools.ext.pdf.has_page(key, *page, *dpi)
+                self.code.tools.ext.pdf.has_page(key, *page, *dpi)
             }
-            Request::Media { key, .. } => self.tools.ext.media.has(key),
-            Request::Mermaid { source } => self.tools.ext.mermaid.known(source),
+            Request::Media { key, .. } => self.code.tools.ext.media.has(key),
+            Request::Mermaid { source } => self.code.tools.ext.mermaid.known(source),
         }
     }
 
     fn start_ext_request(&mut self, request: Request) {
-        let dirs = self.tools.ext.tool_dirs();
+        let dirs = self.code.tools.ext.tool_dirs();
         match request {
             Request::PdfInfo { path, key } => {
-                self.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(crate::i18n::inherit(move || Outcome::PdfInfo {
+                self.code.tools.ext.job = Some(ExtJob {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfInfo {
                         info: pdf::read_info(&path),
                         key,
                     })),
@@ -220,8 +220,8 @@ impl State {
                 dpi,
             } => {
                 let out = self.viewer_cache_dir("pdf");
-                self.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(crate::i18n::inherit(move || Outcome::PdfPage {
+                self.code.tools.ext.job = Some(ExtJob {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfPage {
                         result: pdf::render(&path, page, dpi, &out, &dirs),
                         key,
                         page,
@@ -230,20 +230,20 @@ impl State {
                 });
             }
             Request::Media { path, key } => {
-                self.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(crate::i18n::inherit(move || Outcome::Media {
+                self.code.tools.ext.job = Some(ExtJob {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::Media {
                         info: media::read_info(&path),
                         key,
                     })),
                 });
             }
             Request::Mermaid { source } => {
-                self.tools.ext.mermaid.mark_pending(&source);
+                self.code.tools.ext.mermaid.mark_pending(&source);
                 let out = self.viewer_cache_dir("mermaid");
-                let sequence = self.tools.ext.mermaid.next_sequence();
-                let network = self.tools.ext.mermaid.network(&source);
-                self.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(crate::i18n::inherit(move || Outcome::Mermaid {
+                let sequence = self.code.tools.ext.mermaid.next_sequence();
+                let network = self.code.tools.ext.mermaid.network(&source);
+                self.code.tools.ext.job = Some(ExtJob {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::Mermaid {
                         result: mermaid::render(&source, &dirs, &out, sequence, network),
                         source,
                     })),
@@ -254,17 +254,17 @@ impl State {
 
     fn apply_ext_outcome(&mut self, outcome: Outcome) {
         match outcome {
-            Outcome::PdfInfo { key, info } => self.tools.ext.pdf.set_info(&key, info),
+            Outcome::PdfInfo { key, info } => self.code.tools.ext.pdf.set_info(&key, info),
             Outcome::PdfPage {
                 key,
                 page,
                 dpi,
                 result,
             } => {
-                self.tools.ext.pdf.set_page(&key, page, dpi, result);
+                self.code.tools.ext.pdf.set_page(&key, page, dpi, result);
             }
-            Outcome::Media { key, info } => self.tools.ext.media.set(&key, info),
-            Outcome::Mermaid { source, result } => self.tools.ext.mermaid.set(&source, result),
+            Outcome::Media { key, info } => self.code.tools.ext.media.set(&key, info),
+            Outcome::Mermaid { source, result } => self.code.tools.ext.mermaid.set(&source, result),
         }
     }
 
@@ -275,50 +275,49 @@ impl State {
         let media_key = self.viewer_media_key();
         let mut changed = false;
         changed |= self
+            .code
             .tools
             .ext
             .pdf
             .sync(pdf_key.as_ref().map(|(key, _)| key.as_str()));
         changed |= self
+            .code
             .tools
             .ext
             .media
             .sync(media_key.as_ref().map(|(key, _)| key.as_str()));
         if let Some((key, path)) = pdf_key {
-            self.tools.ext.want(Request::PdfInfo { path, key });
+            self.code.tools.ext.want(Request::PdfInfo { path, key });
         }
         if let Some((key, path)) = media_key {
-            self.tools.ext.want(Request::Media { path, key });
+            self.code.tools.ext.want(Request::Media { path, key });
         }
         changed
     }
 
     /// Launch the OS default application on `path` (relative to the workspace).
     pub(crate) fn open_in_default_app(&mut self, path: &str) -> bool {
-        let full = self.cwd.join(path);
+        let full = self.ws.cwd.join(path);
         let command = lumen_editor::media_info::default_player_command(
             &full,
             cfg!(target_os = "macos"),
             cfg!(windows),
         );
-        match (self.tools.ext.launcher)(&command) {
+        match (self.code.tools.ext.launcher)(&command) {
             Ok(()) => {
-                self.status = crate::status::StatusMessage::info(crate::i18n::tr_args(
+                self.status = crate::status::StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.opened_in_default_app_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     )],
                 ));
                 true
             }
             Err(err) => {
-                self.status = crate::status::StatusMessage::error(crate::i18n::tr_args(
+                self.status = crate::status::StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.cannot_open_default_app_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 false
             }

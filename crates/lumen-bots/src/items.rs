@@ -1,6 +1,7 @@
 //! The items board: one list of work items per bot, stored in its home folder
 //! (`items.json`). Each item has a status the owner and the bot move between columns.
 
+use lumen_common::civil::{civil_from_days, days_from_civil, days_in_month};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -9,13 +10,13 @@ use serde::{Deserialize, Serialize};
 use crate::ids::new_id;
 
 /// File under the bot's home folder.
-pub const ITEMS_FILE: &str = "items.json";
+pub(crate) const ITEMS_FILE: &str = "items.json";
 /// Most items one bot keeps.
-pub const ITEMS_CAP: usize = 200;
+pub(crate) const ITEMS_CAP: usize = 200;
 /// Longest item title, in characters.
 pub const TITLE_MAX: usize = 160;
 /// Longest item note, in characters.
-pub const DETAIL_MAX: usize = 2_000;
+pub(crate) const DETAIL_MAX: usize = 2_000;
 
 /// Where an item stands on the board.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -78,13 +79,13 @@ impl ItemStatus {
 }
 
 /// Most comments one item keeps.
-pub const COMMENTS_CAP: usize = 100;
+pub(crate) const COMMENTS_CAP: usize = 100;
 /// Longest comment, in characters.
-pub const COMMENT_MAX: usize = 2_000;
+pub(crate) const COMMENT_MAX: usize = 2_000;
 /// Most links one item keeps.
-pub const LINKS_CAP: usize = 20;
+pub(crate) const LINKS_CAP: usize = 20;
 /// Longest link, in characters.
-pub const LINK_MAX: usize = 300;
+pub(crate) const LINK_MAX: usize = 300;
 
 /// One comment on an item, from the owner or a bot.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,39 +129,20 @@ pub fn parse_day(text: &str) -> Option<u64> {
     if parts.next().is_some() || !(1970..=9999).contains(&year) {
         return None;
     }
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let longest = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => return None,
-    };
-    if !(1..=longest).contains(&day) {
+    let month = u32::try_from(month).ok().filter(|m| (1..=12).contains(m))?;
+    let day = u32::try_from(day).ok()?;
+    if !(1..=days_in_month(year, month)).contains(&day) {
         return None;
     }
-    // Days from civil (proleptic Gregorian), epoch 1970-01-01.
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    u64::try_from(days).ok().map(|d| d * 86_400)
+    u64::try_from(days_from_civil(year, month, day))
+        .ok()
+        .map(|days| days * 86_400)
 }
 
 /// `YYYY-MM-DD` of Unix seconds (UTC); the inverse of [`parse_day`].
 #[must_use]
 pub fn day_text(secs: u64) -> String {
-    let days = i64::try_from(secs / 86_400).unwrap_or(0) + 719_468;
-    let era = days.div_euclid(146_097);
-    let doe = days - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (year, month, day) = civil_from_days(i64::try_from(secs / 86_400).unwrap_or(0));
     format!("{year:04}-{month:02}-{day:02}")
 }
 
@@ -419,13 +401,13 @@ fn normalize(text: &str) -> String {
 }
 
 fn clip(text: String, max: usize) -> String {
-    text.chars().take(max).collect()
+    lumen_common::text::prefix_chars(&text, max).to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn items_add_move_edit_remove_and_persist() {
@@ -490,6 +472,19 @@ mod tests {
             ("Mina", 1_709_164_800)
         );
         assert_eq!(day_text(1_709_164_800), "2024-02-29");
+        assert_eq!(parse_day("2024-02-29"), Some(1_709_164_800));
+        assert_eq!(parse_day(" 1970-1-1 "), Some(0));
+        assert_eq!(day_text(0), "1970-01-01");
+        for bad in [
+            "2026-02-29",
+            "2026-13-01",
+            "2026-00-10",
+            "2026-04-31",
+            "1969-12-31",
+            "2026-01-01-1",
+        ] {
+            assert_eq!(parse_day(bad), None, "{bad}");
+        }
         assert!(
             board
                 .remove_link(&item.id, "https://a.test/1", 8)

@@ -7,6 +7,9 @@ use lumen_ui::{AccessInfo, Color, El, Runtime, col, row};
 
 use crate::accessibility::{AccessTree, TreeInput};
 
+/// Non-`Copy` state for views that read none.
+struct Stateless;
+
 fn run<S: 'static>(state: S, view: fn(&S, &mut lumen_ui::Cx<S>) -> El) -> Runtime<S> {
     let mut rt = Runtime::new(state, view, (400.0, 300.0), lumen_ui::Env::default());
     rt.frame(0.0);
@@ -40,7 +43,7 @@ fn ink() -> Color {
 
 #[test]
 fn a_message_container_exposes_its_text_as_labels_in_reading_order() {
-    fn view(_: &(), _: &mut lumen_ui::Cx<()>) -> El {
+    fn view(_: &Stateless, _: &mut lumen_ui::Cx<Stateless>) -> El {
         col().size_px(300.0, 200.0).child(
             col()
                 .key("msg")
@@ -51,7 +54,7 @@ fn a_message_container_exposes_its_text_as_labels_in_reading_order() {
                 .child(El::text("Second paragraph.", 14.0, ink()).size_px(250.0, 19.0)),
         )
     }
-    let rt = run((), view);
+    let rt = run(Stateless, view);
     let (update, _) = build(&rt);
     assert_eq!(
         labels(&update),
@@ -78,7 +81,7 @@ fn a_message_container_exposes_its_text_as_labels_in_reading_order() {
 
 #[test]
 fn text_inside_a_named_control_is_not_read_twice() {
-    fn view(_: &(), _: &mut lumen_ui::Cx<()>) -> El {
+    fn view(_: &Stateless, _: &mut lumen_ui::Cx<Stateless>) -> El {
         col()
             .size_px(300.0, 200.0)
             .child(
@@ -99,7 +102,7 @@ fn text_inside_a_named_control_is_not_read_twice() {
                     .child(El::text("3 warnings", 12.0, ink()).size_px(150.0, 16.0)),
             )
     }
-    let rt = run((), view);
+    let rt = run(Stateless, view);
     let (update, _) = build(&rt);
     // "Send" belongs to the button's name; "Build finished" is the card's label; only the
     // detail line is new information.

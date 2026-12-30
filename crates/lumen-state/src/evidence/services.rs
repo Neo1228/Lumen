@@ -39,7 +39,7 @@ fn compose(data_dir: &Path, system: &str, cwd: &Path) -> String {
     crate::chat_context::compose_system_prompt(
         system,
         cwd,
-        &crate::content_pins::ContentPins::new(data_dir),
+        &lumen_workspace::content_pins::ContentPins::new(data_dir),
     )
 }
 
@@ -113,10 +113,12 @@ impl ProviderHost for RegistryHost {
                 role: Role::User,
                 content: task.prompt.clone(),
                 images: Vec::new(),
+                rounds: Vec::new(),
             }],
             cancel: Arc::clone(&task.cancel),
             approval: Some(worker_hook(task)),
             agent_session: None,
+            diagnostics: None,
             mcp_servers: Vec::new(),
             budget: Default::default(),
             side: false,
@@ -158,7 +160,7 @@ impl ProviderHost for RegistryHost {
 mod tests {
     use std::sync::atomic::AtomicBool;
 
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_orchestration::Verdict;
     use lumen_provider::ModelSpec;
 

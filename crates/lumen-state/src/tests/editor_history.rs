@@ -9,11 +9,13 @@ use super::support::*;
 use crate::*;
 
 fn open(state: &mut State, name: &str, text: &str) {
-    fs::write(state.cwd.join(name), text).expect("write fixture");
+    fs::write(state.ws.cwd.join(name), text).expect("write fixture");
     state.open_file(name);
-    wait_for(state, |s| s.viewer.as_ref().is_some_and(|v| v.path == name));
+    wait_for(state, |s| {
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == name)
+    });
     state.enter_edit_mode();
-    assert!(state.editor.is_some(), "{}", state.status);
+    assert!(state.code.editor.is_some(), "{}", state.status);
 }
 
 fn typed(state: &mut State, text: &str) {
@@ -30,7 +32,9 @@ fn vim_undo_after_switching_tabs_leaves_the_other_file_alone() {
     typed(&mut state, "x");
     // A dirty buffer asks before another file takes the viewer.
     state.save_editor(false);
-    wait_for(&mut state, |s| s.editor.as_ref().is_some_and(|e| !e.dirty));
+    wait_for(&mut state, |s| {
+        s.code.editor.as_ref().is_some_and(|e| !e.dirty)
+    });
     state.promote_preview_active();
     open(&mut state, "b.txt", "beta\n");
     state.promote_preview_active();

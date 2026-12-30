@@ -12,8 +12,8 @@ use lumen_provider::list_mcp_prompts;
 use crate::State;
 use crate::chat_context::load_custom_commands;
 use crate::plugins::plugin_mcp_servers;
-use crate::skills::SkillScope;
 use crate::slash::SLASH_COMMANDS;
+use lumen_workspace::skills::SkillScope;
 
 /// The built-in commands people reach for, most used first: they lead the list and say what
 /// they do.
@@ -128,7 +128,7 @@ impl State {
     }
 
     fn rebuild_slash_dynamic(&mut self) {
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let mut dynamic: Vec<SlashSuggestion> = Vec::new();
         for command in load_custom_commands(&cwd) {
             let detail = if command.description.trim().is_empty() {
@@ -144,7 +144,7 @@ impl State {
             });
         }
         // What the chat's agent says it runs.
-        for command in lumen_provider::agent_commands(&self.provider) {
+        for command in lumen_provider::agent_commands(&self.models.provider) {
             dynamic.push(SlashSuggestion {
                 command: format!("/{}", command.name),
                 detail: command.description,
@@ -165,7 +165,7 @@ impl State {
                 }),
             });
         }
-        let extra = plugin_mcp_servers(&self.plugins);
+        let extra = plugin_mcp_servers(&self.ext.plugins);
         for prompt in list_mcp_prompts(&cwd, &extra) {
             let args: Vec<String> = prompt
                 .arguments
@@ -192,14 +192,14 @@ impl State {
                 scope: None,
             });
         }
-        self.slash_popup.dynamic = dynamic;
-        self.slash_popup.dynamic_cwd = Some(cwd);
-        self.slash_popup.dynamic_at = Some(Instant::now());
+        self.composer.slash_popup.dynamic = dynamic;
+        self.composer.slash_popup.dynamic_cwd = Some(cwd);
+        self.composer.slash_popup.dynamic_at = Some(Instant::now());
     }
 
     /// Force a dynamic suggestion refresh now (scenes, opening the popup, tests).
     pub fn refresh_slash_popup(&mut self) {
-        if draft_token(&self.draft).is_some() {
+        if draft_token(&self.composer.draft).is_some() {
             self.rebuild_slash_dynamic();
         }
     }
@@ -207,21 +207,22 @@ impl State {
     /// Tick step: refresh dynamic suggestions when the popup is active and its cache is stale,
     /// and keep the selection index valid after the draft changes.
     pub(crate) fn poll_slash_popup(&mut self) -> bool {
-        let Some(token) = draft_token(&self.draft).map(str::to_owned) else {
-            if self.slash_popup.last_token.take().is_some() {
-                self.slash_popup.selected = 0;
+        let Some(token) = draft_token(&self.composer.draft).map(str::to_owned) else {
+            if self.composer.slash_popup.last_token.take().is_some() {
+                self.composer.slash_popup.selected = 0;
                 return true;
             }
             return false;
         };
         let mut changed = false;
-        if self.slash_popup.last_token.as_deref() != Some(token.as_str()) {
-            self.slash_popup.last_token = Some(token);
-            self.slash_popup.selected = 0;
+        if self.composer.slash_popup.last_token.as_deref() != Some(token.as_str()) {
+            self.composer.slash_popup.last_token = Some(token);
+            self.composer.slash_popup.selected = 0;
             changed = true;
         }
-        let stale = self.slash_popup.dynamic_cwd.as_deref() != Some(self.cwd.as_path())
+        let stale = self.composer.slash_popup.dynamic_cwd.as_deref() != Some(self.ws.cwd.as_path())
             || self
+                .composer
                 .slash_popup
                 .dynamic_at
                 .is_none_or(|at| at.elapsed() >= DYNAMIC_TTL);
@@ -235,17 +236,18 @@ impl State {
     /// Suggestions matching the current `/` token (empty when the draft is not a slash token or
     /// the popup was dismissed with Escape for this draft).
     pub fn slash_popup_rows(&self) -> Vec<SlashSuggestion> {
-        let Some(token) = draft_token(&self.draft) else {
+        let Some(token) = draft_token(&self.composer.draft) else {
             return Vec::new();
         };
-        if self.slash_popup.dismissed_for.as_deref() == Some(self.draft.as_str()) {
+        if self.composer.slash_popup.dismissed_for.as_deref() == Some(self.composer.draft.as_str())
+        {
             return Vec::new();
         }
         let prefix = token.to_ascii_lowercase();
         let mut rows: Vec<SlashSuggestion> = Vec::new();
         for row in Self::builtin_suggestions()
             .into_iter()
-            .chain(self.slash_popup.dynamic.iter().cloned())
+            .chain(self.composer.slash_popup.dynamic.iter().cloned())
         {
             if !row.command.to_ascii_lowercase().starts_with(&prefix) {
                 continue;
@@ -278,8 +280,9 @@ impl State {
     /// Whether the slash token is active and the popup was not dismissed.
     #[must_use]
     pub fn slash_popup_active(&self) -> bool {
-        draft_token(&self.draft).is_some()
-            && self.slash_popup.dismissed_for.as_deref() != Some(self.draft.as_str())
+        draft_token(&self.composer.draft).is_some()
+            && self.composer.slash_popup.dismissed_for.as_deref()
+                != Some(self.composer.draft.as_str())
     }
 
     /// Selected row index (clamped to the current rows).
@@ -288,7 +291,7 @@ impl State {
         if len == 0 {
             0
         } else {
-            self.slash_popup.selected.min(len - 1)
+            self.composer.slash_popup.selected.min(len - 1)
         }
     }
 
@@ -299,9 +302,9 @@ impl State {
             field.move_doc_end(false);
             field.clear_history();
         });
-        self.slash_popup.selected = 0;
-        self.slash_popup.dismissed_for = None;
-        self.slash_popup.last_token = None;
+        self.composer.slash_popup.selected = 0;
+        self.composer.slash_popup.dismissed_for = None;
+        self.composer.slash_popup.last_token = None;
     }
 
     /// Accept the suggestion at `index` (a click on its row).
@@ -321,25 +324,26 @@ impl State {
         let len = rows.len();
         match key {
             KeyInput::Up => {
-                let current = self.slash_popup.selected.min(len - 1);
-                self.slash_popup.selected = if current == 0 { len - 1 } else { current - 1 };
+                let current = self.composer.slash_popup.selected.min(len - 1);
+                self.composer.slash_popup.selected =
+                    if current == 0 { len - 1 } else { current - 1 };
                 true
             }
             KeyInput::Down => {
-                let current = self.slash_popup.selected.min(len - 1);
-                self.slash_popup.selected = (current + 1) % len;
+                let current = self.composer.slash_popup.selected.min(len - 1);
+                self.composer.slash_popup.selected = (current + 1) % len;
                 true
             }
             KeyInput::Tab | KeyInput::Enter => {
-                let index = self.slash_popup.selected.min(len - 1);
+                let index = self.composer.slash_popup.selected.min(len - 1);
                 if let Some(row) = rows.get(index).cloned() {
                     self.accept_slash_suggestion(&row);
                 }
                 true
             }
             KeyInput::Escape => {
-                self.slash_popup.dismissed_for = Some(self.draft.clone());
-                self.slash_popup.selected = 0;
+                self.composer.slash_popup.dismissed_for = Some(self.composer.draft.clone());
+                self.composer.slash_popup.selected = 0;
                 true
             }
             _ => false,
@@ -351,14 +355,14 @@ impl State {
     pub(crate) fn try_skill_slash(&mut self, command: &str, rest: &str) -> Option<bool> {
         let name = command.strip_prefix("/skill:")?;
         let Some(skill) = self.find_enabled_skill(name) else {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.unknown_skill_run_skills_to_list_enabled",
                 &[("name", &name)],
             ));
             return Some(false);
         };
         if self.entry_held(&skill) {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "sidebar_home.pins.skill_held",
                 &[("name", &skill.name)],
             ));
@@ -385,7 +389,7 @@ impl State {
 impl State {
     /// Scene: composer draft `/m` with built-in, MCP prompt, custom command and skill rows.
     pub(crate) fn scene_slash_popup(&mut self) {
-        self.slash_popup.dynamic = vec![
+        self.composer.slash_popup.dynamic = vec![
             SlashSuggestion {
                 command: "/mcp:docs:review".to_string(),
                 detail: "Review a file · <path>".to_string(),
@@ -411,18 +415,18 @@ impl State {
                 scope: Some("project"),
             },
         ];
-        self.slash_popup.dynamic_cwd = Some(self.cwd.clone());
-        self.slash_popup.dynamic_at = Some(Instant::now() + Duration::from_secs(3600));
-        self.draft = "/m".into();
-        self.cursor = self.draft.len();
-        self.slash_popup.last_token = Some("/m".to_string());
-        self.slash_popup.selected = 0;
+        self.composer.slash_popup.dynamic_cwd = Some(self.ws.cwd.clone());
+        self.composer.slash_popup.dynamic_at = Some(Instant::now() + Duration::from_secs(3600));
+        self.composer.draft = "/m".into();
+        self.composer.caret_to_end();
+        self.composer.slash_popup.last_token = Some("/m".to_string());
+        self.composer.slash_popup.selected = 0;
     }
 }
 
 impl State {
     fn scene_slash_rows(&mut self, draft: &str, rows: &[(&str, &str, SlashSuggestionKind)]) {
-        self.slash_popup.dynamic = rows
+        self.composer.slash_popup.dynamic = rows
             .iter()
             .map(|(command, detail, kind)| SlashSuggestion {
                 command: (*command).to_string(),
@@ -431,12 +435,12 @@ impl State {
                 scope: (*kind == SlashSuggestionKind::Skill).then_some("project"),
             })
             .collect();
-        self.slash_popup.dynamic_cwd = Some(self.cwd.clone());
-        self.slash_popup.dynamic_at = Some(Instant::now() + Duration::from_secs(3600));
-        self.draft = draft.into();
-        self.cursor = self.draft.len();
-        self.slash_popup.last_token = Some(draft.to_string());
-        self.slash_popup.selected = 0;
+        self.composer.slash_popup.dynamic_cwd = Some(self.ws.cwd.clone());
+        self.composer.slash_popup.dynamic_at = Some(Instant::now() + Duration::from_secs(3600));
+        self.composer.draft = draft.into();
+        self.composer.caret_to_end();
+        self.composer.slash_popup.last_token = Some(draft.to_string());
+        self.composer.slash_popup.selected = 0;
     }
 
     /// Scene: long English skill names and descriptions, many rows, the third row highlighted.
@@ -470,7 +474,7 @@ impl State {
                 ("/skill:final-row", "The final row", Skill),
             ],
         );
-        self.slash_popup.selected = 2;
+        self.composer.slash_popup.selected = 2;
     }
 
     /// Scene: long MCP prompt and custom command names, the last row highlighted.
@@ -493,7 +497,7 @@ impl State {
                 ("/mcp:tools:no-detail", "", McpPrompt),
             ],
         );
-        self.slash_popup.selected = 3;
+        self.composer.slash_popup.selected = 3;
     }
 
     /// Scene: Korean skill names and descriptions, many rows.
@@ -521,7 +525,7 @@ impl State {
                 ),
             ],
         );
-        self.slash_popup.selected = 1;
+        self.composer.slash_popup.selected = 1;
     }
 
     /// Scene: one row without a description.
@@ -536,7 +540,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn state(tag: &str) -> (State, TestDir) {
         let dir = TestDir::with_prefix("lumen-slash", tag).canonical();
@@ -548,7 +552,7 @@ mod tests {
     }
 
     fn wait_until(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-        lumen_core::testutil::wait_for("suggestions", || {
+        lumen_common::testutil::wait_for("suggestions", || {
             state.tick();
             done(state)
         });
@@ -557,15 +561,15 @@ mod tests {
     #[test]
     fn builtin_rows_filter_by_slash_prefix_and_accept_with_tab() {
         let (mut state, _dir) = state("builtin");
-        state.draft = "/di".into();
-        state.cursor = state.draft.len();
+        state.composer.draft = "/di".into();
+        state.composer.caret_to_end();
         let rows = state.slash_popup_rows();
         assert!(rows.iter().any(|row| row.command == "/diff"), "{rows:?}");
         assert!(rows.iter().any(|row| row.command == "/diagnostics"));
         assert!(rows.iter().all(|row| row.command.starts_with("/di")));
         assert!(state.slash_popup_key(&KeyInput::Down));
         assert!(state.slash_popup_key(&KeyInput::Tab));
-        assert!(state.draft.starts_with("/di") && state.draft.ends_with(' '));
+        assert!(state.composer.draft.starts_with("/di") && state.composer.draft.ends_with(' '));
         assert!(
             state.slash_popup_rows().is_empty(),
             "space ends command token"
@@ -589,8 +593,8 @@ mod tests {
             "---\nname: reviewer\ndescription: Review changes\n---\nReview body\n",
         )
         .unwrap();
-        state.draft = "/sh".into();
-        state.cursor = state.draft.len();
+        state.composer.draft = "/sh".into();
+        state.composer.caret_to_end();
         state.refresh_slash_popup();
         let rows = state.slash_popup_rows();
         assert!(
@@ -599,14 +603,14 @@ mod tests {
                 && row.detail == "Ship release"),
             "{rows:?}"
         );
-        state.draft = "/skill:rev".into();
-        state.cursor = state.draft.len();
+        state.composer.draft = "/skill:rev".into();
+        state.composer.caret_to_end();
         wait_until(&mut state, |state| {
             state.slash_popup_rows().iter().any(|row| {
                 row.command == "/skill:reviewer" && row.kind == SlashSuggestionKind::Skill
             })
         });
         assert!(state.slash_popup_key(&KeyInput::Enter));
-        assert_eq!(state.draft, "/skill:reviewer ");
+        assert_eq!(state.composer.draft, "/skill:reviewer ");
     }
 }

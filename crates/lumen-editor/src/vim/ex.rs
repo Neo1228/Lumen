@@ -266,7 +266,7 @@ fn parse_address_peek(rest: &str) -> bool {
     let t = rest.trim_start();
     matches!(
         t.chars().next(),
-        Some('.' | '$' | '\'' | '/' | '?' | '+' | '-' | '\\' | ',' | ';') | Some('0'..='9')
+        Some('.' | '$' | '\'' | '/' | '?' | '+' | '-' | '\\' | ',' | ';' | '0'..='9')
     )
 }
 

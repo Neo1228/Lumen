@@ -402,13 +402,10 @@ pub(crate) async fn accept_loop(
 ) -> Result<(), RemoteError> {
     let limits = ConnectionLimits::default();
     loop {
-        let (stream, peer) = match listener.accept().await {
-            Ok(accepted) => accepted,
+        let Ok((stream, peer)) = listener.accept().await else {
             // Out of file descriptors and the like: back off instead of spinning.
-            Err(_) => {
-                tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
-                continue;
-            }
+            tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
+            continue;
         };
         let Some(slot) = limits.admit(peer.ip(), limits_config.total, limits_config.per_ip) else {
             drop(stream);

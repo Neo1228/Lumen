@@ -67,7 +67,7 @@ pub fn load(data_dir: &Path) -> Placement {
 impl Placement {
     /// Whether worktrees go beside the repository (no folder set).
     #[must_use]
-    pub fn is_sibling(&self) -> bool {
+    pub(crate) fn is_sibling(&self) -> bool {
         self.dir.trim().is_empty()
     }
 

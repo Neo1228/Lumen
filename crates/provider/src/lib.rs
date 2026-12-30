@@ -18,17 +18,20 @@
 /// not ask about them a second time.
 pub const CHAT_GATED_ENV: &str = "LUMEN_CHAT_GATED";
 
-mod admin;
 #[cfg(test)]
 mod admin_tests;
 mod agentproto;
 mod anthropic;
+mod approval_mode;
+pub mod approval_risk;
+pub mod approval_rules;
 mod audio;
 pub mod bench;
 mod chunk;
 mod claude;
 mod codex;
 mod config;
+mod decide;
 mod direct;
 mod discovery;
 mod emit;
@@ -47,6 +50,7 @@ mod native;
 mod ollama;
 mod openai;
 mod openai_compat;
+mod prefix;
 mod process;
 pub mod record;
 mod registry;
@@ -60,6 +64,7 @@ mod wire;
 pub use agentproto::hosted::{
     AgentHost, AgentLaunch, HostLink, HostedAgent, HostedControl, HostedEvent,
 };
+pub use approval_mode::ApprovalMode;
 pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio_with_prompt,
 };
@@ -92,18 +97,20 @@ pub const SUBAGENT_USAGE: &str = "subagent_usage";
 pub const SUBAGENT_PARALLEL_DEFAULT: usize = 4;
 /// Most subagents the built-in agent runs at once, whatever the request asks for.
 pub const SUBAGENT_PARALLEL_MAX: usize = 8;
+pub use lumen_core::session::{ToolExchange, ToolRound};
 pub use model_table::{
     DEFAULT_CONTEXT_WINDOW, LOCAL_DEFAULT_CONTEXT_WINDOW, MAX_OUTPUT_RESERVE, MIN_OUTPUT_RESERVE,
-    ModelFamily, ModelInfo, ModelPricing, context_window, family_for, input_budget, model_info,
-    output_reserve,
+    ModelFamily, ModelInfo, ModelPricing, PRICES_CHECKED, context_window, family_for, input_budget,
+    model_info, output_reserve,
 };
 pub use native::routing::{self, Purpose, Routing};
-pub use native::{
-    head_tail, line_counts, run_posix_bounded, run_shell_bounded, run_user_shell_bounded,
-    serve_agent_tools, text_diff_preview,
-};
+pub use native::{head_tail, line_counts, run_shell_bounded, serve_agent_tools, text_diff_preview};
 pub use openai_compat::{EndpointError, endpoint_error};
+pub use prefix::{CacheBreakCause, in_conversation};
 pub use registry::ProviderRegistry;
+pub use registry::table::{
+    ACP_PREFIX, NATIVE_ID, OPENGATEWAY_ID, ProviderTraits, provider_ids, provider_traits,
+};
 pub use tokens::{
     CalibrationEntry, CountKind, TokenCalibration, TokenCount, TokenCounter, TokenEncoding,
     TokenError, count_remote_provider, encoding_for_model, ensure_vocab, estimate_for_family,
@@ -112,10 +119,10 @@ pub use tokens::{
 pub use types::{
     AgentQuestion, AgentSession, ApprovalContext, ApprovalDecision, ApprovalHook, ApprovalKind,
     ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
-    ChatRequest, Effort, Failure, FailureCause, FileChange, FileContent, HarnessMode,
-    ImageAttachment, ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError,
-    QuestionAnswer, QuestionOption, ResponseHeaders, Role, SecretAsk, SecretSlot, SubagentRef,
-    TokenBudget, ToolActivity, ToolKind, Unseen, UnseenSide, UnseenWhy, Withdrawal,
+    ChatRequest, DiagnosticsHook, Effort, Failure, FailureCause, FileChange, FileContent,
+    HarnessMode, ImageAttachment, ModelSpec, PostEditError, PreviewFile, PreviewHunk, PreviewLine,
+    ProviderError, QuestionAnswer, QuestionOption, ResponseHeaders, Role, SecretAsk, SecretSlot,
+    SubagentRef, TokenBudget, ToolActivity, ToolKind, Unseen, UnseenSide, UnseenWhy, Withdrawal,
     auto_approve_hook, deny_all_hook,
 };
 

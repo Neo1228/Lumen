@@ -9,7 +9,9 @@ use crate::instances::{
 };
 use crate::renderer::Renderer;
 use crate::renderer::passes::FrameLayout;
-use crate::text::{CachedText, collect_text_areas, safe_font_size, shape_box, text_key};
+use crate::text::{
+    CachedText, PreparedArea, collect_text_areas, ink_offset, safe_font_size, shape_box, text_key,
+};
 use lumen_ui::{Color, Scene};
 use wgpu::{CommandEncoderDescriptor, Device, Queue, TextureView};
 
@@ -257,57 +259,92 @@ impl Renderer {
         self.text_cache
             .retain(|_, cached| cached.generation == generation);
         self.grow_text_renderers(device);
-        {
-            let Self {
-                text_renderers,
-                text_areas,
-                frame_layers,
-                atlas,
-                viewport,
-                swash_cache,
-                text_keys,
-                text_cache,
-                ..
-            } = self;
-            for (draw, renderer) in frame_layers.iter_mut().zip(text_renderers.iter_mut()) {
-                collect_text_areas(scene, text_keys, text_cache, draw.layer, text_areas);
-                draw.has_text = !text_areas.is_empty();
-                if !draw.has_text {
-                    continue;
-                }
-                let areas = text_areas.iter().filter_map(|spec| {
-                    let index = spec.text as usize;
-                    let text = scene.texts.get(index)?;
-                    let key = text_keys.get(index)?;
-                    let cached = text_cache.get(key)?;
-                    let (dx, dy) = crate::text::ink_offset(text, &cached.buffer);
+        self.collect_prepared_areas(scene);
+        // Spinners, pulses and the caret repaint frames whose text did not move: keep the glyph
+        // vertices then. All layers or none, so an atlas trim can never evict a glyph that a
+        // kept renderer still draws while another one is prepared.
+        if self.prepared_size == Some((width, height)) && self.next_areas == self.prepared_areas {
+            return Ok(());
+        }
+        // Unset until every layer is prepared, so a failed frame is prepared again.
+        self.prepared_size = None;
+        std::mem::swap(&mut self.prepared_areas, &mut self.next_areas);
+        let Self {
+            text_renderers,
+            prepared_areas,
+            frame_layers,
+            atlas,
+            viewport,
+            swash_cache,
+            text_cache,
+            ..
+        } = self;
+        for (index, (draw, renderer)) in frame_layers.iter().zip(text_renderers).enumerate() {
+            if !draw.has_text {
+                continue;
+            }
+            let areas = prepared_areas
+                .iter()
+                .filter(|area| area.renderer == index)
+                .filter_map(|area| {
                     Some(TextArea {
-                        buffer: &cached.buffer,
-                        left: text.rect.x + dx,
-                        top: text.rect.y + dy,
+                        buffer: &text_cache.get(&area.key)?.buffer,
+                        left: area.left,
+                        top: area.top,
                         scale: 1.0,
-                        bounds: spec.bounds,
+                        bounds: area.bounds,
                         default_color: TextColor::rgba(
-                            text.color.r,
-                            text.color.g,
-                            text.color.b,
-                            text.color.a,
+                            area.color.r,
+                            area.color.g,
+                            area.color.b,
+                            area.color.a,
                         ),
                         custom_glyphs: &[],
                     })
                 });
-                let mut fonts = font_system();
-                renderer.prepare(
-                    device,
-                    queue,
-                    &mut fonts,
-                    atlas,
-                    viewport,
-                    areas,
-                    swash_cache,
-                )?;
-            }
+            let mut fonts = font_system();
+            renderer.prepare(
+                device,
+                queue,
+                &mut fonts,
+                atlas,
+                viewport,
+                areas,
+                swash_cache,
+            )?;
         }
+        self.prepared_size = Some((width, height));
         Ok(())
+    }
+
+    /// List what every layer's glyph renderer has to draw this frame into `next_areas`.
+    fn collect_prepared_areas(&mut self, scene: &Scene) {
+        let Self {
+            text_areas,
+            next_areas,
+            frame_layers,
+            text_keys,
+            text_cache,
+            ..
+        } = self;
+        next_areas.clear();
+        for (renderer, draw) in frame_layers.iter_mut().enumerate() {
+            collect_text_areas(scene, text_keys, text_cache, draw.layer, text_areas);
+            draw.has_text = !text_areas.is_empty();
+            next_areas.extend(text_areas.iter().filter_map(|spec| {
+                let index = spec.text as usize;
+                let text = scene.texts.get(index)?;
+                let key = *text_keys.get(index)?;
+                let (dx, dy) = ink_offset(text, &text_cache.get(&key)?.buffer);
+                Some(PreparedArea {
+                    renderer,
+                    key,
+                    left: text.rect.x + dx,
+                    top: text.rect.y + dy,
+                    bounds: spec.bounds,
+                    color: text.color,
+                })
+            }));
+        }
     }
 }

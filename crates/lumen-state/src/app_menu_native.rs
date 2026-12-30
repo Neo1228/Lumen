@@ -25,7 +25,7 @@ impl State {
     /// The window host reports whether the system menu bar is in use; when it is, the in-window
     /// bar is not drawn (unless the setting asks for it).
     pub fn set_native_menu_active(&mut self, active: bool) {
-        self.menu.app_menu.native_active = active;
+        self.frame.menu.app_menu.native_active = active;
     }
 
     /// The model for the system menu bar: every menu while the setting is `Native`, otherwise only
@@ -60,7 +60,7 @@ impl State {
         match action {
             // Stepping needs somewhere to go.
             Some(AppMenuAction::Keymap("workspace.next" | "workspace.previous")) => {
-                self.sessions.len() >= 2
+                self.chats.sessions.len() >= 2
             }
             _ => true,
         }
@@ -76,9 +76,9 @@ impl State {
         let mut items = Vec::new();
         items.push(NativeMenuItem::Action {
             id: format!("{APP_PREFIX}/{}", action_token(&AppMenuAction::About)),
-            label: crate::i18n::tr_args(
+            label: lumen_i18n::tr_args(
                 "korean.menu.about",
-                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+                &[("app", lumen_i18n::Arg::Str(APP_NAME))],
             ),
             accelerator: None,
             enabled: true,
@@ -88,7 +88,7 @@ impl State {
                 "{APP_PREFIX}/{}",
                 action_token(&AppMenuAction::CheckUpdates)
             ),
-            label: crate::i18n::tr("korean.menu.check_for_updates"),
+            label: lumen_i18n::tr("korean.menu.check_for_updates"),
             accelerator: None,
             enabled: !suspended,
         });
@@ -97,42 +97,43 @@ impl State {
         let chord = self.keymap_chord_for(&settings);
         items.push(NativeMenuItem::Action {
             id: format!("{APP_PREFIX}/{}", action_token(&settings)),
-            label: crate::i18n::tr("korean.menu.settings"),
+            label: lumen_i18n::tr("korean.menu.settings"),
             accelerator: claim(seen, chord),
             enabled: !suspended,
         });
         items.push(NativeMenuItem::Separator);
         items.push(NativeMenuItem::Role {
             role: MenuRole::Hide,
-            label: crate::i18n::tr_args(
+            label: lumen_i18n::tr_args(
                 "korean.menu.hide",
-                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+                &[("app", lumen_i18n::Arg::Str(APP_NAME))],
             ),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Role {
             role: MenuRole::HideOthers,
-            label: crate::i18n::tr("korean.menu.hide_others"),
+            label: lumen_i18n::tr("korean.menu.hide_others"),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Role {
             role: MenuRole::ShowAll,
-            label: crate::i18n::tr("korean.menu.show_all"),
+            label: lumen_i18n::tr("korean.menu.show_all"),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Separator);
         items.push(NativeMenuItem::Role {
             role: MenuRole::Quit,
-            label: crate::i18n::tr_args(
+            label: lumen_i18n::tr_args(
                 "korean.menu.quit",
-                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+                &[("app", lumen_i18n::Arg::Str(APP_NAME))],
             ),
             accelerator: claim(
                 seen,
-                self.keys
+                self.app
+                    .keys
                     .map
                     .chords("app.quit")
                     .first()
@@ -203,14 +204,14 @@ impl State {
             // A row without an action (such as "No recent items"): shown, never enabled.
             return NativeMenuItem::Action {
                 id: format!("{prefix}/inert:{}", item.label),
-                label: crate::i18n::tr_source(&item.label),
+                label: lumen_i18n::tr_source(&item.label),
                 accelerator: None,
                 enabled: false,
             };
         };
         if let Some(role) = role_for(action) {
             let accelerator = match role_chord_id(role) {
-                Some(action_id) => self.keys.map.chords(action_id).first().copied(),
+                Some(action_id) => self.app.keys.map.chords(action_id).first().copied(),
                 None if role == MenuRole::Minimize => Some(command_chord('m', false)),
                 None => None,
             };
@@ -234,7 +235,7 @@ impl State {
     /// First chord the keymap binds to the action a row runs (only keymap rows have one).
     fn keymap_chord_for(&self, action: &AppMenuAction) -> Option<Chord> {
         match action {
-            AppMenuAction::Keymap(id) => self.keys.map.chords(id).first().copied(),
+            AppMenuAction::Keymap(id) => self.app.keys.map.chords(id).first().copied(),
             _ => None,
         }
     }

@@ -36,9 +36,9 @@ impl State {
         if !folder.is_dir() {
             return false;
         }
-        if !same_folder(&folder, &self.cwd) {
+        if !same_folder(&folder, &self.ws.cwd) {
             self.set_workspace(&folder);
-            if !same_folder(&folder, &self.cwd) {
+            if !same_folder(&folder, &self.ws.cwd) {
                 return false;
             }
         }
@@ -73,13 +73,13 @@ impl State {
             self.report_missing_target();
             return false;
         }
-        self.handoff.fix_failed_checks = Some(self.forge.pr.selector.clone());
+        self.terms.handoff.fix_failed_checks = Some(self.forge.pr.selector.clone());
         true
     }
 
     /// The checks of the open request were read: send the first failed one if a toast asked.
     pub(crate) fn fix_failed_checks_if_asked(&mut self) {
-        let Some(selector) = self.handoff.fix_failed_checks.take() else {
+        let Some(selector) = self.terms.handoff.fix_failed_checks.take() else {
             return;
         };
         if selector != self.forge.pr.selector {
@@ -96,7 +96,7 @@ impl State {
         match failed {
             Some(index) => self.ask_agent_about_pr_check(index),
             None => {
-                self.status = StatusMessage::info(crate::i18n::tr("review_loop.check.none_failed"));
+                self.status = StatusMessage::info(lumen_i18n::tr("review_loop.check.none_failed"));
             }
         }
     }

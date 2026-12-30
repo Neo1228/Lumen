@@ -1,8 +1,13 @@
 //! Creation, partial failure, persistence and removal safety of a task across repositories.
 
-use lumen_core::testutil::TestDir;
+use std::sync::atomic::AtomicBool;
 
+use lumen_common::testutil::TestDir;
+
+use super::git::{WRITE_TIMEOUT, git, rev};
+use super::store::FILE_NAME;
 use super::*;
+use crate::worktree_scan;
 
 fn sh(dir: &Path, args: &[&str]) -> String {
     let identity = [

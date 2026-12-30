@@ -1,6 +1,7 @@
 //! Slack over Socket Mode: `apps.connections.open` hands out a websocket URL, every envelope is
 //! acknowledged by `envelope_id`, replies go out through `chat.postMessage`.
 
+use super::session::{self, RecentIds};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -18,12 +19,10 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Media, Poster, StatusCell, backoff, deliver,
     set_status, sleep_unless_stopped,
 };
-use crate::model::ConnectorKind;
+use super::{ConnectorForm, ConnectorKind, ConnectorSpec, SetupAction, SetupKind};
 
 const DEFAULT_BASE: &str = "https://slack.com";
 const SOCKET_DOMAINS: [&str; 2] = ["slack.com", "slack-msgs.com"];
-/// How many event ids are remembered to drop Slack's redeliveries.
-const SEEN_CAP: usize = 256;
 /// Socket slice: how long one read waits before the stop flag is checked again.
 const SLICE: Duration = Duration::from_millis(250);
 /// Commands that keep their slash when they arrive as a Slack slash command.
@@ -267,6 +266,29 @@ pub(crate) fn parse_envelope(kind: &str, payload: &Value, bot_user: &str) -> Opt
     }
 }
 
+pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
+    slug: "slack",
+    title: "Slack",
+    message_limit: 3900,
+    secret_fields: &[
+        ("app_token", "App-level token (xapp-)"),
+        ("bot_token", "Bot token (xoxb-)"),
+        ("config_token", "Configuration token (xoxe-)"),
+    ],
+    form: ConnectorForm {
+        setup: Some(SetupAction {
+            kind: SetupKind::SlackApp,
+            title: "Create Slack app",
+            hint: "korean.bots.paste_a_configuration_token_xoxe_above_then_crea",
+            key: "bots.slack.create_app",
+        }),
+        rooms: true,
+        overhears_rooms: true,
+        ..ConnectorForm::BOT
+    },
+    spawn,
+};
+
 pub(super) fn spawn(
     env: ConnectorEnv,
     inbox: Sender<Delivery>,
@@ -311,40 +333,26 @@ fn run(
         fail(status, &problem);
         return;
     }
-    let mut attempt = 0u32;
-    let (bot_user, identity) = loop {
-        if stop.load(Ordering::SeqCst) {
-            return;
-        }
-        match web.auth_test(bot_token) {
-            Ok(me) => {
-                let user = me
-                    .get("user_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                let name = me.get("user").and_then(Value::as_str).unwrap_or("bot");
-                let team = me.get("team").and_then(Value::as_str).unwrap_or_default();
-                break (user, format!("{name} in {team}"));
-            }
-            Err(err) if err.kind == ErrorKind::Auth => {
-                fail(
-                    status,
-                    "Slack rejected the bot token. Reconnect with a new token.",
-                );
-                return;
-            }
-            Err(err) => {
-                set_status(status, ConnectorStatus::Retrying(err.message));
-                if !sleep_unless_stopped(backoff(attempt), stop) {
-                    return;
-                }
-                attempt += 1;
-            }
-        }
+    let Some((bot_user, identity)) = session::connect(
+        status,
+        stop,
+        |_| "Slack rejected the bot token. Reconnect with a new token.".to_owned(),
+        || {
+            let me = web.auth_test(bot_token)?;
+            let user = me
+                .get("user_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let name = me.get("user").and_then(Value::as_str).unwrap_or("bot");
+            let team = me.get("team").and_then(Value::as_str).unwrap_or_default();
+            Ok((user, format!("{name} in {team}")))
+        },
+    ) else {
+        return;
     };
-    let mut seen: Vec<String> = Vec::new();
-    attempt = 0;
+    let mut seen = RecentIds::default();
+    let mut attempt = 0u32;
     while !stop.load(Ordering::SeqCst) {
         let url = match web.open_connection(app_token) {
             Ok(url) => url,
@@ -407,7 +415,7 @@ fn session(
     inbox: &Sender<Delivery>,
     status: &StatusCell,
     stop: &AtomicBool,
-    seen: &mut Vec<String>,
+    seen: &mut RecentIds,
 ) -> End {
     let mut ws = match WsClient::connect(url) {
         Ok(ws) => ws,
@@ -466,10 +474,7 @@ fn session(
                         return End::Stopped;
                     }
                     if let Some(id) = event_id {
-                        seen.push(id);
-                        if seen.len() > SEEN_CAP {
-                            seen.remove(0);
-                        }
+                        seen.remember(id);
                     }
                 }
                 if ws

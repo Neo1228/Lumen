@@ -14,7 +14,7 @@ fn a_changed_agent_is_not_launched_until_the_user_allows_it() {
     std::fs::create_dir_all(&bin).expect("bin");
     let script = bin.join("fake-claude");
     let out = dir.join("runs.log");
-    lumen_core::testutil::write_script(&script, "#!/bin/sh\necho first >> \"$OUT_FILE\"\n");
+    lumen_common::testutil::write_script(&script, "#!/bin/sh\necho first >> \"$OUT_FILE\"\n");
     state.set_agent_cli_status_for_test(
         "claude",
         AgentCliStatus::Installed {
@@ -26,7 +26,7 @@ fn a_changed_agent_is_not_launched_until_the_user_allows_it() {
     assert!(state.launch_agent_cli("claude"), "first sight is recorded");
     wait_for(&mut state, |s| s.terminal_exit_info().is_some());
 
-    lumen_core::testutil::write_script(&script, "#!/bin/sh\necho second >> \"$OUT_FILE\"\n");
+    lumen_common::testutil::write_script(&script, "#!/bin/sh\necho second >> \"$OUT_FILE\"\n");
     assert!(!state.launch_agent_cli("claude"));
     let held = state.agent_change().expect("held");
     assert_eq!(held.agent_id, "claude");
@@ -49,7 +49,7 @@ fn an_agent_added_from_the_registry_is_saved_and_can_be_removed() {
     let port = listener.local_addr().expect("addr").port();
     std::thread::spawn(move || {
         if let Ok((mut stream, _)) = listener.accept() {
-            let _ = lumen_core::testutil::read_http_request(&mut stream);
+            let _ = lumen_common::testutil::read_http_request(&mut stream);
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{DOCUMENT}",
@@ -69,8 +69,8 @@ fn an_agent_added_from_the_registry_is_saved_and_can_be_removed() {
         std::fs::set_permissions(bin.join("npx"), std::fs::Permissions::from_mode(0o755))
             .expect("mode");
     }
-    state.agent_launch.registry.url = format!("http://127.0.0.1:{port}/registry.json");
-    state.agent_launch.registry.path_var = Some(bin.to_string_lossy().into_owned());
+    state.fleet.agent_launch.registry.url = format!("http://127.0.0.1:{port}/registry.json");
+    state.fleet.agent_launch.registry.path_var = Some(bin.to_string_lossy().into_owned());
     state.browse_agent_registry();
     wait_for(&mut state, |s| !s.agent_registry_loading());
     assert_eq!(state.agent_registry_error(), None);

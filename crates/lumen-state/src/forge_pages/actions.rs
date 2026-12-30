@@ -14,7 +14,6 @@ use super::model::{
 use super::tasks::fetch_tasks;
 use crate::State;
 use crate::status::StatusMessage;
-use crate::types::PickerKind;
 use crate::workspaces::NavOverlay;
 
 /// Detail, checks and host capabilities of one page load.
@@ -36,9 +35,8 @@ impl State {
     pub(crate) fn open_forge_page(&mut self, tab: TabKind) {
         self.note_feature("forge");
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         if tab == TabKind::Tasks {
             self.close_context_menu();
             self.route_to_page(crate::PageKind::Tasks);
@@ -163,7 +161,7 @@ impl State {
         let selector = selector.trim();
         if selector.is_empty() {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.usage_forge_pr_view_selector"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.usage_forge_pr_view_selector"));
             return;
         }
         if self.forge.pr.selector != selector
@@ -216,7 +214,7 @@ impl State {
         let (title, url) = (detail.pr.title.clone(), detail.pr.url.clone());
         let name = super::task_page::seed_name(&title);
         self.open_new_workspace();
-        if self.nav.overlay != NavOverlay::NewWorkspace {
+        if self.ws.nav.overlay != NavOverlay::NewWorkspace {
             return;
         }
         self.seed_tracker_workspace(&source, &key, &name, &url, prompt, false);
@@ -248,11 +246,11 @@ impl State {
             return;
         };
         let (source, key) = (page.source.clone(), page.selector.clone());
-        self.forge.pr.action = Some(crate::i18n::tr_args(
+        self.forge.pr.action = Some(lumen_i18n::tr_args(
             "git.forge.pr.moving",
             &[(
                 "status",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&target.name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target.name)),
             )],
         ));
         self.forge.pr.action_error = None;
@@ -271,13 +269,10 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
-                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                        s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err));
+                        s.status = StatusMessage::error(lumen_i18n::tr_args(
                             "git.forge.pr.action_failed",
-                            &[(
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            )],
+                            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                         ));
                     }
                 }
@@ -309,11 +304,11 @@ impl State {
             .map(|detail| detail.pr.url.clone())
             .filter(|url| !url.is_empty())
         else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
             return;
         };
         if !crate::os::open_in_browser(&url) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
         }
     }
 
@@ -327,11 +322,11 @@ impl State {
             .map(|detail| detail.pr.url.trim_end_matches('/').to_owned())
             .filter(|url| !url.is_empty())
         else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
             return;
         };
         if !crate::os::open_in_browser(&format!("{url}/files")) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
         }
     }
 
@@ -350,10 +345,10 @@ impl State {
             detail.pr.url.clone()
         };
         self.open_new_workspace();
-        if self.nav.overlay != NavOverlay::NewWorkspace {
+        if self.ws.nav.overlay != NavOverlay::NewWorkspace {
             return;
         }
-        self.nav.create.link.set_text(&selector);
+        self.ws.nav.create.link.set_text(&selector);
         self.new_workspace_lookup_link();
     }
 
@@ -375,7 +370,7 @@ impl State {
         self.forge.pr.reactions_loaded = false;
         if is_tracker(&self.forge.pr.source) {
             let source = self.forge.pr.source.clone();
-            let key = selector.clone();
+            let key = selector;
             self.spawn_task(
                 "forge tracker issue",
                 move || tracker_issue(&source, &key),
@@ -393,14 +388,14 @@ impl State {
                         Err(err) => {
                             s.forge.pr.detail = None;
                             s.forge.pr.moves.clear();
-                            s.forge.pr.error = Some(crate::error_text::localize(&err));
+                            s.forge.pr.error = Some(lumen_i18n::error_text::localize(&err));
                         }
                     }
                 },
             );
             return;
         }
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let kind = self.forge.pr.kind;
         self.spawn_task(
             "forge pr",
@@ -431,7 +426,8 @@ impl State {
                             }
                             Err(err) => {
                                 s.forge.pr.checks.clear();
-                                s.forge.pr.checks_error = Some(crate::error_text::localize(&err));
+                                s.forge.pr.checks_error =
+                                    Some(lumen_i18n::error_text::localize(&err));
                             }
                         }
                         s.load_pr_reactions();
@@ -446,7 +442,7 @@ impl State {
                     Err(err) => {
                         s.forge.pr.detail = None;
                         s.forge.pr.checks.clear();
-                        s.forge.pr.error = Some(crate::error_text::localize(&err));
+                        s.forge.pr.error = Some(lumen_i18n::error_text::localize(&err));
                     }
                 }
             },
@@ -464,11 +460,11 @@ impl State {
         if !self.forge.pr.confirm_merge {
             self.forge.pr.confirm_merge = true;
             self.forge.pr.action_error = None;
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.confirm_merge_of_arg0_click_merge_again",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(detail.pr.number))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(detail.pr.number))),
                 )],
             ));
             return;
@@ -477,9 +473,9 @@ impl State {
         let selector = self.forge.pr.selector.clone();
         let method = self.forge.pr.merge_method;
         let number = detail.pr.number;
-        self.forge.pr.action = Some(format!("Merging #{}…", number));
+        self.forge.pr.action = Some(format!("Merging #{number}…"));
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let task_selector = selector.clone();
         self.spawn_task(
             "forge merge",
@@ -499,13 +495,10 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
-                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                        s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err));
+                        s.status = StatusMessage::error(lumen_i18n::tr_args(
                             "state.msg.merge_failed_err",
-                            &[(
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            )],
+                            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                         ));
                     }
                 }
@@ -541,19 +534,18 @@ impl State {
     pub fn forge_post_comment(&mut self, body: &str) {
         let body = body.trim();
         if body.is_empty() {
-            self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.usage_forge_comment_text"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_forge_comment_text"));
             return;
         }
         let selector = self.forge.pr.selector.trim().to_owned();
         if selector.is_empty() {
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.open_a_pull_request_first_forge_pr_view_selector_then_comment",
             ));
             return;
         }
         if self.forge.pr.action.is_some() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.a_forge_action_is_already_running",
             ));
             return;
@@ -561,7 +553,7 @@ impl State {
         self.forge.pr.action = Some("Posting comment…".to_owned());
         self.forge.pr.action_error = None;
         let body = body.to_owned();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let task_selector = selector.clone();
         let is_issue = self.forge.pr.kind == TaskKind::Issue;
         let tracker = Some(self.forge.pr.source.clone()).filter(|s| is_tracker(s));
@@ -585,18 +577,15 @@ impl State {
                 }
                 match result {
                     Ok(()) => {
-                        s.status = StatusMessage::info(crate::i18n::tr("state.msg.comment_posted"));
+                        s.status = StatusMessage::info(lumen_i18n::tr("state.msg.comment_posted"));
                         s.forge.pr.action_error = None;
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
-                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                        s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err));
+                        s.status = StatusMessage::error(lumen_i18n::tr_args(
                             "state.msg.comment_failed_err",
-                            &[(
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            )],
+                            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                         ));
                     }
                 }
@@ -609,7 +598,7 @@ impl State {
         let selector = selector.trim();
         if selector.is_empty() {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.usage_forge_checks_selector"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.usage_forge_checks_selector"));
             return;
         }
         self.forge.checks.open = true;
@@ -638,7 +627,7 @@ impl State {
         self.forge.checks.loading = true;
         self.forge.checks.error = None;
         self.forge.checks.log = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge checks",
             move || -> Result<(Vec<CheckItem>, bool), String> {
@@ -657,23 +646,20 @@ impl State {
                         s.forge.checks.can_log = can_log;
                         s.forge.checks.items = items;
                         s.forge.checks.error = None;
-                        s.status = StatusMessage::info(crate::i18n::tr_args(
+                        s.status = StatusMessage::info(lumen_i18n::tr_args(
                             "state.msg.checks_loaded_count",
                             &[(
                                 "count",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                             )],
                         ));
                     }
                     Err(err) => {
                         s.forge.checks.items.clear();
-                        s.forge.checks.error = Some(crate::error_text::localize(&err));
-                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                        s.forge.checks.error = Some(lumen_i18n::error_text::localize(&err));
+                        s.status = StatusMessage::error(lumen_i18n::tr_args(
                             "state.msg.checks_failed_err",
-                            &[(
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            )],
+                            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                         ));
                     }
                 }

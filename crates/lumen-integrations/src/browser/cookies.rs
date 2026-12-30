@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -528,7 +528,7 @@ pub fn merge_into_store(
     let list: Vec<&ImportedCookie> = merged.values().collect();
     let text = serde_json::to_string(&list).map_err(|err| err.to_string())?;
     let path = store_path(data_dir);
-    write_private(&path, text.as_bytes()).map_err(|err| {
+    lumen_core::fsutil::write_private_with_parents(&path, text.as_bytes()).map_err(|err| {
         IntegrationsError::from(format!("cannot write {}: {err}", path.display()))
     })?;
     Ok(list.len())
@@ -537,24 +537,6 @@ pub fn merge_into_store(
 /// Remove every stored cookie. Returns whether a store existed.
 pub fn clear_store(data_dir: &Path) -> bool {
     fs::remove_file(store_path(data_dir)).is_ok()
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&tmp, path)
 }
 
 /// Kept in a browser's profile folder while it runs; names the cookies it was given.
@@ -588,8 +570,8 @@ mod tests {
 
     const FUTURE: &str = "4102444800"; // 2100-01-01
 
-    fn temp(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-cookies", tag)
+    fn temp(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-cookies", tag)
     }
 
     #[test]

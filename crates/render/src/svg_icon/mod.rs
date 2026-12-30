@@ -4,6 +4,7 @@
 //! premultiplied RGBA8 buffer using `tiny-skia`.
 
 mod gradient;
+mod ink;
 mod node;
 mod number;
 mod path;
@@ -13,6 +14,8 @@ mod transform;
 
 #[cfg(test)]
 mod tests;
+
+pub use ink::{IconInk, OPTICAL_ATTRIBUTE, Placement, icon_ink};
 
 use lumen_ui::Color;
 use roxmltree::Document;
@@ -39,7 +42,14 @@ const DEFAULT_VIEWBOX: (f32, f32, f32, f32) = (0.0, 0.0, 24.0, 24.0);
 /// `fallback` tints `currentColor` and shapes that name no paint; icons pass their theme colour.
 #[must_use]
 pub fn rasterize_colored(svg: &str, width: u32, height: u32, fallback: Color) -> Option<Vec<u8>> {
-    rasterize_within(svg, width, height, fallback, MAX_DOCUMENT_SIDE)
+    rasterize_within(
+        svg,
+        width,
+        height,
+        fallback,
+        MAX_DOCUMENT_SIDE,
+        Placement::AUTHORED,
+    )
 }
 
 /// Natural pixel size declared by the root `width`/`height` attributes, else the viewBox.
@@ -73,8 +83,20 @@ pub fn document_dimensions(svg: &str) -> Option<(u32, u32)> {
 /// Rasterize an SVG document into premultiplied RGBA8 bytes (`width * height * 4`).
 ///
 /// Returns `None` for zero/excessive dimensions, malformed XML, or a non-`svg` root.
+#[cfg(test)]
 pub(crate) fn rasterize(svg: &str, width: u32, height: u32, color: Color) -> Option<Vec<u8>> {
-    rasterize_within(svg, width, height, color, MAX_SIDE)
+    rasterize_within(svg, width, height, color, MAX_SIDE, Placement::AUTHORED)
+}
+
+/// [`rasterize`] with the glyph moved as `placement` says: how icons are painted.
+pub(crate) fn rasterize_icon(
+    svg: &str,
+    width: u32,
+    height: u32,
+    color: Color,
+    placement: Placement,
+) -> Option<Vec<u8>> {
+    rasterize_within(svg, width, height, color, MAX_SIDE, placement)
 }
 
 fn rasterize_within(
@@ -83,6 +105,7 @@ fn rasterize_within(
     height: u32,
     color: Color,
     max_side: u32,
+    placement: Placement,
 ) -> Option<Vec<u8>> {
     #[cfg(test)]
     RASTERIZE_CALLS.with(|calls| calls.set(calls.get() + 1));
@@ -101,15 +124,16 @@ fn rasterize_within(
         return None;
     }
 
-    let sx = width as f32 / vb_w;
-    let sy = height as f32 / vb_h;
+    let Placement { scale, dx, dy } = placement;
+    let sx = width as f32 / vb_w * scale;
+    let sy = height as f32 / vb_h * scale;
     let view = Mat {
         a: sx,
         b: 0.0,
         c: 0.0,
         d: sy,
-        e: -vb_x * sx,
-        f: -vb_y * sy,
+        e: -vb_x * sx + width as f32 * (1.0 - scale) * 0.5 + dx,
+        f: -vb_y * sy + height as f32 * (1.0 - scale) * 0.5 + dy,
     };
 
     let mut pixmap = Pixmap::new(width, height)?;

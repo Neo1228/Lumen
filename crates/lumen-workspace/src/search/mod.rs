@@ -575,7 +575,7 @@ mod replace_tests {
 
     #[test]
     fn both_backends_read_a_pattern_alike_and_report_a_bad_one() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-search", "dialect");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-search", "dialect");
         std::fs::write(dir.join("a.txt"), "fn {x} run -v\nfn run-vv\n").expect("write");
         let count = |options: &SearchOptions, backend| {
             let mut found = 0;
@@ -606,7 +606,7 @@ mod replace_tests {
 
     #[test]
     fn a_cancelled_scan_reads_nothing_more() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-search", "cancel");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-search", "cancel");
         std::fs::write(dir.join("a.txt"), "needle\n".repeat(50)).expect("write");
         for backend in [SearchBackend::Auto, SearchBackend::Walker] {
             let done = run_search(
@@ -622,7 +622,7 @@ mod replace_tests {
 
     #[test]
     fn a_scan_stops_at_the_result_cap_and_leaves_ignored_files_out() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-search", "cap");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-search", "cap");
         std::fs::write(dir.join(".ignore"), "skipped.txt\n").expect("write");
         std::fs::write(dir.join("skipped.txt"), "needle\n").expect("write");
         std::fs::write(dir.join("kept.txt"), "needle needle needle\n").expect("write");
@@ -652,7 +652,7 @@ mod replace_tests {
 
     #[test]
     fn a_line_end_anchor_matches_before_crlf_with_every_backend() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-search", "crlf");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-search", "crlf");
         std::fs::write(dir.join("a.c"), "int x;\r\nint y;\r\n").expect("write");
         for backend in [SearchBackend::Auto, SearchBackend::Walker] {
             let mut found = 0;

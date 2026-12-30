@@ -4,7 +4,7 @@
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::theme::RADIUS_PILL;
-use crate::view::theme::{fg_text, muted, over, wash};
+use crate::view::theme::{SPACE_2XS, fg_text, muted, over, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold};
 
 const BADGE_PX: f32 = 24.0;
@@ -38,7 +38,7 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
     }
     let text = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(title_col)
         .child(desc_col);
     let card = t().card;

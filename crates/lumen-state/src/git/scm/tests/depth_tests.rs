@@ -5,9 +5,9 @@ use std::path::Path;
 
 use super::{Dir, git, open_panel, seeded, settle, wait_until, write};
 use crate::State;
-use crate::git::DiffSource;
-use crate::git::scm::ScmArea;
-use crate::git::scm::depth::{DepthConfirm, HistoryLoad, RefKind, ScmView};
+use lumen_git::diff::DiffSource;
+use lumen_git::scm::ScmArea;
+use lumen_git::scm::history::{DepthConfirm, HistoryLoad, RefKind, ScmView};
 
 fn depth_idle(state: &State) -> bool {
     state.scm.depth.jobs.is_empty()
@@ -147,7 +147,7 @@ fn commit_detail_lists_changed_files_and_opens_their_diff() {
     state.scm_open_commit_file(0);
     wait_until(&mut state, "diff", |s| {
         s.diff().is_some_and(|d| {
-            matches!(d.source, DiffSource::Commit(_)) && d.load == crate::git::DiffLoad::Ready
+            matches!(d.source, DiffSource::Commit(_)) && d.load == lumen_git::diff::DiffLoad::Ready
         })
     });
     let diff = state.diff().expect("diff");

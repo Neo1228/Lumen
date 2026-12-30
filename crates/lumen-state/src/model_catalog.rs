@@ -21,16 +21,16 @@ impl State {
     /// what recent turns reported.
     pub(crate) fn refresh_model_catalog(&mut self) {
         // Test builds must not start whatever CLIs this machine has.
-        if cfg!(any(test, feature = "test-support")) || self.scene_fixed {
+        if cfg!(any(test, feature = "test-support")) || self.host.scene_fixed {
             return;
         }
-        if self.model_catalog.job.is_some() {
-            self.model_catalog.again = true;
+        if self.models.model_catalog.job.is_some() {
+            self.models.model_catalog.again = true;
             return;
         }
-        let registry = Arc::clone(&self.providers);
-        let data_dir = self.data_dir.clone();
-        self.model_catalog.job = Some(Job::spawn(move || {
+        let registry = Arc::clone(&self.models.providers);
+        let data_dir = self.host.data_dir.clone();
+        self.models.model_catalog.job = Some(Job::spawn(move || {
             let reported = lumen_provider::save_reported(&data_dir).unwrap_or(false);
             let asked = registry.refresh_catalog();
             (reported || asked).then(|| ProviderRegistry::discover_in(&data_dir))
@@ -38,12 +38,12 @@ impl State {
     }
 
     pub(crate) fn model_catalog_pending(&self) -> bool {
-        self.model_catalog.job.is_some()
+        self.models.model_catalog.job.is_some()
     }
 
     /// Swap in the refreshed registry. `true` when the screen needs a redraw.
     pub(crate) fn poll_model_catalog(&mut self) -> bool {
-        let Some(job) = &self.model_catalog.job else {
+        let Some(job) = &self.models.model_catalog.job else {
             return false;
         };
         let finished = match job.poll() {
@@ -51,13 +51,13 @@ impl State {
             JobPoll::Done(finished) => finished,
             JobPoll::Lost => None,
         };
-        self.model_catalog.job = None;
+        self.models.model_catalog.job = None;
         let changed = finished.is_some();
         if let Some(registry) = finished {
-            self.providers = Arc::new(registry);
+            self.models.providers = Arc::new(registry);
             self.ensure_valid_model();
         }
-        if std::mem::take(&mut self.model_catalog.again) {
+        if std::mem::take(&mut self.models.model_catalog.again) {
             self.refresh_model_catalog();
         }
         changed

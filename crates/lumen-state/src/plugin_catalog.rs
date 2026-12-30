@@ -11,9 +11,9 @@ use lumen_workspace::plugins::v2::install::SystemGit;
 use lumen_workspace::plugins::v2::semver::Version;
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::plugin_host::UreqNet;
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 type Loaded = Vec<(CatalogSource, Result<Catalog, String>)>;
 
@@ -102,13 +102,13 @@ fn lumen_version() -> Version {
 impl State {
     /// Load every catalog again (off the UI thread).
     pub fn plugin_catalog_refresh(&mut self) {
-        let sources = catalog::load_sources(&self.data_dir);
-        self.plugin_host.catalog.asked = true;
+        let sources = catalog::load_sources(&self.host.data_dir);
+        self.ext.plugin_host.catalog.asked = true;
         if sources.is_empty() {
-            self.plugin_host.catalog.loaded.clear();
+            self.ext.plugin_host.catalog.loaded.clear();
             return;
         }
-        self.plugin_host.catalog.job = Some(Job::spawn(move || {
+        self.ext.plugin_host.catalog.job = Some(Job::spawn(move || {
             sources
                 .into_iter()
                 .map(|source| {
@@ -121,40 +121,40 @@ impl State {
 
     /// The Plugins pane opened: load once.
     pub fn plugin_catalog_ensure_loaded(&mut self) {
-        if !self.plugin_host.catalog.asked {
+        if !self.ext.plugin_host.catalog.asked {
             self.plugin_catalog_refresh();
         }
     }
 
     /// Collect a finished catalog load. True when something changed.
     pub(crate) fn poll_plugin_catalog(&mut self) -> bool {
-        let Some(job) = self.plugin_host.catalog.job.as_ref() else {
+        let Some(job) = self.ext.plugin_host.catalog.job.as_ref() else {
             return false;
         };
         match job.poll() {
             JobPoll::Pending => false,
             JobPoll::Done(loaded) => {
-                self.plugin_host.catalog.loaded = loaded;
-                self.plugin_host.catalog.job = None;
+                self.ext.plugin_host.catalog.loaded = loaded;
+                self.ext.plugin_host.catalog.job = None;
                 true
             }
             JobPoll::Lost => {
-                self.plugin_host.catalog.job = None;
+                self.ext.plugin_host.catalog.job = None;
                 true
             }
         }
     }
 
     pub(crate) fn plugin_catalog_pending(&self) -> bool {
-        self.plugin_host.catalog.job.is_some()
+        self.ext.plugin_host.catalog.job.is_some()
     }
 
     /// The gallery for the pane: sources and the rows matching `query`.
     pub fn plugin_gallery(&self, query: &str) -> Gallery {
-        let ui = &self.plugin_host.catalog;
+        let ui = &self.ext.plugin_host.catalog;
         let mut sources = Vec::new();
         let mut rows = Vec::new();
-        let added = catalog::load_sources(&self.data_dir);
+        let added = catalog::load_sources(&self.host.data_dir);
         let seed = added.is_empty().then(catalog::bundled);
         let mut listed: Vec<(String, &Catalog)> = seed
             .iter()
@@ -185,6 +185,7 @@ impl State {
         for (name, found) in listed {
             for entry in found.search(query) {
                 let installed = self
+                    .ext
                     .plugins
                     .iter()
                     .find(|plugin| plugin.id == entry.id)
@@ -234,6 +235,7 @@ impl State {
     /// Install `id` from the loaded catalog `catalog_name`.
     pub fn plugin_catalog_install(&mut self, catalog_name: &str, id: &str) {
         let found = self
+            .ext
             .plugin_host
             .catalog
             .loaded
@@ -243,7 +245,7 @@ impl State {
             .cloned()
             .or_else(|| {
                 (catalog_name == catalog::BUNDLED_NAME
-                    && catalog::load_sources(&self.data_dir).is_empty())
+                    && catalog::load_sources(&self.host.data_dir).is_empty())
                 .then(catalog::bundled)
             });
         let Some(found) = found else {
@@ -253,12 +255,12 @@ impl State {
             ));
             return;
         };
-        if self.plugin_host.catalog.installing.is_some() {
+        if self.ext.plugin_host.catalog.installing.is_some() {
             return;
         }
         let key = format!("{catalog_name}/{id}");
-        self.plugin_host.catalog.installing = Some(key);
-        let (data_dir, work_id, shown) = (self.data_dir.clone(), id.to_owned(), id.to_owned());
+        self.ext.plugin_host.catalog.installing = Some(key);
+        let (data_dir, work_id, shown) = (self.host.data_dir.clone(), id.to_owned(), id.to_owned());
         self.change_plugins(
             tr_args(
                 "plugins.catalog.installing",
@@ -283,8 +285,8 @@ impl State {
 
     /// Reset the install marker once no plugin task is left.
     pub(crate) fn plugin_catalog_settle(&mut self) {
-        if self.plugin_host.catalog.installing.is_some() && self.tasks.is_empty() {
-            self.plugin_host.catalog.installing = None;
+        if self.ext.plugin_host.catalog.installing.is_some() && self.host.tasks.is_empty() {
+            self.ext.plugin_host.catalog.installing = None;
         }
     }
 
@@ -304,7 +306,7 @@ impl State {
                     location: (*location).to_owned(),
                     key: args.get(2).map(|key| (*key).to_owned()),
                 };
-                match catalog::add_source(&self.data_dir, source) {
+                match catalog::add_source(&self.host.data_dir, source) {
                     Ok(()) => {
                         self.plugin_catalog_refresh();
                         self.status = StatusMessage::info(tr_args(
@@ -317,7 +319,7 @@ impl State {
             }
             "remove" => match args
                 .first()
-                .map(|name| catalog::remove_source(&self.data_dir, name))
+                .map(|name| catalog::remove_source(&self.host.data_dir, name))
             {
                 Some(Ok(())) => {
                     self.plugin_catalog_refresh();
@@ -333,6 +335,7 @@ impl State {
                     return;
                 };
                 let owner = self
+                    .ext
                     .plugin_host
                     .catalog
                     .loaded

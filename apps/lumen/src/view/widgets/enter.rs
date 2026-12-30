@@ -5,7 +5,9 @@
 //! The runtime patches the retained scene ([`lumen_framework::El::enter`]), so none of this reruns the view.
 //! Reduced motion and the first frame show the settled surface.
 
-use lumen_framework::{Easing, Enter, Flash, FlashStop, Transition, transitions};
+#[cfg(test)]
+use lumen_framework::Easing;
+use lumen_framework::{Enter, Flash, FlashStop, transitions};
 
 /// Where a popover opens relative to its trigger; the slide starts on the trigger's side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +18,8 @@ pub(in crate::view) enum Side {
     Top,
     /// Right of the trigger.
     Right,
+    /// Left of the trigger.
+    Left,
 }
 
 /// Slide distance of a popover (`slide-in-from-*-2`: 0.5rem).
@@ -25,11 +29,7 @@ pub(in crate::view) const ZOOM_FROM: f32 = 0.95;
 
 /// Menu, popover and tooltip surface keyed `key` opening on `side` of its trigger.
 pub(in crate::view) fn popover(key: &str, side: Side) -> Enter {
-    let (slide, origin) = match side {
-        Side::Bottom => ((0.0, -POPOVER_SLIDE_PX), (0.5, 0.0)),
-        Side::Top => ((0.0, POPOVER_SLIDE_PX), (0.5, 1.0)),
-        Side::Right => ((-POPOVER_SLIDE_PX, 0.0), (0.0, 0.5)),
-    };
+    let (slide, origin) = from_side(side);
     Enter::fade(Enter::id_of(key), transitions::POPOVER_IN)
         .with_exit(transitions::POPOVER_OUT)
         .with_scale(ZOOM_FROM, origin)
@@ -66,8 +66,7 @@ pub(in crate::view) fn update_card(key: &str) -> Enter {
 /// Bottom subagent sheet: slides up from below over 220 ms `cubic-bezier(0.2, 0.8, 0.2, 1)`
 /// (the native chat subagent sheet's `slide-in-from-bottom`), no fade, no exit slide.
 pub(in crate::view) fn worker_sheet(key: &str) -> Enter {
-    let slide = Transition::new(0.220, Easing::Sheet);
-    Enter::fade(Enter::id_of(key), slide)
+    Enter::fade(Enter::id_of(key), transitions::WORKER_SHEET)
         .with_alpha(1.0)
         .with_slide_fraction(0.0, 1.0)
 }
@@ -84,8 +83,55 @@ pub(in crate::view) fn kanban_sheet(key: &str) -> Enter {
 /// A card of the toast stack: fades in while rising 24 px, and sinks away again.
 pub(in crate::view) fn toast(key: &str) -> Enter {
     Enter::fade(Enter::id_of(key), transitions::TOAST_STACK)
-        .with_exit(Transition::new(0.2, Easing::EaseIn))
+        .with_exit(transitions::TOAST_OUT)
         .with_slide(0.0, TOAST_RISE_PX)
+}
+
+/// A drawer or side sheet sliding its whole width in from the screen edge on `from` (`Left` or
+/// `Right`), and back on the way out.
+pub(in crate::view) fn drawer(key: &str, from: Side) -> Enter {
+    let x = if from == Side::Left { -1.0 } else { 1.0 };
+    Enter::fade(Enter::id_of(key), transitions::DRAWER_IN)
+        .with_exit(transitions::DRAWER_OUT)
+        .with_alpha(1.0)
+        .with_slide_fraction(x, 0.0)
+}
+
+/// An inline bar (find, rename, filter) or banner that appears on `side` of its anchor: a fade
+/// with a short slide from the anchor.
+pub(in crate::view) fn panel(key: &str, side: Side) -> Enter {
+    let (slide, _) = from_side(side);
+    Enter::fade(Enter::id_of(key), transitions::INLINE_IN)
+        .with_exit(transitions::INLINE_OUT)
+        .with_slide(slide.0, slide.1)
+}
+
+/// A row joining or leaving a list: it settles in from just above and fades out fast, so its ghost
+/// is gone before it competes with the rows that closed the gap. Key it by the item, not the
+/// position.
+pub(in crate::view) fn list_insert(key: &str) -> Enter {
+    Enter::fade(Enter::id_of(key), transitions::LIST_INSERT)
+        .with_exit(transitions::INLINE_OUT)
+        .with_exit_slide(0.0, 0.0)
+        .with_slide(0.0, -LIST_INSERT_PX)
+}
+
+/// Distance a new list row settles down from.
+pub(in crate::view) const LIST_INSERT_PX: f32 = 4.0;
+
+/// Content that changes state (loading, empty, ready): key it by the state so a change fades in.
+pub(in crate::view) fn state_swap(key: &str) -> Enter {
+    Enter::fade(Enter::id_of(key), transitions::STATE_SWAP)
+}
+
+/// Offset an overlay starts from, and the point it scales about, when it opens on `side`.
+fn from_side(side: Side) -> ((f32, f32), (f32, f32)) {
+    match side {
+        Side::Bottom => ((0.0, -POPOVER_SLIDE_PX), (0.5, 0.0)),
+        Side::Top => ((0.0, POPOVER_SLIDE_PX), (0.5, 1.0)),
+        Side::Right => ((-POPOVER_SLIDE_PX, 0.0), (0.0, 0.5)),
+        Side::Left => ((POPOVER_SLIDE_PX, 0.0), (1.0, 0.5)),
+    }
 }
 
 /// Distance a toast rises while entering.
@@ -145,11 +191,7 @@ pub(in crate::view) fn board_card(key: &str) -> Enter {
 /// Context menu, submenu and dropdown menu open: 150 ms CSS `ease` fade, slide 8 px from the
 /// trigger side and scale from 0.98 (`zoom-in-[0.98]`); closes at 95% (`zoom-out-95`).
 pub(in crate::view) fn context_menu(key: &str, side: Side) -> Enter {
-    let (slide, origin) = match side {
-        Side::Bottom => ((0.0, -POPOVER_SLIDE_PX), (0.5, 0.0)),
-        Side::Top => ((0.0, POPOVER_SLIDE_PX), (0.5, 1.0)),
-        Side::Right => ((-POPOVER_SLIDE_PX, 0.0), (0.0, 0.5)),
-    };
+    let (slide, origin) = from_side(side);
     Enter::fade(Enter::id_of(key), transitions::POPOVER_IN)
         .with_exit(transitions::POPOVER_OUT)
         .with_scale(CONTEXT_MENU_ZOOM_FROM, origin)
@@ -175,32 +217,6 @@ pub(in crate::view) fn tab_entry_caret() -> Flash {
 }
 
 #[cfg(test)]
-/// Compact agent expansion content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`, opacity 0 and
-/// translateY(-2px) to settled. The grid row height uses the same curve (see
-/// [`transitions::COMPACT_EXPANSION`]).
-pub(in crate::view) fn compact_expansion_content(key: &str) -> Enter {
-    Enter::fade(Enter::id_of(key), transitions::COMPACT_EXPANSION).with_slide(0.0, -2.0)
-}
-
-#[cfg(test)]
-/// Quiet turn leave: `native-chat-quiet-turn-leave`, 580 ms linear overall; the rows fade over
-/// the first 300 ms (ease) and only then collapse their space and the 16 px gap over the last
-/// 280 ms (`cubic-bezier(0.2, 0, 0, 1)`). Mount is instant (only the exit plays).
-pub(in crate::view) fn quiet_turn_leave(key: &str) -> Enter {
-    Enter::fade(Enter::id_of(key), Transition::new(0.0, Easing::Linear))
-        .with_alpha(1.0)
-        .with_clip_y()
-        .with_exit_slide(0.0, -QUIET_TURN_GAP_PX)
-        .with_exit(transitions::QUIET_TURN_LEAVE)
-        .with_exit_fade(transitions::QUIET_TURN_FADE)
-        .with_exit_collapse(0.300, transitions::QUIET_TURN_COLLAPSE)
-}
-
-#[cfg(test)]
-/// Gap closed while a quiet turn leaves (`-1rem` margins).
-pub(in crate::view) const QUIET_TURN_GAP_PX: f32 = 16.0;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -212,6 +228,7 @@ mod tests {
         assert_eq!(below.origin, (0.5, 0.0));
         assert_eq!(popover("menu", Side::Top).slide, (0.0, 8.0));
         assert_eq!(popover("menu", Side::Right).slide, (-8.0, 0.0));
+        assert_eq!(popover("menu", Side::Left).slide, (8.0, 0.0));
         assert_eq!(below.enter, transitions::POPOVER_IN);
         assert_eq!(below.exit, Some(transitions::POPOVER_OUT));
     }
@@ -241,6 +258,37 @@ mod tests {
         assert!(board.clip_x);
         assert_eq!(board.enter, transitions::KANBAN_IN);
         assert_eq!(board.exit, Some(transitions::KANBAN_OUT));
+    }
+
+    #[test]
+    fn drawers_slide_their_own_width_from_their_edge_and_back() {
+        let right = drawer("d", Side::Right);
+        assert_eq!(right.slide_fraction, (1.0, 0.0));
+        assert_eq!(right.alpha, 1.0);
+        assert_eq!(right.exit, Some(transitions::DRAWER_OUT));
+        assert_eq!(drawer("d", Side::Left).slide_fraction, (-1.0, 0.0));
+    }
+
+    #[test]
+    fn inline_and_list_motion_leave_faster_than_they_arrive() {
+        assert_eq!(panel("b", Side::Bottom).slide, (0.0, -8.0));
+        assert_eq!(panel("b", Side::Bottom).exit, Some(transitions::INLINE_OUT));
+        assert_eq!(list_insert("row").exit, Some(transitions::INLINE_OUT));
+        assert_eq!(list_insert("row").exit_slide, Some((0.0, 0.0)));
+        assert_eq!(state_swap("s").exit, None);
+        assert_eq!(state_swap("s").slide, (0.0, 0.0));
+    }
+
+    #[test]
+    fn every_enter_is_settled_under_reduced_motion() {
+        for enter in [
+            drawer("d", Side::Right),
+            panel("b", Side::Top),
+            list_insert("r"),
+            state_swap("s"),
+        ] {
+            assert_eq!(enter.enter_progress(0.0, true), 1.0);
+        }
     }
 
     #[test]

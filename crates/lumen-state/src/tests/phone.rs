@@ -29,8 +29,8 @@ fn desktop(tag: &str) -> (State, TestDir, Folders) {
             });
         })
     );
-    state.provider = tag.to_owned();
-    state.model = "fake-model".to_owned();
+    state.models.provider = tag.to_owned();
+    state.models.model = "fake-model".to_owned();
     (state, dir, folders)
 }
 
@@ -41,7 +41,7 @@ fn canonical(path: &Path) -> PathBuf {
 /// Queue a phone request the way the companion server does, and let the desktop finish it.
 fn from_phone(state: &mut State, request: &str, session: &str, workspace: &str, text: &str) {
     enqueue(
-        &state.data_dir,
+        &state.host.data_dir,
         CliRequest::RemotePrompt {
             request: request.to_owned(),
             text: text.to_owned(),
@@ -57,10 +57,15 @@ fn from_phone(state: &mut State, request: &str, session: &str, workspace: &str, 
 
 fn mirror(state: &mut State) -> serde_json::Value {
     state.flush_saves();
-    std::fs::read(state.data_dir.join(lumen_core::paths::COMPANION_STATE_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .expect("phone mirror")
+    std::fs::read(
+        state
+            .host
+            .data_dir
+            .join(lumen_core::paths::COMPANION_STATE_FILE),
+    )
+    .ok()
+    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    .expect("phone mirror")
 }
 
 fn result_of(mirror: &serde_json::Value, request: &str) -> serde_json::Value {
@@ -77,7 +82,7 @@ fn result_of(mirror: &serde_json::Value, request: &str) -> serde_json::Value {
 fn a_phone_reply_runs_in_the_sessions_folder_and_leaves_the_desktop_alone() {
     let (mut state, dir, folders) = desktop("phone-reply");
     let first = canonical(&dir.join("workspace"));
-    state.draft = "one".into();
+    state.composer.draft = "one".into();
     state.submit();
     wait_for(&mut state, |state| !state.busy());
     let followed = state.active_session().expect("session").id.clone();
@@ -88,19 +93,20 @@ fn a_phone_reply_runs_in_the_sessions_folder_and_leaves_the_desktop_alone() {
     state.set_workspace(&second);
     state.new_session();
     let shown = state.active_session().expect("session").id.clone();
-    state.draft = "half a thought".into();
+    state.composer.draft = "half a thought".into();
 
     from_phone(&mut state, "r1", &followed, "", "two");
 
     assert_eq!(*folders.lock().expect("folders"), [first.clone(), first]);
     assert_eq!(
-        state.cwd,
+        state.ws.cwd,
         canonical(&second),
         "the workspace did not switch"
     );
     assert_eq!(state.active_session().expect("session").id, shown);
-    assert_eq!(state.draft, "half a thought");
+    assert_eq!(state.composer.draft, "half a thought");
     let replied = state
+        .chats
         .sessions
         .iter()
         .find(|session| session.id == followed)
@@ -117,7 +123,7 @@ fn a_phone_task_starts_a_session_in_the_chosen_folder_without_selecting_it() {
     let shown = state.active_session().expect("session").id.clone();
     let other = dir.join("other");
     std::fs::create_dir_all(&other).expect("dir");
-    let before = state.cwd.clone();
+    let before = state.ws.cwd.clone();
 
     from_phone(
         &mut state,
@@ -128,7 +134,7 @@ fn a_phone_task_starts_a_session_in_the_chosen_folder_without_selecting_it() {
     );
 
     assert_eq!(*folders.lock().expect("folders"), [canonical(&other)]);
-    assert_eq!(state.cwd, before);
+    assert_eq!(state.ws.cwd, before);
     assert_eq!(state.active_session().expect("session").id, shown);
     let mirror = mirror(&mut state);
     let started = result_of(&mirror, "r1")["session"].clone();
@@ -186,8 +192,8 @@ fn a_refused_phone_request_says_why_and_changes_nothing() {
 fn a_focused_but_unattended_window_still_tells_the_phone() {
     let (mut state, _dir, _folders) = desktop("phone-idle");
     let session = state.active_session().expect("session").id.clone();
-    let cwd = state.cwd.clone();
-    state.notifications = true;
+    let cwd = state.ws.cwd.clone();
+    state.attention.notifications = true;
     state.set_window_focused(true);
     state.store.clock.freeze();
     state.handle_scroll(0.0);

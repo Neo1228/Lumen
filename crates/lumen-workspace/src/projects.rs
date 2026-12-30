@@ -311,7 +311,7 @@ struct GitRun {
 /// Run `git -C path args` bounded by `GIT_TIMEOUT` with both streams capped at
 /// `MAX_STATUS_BYTES`. `what` names the command in error messages.
 fn run_git(path: &str, args: &[&str], what: &str) -> Result<GitRun, WorkspaceError> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(path)
@@ -413,30 +413,13 @@ pub fn summary(store: &ProjectStore) -> String {
 }
 
 fn slugify(name: &str) -> String {
-    let mut slug = String::new();
-    let mut pending_dash = false;
-    for character in name.chars() {
-        if character.is_ascii_alphanumeric() {
-            if pending_dash && !slug.is_empty() {
-                slug.push('-');
-            }
-            pending_dash = false;
-            slug.push(character.to_ascii_lowercase());
-        } else {
-            pending_dash = true;
-        }
-    }
-    if slug.is_empty() {
-        "project".to_owned()
-    } else {
-        slug
-    }
+    lumen_common::text::slug_or(name, "project")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn temp_dir(tag: &str) -> TestDir {
         TestDir::new(tag)

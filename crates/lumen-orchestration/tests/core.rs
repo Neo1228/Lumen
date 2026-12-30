@@ -233,7 +233,7 @@ fn restart_recovery_requeues_interrupted_dispatch() {
     let run = orch
         .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.to_path_buf())
         .expect("run");
-    let run_id = run.meta.id.clone();
+    let run_id = run.meta.id;
     // Simulate a process that died after dispatching: append the Running snapshot directly.
     let store = Store::new(&dir);
     store
@@ -285,7 +285,7 @@ fn mailbox_messages_are_ordered_and_marked_read() {
     let run = orch
         .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.to_path_buf())
         .expect("run");
-    let id = run.meta.id.clone();
+    let id = run.meta.id;
     let sent = orch
         .send(
             &id,
@@ -355,7 +355,7 @@ fn loopback_api_requires_token_and_exposes_orchestration_ops() {
     let run = orch
         .start_with_specs("goal", None, None, vec![spec("a", &[])], dir.to_path_buf())
         .expect("run");
-    let id = run.meta.id.clone();
+    let id = run.meta.id;
     let handle = server::start_server(&dir, "127.0.0.1", 0).expect("start");
     assert!(server::start_server(&dir, "0.0.0.0", 0).is_err());
     let (status, _) = http(handle.addr, None, "GET", "/health", None);
@@ -570,7 +570,7 @@ fn plan_parsing_accepts_fences_gate_labels_and_test_commands() {
     assert!(matches!(tasks[1].gates[0], GateSpec::Review { .. }));
     assert_eq!(tasks[1].deps, vec!["a".to_owned()]);
     // Default gates apply when the plan names none.
-    let mut with_defaults = config.clone();
+    let mut with_defaults = config;
     with_defaults.default_tests_gate = true;
     with_defaults.default_review_gate = true;
     let tasks = lumen_orchestration::parse_plan(

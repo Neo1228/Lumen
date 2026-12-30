@@ -4,6 +4,8 @@
 //! column, translucent right inspector (workspace files or file viewer).
 
 use crate::state::PageKind;
+use crate::theme_tokens::SPACE_XS;
+use crate::theme_tokens::{HAIRLINE, SPACE_LG_PLUS};
 use crate::view::theme::RADIUS_LG;
 use crate::view::widgets::press::Pressable;
 use lumen_framework::Cx;
@@ -26,7 +28,6 @@ use self::theme::{FS_BODY, FS_SMALL, RADIUS_MD, fg_text, muted};
 use self::theme::{bg, canvas};
 use self::widgets::{fixed_label, fixed_label_medium, is_hovered, lift};
 
-mod a11y_i18n_parts;
 pub(crate) mod about_dialog;
 pub(crate) mod access;
 mod agent_cards;
@@ -46,23 +47,19 @@ mod brand_marks;
 mod browser;
 mod browser_design;
 mod chat;
-mod chat_agents_parts;
 mod composer;
 mod composer_chrome;
 mod context_menu;
 mod dashboard;
 mod dialog_scroll;
-mod editor_files_parts;
 mod evidence;
 mod field;
-mod fixup_parts;
 mod floating_terminal;
 mod forge_checks;
 mod forge_pages;
 mod forge_pr_edit;
 mod forge_pr_files;
 mod forge_projects;
-mod git_parts;
 mod glass;
 mod history;
 mod history_cli;
@@ -74,30 +71,25 @@ mod mention_popup;
 mod menu_icons;
 mod mobile;
 mod mobile_screen;
-mod motion_parts;
 mod onboarding;
 mod orchestration;
 mod overlay_dialogs;
 mod overlays;
 mod page;
 mod pages;
+mod panes;
 mod pickers;
-mod pixel_parts;
-mod platform_cli_parts;
 mod plugin_page;
 mod prelude;
 mod queue_panel;
+mod safe_mode;
 mod settings;
-mod settings_a_parts;
-mod settings_b_parts;
 mod shell;
-mod sidebar_home_parts;
 mod skills;
 mod slash_popup;
 mod stats;
 mod tasks_page;
 mod terminal;
-mod terminal_browser_parts;
 mod terminal_chips;
 mod terminal_images;
 mod text;
@@ -118,7 +110,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     i18n::set_lang(state.lang());
     lumen_framework::render::set_ui_locale(state.lang().code());
     lumen_framework::render::set_system_ui_font(state.pane_prefs().app_font_family == "system");
-    glass::set_active(state.window_glass_active() && !state.pane_prefs().appearance_reduce_effects);
+    glass::set_active(state.window_chrome_translucent());
     let width = state.panels().viewport.0.max(1.0);
     let height = state.panels().viewport.1.max(1.0);
     let widths = state.layout_widths();
@@ -305,8 +297,8 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         let mut body = col()
             .size(Size::Fixed(card_w), Size::Fixed(card_h))
             .justify(Justify::Center)
-            .gap(1.0)
-            .padding(Edges::xy(11.0, 4.0))
+            .gap(HAIRLINE)
+            .padding(Edges::xy(SPACE_LG_PLUS, SPACE_XS))
             .child(fixed_label_medium(
                 &fit_text(&name, FS_BODY, card_w - 48.0, true),
                 FS_BODY,
@@ -328,7 +320,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             .fill(t().card)
             .border(t().border, 1.0)
             .radius(RADIUS_MD)
-            .shadow(lumen_framework::Shadow::sm())
+            .shadow(theme::Elevation::Raised.shadow())
             .align(Align::Center)
             .child(body)
             .absolute(x, y)
@@ -364,6 +356,10 @@ fn window_overlays(state: &State, width: f32, height: f32) -> Vec<(Option<El>, u
             lift::PANEL,
         ),
         (skills::skills_overlay(state, width, height), lift::PANEL),
+        (
+            safe_mode::safe_mode_overlay(state, width, height),
+            lift::TOAST,
+        ),
         (toasts::toast_overlay(state, width, height), lift::TOAST),
         (
             floating_terminal::floating_terminal_overlay(state, width, height),
@@ -412,9 +408,9 @@ fn window_overlays(state: &State, width: f32, height: f32) -> Vec<(Option<El>, u
             lift::DIALOG,
         ),
         (
-            state.browser_link_ask().map(|ask| {
-                terminal_browser_parts::link_ask_dialog::overlay(state, ask, width, height)
-            }),
+            state
+                .browser_link_ask()
+                .map(|ask| shell::link_ask::overlay(state, ask, width, height)),
             lift::DIALOG,
         ),
         (

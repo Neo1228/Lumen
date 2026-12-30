@@ -1,9 +1,11 @@
 //! Background-agent (worker) views: the sheet overlay with a run's output and the transcript row of a run.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{AgentRun, RunState};
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{HAIRLINE, SPACE_2XL_PLUS};
+use crate::theme_tokens::{SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -19,6 +21,7 @@ use crate::view::widgets::{
     ScrollThumb, dot, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     modal_overlay, scrim, scroll_thumb, small_button_with_icon, spacer, thumb_len,
 };
+use lumen_i18n::Arg;
 
 pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body_h: f32) -> El {
     let Some(id) = state.panels().worker_sheet else {
@@ -34,11 +37,7 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .min(card_h - 8.0)
         .floor();
     let top = (card_h - sheet_h).max(0.0);
-    let title_raw = format!(
-        "{} #{}",
-        crate::state::i18n::tr_source(run.role.label()),
-        run.id
-    );
+    let title_raw = format!("{} #{}", lumen_i18n::tr_source(run.role.label()), run.id);
     let output = if run.output.trim().is_empty() {
         run.detail.as_str()
     } else {
@@ -67,7 +66,7 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .border(over(t().chat_composer_border, sheet_fill), 1.0)
         .radius_top(14.0)
         .clip_rounded()
-        .padding(Edges::all(1.0))
+        .padding(Edges::all(HAIRLINE))
         .gap(0.0)
         .on_press(|_s: &mut State| {})
         .child(worker_sheet_header(state, run, &title_raw, card_w))
@@ -128,13 +127,13 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
     );
     col()
         .size(Size::Grow(1.0), Size::Fixed(56.0))
-        .padding(edges(16.0, 8.0, 8.0, 8.0))
+        .padding(edges(SPACE_2XL, SPACE_MD, SPACE_MD, SPACE_MD))
         .gap(0.0)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(
                     row()
                         .size(Size::Fixed(10.0), Size::Fixed(24.0))
@@ -188,7 +187,7 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(16.0))
-                .padding(edges(18.0, 0.0, 0.0, 0.0))
+                .padding(edges(SPACE_2XL_PLUS, 0.0, 0.0, 0.0))
                 .child(fixed_label(&meta, FS_SMALL, dim(), 16.0)),
         )
 }
@@ -241,7 +240,7 @@ fn worker_sheet_output(state: &State, output: &str, card_w: f32, sheet_h: f32) -
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(output_h + 8.0))
-        .padding(edges(15.0, 8.0, 0.0, 0.0))
+        .padding(edges(SPACE_XL_PLUS + HAIRLINE, SPACE_MD, 0.0, 0.0))
         .child(output_view)
 }
 
@@ -250,7 +249,7 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     let hovered = is_hovered(state, &key);
     let active = run.status.is_active();
     let status_color = run_state_color(run.status);
-    let role = crate::state::i18n::tr_source(run.role.label());
+    let role = lumen_i18n::tr_source(run.role.label());
     let role = role.as_str();
     let role_w = text_width_px(role, FS_TINY, false) + 1.0;
     let stop_w = if active { 24.0 } else { 0.0 };
@@ -279,8 +278,8 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
             row()
                 .size(Size::Fixed(chat_w), Size::Fixed(34.0))
                 .radius(RADIUS_SM)
-                .padding(Edges::xy(6.0, 4.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_SM, SPACE_XS))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(dot(status_color)),
             move |s: &mut State| s.open_worker_sheet(id),

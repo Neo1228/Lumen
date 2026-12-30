@@ -8,7 +8,7 @@ use std::cell::Cell;
 
 use lumen_framework::Align;
 
-use crate::state::i18n::{self, Arg, Language};
+use lumen_i18n::{Arg, Language};
 
 thread_local! {
     static LANG: Cell<Language> = const { Cell::new(Language::En) };
@@ -40,291 +40,206 @@ pub(in crate::view) fn align_start() -> Align {
 
 /// A catalog message in the current frame's language.
 pub(in crate::view) fn tr(id: &str) -> String {
-    i18n::text(lang(), id)
+    lumen_i18n::text(lang(), id)
 }
 
 /// A catalog message with arguments in the current frame's language.
 pub(in crate::view) fn tr_args(id: &str, args: &[(&str, Arg<'_>)]) -> String {
-    i18n::text_args(lang(), id, args)
+    lumen_i18n::text_args(lang(), id, args)
 }
 
 /// A catalog message whose plural block counts `n`.
 pub(in crate::view) fn tr_count(id: &str, n: usize) -> String {
-    i18n::text_args(lang(), id, &[("n", Arg::Usize(n))])
+    lumen_i18n::text_args(lang(), id, &[("n", Arg::Usize(n))])
 }
 
 #[cfg(test)]
 mod tests {
-    use lumen_state::i18n::{argument_names, lookup};
-
-    /// View modules whose user-facing strings live in the catalog. New user-facing text in
-    /// these files must use a catalog id; the test below fails on a raw literal.
-    const MODULES: &[(&str, &str)] = &[
-        ("about_dialog.rs", include_str!("about_dialog.rs")),
-        ("access.rs", include_str!("access.rs")),
-        ("agents_catalog.rs", include_str!("agents_catalog.rs")),
-        ("app_menu.rs", include_str!("app_menu.rs")),
-        ("approval.rs", include_str!("approval.rs")),
-        ("artifacts.rs", include_str!("artifacts.rs")),
-        ("automations.rs", include_str!("automations.rs")),
-        ("browser.rs", include_str!("browser.rs")),
-        ("chat/blocks.rs", include_str!("chat/blocks.rs")),
-        ("chat/code.rs", include_str!("chat/code.rs")),
-        ("chat/code_block.rs", include_str!("chat/code_block.rs")),
-        ("chat/estimate.rs", include_str!("chat/estimate.rs")),
-        ("chat/find_bar.rs", include_str!("chat/find_bar.rs")),
-        ("chat/inline.rs", include_str!("chat/inline.rs")),
-        ("chat/layout.rs", include_str!("chat/layout.rs")),
-        ("chat/messages.rs", include_str!("chat/messages.rs")),
-        ("chat/mod.rs", include_str!("chat/mod.rs")),
-        ("chat/select.rs", include_str!("chat/select.rs")),
-        ("chat/table.rs", include_str!("chat/table.rs")),
-        ("chat/tool_card.rs", include_str!("chat/tool_card.rs")),
-        ("chat/tools.rs", include_str!("chat/tools.rs")),
-        ("composer.rs", include_str!("composer.rs")),
-        ("context_menu.rs", include_str!("context_menu.rs")),
-        ("dashboard.rs", include_str!("dashboard.rs")),
-        ("forge_checks.rs", include_str!("forge_checks.rs")),
-        ("forge_pages.rs", include_str!("forge_pages.rs")),
-        ("history.rs", include_str!("history.rs")),
-        ("inbox.rs", include_str!("inbox.rs")),
-        ("inspector/debug.rs", include_str!("inspector/debug.rs")),
-        ("inspector/diff.rs", include_str!("inspector/diff.rs")),
-        (
-            "inspector/diff_conflict.rs",
-            include_str!("inspector/diff_conflict.rs"),
-        ),
-        (
-            "inspector/diff_preview.rs",
-            include_str!("inspector/diff_preview.rs"),
-        ),
-        ("inspector/files.rs", include_str!("inspector/files.rs")),
-        ("inspector/notes.rs", include_str!("inspector/notes.rs")),
-        ("inspector/search.rs", include_str!("inspector/search.rs")),
-        (
-            "inspector/source_control.rs",
-            include_str!("inspector/source_control.rs"),
-        ),
-        (
-            "inspector/source_control_field.rs",
-            include_str!("inspector/source_control_field.rs"),
-        ),
-        (
-            "inspector/source_control_list.rs",
-            include_str!("inspector/source_control_list.rs"),
-        ),
-        (
-            "inspector/source_control_menus.rs",
-            include_str!("inspector/source_control_menus.rs"),
-        ),
-        ("inspector/viewer.rs", include_str!("inspector/viewer.rs")),
-        (
-            "inspector/viewer_editor.rs",
-            include_str!("inspector/viewer_editor.rs"),
-        ),
-        (
-            "inspector/viewer_editor_lsp.rs",
-            include_str!("inspector/viewer_editor_lsp.rs"),
-        ),
-        (
-            "inspector/viewer_header.rs",
-            include_str!("inspector/viewer_header.rs"),
-        ),
-        (
-            "inspector/viewer_markdown.rs",
-            include_str!("inspector/viewer_markdown.rs"),
-        ),
-        (
-            "inspector/viewer_table.rs",
-            include_str!("inspector/viewer_table.rs"),
-        ),
-        (
-            "inspector/viewer_tabs.rs",
-            include_str!("inspector/viewer_tabs.rs"),
-        ),
-        ("mod.rs", include_str!("mod.rs")),
-        ("onboarding.rs", include_str!("onboarding.rs")),
-        ("overlays.rs", include_str!("overlays.rs")),
-        ("pages.rs", include_str!("pages.rs")),
-        ("pickers/context.rs", include_str!("pickers/context.rs")),
-        ("pickers/mod.rs", include_str!("pickers/mod.rs")),
-        ("pickers/rows.rs", include_str!("pickers/rows.rs")),
-        ("settings/about.rs", include_str!("settings/about.rs")),
-        ("settings/accounts.rs", include_str!("settings/accounts.rs")),
-        ("settings/agent.rs", include_str!("settings/agent.rs")),
-        (
-            "settings/extensions.rs",
-            include_str!("settings/extensions.rs"),
-        ),
-        ("settings/fields.rs", include_str!("settings/fields.rs")),
-        ("settings/general.rs", include_str!("settings/general.rs")),
-        ("settings/mcp.rs", include_str!("settings/mcp.rs")),
-        ("settings/mobile.rs", include_str!("settings/mobile.rs")),
-        ("settings/mod.rs", include_str!("settings/mod.rs")),
-        ("settings/nav.rs", include_str!("settings/nav.rs")),
-        ("settings/repo.rs", include_str!("settings/repo.rs")),
-        ("settings/rows.rs", include_str!("settings/rows.rs")),
-        (
-            "settings/shortcuts.rs",
-            include_str!("settings/shortcuts.rs"),
-        ),
-        (
-            "settings/shortcuts_pane.rs",
-            include_str!("settings/shortcuts_pane.rs"),
-        ),
-        ("settings/system.rs", include_str!("settings/system.rs")),
-        ("shell/agents.rs", include_str!("shell/agents.rs")),
-        ("shell/board.rs", include_str!("shell/board.rs")),
-        ("shell/dialogs.rs", include_str!("shell/dialogs.rs")),
-        ("shell/dock.rs", include_str!("shell/dock.rs")),
-        ("shell/header.rs", include_str!("shell/header.rs")),
-        ("shell/nav_icons.rs", include_str!("shell/nav_icons.rs")),
-        ("shell/panes.rs", include_str!("shell/panes.rs")),
-        ("shell/pet.rs", include_str!("shell/pet.rs")),
-        ("shell/popovers.rs", include_str!("shell/popovers.rs")),
-        ("shell/rail.rs", include_str!("shell/rail.rs")),
-        (
-            "shell/session_tabs.rs",
-            include_str!("shell/session_tabs.rs"),
-        ),
-        ("shell/sidebar.rs", include_str!("shell/sidebar.rs")),
-        ("shell/status.rs", include_str!("shell/status.rs")),
-        ("shell/tabs.rs", include_str!("shell/tabs.rs")),
-        (
-            "shell/window_controls.rs",
-            include_str!("shell/window_controls.rs"),
-        ),
-        ("shell/workspaces.rs", include_str!("shell/workspaces.rs")),
-        ("skills.rs", include_str!("skills.rs")),
-        ("stats.rs", include_str!("stats.rs")),
-        ("terminal.rs", include_str!("terminal.rs")),
-        ("text.rs", include_str!("text.rs")),
-        ("toasts.rs", include_str!("toasts.rs")),
-        ("image_lightbox.rs", include_str!("image_lightbox.rs")),
-        ("mention_popup.rs", include_str!("mention_popup.rs")),
-        ("queue_panel.rs", include_str!("queue_panel.rs")),
-        ("todo_panel.rs", include_str!("todo_panel.rs")),
-        ("widgets/overlay.rs", include_str!("widgets/overlay.rs")),
-        ("worker.rs", include_str!("worker.rs")),
-    ];
+    use lumen_i18n::{argument_names, lookup};
 
     /// Non-catalog literals that are data, keycaps or format scaffolding rather than English
     /// prose: key names, a status keyword from the state layer, and separator templates.
     /// Lines that carry a data table may end with `// i18n-ignore`.
     const ALLOWED: &[&str] = &[
-        "{name} {count}",
         "Failed",
-        "{tokens_text} · {cost}",
         "Enter",
         "Esc",
-        "{}: {name}",
-        "{version} · {}",
         "Ctrl+Shift+",
         "Ctrl+",
-        "⌘{letter}",
         "L",
         "R",
-        "{tag}{base} · {body}",
-        "{keep}…",
         "Created",
         "All",
         "Aa",
         "W",
         "data directory",
         "M",
-        "{SETTINGS_GROUP_MARKER}{title}",
         "git diff",
         "diff ",
         "UTF-8",
         "LF",
         "now",
         "CARGO_PKG_VERSION",
-        " · {failure}",
-        "{} {} (#{id})",
-        "{at} / {n}",
-        "{n:>digits$}",
-        "+{added} −{removed}",
         r"\x89PNG\r\n\x1a\n",
-        "{image_note} · {}",
-        " · {encoding} · {eol}",
-        " · {d}",
         "Ctrl+{letter}",
         "B",
         "N",
         "I",
         "F",
-        "{branch} · {}",
-        "{branch} · {} · {}",
-        "{place} · {source}",
         "{:.1} MB",
         "{:.1} KB",
         "{size} B",
         "#L",
         "{minutes}m {secs}s",
         "{}h {}m {secs}s",
-        "{:.1}M",
-        "{:.1}K",
         "index ",
         "Tab",
-        "{label} {count}",
-        "{label} {n}",
-        "{name} {n}",
-        "{label} {title_text}",
         " is already used by ",
         "Ctrl, Alt, Shift",
-        " · {extension}",
-        r"{recorders}\n{local}\n{endpoint}",
         "\\\"url\\\"",
         "') else {",
         "Claude",
-        r"{trimmed}\u{2026}",
     ];
 
-    /// [`MODULES`] plus every file the owners add under `view/<owner>_parts/` and
-    /// `view/<owner>_parts.rs`: those are scanned automatically, so adding a view module needs no
-    /// edit to the list above.
+    /// View modules whose user-facing strings live in the catalog. New user-facing text in
+    /// them must use a catalog id; the test below fails on a raw literal. An entry also covers
+    /// the module's child files (`x.rs` covers `x/`).
+    const MODULES: &[&str] = &[
+        "about_dialog.rs",
+        "access.rs",
+        "agents_catalog.rs",
+        "app_menu.rs",
+        "approval.rs",
+        "artifacts.rs",
+        "automations.rs",
+        "browser.rs",
+        "chat/blocks.rs",
+        "chat/code.rs",
+        "chat/code_block.rs",
+        "chat/estimate.rs",
+        "chat/find_bar.rs",
+        "chat/inline.rs",
+        "chat/landing.rs",
+        "chat/layout.rs",
+        "chat/messages.rs",
+        "chat/mod.rs",
+        "chat/select.rs",
+        "chat/table.rs",
+        "chat/tool_card.rs",
+        "chat/tools.rs",
+        "composer.rs",
+        "context_menu.rs",
+        "dashboard.rs",
+        "forge_checks.rs",
+        "forge_pages.rs",
+        "history.rs",
+        "image_lightbox.rs",
+        "inbox.rs",
+        "inspector/debug.rs",
+        "inspector/diff.rs",
+        "inspector/diff_conflict.rs",
+        "inspector/diff_preview.rs",
+        "inspector/files.rs",
+        "inspector/notes.rs",
+        "inspector/search.rs",
+        "inspector/source_control.rs",
+        "inspector/source_control_field.rs",
+        "inspector/source_control_list.rs",
+        "inspector/source_control_menus.rs",
+        "inspector/viewer.rs",
+        "inspector/viewer_editor.rs",
+        "inspector/viewer_editor_lsp.rs",
+        "inspector/viewer_header.rs",
+        "inspector/viewer_markdown.rs",
+        "inspector/viewer_table.rs",
+        "inspector/viewer_tabs.rs",
+        "mention_popup.rs",
+        "mod.rs",
+        "onboarding.rs",
+        "overlays.rs",
+        "pages.rs",
+        "panes.rs",
+        "pickers/context.rs",
+        "pickers/mod.rs",
+        "pickers/rows.rs",
+        "queue_panel.rs",
+        "settings/about.rs",
+        "settings/accounts.rs",
+        "settings/agent.rs",
+        "settings/extensions.rs",
+        "settings/fields.rs",
+        "settings/general.rs",
+        "settings/mcp.rs",
+        "settings/mobile.rs",
+        "settings/mod.rs",
+        "settings/nav.rs",
+        "settings/remote_panel.rs",
+        "settings/repo.rs",
+        "settings/rows.rs",
+        "settings/shortcuts.rs",
+        "settings/surface_tiles.rs",
+        "settings/system.rs",
+        "shell/agents.rs",
+        "shell/board.rs",
+        "shell/dialog_kit.rs",
+        "shell/dialogs.rs",
+        "shell/dock.rs",
+        "shell/header.rs",
+        "shell/link_ask.rs",
+        "shell/nav_icons.rs",
+        "shell/panes.rs",
+        "shell/pet.rs",
+        "shell/popovers.rs",
+        "shell/ports.rs",
+        "shell/quick_menu.rs",
+        "shell/rail.rs",
+        "shell/session_tabs.rs",
+        "shell/sidebar.rs",
+        "shell/ssh_dialog.rs",
+        "shell/status.rs",
+        "shell/tabs.rs",
+        "shell/window_controls.rs",
+        "shell/workspaces.rs",
+        "skills.rs",
+        "stats.rs",
+        "terminal.rs",
+        "text.rs",
+        "toasts.rs",
+        "todo_panel.rs",
+        "widgets/bare_segments.rs",
+        "widgets/overlay.rs",
+        "worker.rs",
+    ];
+
+    /// The sources of [`MODULES`] and their children.
     fn all_modules() -> Vec<(String, String)> {
-        let mut out: Vec<(String, String)> = MODULES
-            .iter()
-            .map(|(name, source)| ((*name).to_owned(), (*source).to_owned()))
-            .collect();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/view");
-        let mut stack = vec![root.clone()];
-        let mut found: Vec<std::path::PathBuf> = Vec::new();
-        while let Some(dir) = stack.pop() {
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                let rel = path.strip_prefix(&root).unwrap_or(&path).to_path_buf();
-                let top = rel
-                    .components()
-                    .next()
-                    .and_then(|part| part.as_os_str().to_str())
-                    .unwrap_or("");
-                let in_part = top.ends_with("_parts") || top.ends_with("_parts.rs");
-                if path.is_dir() {
-                    if in_part {
-                        stack.push(path);
-                    }
-                } else if in_part && path.extension().is_some_and(|ext| ext == "rs") {
-                    found.push(path);
-                }
+        let mut stack: Vec<std::path::PathBuf> = Vec::new();
+        for module in MODULES {
+            let file = root.join(module);
+            assert!(file.is_file(), "{module} is listed but gone");
+            // `mod.rs` is the folder itself: its siblings are listed one by one.
+            if !file.ends_with("mod.rs") {
+                stack.push(file.with_extension(""));
+            }
+            stack.push(file);
+        }
+        let mut found = std::collections::BTreeSet::new();
+        while let Some(path) = stack.pop() {
+            if path.is_file() {
+                found.insert(path);
+            } else if let Ok(entries) = std::fs::read_dir(&path) {
+                stack.extend(entries.flatten().map(|entry| entry.path()));
             }
         }
-        found.sort();
-        for path in found {
-            if let Ok(source) = std::fs::read_to_string(&path) {
-                let name = path
-                    .strip_prefix(&root)
-                    .unwrap_or(&path)
-                    .display()
-                    .to_string();
-                out.push((name, source));
-            }
-        }
-        out
+        found
+            .into_iter()
+            .map(|path| {
+                let name = path.strip_prefix(&root).unwrap_or(&path).display();
+                let source = std::fs::read_to_string(&path).expect("view source");
+                (name.to_string(), source)
+            })
+            .collect()
     }
 
     fn technical(literal: &str) -> bool {
@@ -338,7 +253,8 @@ mod tests {
         })
     }
 
-    /// Remove escapes such as `\u{00d7}` so glyph-only literals are not treated as prose.
+    /// Remove escapes such as `\u{00d7}` and format placeholders, so glyph-only literals and
+    /// separator templates are not treated as prose.
     fn visible(literal: &str) -> String {
         let mut out = String::new();
         let mut chars = literal.chars().peekable();
@@ -358,6 +274,13 @@ mod tests {
                     Some(_) => out.push(' '),
                     None => {}
                 }
+            } else if c == '{' && chars.next_if_eq(&'{').is_none() {
+                for inner in chars.by_ref() {
+                    if inner == '}' {
+                        break;
+                    }
+                }
+                out.push(' ');
             } else {
                 out.push(c);
             }
@@ -463,8 +386,7 @@ mod tests {
                     if is_call {
                         if lookup(&literal).is_none() {
                             failures.push(format!(
-                                "{name}:{}: unknown catalog id {literal:?}",
-                                line_number
+                                "{name}:{line_number}: unknown catalog id {literal:?}"
                             ));
                         }
                         continue;
@@ -477,8 +399,7 @@ mod tests {
                         continue;
                     }
                     failures.push(format!(
-                        "{name}:{}: raw user-facing literal {literal:?}; use a catalog id",
-                        line_number
+                        "{name}:{line_number}: raw user-facing literal {literal:?}; use a catalog id"
                     ));
                 }
             }
@@ -576,7 +497,7 @@ mod tests {
     #[test]
     fn layout_direction_defaults_to_left_to_right() {
         use super::{align_start, is_rtl, set_lang};
-        use lumen_state::i18n::Language;
+        use lumen_i18n::Language;
         set_lang(Language::En);
         assert!(!is_rtl());
         assert_eq!(align_start(), lumen_framework::Align::Start);

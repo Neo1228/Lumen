@@ -2,7 +2,7 @@
 
 ## Principles
 
-1. Default deny: unknown tools, ambiguous paths, and non-allowlisted hosts are rejected.
+1. Fail closed: an unknown tool runs nothing, the built-in agent refuses a change nobody can approve, and an unreadable administrator policy blocks what it could restrict.
 2. Explicit trust: repository files that run programs (hooks, MCP servers, plugins) require a user trust grant bound to the target path and content hash.
 3. Private by default: secret files are 0600, the data directory is 0700, and writes are atomic.
 4. Loopback by default: the companion server, daemon, and SSH server bind to local loopback unless explicitly opted out.
@@ -45,6 +45,9 @@
 - `Stop` denies all pending approval requests.
 - `lumen ask` is non-interactive and defaults to `--approvals deny`. `--approvals auto` allows every tool call for that invocation.
 - When the sandbox refuses an approved call, the approval is recorded as `Denied` rather than consumed and left `AwaitingApproval` forever.
+- Built-in `write_file`/`replace_in_file` perform an `expected_hash` optimistic concurrency check. Shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and output caps. `.git` writes are blocked outside `Full`.
+
+Which code decides each call, and the planned consolidation: [tool-call policy](policy.md).
 
 ## Command sandbox
 
@@ -86,27 +89,6 @@ Text from a model or a file never fetches anything by being shown:
 | Built-in agent tool commands, MCP servers | A scrubbed environment |
 
 Keys Lumen reads from its provider config or the credential store are never put into a child's environment. `LUMEN_IPC_TOKEN` stays, because the `lumen` command an agent runs signs in with it. API keys held by the provider layer are wrapped in a type that prints nothing and is overwritten when dropped.
-
-## Console harness: policy engine and scope checks
-
-This section describes the `lumen-agent-core`, `lumen-agent-policy` and `lumen-agent-runtime` crates, which only the console harness (`apps/agent-console`) uses. The Lumen app does not depend on them: none of the checks below protect a chat, a bot or an agent CLI. The app's own tool calls pass the administrator policy, the [gate hooks](../guide/extensions.md#gate-hooks), the approval mode, the protected-file guard and the command sandbox.
-
-`lumen-agent-policy` is a pure engine with no file, network, or credential access. The harness runtime enforces its decision and fails closed if evaluation fails.
-
-| Call | Decision |
-| --- | --- |
-| `SecretRead` | Always deny |
-| `Unknown` | Always deny |
-| `Shell` | Empty command denied; otherwise per-call approval |
-| `ReadFile` | Allow inside read scope; deny blocked, outside, or malformed paths |
-| `WriteFile` | Ask inside write scope; deny otherwise |
-| `HttpGet` | Allow allowlisted hosts only |
-
-- Blocked paths compare case-insensitively (`.ENV`).
-- URL checks parse the host the way a WHATWG client connects, blocking parser-disagreement bypasses such as `http://evil.test\@allowed.host/`.
-- Path comparison is lexical. Symlink resolution belongs to the runtime or OS sandbox; the scripted harness simulates I/O.
-- `redact_secret` replaces credential-shaped values with `[REDACTED]`.
-- Built-in `write_file`/`replace_in_file` perform an `expected_hash` optimistic concurrency check. Shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and output caps. `.git` writes are blocked outside `Full`.
 
 ## Path confinement
 
@@ -189,7 +171,6 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 
 - Some `lumen-state` APIs still return `Result<_, String>`.
 - Remote `authorized_keys` options are not enforced; unauthenticated connections share a timeout.
-- Policy path checks are lexical and do not resolve symlinks.
 - Companion built-in HTTPS is tested with a rustls client and an opt-in headless Chrome run; a physical phone and an external TLS reverse proxy are still unverified.
 - Windows and Linux permission, sandbox and terminal-daemon paths are not verified at runtime outside CI.
 

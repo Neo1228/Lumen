@@ -326,42 +326,8 @@ pub fn find_executable(
     let dirs = std::env::split_paths(path_var)
         .chain(extra.iter().cloned())
         .chain(std::iter::once(workspace.join("node_modules/.bin")));
-    for dir in dirs {
-        for name in candidate_names(command) {
-            let candidate = dir.join(&name);
-            if is_executable(&candidate) {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-fn candidate_names(command: &str) -> Vec<String> {
-    if cfg!(windows) {
-        vec![
-            format!("{command}.exe"),
-            format!("{command}.cmd"),
-            command.to_owned(),
-        ]
-    } else {
-        vec![command.to_owned()]
-    }
-}
-
-fn is_executable(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
+    let names = proc::executable_names(command, cfg!(windows));
+    proc::programs_in(names, dirs).next()
 }
 
 /// Folders where language servers are commonly installed.
@@ -429,6 +395,7 @@ pub fn detect_with(
 
 fn answers_version(path: &Path) -> bool {
     let mut command = proc::command(path);
+    proc::withhold_lumen_secrets(&mut command);
     command
         .arg("--version")
         .stdin(std::process::Stdio::null())
@@ -524,5 +491,22 @@ mod tests {
             Detection::Found { .. }
         ));
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod env_secret_tests {
+    use super::*;
+    use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+
+    #[test]
+    fn a_version_probe_gets_no_lumen_secret() {
+        if rerun_with_secrets(module_path!(), "a_version_probe_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let program = env_dumper(&dir);
+        answers_version(&program);
+        assert_clean(&dir);
     }
 }

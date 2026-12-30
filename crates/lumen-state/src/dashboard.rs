@@ -12,7 +12,7 @@ use lumen_provider::{ApprovalDecision, ApprovalKind};
 pub use self::agent_rows::{DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow};
 
 use crate::approvals::{MAIN_TURN_OWNER, Owner, PendingApproval};
-use crate::types::{FocusArea, PickerKind};
+use crate::types::FocusArea;
 use crate::workspaces::AgentMarkState;
 use crate::workspaces::cleanup::age_label;
 use crate::{DotState, State};
@@ -115,11 +115,10 @@ impl State {
     /// Open the agent dashboard page.
     pub fn open_dashboard_page(&mut self) {
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
-        self.route_to_page(crate::pages::PageKind::Dashboard);
+        self.route_to_page(crate::PageKind::Dashboard);
         self.set_focus(FocusArea::Chat);
         self.save();
     }
@@ -172,13 +171,13 @@ impl State {
                         false
                     };
                 let status_label = if row.archived {
-                    crate::i18n::tr("cleanup.tag.archived")
+                    lumen_i18n::tr("cleanup.tag.archived")
                 } else if row.sleeping {
-                    crate::i18n::tr("state.lane.sleeping")
+                    lumen_i18n::tr("state.lane.sleeping")
                 } else if lane.label() == "Idle" {
-                    crate::i18n::tr("state.lane.idle")
+                    lumen_i18n::tr("state.lane.idle")
                 } else {
-                    crate::i18n::tr_source(lane.label())
+                    lumen_i18n::tr_source(lane.label())
                 };
                 let agent_rows = self.dashboard_agent_rows(&row.path, &row.marks);
                 // Built-in runs and terminal agents alike count while they work or wait.
@@ -199,20 +198,20 @@ impl State {
                     } else {
                         "agents.others_n"
                     };
-                    crate::i18n::tr_with(id, &[("n", &live)])
+                    lumen_i18n::tr_with(id, &[("n", &live)])
                 } else if !row.status.is_empty() {
                     row.status.clone()
                 } else {
-                    crate::i18n::tr("state.lane.no_agent")
+                    lumen_i18n::tr("state.lane.no_agent")
                 };
                 let branch = if row.branch.is_empty() {
-                    crate::i18n::tr_source("detached")
+                    lumen_i18n::tr_source("detached")
                 } else {
                     row.branch.clone()
                 };
                 let detail = format!("{branch} · {} · {agent_detail}", group.name);
                 let activity = row.activity.or(row.last_commit).map_or_else(
-                    || crate::i18n::tr_source("no activity"),
+                    || lumen_i18n::tr_source("no activity"),
                     |ts| age_label(now, ts),
                 );
                 let needs_you = row.needs_you
@@ -261,14 +260,15 @@ impl State {
     ) -> (Option<CardApproval>, Option<u64>) {
         let waiting = approvals.iter().filter(|pending| match pending.owner {
             Owner::Turn(id) => self
+                .chat
                 .turn
                 .turn(id)
                 .map(|(_, run)| run.cwd.as_path())
                 .filter(|at| self.lists_worktree(at))
                 .map_or(active, |at| at == Path::new(path)),
             Owner::Agent(id) => self
-                .agent_workspaces
-                .get(&id)
+                .fleet
+                .folder_of(id)
                 .is_some_and(|at| at.as_path() == Path::new(path)),
         });
         let approval = waiting.clone().next().map(|pending| CardApproval {
@@ -278,7 +278,7 @@ impl State {
             simple: self.approval_is_simple(pending),
         });
         let since = waiting
-            .filter_map(|pending| self.approval.gate.raised_at(pending.id))
+            .filter_map(|pending| self.chat.approval.gate.raised_at(pending.id))
             .chain(
                 self.agent_status_rows_for_workspace(path)
                     .iter()
@@ -388,8 +388,8 @@ impl State {
     /// A plain tool call with no diff to read and no high-risk command.
     fn approval_is_simple(&self, pending: &PendingApproval) -> bool {
         pending.preview.is_none()
-            && self.approval.gate.extra(pending.id).kind == ApprovalKind::Tool
-            && crate::approval_risk::classify(&pending.tool, &pending.detail).is_none()
+            && self.chat.approval.gate.extra(pending.id).kind == ApprovalKind::Tool
+            && lumen_provider::approval_risk::classify(&pending.tool, &pending.detail).is_none()
     }
 
     /// Approve request `id` from its card. Refused unless it is still a simple one.
@@ -402,12 +402,6 @@ impl State {
             self.decide_approval(id, ApprovalDecision::Approve);
         }
         simple
-    }
-
-    /// Open the "Move to…" menu of the card at `path` at `(x, y)`.
-    pub fn dashboard_open_lane_menu(&mut self, path: &str, x: f32, y: f32) {
-        self.dashboard_select(Some(path.to_owned()));
-        self.handle_context(x, y, Some(format!("{LANE_MENU_PREFIX}{path}")));
     }
 
     /// Open the workspace of a card.
@@ -427,7 +421,7 @@ impl State {
         self.scene_workspaces();
         self.pin_scene_clock(1_797_781_320);
         self.open_dashboard_page();
-        if let Ok(mut inner) = self.approval.gate.inner.lock() {
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock() {
             inner.pending.push(std::sync::Arc::new(PendingApproval {
                 id: 1,
                 tool: "run_command".into(),
@@ -452,7 +446,7 @@ impl State {
             .find(|card| card.lane == DashboardLane::Working)
         {
             let path = card.path.clone();
-            self.dashboard_select(Some(path.clone()));
+            self.dashboard_select(Some(path));
         }
         if let Some(card) = cards
             .iter()
@@ -469,15 +463,15 @@ mod tests {
     use super::*;
     use crate::State;
 
-    fn waiting_state(tool: &str, detail: &str) -> (lumen_core::testutil::TestDir, State, u64) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dashboard", "approve");
+    fn waiting_state(tool: &str, detail: &str) -> (lumen_common::testutil::TestDir, State, u64) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dashboard", "approve");
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.set_workspace(dir.as_ref());
         state.scene_workspaces();
         state.open_dashboard_page();
         let id = 7;
         {
-            let mut inner = state.approval.gate.inner.lock().expect("gate");
+            let mut inner = state.chat.approval.gate.inner.lock().expect("gate");
             inner.raised.insert(id, now_secs() - 90);
             inner.pending.push(std::sync::Arc::new(PendingApproval {
                 id,
@@ -552,7 +546,7 @@ mod tests {
     #[test]
     fn dragging_a_dashboard_card_to_another_lane_overrides_its_bucket() {
         use crate::Board;
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dashboard", "drag");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dashboard", "drag");
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.set_workspace(dir.as_ref());
         state.scene_workspaces();
@@ -571,7 +565,7 @@ mod tests {
         );
         state.kanban_lane("dashboard.column.done", Board::Dashboard, "done");
         state.handle_pointer_down(5.0, 5.0, Some("dashboard.card.0".to_owned()));
-        state.hovered = Some("dashboard.column.done".to_owned());
+        state.frame.hovered = Some("dashboard.column.done".to_owned());
         state.handle_pointer_move(5.0, 120.0);
         assert_eq!(
             state.kanban_drag().and_then(|view| view.over).as_deref(),

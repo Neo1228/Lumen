@@ -11,7 +11,7 @@ impl State {
     /// Byte offset for a click on an editor row. `key` is `edit.<line>.<first char>.<end char>`
     /// (the row's character range within its line), `x` the pointer x.
     pub(super) fn editor_offset_at(&self, key: &str, x: f32) -> Option<usize> {
-        let editor = self.editor.as_ref()?;
+        let editor = self.code.editor.as_ref()?;
         let mut parts = key.strip_prefix("edit.")?.split('.');
         let line: usize = parts.next()?.parse().ok()?;
         let first: usize = parts.next()?.parse().ok()?;
@@ -27,7 +27,7 @@ impl State {
         let first = first.min(chars.len());
         let last = last.clamp(first, chars.len());
         let left = self.inspector_text_left();
-        let font_size = self.settings_ui.prefs.editor_font_size();
+        let font_size = self.app.settings_ui.prefs.editor_font_size();
         let mut best = first;
         let mut prev_w = 0.0_f32;
         let first_byte = chars.get(first).map_or(row.len(), |(at, _)| *at);
@@ -51,7 +51,7 @@ impl State {
 
     /// A press on an editor row. `true` when it placed the caret.
     pub(crate) fn editor_pointer_down(&mut self, key: &str, x: f32, shift: bool) -> bool {
-        if !self.edit_mode || !key.starts_with("edit.") {
+        if !self.code.edit_mode || !key.starts_with("edit.") {
             return false;
         }
         if let Some(line) = key.strip_prefix("edit.gutter.") {
@@ -64,12 +64,12 @@ impl State {
         let Some(offset) = self.editor_offset_at(key, x) else {
             return false;
         };
-        let clicks = self.fields.register_click(x, 0.0);
+        let clicks = self.composer.fields.register_click(x, 0.0);
         self.set_focus(FocusArea::Viewer);
-        let alt = std::mem::take(&mut self.tools.alt_click);
+        let alt = std::mem::take(&mut self.code.tools.alt_click);
         if alt && shift {
             self.multi_start_box_selection(offset);
-            self.fields.drag = Some(crate::composer_field::FieldDrag::Editor);
+            self.composer.fields.drag = Some(crate::composer_field::FieldDrag::Editor);
             return true;
         }
         if alt {
@@ -77,7 +77,7 @@ impl State {
             return true;
         }
         self.clear_box_selection();
-        if std::mem::take(&mut self.tools.cmd_click) {
+        if std::mem::take(&mut self.code.tools.cmd_click) {
             // Cmd+click: put the caret there and go to its definition.
             self.set_caret(offset);
             self.lsp_definition_at(offset);
@@ -98,26 +98,32 @@ impl State {
             }
             _ => field.move_to(offset, shift),
         });
-        self.fields.drag = (clicks == 1).then_some(crate::composer_field::FieldDrag::Editor);
+        self.composer.fields.drag =
+            (clicks == 1).then_some(crate::composer_field::FieldDrag::Editor);
         true
     }
 
     /// Drag-extend the editor selection to the hovered row. `true` when it changed.
     pub(crate) fn editor_pointer_drag(&mut self, x: f32) -> bool {
-        if self.fields.drag != Some(crate::composer_field::FieldDrag::Editor) {
+        if self.composer.fields.drag != Some(crate::composer_field::FieldDrag::Editor) {
             return false;
         }
-        let Some(key) = self.hovered.clone().filter(|key| key.starts_with("edit.")) else {
+        let Some(key) = self
+            .frame
+            .hovered
+            .clone()
+            .filter(|key| key.starts_with("edit."))
+        else {
             return false;
         };
         let Some(offset) = self.editor_offset_at(&key, x) else {
             return false;
         };
-        if self.tools.multi.block.is_some() {
+        if self.code.tools.multi.block.is_some() {
             return self.multi_extend_box_selection(offset);
         }
-        let before = self.editor.as_ref().map(|e| (e.cursor, e.anchor));
+        let before = self.code.editor.as_ref().map(|e| (e.cursor, e.anchor));
         self.edit_buffer(|field| field.move_to(offset, true));
-        before != self.editor.as_ref().map(|e| (e.cursor, e.anchor))
+        before != self.code.editor.as_ref().map(|e| (e.cursor, e.anchor))
     }
 }

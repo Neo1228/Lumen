@@ -6,8 +6,8 @@ use std::fs;
 
 use super::apply::*;
 use super::model::*;
-use super::ops::screenshot_stamp;
 use crate::State;
+use lumen_integrations::browser::ops::screenshot_stamp;
 
 #[test]
 fn addresses_are_normalised_safely() {
@@ -78,7 +78,7 @@ fn invalid_shot_options_are_rejected_without_launching() -> Result<(), String> {
     assert!(state.browser().screenshot_path.is_none());
     state.handle_browser_command("close");
     assert!(!state.browser().open);
-    assert!(state.browser_profile.is_none());
+    assert!(state.preview.browser_profile.is_none());
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
@@ -92,7 +92,7 @@ fn live_snapshot_updates_page_logs_downloads_and_notice_once() {
     ));
     let _ = fs::create_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.join("data"));
-    state.browser_ui.open = true;
+    state.preview.browser_ui.open = true;
     let mut snapshot = LiveSnapshot {
         revision: 4,
         status: BrowserStatus::Connected { port: 9222 },
@@ -138,56 +138,63 @@ fn live_snapshot_updates_page_logs_downloads_and_notice_once() {
         ..LiveSnapshot::default()
     };
     assert!(apply_live_snapshot(&mut state, snapshot.clone()));
-    assert_eq!(state.browser_ui.page.url, "https://app.test/live");
-    assert_eq!(state.browser_ui.address, "https://app.test/live");
-    assert_eq!(state.browser_ui.page.title, "Live Page");
-    assert!(state.browser_ui.page.loading);
-    assert_eq!(state.browser_ui.load_progress, 0.7);
-    assert_eq!(state.browser_ui.console.len(), 1);
-    assert_eq!(state.browser_ui.network.len(), 1);
-    assert_eq!(state.browser_ui.cursor, PageCursor::Text);
-    assert_eq!(state.browser_ui.device, Some("iphone-15"));
-    assert_eq!(state.browser_ui.dropped_frames, 2);
-    assert_eq!(state.browser_ui.preedit, "ㅎ");
-    assert_eq!(state.browser_ui.find_result.matches, 3);
+    assert_eq!(state.preview.browser_ui.page.url, "https://app.test/live");
+    assert_eq!(state.preview.browser_ui.address, "https://app.test/live");
+    assert_eq!(state.preview.browser_ui.page.title, "Live Page");
+    assert!(state.preview.browser_ui.page.loading);
+    assert_eq!(state.preview.browser_ui.load_progress, 0.7);
+    assert_eq!(state.preview.browser_ui.console.len(), 1);
+    assert_eq!(state.preview.browser_ui.network.len(), 1);
+    assert_eq!(state.preview.browser_ui.cursor, PageCursor::Text);
+    assert_eq!(state.preview.browser_ui.device, Some("iphone-15"));
+    assert_eq!(state.preview.browser_ui.dropped_frames, 2);
+    assert_eq!(state.preview.browser_ui.preedit, "ㅎ");
+    assert_eq!(state.preview.browser_ui.find_result.matches, 3);
     assert_eq!(
         state
+            .preview
             .browser_ui
             .download_notice()
             .map(|d| d.filename.as_str()),
         Some("report.pdf")
     );
     assert_eq!(
-        state.browser_ui.notice.as_deref(),
+        state.preview.browser_ui.notice.as_deref(),
         Some("Downloaded report.pdf")
     );
-    assert_eq!(state.browser_profile.as_ref().map(|p| p.port), Some(9222));
+    assert_eq!(
+        state.preview.browser_profile.as_ref().map(|p| p.port),
+        Some(9222)
+    );
     assert!(!apply_live_snapshot(&mut state, snapshot.clone()));
 
     // A local notice survives later revisions that carry the same snapshot notice.
-    state.browser_ui.notice = Some("Screenshot saved".into());
+    state.preview.browser_ui.notice = Some("Screenshot saved".into());
     snapshot.revision = 5;
     snapshot.console.clear();
     assert!(apply_live_snapshot(&mut state, snapshot.clone()));
-    assert_eq!(state.browser_ui.notice.as_deref(), Some("Screenshot saved"));
+    assert_eq!(
+        state.preview.browser_ui.notice.as_deref(),
+        Some("Screenshot saved")
+    );
 
     // A new snapshot notice replaces it.
     snapshot.revision = 6;
     snapshot.notice = Some("Find: 2 match(es)".into());
     assert!(apply_live_snapshot(&mut state, snapshot.clone()));
     assert_eq!(
-        state.browser_ui.notice.as_deref(),
+        state.preview.browser_ui.notice.as_deref(),
         Some("Find: 2 match(es)")
     );
 
     // Typing in the address bar is not clobbered by a URL update.
     state.on_focus_key(Some("browser.address"));
-    state.browser_ui.address = "ht".into();
+    state.preview.browser_ui.address = "ht".into();
     snapshot.revision = 7;
     snapshot.url = "https://next.test/".into();
     assert!(apply_live_snapshot(&mut state, snapshot));
-    assert_eq!(state.browser_ui.address, "ht");
-    assert_eq!(state.browser_ui.page.url, "https://next.test/");
+    assert_eq!(state.preview.browser_ui.address, "ht");
+    assert_eq!(state.preview.browser_ui.page.url, "https://next.test/");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -210,7 +217,7 @@ fn page_input_routing_maps_pointer_keys_and_focus() {
     // Pointer move outside the page is ignored; inside it is consumed.
     assert_eq!(state.browser_pointer_move(vx - 5.0, vy), None);
     assert_eq!(state.browser_pointer_move(inside_x, inside_y), Some(false));
-    assert_eq!(state.pointer, (inside_x, inside_y));
+    assert_eq!(state.frame.pointer, (inside_x, inside_y));
 
     // Press inside the viewport consumes the click and focuses the page.
     assert!(state.browser_pointer_down(&lumen_input::PointerDown {
@@ -224,12 +231,12 @@ fn page_input_routing_maps_pointer_keys_and_focus() {
         },
         clicks: 2,
     }));
-    assert!(state.browser_ui.mouse_down);
+    assert!(state.preview.browser_ui.mouse_down);
     assert!(state.browser_page_focused());
     assert!(state.wants_text_input());
     // Release outside the page still goes to the page (clamped).
     assert!(state.browser_pointer_up(vx - 40.0, vy - 40.0));
-    assert!(!state.browser_ui.mouse_down);
+    assert!(!state.preview.browser_ui.mouse_down);
     // A press outside the viewport is not consumed.
     assert!(!state.browser_pointer_down(&lumen_input::PointerDown {
         x: vx - 10.0,
@@ -245,9 +252,9 @@ fn page_input_routing_maps_pointer_keys_and_focus() {
     // Keys and chords are consumed by the focused page; app shortcuts pass.
     assert!(state.browser_key(&lumen_input::KeyInput::Text("a".into())));
     assert!(state.browser_key(&lumen_input::KeyInput::Preedit("ㅎ".into())));
-    assert_eq!(state.browser_ui.preedit, "ㅎ");
+    assert_eq!(state.preview.browser_ui.preedit, "ㅎ");
     assert!(state.browser_key(&lumen_input::KeyInput::Text("한".into())));
-    assert!(state.browser_ui.preedit.is_empty());
+    assert!(state.preview.browser_ui.preedit.is_empty());
     assert!(!state.browser_key(&lumen_input::KeyInput::CommandPalette));
     assert!(state.browser_chord(lumen_input::Chord {
         key: lumen_input::ChordKey::Char('a'),
@@ -267,7 +274,7 @@ fn page_input_routing_maps_pointer_keys_and_focus() {
     // Closing the panel drops focus and mouse state.
     state.browser_close_panel();
     assert!(!state.browser_page_focused());
-    assert!(!state.browser_ui.mouse_down);
+    assert!(!state.preview.browser_ui.mouse_down);
     let _ = fs::remove_dir_all(&dir);
 }
 

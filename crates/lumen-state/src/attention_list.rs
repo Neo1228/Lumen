@@ -14,8 +14,8 @@ use lumen_orchestration::{Decider, Orchestrator, PermissionStatus, Store};
 
 use crate::State;
 use crate::approvals::{Owner, PendingApproval, surface};
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 mod scenes;
 
@@ -131,10 +131,7 @@ pub(crate) fn push_text(owner: &AttentionOwner) -> Option<(String, String)> {
         AttentionOwner::Worker { .. } => "surfaces.push.worker",
         AttentionOwner::Chat { .. } | AttentionOwner::Agent(_) => return None,
     };
-    Some((
-        crate::i18n::tr("surfaces.push.title").to_string(),
-        crate::i18n::tr(body).to_string(),
-    ))
+    Some((lumen_i18n::tr("surfaces.push.title"), lumen_i18n::tr(body)))
 }
 
 fn card(item: &AttentionItem) -> Option<AttentionCard> {
@@ -150,7 +147,7 @@ fn card(item: &AttentionItem) -> Option<AttentionCard> {
     Some(AttentionCard {
         id: item.id,
         owner: owner.to_owned(),
-        title: crate::i18n::tr_args(key, &[("who", Arg::Str(who))]),
+        title: lumen_i18n::tr_args(key, &[("who", Arg::Str(who))]),
         tool: item.tool.clone(),
         detail: item.detail.clone(),
         expires: item.expires,
@@ -178,6 +175,7 @@ impl State {
                 expires: None,
             });
         let external = self
+            .chat
             .approval
             .gate
             .external
@@ -191,7 +189,8 @@ impl State {
     /// The requests that ended without this window answering them, oldest first.
     #[must_use]
     pub fn resolved_attention(&self) -> Vec<ResolvedAttention> {
-        self.approval
+        self.chat
+            .approval
             .gate
             .external
             .lock()
@@ -205,7 +204,8 @@ impl State {
     /// How many requests timed out unanswered and no longer have a row of their own.
     #[must_use]
     pub fn missed_attention(&self) -> usize {
-        self.approval
+        self.chat
+            .approval
             .gate
             .external
             .lock()
@@ -216,7 +216,8 @@ impl State {
 
     /// Forget the count of [`Self::missed_attention`].
     pub fn dismiss_missed_attention(&mut self) {
-        self.approval
+        self.chat
+            .approval
             .gate
             .external
             .lock()
@@ -227,7 +228,8 @@ impl State {
 
     /// Take a resolved request off the list.
     pub fn dismiss_resolved_attention(&mut self, id: u64) {
-        self.approval
+        self.chat
+            .approval
             .gate
             .external
             .lock()
@@ -255,7 +257,8 @@ impl State {
             expires: None,
         };
         let by = surface(by);
-        self.approval
+        self.chat
+            .approval
             .gate
             .external
             .lock()
@@ -272,7 +275,8 @@ impl State {
             run: run.to_owned(),
             request: request.to_owned(),
         };
-        self.approval
+        self.chat
+            .approval
             .gate
             .external
             .lock()
@@ -319,6 +323,7 @@ impl State {
     ) -> Option<bool> {
         let waiter = {
             let external = self
+                .chat
                 .approval
                 .gate
                 .external
@@ -333,7 +338,7 @@ impl State {
         let (mut allow, mut by) = (allow, by);
         let mut overtaken = false;
         let mut first_is_mine = by == "local";
-        if let Some(first) = claim_approval(&self.data_dir, id, allow, by) {
+        if let Some(first) = claim_approval(&self.host.data_dir, id, allow, by) {
             overtaken = first.allowed != allow;
             allow = first.allowed;
             by = surface(&first.by);
@@ -348,7 +353,7 @@ impl State {
             }
             Waiter::Permission { run, request } => {
                 let reason = if by == "phone" { BY_PHONE } else { "" };
-                Orchestrator::open(&self.data_dir)
+                Orchestrator::open(&self.host.data_dir)
                     .decide_permission(run, request, allow, Decider::User, reason)
                     .map_err(|err| not_saved = Some(err.to_string()))
                     .is_ok()
@@ -358,22 +363,22 @@ impl State {
         if let Some(err) = not_saved
             && self.still_waits(&waiter)
         {
-            release_approval(&self.data_dir, id);
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            release_approval(&self.host.data_dir, id);
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "surfaces.approval.not_saved",
-                &[("err", Arg::Str(&crate::i18n::display_arg(&err)))],
+                &[("err", Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return Some(false);
         }
         if !answered {
             let (allowed, by) = self.outcome(&waiter);
-            settle_approval(&self.data_dir, id, allowed, by, true);
-            self.status = StatusMessage::info(crate::i18n::tr("chat_agents.approval.gone"));
+            settle_approval(&self.host.data_dir, id, allowed, by, true);
+            self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.approval.gone"));
         } else if overtaken {
             self.status =
-                StatusMessage::info(crate::i18n::tr("surfaces.approval.answered_elsewhere"));
+                StatusMessage::info(lumen_i18n::tr("surfaces.approval.answered_elsewhere"));
         }
-        let gate = Arc::clone(&self.approval.gate);
+        let gate = Arc::clone(&self.chat.approval.gate);
         gate.external
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -387,7 +392,7 @@ impl State {
         let Waiter::Permission { run, request } = waiter else {
             return false;
         };
-        Store::new(&self.data_dir)
+        Store::new(&self.host.data_dir)
             .pending_permissions()
             .iter()
             .any(|asked| asked.run_id == *run && asked.id == *request)
@@ -399,7 +404,8 @@ impl State {
             Waiter::Bot(asked) => lumen_bots::owner_approval::resolution(*asked)
                 .map_or((false, "cancelled"), |how| (how.allowed, surface(how.by))),
             Waiter::Permission { run, request } => {
-                let Ok(known) = Orchestrator::open(&self.data_dir).permission(run, request) else {
+                let Ok(known) = Orchestrator::open(&self.host.data_dir).permission(run, request)
+                else {
                     return (false, "cancelled");
                 };
                 let by = match known.decided_by {
@@ -421,7 +427,7 @@ impl State {
         let Some((title, body)) = push_text(owner) else {
             return;
         };
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let decision = self.delivery_decision("approval", &cwd, false);
         self.push_to_phones("approval", decision, &title, &body, None);
     }
@@ -429,7 +435,7 @@ impl State {
     /// Show phones this window's chat cards whichever window saved the snapshot last.
     pub(crate) fn publish_chat_cards(&mut self) {
         // The snapshot is only built while a card waits.
-        let cards = (self.approval.gate.pending_count() > 0)
+        let cards = (self.chat.approval.gate.pending_count() > 0)
             .then(|| self.companion_json())
             .flatten()
             .and_then(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
@@ -440,12 +446,12 @@ impl State {
                     .map(std::mem::take)
             })
             .unwrap_or_default();
-        let gate = Arc::clone(&self.approval.gate);
+        let gate = Arc::clone(&self.chat.approval.gate);
         let mut external = gate.external.lock().unwrap_or_else(PoisonError::into_inner);
         // Tried again at the next look when the list is busy or cannot be written.
         let _ = external
             .publisher
-            .get_or_insert_with(|| AttentionPublisher::new(&self.data_dir, gate.id_base))
+            .get_or_insert_with(|| AttentionPublisher::new(&self.host.data_dir, gate.id_base))
             .publish_chats(&cards);
     }
 
@@ -466,7 +472,7 @@ impl State {
                 },
             )
         });
-        let workers = Store::new(&self.data_dir)
+        let workers = Store::new(&self.host.data_dir)
             .pending_permissions()
             .into_iter()
             .map(|asked| {
@@ -487,13 +493,13 @@ impl State {
                     },
                 )
             });
-        let gate = Arc::clone(&self.approval.gate);
+        let gate = Arc::clone(&self.chat.approval.gate);
         let mut external = gate.external.lock().unwrap_or_else(PoisonError::into_inner);
         if external.fixed {
             return false;
         }
         let now = self.store.clock.now();
-        let at = [self.keyboard_focused_key(), self.hovered.as_deref()];
+        let at = [self.keyboard_focused_key(), self.frame.hovered.as_deref()];
         let expired = external.expire(now, |id| {
             let row = [
                 format!("attention.dismiss.{id}"),
@@ -540,7 +546,7 @@ impl State {
         // Before the cards change, so a phone never sees one vanish with no outcome.
         for (waiter, item) in gone {
             let (allowed, by) = self.outcome(&waiter);
-            settle_approval(&self.data_dir, item.id, allowed, by, false);
+            settle_approval(&self.host.data_dir, item.id, allowed, by, false);
             if here != Some(item.id) {
                 external.resolve(now, ResolvedAttention { item, allowed, by });
             }
@@ -556,7 +562,7 @@ impl State {
             // waiting, and it is denied in time.
             external.published = external
                 .publisher
-                .get_or_insert_with(|| AttentionPublisher::new(&self.data_dir, gate.id_base))
+                .get_or_insert_with(|| AttentionPublisher::new(&self.host.data_dir, gate.id_base))
                 .publish(&cards)
                 .is_ok();
         }
@@ -576,7 +582,7 @@ mod tests {
     use std::thread::JoinHandle;
     use std::time::Instant;
 
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_core::timeutil::now_secs;
     use lumen_orchestration::model::{PermissionStatus, TaskSpec};
     use lumen_provider::{ApprovalDecision, ApprovalRequest};
@@ -600,7 +606,7 @@ mod tests {
 
     /// A run with one worker waiting for permission: `(run, request, listed id)`.
     fn waiting_worker(state: &mut State, workspace: &Path) -> (String, String, u64) {
-        let mut engine = Orchestrator::open(&state.data_dir);
+        let mut engine = Orchestrator::open(&state.host.data_dir);
         let spec = TaskSpec {
             id: "t1".into(),
             title: "Task".into(),
@@ -628,7 +634,7 @@ mod tests {
     }
 
     fn status(state: &State, run: &str, request: &str) -> (PermissionStatus, Option<Decider>) {
-        let known = Orchestrator::open(&state.data_dir)
+        let known = Orchestrator::open(&state.host.data_dir)
             .permission(run, request)
             .expect("request");
         (known.status, known.decided_by)
@@ -636,7 +642,7 @@ mod tests {
 
     /// A chat card waiting on `cargo build`, with the thread that asked.
     fn waiting_card(state: &State) -> (u64, JoinHandle<ApprovalDecision>) {
-        let gate = Arc::clone(&state.approval.gate);
+        let gate = Arc::clone(&state.chat.approval.gate);
         let asking = Arc::clone(&gate);
         let waiter = std::thread::spawn(move || {
             asking.request(
@@ -644,7 +650,7 @@ mod tests {
                 ApprovalRequest::tool("run_command", "cargo build"),
             )
         });
-        lumen_core::testutil::wait_for("the card", || gate.pending_count() == 1);
+        lumen_common::testutil::wait_for("the card", || gate.pending_count() == 1);
         (gate.pending()[0].id, waiter)
     }
 
@@ -663,7 +669,7 @@ mod tests {
         let (run, request, id) = waiting_worker(&mut state, &dir);
         assert!(state.answer_attention(id, true));
         assert!(!state.answer_attention(id, false), "it no longer waits");
-        tap(&state.data_dir, id, "deny");
+        tap(&state.host.data_dir, id, "deny");
         state.poll_companion_approvals();
         assert_eq!(
             status(&state, &run, &request),
@@ -680,7 +686,7 @@ mod tests {
     fn a_worker_answered_on_a_phone_is_listed_as_resolved_and_takes_no_answer() {
         let (dir, mut state) = state("phone-worker");
         let (run, request, id) = waiting_worker(&mut state, &dir);
-        tap(&state.data_dir, id, "approve");
+        tap(&state.host.data_dir, id, "approve");
         state.poll_companion_approvals();
         assert_eq!(ended(&state, id), [(true, "phone")]);
         assert!(state.attention().iter().all(|item| item.id != id));
@@ -693,7 +699,7 @@ mod tests {
         let (dir, mut state) = state("coordinator");
         state.orchestration_set_coordinator_approvals(true);
         let (run, request, id) = waiting_worker(&mut state, &dir);
-        Orchestrator::open(&state.data_dir)
+        Orchestrator::open(&state.host.data_dir)
             .decide_permission(&run, &request, false, Decider::Coordinator, "not needed")
             .expect("decide");
         state.poll_companion_approvals();
@@ -708,7 +714,8 @@ mod tests {
         state.orchestration_answer_permission(&request, false);
         assert_eq!(status(&state, &run, &request).0, PermissionStatus::Denied);
         assert!(ended(&state, id).is_empty());
-        let answer = lumen_companion::pwa::approval_answer(&state.data_dir, id).expect("claimed");
+        let answer =
+            lumen_companion::pwa::approval_answer(&state.host.data_dir, id).expect("claimed");
         assert!(!answer.allowed && answer.by == "local", "{answer:?}");
     }
 
@@ -733,6 +740,7 @@ mod tests {
     fn a_timed_out_card_is_resolved_and_leaves_the_list_after_a_while() {
         let (_dir, mut state) = state("timeout");
         state
+            .chat
             .approval
             .gate
             .limit
@@ -787,7 +795,7 @@ mod tests {
             Duration::from_secs(20),
         );
         let asking = std::thread::spawn(move || hook(ApprovalRequest::tool("run_command", "ls")));
-        lumen_core::testutil::wait_for("the bot", || !lumen_bots::open_approvals().is_empty());
+        lumen_common::testutil::wait_for("the bot", || !lumen_bots::open_approvals().is_empty());
         state.poll_companion_approvals();
         let listed: Vec<u64> = state.attention().iter().map(|item| item.id).collect();
         assert_eq!(listed.first(), Some(&first), "{listed:?}");
@@ -829,11 +837,11 @@ mod tests {
         let (id, waiter) = waiting_card(&state);
         state.decide_approval_from(id, ApprovalDecision::Approve, "phone");
         assert!(waiter.join().is_ok());
-        state.hovered = Some(format!("attention.dismiss.{id}"));
+        state.frame.hovered = Some(format!("attention.dismiss.{id}"));
         state.store.clock.advance(RESOLVED_FOR);
         state.sync_attention();
         assert_eq!(ended(&state, id), [(true, "phone")]);
-        state.hovered = None;
+        state.frame.hovered = None;
         assert!(state.sync_attention());
         assert!(ended(&state, id).is_empty());
     }

@@ -1,6 +1,6 @@
 use super::*;
 use lumen_common::admin_policy::{AdminPolicy, scoped};
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use std::io::Write;
 use std::net::TcpListener;
 
@@ -135,7 +135,7 @@ fn the_registry_is_fetched_and_parsed() {
     let port = listener.local_addr().expect("addr").port();
     std::thread::spawn(move || {
         if let Ok((mut stream, _)) = listener.accept() {
-            let _ = lumen_core::testutil::read_http_request(&mut stream);
+            let _ = lumen_common::testutil::read_http_request(&mut stream);
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{DOCUMENT}",

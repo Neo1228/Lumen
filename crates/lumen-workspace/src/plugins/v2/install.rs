@@ -218,7 +218,7 @@ pub fn clone_args(url: &str, reference: Option<&str>, dest: &Path) -> Vec<String
 }
 
 fn git(args: &[String], cwd: Option<&Path>) -> Res<String> {
-    let mut command = lumen_common::proc::command("git");
+    let mut command = lumen_common::proc::git_command();
     command
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")

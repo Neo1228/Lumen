@@ -6,10 +6,12 @@
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text_weight, text_width_px_weight};
+use crate::view::text::{fit_text_weight, text_width_px, text_width_px_weight};
 use crate::view::theme::{
-    ALPHA_HOVER, DISABLED_ALPHA, FS_SMALL, RADIUS_MD, dim, fg_text, muted, over, readable_ink,
+    ALPHA_HOVER, CONTROL_LG, CONTROL_SM, CONTROL_XL, FS_BODY, FS_MD, FS_SMALL, RADIUS_MD,
+    control_border, dim, disabled, fg_text, muted, over, readable_ink, wash,
 };
+use crate::view::theme::{ICON_LG, ICON_MD};
 use crate::view::widgets::{ElExt, is_hovered, loading_spinner};
 
 /// Visual variants of the shared button.
@@ -43,16 +45,16 @@ pub(in crate::view) enum ButtonSize {
 impl ButtonSize {
     pub(in crate::view) const fn height(self) -> f32 {
         match self {
-            Self::Sm24 => 24.0,
-            Self::Md32 => 32.0,
-            Self::Lg36 => 36.0,
+            Self::Sm24 => CONTROL_SM,
+            Self::Md32 => CONTROL_LG,
+            Self::Lg36 => CONTROL_XL,
         }
     }
 
     pub(in crate::view) const fn font(self) -> f32 {
         match self {
             Self::Sm24 => FS_SMALL,
-            Self::Md32 | Self::Lg36 => 14.0,
+            Self::Md32 | Self::Lg36 => FS_MD,
         }
     }
 }
@@ -267,16 +269,9 @@ impl<'a> Button<'a> {
         if !enabled {
             // The whole control fades (`disabled:opacity-50`): a full-strength primary fill under
             // faded ink still read as pressable.
-            let fade =
-                |c: Color| Color::rgba(c.r, c.g, c.b, (f32::from(c.a) * DISABLED_ALPHA) as u8);
-            fill = fade(fill);
-            border = fade(border);
-            ink = Color::rgba(
-                ink.r,
-                ink.g,
-                ink.b,
-                (f32::from(ink.a) * DISABLED_ALPHA) as u8,
-            );
+            fill = disabled(fill);
+            border = disabled(border);
+            ink = disabled(ink);
         }
         let glyph_size = spec.icon_size.unwrap_or(14.0);
         let glyph = spec.svg.or_else(|| spec.icon.map(icons::svg));
@@ -334,12 +329,12 @@ impl<'a> Button<'a> {
             .radius(radius)
             .padding(Edges::xy(pad_x, 0.0))
             .then_if(spec.shadow_xs, |el| {
-                el.shadow(lumen_framework::Shadow::xs())
+                el.shadow(crate::view::theme::Elevation::Card.shadow())
             })
             .gap(6.0)
             .center();
         if spec.busy {
-            button = button.child(loading_spinner(14.0, ink));
+            button = button.child(loading_spinner(ICON_MD, ink));
         } else if let Some(glyph) = glyph {
             button = button.child(El::icon(glyph, glyph_size, ink));
         }
@@ -395,11 +390,7 @@ fn variant_colors(variant: ButtonVariant, hovered: bool) -> (Color, Color, Color
                 crate::view::settings::fields::control_fill()
             },
             fg_text(),
-            if hovered {
-                t().ring
-            } else {
-                crate::view::theme::control_border()
-            },
+            if hovered { t().ring } else { control_border() },
         ),
         ButtonVariant::Secondary => (
             if hovered {
@@ -728,11 +719,11 @@ pub(in crate::view) const OVERFLOW_W: f32 = 28.0;
 pub(in crate::view) fn row_overflow(state: &State, key: &str, name: &str) -> El {
     let label = crate::view::i18n::tr_args(
         "ui_polish.row_more",
-        &[("name", crate::state::i18n::Arg::Str(name))],
+        &[("name", lumen_i18n::Arg::Str(name))],
     );
     let spec = IconButtonSpec::new(key, &label, icons::svg(AppIcon::Ellipsis))
         .size(OVERFLOW_W)
-        .icon_size(16.0)
+        .icon_size(ICON_LG)
         .ink(fg_text())
         .radius(RADIUS_MD);
     let menu_key = key.to_owned();
@@ -864,6 +855,72 @@ impl DialogFooter {
     }
 }
 
+/// A destructive action that asks twice: it reads `confirm` in the destructive tone once
+/// `armed`, and the second press does the work. State owns the armed flag and disarms it on
+/// other input. Loss of data that cannot be undone uses a dialog instead.
+pub(in crate::view) struct ConfirmButton<'a> {
+    pub key: &'a str,
+    pub label: &'a str,
+    /// The words of the armed button.
+    pub confirm: &'a str,
+    pub armed: bool,
+    pub height: f32,
+}
+
+impl ConfirmButton<'_> {
+    pub(in crate::view) fn build(&self, state: &State, press: impl Fn(&mut State) + 'static) -> El {
+        self.button(state, None, press)
+    }
+
+    /// [`ConfirmButton::build`] with a spoken name that says more than the visible words, such
+    /// as what gets removed. Pass the armed wording while `armed`.
+    pub(in crate::view) fn build_named(
+        &self,
+        state: &State,
+        access_label: &str,
+        press: impl Fn(&mut State) + 'static,
+    ) -> El {
+        self.button(state, Some(access_label), press)
+    }
+
+    fn button(
+        &self,
+        state: &State,
+        access_label: Option<&str>,
+        press: impl Fn(&mut State) + 'static,
+    ) -> El {
+        let shown = if self.armed { self.confirm } else { self.label };
+        let width = (text_width_px(shown, FS_BODY, true) + 26.0)
+            .ceil()
+            .max(48.0);
+        let hovered = is_hovered(state, self.key);
+        let tint = t().destructive;
+        let hot = self.armed || hovered;
+        let fill = if self.armed {
+            wash(tint, 40)
+        } else if hovered {
+            wash(tint, 24)
+        } else {
+            Color::TRANSPARENT
+        };
+        let spec = ButtonSpec::new(self.key, shown)
+            .variant(ButtonVariant::DangerOutline)
+            .size(ButtonSize::Md32)
+            .height(self.height)
+            .width(width)
+            .font(FS_BODY)
+            .radius(RADIUS_MD)
+            .ink(if hot { tint } else { muted() })
+            .fill(fill)
+            .border(if hot { tint } else { control_border() });
+        let spec = match access_label {
+            Some(name) => spec.name(name),
+            None => spec,
+        };
+        Button::new(spec).on_press(press).build(state)
+    }
+}
+
 /// The close X in a dialog's top-right corner: one size, ink and hover wash for every dialog.
 pub(in crate::view) fn dialog_close(
     state: &State,
@@ -873,7 +930,7 @@ pub(in crate::view) fn dialog_close(
 ) -> El {
     let spec = IconButtonSpec::new(key, label, icons::svg(AppIcon::Close))
         .size(28.0)
-        .icon_size(16.0)
+        .icon_size(ICON_LG)
         .ink(muted())
         .radius(RADIUS_MD);
     icon_button(state, spec, press)
@@ -910,4 +967,42 @@ pub(in crate::view) fn dialog_button_sized(
         .focused(focused)
         .on_press(press)
         .build(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state() -> State {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-widgets", "controls");
+        State::new_with_data_dir(dir.to_path_buf())
+    }
+
+    #[test]
+    fn a_confirm_button_speaks_its_visible_words_unless_named() {
+        let state = state();
+        let confirm = ConfirmButton {
+            key: "c.remove",
+            label: "Remove",
+            confirm: "Press again",
+            armed: false,
+            height: 32.0,
+        };
+        let plain = confirm.build(&state, |_| {});
+        assert_eq!(plain.label.as_deref(), Some("Remove"));
+        let named = confirm.build_named(&state, "Remove project", |_| {});
+        assert_eq!(named.label.as_deref(), Some("Remove project"));
+        assert_eq!(named.style.width, plain.style.width);
+    }
+
+    #[test]
+    fn button_heights_follow_the_control_scale() {
+        for (size, height) in [
+            (ButtonSize::Sm24, 24.0),
+            (ButtonSize::Md32, 32.0),
+            (ButtonSize::Lg36, 36.0),
+        ] {
+            assert_eq!(size.height(), height);
+        }
+    }
 }

@@ -3,6 +3,7 @@
 use super::*;
 use crate::State;
 use crate::util::keyword_arg;
+use lumen_common::proc::shell_word;
 
 const GIT_USAGE: &str = "Usage: /git status|panel|diff|log|stage [path]|unstage [path]|commit <msg>|amend [msg]|push|force-push|pull|fetch|sync|pr <title>";
 
@@ -20,7 +21,7 @@ impl State {
         } else if trimmed == "log" {
             self.git_task(&["log", "--oneline", "-8"], |s, result| match result {
                 Ok(text) => s.push_system(text),
-                Err(err) => s.push_system(crate::i18n::tr_with(
+                Err(err) => s.push_system(lumen_i18n::tr_with(
                     "korean.msg.git_log_failed",
                     &[("err", &err)],
                 )),
@@ -41,7 +42,7 @@ impl State {
         } else if let Some(title) = keyword_arg(trimmed, "pr") {
             self.git_pull_request(title.trim());
         } else {
-            self.push_system(crate::i18n::tr_source(GIT_USAGE));
+            self.push_system(lumen_i18n::tr_source(GIT_USAGE));
         }
     }
 
@@ -64,7 +65,7 @@ impl State {
                 } else {
                     text
                 }),
-                Err(err) => s.push_system(crate::i18n::tr_with(
+                Err(err) => s.push_system(lumen_i18n::tr_with(
                     "korean.msg.git_status_failed",
                     &[("err", &err)],
                 )),
@@ -83,12 +84,12 @@ impl State {
             Ok(_) => s.push_system(format!(
                 "Staged {}",
                 if shown.is_empty() {
-                    crate::i18n::tr_source("all changes")
+                    lumen_i18n::tr_source("all changes")
                 } else {
-                    shown.clone()
+                    shown
                 }
             )),
-            Err(err) => s.push_system(crate::i18n::tr_with(
+            Err(err) => s.push_system(lumen_i18n::tr_with(
                 "korean.msg.git_add_failed",
                 &[("err", &err)],
             )),
@@ -107,14 +108,14 @@ impl State {
                 s.push_system(format!(
                     "Unstaged {}",
                     if shown.is_empty() {
-                        crate::i18n::tr_source("all changes")
+                        lumen_i18n::tr_source("all changes")
                     } else {
-                        shown.clone()
+                        shown
                     }
                 ));
                 s.save();
             }
-            Err(err) => s.push_system(crate::i18n::tr_with(
+            Err(err) => s.push_system(lumen_i18n::tr_with(
                 "korean.msg.git_unstage_failed",
                 &[("err", &err)],
             )),
@@ -130,13 +131,13 @@ impl State {
         self.git_task(&args, |s, result| match result {
             Ok(text) => {
                 s.push_system(if text.trim().is_empty() {
-                    crate::i18n::tr("korean.msg.amended_commit")
+                    lumen_i18n::tr("korean.msg.amended_commit")
                 } else {
                     text
                 });
                 s.save();
             }
-            Err(err) => s.push_system(crate::i18n::tr_with(
+            Err(err) => s.push_system(lumen_i18n::tr_with(
                 "korean.msg.git_amend_failed",
                 &[("err", &err)],
             )),
@@ -145,7 +146,7 @@ impl State {
 
     fn git_commit(&mut self, message: &str) {
         if message.is_empty() {
-            self.push_system(crate::i18n::tr("korean.msg.usage_git_commit_message"));
+            self.push_system(lumen_i18n::tr("korean.msg.usage_git_commit_message"));
             return;
         }
         self.git_task(&["commit", "-m", message], |s, result| match result {
@@ -153,7 +154,7 @@ impl State {
                 s.push_system(text);
                 s.save();
             }
-            Err(err) => s.push_system(crate::i18n::tr_with(
+            Err(err) => s.push_system(lumen_i18n::tr_with(
                 "korean.msg.git_commit_failed",
                 &[("err", &err)],
             )),
@@ -180,7 +181,7 @@ impl State {
                 s.save();
             }
             Err(err) => {
-                s.push_system(crate::i18n::tr_with(
+                s.push_system(lumen_i18n::tr_with(
                     "korean.msg.git_failed_3",
                     &[
                         ("a1", &(if force { "force-push" } else { "push" })),
@@ -188,7 +189,7 @@ impl State {
                     ],
                 ));
                 // The hook belongs to the workspace that pushed, not the one now open.
-                let current = s.task_workspace().unwrap_or(&s.cwd).to_path_buf();
+                let current = s.task_workspace().unwrap_or(&s.ws.cwd).to_path_buf();
                 let payload = serde_json::json!({
                     "event": "on_git_output",
                     "operation": if force { "force-push" } else { "push" },
@@ -202,7 +203,7 @@ impl State {
 
     fn git_pull_request(&mut self, title: &str) {
         if title.is_empty() {
-            self.push_system(crate::i18n::tr("korean.msg.usage_git_pr_title"));
+            self.push_system(lumen_i18n::tr("korean.msg.usage_git_pr_title"));
             return;
         }
         let draft = if self.pane_prefs().pr_draft {
@@ -210,14 +211,14 @@ impl State {
         } else {
             ""
         };
-        let command = format!("gh pr create --fill{draft} --title {}", shell_quote(title));
+        let command = format!("gh pr create --fill{draft} --title {}", shell_word(title));
         self.shell_task(command, |s, result| match result {
             Ok(text) => s.push_system(if text.trim().is_empty() {
-                crate::i18n::tr("korean.msg.pr_command_finished")
+                lumen_i18n::tr("korean.msg.pr_command_finished")
             } else {
                 text
             }),
-            Err(err) => s.push_system(crate::i18n::tr_with(
+            Err(err) => s.push_system(lumen_i18n::tr_with(
                 "korean.msg.pull_request_create_failed",
                 &[("err", &err)],
             )),

@@ -52,15 +52,6 @@ pub fn loads_remote(source: &str) -> bool {
     remote && LOADERS.iter().any(|loader| drawn.contains(loader))
 }
 
-/// A fenced Mermaid block inside Markdown text.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MermaidBlock {
-    /// Zero-based line of the opening fence.
-    pub start_line: usize,
-    /// Diagram source between the fences.
-    pub source: String,
-}
-
 /// Find an executable named `mmdc` in `search_dirs`.
 #[must_use]
 pub fn find_mmdc(search_dirs: &[PathBuf]) -> Option<PathBuf> {
@@ -100,6 +91,31 @@ pub struct RenderPlan {
     pub output: PathBuf,
 }
 
+/// The `mmdc` found on the search path, which may be the repository's own. Its browser profile
+/// goes to `scratch` (via `TMPDIR`), which the caller removes, so a killed render leaves no
+/// profile folder in the system temp folder.
+fn renderer(program: &Path, scratch: &Path) -> std::process::Command {
+    let mut command = lumen_core::proc::command(program);
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
+    // Node reads TMPDIR on Unix and TEMP/TMP on Windows.
+    for name in ["TMPDIR", "TEMP", "TMP"] {
+        command.env(name, scratch);
+    }
+    command
+}
+
+/// The per-render scratch folder under `work_dir`.
+fn scratch_dir(work_dir: &Path, sequence: u64) -> PathBuf {
+    work_dir.join(format!("scratch-{sequence}"))
+}
+
+/// Create the scratch folder of one render.
+fn make_scratch(work_dir: &Path, sequence: u64) -> Result<PathBuf, String> {
+    let scratch = scratch_dir(work_dir, sequence);
+    fs::create_dir_all(&scratch).map_err(|err| format!("mermaid scratch: {err}"))?;
+    Ok(scratch)
+}
+
 /// Build the `mmdc` invocation writing into `work_dir`.
 #[must_use]
 pub fn render_plan(program: &Path, work_dir: &Path, sequence: u64) -> RenderPlan {
@@ -132,7 +148,8 @@ pub fn render(
     };
     let plan = render_plan(&program, work_dir, sequence);
     fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
-    let mut child = lumen_core::proc::command(&plan.program)
+    let scratch = make_scratch(work_dir, sequence)?;
+    let mut child = renderer(&plan.program, &scratch)
         .args(&plan.args)
         .args(offline_args(work_dir)?)
         .stdin(Stdio::null())
@@ -142,6 +159,7 @@ pub fn render(
         .map_err(|err| format!("cannot start mmdc: {err}"))?;
     let outcome = wait_bounded(&mut child, Duration::from_secs(20));
     let _ = fs::remove_file(&plan.input);
+    let _ = fs::remove_dir_all(&scratch);
     match outcome {
         WaitOutcome::Exited(status) if !status.success() => {
             let _ = fs::remove_file(&plan.output);
@@ -195,7 +213,8 @@ pub fn render_png(
         plan.args.extend(offline_args(work_dir)?);
     }
     fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
-    let mut child = lumen_core::proc::command(&plan.program)
+    let scratch = make_scratch(work_dir, sequence)?;
+    let mut child = renderer(&plan.program, &scratch)
         .args(&plan.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -204,6 +223,7 @@ pub fn render_png(
         .map_err(|err| format!("cannot start mmdc: {err}"))?;
     let outcome = wait_bounded(&mut child, Duration::from_secs(30));
     let _ = fs::remove_file(&plan.input);
+    let _ = fs::remove_dir_all(&scratch);
     let failure = match outcome {
         WaitOutcome::Exited(status) if !status.success() => {
             Some(format!("mmdc exited with {status}"))
@@ -278,9 +298,35 @@ impl DiagramCache {
 mod tests {
     use super::*;
     #[cfg(unix)]
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+
+    #[cfg(unix)]
+    #[test]
+    fn the_renderer_gets_no_lumen_secret() {
+        use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+        if rerun_with_secrets(module_path!(), "the_renderer_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = TestDir::new("mmd-env");
+        renderer(&env_dumper(&dir), &dir.join("scratch"))
+            .status()
+            .expect("run");
+        assert_clean(&dir);
+    }
+
+    #[test]
+    fn the_renderer_keeps_its_browser_profile_in_the_scratch_folder() {
+        let scratch = Path::new("/tmp/w/scratch-3");
+        let command = renderer(Path::new("/bin/mmdc"), scratch);
+        let tmpdir = command
+            .get_envs()
+            .find(|(key, _)| *key == "TMPDIR")
+            .and_then(|(_, value)| value);
+        assert_eq!(tmpdir, Some(scratch.as_os_str()));
+        assert_eq!(scratch_dir(Path::new("/tmp/w"), 3), scratch);
+    }
 
     #[test]
     fn plan_writes_temp_input_and_svg_output() {

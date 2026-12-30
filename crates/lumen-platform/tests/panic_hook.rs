@@ -5,7 +5,7 @@ use lumen_platform::crash::{self, Status, Store};
 
 #[test]
 fn a_panic_in_a_thread_leaves_a_pending_report() {
-    let data = lumen_core::testutil::temp_dir("panic-hook");
+    let data = lumen_common::testutil::temp_dir("panic-hook");
     crash::crumb("test", "opened the thing");
     crash::install_hook(data.to_path_buf());
     let handle = std::thread::Builder::new()

@@ -36,8 +36,8 @@ pub(crate) use gateway::{
     direct_api_models, ollama_base, openai_base, openai_chat_keys, openai_keys, openai_models,
     opengateway_bases, opengateway_keys,
 };
+pub(crate) use lumen_common::proc::find_program as find_on_path;
 pub(crate) use models_yml::opengateway_models;
-pub(crate) use paths::find_on_path;
 #[cfg(any(test, feature = "test-support"))]
 pub use paths::use_data_dir_for_tests;
 pub use paths::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};

@@ -7,6 +7,7 @@
 //! right-aligned rows when the field's 192px minimum and the group do not fit one line.
 
 use crate::icons::{self, AppIcon};
+use crate::theme_tokens::{SPACE_LG, SPACE_SM};
 use crate::view::prelude::*;
 use crate::view::text::text_width_px_weight;
 use crate::view::theme::{FS_3XS, ICON_SM, RADIUS_XS};
@@ -216,7 +217,7 @@ fn answer_drawn(
         .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .center()
-        .gap(10.0)
+        .gap(SPACE_LG)
         .child(El::text(label, size, ink).weight(label_weight(quiet)).size(
             Size::Fixed(label_w),
             Size::Fixed(if quiet { 16.0 } else { 20.0 }),
@@ -290,7 +291,7 @@ pub(super) fn cancel_note(
                 .size(Size::Fixed(w), Size::Fixed(m.button_h))
                 .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
                 .center()
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(
                     El::text(cancel, size, ink)
                         .weight(label_weight(quiet))

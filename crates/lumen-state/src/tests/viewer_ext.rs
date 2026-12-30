@@ -45,10 +45,13 @@ fn open_pdf(tag: &str, pages: usize) -> (State, TestDir, PathBuf) {
     fs::write(dir.join("workspace").join("doc.pdf"), make_pdf(pages)).expect("pdf");
     let tools = dir.join("tools");
     fs::create_dir_all(&tools).expect("tools dir");
-    state.tools.ext.search_dirs = Some(vec![tools.clone()]);
+    state.code.tools.ext.search_dirs = Some(vec![tools.clone()]);
     state.open_file("doc.pdf");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "doc.pdf")
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.path == "doc.pdf")
     });
     (state, dir, tools)
 }
@@ -155,7 +158,10 @@ fn open_csv(tag: &str, text: &str) -> (State, TestDir) {
     fs::write(dir.join("workspace").join("rows.csv"), text).expect("csv");
     state.open_file("rows.csv");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "rows.csv")
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.path == "rows.csv")
     });
     state.toggle_table_view();
     assert!(state.viewer_table_active());
@@ -198,7 +204,9 @@ fn table_cells_are_selected_edited_and_saved_without_leaving_the_table() {
     );
 
     assert!(state.table_save());
-    wait_for(&mut state, |s| s.editor.as_ref().is_some_and(|e| !e.dirty));
+    wait_for(&mut state, |s| {
+        s.code.editor.as_ref().is_some_and(|e| !e.dirty)
+    });
     let disk = fs::read_to_string(dir.join("workspace/rows.csv")).expect("saved");
     assert_eq!(disk, "nameZ,note\nAda,first!\nGrace,second\n");
 }
@@ -215,7 +223,7 @@ fn table_edit_is_refused_when_the_table_is_capped() {
     assert!(!state.viewer_table_remove_row(0));
     assert!(!state.viewer_table_insert_row(0));
     assert!(
-        state.editor.is_none(),
+        state.code.editor.is_none(),
         "a refused edit must not open the buffer"
     );
     drop(dir);
@@ -233,16 +241,22 @@ fn a_notebook_opens_as_a_rendered_preview_and_other_json_stays_source() {
     fs::write(work.join("b.json"), r#"{"nbformat":4}"#).expect("json");
     state.open_file("a.ipynb");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "a.ipynb")
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.path == "a.ipynb")
     });
-    assert!(state.viewer_preview, "the notebook shows rendered");
+    assert!(state.preview.viewer_preview, "the notebook shows rendered");
     let lines = state.viewer_notebook_lines().expect("converted");
     assert_eq!(lines.first().map(String::as_str), Some("# Hi"));
     state.open_file("b.json");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "b.json")
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.path == "b.json")
     });
-    assert!(!state.viewer_preview && state.viewer_notebook_lines().is_none());
+    assert!(!state.preview.viewer_preview && state.viewer_notebook_lines().is_none());
     drop(dir);
 }
 
@@ -270,7 +284,10 @@ fn open_notebook_file(state: &mut State, dir: &Path) -> PathBuf {
     fs::write(&path, CELLS).expect("notebook");
     state.open_file("run.ipynb");
     wait_for(state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "run.ipynb")
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.path == "run.ipynb")
     });
     path
 }
@@ -280,13 +297,13 @@ fn a_notebook_is_edited_as_cells_and_saved_as_a_notebook() {
     let (mut state, dir) = fresh_state("notebook-edit");
     let path = open_notebook_file(&mut state, &dir);
     state.enter_edit_mode();
-    let editor = state.editor.as_mut().expect("editor");
+    let editor = state.code.editor.as_mut().expect("editor");
     assert_eq!(editor.text, "# %% [markdown]\n# # Hi\n\n# %%\n1 + 1\n");
     editor.text = editor.text.replace("1 + 1", "2 + 2");
     editor.dirty = true;
     state.save_editor(false);
     wait_for(&mut state, |s| {
-        !s.editor.as_ref().is_some_and(|editor| editor.dirty)
+        !s.code.editor.as_ref().is_some_and(|editor| editor.dirty)
     });
     let saved = fs::read_to_string(&path).expect("saved");
     let book = lumen_editor::notebook::parse(&saved).expect("still a notebook");
@@ -301,7 +318,7 @@ fn a_notebook_is_edited_as_cells_and_saved_as_a_notebook() {
 fn running_cells_writes_the_kernels_outputs_into_the_notebook() {
     let (mut state, dir) = fresh_state("notebook-run");
     let path = open_notebook_file(&mut state, &dir);
-    state.tools.ext.kernel.program = Some(scripted_kernel(
+    state.code.tools.ext.kernel.program = Some(scripted_kernel(
         &dir,
         r#"{"id": ID, "execution_count": 3, "outputs": [{"output_type": "stream", "name": "stdout", "text": "two"}]}"#,
     ));
@@ -326,7 +343,7 @@ fn running_cells_writes_the_kernels_outputs_into_the_notebook() {
 fn a_missing_jupyter_says_how_to_get_it() {
     let (mut state, dir) = fresh_state("notebook-nojupyter");
     open_notebook_file(&mut state, &dir);
-    state.tools.ext.kernel.program = Some((
+    state.code.tools.ext.kernel.program = Some((
         "/bin/sh".into(),
         vec![
             "-c".into(),

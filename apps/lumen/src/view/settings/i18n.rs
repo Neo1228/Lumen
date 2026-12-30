@@ -17,7 +17,7 @@ pub(in crate::view) fn lang() -> Language {
 
 /// `text` (a catalog id or an English source from state metadata) in the page language.
 pub(in crate::view) fn tr(text: &str) -> String {
-    if lumen_state::i18n::lookup(text).is_some() {
+    if lumen_i18n::lookup(text).is_some() {
         return crate::view::i18n::tr(text);
     }
     // A lowercase single token is user data (branch or remote name), never interface copy:
@@ -26,13 +26,13 @@ pub(in crate::view) fn tr(text: &str) -> String {
     if lang() == Language::En || token {
         return text.to_owned();
     }
-    lumen_state::i18n::tr_source(text)
+    lumen_i18n::tr_source(text)
 }
 
 /// The Korean text for a source string, if the catalog has one.
 #[cfg(test)]
 pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
-    lumen_state::i18n::catalog()
+    lumen_i18n::catalog()
         .iter()
         .find(|message| message.source == text)
         .and_then(|message| Language::Ko.translation(message.id))

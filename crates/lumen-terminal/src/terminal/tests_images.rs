@@ -17,7 +17,7 @@ fn text_after_a_picture_starts_below_the_rows_it_covers() {
     let png = b"\x89PNG\r\n\x1a\nbody";
     let seq = format!(
         "ab\x1b]1337;File=inline=1;width=6;height=3:{}\x07next",
-        lumen_core::testutil::base64(png)
+        lumen_common::testutil::base64(png)
     );
     emu.feed(seq.as_bytes());
     let snapshot = emu.snapshot(&overlay());
@@ -37,7 +37,7 @@ fn iterm2_image_lands_in_the_next_snapshot_at_the_cursor_cell() {
     let png = b"\x89PNG\r\n\x1a\nbody";
     let seq = format!(
         "ab\x1b]1337;File=inline=1;width=6;height=3:{}\x07",
-        lumen_core::testutil::base64(png)
+        lumen_common::testutil::base64(png)
     );
     emu.feed(seq.as_bytes());
     let snapshot = emu.snapshot(&overlay());
@@ -55,7 +55,7 @@ fn iterm2_image_lands_in_the_next_snapshot_at_the_cursor_cell() {
 fn kitty_image_survives_a_split_feed_and_scrolls_off_when_history_grows() {
     let mut emu = Emulator::new(4, 20);
     let png = b"\x89PNG\r\n\x1a\nbody";
-    let encoded = lumen_core::testutil::base64(png);
+    let encoded = lumen_common::testutil::base64(png);
     let (a, b) = encoded.split_at(4);
     let first = format!("\x1b_Ga=T,f=32,i=1,c=2,r=2,m=1:{a}\x1b\\");
     let second = format!("\x1b_Gm=0,i=1:{b}\x1b\\");

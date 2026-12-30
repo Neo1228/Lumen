@@ -37,21 +37,18 @@ impl AgentSurface {
 #[must_use]
 pub fn chat_provider_for(agent: &str) -> Option<String> {
     let id = lumen_agents::canonical_id(agent);
-    Some(match id {
-        "claude" => "claude-cli".to_owned(),
-        "codex" => "codex-cli".to_owned(),
-        "qwen-code" => "acp-qwen".to_owned(),
-        "aug" => "acp-auggie".to_owned(),
-        "mimo-code" => "acp-mimo".to_owned(),
-        other => format!("acp-{other}"),
-    })
+    Some(
+        lumen_agents::spec(id)
+            .and_then(|spec| spec.chat_provider)
+            .map_or_else(|| format!("acp-{id}"), str::to_owned),
+    )
 }
 
 impl State {
     /// Where `agent` opens: its own choice, else the default.
     #[must_use]
     pub fn agent_surface(&self, agent: &str) -> AgentSurface {
-        let prefs = &self.agent_launch.prefs;
+        let prefs = &self.fleet.agent_launch.prefs;
         prefs
             .agent_surfaces
             .get(lumen_agents::canonical_id(agent))
@@ -62,7 +59,8 @@ impl State {
     /// The first usable model of the chat backend of `agent`.
     fn agent_chat_model(&self, agent: &str) -> Option<lumen_provider::ModelSpec> {
         let provider = chat_provider_for(agent)?;
-        self.providers
+        self.models
+            .providers
             .models()
             .iter()
             .find(|model| model.provider == provider && model.available)
@@ -89,9 +87,9 @@ impl State {
             let name = self.agent_cli_name(agent);
             let launched = self.launch_agent_cli_with(agent, model, prompt);
             if launched {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.name_opened_in_the_terminal_chat_is_not_available",
-                    &[("name", crate::i18n::Arg::Str(&name))],
+                    &[("name", lumen_i18n::Arg::Str(&name))],
                 ));
             }
             return launched;
@@ -106,13 +104,14 @@ impl State {
         model: Option<&str>,
         prompt: Option<&str>,
     ) -> bool {
-        if !self.agent_launch.prefs.agent_enabled(agent) {
+        if !self.fleet.agent_launch.prefs.agent_enabled(agent) {
             return false;
         }
         let Some(provider) = chat_provider_for(agent) else {
             return false;
         };
         let spec = self
+            .models
             .providers
             .models()
             .iter()

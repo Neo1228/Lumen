@@ -24,4 +24,5 @@ sha2.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }

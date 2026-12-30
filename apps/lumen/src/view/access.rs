@@ -7,17 +7,18 @@
 //! * [`wants_ime`] / [`ime_cursor_area`]: the candidate window follows the composer, search and
 //!   picker caret (those fields are painted by the app, not `El::text_input`).
 
+use crate::view::theme::{ICON_LG, ICON_SM_PLUS};
 use std::cell::{Cell, RefCell};
 
 use lumen_framework::{Announce, FocusRequest, Rect};
 use lumen_provider::HarnessMode;
 
 use crate::state::attention_list::AttentionOwner;
-use crate::state::i18n::Arg;
 use crate::state::{PickerKind, State};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::text::text_width_px;
 use crate::view::theme::FS_LABEL;
+use lumen_i18n::Arg;
 
 thread_local! {
     /// The last input was a key (not a pointer press): focus requests are allowed.
@@ -202,7 +203,7 @@ pub(crate) fn wants_ime(state: &State) -> bool {
 /// offset `top - 6`, 45px header with `px-3 gap-2`, 13px search glyph and 14px caret).
 const QUICK_DIALOG_W: f32 = 660.0;
 const QUICK_PAD_X: f32 = 12.0;
-const QUICK_ICON: f32 = 13.0;
+const QUICK_ICON: f32 = ICON_SM_PLUS;
 const QUICK_GAP: f32 = 8.0;
 
 /// Jump palette geometry (`pickers/mod.rs`: `w-[900px] max-w-[96vw]`, top `10%` capped at 65,
@@ -212,7 +213,7 @@ const JUMP_TOP_FRAC: f32 = 0.10;
 const JUMP_TOP_MAX: f32 = 65.0;
 const JUMP_INSET: f32 = 13.0;
 const JUMP_PAD_X: f32 = 14.0;
-const JUMP_ICON: f32 = 16.0;
+const JUMP_ICON: f32 = ICON_LG;
 const JUMP_GAP: f32 = 10.0;
 
 /// Caret rect of the quick-open or jump-palette query field for viewport `width` x `height` and

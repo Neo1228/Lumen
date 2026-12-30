@@ -1,0 +1,17 @@
+[package]
+name = "lumen-i18n"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Localised message catalog: the frozen base catalog, per-owner parts and the eleven locales."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "i18n"]
+categories = ["localization"]
+
+[lints]
+workspace = true
+
+[dependencies]

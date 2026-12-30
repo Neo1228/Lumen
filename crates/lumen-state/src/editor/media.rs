@@ -11,8 +11,8 @@ use lumen_editor::image_decode::{self, Animation, LoopCount};
 use lumen_editor::image_info::{ImageInfo, format_for_path, image_metadata};
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -184,7 +184,8 @@ impl Default for ImageViewSnapshot {
 impl State {
     /// True when the open file's image bytes are a PNG (decoded by the in-tree PNG decoder).
     pub fn viewer_image_is_png(&self) -> bool {
-        self.viewer
+        self.preview
+            .viewer
             .as_ref()
             .and_then(|viewer| viewer.image_png.as_deref())
             .is_some_and(|bytes| bytes.starts_with(PNG_SIGNATURE))
@@ -192,7 +193,7 @@ impl State {
 
     /// Header metadata of the open image when it is not a PNG (JPEG, GIF or WebP).
     pub fn viewer_image_info(&self) -> Option<ImageInfo> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         let bytes = viewer.image_png.as_deref()?;
         if bytes.starts_with(PNG_SIGNATURE) {
             return None;
@@ -202,7 +203,7 @@ impl State {
 
     /// One-line image description for the viewer header note.
     pub fn viewer_image_note(&self) -> Option<String> {
-        self.viewer.as_ref()?;
+        self.preview.viewer.as_ref()?;
         let frames = self.viewer_image_animation().map(|anim| anim.frame_count());
         let lang = self.lang();
         let mut parts = Vec::new();
@@ -212,7 +213,7 @@ impl State {
             Some(self.viewer_image_info()?)
         };
         let format = info.as_ref().map_or("PNG", |info| info.format);
-        parts.push(crate::i18n::text_args(
+        parts.push(lumen_i18n::text_args(
             lang,
             "viewer_note.image",
             &[("format", Arg::Str(format))],
@@ -223,11 +224,11 @@ impl State {
         let detail = info.as_ref().and_then(|info| info.detail);
         if let Some(detail) = detail.filter(|&detail| detail != "animated") {
             let id = format!("viewer_note.detail.{}", detail.replace(' ', "_"));
-            parts.push(crate::i18n::text(lang, &id));
+            parts.push(lumen_i18n::text(lang, &id));
         }
         if let Some(count) = frames.filter(|&n| n > 1) {
-            parts.push(crate::i18n::text(lang, "viewer_note.animated"));
-            parts.push(crate::i18n::text_args(
+            parts.push(lumen_i18n::text(lang, "viewer_note.animated"));
+            parts.push(lumen_i18n::text_args(
                 lang,
                 "viewer_note.frames",
                 &[("count", Arg::Usize(count))],
@@ -236,10 +237,10 @@ impl State {
         if let Some(anim) = self.viewer_image_animation() {
             match anim.loop_count {
                 LoopCount::Infinite => {
-                    parts.push(crate::i18n::text(lang, "viewer_note.loop"));
+                    parts.push(lumen_i18n::text(lang, "viewer_note.loop"));
                 }
                 LoopCount::Times(1) => {}
-                LoopCount::Times(n) => parts.push(crate::i18n::text_args(
+                LoopCount::Times(n) => parts.push(lumen_i18n::text_args(
                     lang,
                     "viewer_note.loops",
                     &[("count", Arg::Usize(n as usize))],
@@ -259,7 +260,7 @@ impl State {
 
     /// Pixel dimensions of the open image, read from the header or the decoded animation.
     pub fn viewer_image_dimensions(&self) -> Option<(u32, u32)> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         let bytes = viewer.image_png.as_deref()?;
         if let Some(anim) = self.viewer_image_animation() {
             return Some((anim.width, anim.height));
@@ -278,7 +279,7 @@ impl State {
     /// revision, buffer address and length.
     #[must_use]
     pub fn viewer_image_animation(&self) -> Option<Arc<Animation>> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         let bytes = viewer.image_png.as_deref()?;
         let fingerprint = buffer_fingerprint(bytes);
         let key = (viewer.rev, bytes.len(), fingerprint);
@@ -316,6 +317,7 @@ impl State {
         if let Some(anim) = self.viewer_image_animation() {
             anim.frame_count().max(1)
         } else if self
+            .preview
             .viewer
             .as_ref()
             .and_then(|v| v.image_png.as_ref())
@@ -329,7 +331,7 @@ impl State {
 
     /// Pixels of one decoded frame (unrotated, straight RGBA8): `(width, height, rgba)`.
     pub fn viewer_image_frame_rgba(&self, frame: usize) -> Option<(u32, u32, Vec<u8>)> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         let bytes = viewer.image_png.as_deref()?;
         if let Some(anim) = self.viewer_image_animation() {
             let index = frame.min(anim.frame_count().saturating_sub(1));
@@ -342,7 +344,8 @@ impl State {
 
     /// The current viewer revision when an image is open.
     fn current_image_id(&self) -> Option<u64> {
-        self.viewer
+        self.preview
+            .viewer
             .as_ref()
             .filter(|viewer| viewer.image_png.is_some())
             .map(|viewer| viewer.rev)
@@ -351,48 +354,50 @@ impl State {
     /// Reset the image controls when the open viewer content changed.
     pub(crate) fn image_view_sync(&mut self) {
         let current = self.current_image_id();
-        if self.image_view.image_id == current {
+        if self.preview.image_view.image_id == current {
             return;
         }
         let animated = self
             .viewer_image_animation()
             .is_some_and(|anim| anim.is_animated());
         let path = self
+            .preview
             .viewer
             .as_ref()
             .map(|viewer| viewer.path.clone())
             .unwrap_or_default();
-        self.image_view.reset(current, &path);
+        self.preview.image_view.reset(current, &path);
         let reduce = self.reduce_motion_effective();
-        self.image_view.playing = animated && !reduce;
+        self.preview.image_view.playing = animated && !reduce;
     }
 
     /// Snapshot of the image controls; defaults when the viewer changed but no action ran yet.
     pub fn image_view(&self) -> ImageViewSnapshot {
-        if self.image_view.image_id != self.current_image_id() {
+        if self.preview.image_view.image_id != self.current_image_id() {
             return ImageViewSnapshot::default();
         }
         ImageViewSnapshot {
-            zoom: self.image_view.zoom,
-            rotation: self.image_view.rotation,
-            checker: self.image_view.checker,
-            pan: self.image_view.pan,
-            frame: self.image_view.frame,
-            playing: self.image_view.playing,
+            zoom: self.preview.image_view.zoom,
+            rotation: self.preview.image_view.rotation,
+            checker: self.preview.image_view.checker,
+            pan: self.preview.image_view.pan,
+            frame: self.preview.image_view.frame,
+            playing: self.preview.image_view.playing,
         }
     }
 
     /// Fit scale the view last computed; callers start wheel zoom from it while in Fit mode.
     pub fn image_note_fit(&self, fit: f32) {
         if fit.is_finite() && fit > 0.0 {
-            self.image_view.last_fit.set(fit);
+            self.preview.image_view.last_fit.set(fit);
         }
     }
 
     /// Current effective scale (1.0 = 100%).
     pub fn image_effective_scale(&self) -> f32 {
-        match self.image_view.zoom {
+        match self.preview.image_view.zoom {
             ImageZoom::Fit => self
+                .preview
                 .image_view
                 .last_fit
                 .get()
@@ -405,17 +410,17 @@ impl State {
     /// Fit the image to the pane.
     pub fn image_zoom_fit(&mut self) {
         self.image_view_sync();
-        self.image_view.zoom = ImageZoom::Fit;
-        self.image_view.pan = (0.0, 0.0);
-        self.image_view.drag = None;
+        self.preview.image_view.zoom = ImageZoom::Fit;
+        self.preview.image_view.pan = (0.0, 0.0);
+        self.preview.image_view.drag = None;
     }
 
     /// Show the image at 100% (one image pixel per logical pixel).
     pub fn image_zoom_actual(&mut self) {
         self.image_view_sync();
-        self.image_view.zoom = ImageZoom::Actual;
-        self.image_view.pan = (0.0, 0.0);
-        self.image_view.drag = None;
+        self.preview.image_view.zoom = ImageZoom::Actual;
+        self.preview.image_view.pan = (0.0, 0.0);
+        self.preview.image_view.drag = None;
     }
 
     /// Multiply the current scale by `factor` (clamped to the zoom range).
@@ -426,14 +431,16 @@ impl State {
         self.image_view_sync();
         let base = self.image_effective_scale();
         let next = (base * factor).clamp(MIN_IMAGE_ZOOM, MAX_IMAGE_ZOOM);
-        if (next - base).abs() < 1e-4 && matches!(self.image_view.zoom, ImageZoom::Custom(_)) {
+        if (next - base).abs() < 1e-4
+            && matches!(self.preview.image_view.zoom, ImageZoom::Custom(_))
+        {
             return false;
         }
-        self.image_view.zoom = ImageZoom::Custom(next);
+        self.preview.image_view.zoom = ImageZoom::Custom(next);
         // Keep the pan proportional to the zoom change so the same area stays in view.
         let ratio = next / base.max(1e-6);
-        let pan = self.image_view.pan;
-        self.image_view.pan = (pan.0 * ratio, pan.1 * ratio);
+        let pan = self.preview.image_view.pan;
+        self.preview.image_view.pan = (pan.0 * ratio, pan.1 * ratio);
         true
     }
 
@@ -460,6 +467,7 @@ impl State {
     pub(crate) fn image_wheel_at(&mut self, x: f32, y: f32, delta: f32) -> bool {
         let _ = (x, y);
         if self
+            .preview
             .viewer
             .as_ref()
             .and_then(|viewer| viewer.image_png.as_ref())
@@ -473,15 +481,15 @@ impl State {
     /// Toggle the transparency checkerboard behind the picture.
     pub fn image_toggle_checker(&mut self) -> bool {
         self.image_view_sync();
-        self.image_view.checker = !self.image_view.checker;
-        self.image_view.checker
+        self.preview.image_view.checker = !self.preview.image_view.checker;
+        self.preview.image_view.checker
     }
 
     /// Rotate the picture 90 degrees clockwise.
     pub fn image_rotate(&mut self) -> bool {
         self.image_view_sync();
-        self.image_view.rotation = (self.image_view.rotation + 1) % 4;
-        self.image_view.pan = (0.0, 0.0);
+        self.preview.image_view.rotation = (self.preview.image_view.rotation + 1) % 4;
+        self.preview.image_view.pan = (0.0, 0.0);
         true
     }
 
@@ -491,34 +499,34 @@ impl State {
         if self.current_image_id().is_none() {
             return false;
         }
-        let pan = self.image_view.pan;
-        self.image_view.drag = Some((x, y, pan.0, pan.1));
+        let pan = self.preview.image_view.pan;
+        self.preview.image_view.drag = Some((x, y, pan.0, pan.1));
         true
     }
 
     /// Update the pan drag. Returns true when the offset changed.
     pub fn image_pan_move(&mut self, x: f32, y: f32) -> bool {
-        let Some((sx, sy, px, py)) = self.image_view.drag else {
+        let Some((sx, sy, px, py)) = self.preview.image_view.drag else {
             return false;
         };
         let next = (px + (x - sx), py + (y - sy));
-        if (next.0 - self.image_view.pan.0).abs() < 0.01
-            && (next.1 - self.image_view.pan.1).abs() < 0.01
+        if (next.0 - self.preview.image_view.pan.0).abs() < 0.01
+            && (next.1 - self.preview.image_view.pan.1).abs() < 0.01
         {
             return false;
         }
-        self.image_view.pan = next;
+        self.preview.image_view.pan = next;
         true
     }
 
     /// End the pan drag.
     pub fn image_pan_end(&mut self) -> bool {
-        self.image_view.drag.take().is_some()
+        self.preview.image_view.drag.take().is_some()
     }
 
     /// True while a pan drag is in progress.
     pub fn image_panning(&self) -> bool {
-        self.image_view.drag.is_some()
+        self.preview.image_view.drag.is_some()
     }
 
     /// Step the animation by `delta` frames (wraps), pausing playback.
@@ -528,13 +536,13 @@ impl State {
         if count <= 1 {
             return false;
         }
-        let current = self.image_view.frame % count;
+        let current = self.preview.image_view.frame % count;
         let next = (current as i64 + i64::from(delta)).rem_euclid(count as i64) as usize;
-        self.image_view.frame = next;
-        self.image_view.playing = false;
-        self.image_view.elapsed_ms = 0.0;
-        self.image_view.loops_done = 0;
-        self.image_view.last_tick = None;
+        self.preview.image_view.frame = next;
+        self.preview.image_view.playing = false;
+        self.preview.image_view.elapsed_ms = 0.0;
+        self.preview.image_view.loops_done = 0;
+        self.preview.image_view.last_tick = None;
         true
     }
 
@@ -547,25 +555,27 @@ impl State {
         if !anim.is_animated() {
             return false;
         }
-        if self.image_view.playing {
-            self.image_view.playing = false;
-            self.image_view.last_tick = None;
+        if self.preview.image_view.playing {
+            self.preview.image_view.playing = false;
+            self.preview.image_view.last_tick = None;
         } else {
-            let at_end = matches!(anim.loop_count, LoopCount::Times(n) if self.image_view.loops_done >= n.max(1));
+            let at_end = matches!(anim.loop_count, LoopCount::Times(n) if self.preview.image_view.loops_done >= n.max(1));
             if at_end {
-                self.image_view.frame = 0;
-                self.image_view.loops_done = 0;
+                self.preview.image_view.frame = 0;
+                self.preview.image_view.loops_done = 0;
             }
-            self.image_view.playing = true;
-            self.image_view.elapsed_ms = 0.0;
-            self.image_view.last_tick = Some(Instant::now());
+            self.preview.image_view.playing = true;
+            self.preview.image_view.elapsed_ms = 0.0;
+            self.preview.image_view.last_tick = Some(Instant::now());
         }
         true
     }
 
     /// True when an animation is open and playing (the host keeps frames coming).
     pub fn image_animation_playing(&self) -> bool {
-        if !self.image_view.playing || self.image_view.image_id != self.current_image_id() {
+        if !self.preview.image_view.playing
+            || self.preview.image_view.image_id != self.current_image_id()
+        {
             return false;
         }
         self.viewer_image_animation()
@@ -589,44 +599,48 @@ impl State {
         let delays: Vec<u32> = anim.frames.iter().map(|frame| frame.delay_ms).collect();
         let loops = anim.loop_count;
         let mut changed = false;
-        self.image_view.elapsed_ms += dt_ms.min(60_000.0);
+        self.preview.image_view.elapsed_ms += dt_ms.min(60_000.0);
         let mut guard = 0usize;
         loop {
             guard += 1;
-            if guard > 1024 || !self.image_view.playing {
+            if guard > 1024 || !self.preview.image_view.playing {
                 break;
             }
-            let index = self.image_view.frame.min(delays.len().saturating_sub(1));
+            let index = self
+                .preview
+                .image_view
+                .frame
+                .min(delays.len().saturating_sub(1));
             let delay = delays
                 .get(index)
                 .copied()
                 .unwrap_or(100)
                 .max(MIN_FRAME_MS as u32) as f32;
-            if self.image_view.elapsed_ms < delay {
+            if self.preview.image_view.elapsed_ms < delay {
                 break;
             }
-            self.image_view.elapsed_ms -= delay;
+            self.preview.image_view.elapsed_ms -= delay;
             if index + 1 < delays.len() {
-                self.image_view.frame = index + 1;
+                self.preview.image_view.frame = index + 1;
                 changed = true;
                 continue;
             }
             match loops {
                 LoopCount::Infinite => {
-                    self.image_view.frame = 0;
+                    self.preview.image_view.frame = 0;
                     changed = true;
                 }
                 LoopCount::Times(n) => {
-                    self.image_view.loops_done += 1;
-                    if self.image_view.loops_done >= n.max(1) {
-                        self.image_view.playing = false;
-                        self.image_view.elapsed_ms = 0.0;
-                        self.image_view.last_tick = None;
-                        self.image_view.frame = delays.len().saturating_sub(1);
+                    self.preview.image_view.loops_done += 1;
+                    if self.preview.image_view.loops_done >= n.max(1) {
+                        self.preview.image_view.playing = false;
+                        self.preview.image_view.elapsed_ms = 0.0;
+                        self.preview.image_view.last_tick = None;
+                        self.preview.image_view.frame = delays.len().saturating_sub(1);
                         changed = true;
                         break;
                     }
-                    self.image_view.frame = 0;
+                    self.preview.image_view.frame = 0;
                     changed = true;
                 }
             }
@@ -641,15 +655,16 @@ impl State {
     pub(crate) fn image_animation_tick(&mut self) -> bool {
         self.image_view_sync();
         if !self.image_animation_playing() {
-            self.image_view.last_tick = None;
+            self.preview.image_view.last_tick = None;
             return false;
         }
         let now = Instant::now();
         let dt = self
+            .preview
             .image_view
             .last_tick
             .map_or(0.0, |last| now.duration_since(last).as_secs_f32() * 1000.0);
-        self.image_view.last_tick = Some(now);
+        self.preview.image_view.last_tick = Some(now);
         if dt < 1.0 {
             return false;
         }
@@ -671,7 +686,7 @@ impl State {
     pub fn copy_viewer_image(&mut self) -> bool {
         self.image_view_sync();
         let Some((width, height, rgba)) = self.viewer_image_display_rgba() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.image_copy_failed"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.image_copy_failed"));
             return false;
         };
         self.spawn_task(
@@ -682,9 +697,9 @@ impl State {
             },
             |state, copied| {
                 state.status = if copied {
-                    StatusMessage::success(crate::i18n::tr("state.msg.image_copied"))
+                    StatusMessage::success(lumen_i18n::tr("state.msg.image_copied"))
                 } else {
-                    StatusMessage::error(crate::i18n::tr("state.msg.image_copy_failed"))
+                    StatusMessage::error(lumen_i18n::tr("state.msg.image_copy_failed"))
                 };
             },
         );

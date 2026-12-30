@@ -245,7 +245,7 @@ pub fn find_bin() -> Option<PathBuf> {
     if let Some(override_path) = lumen_common::proc::login_env::var_os(BIN_ENV).map(PathBuf::from) {
         return override_path.is_file().then_some(override_path);
     }
-    if let Some(found) = which("tailscale") {
+    if let Some(found) = lumen_common::proc::find_program("tailscale") {
         return Some(found);
     }
     let candidates = [
@@ -258,11 +258,6 @@ pub fn find_bin() -> Option<PathBuf> {
         .into_iter()
         .map(PathBuf::from)
         .find(|path| path.is_file() && lumen_common::host::allows(path))
-}
-
-fn which(program: &str) -> Option<PathBuf> {
-    lumen_common::proc::find_on_path(program, &lumen_common::proc::login_env::var_os("PATH")?)
-        .filter(|path| lumen_common::host::allows(path))
 }
 
 /// Run `tailscale status --json` with `bin` and parse it, then `serve status --json` when the

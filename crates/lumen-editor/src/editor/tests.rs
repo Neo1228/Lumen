@@ -1,7 +1,9 @@
 //! Editor buffer, path sandboxing and atomic save tests.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::*;
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {

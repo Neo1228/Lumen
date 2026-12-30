@@ -269,7 +269,7 @@ mod tests {
     /// head on the channel. No real network leaves the host.
     fn fake_server(replies: Vec<String>) -> (String, mpsc::Receiver<String>) {
         let (tx, rx) = mpsc::channel();
-        let base = lumen_core::testutil::http::serve_replies(replies, move |request| {
+        let base = lumen_common::testutil::http::serve_replies(replies, move |request| {
             let _ = tx.send(String::from_utf8_lossy(&request).into_owned());
         });
         (base, rx)

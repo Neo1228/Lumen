@@ -2,7 +2,7 @@
 
 use super::cron::Cron;
 use crate::automations::zone::Zone;
-use crate::automations::zone::civil::days_from_civil;
+use lumen_common::civil::days_from_civil;
 use std::sync::Arc;
 
 /// Unix seconds of a UTC civil time.

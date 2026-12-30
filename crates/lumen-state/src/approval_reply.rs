@@ -17,7 +17,8 @@ impl State {
     /// Words typed on the reply line of pending request `id`.
     #[must_use]
     pub fn approval_reply(&self, id: u64) -> String {
-        self.approval
+        self.chat
+            .approval
             .ui
             .replies
             .get(&id)
@@ -29,16 +30,17 @@ impl State {
     pub fn set_approval_reply(&mut self, id: u64, text: &str) {
         let text: String = text.chars().take(APPROVAL_REPLY_MAX_CHARS).collect();
         if text.is_empty() {
-            self.approval.ui.replies.remove(&id);
+            self.chat.approval.ui.replies.remove(&id);
         } else {
-            self.approval.ui.replies.insert(id, text);
+            self.chat.approval.ui.replies.insert(id, text);
         }
     }
 
     /// Whether a reply field of a card holds keyboard focus.
     #[must_use]
     pub fn approval_field_focused(&self) -> bool {
-        self.fields
+        self.composer
+            .fields
             .kb_focus
             .as_deref()
             .is_some_and(|key| key == APPROVAL_REPLY_KEY || key.starts_with(QUESTION_TYPED_PREFIX))
@@ -47,7 +49,7 @@ impl State {
     /// Whether the reply field has focus and holds words (Escape clears them first).
     #[must_use]
     pub(crate) fn approval_reply_focused_with_words(&self) -> bool {
-        self.fields.kb_focus.as_deref() == Some(APPROVAL_REPLY_KEY)
+        self.composer.fields.kb_focus.as_deref() == Some(APPROVAL_REPLY_KEY)
             && self
                 .visible_approvals()
                 .first()
@@ -57,7 +59,7 @@ impl State {
     /// Esc on the reply line: drop the typed words and keep the card.
     pub(crate) fn clear_approval_reply_focused(&mut self) {
         if let Some(item) = self.visible_approvals().first() {
-            self.approval.ui.replies.remove(&item.id);
+            self.chat.approval.ui.replies.remove(&item.id);
         }
     }
 
@@ -68,13 +70,18 @@ impl State {
         if words.is_empty() {
             return;
         }
+        // A tool call's words steer, so an agent that hears none with a denial gets them next.
+        if self.approval_summary(id).is_some() {
+            self.try_another_way(id);
+            return;
+        }
         let decision = ApprovalDecision::DenyWith(words.to_owned());
         self.decide_approval(id, decision);
     }
 
     /// Esc/Cancel note: drop the words of request `id`.
     pub fn clear_approval_reply(&mut self, id: u64) {
-        self.approval.ui.replies.remove(&id);
+        self.chat.approval.ui.replies.remove(&id);
     }
 
     /// Typed answer of question `index` of card `id` (the field text).
@@ -85,7 +92,7 @@ impl State {
             return;
         };
         let multi = question.multi_select;
-        self.approval.ui.advance = None;
+        self.chat.approval.ui.advance = None;
         let Some(ui) = self.question_ui_mut(id) else {
             return;
         };

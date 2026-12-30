@@ -11,11 +11,14 @@ use crate::el::{El, col, text};
 use crate::geometry::{Color, Size, motion};
 use crate::runtime::{Cx, Env, Runtime};
 
+/// Non-`Copy` state for views that read none.
+struct Stateless;
+
 fn leaf(label: &str) -> El {
     text(label).size_px(40.0, 10.0)
 }
 
-fn nested_view(_: &(), _: &mut Cx<()>) -> El {
+fn nested_view(_: &Stateless, _: &mut Cx<Stateless>) -> El {
     col().size_px(200.0, 200.0).children(vec![
         leaf("zero"),
         El::accessible_tree(vec![
@@ -29,7 +32,7 @@ fn nested_view(_: &(), _: &mut Cx<()>) -> El {
     ])
 }
 
-fn hit_keys(runtime: &Runtime<()>) -> Vec<String> {
+fn hit_keys(runtime: &Runtime<Stateless>) -> Vec<String> {
     runtime
         .scene()
         .hits
@@ -41,7 +44,7 @@ fn hit_keys(runtime: &Runtime<()>) -> Vec<String> {
 
 #[test]
 fn access_tree_keys_are_stable_across_commits() {
-    let mut runtime = Runtime::new((), nested_view, (200.0, 200.0), Env::default());
+    let mut runtime = Runtime::new(Stateless, nested_view, (200.0, 200.0), Env::default());
     let first = hit_keys(&runtime);
     for _ in 0..3 {
         runtime.mark_dirty();

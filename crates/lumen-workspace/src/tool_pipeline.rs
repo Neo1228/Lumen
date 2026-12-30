@@ -100,15 +100,6 @@ impl GateSet {
         set
     }
 
-    /// Whether every gate that applies belongs to `folder` itself.
-    #[must_use]
-    pub fn only_from(&self, folder: &Path) -> bool {
-        let folder = lumen_common::paths::canonicalize(folder);
-        self.gates
-            .iter()
-            .all(|(own, _)| folder.as_ref().is_ok_and(|folder| own == folder))
-    }
-
     /// The folders the turn may work in, the working directory first.
     #[must_use]
     pub fn roots(&self) -> &[PathBuf] {
@@ -637,17 +628,7 @@ impl Pipeline {
     #[must_use]
     pub fn forbidden(name: &str, args: &Value) -> Option<String> {
         let command = args.get("command").and_then(Value::as_str);
-        let policy = admin_policy::current();
-        // Claude Code's `Monitor` runs a shell command too.
-        let shell = if name == "Monitor" {
-            "run_command"
-        } else {
-            name
-        };
-        policy
-            .check_tool(name, command)
-            .and_then(|()| policy.check_tool(shell, command))
-            .err()
+        admin_policy::current().check_tool(name, command).err()
     }
 
     /// Whether `call` may run. The administrator's policy is asked first, then the gate hooks.
@@ -785,7 +766,7 @@ impl Pipeline {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     use super::*;
     use crate::hooks;
@@ -1023,11 +1004,7 @@ mod tests {
         let first = a.join("x").to_string_lossy().into_owned();
         // The call runs in the working directory, names the file absolutely or relatively, and
         // may change a file of each folder.
-        for paths in [
-            vec![target.clone()],
-            vec![relative],
-            vec![first, target.clone()],
-        ] {
+        for paths in [vec![target.clone()], vec![relative], vec![first, target]] {
             let args = serde_json::json!({"file_path": paths[0]});
             assert!(
                 matches!(pipeline.admit(&edit(&a, &args, &paths)), Verdict::Deny(_)),

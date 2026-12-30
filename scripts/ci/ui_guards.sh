@@ -46,6 +46,9 @@ if [ "$(uname)" = Darwin ] && [ -d /private/var/folders ]; then
   if pgrep -x "Google Chrome" >/dev/null 2>&1 || pgrep -x "Google Chrome Helper" >/dev/null 2>&1; then
     chrome_running=1
   fi
+  # macOS keeps the clones under the per-user `X` folder (older releases used `T`). Each launch of
+  # a headless test Chrome adds a `code_sign_clone.*` subfolder; one younger than 30 minutes may
+  # belong to a running Chrome, so only older ones are removed, and Chrome itself is never stopped.
   while IFS= read -r tdir; do
     clone="$tdir/com.google.Chrome.code_sign_clone"
     [ -d "$clone" ] || continue
@@ -53,16 +56,17 @@ if [ "$(uname)" = Darwin ] && [ -d /private/var/folders ]; then
     size_kb=${size_kb:-0}
     if [ "$size_kb" -gt 2097152 ]; then
       size_h=$(du -sh "$clone" 2>/dev/null | awk '{print $1}')
-      if [ "$chrome_running" = 1 ]; then
-        echo "ui_guards: warning: Chrome code_sign_clone is ${size_h} while Chrome is running: $clone" >&2
-      elif [ "$CLEAN_TEMP" = 1 ]; then
-        rm -rf "$clone"
-        echo "ui_guards: cleaned stale Chrome code_sign_clone (${size_h}): $clone"
+      if [ "$CLEAN_TEMP" = 1 ]; then
+        find "$clone" -mindepth 1 -maxdepth 1 -type d -name 'code_sign_clone.*' -mmin +30 \
+          -exec rm -rf {} + 2>/dev/null || true
+        echo "ui_guards: removed Chrome code_sign_clone folders older than 30 minutes (was ${size_h}): $clone"
+      elif [ "$chrome_running" = 1 ]; then
+        echo "ui_guards: warning: Chrome code_sign_clone is ${size_h} while Chrome is running: $clone (run with --clean-temp)" >&2
       else
         fail "Chrome code_sign_clone is ${size_h} with no Chrome running: $clone (run with --clean-temp)"
       fi
     fi
-  done < <(find /private/var/folders -maxdepth 3 -type d -name T 2>/dev/null)
+  done < <(find /private/var/folders -maxdepth 3 -type d \( -name T -o -name X \) 2>/dev/null)
 fi
 
 step "no new blocking calls in lumen-state (UI-thread ratchet)"
@@ -71,19 +75,16 @@ scripts/ci/ui_thread_guard.sh || fail "ui_thread_guard: new blocking call in cra
 step "forbidden names, links and ownership lint"
 scripts/check_docs.sh
 
-step "fit allow-list has no new entries (root list empty; archived entries unchanged)"
-root_list="$ROOT/apps/lumen/src/view/tests/fit_allow.txt"
-if [ -f "$root_list" ] && grep -Ev '^[[:space:]]*(#|$)' "$root_list" >/dev/null; then
-  fail "root fit allow-list has entries: ${root_list#"$ROOT"/}"
+step "fit allow-list has no new entries"
+allow_dir=apps/lumen/src/view/tests
+allow_entries() { grep -Ev '^[[:space:]]*(#|$)' | sort -u || true; }
+# HEAD may still hold the entries in several files.
+committed=$({ git ls-tree -r --name-only HEAD -- "$allow_dir" | grep -E 'fit_allow(\.txt|\.d/)' |
+  while IFS= read -r f; do git show "HEAD:$f"; echo; done; } | allow_entries)
+added=$(comm -23 <(allow_entries <"$allow_dir/fit_allow.txt") <(printf '%s\n' "$committed"))
+if [ -n "$added" ]; then
+  fail "new fit allow-list entries in $allow_dir/fit_allow.txt: $added"
 fi
-for list in "$ROOT"/apps/lumen/src/view/tests/fit_allow.d/*.txt "$ROOT"/apps/lumen/fit_allow.d/*.txt; do
-  [ -f "$list" ] || continue
-  if ! git cat-file -e "HEAD:${list#"$ROOT"/}" 2>/dev/null || ! git diff --quiet HEAD -- "$list"; then
-    if grep -Ev '^[[:space:]]*(#|$)' "$list" >/dev/null; then
-      fail "new or modified fit allow-list entries: ${list#"$ROOT"/}"
-    fi
-  fi
-done
 
 step "pixel/structure baselines present and well-formed"
 for baseline in tests/pixel-gate-baseline.txt tests/pixel-gate-structure-baseline.txt; do

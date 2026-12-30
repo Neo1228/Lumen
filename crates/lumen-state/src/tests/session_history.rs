@@ -52,11 +52,13 @@ fn session_fork_compact_tree_and_log_recovery_work() {
     let recovered = State::new_with_data_dir(dir.to_path_buf());
     assert!(
         recovered
+            .chats
             .sessions
             .iter()
             .any(|session| session.title == "branch work"),
         "recovered sessions={:?}",
         recovered
+            .chats
             .sessions
             .iter()
             .map(|s| &s.title)
@@ -77,8 +79,8 @@ fn locally_deleted_session_is_not_resurrected_by_merge() {
     desktop.save();
     ask.store.session_sync.last_poll = None;
     assert!(ask.ingest_external_sessions());
-    desktop.sessions.retain(|s| s.id != doomed);
-    desktop.active = 0;
+    desktop.chats.sessions.retain(|s| s.id != doomed);
+    desktop.chats.active = 0;
     // The other writer still holds the session and saves something else.
     push_session_with(&mut ask, "other");
     ask.save();

@@ -64,10 +64,11 @@ fn folder_name(path: &Path) -> String {
 
 impl State {
     fn session_homes(&self) -> &BTreeMap<String, String> {
-        self.settings_ui
+        self.app
+            .settings_ui
             .mobile
             .session_homes
-            .get_or_init(|| load_homes(&self.data_dir))
+            .get_or_init(|| load_homes(&self.host.data_dir))
     }
 
     /// The folder `session_id` last ran in, when known.
@@ -81,19 +82,19 @@ impl State {
         if self.session_home(session_id) == Some(folder.as_str()) {
             return;
         }
-        let Some(homes) = self.settings_ui.mobile.session_homes.get_mut() else {
+        let Some(homes) = self.app.settings_ui.mobile.session_homes.get_mut() else {
             return;
         };
         homes.insert(session_id.to_owned(), folder);
         if homes.len() > HOMES_KEPT {
-            homes.retain(|id, _| self.sessions.iter().any(|session| &session.id == id));
+            homes.retain(|id, _| self.chats.sessions.iter().any(|session| &session.id == id));
         }
     }
 
     /// Folders offered to phones for a new task: the open one, then the recent ones.
     pub(crate) fn phone_workspaces(&self) -> Vec<serde_json::Value> {
-        let mut seen: Vec<String> = vec![self.cwd.to_string_lossy().into_owned()];
-        for recent in &self.recent_workspaces {
+        let mut seen: Vec<String> = vec![self.ws.cwd.to_string_lossy().into_owned()];
+        for recent in &self.ws.recent_workspaces {
             if !seen.contains(recent) {
                 seen.push(recent.clone());
             }
@@ -140,7 +141,8 @@ impl State {
     }
 
     pub(crate) fn remote_results(&self) -> Vec<RemoteResult> {
-        self.settings_ui
+        self.app
+            .settings_ui
             .mobile
             .remote_results
             .iter()
@@ -155,7 +157,7 @@ impl State {
         session: &str,
         (code, message): (&'static str, String),
     ) {
-        let results = &mut self.settings_ui.mobile.remote_results;
+        let results = &mut self.app.settings_ui.mobile.remote_results;
         results.retain(|result| result.request != request);
         results.push_back(RemoteResult {
             request: request.to_owned(),
@@ -175,16 +177,16 @@ impl State {
         session: &str,
         (code, reason): (&'static str, String),
     ) {
-        self.status = StatusMessage::error(crate::i18n::tr_args(
+        self.status = StatusMessage::error(lumen_i18n::tr_args(
             "phone.refused",
-            &[("reason", crate::i18n::Arg::Str(&reason))],
+            &[("reason", lumen_i18n::Arg::Str(&reason))],
         ));
         self.record_remote(request, "refused", session, (code, reason));
     }
 
     /// A queued phone prompt fell off the end of a full queue.
     pub(crate) fn refuse_dropped_remote(&mut self, request: &str) {
-        let reason = crate::i18n::tr("phone.queue_full");
+        let reason = lumen_i18n::tr("phone.queue_full");
         self.refuse_remote(request, "", ("queue_full", reason));
     }
 
@@ -196,13 +198,13 @@ impl State {
         session: String,
         workspace: String,
     ) {
-        if self.turn.queue.len() >= MAX_PENDING_PROMPTS {
-            let reason = crate::i18n::tr("phone.queue_full");
+        if self.chat.turn.queue.len() >= MAX_PENDING_PROMPTS {
+            let reason = lumen_i18n::tr("phone.queue_full");
             self.refuse_remote(&request, &session, ("queue_full", reason));
         } else {
             self.record_remote(&request, "queued", &session, ("", String::new()));
-            self.status = StatusMessage::info(crate::i18n::tr("phone.queued"));
-            self.turn.queue.push_back(PendingPrompt {
+            self.status = StatusMessage::info(lumen_i18n::tr("phone.queued"));
+            self.chat.turn.queue.push_back(PendingPrompt {
                 text,
                 workspace: Some(workspace).filter(|path| !path.is_empty()),
                 session: Some(session).filter(|id| !id.is_empty()),
@@ -236,12 +238,13 @@ impl State {
         let gone = || {
             (
                 "session_gone",
-                crate::i18n::tr("state.msg.that_session_no_longer_exists"),
+                lumen_i18n::tr("state.msg.that_session_no_longer_exists"),
             )
         };
         let existing = match &prompt.session {
             Some(id) => Some(
-                self.sessions
+                self.chats
+                    .sessions
                     .iter()
                     .position(|session| &session.id == id)
                     .ok_or_else(gone)?,
@@ -252,16 +255,16 @@ impl State {
             Some(id) => self.session_home(id).map(PathBuf::from),
             None => prompt.workspace.as_ref().map(PathBuf::from),
         }
-        .unwrap_or_else(|| self.cwd.clone());
+        .unwrap_or_else(|| self.ws.cwd.clone());
         let folder = lumen_common::paths::canonicalize(&folder)
             .ok()
             .filter(|path| path.is_dir())
             .ok_or_else(|| {
-                let reason = crate::i18n::tr_args(
+                let reason = lumen_i18n::tr_args(
                     "state.msg.queued_prompt_not_sent_workspace_not_found_workspace",
                     &[(
                         "workspace",
-                        crate::i18n::Arg::Str(&folder.display().to_string()),
+                        lumen_i18n::Arg::Str(&folder.display().to_string()),
                     )],
                 );
                 ("workspace", reason)
@@ -270,18 +273,20 @@ impl State {
         if !self.has_connection() {
             return Err((
                 "sign_in",
-                crate::i18n::tr("sidebar_home.connect.send_blocked"),
+                lumen_i18n::tr("sidebar_home.connect.send_blocked"),
             ));
         }
         if self
+            .models
             .providers
-            .find(&self.provider, &self.model)
+            .find(&self.models.provider, &self.models.model)
             .is_none_or(|spec| !spec.available)
         {
-            return Err(("no_model", crate::i18n::tr("phone.no_model")));
+            return Err(("no_model", lumen_i18n::tr("phone.no_model")));
         }
         let index = existing.unwrap_or_else(|| self.new_background_session());
         let id = self
+            .chats
             .sessions
             .get(index)
             .map(|session| session.id.clone())
@@ -290,7 +295,7 @@ impl State {
         if self.start_remote_chat(index, prompt.text.trim().to_owned(), folder) {
             Ok(id)
         } else {
-            Err(("not_started", crate::i18n::tr("phone.not_started")))
+            Err(("not_started", lumen_i18n::tr("phone.not_started")))
         }
     }
 }

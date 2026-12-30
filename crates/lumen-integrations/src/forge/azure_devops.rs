@@ -17,6 +17,7 @@ use super::{
     CheckItem, CommentItem, CreatedItem, ForgeCaps, ForgeKind, ForgeRemote, IssueItem, MergeMethod,
     PrEdit, PrFile, PrStatus, PrThreads,
 };
+use crate::IntegrationsError;
 use crate::accounts::{Credential, Provider};
 use crate::rest::{Call, Reply};
 
@@ -68,7 +69,7 @@ impl AzureDevOpsClient {
     /// Client for a parsed remote: `dev.azure.com/{org}/{project}/_git/{repo}`, its SSH form, or
     /// `{org}.visualstudio.com/{project}/_git/{repo}`.
     #[must_use]
-    pub fn for_remote(remote: &ForgeRemote) -> Self {
+    pub(crate) fn for_remote(remote: &ForgeRemote) -> Self {
         let cred = crate::accounts::credential(Provider::AzureDevOps, &remote.host)
             .or_else(env_credential);
         let (org, project_repo) = if remote.host.ends_with(".visualstudio.com") {
@@ -116,7 +117,7 @@ impl AzureDevOpsClient {
         method: &'static str,
         url: &str,
         body: Option<&Value>,
-    ) -> Result<Reply, String> {
+    ) -> Result<Reply, IntegrationsError> {
         self.request_from(method, url, body, VERSIONS[0], None)
     }
 
@@ -128,7 +129,7 @@ impl AzureDevOpsClient {
         body: Option<&Value>,
         start_version: &str,
         content_type: Option<&str>,
-    ) -> Result<Reply, String> {
+    ) -> Result<Reply, IntegrationsError> {
         let auth = self
             .auth
             .as_deref()
@@ -153,7 +154,7 @@ impl AzureDevOpsClient {
                     None => call.json(body),
                 };
             }
-            let reply = call.send().map_err(|e| e.to_string())?;
+            let reply = call.send()?;
             if reply.ok() && reply.status != 203 {
                 if start_version == VERSIONS[0]
                     && let Ok(mut cache) = version_cache().lock()
@@ -168,7 +169,7 @@ impl AzureDevOpsClient {
             }
             return Err(describe(&reply));
         }
-        Err("Azure DevOps API version negotiation did not settle".to_owned())
+        Err("Azure DevOps API version negotiation did not settle".into())
     }
 
     fn project_api(&self) -> String {
@@ -258,13 +259,14 @@ impl AzureDevOpsClient {
     }
 }
 
-fn describe(reply: &Reply) -> String {
+fn describe(reply: &Reply) -> IntegrationsError {
     if reply.status == 203 {
-        return "Azure DevOps answered with a sign-in page; the token is invalid or expired"
-            .to_owned();
+        return IntegrationsError::Rejected(
+            "Azure DevOps answered with a sign-in page; the token is invalid or expired".to_owned(),
+        );
     }
     let detail = crate::rest::error_detail(&reply.body);
-    crate::rest::classify(reply, super::hosted::now()).message("Azure DevOps", &detail)
+    crate::rest::classify(reply, super::hosted::now()).error("Azure DevOps", &detail)
 }
 
 fn env_credential() -> Option<Credential> {
@@ -412,12 +414,8 @@ impl HostedReview for AzureDevOpsClient {
                     api_version: version,
                 })
             }
-            Err(message)
-                if message.contains("rejected the token") || message.contains("sign-in page") =>
-            {
-                Ok(AuthStatus::default())
-            }
-            Err(message) => Err(message),
+            Err(IntegrationsError::Rejected(_)) => Ok(AuthStatus::default()),
+            Err(err) => Err(err.into()),
         }
     }
 
@@ -564,7 +562,8 @@ impl HostedReview for AzureDevOpsClient {
             &format!("{}/pullrequests/{number}/threads", self.repo_api()),
             Some(&payload),
         )
-        .map(|_| ())
+        .map(|_| ())?;
+        Ok(())
     }
 
     fn merge(&self, number: u64, method: MergeMethod) -> Result<String, String> {
@@ -610,7 +609,8 @@ impl HostedReview for AzureDevOpsClient {
             ),
             Some(&payload),
         )
-        .map(|_| ())
+        .map(|_| ())?;
+        Ok(())
     }
 
     fn issues(
@@ -740,7 +740,8 @@ impl HostedReview for AzureDevOpsClient {
             "7.1-preview.4",
             None,
         )
-        .map(|_| ())
+        .map(|_| ())?;
+        Ok(())
     }
 
     fn issue_create(

@@ -6,7 +6,8 @@
 //! reports full progress at once under reduced motion, so a caller never branches on it.
 
 use crate::geometry::Color;
-use std::sync::{Mutex, OnceLock};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// 100 ms: quick feedback (the one `duration-100` of the reference).
 pub const DURATION_FAST: f32 = 0.100;
@@ -24,8 +25,6 @@ const DURATION_TOAST_STACK: f32 = 0.400;
 pub(crate) const SETTINGS_SHELL_DURATION: f32 = 0.180;
 /// Media stage image crossfade (`media-stage-crossfade`: 120 ms ease-out from opacity 0.28).
 pub(crate) const MEDIA_CROSSFADE_DURATION: f32 = 0.120;
-/// Compact agent expansion grid and content reveal (180 ms `cubic-bezier(0.16, 1, 0.3, 1)`).
-pub(crate) const COMPACT_EXPANSION_DURATION: f32 = 0.180;
 /// Browser agent cursor glow breathe (`browser-agent-glow-breathe`: 2.4 s ease-in-out, infinite).
 pub(crate) const BROWSER_GLOW_PERIOD: f32 = 2.4;
 /// Sidebar fold and unfold (`sidebar-workspaces-fold` / `-unfold`: 180 ms SwiftOut).
@@ -34,14 +33,11 @@ pub(crate) const SIDEBAR_FOLD_DURATION: f32 = 0.180;
 pub(crate) const BOARD_CARD_IN_DURATION: f32 = 0.240;
 /// Agent board card exit (180 ms `cubic-bezier(0.4, 0, 1, 1)`).
 pub(crate) const BOARD_CARD_OUT_DURATION: f32 = 0.180;
-/// Quiet turn leave whole animation (`native-chat-quiet-turn-leave`: 580 ms linear).
-pub(crate) const QUIET_TURN_LEAVE_DURATION: f32 = 0.580;
-/// Quiet turn leave fade phase (first 300 ms, ease).
-pub(crate) const QUIET_TURN_FADE_DURATION: f32 = 0.300;
-/// Quiet turn leave collapse phase (last 280 ms, `cubic-bezier(0.2, 0, 0, 1)`).
-pub(crate) const QUIET_TURN_COLLAPSE_DURATION: f32 = 0.280;
 /// Tab-entry caret full period (`tab-entry-caret`: 850 ms step-end, infinite).
 pub(crate) const TAB_ENTRY_CARET_PERIOD: f32 = 0.850;
+
+/// Bottom subagent sheet sliding up (`cubic-bezier(0.2, 0.8, 0.2, 1)`).
+pub(crate) const WORKER_SHEET_DURATION: f32 = 0.220;
 
 /// Loading shimmer sweep period.
 pub const SHIMMER_PERIOD: f32 = 2.0;
@@ -182,7 +178,7 @@ impl Transition {
 
 /// Named transitions: one per interaction, so a duration is never picked ad hoc.
 pub mod transitions {
-    use super::{DURATION_BASE, DURATION_MEDIUM, DURATION_SLOW, Easing, Transition};
+    use super::{DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Transition};
 
     /// Hover tint appearing (`transition-colors`: 150 ms, ease-in-out, both ways).
     pub const HOVER_IN: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
@@ -205,6 +201,23 @@ pub mod transitions {
     /// A toast of the stack sliding in or out (400 ms, the stack library's curve).
     pub const TOAST_STACK: Transition =
         Transition::new(super::DURATION_TOAST_STACK, Easing::Emphasized);
+    /// A toast of the stack leaving: 200 ms ease-in.
+    pub const TOAST_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseIn);
+    /// Bottom subagent sheet rising.
+    pub const WORKER_SHEET: Transition =
+        Transition::new(super::WORKER_SHEET_DURATION, Easing::Sheet);
+    /// Side drawer and sheet sliding in from its edge.
+    pub const DRAWER_IN: Transition = Transition::new(DURATION_SLOW, Easing::SwiftOut);
+    /// Side drawer and sheet leaving.
+    pub const DRAWER_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseIn);
+    /// Inline bar, banner or card appearing in place.
+    pub const INLINE_IN: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
+    /// Inline bar, banner or card leaving.
+    pub const INLINE_OUT: Transition = Transition::new(DURATION_FAST, Easing::EaseIn);
+    /// A row added to a list.
+    pub const LIST_INSERT: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
+    /// Content swapping state (loading, empty, ready).
+    pub const STATE_SWAP: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
     /// Sidebar collapse and expand.
     pub const SIDEBAR: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// Accordion and collapsible height (the disclosure chevron turn: 200 ms ease-in-out).
@@ -229,9 +242,6 @@ pub mod transitions {
     /// Media stage image swap crossfade: 120 ms ease-out.
     pub const MEDIA_CROSSFADE: Transition =
         Transition::new(super::MEDIA_CROSSFADE_DURATION, Easing::CssEaseOut);
-    /// Compact agent expansion and content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
-    pub const COMPACT_EXPANSION: Transition =
-        Transition::new(super::COMPACT_EXPANSION_DURATION, Easing::SwiftOut);
     /// Sidebar section fold and unfold: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
     pub const SIDEBAR_FOLD: Transition =
         Transition::new(super::SIDEBAR_FOLD_DURATION, Easing::SwiftOut);
@@ -241,15 +251,6 @@ pub mod transitions {
     /// Agent board card exit: 180 ms `cubic-bezier(0.4, 0, 1, 1)`.
     pub const BOARD_CARD_OUT: Transition =
         Transition::new(super::BOARD_CARD_OUT_DURATION, Easing::EaseIn);
-    /// Quiet turn leave: 580 ms linear overall.
-    pub const QUIET_TURN_LEAVE: Transition =
-        Transition::new(super::QUIET_TURN_LEAVE_DURATION, Easing::Linear);
-    /// Quiet turn leave fade: 300 ms ease.
-    pub const QUIET_TURN_FADE: Transition =
-        Transition::new(super::QUIET_TURN_FADE_DURATION, Easing::Ease);
-    /// Quiet turn leave collapse: 280 ms `cubic-bezier(0.2, 0, 0, 1)`.
-    pub const QUIET_TURN_COLLAPSE: Transition =
-        Transition::new(super::QUIET_TURN_COLLAPSE_DURATION, Easing::Board);
     /// Browser agent cursor glow breathe: 2.4 s ease-in-out (repeating).
     pub const BROWSER_GLOW: Transition =
         Transition::new(super::BROWSER_GLOW_PERIOD, Easing::CssEaseInOut);
@@ -301,13 +302,6 @@ pub struct Enter {
     /// Slide the exit ends at, overriding `slide` (the element's own width and height fractions
     /// still apply). Useful when a list folds one way and unfolds the other.
     pub exit_slide: Option<(f32, f32)>,
-    /// Separate fade transition on exit; when set the ghost fades to transparent over this
-    /// transition instead of using the exit transition and [`Enter::alpha`].
-    pub exit_fade: Option<Transition>,
-    /// Fraction of the exit duration to wait before the clip/slide geometry starts collapsing.
-    pub exit_collapse_delay: f32,
-    /// Curve of the exit geometry phase when it differs from the exit transition.
-    pub exit_collapse: Option<Transition>,
 }
 
 impl Enter {
@@ -327,9 +321,6 @@ impl Enter {
             clip_y: false,
             exit_scale: None,
             exit_slide: None,
-            exit_fade: None,
-            exit_collapse_delay: 0.0,
-            exit_collapse: None,
         }
     }
 
@@ -411,22 +402,6 @@ impl Enter {
         self
     }
 
-    /// Fade out over `fade` on exit (a separate phase from the overall exit transition).
-    #[must_use]
-    pub const fn with_exit_fade(mut self, fade: Transition) -> Self {
-        self.exit_fade = Some(fade);
-        self
-    }
-
-    /// Start the exit's clip and slide geometry only `delay` seconds into the exit, over
-    /// `collapse`.
-    #[must_use]
-    pub const fn with_exit_collapse(mut self, delay: f32, collapse: Transition) -> Self {
-        self.exit_collapse_delay = delay;
-        self.exit_collapse = Some(collapse);
-        self
-    }
-
     /// How far (0 = start, 1 = settled) the enter is `elapsed` seconds in.
     #[must_use]
     pub fn enter_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
@@ -438,48 +413,6 @@ impl Enter {
     pub fn exit_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
         self.exit
             .map_or(0.0, |exit| 1.0 - exit.progress(elapsed, reduce_motion))
-    }
-
-    /// Remaining opacity of the exit (1 at its start, 0 once faded), following
-    /// [`Enter::exit_fade`] when set and the overall exit transition otherwise.
-    #[must_use]
-    pub fn exit_fade_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
-        let Some(exit) = self.exit else {
-            return 0.0;
-        };
-        if reduce_motion {
-            return 0.0;
-        }
-        match self.exit_fade {
-            Some(fade) => 1.0 - fade.progress(elapsed, false),
-            None => 1.0 - exit.progress(elapsed, false),
-        }
-    }
-
-    /// Remaining geometry (clip and slide) of the exit (1 at its start, 0 collapsed), holding
-    /// full until [`Enter::exit_collapse_delay`] then following [`Enter::exit_collapse`] or the
-    /// exit transition.
-    #[must_use]
-    pub fn exit_geometry_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
-        let Some(exit) = self.exit else {
-            return 0.0;
-        };
-        if reduce_motion {
-            return 0.0;
-        }
-        let delay = self.exit_collapse_delay.max(0.0);
-        if elapsed < delay {
-            return 1.0;
-        }
-        let remaining = elapsed - delay;
-        if let Some(collapse) = self.exit_collapse {
-            return 1.0 - collapse.progress(remaining, false);
-        }
-        if delay > 0.0 {
-            let duration = (exit.duration - delay).max(f32::EPSILON);
-            return 1.0 - exit.easing.apply(remaining / duration);
-        }
-        1.0 - exit.progress(elapsed, false)
     }
 }
 
@@ -514,6 +447,21 @@ impl FlashStop {
         }
     }
 
+    fn bits(&self) -> StopBits {
+        let color = self.color.map(|c| u32::from_le_bytes([c.r, c.g, c.b, c.a]));
+        [
+            self.at.to_bits(),
+            self.alpha.to_bits(),
+            self.scale.to_bits(),
+            self.dx.to_bits(),
+            self.dy.to_bits(),
+            self.dx_fraction.to_bits(),
+            self.dy_fraction.to_bits(),
+            u32::from(color.is_some()),
+            color.unwrap_or(0),
+        ]
+    }
+
     /// Scale about the element's centre.
     #[must_use]
     pub const fn scaled(mut self, scale: f32) -> Self {
@@ -545,6 +493,16 @@ impl FlashStop {
     }
 }
 
+/// Most distinct stop lists a process keeps (every prefix a builder passes through counts), and
+/// most stops in one list. An interned list lives as long as the process, so that [`Flash`] stays
+/// `Copy`; the two bounds keep that memory bounded.
+const MAX_FLASH_SPECS: usize = 1024;
+const MAX_FLASH_STOPS: usize = 16;
+
+/// The bit pattern of a stop: the pool's notion of "the same stop", which unlike `==` also
+/// matches a NaN with itself.
+type StopBits = [u32; 9];
+
 /// An immutable stop list shared behind a [`Flash`] pointer, so an element stays small. Lists
 /// are interned: a helper building the same stops each frame reuses the same allocation.
 #[derive(Debug, PartialEq)]
@@ -558,33 +516,57 @@ static EMPTY_SPEC: FlashSpec = FlashSpec {
     reduced_stop: None,
 };
 
-fn intern_spec(stops: Box<[FlashStop]>, reduced_stop: Option<FlashStop>) -> &'static FlashSpec {
-    static POOL: OnceLock<Mutex<Vec<&'static FlashSpec>>> = OnceLock::new();
-    let pool = POOL.get_or_init(|| Mutex::new(Vec::new()));
-    let Ok(mut guard) = pool.lock() else {
-        return Box::leak(Box::new(FlashSpec {
-            stops: Box::leak(stops),
+#[derive(Default)]
+struct SpecPool(HashMap<(Box<[StopBits]>, Option<StopBits>), &'static FlashSpec>);
+
+impl SpecPool {
+    /// The interned list with these stops; `None` when it is too long, or new and the pool full.
+    fn intern(
+        &mut self,
+        stops: Vec<FlashStop>,
+        reduced_stop: Option<FlashStop>,
+    ) -> Option<&'static FlashSpec> {
+        if stops.len() > MAX_FLASH_STOPS {
+            return None;
+        }
+        let key = (
+            stops.iter().map(FlashStop::bits).collect(),
+            reduced_stop.as_ref().map(FlashStop::bits),
+        );
+        if let Some(found) = self.0.get(&key) {
+            return Some(found);
+        }
+        if self.0.len() >= MAX_FLASH_SPECS {
+            return None;
+        }
+        let spec: &'static FlashSpec = Box::leak(Box::new(FlashSpec {
+            stops: Box::leak(stops.into_boxed_slice()),
             reduced_stop,
         }));
-    };
-    if let Some(found) = guard
-        .iter()
-        .find(|spec| spec.reduced_stop == reduced_stop && spec.stops == &*stops)
-    {
-        return found;
+        self.0.insert(key, spec);
+        Some(spec)
     }
-    let leaked: &'static FlashSpec = Box::leak(Box::new(FlashSpec {
-        stops: Box::leak(stops),
-        reduced_stop,
-    }));
-    guard.push(leaked);
-    leaked
 }
 
-/// A keyframed flash on an element ([`crate::El::flash`]): an overlay ring, tint or demo element
+fn intern_spec(
+    stops: Vec<FlashStop>,
+    reduced_stop: Option<FlashStop>,
+) -> Option<&'static FlashSpec> {
+    static POOL: LazyLock<Mutex<SpecPool>> = LazyLock::new(Mutex::default);
+    // A panic cannot leave the map half written, so a poisoned lock is still usable.
+    POOL.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .intern(stops, reduced_stop)
+}
+
+/// A keyframed flash on an element ([`crate::El::flash`]): an overlay ring, tint or preview element
 /// animates through the stops over `duration`. Reduced motion holds the reduced stop when set and
 /// the first stop otherwise, unless `reduced_animates` is set. A repeating flash loops forever on
 /// the runtime clock and keeps the host animating while it is on screen.
+///
+/// Stop lists are shared and kept for the life of the process, so build them from a small set of
+/// values. A flash holds at most 16 stops, and a process 1024 distinct lists: past either bound
+/// a builder call leaves the flash as it was.
 #[derive(Clone, Copy, Debug)]
 pub struct Flash {
     pub duration: f32,
@@ -643,10 +625,11 @@ impl Flash {
     fn push(self, stop: FlashStop) -> Self {
         let mut stops = self.spec.stops.to_vec();
         stops.push(stop);
-        Self {
-            spec: intern_spec(stops.into_boxed_slice(), self.spec.reduced_stop),
-            ..self
-        }
+        self.with_spec(intern_spec(stops, self.spec.reduced_stop))
+    }
+
+    fn with_spec(self, spec: Option<&'static FlashSpec>) -> Self {
+        spec.map_or(self, |spec| Self { spec, ..self })
     }
 
     /// Let the flash animate under reduced motion instead of holding its first stop.
@@ -666,10 +649,7 @@ impl Flash {
     /// Hold `stop` while reduced motion is on instead of the first stop.
     #[must_use]
     pub fn with_reduced_stop(self, stop: FlashStop) -> Self {
-        Self {
-            spec: intern_spec(self.spec.stops.into(), Some(stop)),
-            ..self
-        }
+        self.with_spec(intern_spec(self.spec.stops.to_vec(), Some(stop)))
     }
 
     /// Stop shown under reduced motion, when one was set.
@@ -783,4 +763,34 @@ fn mix_color(from: Color, to: Color, t: f32) -> Color {
         mix(from.b, to.b),
         mix(from.a, to.a),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinct_flash_stop_lists_stay_bounded() {
+        let mut pool = SpecPool::default();
+        for i in 0..5_000 {
+            pool.intern(vec![FlashStop::new(i as f32, 1.0)], None);
+        }
+        assert_eq!(pool.0.len(), MAX_FLASH_SPECS);
+        let known = vec![FlashStop::new(0.0, 1.0)];
+        assert!(pool.intern(known, None).is_some(), "kept lists are found");
+        let new = vec![FlashStop::new(-1.0, 1.0)];
+        assert!(pool.intern(new, None).is_none(), "a full pool refuses");
+    }
+
+    #[test]
+    fn a_stop_list_is_kept_once_even_with_nan_and_never_too_long() {
+        let mut pool = SpecPool::default();
+        for _ in 0..3 {
+            pool.intern(vec![FlashStop::new(0.0, f32::NAN)], None);
+        }
+        assert_eq!(pool.0.len(), 1);
+        let long = vec![FlashStop::new(0.0, 1.0); MAX_FLASH_STOPS + 1];
+        assert!(pool.intern(long, None).is_none());
+        assert_eq!(pool.0.len(), 1);
+    }
 }

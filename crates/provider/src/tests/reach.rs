@@ -89,6 +89,7 @@ fn a_slash_command_is_told_from_a_path() {
             role: Role::User,
             content: content.to_string(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }];
         slash_command(&messages).map(str::to_owned)
     };

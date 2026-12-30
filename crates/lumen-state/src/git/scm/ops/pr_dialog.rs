@@ -10,12 +10,13 @@ use lumen_integrations::forge::{ForgeKind, PrCreate, forge_for_cwd};
 
 use crate::State;
 use crate::forge_pages::edit::{MAX_DIFF_BYTES, ai_pr_prompt, parse_ai_pr_reply};
-use crate::git::scm::ScmArea;
-use crate::git::scm::depth::{DepthRead, PrDialog, PrField};
-use crate::git::scm::read::git_text;
-use crate::git::shell_quote;
-use crate::i18n::tr;
+use crate::git::scm::history::DepthRead;
 use crate::status::StatusMessage;
+use lumen_common::proc::shell_word;
+use lumen_git::scm::ScmArea;
+use lumen_git::scm::git_text;
+use lumen_git::scm::history::{PrDialog, PrField};
+use lumen_i18n::tr;
 
 /// Files named in a generated description before it says "and N more".
 const BODY_FILES: usize = 20;
@@ -117,26 +118,23 @@ pub(crate) fn create_command(
     let mut cmd = if gitlab {
         format!(
             "glab mr create --yes --title {} --description {} --target-branch {}",
-            shell_quote(title),
-            shell_quote(body),
-            shell_quote(base)
+            shell_word(title),
+            shell_word(body),
+            shell_word(base)
         )
     } else {
         format!(
             "gh pr create --title {} --body {} --base {}",
-            shell_quote(title),
-            shell_quote(body),
-            shell_quote(base)
+            shell_word(title),
+            shell_word(body),
+            shell_word(base)
         )
     };
     if draft {
         cmd.push_str(" --draft");
     }
     if !reviewers.is_empty() {
-        cmd.push_str(&format!(
-            " --reviewer {}",
-            shell_quote(&reviewers.join(","))
-        ));
+        cmd.push_str(&format!(" --reviewer {}", shell_word(&reviewers.join(","))));
     }
     cmd
 }
@@ -155,7 +153,7 @@ pub(crate) enum CreateRoute {
 pub(crate) fn create_route(kind: Option<ForgeKind>, new: PrCreate) -> Result<CreateRoute, String> {
     match kind {
         Some(ForgeKind::Bitbucket | ForgeKind::AzureDevOps) if !new.reviewers.is_empty() => {
-            Err(tr("git.pr.reviewers_unsupported").to_owned())
+            Err(tr("git.pr.reviewers_unsupported"))
         }
         Some(ForgeKind::Bitbucket | ForgeKind::AzureDevOps | ForgeKind::Gitea) => {
             Ok(CreateRoute::Rest(new))
@@ -219,10 +217,10 @@ pub(crate) fn create_request(
             forge.pr_create_with(root, &new).map(|item| item.url)
         }
         (CreateRoute::Cli(command), _) => {
-            crate::git::run_shell_in(root, &command, timeout).map_err(|e| e.to_string())
+            lumen_git::run_shell_in(root, &command, timeout).map_err(|e| e.to_string())
         }
         // A REST route is only picked for a detected forge.
-        (CreateRoute::Rest(_), None) => Err(tr("git.pr.failed").to_owned()),
+        (CreateRoute::Rest(_), None) => Err(tr("git.pr.failed")),
     }
 }
 
@@ -298,7 +296,7 @@ impl State {
                 dialog.files = files;
                 dialog.loaded = true;
             }
-            Err(e) => dialog.error = Some(crate::error_text::localize(&e)),
+            Err(e) => dialog.error = Some(lumen_i18n::error_text::localize(&e)),
         }
         if !dialog.generated {
             dialog.generated = true;
@@ -362,7 +360,7 @@ impl State {
                 .map_or_else(|| base.clone(), |remote| format!("{remote}/{base}"))
         };
         let root = self.scm_root();
-        let timeout = crate::git::scm::remote_timeout(self.shell_timeout);
+        let timeout = crate::git::scm::remote_timeout(self.ws.shell_timeout);
         self.spawn_task(
             "pull request diff",
             move || {
@@ -385,7 +383,7 @@ impl State {
         let diff = match diff {
             Ok(diff) if diff.trim().is_empty() => Err(tr("git.forge.pr.ai.no_changes")),
             Ok(diff) => Ok(diff),
-            Err(err) => Err(crate::error_text::localize(&err)),
+            Err(err) => Err(lumen_i18n::error_text::localize(&err)),
         };
         let diff = match diff {
             Ok(diff) => diff,
@@ -406,13 +404,14 @@ impl State {
             prefs.commit_conventional(),
             &prefs.commit_hint,
         );
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let index = self.active_index();
         let started = self.start_chat(index, prompt);
         let session = self.active_session_id();
         let message = self
+            .chats
             .sessions
             .get(index)
             .map_or(0, |session| session.messages.len().saturating_sub(1));
@@ -432,10 +431,11 @@ impl State {
             return false;
         };
         let message = *message;
-        if self.turn.busy_in(session) {
+        if self.chat.turn.busy_in(session) {
             return false;
         }
         let reply = self
+            .chats
             .sessions
             .iter()
             .find(|known| known.id == *session)
@@ -597,8 +597,8 @@ impl State {
             (s.upstream.is_none() || s.ahead > 0).then_some((remote, s.upstream.is_some()))
         });
         let root = self.scm_root();
-        let timeout = crate::git::scm::remote_timeout(self.shell_timeout);
-        let work_root = root.clone();
+        let timeout = crate::git::scm::remote_timeout(self.ws.shell_timeout);
+        let work_root = root;
         let new = PrCreate {
             title,
             body,
@@ -628,12 +628,12 @@ impl State {
                 dialog.created = Some(url.clone());
                 self.status = StatusMessage::success(tr("git.pr.created"));
                 if self.settings_ui().workflow().pr_open_after_create && url.starts_with("http") {
-                    (self.term.link_opener)(&url);
+                    (self.terms.term.link_opener)(&url);
                 }
                 self.scm_refresh_now();
             }
             Err(e) => {
-                dialog.error = Some(crate::error_text::localize(&e));
+                dialog.error = Some(lumen_i18n::error_text::localize(&e));
                 self.status = StatusMessage::error(tr("git.pr.failed"));
             }
         }
@@ -694,7 +694,7 @@ impl State {
             return;
         };
         if url.starts_with("http") {
-            (self.term.link_opener)(&url);
+            (self.terms.term.link_opener)(&url);
         }
     }
 
@@ -706,7 +706,7 @@ impl State {
         self.status = StatusMessage::from(if self.clipboard_set(&url) {
             tr("git.pr.url_copied")
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
     }
 }
@@ -784,12 +784,12 @@ mod tests {
 
     #[test]
     fn an_agent_reply_fills_the_title_and_description() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-pr-ai", "reply");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-pr-ai", "reply");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.new_session();
         let index = state.active_index();
         let reply = lumen_core::session::Msg::assistant("feat: add search\n\nSearches the index.");
-        state.sessions[index].messages.push(reply);
+        state.chats.sessions[index].messages.push(reply);
         state.scm.depth.pr = Some(PrDialog {
             title: "Topic".to_owned(),
             reviewers: String::new(),
@@ -804,7 +804,7 @@ mod tests {
             error: None,
             created: None,
             generated: true,
-            drafting: Some(Some((state.sessions[index].id.clone(), 0))),
+            drafting: Some(Some((state.chats.sessions[index].id.clone(), 0))),
         });
         assert!(state.scm_poll_ai_pr());
         let dialog = state.scm.depth.pr.as_ref();

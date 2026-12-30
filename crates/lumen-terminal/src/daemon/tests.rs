@@ -1,17 +1,19 @@
 //! Real daemon over a real socket: attach, detach, reattach, close, shutdown, idle exit, auth
 //! and protocol mismatch, and the agent sessions over pipes.
 
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::agent::{self, AgentEvent, AgentProgram, AgentSession};
 use super::proto::{self, Request, Response};
 use super::server::{ServerConfig, run_with};
 use super::{PersistTarget, Program, kill_session, shutdown, socket_path, status};
 use crate::terminal::{TerminalConfig, TerminalSession};
-use crate::testutil::{is_pid_alive, short_temp_dir, wait_for};
+use lumen_common::testutil::{is_pid_alive, short_temp_dir, wait_for};
 
 fn fast() -> ServerConfig {
     ServerConfig {
@@ -215,23 +217,144 @@ fn the_socket_is_private_and_a_wrong_token_is_refused() {
     assert_eq!(mode(&dir.join("ptyd")).ok(), Some(0o700));
     assert_eq!(mode(&dir.join("ptyd").join("token")).ok(), Some(0o600));
 
-    let mut stream = UnixStream::connect(socket_path(&dir)).expect("connect");
-    proto::write_json(
-        &mut stream,
-        &Request::Hello {
-            proto: proto::PROTO_VERSION,
-            build: "test".to_owned(),
-            token: "guess".to_owned(),
-        },
-    )
-    .expect("hello");
-    let answer = proto::read_json::<Response>(&mut stream).expect("answer");
-    assert!(matches!(answer, Response::Err { .. }), "got {answer:?}");
+    let right = std::fs::read_to_string(dir.join("ptyd").join("token")).expect("token");
+    let hello = |token: String| {
+        let mut stream = UnixStream::connect(socket_path(&dir)).expect("connect");
+        proto::write_json(
+            &mut stream,
+            &Request::Hello {
+                proto: proto::PROTO_VERSION,
+                build: "test".to_owned(),
+                token,
+            },
+        )
+        .expect("hello");
+        proto::read_json::<Response>(&mut stream).expect("answer")
+    };
+    // Another token, a part of the right one, and the right one with more after it.
+    let near_misses = [
+        "guess".to_owned(),
+        String::new(),
+        right[..right.len() - 1].to_owned(),
+        format!("{right}0"),
+    ];
+    for token in near_misses {
+        let answer = hello(token);
+        assert!(matches!(answer, Response::Err { .. }), "got {answer:?}");
+    }
+    let answer = hello(right);
+    assert!(matches!(answer, Response::Hello { .. }), "got {answer:?}");
     // Without a hello nothing is served either.
     let mut silent = UnixStream::connect(socket_path(&dir)).expect("connect");
     proto::write_json(&mut silent, &Request::List).expect("list");
     assert!(proto::read_json::<Response>(&mut silent).is_err());
 
+    shutdown(&dir).expect("shutdown");
+    assert!(server.join().expect("daemon thread").is_ok());
+}
+
+#[test]
+fn a_daemon_shell_gets_the_apps_environment_but_no_outer_lumens_token() {
+    let app = [
+        ("ANTHROPIC_API_KEY", "user-key"),
+        ("LUMEN_AGENT_HOOK_TOKEN", "outer-hook"),
+        ("LUMEN_ASKPASS", "127.0.0.1:1#outer"),
+        ("MY_PROJECT_VAR", "kept"),
+        ("=C:", "C:\\"),
+    ]
+    .map(|(name, value)| (name.into(), value.into()));
+    let (vars, raw) =
+        super::client::session_env(app.into_iter(), &[("LUMEN_AGENT_HOOK_TOKEN", "this-app")]);
+    assert!(raw.is_empty(), "{raw:?}");
+    let got: Vec<(&str, &str)> = vars
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("ANTHROPIC_API_KEY", "user-key"),
+            ("MY_PROJECT_VAR", "kept"),
+            ("LUMEN_AGENT_HOOK_TOKEN", "this-app"),
+        ]
+    );
+}
+
+#[test]
+fn a_daemon_shell_gets_none_of_lumens_own_credentials() {
+    let dir = short_temp_dir();
+    let server = {
+        let data = dir.to_path_buf();
+        std::thread::spawn(move || run_with(&data, fast()))
+    };
+    wait_socket(&dir);
+    let cwd = dir.to_path_buf();
+    let run = Program {
+        cwd: &cwd,
+        program: "/bin/sh",
+        args: &[
+            "-c",
+            "echo \"got:${LUMEN_REMOTE_PASSWORD-none}:${LUMEN_GITEA_TOKEN-none}:\
+             ${LUMEN_UPDATE_KEY-none}:${MY_PROJECT_VAR-none}.\"; exec cat",
+        ],
+        env: &[],
+        rows: 12,
+        cols: 60,
+    };
+    let app = [
+        "LUMEN_REMOTE_PASSWORD",
+        "LUMEN_GITEA_TOKEN",
+        "LUMEN_UPDATE_KEY",
+        "MY_PROJECT_VAR",
+    ]
+    .map(|name| (OsString::from(name), OsString::from("set")));
+    let config = TerminalConfig::default();
+    let parts =
+        super::client::spawn_parts_from(&target(&dir, "secrets"), &run, config, app.into_iter())
+            .expect("spawn");
+    let mut session =
+        TerminalSession::from_parts(parts, run.rows, run.cols, config).expect("session");
+    wait_text(&mut session, "got:none:none:none:set.");
+    session.kill();
+    drop(session);
+    shutdown(&dir).expect("shutdown");
+    assert!(server.join().expect("daemon thread").is_ok());
+}
+
+#[test]
+fn a_daemon_shell_gets_variables_that_are_not_unicode() {
+    let dir = short_temp_dir();
+    let server = {
+        let data = dir.to_path_buf();
+        std::thread::spawn(move || run_with(&data, fast()))
+    };
+    wait_socket(&dir);
+    let cwd = dir.to_path_buf();
+    let run = Program {
+        cwd: &cwd,
+        program: "/bin/sh",
+        args: &[
+            "-c",
+            "printf %s \"$LUMEN_TEST_RAW\" | od -An -tx1 | tr -d ' '; exec cat",
+        ],
+        env: &[],
+        rows: 12,
+        cols: 60,
+    };
+    // Only the request can carry it: the daemon's own environment does not have it.
+    let app = [(
+        OsString::from("LUMEN_TEST_RAW"),
+        OsString::from_vec(b"a\xffb".to_vec()),
+    )];
+    let config = TerminalConfig::default();
+    let parts =
+        super::client::spawn_parts_from(&target(&dir, "raw"), &run, config, app.into_iter())
+            .expect("spawn");
+    let mut session =
+        TerminalSession::from_parts(parts, run.rows, run.cols, config).expect("session");
+    wait_text(&mut session, "61ff62");
+    session.kill();
+    drop(session);
     shutdown(&dir).expect("shutdown");
     assert!(server.join().expect("daemon thread").is_ok());
 }
@@ -336,6 +459,118 @@ fn a_client_from_before_an_update_is_answered_in_its_own_protocol() {
         "got {answer:?}"
     );
     drop(stream);
+    stop_daemon(&dir, server);
+}
+
+/// A client that joins `key` over a bare socket and reads only when the test does.
+fn raw_attach(dir: &Path, key: &str) -> UnixStream {
+    let token = std::fs::read_to_string(dir.join("ptyd").join("token")).expect("token");
+    let mut stream = UnixStream::connect(socket_path(dir)).expect("connect");
+    let hello = Request::Hello {
+        proto: proto::PROTO_VERSION,
+        build: "test".to_owned(),
+        token: token.trim().to_owned(),
+    };
+    proto::write_json(&mut stream, &hello).expect("hello");
+    proto::read_json::<Response>(&mut stream).expect("answer");
+    let attach = Request::Attach {
+        key: key.to_owned(),
+        rows: 12,
+        cols: 60,
+    };
+    proto::write_json(&mut stream, &attach).expect("attach");
+    stream
+}
+
+/// Start the shell script `script` as the terminal `key` and leave it detached.
+fn start_detached_shell(dir: &Path, key: &str, script: &str) {
+    let cwd = dir.to_path_buf();
+    let run = Program {
+        cwd: &cwd,
+        program: "/bin/sh",
+        args: &["-c", script],
+        env: &[],
+        rows: 12,
+        cols: 60,
+    };
+    let session =
+        TerminalSession::spawn_persistent(&target(dir, key), &run, TerminalConfig::default())
+            .expect("daemon spawn");
+    wait_for("the daemon's session", || {
+        status(dir).is_ok_and(|report| report.sessions.len() == 1)
+    });
+    drop(session);
+}
+
+#[test]
+fn a_takeover_from_a_stalled_client_gets_output_at_once() {
+    let dir = short_temp_dir();
+    let server = daemon(&dir, fast());
+    start_detached_shell(&dir, "pane-1", "exec seq -f %.0f 1 1000000000");
+    let stalled = raw_attach(&dir, "pane-1");
+    // Long enough for the socket and the queue behind it to fill.
+    std::thread::sleep(Duration::from_secs(1));
+
+    let started = Instant::now();
+    let mut second = TerminalSession::attach_persistent(
+        &target(&dir, "pane-1"),
+        (12, 60),
+        TerminalConfig::default(),
+    )
+    .expect("take over");
+    let newest = |session: &mut TerminalSession| {
+        text(session)
+            .lines()
+            .filter_map(|line| line.trim().parse::<u64>().ok())
+            .max()
+            .unwrap_or(0)
+    };
+    wait_for("the replay", || newest(&mut second) > 0);
+    let replayed = newest(&mut second);
+    // Far past the replayed screen: only live output gets there.
+    wait_for("live output", || newest(&mut second) > replayed + 100_000);
+    // Well under the write timeout that would otherwise free the reader.
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "output took {:?}",
+        started.elapsed()
+    );
+    second.kill();
+    drop((second, stalled));
+    stop_daemon(&dir, server);
+}
+
+#[test]
+fn a_stalled_client_still_gets_the_tail_of_a_last_burst() {
+    const LAST: u32 = 80_000;
+    let dir = short_temp_dir();
+    let server = daemon(&dir, fast());
+    start_detached_shell(&dir, "pane-1", &format!("read go; seq 1 {LAST}"));
+    let mut client = raw_attach(&dir, "pane-1");
+    proto::write_bytes(&mut client, true, b"go\n").expect("input");
+    // Past the exit grace, with the shell's last output still on its way.
+    std::thread::sleep(Duration::from_secs(2));
+    client
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .expect("timeout");
+    let mut bytes = Vec::new();
+    loop {
+        match proto::read_frame(&mut client).expect("frame") {
+            proto::Frame::Output(more) => bytes.extend(more),
+            proto::Frame::Json(body) => {
+                if matches!(serde_json::from_slice(&body), Ok(Response::Exit { .. })) {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(
+        text.split_whitespace().last() == Some(&LAST.to_string()),
+        "the tail is missing: {:?}",
+        &text[text.len().saturating_sub(80)..]
+    );
     stop_daemon(&dir, server);
 }
 

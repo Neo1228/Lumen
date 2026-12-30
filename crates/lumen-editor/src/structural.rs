@@ -341,11 +341,7 @@ pub fn outline(grammar: Grammar, source: &str) -> Vec<Symbol> {
 
 fn short(text: &str) -> String {
     let flat: Vec<&str> = text.split_whitespace().collect();
-    let flat = flat.join(" ");
-    match flat.char_indices().nth(MAX_NAME_CHARS) {
-        Some((at, _)) => format!("{}…", &flat[..at]),
-        None => flat,
-    }
+    lumen_common::text::truncate_chars(&flat.join(" "), MAX_NAME_CHARS, "\u{2026}")
 }
 
 fn field_text(node: &Node<'_, StrDoc<Grammar>>, field: &str) -> Option<String> {

@@ -194,7 +194,7 @@ fn verified_webhook_inbox_events_start_the_bot_on_tick() {
     let event = lumen_bots::webhooks::WebhookEvent {
         at: 10,
         bot_id: bot.id.clone(),
-        hook_id: hook.id.clone(),
+        hook_id: hook.id,
         provider: bots::WebhookProvider::GitHub,
         event: "pull_request".into(),
         delivery: "d-1".into(),
@@ -215,14 +215,14 @@ fn verified_webhook_inbox_events_start_the_bot_on_tick() {
         })
     );
     // A rejected event (hook event filter mismatch) is dropped without a run.
-    let mut other = event.clone();
+    let mut other = event;
     other.event = "push".into();
     std::fs::write(
         &inbox,
         format!("{}\n", lumen_bots::webhooks::encode_event(&other)),
     )
     .expect("write");
-    state.bots.bots[0].webhooks[0].events = vec!["pull_request".into()];
+    state.automation.bots.bots[0].webhooks[0].events = vec!["pull_request".into()];
     std::thread::sleep(Duration::from_millis(750));
     state.tick();
     assert!(!inbox.exists());
@@ -269,9 +269,9 @@ fn a_webhook_run_cut_short_by_a_crash_is_listed_as_interrupted_and_not_run_again
     held.clear();
     state.tick();
     let listed = state.bots_events(&bot.id);
-    let note = i18n::tr_args(
+    let note = lumen_i18n::tr_args(
         "surfaces.webhook.interrupted",
-        &[("event", i18n::Arg::Str("GitHub pull_request"))],
+        &[("event", lumen_i18n::Arg::Str("GitHub pull_request"))],
     );
     assert!(
         listed

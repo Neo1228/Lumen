@@ -30,7 +30,7 @@ fn registry(version: &'static str) -> (Endpoints, Arc<AtomicUsize>) {
         for stream in listener.incoming().flatten() {
             counter.fetch_add(1, Ordering::SeqCst);
             let mut stream = stream;
-            let _ = lumen_core::testutil::read_http_request(&mut stream);
+            let _ = lumen_common::testutil::read_http_request(&mut stream);
             let body = format!("{{\"version\":\"{version}\",\"tag_name\":\"{version}\"}}");
             let reply = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -51,13 +51,13 @@ fn registry(version: &'static str) -> (Endpoints, Arc<AtomicUsize>) {
 
 /// The startup detection of the real PATH must finish before a test sets statuses.
 fn settle_detection(state: &mut State) {
-    wait_for(state, |s| !s.agent_launch.detecting);
+    wait_for(state, |s| !s.fleet.agent_launch.detecting);
 }
 
 #[cfg(unix)]
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    lumen_core::testutil::write_script(&path, body);
+    lumen_common::testutil::write_script(&path, body);
     path
 }
 
@@ -93,7 +93,7 @@ fn install_asks_first_runs_in_a_terminal_tab_and_detects_the_new_agent() {
     );
     state.set_maintain_plan_for_test(CommandPlan {
         kind: CommandKind::Install,
-        display: prompt.command.clone(),
+        display: prompt.command,
         program: installer.to_string_lossy().into_owned(),
         args: Vec::new(),
         via_shell: false,
@@ -228,11 +228,11 @@ mod surface {
         );
         assert!(state.agent_chat_available("gemini"));
         assert!(!state.agent_chat_available("aider"));
-        let sessions_before = state.sessions.len();
+        let sessions_before = state.chats.sessions.len();
         state.set_agent_default_surface(AgentSurface::Chat);
         assert!(state.open_agent("gemini", None, Some("say hi")));
-        assert_eq!(state.provider, "acp-gemini");
-        assert_eq!(state.sessions.len(), sessions_before + 1);
+        assert_eq!(state.models.provider, "acp-gemini");
+        assert_eq!(state.chats.sessions.len(), sessions_before + 1);
         wait_for(&mut state, |_| !seen.lock().expect("lock").is_empty());
         let requests = seen.lock().expect("lock");
         assert_eq!(requests[0].provider, "acp-gemini");

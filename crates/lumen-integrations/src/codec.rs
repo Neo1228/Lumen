@@ -2,70 +2,12 @@
 //! (HTTP Basic auth, query strings) clients.
 
 use crate::error::IntegrationsError;
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
 
-const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Standard padded base64.
-pub(crate) fn base64_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let bits = chunk.iter().enumerate().fold(0u32, |acc, (i, &byte)| {
-            acc | u32::from(byte) << (16 - 8 * i)
-        });
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(
-                    BASE64_TABLE[(bits >> (18 - 6 * i) & 0x3f) as usize],
-                ));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
-fn base64_value(byte: u8) -> Result<u8, IntegrationsError> {
-    match byte {
-        b'A'..=b'Z' => Ok(byte - b'A'),
-        b'a'..=b'z' => Ok(byte - b'a' + 26),
-        b'0'..=b'9' => Ok(byte - b'0' + 52),
-        b'+' => Ok(62),
-        b'/' => Ok(63),
-        other => Err(format!("invalid base64 character {:?}", other as char).into()),
-    }
-}
+pub(crate) use lumen_common::base64::encode as base64_encode;
 
 /// Strict padded base64 decode; ASCII whitespace is ignored.
 pub(crate) fn base64_decode(input: &str) -> Result<Vec<u8>, IntegrationsError> {
-    let cleaned: Vec<u8> = input
-        .bytes()
-        .filter(|byte| !byte.is_ascii_whitespace())
-        .collect();
-    if !cleaned.len().is_multiple_of(4) {
-        return Err(format!(
-            "invalid base64 length {} (must be a multiple of 4)",
-            cleaned.len()
-        )
-        .into());
-    }
-    let quads = cleaned.len() / 4;
-    let mut out = Vec::with_capacity(quads * 3);
-    for (index, quad) in cleaned.as_chunks::<4>().0.iter().enumerate() {
-        let pad = quad.iter().rev().take_while(|&&byte| byte == b'=').count();
-        if pad > 2 || (pad > 0 && index + 1 != quads) {
-            return Err("invalid base64 padding".to_owned().into());
-        }
-        let mut bits = 0u32;
-        for &byte in &quad[..4 - pad] {
-            bits = bits << 6 | u32::from(base64_value(byte)?);
-        }
-        bits <<= 6 * pad;
-        out.extend_from_slice(&bits.to_be_bytes()[1..4 - pad]);
-    }
-    Ok(out)
+    lumen_common::base64::decode_checked(input).map_err(|err| err.to_string().into())
 }
 
 /// SHA-1 digest (RFC 3174); only used for the WebSocket accept key.
@@ -122,39 +64,15 @@ pub(crate) fn sha1(data: &[u8]) -> [u8; 20] {
     out
 }
 
-/// OS-seeded random bytes without `/dev/urandom` (so also on Windows): every
-/// `RandomState` carries fresh per-process random SipHash keys.
-pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
-    let mut out = [0u8; N];
-    for chunk in out.chunks_mut(8) {
-        let word = RandomState::new().build_hasher().finish().to_le_bytes();
-        chunk.copy_from_slice(&word[..chunk.len()]);
-    }
-    out
-}
-
 /// RFC 3986 percent-encoding of everything but unreserved characters.
 pub(crate) fn percent_encode(input: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::with_capacity(input.len() * 3);
-    for byte in input.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(byte));
-            }
-            _ => {
-                out.push('%');
-                out.push(char::from(HEX[usize::from(byte >> 4)]));
-                out.push(char::from(HEX[usize::from(byte & 0x0f)]));
-            }
-        }
-    }
-    out
+    lumen_common::percent::encode(input, b"")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lumen_common::random::bytes as random_bytes;
 
     #[test]
     fn base64_known_vectors_and_roundtrip_for_every_tail_length() -> Result<(), String> {

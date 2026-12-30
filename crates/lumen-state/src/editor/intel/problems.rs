@@ -5,19 +5,19 @@ use std::path::{Path, PathBuf};
 use lumen_core::textfield::boundary;
 use lumen_editor::lsp::position_to_offset;
 
-use super::helpers::line_col_of;
 use super::model::ProblemRow;
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_editor::intel::line_col_of;
 
 impl State {
     // ---- problems ------------------------------------------------------------------------------
 
     /// The problems of the open file first, then those the server found in other files.
     pub fn editor_problems(&self) -> Vec<ProblemRow> {
-        let enc = self.tools.lsp_encoding;
+        let enc = self.code.tools.lsp_encoding;
         let mut rows: Vec<ProblemRow> = Vec::new();
-        if let Some(editor) = self.editor.as_ref() {
+        if let Some(editor) = self.code.editor.as_ref() {
             rows.extend(self.editor_diagnostics().map(|diag| {
                 let at = position_to_offset(&editor.text, diag.line, diag.character, enc);
                 let (line, column) = line_col_of(&editor.text, at);
@@ -26,6 +26,7 @@ impl State {
         }
         rows.sort_by_key(|row| (row.severity, row.line, row.column));
         let mut others: Vec<ProblemRow> = self
+            .code
             .lsp_diagnostics
             .iter()
             .filter(|diag| !self.is_open_file_path(&diag.path))
@@ -47,7 +48,7 @@ impl State {
 
     /// Whether a diagnostic path (relative or absolute) names the file in the editor.
     fn is_open_file_path(&self, path: &str) -> bool {
-        self.editor.as_ref().is_some_and(|editor| {
+        self.code.editor.as_ref().is_some_and(|editor| {
             path == editor.path
                 || path.ends_with(&format!("/{}", editor.path))
                 || editor.path.ends_with(&format!("/{path}"))
@@ -55,11 +56,11 @@ impl State {
     }
 
     pub fn problems_open(&self) -> bool {
-        self.tools.problems_open
+        self.code.tools.problems_open
     }
 
     pub fn toggle_problems(&mut self) {
-        self.tools.problems_open = !self.tools.problems_open;
+        self.code.tools.problems_open = !self.code.tools.problems_open;
     }
 
     /// Put the caret on problem `index` of [`Self::editor_problems`], opening its file first when
@@ -73,7 +74,7 @@ impl State {
             let path = if Path::new(&row.file).is_absolute() {
                 PathBuf::from(&row.file)
             } else {
-                self.cwd.join(&row.file)
+                self.ws.cwd.join(&row.file)
             };
             let (line, column) = (row.line, row.column);
             self.open_location(
@@ -84,7 +85,7 @@ impl State {
             );
             return;
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let mut start = 0;
@@ -95,20 +96,20 @@ impl State {
         }
         let at = boundary::at_column(&editor.text, start, row.column);
         self.set_caret(at);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.arg0_arg1_arg2_2",
             &[
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.line + 1))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.line + 1))),
                 ),
                 (
                     "arg1",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.column + 1))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.column + 1))),
                 ),
                 (
                     "arg2",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.message))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.message))),
                 ),
             ],
         ));

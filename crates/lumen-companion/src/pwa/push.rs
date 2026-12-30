@@ -301,15 +301,7 @@ fn open_url(session: Option<&str>) -> String {
     let Some(session) = session.filter(|id| !id.is_empty()) else {
         return "/".to_owned();
     };
-    let mut url = "/?session=".to_owned();
-    for byte in session.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            url.push(char::from(byte));
-        } else {
-            url.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    url
+    format!("/?session={}", lumen_common::percent::encode(session, b""))
 }
 
 /// Send `title` and `body` to every paired device that subscribed, opening `session` when

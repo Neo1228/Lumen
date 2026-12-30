@@ -3,18 +3,21 @@
 //! per-workspace floating session, so minimizing keeps it running.
 
 use crate::icons::AppIcon;
+use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::terminal::terminal_body_with;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::RADIUS_CHIP;
-use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, FS_SMALL, edges, muted, over, red, wash};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, FS_SMALL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, edges,
+    muted, over, red, wash,
+};
+use crate::view::theme::{Elevation, RADIUS_CHIP};
 use crate::view::theme::{FS_MD, ICON_MD, RADIUS_MD, RADIUS_SM, RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
-use crate::view::widgets::{icon_button, is_hovered, overlay_root, spacer};
-use lumen_framework::{Shadow, ShadowLayer};
+use crate::view::widgets::{elevate, icon_button, is_hovered, overlay_root, spacer};
 
 const HEADER_H: f32 = 36.0;
 const BODY_PAD: f32 = 0.0;
@@ -60,7 +63,8 @@ pub(in crate::view) fn floating_terminal_overlay(
         .fill(t().background)
         .border(over(t().floating_border, t().card), 1.0)
         .radius(PANEL_RADIUS)
-        .shadow(floating_shadow())
+        .shadow(Elevation::Floating.shadow())
+        .enter(crate::view::widgets::enter::dialog("floating.panel"))
         .clip_rounded()
         .child(header)
         .child(
@@ -140,19 +144,15 @@ pub(in crate::view) fn floating_terminal_overlay(
                 bounds.height - CORNER_REACH,
             ));
     }
-    Some(root.child(panel))
-}
-
-/// The panel's two stacked box shadows. Light: `0 4px 12px rgba(0,0,0,.16), 0 24px 64px
-/// rgba(0,0,0,.32)`; dark: `0 8px 20px rgba(0,0,0,.35), 0 28px 72px rgba(0,0,0,.58)`.
-fn floating_shadow() -> Shadow {
-    let layer =
-        |dy, blur, alpha| ShadowLayer::new(0.0, dy, blur, 0.0, crate::view::brand::black(alpha));
-    if t().dark {
-        Shadow::new(&[layer(8.0, 20.0, 89), layer(28.0, 72.0, 148)])
-    } else {
-        Shadow::new(&[layer(4.0, 12.0, 41), layer(24.0, 64.0, 82)])
-    }
+    let layers = elevate(
+        Elevation::Floating,
+        bounds.left,
+        bounds.top,
+        bounds.width,
+        bounds.height,
+        PANEL_RADIUS,
+    );
+    Some(root.children(layers).child(panel))
 }
 
 fn resize_handle(key: &str, w: f32, h: f32, x: f32, y: f32) -> El {
@@ -208,7 +208,7 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
     ];
     let mut column = col()
         .size(Size::Fixed(column_w), Size::Fixed(5.0 * 32.0 + 4.0 * 6.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center);
     for (index, (key, icon, label_id, shortcut_id)) in entries.into_iter().enumerate() {
         let label = tr(label_id);
@@ -224,18 +224,18 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
             Color::TRANSPARENT
         };
         let mut chips = row()
-            .gap(4.0)
+            .gap(SPACE_XS)
             .align(Align::Center)
             .size(Size::Fixed(keys_w), Size::Fixed(22.0));
         for part in &keys {
             chips = chips.child(shortcut_keycap(part));
         }
-        let mut action = crate::view::widgets::press::Pressable::new(key.to_owned(), label.clone())
+        let mut action = crate::view::widgets::press::Pressable::new(key.to_owned(), label)
             .frame(row())
             .size(Size::Fixed(column_w), Size::Fixed(32.0))
             .radius(RADIUS_SM)
-            .padding(Edges::xy(12.0, 0.0))
-            .gap(10.0)
+            .padding(Edges::xy(SPACE_XL, 0.0))
+            .gap(SPACE_LG)
             .align(Align::Center)
             .fill(fill);
         action = match index {
@@ -350,7 +350,7 @@ fn floating_header(state: &State, width: f32) -> El {
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .fill(t().card)
-        .padding(edges(8.0, 0.0, 13.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_XL + HAIRLINE, 0.0))
         .gap(gap)
         .align(Align::Center)
         .on_press(|_: &mut State| {});
@@ -370,8 +370,8 @@ fn floating_header(state: &State, width: f32) -> El {
             .build(
                 row()
                     .size(Size::Fixed(w), Size::Fixed(28.0))
-                    .padding(Edges::xy(8.0, 0.0))
-                    .gap(6.0)
+                    .padding(Edges::xy(SPACE_MD, 0.0))
+                    .gap(SPACE_SM)
                     .radius(RADIUS_SM)
                     .align(Align::Center),
                 move |s: &mut State| {
@@ -400,7 +400,7 @@ fn floating_header(state: &State, width: f32) -> El {
             AppIcon::Plus,
             "floating.new_tab",
             &tr("terminal.new_tab"),
-            14.0,
+            ICON_MD,
             muted(),
         )
         .on_press(|s: &mut State| {

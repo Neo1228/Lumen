@@ -1,5 +1,6 @@
 //! Small pure helpers shared by the state modules.
 
+use lumen_common::host::home_dir;
 use std::path::{Path, PathBuf};
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -124,38 +125,15 @@ pub(super) fn truncate_output(text: &str, max_chars: usize) -> String {
     lumen_core::textutil::truncate_with(text, max_chars, "\n… [truncated]")
 }
 
-/// The user's home directory: `HOME`, or `USERPROFILE` on Windows.
-pub(super) fn home_dir() -> Option<PathBuf> {
-    lumen_core::proc::home_dir()
-}
-
-/// `path` with a leading `home` replaced by `~`. Matches whole path components, so
-/// `/Users/ann2` is not shown as `~2` for the home `/Users/ann`.
-pub(super) fn tilde_display(path: &Path, home: Option<&Path>) -> String {
-    if let Some(home) = home
-        && !home.as_os_str().is_empty()
-        && let Ok(rest) = path.strip_prefix(home)
-    {
-        return if rest.as_os_str().is_empty() {
-            "~".to_owned()
-        } else {
-            format!("~/{}", rest.to_string_lossy().replace('\\', "/"))
-        };
-    }
-    path.to_string_lossy().into_owned()
-}
-
 pub(super) fn expand_tilde(input: &str) -> PathBuf {
     let home = home_dir();
     if input == "~" {
         return home.unwrap_or_else(|| PathBuf::from("."));
     }
-    if let Some(rest) = input
-        .strip_prefix("~/")
-        .or_else(|| cfg!(windows).then(|| input.strip_prefix("~\\")).flatten())
-        && let Some(home) = home
-    {
-        return home.join(rest);
+    // `~\` names a home folder only on Windows.
+    if !cfg!(windows) && input.starts_with("~\\") {
+        return PathBuf::from(input);
     }
-    PathBuf::from(input)
+    lumen_common::paths::expand_tilde(input, home.as_deref())
+        .unwrap_or_else(|| PathBuf::from(input))
 }

@@ -9,7 +9,7 @@ use crate::*;
 
 fn fake_cli(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    lumen_core::testutil::write_script(&path, body);
+    lumen_common::testutil::write_script(&path, body);
     path
 }
 
@@ -87,7 +87,7 @@ fn claude_account_signs_in_isolated_becomes_active_and_applies_to_launches() {
     assert!(rows.len() == 1 && rows[0].active && rows[0].signed_in);
     drop(reloaded);
     // Removing deletes the folder and returns to the default.
-    let mut state = State::new_with_data_dir(data.clone());
+    let mut state = State::new_with_data_dir(data);
     state.cli_account_remove(CliKind::Claude, "claude-1");
     state.cli_account_remove(CliKind::Claude, "claude-1");
     assert!(!home.exists());

@@ -80,7 +80,7 @@ fn copy_entry(src: &Path, dst: &Path, cancel: &AtomicBool, done: &AtomicU64) -> 
         #[cfg(unix)]
         std::os::unix::fs::symlink(fs::read_link(src)?, dst)?;
         #[cfg(not(unix))]
-        return Err(io::Error::other(crate::i18n::tr(
+        return Err(io::Error::other(lumen_i18n::tr(
             "korean.msg.links_are_not_copied_on_this_system",
         )));
     } else if meta.is_dir() {
@@ -107,14 +107,14 @@ impl State {
         let done = Arc::new(AtomicU64::new(0));
         let (job_cancel, job_done) = (Arc::clone(&cancel), Arc::clone(&done));
         let job = Job::spawn(move || work(&job_cancel, &job_done));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(describe(&kind)))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(describe(&kind)))),
             )],
         ));
-        self.file_jobs.push(FileJob {
+        self.files.file_jobs.push(FileJob {
             kind,
             job,
             cancel,
@@ -125,34 +125,34 @@ impl State {
 
     /// Cancel every running file job (Esc, `/cancel`). True when one was running.
     pub fn cancel_file_jobs(&mut self) -> bool {
-        for job in &self.file_jobs {
+        for job in &self.files.file_jobs {
             job.cancel.store(true, Ordering::Relaxed);
         }
-        !self.file_jobs.is_empty()
+        !self.files.file_jobs.is_empty()
     }
 
     /// Show progress and land finished jobs. True when anything changed.
     pub(crate) fn poll_file_jobs(&mut self) -> bool {
         let mut changed = false;
         let mut finished = Vec::new();
-        for (index, job) in self.file_jobs.iter_mut().enumerate() {
+        for (index, job) in self.files.file_jobs.iter_mut().enumerate() {
             match job.job.poll() {
                 JobPoll::Pending => {
                     let count = job.done.load(Ordering::Relaxed);
                     if count != job.shown_count {
                         job.shown_count = count;
-                        self.status = StatusMessage::info(crate::i18n::tr_args(
+                        self.status = StatusMessage::info(lumen_i18n::tr_args(
                             "state.msg.arg0_count_items",
                             &[
                                 (
                                     "arg0",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                         &(describe(&job.kind)),
                                     )),
                                 ),
                                 (
                                     "count",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                                 ),
                             ],
                         ));
@@ -164,7 +164,7 @@ impl State {
             }
         }
         for (index, result) in finished.into_iter().rev() {
-            let job = self.file_jobs.remove(index);
+            let job = self.files.file_jobs.remove(index);
             let count = job.done.load(Ordering::Relaxed);
             changed = true;
             self.land_file_job(&job.kind, count, result);
@@ -180,136 +180,130 @@ impl State {
         let cancelled = |err: &io::Error| err.kind() == io::ErrorKind::Interrupted;
         match (kind, result) {
             (FileJobKind::Delete { shown }, Some(Ok(()))) => {
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "state.msg.deleted_shown",
                     &[(
                         "shown",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                     )],
                 ));
                 self.record_job_done(
-                    &crate::i18n::tr_args(
+                    &lumen_i18n::tr_args(
                         "state.msg.deleted_shown",
                         &[(
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         )],
                     ),
-                    &crate::i18n::tr_args(
+                    &lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.count_items_removed",
                         &[(
                             "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         )],
                     ),
                 );
             }
             (FileJobKind::Delete { shown }, Some(Err(err))) if cancelled(&err) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "a11y_i18n.plural.state.msg.cancelled_count_items_of_shown_were_already_deleted",
                     &[
                         (
                             "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         ),
                         (
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         ),
                     ],
                 ));
             }
             (FileJobKind::Delete { shown }, Some(Err(err))) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_delete_shown_err",
                     &[
                         (
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         ),
-                        (
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        ),
+                        ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                     ],
                 ));
                 self.record_error(
-                    &crate::i18n::tr_args(
+                    &lumen_i18n::tr_args(
                         "state.msg.could_not_delete_shown",
                         &[(
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         )],
                     ),
                     &err.to_string(),
                 );
             }
             (FileJobKind::Copy { shown, .. }, Some(Ok(()))) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.duplicated_to_shown",
                     &[(
                         "shown",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                     )],
                 ));
                 self.record_job_done(
-                    &crate::i18n::tr_args(
+                    &lumen_i18n::tr_args(
                         "state.msg.duplicated_to_shown",
                         &[(
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         )],
                     ),
-                    &crate::i18n::tr_args(
+                    &lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.count_items_copied",
                         &[(
                             "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         )],
                     ),
                 );
             }
             (FileJobKind::Copy { shown, .. }, Some(Err(err))) if cancelled(&err) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.cancelled_shown_was_not_created",
                     &[(
                         "shown",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                     )],
                 ));
             }
             (FileJobKind::Copy { shown, .. }, Some(Err(err))) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_duplicate_to_shown_err",
                     &[
                         (
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         ),
-                        (
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        ),
+                        ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                     ],
                 ));
                 self.record_error(
-                    &crate::i18n::tr_args(
+                    &lumen_i18n::tr_args(
                         "state.msg.could_not_duplicate_to_shown",
                         &[(
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         )],
                     ),
                     &err.to_string(),
                 );
             }
             (_, None) => {
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.a_file_operation_stopped_unexpectedly",
                 ));
                 self.record_error(
-                    &crate::i18n::tr("state.msg.file_operation_failed"),
-                    &crate::i18n::tr("state.msg.a_file_operation_stopped_unexpectedly_2"),
+                    &lumen_i18n::tr("state.msg.file_operation_failed"),
+                    &lumen_i18n::tr("state.msg.a_file_operation_stopped_unexpectedly_2"),
                 );
             }
         }
@@ -319,18 +313,18 @@ impl State {
 
 fn describe(kind: &FileJobKind) -> String {
     match kind {
-        FileJobKind::Delete { shown } => crate::i18n::tr_args(
+        FileJobKind::Delete { shown } => lumen_i18n::tr_args(
             "state.msg.deleting_shown",
             &[(
                 "shown",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
             )],
         ),
-        FileJobKind::Copy { shown, .. } => crate::i18n::tr_args(
+        FileJobKind::Copy { shown, .. } => lumen_i18n::tr_args(
             "state.msg.copying_to_shown",
             &[(
                 "shown",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
             )],
         ),
     }

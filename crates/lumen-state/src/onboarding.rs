@@ -175,8 +175,8 @@ impl OnboardingState {
 impl State {
     /// The folder chosen in the system chooser replaces whatever the field held.
     pub(crate) fn onboarding_folder_picked(&mut self, path: &str) {
-        self.onboarding.folder = folder_field(path);
-        self.onboarding.folder_error = None;
+        self.app.onboarding.folder = folder_field(path);
+        self.app.onboarding.folder_error = None;
     }
 }
 
@@ -199,10 +199,10 @@ fn project_prefill(cwd: &Path) -> String {
 fn expand_path(raw: &str, cwd: &Path) -> PathBuf {
     let trimmed = raw.trim();
     if trimmed == "~" {
-        return crate::util::home_dir().unwrap_or_else(|| PathBuf::from("~"));
+        return lumen_common::host::home_dir().unwrap_or_else(|| PathBuf::from("~"));
     }
     if let Some(tail) = trimmed.strip_prefix("~/")
-        && let Some(home) = crate::util::home_dir()
+        && let Some(home) = lumen_common::host::home_dir()
     {
         return home.join(tail);
     }
@@ -218,35 +218,35 @@ impl State {
     /// The onboarding flow state.
     #[must_use]
     pub fn onboarding(&self) -> &OnboardingState {
-        &self.onboarding
+        &self.app.onboarding
     }
 
     /// True while the first-run card covers the workspace.
     #[must_use]
     pub fn onboarding_visible(&self) -> bool {
-        self.onboarding.active && !self.onboarding.away && self.crash_report.is_none()
+        self.app.onboarding.active && !self.app.onboarding.away && self.app.crash_report.is_none()
     }
 
     /// True while the flow is open but aside, offering the way back.
     #[must_use]
     pub fn onboarding_away(&self) -> bool {
-        self.onboarding.active && self.onboarding.away && self.crash_report.is_none()
+        self.app.onboarding.active && self.app.onboarding.away && self.app.crash_report.is_none()
     }
 
     /// Put the card aside without ending the flow.
     pub(crate) fn onboarding_step_aside(&mut self) {
-        if self.onboarding.active {
-            self.onboarding.away = true;
+        if self.app.onboarding.active {
+            self.app.onboarding.away = true;
         }
     }
 
     /// Back from the terminal or the key form: look again and show the card.
     pub fn onboarding_return(&mut self) {
-        if !self.onboarding.active {
+        if !self.app.onboarding.active {
             return;
         }
-        self.onboarding.away = false;
-        self.pending_focus_key = Some("onboarding.next".to_owned());
+        self.app.onboarding.away = false;
+        self.layout.pending_focus_key = Some("onboarding.next".to_owned());
         self.connections_check_again();
     }
 
@@ -256,9 +256,9 @@ impl State {
         let headless = std::env::args()
             .any(|arg| matches!(arg.as_str(), "--scene" | "--script" | "--snap" | "--tree"));
         if headless
-            || self.onboarding.seen
-            || self.sample_data
-            || self.onboarding.dir != self.data_dir
+            || self.app.onboarding.seen
+            || self.host.sample_data
+            || self.app.onboarding.dir != self.host.data_dir
         {
             return;
         }
@@ -267,27 +267,26 @@ impl State {
 
     /// Open the onboarding card (first run or from the command palette).
     pub fn open_onboarding(&mut self) {
-        self.onboarding.step = OnboardingStep::Provider;
-        self.onboarding.folder = folder_field(&project_prefill(&self.cwd));
-        self.onboarding.folder_error = None;
-        self.onboarding.active = true;
-        self.onboarding.away = false;
-        self.onboarding.skip_confirm = false;
-        self.picker = crate::types::PickerKind::None;
-        self.picker_query.clear();
+        self.app.onboarding.step = OnboardingStep::Provider;
+        self.app.onboarding.folder = folder_field(&project_prefill(&self.ws.cwd));
+        self.app.onboarding.folder_error = None;
+        self.app.onboarding.active = true;
+        self.app.onboarding.away = false;
+        self.app.onboarding.skip_confirm = false;
+        self.palette.close();
         // Enter presses the focused control, so the step's own button has the focus.
-        self.pending_focus_key = Some("onboarding.next".to_owned());
+        self.layout.pending_focus_key = Some("onboarding.next".to_owned());
         self.connections_probe();
     }
 
     /// Close the card and remember that it ran.
     pub fn onboarding_finish(&mut self) {
-        self.onboarding.active = false;
-        self.onboarding.skip_confirm = false;
-        if !self.onboarding.seen {
-            self.onboarding.seen = true;
+        self.app.onboarding.active = false;
+        self.app.onboarding.skip_confirm = false;
+        if !self.app.onboarding.seen {
+            self.app.onboarding.seen = true;
         }
-        self.onboarding.save();
+        self.app.onboarding.save();
     }
 
     pub fn onboarding_skip(&mut self) {
@@ -296,42 +295,42 @@ impl State {
 
     /// Skip asks first: the footer swaps to "Skip onboarding?" with Skip and keep-going buttons.
     pub fn onboarding_request_skip(&mut self) {
-        self.onboarding.skip_confirm = true;
-        self.pending_focus_key = Some("onboarding.keep_going".to_owned());
+        self.app.onboarding.skip_confirm = true;
+        self.layout.pending_focus_key = Some("onboarding.keep_going".to_owned());
     }
 
     /// "No, keep going": back to the step.
     pub fn onboarding_cancel_skip(&mut self) {
-        self.onboarding.skip_confirm = false;
-        self.pending_focus_key = Some("onboarding.skip".to_owned());
+        self.app.onboarding.skip_confirm = false;
+        self.layout.pending_focus_key = Some("onboarding.skip".to_owned());
     }
 
     /// Advance one step; finishing the last step closes the card.
     pub fn onboarding_next(&mut self) {
-        match self.onboarding.step.next() {
+        match self.app.onboarding.step.next() {
             Some(next) => self.onboarding_go(next),
             None => self.onboarding_finish(),
         }
     }
 
     pub fn onboarding_back(&mut self) {
-        if let Some(previous) = self.onboarding.step.previous() {
+        if let Some(previous) = self.app.onboarding.step.previous() {
             self.onboarding_go(previous);
         }
     }
 
     /// Jump to a step directly (clamped to the flow).
     pub fn onboarding_go(&mut self, step: OnboardingStep) {
-        self.onboarding.step = step;
-        self.onboarding.skip_confirm = false;
-        self.onboarding.folder_error = None;
-        self.pending_focus_key = Some(if step == OnboardingStep::Folder {
+        self.app.onboarding.step = step;
+        self.app.onboarding.skip_confirm = false;
+        self.app.onboarding.folder_error = None;
+        self.layout.pending_focus_key = Some(if step == OnboardingStep::Folder {
             "onboarding.folder".to_owned()
         } else {
             "onboarding.next".to_owned()
         });
         if step == OnboardingStep::Folder {
-            self.onboarding.folder = folder_field(&project_prefill(&self.cwd));
+            self.app.onboarding.folder = folder_field(&project_prefill(&self.ws.cwd));
         }
     }
 
@@ -358,13 +357,13 @@ impl State {
         let detail = match selected {
             Some(_) if ready => match env_key {
                 Some(name) => {
-                    crate::i18n::tr_with("korean.msg.found_in_environment", &[("name", &name)])
+                    lumen_i18n::tr_with("korean.msg.found_in_environment", &[("name", &name)])
                 }
-                None => crate::i18n::tr("korean.browser.provider_ready"),
+                None => lumen_i18n::tr("korean.browser.provider_ready"),
             },
             Some(spec) if !spec.note.trim().is_empty() => spec.note.clone(),
-            Some(_) => crate::i18n::tr("korean.msg.provider_is_not_configured"),
-            None => crate::i18n::tr("korean.msg.no_provider_selected"),
+            Some(_) => lumen_i18n::tr("korean.msg.provider_is_not_configured"),
+            None => lumen_i18n::tr("korean.msg.no_provider_selected"),
         };
         ProviderCheck {
             provider,
@@ -382,29 +381,30 @@ impl State {
 
     /// Open the folder typed in the folder step as a project and go to the next step.
     pub fn onboarding_open_folder(&mut self) {
-        let raw = self.onboarding.folder.text().trim().to_owned();
+        let raw = self.app.onboarding.folder.text().trim().to_owned();
         if raw.is_empty() {
-            self.onboarding.folder_error = Some(crate::i18n::tr("korean.msg.enter_a_folder_path"));
+            self.app.onboarding.folder_error =
+                Some(lumen_i18n::tr("korean.msg.enter_a_folder_path"));
             return;
         }
-        let target = expand_path(&raw, &self.cwd);
+        let target = expand_path(&raw, &self.ws.cwd);
         if !target.is_dir() {
-            self.onboarding.folder_error = Some(crate::i18n::tr_with(
+            self.app.onboarding.folder_error = Some(lumen_i18n::tr_with(
                 "korean.msg.not_a_folder",
                 &[("target", &target.display())],
             ));
             return;
         }
         if !crate::workspaces::is_project_root(&target) {
-            self.onboarding.folder_error = Some(crate::i18n::tr("state_fix.project.home_or_root"));
+            self.app.onboarding.folder_error =
+                Some(lumen_i18n::tr("state_fix.project.home_or_root"));
             return;
         }
-        let before = self.cwd.clone();
+        let before = self.ws.cwd.clone();
         self.set_workspace(&target);
-        if self.cwd == before
-            && lumen_common::paths::canonicalize(&target).ok() != Some(before.clone())
+        if self.ws.cwd == before && lumen_common::paths::canonicalize(&target).ok() != Some(before)
         {
-            self.onboarding.folder_error = Some(crate::i18n::tr(
+            self.app.onboarding.folder_error = Some(lumen_i18n::tr(
                 "korean.msg.could_not_open_that_folder_save_or_disca",
             ));
             return;
@@ -420,10 +420,10 @@ impl State {
     }
 
     fn edit_onboarding_folder(&mut self, key: &KeyInput) {
-        let before = self.onboarding.folder.revision();
-        crate::composer_field::field::edit_field_key(&mut self.onboarding.folder, key);
-        if self.onboarding.folder.revision() != before {
-            self.onboarding.folder_error = None;
+        let before = self.app.onboarding.folder.revision();
+        crate::composer_field::field::edit_field_key(&mut self.app.onboarding.folder, key);
+        if self.app.onboarding.folder.revision() != before {
+            self.app.onboarding.folder_error = None;
         }
     }
 
@@ -432,10 +432,10 @@ impl State {
     /// skipping (the same confirmation as the Skip button). Tab and Shift+Tab stay with the
     /// focus system for normal traversal; every key is consumed while the card is modal.
     pub fn onboarding_key(&mut self, key: &KeyInput) -> bool {
-        if !self.onboarding.active || self.onboarding.away {
+        if !self.app.onboarding.active || self.app.onboarding.away {
             return false;
         }
-        if self.onboarding.skip_confirm {
+        if self.app.onboarding.skip_confirm {
             // The confirmation takes every key: Escape and Enter keep going, never skip.
             if matches!(key, KeyInput::Escape | KeyInput::Enter) {
                 self.onboarding_cancel_skip();
@@ -445,20 +445,20 @@ impl State {
         match key {
             KeyInput::Escape => self.onboarding_request_skip(),
             KeyInput::Enter => {
-                if self.onboarding.step == OnboardingStep::Folder {
+                if self.app.onboarding.step == OnboardingStep::Folder {
                     self.onboarding_open_folder();
                 } else {
                     self.onboarding_next();
                 }
             }
             KeyInput::Tab | KeyInput::BackTab => {}
-            KeyInput::Left if self.onboarding.step != OnboardingStep::Folder => {
+            KeyInput::Left if self.app.onboarding.step != OnboardingStep::Folder => {
                 self.onboarding_back();
             }
-            KeyInput::Right if self.onboarding.step != OnboardingStep::Folder => {
+            KeyInput::Right if self.app.onboarding.step != OnboardingStep::Folder => {
                 self.onboarding_next();
             }
-            _ if self.onboarding.step == OnboardingStep::Folder => {
+            _ if self.app.onboarding.step == OnboardingStep::Folder => {
                 self.edit_onboarding_folder(key);
             }
             _ => {}
@@ -468,10 +468,10 @@ impl State {
 
     /// True while a modal dialog or confirmation owns the keyboard.
     pub fn modal_open(&self) -> bool {
-        self.crash_report.is_some()
+        self.app.crash_report.is_some()
             || self.platform_modal_open()
-            || (self.onboarding.active && !self.onboarding.away)
-            || self.overlay_dialogs.any_open()
+            || (self.app.onboarding.active && !self.app.onboarding.away)
+            || self.app.overlay_dialogs.any_open()
             || self.agent_status_consent_pending()
             || self.agent_command_prompt().is_some()
             || self.remote_panel().is_some()
@@ -500,10 +500,10 @@ impl State {
         if self.platform_modal_open() {
             return self.platform_modal_key(key);
         }
-        if self.overlay_dialogs.any_open() {
+        if self.app.overlay_dialogs.any_open() {
             return self.overlay_modal_key(key);
         }
-        if self.crash_report.is_some() {
+        if self.app.crash_report.is_some() {
             return self.crash_key(key);
         }
         if self.onboarding_key(key) {
@@ -525,8 +525,8 @@ mod tests {
     use super::*;
     use crate::State;
 
-    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-onboarding", name)
+    fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-onboarding", name)
     }
 
     #[test]
@@ -545,7 +545,7 @@ mod tests {
         assert!(!state.onboarding_visible());
         assert!(state.onboarding().seen());
         assert!(data.join(FILE).is_file());
-        let mut again = State::new_with_data_dir(data.clone());
+        let mut again = State::new_with_data_dir(data);
         again.arm_first_run_onboarding();
         assert!(!again.onboarding_visible());
         again.open_onboarding();

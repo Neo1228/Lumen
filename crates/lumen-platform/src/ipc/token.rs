@@ -2,11 +2,11 @@
 //! tokens are issued with a label, a capability set and an optional expiry, and only their SHA-256
 //! is stored. Comparison is constant-time over the digests.
 
+use lumen_common::secrets::constant_time_eq;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::protocol::Cap;
 use crate::error::{PlatformError, Result};
@@ -56,22 +56,7 @@ pub struct TokenStore {
 }
 
 fn digest(token: &str) -> String {
-    lumen_common::hash::hex_encode(&Sha256::digest(token.as_bytes()))
-}
-
-fn constant_time_eq(a: &str, b: &str) -> bool {
-    a.len() == b.len()
-        && a.bytes()
-            .zip(b.bytes())
-            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-            == 0
-}
-
-fn random_token() -> String {
-    use rand::Rng as _;
-    let mut bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    lumen_common::hash::hex_encode(&bytes)
+    lumen_common::hash::sha256_hex(token.as_bytes())
 }
 
 impl Scoped {
@@ -119,7 +104,7 @@ impl TokenStore {
             }
         }
         lumen_core::fsutil::ensure_private_dir(&self.dir)?;
-        let token = random_token();
+        let token = lumen_common::random::hex(32);
         lumen_core::fsutil::write_private(&self.master_path(), &token)?;
         if let Ok(mut cached) = self.master_digest.lock() {
             *cached = Some(digest(&token));
@@ -183,7 +168,7 @@ impl TokenStore {
                 "too many tokens; revoke some first".to_owned(),
             ));
         }
-        let secret = random_token();
+        let secret = lumen_common::random::hex(32);
         let label: String = label
             .chars()
             .filter(|ch| !ch.is_control())
@@ -232,7 +217,7 @@ impl TokenStore {
         }
         let hash = digest(presented);
         if let Some(master_digest) = self.cached_master_digest()
-            && constant_time_eq(&master_digest, &hash)
+            && constant_time_eq(master_digest.as_bytes(), hash.as_bytes())
         {
             return Some(Principal {
                 id: "master".to_owned(),
@@ -244,7 +229,8 @@ impl TokenStore {
             .tokens
             .into_iter()
             .find(|token| {
-                constant_time_eq(&token.hash, &hash) && token.expires.is_none_or(|at| at > now)
+                constant_time_eq(token.hash.as_bytes(), hash.as_bytes())
+                    && token.expires.is_none_or(|at| at > now)
             })
             .map(|token| Principal {
                 id: token.id,
@@ -260,7 +246,7 @@ mod tests {
 
     #[test]
     fn master_token_persists_is_private_and_rotates() {
-        let dir = lumen_core::testutil::temp_dir("ipc-master");
+        let dir = lumen_common::testutil::temp_dir("ipc-master");
         let store = TokenStore::new(&dir);
         let first = store.master().expect("master");
         assert_eq!(first.len(), 64);
@@ -287,7 +273,7 @@ mod tests {
 
     #[test]
     fn scoped_tokens_carry_caps_expire_and_store_only_a_hash() {
-        let dir = lumen_core::testutil::temp_dir("ipc-scoped");
+        let dir = lumen_common::testutil::temp_dir("ipc-scoped");
         let store = TokenStore::new(&dir);
         let (scoped, secret) = store
             .issue("ci bot", &[Cap::Read, Cap::Prompt], Some(100), 1000)
@@ -328,7 +314,7 @@ mod tests {
 
     #[test]
     fn labels_are_clean_and_bounded() {
-        let dir = lumen_core::testutil::temp_dir("ipc-label");
+        let dir = lumen_common::testutil::temp_dir("ipc-label");
         let store = TokenStore::new(&dir);
         let (scoped, _) = store
             .issue(&format!("a\nb{}", "x".repeat(200)), &[Cap::Read], None, 0)

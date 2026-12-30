@@ -1,10 +1,11 @@
 //! AI commit message: the staged diff goes to the active agent as a prompt and the reply fills
 //! the commit box when the turn ends.
 
-use super::{NoticeKind, ScmArea, ScmNotice};
+use super::{NoticeKind, ScmNotice};
 use crate::State;
 use crate::chat_compact::SummaryOutcome;
 use crate::status::StatusMessage;
+use lumen_git::scm::ScmArea;
 use lumen_provider::{ChatMessage, ChatRequest, HarnessMode, Role};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -128,9 +129,7 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                crate::i18n::tr(
-                    "state.msg.stop_the_active_turn_before_generating_a_commit_message",
-                ),
+                lumen_i18n::tr("state.msg.stop_the_active_turn_before_generating_a_commit_message"),
             );
             return;
         }
@@ -138,7 +137,7 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                crate::i18n::tr("state.msg.a_commit_message_is_already_being_drafted"),
+                lumen_i18n::tr("state.msg.a_commit_message_is_already_being_drafted"),
             );
             return;
         }
@@ -151,13 +150,13 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                crate::i18n::tr("state.msg.stage_changes_before_asking_for_a_commit_message"),
+                lumen_i18n::tr("state.msg.stage_changes_before_asking_for_a_commit_message"),
             );
             return;
         }
         self.scm.notice = Some(ScmNotice {
             kind: NoticeKind::Info,
-            text: crate::i18n::tr("state.msg.reading_staged_changes"),
+            text: lumen_i18n::tr("state.msg.reading_staged_changes"),
         });
         self.git_task(
             &["diff", "--cached", "--no-color", "--no-ext-diff", "-U3"],
@@ -168,12 +167,9 @@ impl State {
                         notice(
                             s,
                             NoticeKind::Error,
-                            crate::i18n::tr_args(
+                            lumen_i18n::tr_args(
                                 "state.msg.git_diff_failed_err",
-                                &[(
-                                    "err",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                                )],
+                                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                             ),
                         );
                         return;
@@ -183,7 +179,7 @@ impl State {
                     notice(
                         s,
                         NoticeKind::Error,
-                        crate::i18n::tr(
+                        lumen_i18n::tr(
                             "state.msg.stage_changes_before_asking_for_a_commit_message",
                         ),
                     );
@@ -193,7 +189,7 @@ impl State {
                     notice(
                         s,
                         NoticeKind::Error,
-                        crate::i18n::tr(
+                        lumen_i18n::tr(
                             "state.msg.staged_changes_finished_after_the_workspace_changed",
                         ),
                     );
@@ -203,7 +199,7 @@ impl State {
                     notice(
                         s,
                         NoticeKind::Error,
-                        crate::i18n::tr(
+                        lumen_i18n::tr(
                             "state.msg.stop_the_active_turn_before_generating_a_commit_message",
                         ),
                     );
@@ -222,13 +218,13 @@ impl State {
                     notice(
                         s,
                         NoticeKind::Error,
-                        crate::i18n::tr(
+                        lumen_i18n::tr(
                             "state.msg.could_not_start_the_agent_for_the_commit_message",
                         ),
                     );
                     return;
                 }
-                notice(s, NoticeKind::Info, crate::i18n::tr("scm.drafting"));
+                notice(s, NoticeKind::Info, lumen_i18n::tr("scm.drafting"));
             },
         );
     }
@@ -237,8 +233,9 @@ impl State {
     /// added to the transcript. `false` when no model can be asked.
     pub(crate) fn start_commit_draft(&mut self, prompt: String) -> bool {
         let Some(spec) = self
+            .models
             .providers
-            .find(&self.provider, &self.model)
+            .find(&self.models.provider, &self.models.model)
             .filter(|spec| spec.available)
             .cloned()
         else {
@@ -247,28 +244,30 @@ impl State {
         let request = ChatRequest {
             provider: spec.provider,
             model: spec.id,
-            effort: self.effort,
+            effort: self.models.effort,
             mode: HarnessMode::Plan,
-            cwd: self.cwd.clone(),
+            cwd: self.ws.cwd.clone(),
             extra_roots: Vec::new(),
             system: COMMIT_SYSTEM_PROMPT.to_owned(),
             messages: vec![ChatMessage {
                 role: Role::User,
                 content: prompt,
                 images: Vec::new(),
+                rounds: Vec::new(),
             }],
             cancel: Arc::new(AtomicBool::new(false)),
             approval: None,
             mcp_servers: Vec::new(),
             budget: Default::default(),
             agent_session: None,
+            diagnostics: None,
             side: true,
         };
         let side = self.routed_on(crate::RoutedWork::Side, &request.provider);
-        let providers = Arc::clone(&self.providers);
+        let providers = Arc::clone(&self.models.providers);
         self.scm.ai_commit = true;
         self.spawn_task(
-            crate::i18n::tr("scm.drafting"),
+            lumen_i18n::tr("scm.drafting"),
             move || {
                 crate::chat_compact::summarize_routed(&providers, &request, side.as_deref(), None)
             },
@@ -289,11 +288,11 @@ impl State {
                 notice(
                     self,
                     NoticeKind::Error,
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.commit_message_request_failed_detail",
                         &[(
                             "detail",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(lumen_core::textutil::head(line, 120)),
                             )),
                         )],
@@ -302,10 +301,10 @@ impl State {
                 return;
             }
         };
-        self.total_tokens = self
-            .total_tokens
-            .saturating_add(outcome.input_tokens.saturating_add(outcome.output_tokens));
-        self.total_cost += outcome.cost_usd;
+        self.count_spend(
+            outcome.input_tokens.saturating_add(outcome.output_tokens),
+            outcome.cost_usd,
+        );
         let chat = self.active_session_id();
         self.record_side_spend(&chat, "commit_message", &outcome);
         let clean = commit_message_from_reply(&outcome.text);
@@ -313,7 +312,7 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                crate::i18n::tr("state.msg.the_agent_returned_no_commit_message"),
+                lumen_i18n::tr("state.msg.the_agent_returned_no_commit_message"),
             );
             return;
         }
@@ -321,7 +320,7 @@ impl State {
         notice(
             self,
             NoticeKind::Info,
-            crate::i18n::tr("state.msg.drafted_a_commit_message"),
+            lumen_i18n::tr("state.msg.drafted_a_commit_message"),
         );
         self.save();
     }

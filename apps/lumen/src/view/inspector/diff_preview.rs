@@ -13,7 +13,8 @@ use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::text::mono_width;
 use crate::view::theme::{
-    FS_MICRO, LINE_H_MICRO, RADIUS_SM, dim, divider_strong, edges, fg_text, muted, over, wash,
+    FS_MICRO, LINE_H_MICRO, RADIUS_SM, SPACE_SM, SPACE_XS, dim, divider_strong, edges, fg_text,
+    muted, over, wash,
 };
 
 /// Height of one preview row.
@@ -70,7 +71,7 @@ fn number_cell(n: Option<u32>, digits: usize, bg: Color, width: f32) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_LINE_H))
         .fill(bg)
-        .padding(edges(0.0, 0.0, 4.0, 0.0))
+        .padding(edges(0.0, 0.0, SPACE_XS, 0.0))
         .justify(Justify::End)
         .align(Align::Center)
         .child(
@@ -144,7 +145,7 @@ pub(in crate::view) fn inline_row(
         .child(
             El::mono(marker, 12.0, marker_color)
                 .size(Size::Fixed(14.0), Size::Fixed(PREVIEW_LINE_H))
-                .padding(edges(4.0, 0.0, 0.0, 0.0)),
+                .padding(edges(SPACE_XS, 0.0, 0.0, 0.0)),
         )
         .child(code_cell(
             &line.text,
@@ -219,7 +220,7 @@ fn half_row(
                     Size::Fixed(PREVIEW_LINE_H),
                 )
                 .clip()
-                .padding(edges(6.0, 0.0, 0.0, 0.0))
+                .padding(edges(SPACE_SM, 0.0, 0.0, 0.0))
                 .child(code_cell(
                     &line.text,
                     lang,

@@ -15,7 +15,7 @@ use crate::view::chat::select;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{edges, fg_body, muted, over, t};
+use crate::view::theme::{SPACE_XL, edges, fg_body, muted, over, t};
 use crate::view::widgets::ElExt as _;
 
 /// Body type size of the preview.
@@ -168,7 +168,7 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
             FRONT_PAD_X,
             FRONT_PAD_Y + PRE_MARGIN_Y,
         ))
-        .gap(12.0)
+        .gap(SPACE_XL)
         .radius(RADIUS_XS)
         // `bg-muted/40` and `border-border/60`: the CSS border sits over the card's own wash,
         // so the hairline is composited here rather than left to the page behind it.

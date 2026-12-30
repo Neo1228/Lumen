@@ -15,7 +15,7 @@ impl State {
     pub(crate) fn run_surface_action(&mut self, id: &str) -> bool {
         match id {
             "workspace.delete" => {
-                let path = self.cwd.to_string_lossy().into_owned();
+                let path = self.ws.cwd.to_string_lossy().into_owned();
                 self.open_confirm_delete_workspace(&path);
             }
             "sidebar.checks.toggle" => self.toggle_checks_panel(),
@@ -25,11 +25,11 @@ impl State {
                 } else {
                     ViewFilter::Sleeping
                 };
-                self.sidebar_open = true;
+                self.layout.sidebar_open = true;
                 self.set_workspace_view(next);
             }
             "sidebar.childWorkspaces.toggle" => {
-                self.sidebar_open = true;
+                self.layout.sidebar_open = true;
                 self.toggle_child_workspaces();
             }
             "sidebar.focusWorktreeList" => self.focus_workspace_list(),
@@ -44,12 +44,12 @@ impl State {
             "tab.newBrowserSplitRight" => {
                 self.browser_show_panel();
                 let browser = lumen_core::tabs::TabKind::Browser;
-                if self.bench.group_of(&browser) == Some(PRIMARY_GROUP) {
+                if self.layout.bench.group_of(&browser) == Some(PRIMARY_GROUP) {
                     self.open_tab_in_split(browser, lumen_core::dock::SplitAxis::Horizontal);
                 }
             }
             "browser.focusAddressBar" => {
-                self.browser_ui.page_focused = false;
+                self.preview.browser_ui.page_focused = false;
                 self.request_focus_key("browser.address");
             }
             "browser.grabElement" => self.browser_start_pick(crate::browser::PickMode::Grab),
@@ -92,17 +92,17 @@ impl State {
     /// The accessibility key currently holding keyboard focus (for focus-within styles).
     #[must_use]
     pub fn keyboard_focused_key(&self) -> Option<&str> {
-        self.fields.kb_focus.as_deref()
+        self.composer.fields.kb_focus.as_deref()
     }
 
     /// Ask the window to focus the element with this key on the next frame.
     pub(crate) fn request_focus_key(&mut self, key: &str) {
-        self.pending_focus_key = Some(key.to_owned());
+        self.layout.pending_focus_key = Some(key.to_owned());
     }
 
     /// The focus request a shortcut left, once.
     pub fn take_focus_key(&mut self) -> Option<String> {
-        self.pending_focus_key.take()
+        self.layout.pending_focus_key.take()
     }
 
     /// Show or hide the checks panel; reopening uses the last selector, else the branch here.
@@ -118,7 +118,7 @@ impl State {
     pub fn show_checks_tab(&mut self) {
         let mut selector = self.forge.checks.selector.clone();
         if selector.trim().is_empty() {
-            let path = self.cwd.to_string_lossy().into_owned();
+            let path = self.ws.cwd.to_string_lossy().into_owned();
             selector = self.jump_workspace_facts(&path).branch;
         }
         self.open_forge_checks(&selector);
@@ -126,7 +126,7 @@ impl State {
 
     /// Open the sidebar and move keyboard focus onto the active workspace row.
     fn focus_workspace_list(&mut self) {
-        self.sidebar_open = true;
+        self.layout.sidebar_open = true;
         let view = self.workspace_list_view();
         let mut index = 0usize;
         let mut target = 0usize;
@@ -145,7 +145,7 @@ impl State {
     fn force_reload(&mut self) {
         self.refresh_files();
         self.scm_refresh_now();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_reloaded"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.workspace_reloaded"));
     }
 
     /// Launch the default agent in a new tab; with none installed, open the agent catalog.
@@ -160,11 +160,16 @@ impl State {
 
     /// Copy `path:line` with the selected text (or the caret line) of the open file.
     fn editor_copy_context(&mut self) {
-        let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file"));
+        let Some(path) = self
+            .preview
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.path.clone())
+        else {
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_open_file"));
             return;
         };
-        let text = match self.editor.as_ref() {
+        let text = match self.code.editor.as_ref() {
             Some(editor) => {
                 let (from, to) = match editor.anchor {
                     Some(anchor) if anchor != editor.cursor => {
@@ -195,12 +200,17 @@ impl State {
                     None => place,
                 }
             }
-            None => match self.viewer.as_ref().and_then(|viewer| viewer.selected_line) {
+            None => match self
+                .preview
+                .viewer
+                .as_ref()
+                .and_then(|viewer| viewer.selected_line)
+            {
                 Some(line) => format!("{path}:{}", line + 1),
                 None => path,
             },
         };
-        self.copy_text(&text, &crate::i18n::tr("state.msg.editor_context"));
+        self.copy_text(&text, &lumen_i18n::tr("state.msg.editor_context"));
     }
 
     /// Switch between the diff of the open file and the file itself.

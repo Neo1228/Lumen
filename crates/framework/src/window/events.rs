@@ -257,15 +257,15 @@ impl<S: 'static> WindowState<S> {
     fn key_pressed(&mut self, event: &KeyEvent) -> bool {
         self.hold_press(event);
         let flags = self.key_flags(event.repeat);
-        let chord_handled = self.dispatch_raw_chord(&event.logical_key, &event.physical_key)
-            || self.dispatch_chord(&event.logical_key, &event.physical_key, event.repeat)
+        let chord_handled = self.dispatch_raw_chord(&event.logical_key, event.physical_key)
+            || self.dispatch_chord(&event.logical_key, event.physical_key, event.repeat)
             || self.dispatch_context_key(&event.logical_key, event.repeat);
         let command = if chord_handled {
             KeyCommand::Consumed
         } else {
             resolve_key(
                 &event.logical_key,
-                &event.physical_key,
+                event.physical_key,
                 event.text.as_deref(),
                 self.modifiers,
                 flags,

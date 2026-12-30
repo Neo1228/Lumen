@@ -65,9 +65,6 @@ small-target|pr.file.#.viewed|14x24
 small-target|scm.diff.row.#|554x20
 small-target|scm.diff.row.#|634x20
 small-target|scm.diff.row.#|842x20
-small-target|viewline.#|554x20
-small-target|viewline.#|634x20
-small-target|viewline.#|842x20
 small-target|window.close|12x12
 small-target|window.maximize|12x12
 small-target|window.minimize|12x12

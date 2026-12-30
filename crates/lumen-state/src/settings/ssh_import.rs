@@ -138,9 +138,9 @@ pub(super) fn parse_ssh_config(text: &str) -> Vec<RemoteHost> {
 impl State {
     /// Merge the hosts of `~/.ssh/config` into the saved list: the pane's **Sync** action.
     pub fn settings_remote_import_ssh_config(&mut self) {
-        let found = crate::util::home_dir().and_then(|home| load_ssh_config(&home));
+        let found = lumen_common::host::home_dir().and_then(|home| load_ssh_config(&home));
         let Some(found) = found else {
-            self.settings_note(crate::i18n::tr("korean.msg.no_ssh_config_found"));
+            self.settings_note(lumen_i18n::tr("korean.msg.no_ssh_config_found"));
             return;
         };
         self.settings_remote_merge_hosts(found);
@@ -148,7 +148,7 @@ impl State {
 
     /// Add the hosts of `found` that are not saved yet, up to the list limit.
     pub fn settings_remote_merge_hosts(&mut self, found: Vec<RemoteHost>) {
-        let hosts = &mut self.settings_ui.workflow.remote_hosts;
+        let hosts = &mut self.app.settings_ui.workflow.remote_hosts;
         let mut added = 0_usize;
         for candidate in found {
             if hosts.len() >= MAX_REMOTE_HOSTS {
@@ -167,7 +167,7 @@ impl State {
         if added > 0 {
             self.save_workflow();
         }
-        let en = crate::i18n::tr_with(
+        let en = lumen_i18n::tr_with(
             "korean.msg.imported_hosts_from_ssh_config",
             &[("added", &added)],
         );
@@ -178,7 +178,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn only_concrete_aliases_are_stored_and_ssh_keeps_the_rest() {

@@ -2,6 +2,7 @@
 //! copies and the settings file (`sharing.json`, 0600). Also the installed-skill provenance
 //! registry (`skills-provenance.json`).
 
+use lumen_common::secrets::constant_time_eq;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,11 +12,11 @@ use crate::bundle::{BundleKind, PackedBundle};
 use crate::error::ShareError;
 
 /// Directory under the data dir holding share records and companion bundles.
-pub const SHARES_DIR: &str = "shares";
+pub(crate) const SHARES_DIR: &str = "shares";
 /// Settings file under the data dir.
 pub const SETTINGS_FILE: &str = "sharing.json";
 /// Installed skill provenance file under the data dir.
-pub const PROVENANCE_FILE: &str = "skills-provenance.json";
+pub(crate) const PROVENANCE_FILE: &str = "skills-provenance.json";
 const INDEX_FILE: &str = "index.json";
 
 /// Where a published bundle lives.
@@ -256,19 +257,6 @@ impl ShareStore {
     }
 }
 
-/// Constant-time byte comparison for share tokens.
-#[must_use]
-pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (left, right) in a.iter().zip(b) {
-        diff |= left ^ right;
-    }
-    diff == 0
-}
-
 /// User-supplied S3-compatible target.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct S3Config {
@@ -495,8 +483,8 @@ fn set_aside(path: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    fn temp_dir(label: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-share", label)
+    fn temp_dir(label: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-share", label)
     }
 
     #[test]

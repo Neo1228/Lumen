@@ -2,9 +2,10 @@ use std::collections::{HashMap, HashSet};
 
 use glyphon::{SwashCache, TextAtlas, TextRenderer, Viewport};
 
+use crate::hash::KeyState;
 use crate::renderer::icons::{IconKey, IconTexture};
 use crate::renderer::targets::Targets;
-use crate::text::{CachedText, TextAreaSpec, TextKey};
+use crate::text::{CachedText, PreparedArea, TextAreaSpec, TextKey};
 use wgpu::{BindGroup, BindGroupLayout, RenderPipeline, Sampler, TextureFormat};
 
 mod frame;
@@ -48,7 +49,7 @@ pub struct Renderer {
     bg_bind_group: BindGroup,
     targets: Option<Targets>,
     backdrop_hash: Option<u64>,
-    text_cache: HashMap<TextKey, CachedText>,
+    text_cache: HashMap<TextKey, CachedText, KeyState>,
     text_generation: u64,
     text_keys: Vec<TextKey>,
     /// Indices into the scene's texts that missed `text_cache` this frame.
@@ -57,6 +58,11 @@ pub struct Renderer {
     text_areas: Vec<TextAreaSpec>,
     /// The layers of the current frame, ascending.
     frame_layers: Vec<layers::LayerDraw>,
+    /// The areas the glyph renderers hold, and the ones of the current frame.
+    prepared_areas: Vec<PreparedArea>,
+    next_areas: Vec<PreparedArea>,
+    /// Target size `prepared_areas` was prepared for; `None` until a preparation succeeds.
+    prepared_size: Option<(u32, u32)>,
     bg_instances: Vec<f32>,
     main_instances: Vec<f32>,
     bg_buffer: wgpu::Buffer,
@@ -72,7 +78,9 @@ pub struct Renderer {
     icon_pipeline: RenderPipeline,
     icon_globals_bind_group: BindGroup,
     icon_texture_layout: BindGroupLayout,
-    icon_cache: HashMap<IconKey, IconTexture>,
+    icon_cache: HashMap<IconKey, IconTexture, KeyState>,
+    /// Ink bounds by document address and length.
+    icon_inks: HashMap<(usize, usize), Option<crate::svg_icon::IconInk>, KeyState>,
     /// Sources that failed to rasterise (bounded by `BAD_ICON_LIMIT`): a broken
     /// icon is not parsed again every frame.
     bad_icons: HashSet<&'static str>,

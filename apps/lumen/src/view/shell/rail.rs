@@ -2,8 +2,8 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::FeatureFlag;
-use crate::state::i18n::Arg;
 use crate::state::{PageKind, Session, SettingsPane};
+use crate::theme_tokens::SPACE_MD;
 use crate::theme_tokens::{compact_density, dense, fg_u8};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -11,7 +11,7 @@ use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, tail_chars, text_width_px};
 use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_PILL, RADIUS_XXS};
-use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS};
+use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS, SPACE_XL_PLUS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges,
     fg_body, fg_text, frame_divider, muted, sidebar_surface, wash,
@@ -21,6 +21,7 @@ use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 /// Titlebar over the sidebar column: the traffic-light
 /// gutter, the app name, then the sidebar toggle right after it. The `titlebar-app-name` chip is
@@ -141,7 +142,8 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
             Color::TRANSPARENT
         })
         .center()
-        .child(El::icon(icons::svg(icon), ICON_SM, tint));
+        // The same glyph size as the sidebar toggle beside them.
+        .child(El::icon(icons::svg(icon), ICON_LG, tint));
     button = match dir {
         _ if !enabled => button.focusable(false),
         HistoryDir::Back => button.on_press(|s: &mut State| s.go_back()),
@@ -190,7 +192,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             right: 0.0,
             bottom: 4.0,
         })
-        .gap(14.0)
+        .gap(SPACE_XL_PLUS)
         .align(Align::Center);
     // AppRailFrame `after:right-0`: a 1px divider on the rail's right edge (x=39), inset 10px
     // from the top and bottom, in the worktree-sidebar border color.
@@ -472,17 +474,16 @@ fn current_rail_key(state: &State, shown: [bool; 7]) -> &'static str {
     let Some(page) = state.page() else {
         return "rail.workspaces";
     };
-    match page {
-        PageKind::Inbox => "rail.inbox",
-        PageKind::Tasks if shown[0] => "rail.tasks",
-        PageKind::Automations if shown[1] => "rail.automations",
-        PageKind::Artifacts if shown[2] => "rail.artifacts",
-        PageKind::Skills if shown[3] => "rail.skills",
-        PageKind::Mobile if shown[5] => "rail.mobile",
-        PageKind::Settings if shown[4] && state.settings_ui().pane() == SettingsPane::Plugins => {
+    if page == PageKind::Settings {
+        let plugins = shown[4] && state.settings_ui().pane() == SettingsPane::Plugins;
+        return if plugins {
             "rail.plugins"
-        }
-        PageKind::Settings => "rail.account",
+        } else {
+            "rail.account"
+        };
+    }
+    match crate::view::panes::page_view(page).rail {
+        Some((slot, key)) if slot.is_none_or(|index| shown[index]) => key,
         _ => "rail.more",
     }
 }
@@ -629,9 +630,9 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(dense(32.0, 28.0)))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, icon_tone))
                 .then_if(!text_label.is_empty(), |row_el| {
                     row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
@@ -746,8 +747,8 @@ pub(in crate::view) fn session_row(
                 Size::Fixed(if compact_density() { 32.0 } else { 38.0 }),
             )
             .radius(RADIUS_LG)
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center),
         move |s: &mut State| s.select_session(index),
     );

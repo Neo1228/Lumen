@@ -24,7 +24,7 @@ fn scene(name: &str) -> (TempDir, Runtime<State>) {
 /// [`finish_background_work`] for scenes: the approval scene's gate waits for an answer for good,
 /// so only the jobs that finish by themselves are waited on.
 fn finish_scene_work(state: &mut State) {
-    lumen_core::testutil::wait_for("scene jobs to finish", || {
+    lumen_common::testutil::wait_for("scene jobs to finish", || {
         state.tick();
         !state.settle_for_snapshot(std::time::Duration::from_secs(30))
     });

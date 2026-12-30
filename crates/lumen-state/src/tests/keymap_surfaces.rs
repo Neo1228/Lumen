@@ -2,12 +2,12 @@
 //! sidebar and workspace actions, editor navigation, explorer operations and bot items.
 
 use super::support::*;
-use crate::keymap::Scope;
-use crate::keymap::chord::parse;
 use crate::*;
+use lumen_input::chord::parse;
+use lumen_keymap::table::Scope;
 
 fn press(state: &mut State, action: &str) -> bool {
-    let chord = state.keys.map.chords(action)[0];
+    let chord = state.app.keys.map.chords(action)[0];
     state.handle_chord(chord)
 }
 
@@ -16,18 +16,20 @@ fn scoped_rows_share_a_chord_and_resolve_by_surface() {
     let (state, _dir) = fresh_state("keymap-scoped");
     let shared = parse("Mod+Alt+C").expect("chord");
     let in_explorer = state
+        .app
         .keys
         .map
         .resolve_where(shared, |scope| scope == Scope::Explorer)
         .expect("explorer row");
     let in_editor = state
+        .app
         .keys
         .map
         .resolve_where(shared, |scope| scope == Scope::Editor)
         .expect("editor row");
     assert_eq!(in_explorer.def.id, "fileExplorer.copyPath");
     assert_eq!(in_editor.def.id, "editor.copyContext");
-    assert!(state.keys.map.diagnostics().is_empty());
+    assert!(state.app.keys.map.diagnostics().is_empty());
 }
 
 #[test]
@@ -39,7 +41,7 @@ fn explorer_rows_fire_only_while_the_explorer_has_focus() {
     assert_ne!(state.file_show_dotfiles(), before);
     state.set_focus(FocusArea::Chat);
     let now = state.file_show_dotfiles();
-    let chord = state.keys.map.chords("fileExplorer.toggleDotfiles")[0];
+    let chord = state.app.keys.map.chords("fileExplorer.toggleDotfiles")[0];
     state.handle_chord(chord);
     assert_eq!(
         state.file_show_dotfiles(),

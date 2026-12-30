@@ -47,7 +47,8 @@ impl AzureDevOpsClient {
             &format!("{}/pullrequests/{number}", self.repo_api()),
             Some(payload),
         )
-        .map(|_| ())
+        .map(|_| ())?;
+        Ok(())
     }
 
     pub(super) fn do_set_open(&self, number: u64, open: bool) -> Result<String, String> {
@@ -210,7 +211,8 @@ impl AzureDevOpsClient {
             &format!("{}/pullrequests/{number}/threads/{id}", self.repo_api()),
             Some(&json!({"status": status})),
         )
-        .map(|_| ())
+        .map(|_| ())?;
+        Ok(())
     }
 
     pub(super) fn do_thread_reply(
@@ -229,7 +231,8 @@ impl AzureDevOpsClient {
             ),
             Some(&payload),
         )
-        .map(|_| ())
+        .map(|_| ())?;
+        Ok(())
     }
 
     pub(super) fn do_file_comment(
@@ -248,7 +251,8 @@ impl AzureDevOpsClient {
             &format!("{}/pullrequests/{number}/threads", self.repo_api()),
             Some(&payload),
         )
-        .map(|_| ())
+        .map(|_| ())?;
+        Ok(())
     }
 
     pub(super) fn do_edit(&self, number: u64, edit: &PrEdit) -> Result<String, String> {

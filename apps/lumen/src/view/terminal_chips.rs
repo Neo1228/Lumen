@@ -1,6 +1,8 @@
 //! Row of recently pasted or dropped image chips under the terminal toolbar: a thumbnail and the
 //! file name per chip, newest first; pressing one opens the image.
 
+use crate::theme_tokens::SPACE_2XS_PLUS;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{ALPHA_SOFT, ICON_SM};
 use std::cell::RefCell;
@@ -52,7 +54,7 @@ fn thumbnail(path: &Path) -> Option<Arc<Image>> {
 }
 
 /// Height the chip row takes above the grid (zero without chips or when switched off).
-pub(super) fn chips_row_h(state: &State) -> f32 {
+pub(super) fn recent_images_row_h(state: &State) -> f32 {
     if state.pane_prefs().terminal_image_previews && !state.terminal_recent_images().is_empty() {
         CHIP_ROW_H
     } else {
@@ -67,8 +69,8 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
         .role("list")
         .label(tr("terminal.chips.label"))
         .size(Size::Grow(1.0), Size::Fixed(CHIP_ROW_H))
-        .padding(Edges::xy(8.0, 3.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_MD, SPACE_2XS_PLUS))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .clip();
     let mut used = 16.0;
@@ -103,7 +105,7 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
                     "terminal.chips.open",
                     &[(
                         "path",
-                        crate::state::i18n::Arg::Str(&chip.path.display().to_string()),
+                        lumen_i18n::Arg::Str(&chip.path.display().to_string()),
                     )],
                 ),
             )
@@ -111,8 +113,8 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
             .build(
                 row()
                     .size(Size::Fixed(chip_w), Size::Fixed(CHIP_H))
-                    .padding(Edges::xy(4.0, 0.0))
-                    .gap(4.0)
+                    .padding(Edges::xy(SPACE_XS, 0.0))
+                    .gap(SPACE_XS)
                     .align(Align::Center)
                     .border(over(divider(), crate::theme_tokens::terminal_bg()), 1.0)
                     .radius(RADIUS_XS)

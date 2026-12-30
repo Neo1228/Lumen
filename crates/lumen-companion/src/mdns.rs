@@ -164,12 +164,7 @@ pub fn find_tool() -> Option<(MdnsTool, PathBuf)> {
     };
     order
         .into_iter()
-        .find_map(|tool| which(tool.program()).map(|path| (tool, path)))
-}
-
-fn which(program: &str) -> Option<PathBuf> {
-    lumen_common::proc::find_on_path(program, &lumen_common::proc::login_env::var_os("PATH")?)
-        .filter(|path| lumen_common::host::allows(path))
+        .find_map(|tool| lumen_common::proc::find_program(tool.program()).map(|path| (tool, path)))
 }
 
 /// A running mDNS registration. Dropping it kills the publisher process.

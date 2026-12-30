@@ -7,7 +7,7 @@
 //! { "catalogVersion": 1, "id": "acme", "name": "Acme plugins", "generated": 1735000000,
 //!   "plugins": [ { "id": "hello", "name": "Hello", "version": "1.2.0", "description": "...",
 //!                  "author": "Acme", "homepage": "https://acme.dev/hello", "execution": "command",
-//!                  "capabilities": ["net:fetch"], "tags": ["demo"],
+//!                  "capabilities": ["net:fetch"], "tags": ["starter"],
 //!                  "source": { "kind": "archive", "url": "https://acme.dev/hello-1.2.0.zip", "sha256": "<hex>" } } ],
 //!   "signature": { "alg": "ed25519", "keyId": "<hex>", "sig": "<hex>" } }
 //! ```
@@ -136,7 +136,7 @@ impl Catalog {
     }
 
     /// The label recorded in the lock file and shown as provenance.
-    pub fn provenance_label(&self) -> String {
+    pub(crate) fn provenance_label(&self) -> String {
         format!("{} ({})", self.name, self.trust.label())
     }
 }
@@ -176,7 +176,7 @@ fn save_sources(data_dir: &Path, sources: &[CatalogSource]) -> Res<()> {
 }
 
 /// Check a source the user typed.
-pub fn validate_source(source: &CatalogSource) -> Res<()> {
+pub(crate) fn validate_source(source: &CatalogSource) -> Res<()> {
     let name_ok = !source.name.trim().is_empty()
         && source.name.chars().count() <= 64
         && !source.name.chars().any(char::is_control);
@@ -226,22 +226,12 @@ pub fn remove_source(data_dir: &Path, name: &str) -> Res<()> {
 // ---- parsing and signatures ----
 
 fn parse_key(text: &str) -> Res<VerifyingKey> {
-    let bytes = decode_hex(text.trim())
+    let bytes = lumen_common::hash::hex_decode(text.trim())
         .ok_or("a catalog key is 64 hex characters (an Ed25519 public key)")?;
     let array: [u8; 32] = bytes.try_into().map_err(|_wrong_length| {
         "a catalog key is 64 hex characters (an Ed25519 public key)".to_owned()
     })?;
     VerifyingKey::from_bytes(&array).map_err(|err| format!("not a valid public key: {err}"))
-}
-
-fn decode_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
-        .collect()
 }
 
 /// The first 8 bytes of SHA-256 over the public key, hex.
@@ -310,7 +300,7 @@ pub fn parse_index(bytes: &[u8], key: Option<&str>) -> Res<Catalog> {
             let raw = signature
                 .get("sig")
                 .and_then(Value::as_str)
-                .and_then(decode_hex)
+                .and_then(lumen_common::hash::hex_decode)
                 .and_then(|b| <[u8; 64]>::try_from(b).ok())
                 .ok_or("the catalog signature is not 128 hex characters")?;
             let digest = canonical_digest(&value)?;
@@ -452,7 +442,7 @@ pub fn fetch(net: &dyn NetClient, url: &str, max: u64) -> Res<Vec<u8>> {
         let request = NetRequest {
             url: validated.normalized.clone(),
             host: validated.host.clone(),
-            addrs: validated.addrs.clone(),
+            addrs: validated.addrs,
             method: "GET".into(),
             headers: vec![(
                 "Accept".into(),
@@ -503,10 +493,7 @@ pub fn load_catalog(net: &dyn NetClient, source: &CatalogSource) -> Res<Catalog>
     parse_index(&bytes, source.key.as_deref())
 }
 
-/// SHA-256 of `bytes`, lowercase hex.
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    hex_encode(&Sha256::digest(bytes))
-}
+pub use lumen_common::hash::sha256_hex;
 
 // ---- installing an entry ----
 
@@ -678,7 +665,7 @@ mod tests {
             "catalogVersion": 1, "id": "acme", "name": "Acme plugins", "generated": 5,
             "plugins": [{
                 "id": "hello", "name": "Hello", "version": "1.2.0", "description": "Says hi to the build",
-                "author": "Acme", "execution": "command", "capabilities": ["net:fetch"], "tags": ["demo"],
+                "author": "Acme", "execution": "command", "capabilities": ["net:fetch"], "tags": ["starter"],
                 "source": {"kind": "archive", "url": "https://acme.dev/h.zip", "sha256": "a".repeat(64)}
             }, {
                 "id": "notes", "version": "0.1.0",
@@ -696,7 +683,7 @@ mod tests {
         assert_eq!(catalog.entries.len(), 2);
         assert_eq!(catalog.entries[1].name, "notes");
         assert_eq!(catalog.search("build hi").len(), 1);
-        assert_eq!(catalog.search("DEMO")[0].id, "hello");
+        assert_eq!(catalog.search("STARTER")[0].id, "hello");
         assert_eq!(catalog.search("").len(), 2);
         assert!(catalog.search("zzz").is_empty());
     }
@@ -770,7 +757,7 @@ mod tests {
 
     #[test]
     fn sources_are_stored_and_validated() {
-        let dir = crate::test_dir::TestDir::new("catalog-sources");
+        let dir = lumen_common::testutil::TestDir::new("catalog-sources");
         let add = |name: &str, location: &str, key: Option<&str>| {
             add_source(
                 &dir,

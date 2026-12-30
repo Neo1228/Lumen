@@ -2,8 +2,8 @@ use std::fs;
 
 use super::*;
 
-fn fresh_dir(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-ctx", tag).canonical()
+fn fresh_dir(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-ctx", tag).canonical()
 }
 
 /// A real link on every platform, so the link rules are exercised on Windows too (CI runs

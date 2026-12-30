@@ -1,5 +1,6 @@
 //! On-disk schema of `sessions.json` and the per-session serialization cache.
 
+use lumen_core::session::ToolRound;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -13,8 +14,8 @@ use lumen_core::session::{
 use lumen_core::tabs::TabModel;
 use serde::{Deserialize, Serialize};
 
-use super::stream::Blob;
 use crate::types::{InboxEntry, WorkspaceMeta};
+use lumen_store::stream::{Blob, JsonText};
 
 /// Schema version written to `sessions.json` and the append-only log.
 ///
@@ -37,8 +38,9 @@ pub(super) fn migrate(persisted: &mut Persisted) -> Option<String> {
         // Every earlier build saved `auto` unless the user changed it, so a stored `auto` is
         // the old default far more often than a choice. Ask again; `/approvals auto` restores it.
         persisted.approval = Cow::Borrowed("ask");
-        note =
-            Some(crate::i18n::tr("korean.msg.tool_approvals_were_reset_to_ask_lumen_n").to_owned());
+        note = Some(lumen_i18n::tr(
+            "korean.msg.tool_approvals_were_reset_to_ask_lumen_n",
+        ));
     }
     persisted.version = PERSIST_VERSION;
     note
@@ -48,6 +50,10 @@ fn default_true() -> bool {
     true
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde `skip_serializing_if` passes a reference"
+)]
 fn is_zero_usize(value: &usize) -> bool {
     *value == 0
 }
@@ -68,6 +74,10 @@ fn default_ui_zoom() -> f32 {
     1.0
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde `skip_serializing_if` passes a reference"
+)]
 fn zoom_is_default(zoom: &f32) -> bool {
     (*zoom - 1.0).abs() < f32::EPSILON
 }
@@ -210,25 +220,6 @@ pub(crate) struct Spill {
     pub(super) summary: Box<super::cold::ColdSummary>,
 }
 
-/// A session's compact JSON text, already produced (and validated) by `serde_json`. Holding the
-/// text directly skips `RawValue::from_string`'s second full JSON scan over a multi-MiB transcript.
-#[derive(Debug)]
-pub(crate) struct JsonText(Box<str>);
-
-impl JsonText {
-    pub(super) fn new(text: String) -> Self {
-        Self(text.into_boxed_str())
-    }
-
-    pub(super) fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub(super) fn byte_len(&self) -> usize {
-        self.0.len()
-    }
-}
-
 /// One save's change list: the list fingerprint and the sessions that changed.
 pub(super) struct Refresh {
     pub(super) list_fingerprint: u64,
@@ -277,7 +268,10 @@ fn encode_session(session: &Session) -> Option<JsonText> {
     let text_bytes: usize = session
         .messages
         .iter()
-        .map(|msg| msg.text.len() + msg.thought.len() + ENCODED_MESSAGE_OVERHEAD)
+        .map(|msg| {
+            let rounds: usize = msg.rounds.iter().map(ToolRound::text_bytes).sum();
+            msg.text.len() + msg.thought.len() + rounds + ENCODED_MESSAGE_OVERHEAD
+        })
         .sum();
     let mut buf = Vec::with_capacity(text_bytes + text_bytes / 16 + ENCODED_MESSAGE_OVERHEAD);
     serde_json::to_writer(&mut buf, session).ok()?;
@@ -305,6 +299,7 @@ fn text_bytes(session: &Session) -> usize {
                     .iter()
                     .map(|tool| tool.detail.len() + tool.result.len())
                     .sum::<usize>()
+                + msg.rounds.iter().map(ToolRound::text_bytes).sum::<usize>()
         })
         .sum()
 }

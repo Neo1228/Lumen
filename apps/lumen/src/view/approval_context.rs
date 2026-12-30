@@ -2,7 +2,6 @@
 //! (`Reason:`) and the path it needs (`Needs access to:`), each a wrapped paragraph
 //! (`space-y-1.5` quiet, `space-y-2` full, 14px/20px prose, the path in the mono face).
 
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px_weight, wrap_to_width};
@@ -10,6 +9,7 @@ use crate::view::theme::{FS_BODY, dim, fg_text, muted};
 use crate::view::widgets::{fixed_label, fixed_label_medium};
 use lumen_core::visible::{has_hidden, reveal, reveal_prose};
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 use lumen_provider::ApprovalContext;
 
 /// Most lines one paragraph shows before it ends in an ellipsis.
@@ -33,6 +33,27 @@ pub(super) struct ContextBlock {
 }
 
 impl ContextBlock {
+    /// Put the one line about why Lumen asks first; a card too narrow for the undo badge says
+    /// that there too.
+    pub(super) fn lead_with(&mut self, undo: Option<&str>, why: Option<&str>, width: f32) {
+        let text = [undo, why]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if !text.is_empty() {
+            self.paragraphs.insert(
+                0,
+                Paragraph {
+                    warn: false,
+                    lead: None,
+                    mono: false,
+                    lines: clamp_lines(wrap_to_width(&text, FS_BODY, width, false)),
+                },
+            );
+        }
+    }
+
     pub(super) fn height(&self) -> f32 {
         self.paragraphs
             .iter()

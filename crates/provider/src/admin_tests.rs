@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lumen_common::admin_policy::{AdminPolicy, scoped};
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::json;
 
 use crate::native::{ToolOutcome, execute_tool, request_approval};
@@ -73,7 +73,11 @@ fn a_refused_provider_or_mode_never_reaches_the_model() {
     }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     let (_dir, registry) = fake("claude-cli", responder);
-    let allowed = registry.send(&turn("claude-cli", HarnessMode::Build), &mut |_| {});
+    let answered = ChatRequest {
+        approval: Some(crate::auto_approve_hook()),
+        ..turn("claude-cli", HarnessMode::Build)
+    };
+    let allowed = registry.send(&answered, &mut |_| {});
     assert!(allowed.is_ok(), "{allowed:?}");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
@@ -175,4 +179,29 @@ fn unlisted_mcp_servers_are_neither_started_nor_handed_to_agent_clis() {
         "{:?}",
         manager.warnings()
     );
+}
+
+/// Screening installs a hook, which moves an agent CLI from its one-shot call to its
+/// interactive protocol: a call that only reads and has nobody to ask keeps the one-shot.
+#[test]
+fn a_deny_rule_leaves_side_calls_and_unattended_plan_turns_without_a_hook() {
+    let _policy = scoped(policy(r#"{"version":1,"deniedCommands":["curl"]}"#));
+    let hooked = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&hooked);
+    let responder: crate::FakeResponder = Arc::new(move |request: &ChatRequest, _| {
+        seen.lock().unwrap().push(request.approval.is_some());
+    });
+    let (_dir, registry) = fake("codex-cli", responder);
+    let side = ChatRequest {
+        side: true,
+        ..turn("codex-cli", HarnessMode::Plan)
+    };
+    for request in [
+        side,
+        turn("codex-cli", HarnessMode::Plan),
+        turn("codex-cli", HarnessMode::Full),
+    ] {
+        let _ = registry.send_recorded(&request, &Default::default(), &mut |_| {});
+    }
+    assert_eq!(*hooked.lock().unwrap(), [false, false, true]);
 }

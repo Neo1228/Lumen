@@ -89,13 +89,22 @@ cross_clippy() {
 
 step_fmt() { cargo fmt --all --check; }
 # ui_guards.sh runs scripts/check_docs.sh.
-step_guards() { scripts/ci/ui_guards.sh --static && scripts/retro_guards.sh; }
+step_guards() { scripts/ci/ui_guards.sh --static && scripts/ci/file_size_ratchet.sh && scripts/retro_guards.sh && scripts/ci/arch_check.sh; }
 step_portability() { scripts/ci/test_portability.py; }
 step_clippy() { cargo clippy ${FLAGS[@]+"${FLAGS[@]}"} --workspace --all-targets -- -D warnings; }
 step_rustdoc() { RUSTDOCFLAGS="-D warnings" cargo doc ${FLAGS[@]+"${FLAGS[@]}"} --workspace --no-deps; }
+# Tests run under a fresh temp root that is removed afterwards, so a test killed on timeout (whose
+# drop guards never run) leaves nothing behind.
 step_tests() {
-  need cargo-nextest &&
-    LUMEN_FONTS=bundled scripts/ci/host_guard.sh ${FLAGS[@]+"${FLAGS[@]}"} --workspace --profile ci --no-fail-fast
+  local run status
+  need cargo-nextest || return 1
+  scripts/ci/prune_build.sh
+  run=$(mktemp -d "${TMPDIR:-/tmp}/lumen-run.XXXXXX") || return 1
+  TMPDIR="$run" LUMEN_FONTS=bundled \
+    scripts/ci/host_guard.sh ${FLAGS[@]+"${FLAGS[@]}"} --workspace --profile ci --no-fail-fast
+  status=$?
+  rm -rf "$run"
+  return "$status"
 }
 step_doctests() { cargo test ${FLAGS[@]+"${FLAGS[@]}"} --workspace --doc; }
 step_deny() {
@@ -104,11 +113,11 @@ step_deny() {
   need cargo-deny && cargo deny ${offline[@]+"${offline[@]}"} -L error check
 }
 step_machete() { need cargo-machete && cargo machete; }
-step_structure() { scripts/regression_gate.sh check-structure; }
+step_structure() { scripts/ci/prune_build.sh && scripts/regression_gate.sh check-structure; }
 
 step_windows() {
   # Windows finds its TLS in the system; a cross build only needs the stubbed C tools.
-  cross_clippy "$WINDOWS" --workspace
+  scripts/ci/prune_build.sh "$CROSS" && cross_clippy "$WINDOWS" --workspace
 }
 
 step_linux() {

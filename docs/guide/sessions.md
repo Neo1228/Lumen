@@ -49,7 +49,7 @@ The palette and context actions use the same dialog shell: a centred panel over 
 - **Delete current session…**, **Remove current workspace…** and **Discard unsaved changes…** focus **Cancel** first, so a stray `Enter` does not confirm. **Tab** moves to the destructive button.
 - **Review workspace trust** lists everything the folder can run or redirect. See [Folder review](#folder-review).
 - **Discard unsaved changes…** restores the open file from disk after confirmation; with a clean buffer it reports that there is nothing to discard.
-- Rewinding the transcript also checks the file checkpoints of the removed turns and prepares a file restore when files changed; `/rewind confirm` applies it (or use the **Restore files** button and **Confirm restore** on the turn's changed-files list). Restores always ask for confirmation and include files the agent created or deleted.
+- Rewinding the transcript also checks the file checkpoints of the removed turns and prepares a file restore when files changed; `/rewind confirm` applies it (a turn still on screen offers **Undo changes** on its changed-files card). Restores always ask for confirmation and include files the agent created or deleted.
 
 ## Folder review
 

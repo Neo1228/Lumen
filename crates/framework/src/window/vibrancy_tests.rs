@@ -15,7 +15,7 @@ fn input(support: Support) -> StatusInput {
     }
 }
 
-fn status(input: &StatusInput) -> (GlassPhase, &'static str) {
+fn status(input: StatusInput) -> (GlassPhase, &'static str) {
     let GlassStatus { phase, code } = status_of(input);
     (phase, code)
 }
@@ -28,13 +28,13 @@ fn a_supported_system_is_available_until_the_preference_applies() {
             transparent_requested: true,
             ..input(Ok(backend))
         };
-        assert_eq!(status(&idle), (GlassPhase::Available, backend.code()));
+        assert_eq!(status(idle), (GlassPhase::Available, backend.code()));
         let active = StatusInput {
             wants: true,
             active: true,
             ..idle
         };
-        assert_eq!(status(&active), (GlassPhase::Active, backend.code()));
+        assert_eq!(status(active), (GlassPhase::Active, backend.code()));
     }
 }
 
@@ -47,7 +47,7 @@ fn a_refused_transparent_surface_is_reported_not_retried_forever() {
         ..input(Ok(GlassBackend::KdeX11))
     };
     assert_eq!(
-        status(&refused),
+        status(refused),
         (GlassPhase::Unavailable, GlassBlocker::NoAlphaSurface.code())
     );
 }

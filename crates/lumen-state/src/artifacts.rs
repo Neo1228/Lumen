@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::State;
 use crate::model::{Session, ToolNote};
 use crate::status::StatusMessage;
-use crate::types::{FocusArea, PickerKind};
+use crate::types::FocusArea;
 
 /// One edited file in a session.
 #[derive(Clone, Debug, PartialEq)]
@@ -287,19 +287,16 @@ fn read_preview(artifact: &Artifact, max_bytes: u64) -> ArtifactPreview {
     let meta = match fs::metadata(&artifact.abs_path) {
         Ok(meta) => meta,
         Err(err) => {
-            preview.error = Some(crate::i18n::tr_args(
+            preview.error = Some(lumen_i18n::tr_args(
                 "state.msg.file_is_not_readable_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return preview;
         }
     };
     preview.bytes = meta.len();
     if !meta.is_file() {
-        preview.error = Some(crate::i18n::tr("state.msg.not_a_regular_file"));
+        preview.error = Some(lumen_i18n::tr("state.msg.not_a_regular_file"));
         return preview;
     }
     let mut bytes = Vec::new();
@@ -308,12 +305,9 @@ fn read_preview(artifact: &Artifact, max_bytes: u64) -> ArtifactPreview {
     {
         Ok(_) => {}
         Err(err) => {
-            preview.error = Some(crate::i18n::tr_args(
+            preview.error = Some(lumen_i18n::tr_args(
                 "state.msg.read_failed_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return preview;
         }
@@ -332,16 +326,16 @@ impl State {
     /// Rebuild the artifact list from every session transcript. Newest sessions first.
     pub fn artifacts_refresh(&mut self) {
         self.history_refresh();
-        let mut sessions: Vec<&Session> = self.sessions.iter().collect();
+        let mut sessions: Vec<&Session> = self.chats.sessions.iter().collect();
         sessions.sort_by_key(|session| std::cmp::Reverse(session.updated));
         let mut out: Vec<Artifact> = Vec::new();
-        let limit = self.settings_ui.workflow().artifact_limit();
+        let limit = self.app.settings_ui.workflow().artifact_limit();
         for session in sessions {
             if out.len() >= limit {
                 break;
             }
             let workspace = self.history_session_workspace(&session.id);
-            session_artifacts(session, workspace.as_deref(), &self.cwd, &mut out, limit);
+            session_artifacts(session, workspace.as_deref(), &self.ws.cwd, &mut out, limit);
         }
         self.pages.artifacts.entries = out;
         self.pages.artifacts.loaded = true;
@@ -352,7 +346,7 @@ impl State {
 
     fn artifacts_reload_preview(&mut self) {
         let entry = self.selected_artifact();
-        let max = self.settings_ui.workflow().artifact_preview_bytes();
+        let max = self.app.settings_ui.workflow().artifact_preview_bytes();
         self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact, max));
     }
 
@@ -452,7 +446,7 @@ impl State {
             .map(|artifact| artifact.path)
             .collect();
         let index = visible.iter().position(|entry| entry == path);
-        if self.tools.shift_click
+        if self.code.tools.shift_click
             && let (Some(anchor), Some(index)) = (self.pages.artifacts.checked_anchor, index)
         {
             let (from, to) = if anchor <= index {
@@ -499,7 +493,7 @@ impl State {
             .filter(|path| self.pages.artifacts.checked.contains(path))
             .collect();
         if visible.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("artifacts.no_selected"));
+            self.status = StatusMessage::info(lumen_i18n::tr("artifacts.no_selected"));
             return false;
         }
         let text = visible.join("\n");
@@ -565,7 +559,7 @@ impl State {
         let entry = self.artifacts().get(self.pages.artifacts.selected).cloned();
         // The preview is always loaded from the visible entry so a session filter selects the
         // right file even when the filtered list drops earlier entries.
-        let max = self.settings_ui.workflow().artifact_preview_bytes();
+        let max = self.app.settings_ui.workflow().artifact_preview_bytes();
         self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact, max));
     }
 
@@ -576,10 +570,10 @@ impl State {
     pub fn artifacts_copy_path(&mut self) -> bool {
         self.artifacts_ensure_loaded();
         let Some(artifact) = self.selected_artifact() else {
-            self.status = StatusMessage::info(crate::i18n::tr("artifacts.no_selected"));
+            self.status = StatusMessage::info(lumen_i18n::tr("artifacts.no_selected"));
             return false;
         };
-        let path = artifact.path.clone();
+        let path = artifact.path;
         self.copy_text(&path, "artifact path");
         true
     }
@@ -587,16 +581,16 @@ impl State {
     pub fn artifacts_copy_content(&mut self) -> bool {
         self.artifacts_ensure_loaded();
         let Some(preview) = self.pages.artifacts.preview.clone() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_artifact_preview"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_artifact_preview"));
             return false;
         };
         if let Some(error) = preview.error {
-            self.status = StatusMessage::info(crate::error_text::localize(&error));
+            self.status = StatusMessage::info(lumen_i18n::error_text::localize(&error));
             return false;
         }
         if preview.binary {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.binary_file_copy_is_unavailable"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.binary_file_copy_is_unavailable"));
             return false;
         }
         let text = preview.text.clone();
@@ -619,20 +613,17 @@ impl State {
     /// Open the Artifacts page.
     pub fn open_artifacts_page(&mut self) {
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.artifacts_refresh();
-        self.route_to_page(crate::pages::PageKind::Artifacts);
+        self.route_to_page(crate::PageKind::Artifacts);
         self.set_focus(FocusArea::Chat);
         self.save();
     }
 }
 
 /// Scene: artifacts from edit tool events with a workspace file preview.
-impl State {}
-
 #[cfg(test)]
 mod tests {
     use super::*;

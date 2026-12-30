@@ -132,7 +132,7 @@ pub(super) fn humanize_tool(name: &str) -> String {
     let id = format!("tool.name.{name}");
     let known = crate::view::i18n::tr(&id);
     if known != id {
-        return known.to_string();
+        return known;
     }
     let mut out = String::new();
     for (index, part) in name
@@ -160,7 +160,7 @@ pub(super) fn humanize_tool(name: &str) -> String {
 pub(super) fn short_time_ago(ts: u64, now: u64) -> String {
     let secs = now.saturating_sub(ts);
     if secs < 60 {
-        return crate::state::i18n::tr_source("now");
+        return lumen_i18n::tr_source("now");
     }
     let minutes = secs / 60;
     if minutes < 60 {
@@ -175,7 +175,7 @@ pub(super) fn short_time_ago(ts: u64, now: u64) -> String {
 
 /// `5m`, `5분`: a count with its compact time unit in the interface language.
 fn unit(id: &str, n: u64) -> String {
-    crate::view::i18n::tr_args(id, &[("n", crate::state::i18n::Arg::Usize(n as usize))])
+    crate::view::i18n::tr_args(id, &[("n", lumen_i18n::Arg::Usize(n as usize))])
 }
 
 pub(super) fn file_lang(path: &str) -> &str {
@@ -216,6 +216,14 @@ pub(super) fn text_width(text: &str, size: f32, bold: bool) -> f32 {
         lumen_framework::FontWeight::Regular
     };
     lumen_framework::render::measure_text_weight(text, size, false, weight)
+}
+
+/// The mark of a small badge or avatar: the first letter or digit of `name`, in upper case. One
+/// letter, so it keeps air on every side.
+pub(in crate::view) fn monogram(name: &str) -> String {
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .map_or_else(|| "#".to_owned(), |c| c.to_uppercase().take(1).collect())
 }
 
 /// Whole-pixel width of `text` set at an exact `weight` (the face the run is painted with).
@@ -557,13 +565,42 @@ pub(super) fn format_duration(seconds: u64) -> String {
     )
 }
 
+/// A token count in K, M or B. A count that would round up to "1000.0" of one unit is
+/// written in the next.
 pub(super) fn format_tokens(tokens: u64) -> String {
-    if tokens >= 1_000_000 {
-        format!("{:.1}M", tokens as f64 / 1_000_000.0)
-    } else if tokens >= 1_000 {
-        format!("{:.1}K", tokens as f64 / 1_000.0)
-    } else {
-        tokens.to_string()
+    /// Largest first: the count a unit starts at, its size, its decimal places and its suffix.
+    const UNITS: [(u64, f64, usize, char); 3] = [
+        (999_950_000, 1e9, 2, 'B'),
+        (999_950, 1e6, 1, 'M'),
+        (1_000, 1e3, 1, 'K'),
+    ];
+    match UNITS.iter().find(|(from, ..)| tokens >= *from) {
+        Some(&(_, size, places, unit)) => {
+            format!("{:.*}{}", places, tokens as f64 / size, unit)
+        }
+        None => tokens.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::format_tokens;
+
+    #[test]
+    fn counts_step_through_k_m_and_b_without_a_thousand_of_any() {
+        for (tokens, shown) in [
+            (0, "0"),
+            (999, "999"),
+            (1_000, "1.0K"),
+            (999_949, "999.9K"),
+            (999_950, "1.0M"),
+            (1_000_000, "1.0M"),
+            (999_949_999, "999.9M"),
+            (999_950_000, "1.00B"),
+            (2_300_000_000, "2.30B"),
+        ] {
+            assert_eq!(format_tokens(tokens), shown, "{tokens}");
+        }
     }
 }
 

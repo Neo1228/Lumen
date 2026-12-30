@@ -2,16 +2,16 @@
 //! Both edit allow-lists and rooms the bot host already enforces.
 
 use crate::state::bots::{AccessRequest, Bot, ConnectorKind};
-use crate::state::i18n::Arg;
 use crate::state::{BotPage, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::bots_controls::gated_button;
-use crate::view::settings::fields::{action_button, danger_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, destructive_action, named_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, settings_action_row, settings_group_marker_desc, settings_info_row,
 };
+use lumen_i18n::Arg;
 
 fn back_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     settings_action_row(
@@ -224,7 +224,7 @@ pub(super) fn who_can_ask_rows(
             tr("settings_a.bots_ui.no_chats_desc"),
         ));
     }
-    if kind != ConnectorKind::IMessage {
+    if kind.form().shared_access {
         rows.push(settings_action_row(
             cols,
             "settings_a.bots_ui.add_chat",
@@ -360,7 +360,7 @@ pub(super) fn members_rows(state: &State, room_id: &str, cols: SettingsCols, kp:
         cols,
         "settings_a.bots_ui.delete_room",
         "settings_a.bots_ui.delete_room_desc",
-        vec![danger_button(
+        vec![destructive_action(
             state,
             kp,
             "bots.members.delete",

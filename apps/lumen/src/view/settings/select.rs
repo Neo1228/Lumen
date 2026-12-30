@@ -14,8 +14,8 @@ use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
 use crate::view::text::fit_text_weight;
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border,
-    fg_text, green, muted,
+    ALPHA_HOVER, ALPHA_SOFT, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XL,
+    control_border, fg_text, green, muted,
 };
 use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
 
@@ -177,8 +177,8 @@ fn sized_button(
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center);
     if full_access {
         trigger = trigger.child(El::icon(SHIELD, ICON_MD, green()));
@@ -353,8 +353,8 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
                 } else {
                     Color::TRANSPARENT
                 })
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .on_press(move |s: &mut State| {
                     s.settings_close_select();

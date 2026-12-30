@@ -8,9 +8,8 @@ const MAX_LSP_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Encode a JSON value as an LSP message with a `Content-Length` header.
 pub(crate) fn encode_lsp_message(value: &Value) -> Vec<u8> {
-    let body = match serde_json::to_vec(value) {
-        Ok(bytes) => bytes,
-        Err(_) => return Vec::new(),
+    let Ok(body) = serde_json::to_vec(value) else {
+        return Vec::new();
     };
     let header = format!("Content-Length: {}\r\n\r\n", body.len());
     let mut out = Vec::with_capacity(header.len() + body.len());

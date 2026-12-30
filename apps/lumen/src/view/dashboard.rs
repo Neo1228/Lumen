@@ -4,20 +4,23 @@
 mod agent_rows;
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{Board, DashboardCard, DashboardLane, State};
 use crate::theme_tokens::mix;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::RADIUS_CHIP;
-use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM,
+    SPACE_XL, SPACE_XS,
+};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, cyan, dim, edges, fg_text, green, muted,
     yellow,
 };
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 const LANE_GAP: f32 = 10.0;
 const LANE_HEADER_H: f32 = 32.0;
@@ -40,26 +43,6 @@ fn lane_label(lane: DashboardLane) -> String {
         DashboardLane::Idle => tr("dashboard.lane.idle"),
         DashboardLane::Done => tr("dashboard.lane.done"),
     }
-}
-
-fn summary_line(state: &State, cards: &[DashboardCard]) -> String {
-    let needs = cards
-        .iter()
-        .filter(|card| card.lane == DashboardLane::NeedsYou)
-        .count();
-    let working = cards
-        .iter()
-        .filter(|card| card.lane == DashboardLane::Working)
-        .count();
-    let _ = state;
-    tr_args(
-        "a11y_i18n.plural.dashboard.summary",
-        &[
-            ("total", Arg::Usize(cards.len())),
-            ("needs", Arg::Usize(needs)),
-            ("working", Arg::Usize(working)),
-        ],
-    )
 }
 
 /// Height of the search field and the filter pills beside it.
@@ -101,7 +84,7 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
             bottom: 0.0,
         })
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             row()
                 .key("dashboard.search")
@@ -112,9 +95,9 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
                 .fill(crate::view::settings::fields::control_fill())
                 .border(crate::view::theme::control_border(), 1.0)
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .on_press(|_s: &mut State| {})
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
                 .child(fixed_label(
@@ -193,29 +176,13 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
         blocks.push(dashboard_toolbar(state, width));
         total += TOOLBAR_H + TOOLBAR_TOP + 12.0;
     }
-    let summary = summary_line(state, &cards);
-    blocks.push(
-        row()
-            .key("dashboard.summary")
-            .size(Size::Fixed(width), Size::Fixed(28.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .child(fixed_label(
-                &fit_text(&summary, FS_SMALL, width - 8.0, false),
-                FS_SMALL,
-                muted(),
-                17.0,
-            )),
-    );
-    total += 28.0 + 12.0;
-
     if cards.is_empty() && all_cards > 0 {
         blocks.push(
             col()
                 .key("dashboard.no_matches")
                 .size(Size::Fixed(width), Size::Fixed(120.0))
                 .center()
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(fixed_label(
                     &fit_text(
                         &tr("a11y_i18n.dashboard.no_matches"),
@@ -235,7 +202,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 .key("dashboard.empty")
                 .size(Size::Fixed(width), Size::Fixed(180.0))
                 .center()
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(El::icon(
                     icons::svg(AppIcon::LayoutPanelLeft),
                     ICON_XL,
@@ -295,7 +262,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 let header = row()
                     .size(Size::Fixed(inner), Size::Fixed(LANE_HEADER_H))
                     .align(Align::Center)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(
                         row()
                             .size(Size::Fixed(8.0), Size::Fixed(8.0))
@@ -334,7 +301,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     })
                     .border(if drop_here { t().ring } else { t().border }, 1.0)
                     .radius(RADIUS_LG)
-                    .padding(edges(8.0, 8.0, 8.0, 8.0))
+                    .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
                     .gap(CARD_GAP)
                     .child(header);
                 let mut lane_h = 16.0 + LANE_HEADER_H + 2.0;
@@ -388,7 +355,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     let body = col()
         .key("dashboard.body")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .gap(12.0)
+        .gap(SPACE_XL)
         .children(blocks);
     (body, total)
 }
@@ -448,7 +415,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     // The ⋯ button holds the top right corner.
     let name = fit_text(&card.name, FS_BODY, width - 16.0 - OVERFLOW_W - 12.0, true);
     let detail = fit_text(&card.detail, FS_TINY, width - 12.0, false);
-    let status_color = lane_color(card.lane);
+    let parked = card.archived || card.sleeping;
     let status = match card.lane {
         DashboardLane::NeedsYou => tr("dashboard.lane.needs_you"),
         DashboardLane::Working => tr("dashboard.lane.working"),
@@ -501,6 +468,11 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         )
     };
     let status_w = 72.0_f32.min((width - 24.0) * 0.48);
+    let meta_w = if parked {
+        (width - 24.0 - status_w - 10.0).max(24.0)
+    } else {
+        width - 24.0
+    };
     let card_label = tr_args(
         "dashboard.card_aria",
         &[
@@ -510,7 +482,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     );
     let card_h = card_height(card, width);
     let card_col = col()
-        .key(format!("dashboard.card.{}", index))
+        .key(format!("dashboard.card.{index}"))
         .enter(crate::view::widgets::enter::board_card(&format!(
             "dashboard.card.{index}"
         )))
@@ -527,29 +499,29 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         .border(if selected { t().ring } else { t().border }, 1.0)
         .radius(RADIUS_MD)
         .clip()
-        .padding(edges(8.0, 6.0, 8.0, 6.0))
-        .gap(2.0)
+        .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
+        .gap(SPACE_2XS)
         .role("listitem")
         .label(card_label)
         .child(
             crate::view::widgets::press::Pressable::new(
-                format!("dashboard.card.body.{}", index),
+                format!("dashboard.card.body.{index}"),
                 tr_args("dashboard.open_aria", &[("name", Arg::Str(&card.name))]),
             )
             .build(
                 row()
                     .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 40.0))
                     .align(Align::Start)
-                    .gap(2.0)
+                    .gap(SPACE_2XS)
                     .child(
                         col()
                             .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 44.0))
-                            .gap(2.0)
+                            .gap(SPACE_2XS)
                             .child(
                                 row()
                                     .size(Size::Fixed(width - 16.0), Size::Fixed(20.0))
                                     .align(Align::Center)
-                                    .gap(6.0)
+                                    .gap(SPACE_SM)
                                     .child(
                                         El::text(name.clone(), FS_BODY, fg_text()).semibold().size(
                                             Size::Fixed(text_width_px(&name, FS_BODY, true)),
@@ -574,43 +546,22 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                                 row()
                                     .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
                                     .align(Align::Center)
-                                    .gap(4.0)
-                                    .child(
-                                        row()
-                                            .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                                            .fill(if card.lane == DashboardLane::Done {
-                                                green()
-                                            } else if card.lane == DashboardLane::Working {
-                                                cyan()
-                                            } else if card.archived || card.sleeping {
-                                                dim()
-                                            } else {
-                                                status_color
-                                            })
-                                            .radius(RADIUS_CHIP),
-                                    )
-                                    .child(
+                                    .gap(SPACE_XS)
+                                    // The column already names the lane; only a state it does not
+                                    // say (archived, sleeping) is written on the card.
+                                    .children(parked.then(|| {
                                         El::text(
                                             fit_text(&status_text, FS_TINY, status_w, false),
                                             FS_TINY,
-                                            if card.archived || card.sleeping {
-                                                dim()
-                                            } else {
-                                                status_color
-                                            },
+                                            dim(),
                                         )
                                         .fit_content()
-                                        .height(Size::Fixed(16.0)),
-                                    )
-                                    .child(spacer())
+                                        .height(Size::Fixed(16.0))
+                                    }))
+                                    .children(parked.then(spacer))
                                     .child(
                                         El::text(
-                                            fit_text(
-                                                &meta,
-                                                FS_TINY,
-                                                (width - 24.0 - status_w - 10.0).max(24.0),
-                                                false,
-                                            ),
+                                            fit_text(&meta, FS_TINY, meta_w, false),
                                             FS_TINY,
                                             dim(),
                                         )

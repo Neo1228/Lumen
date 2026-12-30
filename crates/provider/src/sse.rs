@@ -142,55 +142,62 @@ pub(crate) struct SseReader<R> {
     reader: R,
     line: Vec<u8>,
     data: String,
+    /// Most bytes of one line, and of one event's payload.
+    limit: usize,
 }
 
 impl<R: BufRead> SseReader<R> {
     pub(crate) fn new(reader: R) -> Self {
+        Self::with_line_limit(reader, MAX_SSE_LINE_BYTES)
+    }
+
+    /// A reader for a protocol whose events carry a whole answer on one line.
+    pub(crate) fn with_line_limit(reader: R, limit: usize) -> Self {
         Self {
             reader,
             line: Vec::new(),
             data: String::new(),
+            limit,
         }
     }
 
     /// The next event payload, or `None` at end of stream. Comments, `event:` and `id:` lines
     /// are skipped; multi-line `data:` is joined with `\n`; both LF and CRLF endings work.
-    pub(crate) fn next_payload(&mut self) -> Result<Option<String>, ProviderError> {
+    /// The payload borrows the reader's buffer, which one stream reuses for all its events.
+    pub(crate) fn next_payload(&mut self) -> Result<Option<&str>, ProviderError> {
+        self.data.clear();
         loop {
-            if read_sse_line(&mut self.reader, &mut self.line)? == 0 {
-                return Ok(self.take_data());
+            if read_sse_line(&mut self.reader, &mut self.line, self.limit)? == 0 {
+                break;
             }
             let raw = std::str::from_utf8(&self.line).map_err(ProviderError::Utf8)?;
             let line = raw.trim_end_matches(['\r', '\n']);
             if line.trim().is_empty() {
-                if let Some(payload) = self.take_data() {
-                    return Ok(Some(payload));
+                if !self.data.trim().is_empty() {
+                    break;
                 }
+                self.data.clear();
             } else if let Some(rest) = line.strip_prefix("data:") {
-                append_payload_line(&mut self.data, rest.trim_start())?;
+                append_payload_line(&mut self.data, rest.trim_start(), self.limit)?;
             }
         }
-    }
-
-    fn take_data(&mut self) -> Option<String> {
-        if self.data.trim().is_empty() {
-            self.data.clear();
-            None
-        } else {
-            Some(std::mem::take(&mut self.data))
-        }
+        Ok((!self.data.trim().is_empty()).then_some(self.data.as_str()))
     }
 }
 
-fn append_payload_line(data_buf: &mut String, rest: &str) -> Result<(), ProviderError> {
+fn append_payload_line(
+    data_buf: &mut String,
+    rest: &str,
+    limit: usize,
+) -> Result<(), ProviderError> {
     let extra_newline = usize::from(!data_buf.is_empty());
     let new_len = data_buf
         .len()
         .saturating_add(extra_newline)
         .saturating_add(rest.len());
-    if new_len > MAX_SSE_PAYLOAD_BYTES {
+    if new_len > limit {
         return Err(ProviderError::Parse(format!(
-            "SSE payload exceeds {MAX_SSE_PAYLOAD_BYTES} bytes"
+            "SSE payload exceeds {limit} bytes"
         )));
     }
     if !data_buf.is_empty() {
@@ -200,7 +207,11 @@ fn append_payload_line(data_buf: &mut String, rest: &str) -> Result<(), Provider
     Ok(())
 }
 
-fn read_sse_line<R: BufRead>(reader: &mut R, buf: &mut Vec<u8>) -> Result<usize, ProviderError> {
+fn read_sse_line<R: BufRead>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+    limit: usize,
+) -> Result<usize, ProviderError> {
     buf.clear();
     loop {
         let available = reader.fill_buf().map_err(ProviderError::StreamRead)?;
@@ -209,9 +220,9 @@ fn read_sse_line<R: BufRead>(reader: &mut R, buf: &mut Vec<u8>) -> Result<usize,
         }
         if let Some(newline) = available.iter().position(|byte| *byte == b'\n') {
             let take = newline + 1;
-            if buf.len().saturating_add(take) > MAX_SSE_LINE_BYTES {
+            if buf.len().saturating_add(take) > limit {
                 return Err(ProviderError::Parse(format!(
-                    "SSE line exceeds {MAX_SSE_LINE_BYTES} bytes"
+                    "SSE line exceeds {limit} bytes"
                 )));
             }
             buf.extend_from_slice(&available[..take]);
@@ -219,9 +230,9 @@ fn read_sse_line<R: BufRead>(reader: &mut R, buf: &mut Vec<u8>) -> Result<usize,
             return Ok(buf.len());
         }
         let available_len = available.len();
-        if buf.len().saturating_add(available_len) > MAX_SSE_LINE_BYTES {
+        if buf.len().saturating_add(available_len) > limit {
             return Err(ProviderError::Parse(format!(
-                "SSE line exceeds {MAX_SSE_LINE_BYTES} bytes"
+                "SSE line exceeds {limit} bytes"
             )));
         }
         buf.extend_from_slice(available);

@@ -267,7 +267,7 @@ impl Vibrancy {
     /// the probe is still running).
     pub(super) fn take_report(&mut self, wants: bool, active: bool) -> Option<GlassStatus> {
         let support = self.support()?;
-        let status = status_of(&StatusInput {
+        let status = status_of(StatusInput {
             support,
             transparent_requested: self.transparent_requested,
             alpha_surface: self.alpha_surface,
@@ -295,7 +295,7 @@ pub(super) struct StatusInput {
 }
 
 /// The honest status for the Settings row.
-pub(super) fn status_of(input: &StatusInput) -> GlassStatus {
+pub(super) fn status_of(input: StatusInput) -> GlassStatus {
     let blocked = |blocker: GlassBlocker| GlassStatus::new(GlassPhase::Unavailable, blocker.code());
     if let Some(blocker) = input.failed {
         return blocked(blocker);

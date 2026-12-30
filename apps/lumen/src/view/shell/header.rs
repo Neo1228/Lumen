@@ -2,7 +2,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::CenterTab;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -13,12 +12,14 @@ use crate::view::shell::metrics::{
     SIDEBAR_TOGGLE_ICON_PX, SIDEBAR_TOGGLE_W_PX,
 };
 use crate::view::shell::session_tabs::session_tabs;
-use crate::view::text::{format_tokens, text_width_px};
+use crate::view::shell::status::{session_usage_text, status_shows_session};
+use crate::view::text::text_width_px;
 use crate::view::theme::{
     ALPHA_HOVER, FS_SMALL, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, edges, fg_text, header_surface,
     muted,
 };
 use crate::view::widgets::{fixed_label, is_hovered};
+use lumen_i18n::Arg;
 
 pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> El {
     let compact = main_w < HEADER_COMPACT_BELOW_PX;
@@ -29,12 +30,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     } else {
         0.0
     };
-    let tokens_text = format_tokens(state.total_tokens());
-    let cost = format!("${:.2}", state.total_cost());
-    let cost_text = tr_args(
-        "shell_ux.header.session",
-        &[("usage", Arg::Str(&format!("{tokens_text} · {cost}")))],
-    );
+    let cost_text = session_usage_text(state).filter(|_| !status_shows_session(state));
     let unread = state.unread_count();
     let inbox_label = if unread > 0 {
         tr_args("shell.header.inbox_n", &[("n", Arg::Usize(unread))])
@@ -44,8 +40,14 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     let inbox_w = (text_width_px(&inbox_label, FS_SMALL, false) + INBOX_CHIP_CHROME_PX)
         .max(INBOX_CHIP_MIN_W_PX)
         .ceil();
-    // Icon only: the tooltip and accessible name say what it does.
-    let inspector_w = HEADER_CHIP_H_PX;
+    // An open inspector carries its own close button in the same strip. Icon only: the tooltip
+    // and accessible name say what it does.
+    let inspector_toggle = !inspector_visible;
+    let inspector_w = if inspector_toggle {
+        HEADER_CHIP_H_PX
+    } else {
+        0.0
+    };
     let pad_left = if cfg!(target_os = "macos") && !state.panels().sidebar_open {
         HEADER_TRAFFIC_INSET_PX
     } else {
@@ -59,15 +61,15 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     let show_sidebar_toggle = !state.panels().sidebar_open;
     // The rail already carries the inbox while the sidebar is open.
     let show_inbox = show_sidebar_toggle;
-    // "0 · $0.00" says nothing: the meter appears once something was used.
-    let meter = !compact && (state.total_tokens() > 0 || state.total_cost() > 0.0);
-    let cost_w = if !meter {
-        0.0
-    } else {
-        (text_width_px(&cost_text, FS_SMALL, false) + 1.0).ceil()
-    };
-    let fixed_children =
-        1 + usize::from(show_sidebar_toggle) + usize::from(meter) + usize::from(show_inbox) + 1;
+    let meter = cost_text.filter(|_| !compact);
+    let cost_w = meter.as_ref().map_or(0.0, |text| {
+        (text_width_px(text, FS_SMALL, false) + 1.0).ceil()
+    });
+    let fixed_children = 1
+        + usize::from(show_sidebar_toggle)
+        + usize::from(meter.is_some())
+        + usize::from(show_inbox)
+        + usize::from(inspector_toggle);
     let gaps_w = fixed_children.saturating_sub(1) as f32 * HEADER_GAP_PX;
     let tabs_w = (main_w
         - pad_left
@@ -117,8 +119,8 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
         header_surface(state),
         tabs_origin,
     ));
-    if meter {
-        bar = bar.child(fixed_label(&cost_text, FS_SMALL, muted(), LINE_H_SMALL));
+    if let Some(text) = &meter {
+        bar = bar.child(fixed_label(text, FS_SMALL, muted(), LINE_H_SMALL));
     }
     let inbox_active = state.panels().center_tab == CenterTab::Inbox;
     let panel_active = state.inspector_shown() && state.panels().inspector_open;
@@ -143,21 +145,23 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
             .on_press(|s: &mut State| s.toggle_inbox()),
         );
     }
-    bar = bar.child(
-        header_chip(
-            state,
-            HeaderChip {
-                key: "inspector.header.toggle",
-                aria: tr("shell.header.toggle_inspector"),
-                label: "",
-                icon: AppIcon::PanelRight,
-                width: inspector_w,
-                active: panel_active,
-                strong: panel_active,
-            },
-        )
-        .on_press(|s: &mut State| s.toggle_inspector()),
-    );
+    if inspector_toggle {
+        bar = bar.child(
+            header_chip(
+                state,
+                HeaderChip {
+                    key: "inspector.header.toggle",
+                    aria: tr("shell.header.toggle_inspector"),
+                    label: "",
+                    icon: AppIcon::PanelRight,
+                    width: inspector_w,
+                    active: panel_active,
+                    strong: panel_active,
+                },
+            )
+            .on_press(|s: &mut State| s.toggle_inspector()),
+        );
+    }
     bar
 }
 

@@ -24,6 +24,9 @@ impl<S: 'static> Runtime<S> {
         let reduce = self.reduce_motion;
         let phase = loop_phase(self.time, SKELETON_PERIOD, reduce);
         let eased = Easing::CssEaseInOut.apply(phase);
+        // Strip edges are fractions of the bar width; keep them on the device pixel grid.
+        let device = self.env.scale;
+        let snap = |v: f32| (v * device).round() / device;
         let sweeps = self.scene.sweeps.clone();
         let mut changed = false;
         for (index, sweep) in sweeps.iter().enumerate() {
@@ -41,8 +44,8 @@ impl<S: 'static> Runtime<S> {
             let n = SWEEP_LAYERS;
             for layer in 0..n {
                 let frac = layer as f32 / n as f32;
-                let left = base_x + band_w * frac;
-                let right = base_x + band_w * (frac + 1.0 / n as f32);
+                let left = snap(base_x + band_w * frac);
+                let right = snap(base_x + band_w * (frac + 1.0 / n as f32));
                 let centre = frac + 0.5 / n as f32;
                 // Linear gradient: transparent 0%, highlight 50%, transparent 100%. The strip
                 // centres never reach the very peak, so scale the triangle to reach full alpha.

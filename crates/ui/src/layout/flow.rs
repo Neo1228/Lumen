@@ -59,7 +59,7 @@ pub(super) fn layout_children(
     }
 }
 
-fn is_flow(child: &&El) -> bool {
+fn is_flow(child: &El) -> bool {
     matches!(child.style.position, Position::Flow)
 }
 
@@ -75,13 +75,13 @@ fn layout_flow(
     scene: &mut crate::scene::Scene,
 ) {
     let row = el.style.direction == Direction::Row;
-    let flow_count = el.children.iter().filter(is_flow).count();
+    let flow_count = el.children.iter().filter(|c| is_flow(c)).count();
     let gap_total = el.style.gap * (flow_count.saturating_sub(1)) as f32;
     let main_available = (if row { inner.w } else { inner.h }) - gap_total;
     let mut fixed_sum = 0.0_f32;
     let mut grow_sum = 0.0_f32;
     let mut limited_grow = false;
-    for child in el.children.iter().filter(is_flow) {
+    for child in el.children.iter().filter(|c| is_flow(c)) {
         let spec = (child.style.width, child.style.height);
         if let Size::Grow(weight) = main_size(spec, row) {
             grow_sum += weight.max(0.0);
@@ -105,7 +105,7 @@ fn layout_flow(
     };
     let mut cursor = (if row { inner.x } else { inner.y }) + justify_offset;
     let mut grow_index = 0_usize;
-    for child in el.children.iter().filter(is_flow) {
+    for child in el.children.iter().filter(|c| is_flow(c)) {
         let spec = (child.style.width, child.style.height);
         let grown = if let Size::Grow(weight) = main_size(spec, row) {
             let granted = match &grants {
@@ -188,7 +188,7 @@ fn distribute(el: &El, row: bool, remaining: f32) -> Vec<f32> {
     let mut items: Vec<Item> = el
         .children
         .iter()
-        .filter(is_flow)
+        .filter(|c| is_flow(c))
         .filter_map(|child| {
             let Size::Grow(weight) = main_size((child.style.width, child.style.height), row) else {
                 return None;
@@ -276,14 +276,14 @@ fn flow_size(child: &El, inner: Rect, row: bool, grown: f32, cx: &LayoutCx<'_>) 
         Size::Percent(p) => cap((avail_w * p).max(0.0), !row, avail_w),
         Size::Grow(_) if row => grown,
         Size::Grow(_) => avail_w,
-        Size::Auto => cap(intrinsic_size_in(child, None).0, !row, avail_w),
+        Size::Auto => cap(intrinsic_width(child), !row, avail_w),
     };
     let mut h = match style.height {
         Size::Fixed(v) => cap(v.max(0.0), row, avail_h),
         Size::Percent(p) => cap((avail_h * p).max(0.0), row, avail_h),
         Size::Grow(_) if row => avail_h,
         Size::Grow(_) => grown,
-        Size::Auto => cap(intrinsic_size_in(child, Some(w)).1, row, avail_h),
+        Size::Auto => cap(intrinsic_height(child, Some(w)), row, avail_h),
     };
     if style.collapse.is_some()
         && let Some(key) = child.key.as_deref()
@@ -313,7 +313,7 @@ pub(crate) fn natural_flow_height(el: &El, width_hint: Option<f32>) -> f32 {
             Size::Grow(_) => 0.0,
             Size::Auto => match &child.kind {
                 NodeKind::Container => natural_flow_height(child, inner_w),
-                _ => intrinsic_size(child).1,
+                _ => intrinsic_height(child, None),
             },
         }
     };
@@ -321,7 +321,7 @@ pub(crate) fn natural_flow_height(el: &El, width_hint: Option<f32>) -> f32 {
     let mut main = 0.0_f32;
     let mut cross = 0.0_f32;
     let row = el.style.direction == Direction::Row;
-    for child in el.children.iter().filter(is_flow) {
+    for child in el.children.iter().filter(|c| is_flow(c)) {
         let h = height_of(child);
         if row {
             cross = cross.max(h);
@@ -356,13 +356,13 @@ fn positioned_size(child: &El, inner: Rect) -> (f32, f32) {
         Size::Fixed(v) => v.max(0.0),
         Size::Percent(p) => (inner.w * p).max(0.0),
         Size::Grow(_) => inner.w.max(0.0),
-        Size::Auto => intrinsic_size_in(child, None).0.max(0.0),
+        Size::Auto => intrinsic_width(child).max(0.0),
     };
     let h = match style.height {
         Size::Fixed(v) => v.max(0.0),
         Size::Percent(p) => (inner.h * p).max(0.0),
         Size::Grow(_) => inner.h.max(0.0),
-        Size::Auto => intrinsic_size_in(child, Some(w)).1.max(0.0),
+        Size::Auto => intrinsic_height(child, Some(w)).max(0.0),
     };
     constrain(child, w, h)
 }
@@ -383,75 +383,100 @@ fn constrain(child: &El, mut w: f32, mut h: f32) -> (f32, f32) {
     )
 }
 
+#[cfg(test)]
 pub(crate) fn intrinsic_size(el: &El) -> (f32, f32) {
-    intrinsic_size_in(el, None)
+    (intrinsic_width(el), intrinsic_height(el, None))
 }
 
-/// Natural size of `el`. A wrapping text with a known `width_hint` is as high
+// Width and height are separate walks: layout asks for one axis at a time, and computing both
+// would measure every label in a subtree only to drop the width, or walk a fixed-size child.
+
+/// Natural width of `el`.
+pub(crate) fn intrinsic_width(el: &El) -> f32 {
+    intrinsic_width_in(el, None)
+}
+
+/// Natural width of `el`; a wrapping text is no wider than a known `width_hint`.
+fn intrinsic_width_in(el: &El, width_hint: Option<f32>) -> f32 {
+    match &el.kind {
+        NodeKind::Text(spec) => {
+            let natural = natural_width(spec);
+            match width_hint {
+                Some(width) if spec.wrap => natural.min(width.max(1.0)),
+                _ => natural,
+            }
+        }
+        NodeKind::Input(_) => 200.0,
+        NodeKind::Image(image) => image.width() as f32,
+        NodeKind::Icon(_) => 15.0,
+        NodeKind::Divider => 1.0,
+        NodeKind::Container | NodeKind::AccessTree(_) => {
+            natural_flow_extent(el, width_hint, Direction::Row)
+        }
+    }
+}
+
+/// Natural height of `el`. A wrapping text with a known `width_hint` is as high
 /// as its wrapped lines.
-fn intrinsic_size_in(el: &El, width_hint: Option<f32>) -> (f32, f32) {
+fn intrinsic_height(el: &El, width_hint: Option<f32>) -> f32 {
     match &el.kind {
         NodeKind::Text(spec) => {
             let line_height = (spec.size * 1.35).ceil().max(1.0);
-            if let (true, Some(width)) = (spec.wrap, width_hint) {
-                let lines = wrapped_line_count(spec, width);
-                return (
-                    natural_width(spec).min(width.max(1.0)),
-                    line_height * lines as f32,
-                );
-            }
-            let lines = spec.content.split('\n').count().max(1);
-            (natural_width(spec), line_height * lines as f32)
+            let lines = match width_hint {
+                Some(width) if spec.wrap => wrapped_line_count(spec, width),
+                _ => spec.content.split('\n').count().max(1),
+            };
+            line_height * lines as f32
         }
-        NodeKind::Input(spec) => (200.0, (spec.size * 1.35).ceil() + 12.0),
-        NodeKind::Image(image) => (image.width() as f32, image.height() as f32),
-        NodeKind::Icon(_) => (15.0, 15.0),
-        NodeKind::Divider => (1.0, 1.0),
-        NodeKind::Container | NodeKind::AccessTree(_) => natural_flow_size(el, width_hint),
+        NodeKind::Input(spec) => (spec.size * 1.35).ceil() + 12.0,
+        NodeKind::Image(image) => image.height() as f32,
+        NodeKind::Icon(_) => 15.0,
+        NodeKind::Divider => 1.0,
+        NodeKind::Container | NodeKind::AccessTree(_) => {
+            natural_flow_extent(el, width_hint, Direction::Column)
+        }
     }
 }
 
-/// Natural size of an accessibility wrapper: it lays its children out like a container, so an
-/// auto axis is the flow extent of those children (fixed sizes win; nested auto sizes recurse).
-fn natural_flow_size(el: &El, width_hint: Option<f32>) -> (f32, f32) {
-    let row = el.style.direction == Direction::Row;
+/// Natural width (`axis` = [`Direction::Row`]) or height (`Column`) of a container, which lays
+/// its flow children out: along its own direction they add up with the gaps, across it the
+/// largest wins (fixed sizes win; nested auto sizes recurse).
+fn natural_flow_extent(el: &El, width_hint: Option<f32>, axis: Direction) -> f32 {
+    let horizontal = axis == Direction::Row;
+    let along = el.style.direction == axis;
     let inner = width_hint.map(|w| (w - el.style.padding.left - el.style.padding.right).max(1.0));
-    let mut main = 0.0_f32;
-    let mut cross = 0.0_f32;
+    let mut extent = 0.0_f32;
     let mut count = 0_usize;
-    for child in el.children.iter().filter(is_flow) {
-        let natural = intrinsic_size_in(child, inner);
-        let w = match child.style.width {
-            Size::Fixed(v) => v.max(0.0),
-            Size::Percent(p) => inner.unwrap_or(0.0) * p,
-            Size::Grow(_) | Size::Auto => natural.0,
-        };
-        let h = match child.style.height {
-            Size::Fixed(v) => v.max(0.0),
-            Size::Percent(p) => inner.map_or(0.0, |hint| hint * p),
-            Size::Grow(_) | Size::Auto => natural.1,
-        };
-        if row {
-            main += w;
-            cross = cross.max(h);
+    for child in el.children.iter().filter(|c| is_flow(c)) {
+        let size = if horizontal {
+            match child.style.width {
+                Size::Fixed(v) => v.max(0.0),
+                Size::Percent(p) => inner.unwrap_or(0.0) * p,
+                Size::Grow(_) | Size::Auto => intrinsic_width_in(child, inner),
+            }
         } else {
-            main += h;
-            cross = cross.max(w);
-        }
+            match child.style.height {
+                Size::Fixed(v) => v.max(0.0),
+                Size::Percent(p) => inner.map_or(0.0, |hint| hint * p),
+                Size::Grow(_) | Size::Auto => intrinsic_height(child, inner),
+            }
+        };
+        extent = if along {
+            extent + size
+        } else {
+            extent.max(size)
+        };
         count += 1;
     }
-    main += el.style.gap * count.saturating_sub(1) as f32;
-    main += if row {
-        el.style.padding.left + el.style.padding.right
-    } else {
-        el.style.padding.top + el.style.padding.bottom
-    };
-    cross += if row {
-        el.style.padding.top + el.style.padding.bottom
-    } else {
-        el.style.padding.left + el.style.padding.right
-    };
-    if row { (main, cross) } else { (cross, main) }
+    if along {
+        extent += el.style.gap * count.saturating_sub(1) as f32;
+    }
+    extent
+        + if horizontal {
+            el.style.padding.left + el.style.padding.right
+        } else {
+            el.style.padding.top + el.style.padding.bottom
+        }
 }
 
 /// The host's measure of one line in the face `spec` draws with.

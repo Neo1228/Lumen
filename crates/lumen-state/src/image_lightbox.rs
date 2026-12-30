@@ -25,7 +25,7 @@ pub(crate) enum LightboxSource {
 #[derive(Clone, Debug)]
 pub struct LightboxView {
     pub name: String,
-    pub bytes: Arc<Vec<u8>>,
+    pub bytes: Arc<[u8]>,
     /// Zero-based position and set size.
     pub position: (usize, usize),
     /// Scale over the fitted size (`1.0` = fitted).
@@ -37,7 +37,7 @@ pub struct LightboxView {
 }
 
 /// Position, name and bytes of the image on screen.
-type LightboxCurrent = (usize, String, Arc<Vec<u8>>);
+type LightboxCurrent = (usize, String, Arc<[u8]>);
 
 /// Zoom step for `+` / `-` (`IMAGE_VIEWER_ZOOM_STEP`).
 pub(crate) const LIGHTBOX_ZOOM_STEP: f32 = 1.25;
@@ -71,30 +71,30 @@ impl LightboxState {
 impl State {
     /// Open staged composer image `index` full size.
     pub fn open_pending_image(&mut self, index: usize) {
-        if index < self.pending_images.len() {
-            self.lightbox.open = Some((LightboxSource::Pending, index));
-            self.lightbox.reset_view();
-            *self.lightbox.current.borrow_mut() = None;
+        if index < self.composer.pending_images.len() {
+            self.preview.lightbox.open = Some((LightboxSource::Pending, index));
+            self.preview.lightbox.reset_view();
+            *self.preview.lightbox.current.borrow_mut() = None;
         }
     }
 
     /// Open stored image `index` of a message whose images are `(name, sha256)` pairs.
     pub fn open_stored_image(&mut self, images: Vec<(String, String)>, index: usize) {
         if index < images.len() {
-            self.lightbox.open = Some((LightboxSource::Stored(images), index));
-            self.lightbox.reset_view();
-            *self.lightbox.current.borrow_mut() = None;
+            self.preview.lightbox.open = Some((LightboxSource::Stored(images), index));
+            self.preview.lightbox.reset_view();
+            *self.preview.lightbox.current.borrow_mut() = None;
         }
     }
 
     pub fn close_image_lightbox(&mut self) {
-        self.lightbox.open = None;
-        *self.lightbox.current.borrow_mut() = None;
+        self.preview.lightbox.open = None;
+        *self.preview.lightbox.current.borrow_mut() = None;
     }
 
     /// Re-read the current lightbox image after a failed decode or a changed file.
     pub fn retry_image_lightbox(&mut self) {
-        *self.lightbox.current.borrow_mut() = None;
+        *self.preview.lightbox.current.borrow_mut() = None;
     }
 
     /// Zoom the open lightbox by `factor`, clamped, keeping the pan bounded.
@@ -102,39 +102,39 @@ impl State {
         if !factor.is_finite() || factor <= 0.0 {
             return;
         }
-        self.lightbox.zoom =
-            (self.lightbox.zoom * factor).clamp(LIGHTBOX_ZOOM_MIN, LIGHTBOX_ZOOM_MAX);
-        if self.lightbox.zoom <= 1.0 {
-            self.lightbox.pan = (0.0, 0.0);
+        self.preview.lightbox.zoom =
+            (self.preview.lightbox.zoom * factor).clamp(LIGHTBOX_ZOOM_MIN, LIGHTBOX_ZOOM_MAX);
+        if self.preview.lightbox.zoom <= 1.0 {
+            self.preview.lightbox.pan = (0.0, 0.0);
         }
     }
 
     /// Move a zoomed picture by `(dx, dy)` pixels; ignored at the fitted size.
     pub fn pan_image_lightbox(&mut self, dx: f32, dy: f32) {
-        if self.lightbox.zoom <= 1.0 {
+        if self.preview.lightbox.zoom <= 1.0 {
             return;
         }
-        self.lightbox.pan.0 += dx;
-        self.lightbox.pan.1 += dy;
+        self.preview.lightbox.pan.0 += dx;
+        self.preview.lightbox.pan.1 += dy;
     }
 
     /// Turn the picture a quarter clockwise (right) or anticlockwise (left).
     pub fn rotate_image_lightbox(&mut self, clockwise: bool) {
-        self.lightbox.quarter_turns = if clockwise {
-            (self.lightbox.quarter_turns + 1) % 4
+        self.preview.lightbox.quarter_turns = if clockwise {
+            (self.preview.lightbox.quarter_turns + 1) % 4
         } else {
-            (self.lightbox.quarter_turns + 3) % 4
+            (self.preview.lightbox.quarter_turns + 3) % 4
         };
     }
 
     /// Fit the picture back to the view and clear its pan and rotation.
     pub fn fit_image_lightbox(&mut self) {
-        self.lightbox.reset_view();
+        self.preview.lightbox.reset_view();
     }
 
     #[must_use]
     pub fn image_lightbox_open(&self) -> bool {
-        self.lightbox.open.is_some()
+        self.preview.lightbox.open.is_some()
     }
 
     /// Move to the next (`+1`) or previous (`-1`) image of the set, wrapping around.
@@ -143,16 +143,16 @@ impl State {
         if total < 2 {
             return;
         }
-        if let Some((_, index)) = &mut self.lightbox.open {
+        if let Some((_, index)) = &mut self.preview.lightbox.open {
             *index = (*index as isize + delta).rem_euclid(total as isize) as usize;
         }
-        self.lightbox.reset_view();
-        *self.lightbox.current.borrow_mut() = None;
+        self.preview.lightbox.reset_view();
+        *self.preview.lightbox.current.borrow_mut() = None;
     }
 
     fn lightbox_total(&self) -> usize {
-        match &self.lightbox.open {
-            Some((LightboxSource::Pending, _)) => self.pending_images.len(),
+        match &self.preview.lightbox.open {
+            Some((LightboxSource::Pending, _)) => self.composer.pending_images.len(),
             Some((LightboxSource::Stored(images), _)) => images.len(),
             None => 0,
         }
@@ -162,26 +162,26 @@ impl State {
     /// when closed or the image can no longer be read.
     #[must_use]
     pub fn image_lightbox(&self) -> Option<LightboxView> {
-        let (source, index) = self.lightbox.open.as_ref()?;
+        let (source, index) = self.preview.lightbox.open.as_ref()?;
         let total = self.lightbox_total();
         if *index >= total {
             return None;
         }
-        if let Some((at, name, bytes)) = &*self.lightbox.current.borrow()
+        if let Some((at, name, bytes)) = &*self.preview.lightbox.current.borrow()
             && at == index
         {
             return Some(LightboxView {
                 name: name.clone(),
                 bytes: Arc::clone(bytes),
                 position: (*index, total),
-                zoom: self.lightbox.zoom,
-                pan: self.lightbox.pan,
-                quarter_turns: self.lightbox.quarter_turns,
+                zoom: self.preview.lightbox.zoom,
+                pan: self.preview.lightbox.pan,
+                quarter_turns: self.preview.lightbox.quarter_turns,
             });
         }
         let (name, bytes) = match source {
             LightboxSource::Pending => {
-                let image = self.pending_images.get(*index)?;
+                let image = self.composer.pending_images.get(*index)?;
                 (image.name.clone(), decode_base64(&image.data)?)
             }
             LightboxSource::Stored(images) => {
@@ -189,7 +189,7 @@ impl State {
                 if sha.len() != 64 || !sha.chars().all(|ch| ch.is_ascii_hexdigit()) {
                     return None;
                 }
-                let path = self.data_dir.join(ATTACHMENTS_DIR).join(sha);
+                let path = self.host.data_dir.join(ATTACHMENTS_DIR).join(sha);
                 let meta = fs::metadata(&path).ok()?;
                 if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES as u64 {
                     return None;
@@ -201,25 +201,26 @@ impl State {
                 (name.clone(), bytes)
             }
         };
-        let bytes = Arc::new(bytes);
-        *self.lightbox.current.borrow_mut() = Some((*index, name.clone(), Arc::clone(&bytes)));
+        let bytes: Arc<[u8]> = bytes.into();
+        *self.preview.lightbox.current.borrow_mut() =
+            Some((*index, name.clone(), Arc::clone(&bytes)));
         Some(LightboxView {
             name,
             bytes,
             position: (*index, total),
-            zoom: self.lightbox.zoom,
-            pan: self.lightbox.pan,
-            quarter_turns: self.lightbox.quarter_turns,
+            zoom: self.preview.lightbox.zoom,
+            pan: self.preview.lightbox.pan,
+            quarter_turns: self.preview.lightbox.quarter_turns,
         })
     }
 
     /// Keys while the lightbox is open: Escape closes, Left/Right step; every other key is
     /// swallowed so the composer behind it stays untouched.
     pub(crate) fn lightbox_key(&mut self, key: &KeyInput) -> bool {
-        if self.lightbox.open.is_none() {
+        if self.preview.lightbox.open.is_none() {
             return false;
         }
-        let zoomed = self.lightbox.zoom > 1.0 + 0.001;
+        let zoomed = self.preview.lightbox.zoom > 1.0 + 0.001;
         match key {
             KeyInput::Escape | KeyInput::Enter => self.close_image_lightbox(),
             KeyInput::Text(text) if text == "+" || text == "=" => {

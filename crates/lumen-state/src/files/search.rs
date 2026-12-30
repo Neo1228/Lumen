@@ -74,17 +74,16 @@ fn grep_workspace_cancellable(
     }
     let chunk = files.len().div_ceil(workers);
     let mut chunks: Vec<Vec<String>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = files
-            .chunks(chunk)
-            .map(|range| {
-                scope.spawn(move || {
-                    if cancelled() {
-                        return Vec::new();
-                    }
-                    grep_file_range(root, range, needle, limit, cancel)
-                })
+        // Every worker is spawned before the first join.
+        let mut handles = Vec::with_capacity(workers);
+        handles.extend(files.chunks(chunk).map(|range| {
+            scope.spawn(move || {
+                if cancelled() {
+                    return Vec::new();
+                }
+                grep_file_range(root, range, needle, limit, cancel)
             })
-            .collect();
+        }));
         handles
             .into_iter()
             .map(|handle| handle.join().unwrap_or_default())
@@ -195,12 +194,12 @@ impl State {
     pub(crate) fn find_in_viewer(&mut self, query: &str) {
         let q = query.trim();
         if q.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_find_query"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_find_query"));
             return;
         }
         let needle = q.to_lowercase();
-        let Some(viewer) = self.viewer.as_mut() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
+        let Some(viewer) = self.preview.viewer.as_mut() else {
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.no_open_file"));
             return;
         };
         if viewer.search == q && !viewer.search_matches.is_empty() {
@@ -219,34 +218,32 @@ impl State {
         if let Some(&line) = viewer.search_matches.get(viewer.search_index) {
             let path = viewer.path.clone();
             let total = viewer.search_matches.len();
-            self.viewer_scroll = (line as f32 * 20.0).max(0.0);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.preview.viewer_scroll = (line as f32 * 20.0).max(0.0);
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_match_arg1_arg2_at_line_arg3",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                            &(viewer.search_index + 1),
-                        )),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(viewer.search_index + 1))),
                     ),
                     (
                         "arg2",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&total)),
                     ),
                     (
                         "arg3",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(line + 1))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(line + 1))),
                     ),
                 ],
             ));
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_matches_for_q",
-                &[("q", crate::i18n::Arg::Str(&crate::i18n::display_arg(&q)))],
+                &[("q", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&q)))],
             ));
         }
     }
@@ -262,33 +259,34 @@ impl State {
         let needle = match Needle::parse(query) {
             Ok(needle) => needle,
             Err(error) => {
-                self.status = StatusMessage::error(crate::i18n::tr_with(
+                self.status = StatusMessage::error(lumen_i18n::tr_with(
                     "editor_files.search.invalid_pattern",
-                    &[("error", &crate::error_text::localize(&error))],
+                    &[("error", &lumen_i18n::error_text::localize(&error))],
                 ));
                 return;
             }
         };
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let display = query.to_owned();
         if self
+            .files
             .grep_job
             .as_ref()
             .is_some_and(|pending| pending.root == root && pending.query == display)
         {
             return; // the same search is already in flight
         }
-        if let Some(previous) = self.grep_job.take() {
+        if let Some(previous) = self.files.grep_job.take() {
             previous.cancel.store(true, Ordering::Relaxed);
         }
-        let cached =
-            (self.quick_root.as_deref() == Some(root.as_path())).then(|| self.quick_index.clone());
+        let cached = (self.palette.quick_root.as_deref() == Some(root.as_path()))
+            .then(|| self.palette.quick_index.clone());
         let worker_root = root.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
-        self.status = StatusMessage::info(crate::i18n::tr("inspector.search.searching"));
-        self.grep_job = Some(GrepJob {
+        self.status = StatusMessage::info(lumen_i18n::tr("inspector.search.searching"));
+        self.files.grep_job = Some(GrepJob {
             job: Job::spawn(move || {
                 if worker_cancel.load(Ordering::Relaxed) {
                     return (Vec::new(), None);
@@ -318,7 +316,7 @@ impl State {
     }
 
     pub(crate) fn poll_grep_job(&mut self) -> bool {
-        let Some(pending) = self.grep_job.as_ref() else {
+        let Some(pending) = self.files.grep_job.as_ref() else {
             return false;
         };
         let outcome = match pending.job.poll() {
@@ -326,48 +324,48 @@ impl State {
             JobPoll::Done(outcome) => Some(outcome),
             JobPoll::Lost => None,
         };
-        let Some(mut done) = self.grep_job.take() else {
+        let Some(mut done) = self.files.grep_job.take() else {
             return false;
         };
         let done_root = std::mem::take(&mut done.root);
         let current_root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         if current_root != done_root {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.search_discarded_workspace_changed",
             ));
             return true;
         }
         let Some((results, built)) = outcome else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.search_stopped_unexpectedly"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.search_stopped_unexpectedly"));
             return true;
         };
         if let Some(index) = built {
-            self.quick_index = index;
-            self.quick_root = Some(done_root);
+            self.palette.quick_index = index;
+            self.palette.quick_root = Some(done_root);
         }
         if results.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_matches_for_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(done.query))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(done.query))),
                 )],
             ));
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_for_arg1",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                             &(lumen_provider::count_noun(results.len(), "match", "matches")),
                         )),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(done.query))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(done.query))),
                     ),
                 ],
             ));

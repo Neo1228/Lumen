@@ -116,7 +116,7 @@ impl State {
     /// Identity of the open file's text for view-side caches: changes with the file, its edits
     /// and its reloads, cheap to compute for a large file.
     pub fn viewer_identity(&self) -> u64 {
-        self.viewer.as_ref().map_or(0, viewer_fingerprint)
+        self.preview.viewer.as_ref().map_or(0, viewer_fingerprint)
     }
 
     /// The view reports the content and visible height it laid out for a scrollable page.
@@ -125,11 +125,14 @@ impl State {
             return;
         }
         match region {
-            ScrollRegion::Settings => self.extents.settings.set(Some((content_h, view_h))),
-            ScrollRegion::Inbox => self.extents.inbox.set(Some((content_h, view_h))),
-            ScrollRegion::Tasks => self.extents.tasks.set(Some((content_h, view_h))),
+            ScrollRegion::Settings => self.layout.extents.settings.set(Some((content_h, view_h))),
+            ScrollRegion::Inbox => self.layout.extents.inbox.set(Some((content_h, view_h))),
+            ScrollRegion::Tasks => self.layout.extents.tasks.set(Some((content_h, view_h))),
             ScrollRegion::PullRequest => {
-                self.extents.pull_request.set(Some((content_h, view_h)));
+                self.layout
+                    .extents
+                    .pull_request
+                    .set(Some((content_h, view_h)));
             }
         }
     }
@@ -137,8 +140,8 @@ impl State {
     /// The view starts a frame: no dialog body is on screen until one reports itself. A dialog
     /// that was not there in the previous frame starts at the top.
     pub fn begin_dialog_frame(&self) {
-        if self.extents.dialog.take().is_none() {
-            self.extents.dialog_scroll.set(0.0);
+        if self.layout.extents.dialog.take().is_none() {
+            self.layout.extents.dialog_scroll.set(0.0);
         }
     }
 
@@ -147,13 +150,14 @@ impl State {
         if !valid(content_h, view_h) {
             return 0.0;
         }
-        self.extents.dialog.set(Some((content_h, view_h)));
+        self.layout.extents.dialog.set(Some((content_h, view_h)));
         let offset = self
+            .layout
             .extents
             .dialog_scroll
             .get()
             .clamp(0.0, (content_h - view_h).max(0.0));
-        self.extents.dialog_scroll.set(offset);
+        self.layout.extents.dialog_scroll.set(offset);
         offset
     }
 
@@ -169,52 +173,55 @@ impl State {
             return 0.0;
         }
         let max = (content_h - view_h).max(0.0);
-        self.extents
+        self.layout
+            .extents
             .menu
             .set((max > 0.0).then_some((content_h, view_h)));
-        let mut offset = self.extents.menu_scroll.get();
+        let mut offset = self.layout.extents.menu_scroll.get();
         if let Some((top, bottom)) = active {
             offset = offset.min(top).max(bottom - view_h);
         }
         let offset = offset.clamp(0.0, max);
-        self.extents.menu_scroll.set(offset);
+        self.layout.extents.menu_scroll.set(offset);
         offset
     }
 
     /// Wheel with a tall context menu open. Returns whether it took the wheel.
     pub(crate) fn scroll_menu(&mut self, delta: f32) -> bool {
-        let Some((content_h, view_h)) = self.extents.menu.get() else {
+        let Some((content_h, view_h)) = self.layout.extents.menu.get() else {
             return false;
         };
-        if self.context_menu.is_none() {
+        if self.frame.context_menu.is_none() {
             return false;
         }
-        let offset = (self.extents.menu_scroll.get() - delta).clamp(0.0, content_h - view_h);
-        self.extents.menu_scroll.set(offset);
+        let offset = (self.layout.extents.menu_scroll.get() - delta).clamp(0.0, content_h - view_h);
+        self.layout.extents.menu_scroll.set(offset);
         // The keyboard's row no longer holds the view where it was.
-        self.menu.levels = crate::menu_nav::MenuLevels::default();
+        self.frame.menu.levels = lumen_keymap::menu_nav::MenuLevels::default();
         true
     }
 
     /// Wheel over an open dialog whose body overflows. Returns whether it took the wheel.
     pub(crate) fn scroll_dialog(&mut self, delta: f32) -> bool {
-        let Some((content_h, view_h)) = self.extents.dialog.get() else {
+        let Some((content_h, view_h)) = self.layout.extents.dialog.get() else {
             return false;
         };
         if content_h <= view_h {
             return false;
         }
-        let offset = (self.extents.dialog_scroll.get() - delta).clamp(0.0, content_h - view_h);
-        self.extents.dialog_scroll.set(offset);
+        let offset =
+            (self.layout.extents.dialog_scroll.get() - delta).clamp(0.0, content_h - view_h);
+        self.layout.extents.dialog_scroll.set(offset);
         true
     }
 
     /// The view reports the open file's body: total scrollable height and the visible height.
     pub fn report_viewer_extent(&self, path: &str, content_h: f32, view_h: f32) {
-        if !valid(content_h, view_h) || self.viewer.as_ref().is_none_or(|v| v.path != path) {
+        if !valid(content_h, view_h) || self.preview.viewer.as_ref().is_none_or(|v| v.path != path)
+        {
             return;
         }
-        let mut slot = self.extents.viewer.borrow_mut();
+        let mut slot = self.layout.extents.viewer.borrow_mut();
         match slot.as_mut() {
             // Reported every frame: reuse the path allocation.
             Some((known, content, view)) => {
@@ -227,8 +234,8 @@ impl State {
 
     /// Last `(content_h, view_h)` the view reported for the open viewer file.
     pub(crate) fn viewer_reported_extent(&self) -> Option<(f32, f32)> {
-        let viewer = self.viewer.as_ref()?;
-        let slot = self.extents.viewer.borrow();
+        let viewer = self.preview.viewer.as_ref()?;
+        let slot = self.layout.extents.viewer.borrow();
         slot.as_ref()
             .filter(|(path, _, _)| path == &viewer.path)
             .map(|(_, content, view)| (*content, *view))
@@ -238,11 +245,12 @@ impl State {
     /// (rebuilt only when the file, the width or the edit revision changes). `extra_row` adds the
     /// empty caret row after a trailing line break.
     pub fn viewer_total_rows(&self, max_chars: usize, extra_row: bool) -> usize {
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             return 0;
         };
-        let editor_rev = (self.edit_mode && self.editor.is_some()).then_some(self.tools.text_rev);
-        let mut metrics = self.tools.metrics.borrow_mut();
+        let editor_rev =
+            (self.code.edit_mode && self.code.editor.is_some()).then_some(self.code.tools.text_rev);
+        let mut metrics = self.code.tools.metrics.borrow_mut();
         metrics.sync_viewer(
             viewer_fingerprint(viewer),
             editor_rev,
@@ -283,7 +291,7 @@ impl State {
     /// Wrapped row where source line `line` (0-based) starts in the index synced by the last
     /// [`State::viewer_total_rows`] call (used by the scrollbar markers).
     pub fn viewer_row_for_line(&self, line: usize) -> usize {
-        self.tools.metrics.borrow().row_of_line(line)
+        self.code.tools.metrics.borrow().row_of_line(line)
     }
 
     /// Scroll offset that puts source line `line` (0-based) at the top of the file view, from the
@@ -291,7 +299,7 @@ impl State {
     pub(super) fn viewer_scroll_for_line(&self, line: usize) -> f32 {
         let width = self.viewer_pane_width();
         self.viewer_total_rows(lumen_core::textfield::code::max_chars_for(width), false);
-        let row = self.tools.metrics.borrow().row_of_line(line);
+        let row = self.code.tools.metrics.borrow().row_of_line(line);
         row as f32 * self.editor_row_height()
     }
 
@@ -299,10 +307,10 @@ impl State {
     /// last [`State::viewer_total_rows`] call synced. A row past the file lands on the empty
     /// caret row (`line == lines.len()`).
     pub fn viewer_line_at_row(&self, row: usize) -> (usize, usize) {
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             return (0, 0);
         };
-        let metrics = self.tools.metrics.borrow();
+        let metrics = self.code.tools.metrics.borrow();
         let folds = if viewer.lines.is_empty() {
             Vec::new()
         } else {
@@ -346,8 +354,8 @@ impl State {
 
     /// Visible height of the file body the view last reported, if it matches the open file.
     pub(crate) fn viewer_view_height(&self) -> Option<f32> {
-        let viewer = self.viewer.as_ref()?;
-        let known = self.extents.viewer.borrow();
+        let viewer = self.preview.viewer.as_ref()?;
+        let known = self.layout.extents.viewer.borrow();
         known
             .as_ref()
             .filter(|(path, _, _)| *path == viewer.path)
@@ -359,10 +367,10 @@ impl State {
     pub(crate) fn viewer_key_scroll(&mut self, key: &lumen_input::KeyInput) -> bool {
         use crate::types::{CenterTab, FocusArea};
         use lumen_input::KeyInput;
-        if self.viewer.is_none()
+        if self.preview.viewer.is_none()
             || self.focus() != FocusArea::Viewer
-            || self.edit_mode
-            || self.searching
+            || self.code.edit_mode
+            || self.chats.searching
             || matches!(self.center_tab(), CenterTab::Settings | CenterTab::Inbox)
         {
             return false;
@@ -377,25 +385,27 @@ impl State {
         let page = ((view_h / row).floor() - 1.0).max(1.0) * row;
         let max = self.max_viewer_scroll();
         let next = match key {
-            KeyInput::Up => self.viewer_scroll - row,
-            KeyInput::Down => self.viewer_scroll + row,
-            KeyInput::PageUp => self.viewer_scroll - page,
-            KeyInput::PageDown => self.viewer_scroll + page,
+            KeyInput::Up => self.preview.viewer_scroll - row,
+            KeyInput::Down => self.preview.viewer_scroll + row,
+            KeyInput::PageUp => self.preview.viewer_scroll - page,
+            KeyInput::PageDown => self.preview.viewer_scroll + page,
             KeyInput::Home => 0.0,
             KeyInput::End => max,
             _ => return false,
         };
-        self.viewer_scroll = next.clamp(0.0, max);
+        self.preview.viewer_scroll = next.clamp(0.0, max);
         self.mark_dirty();
         true
     }
 
     /// Farthest the Settings page scrolls, in pixels.
     pub(super) fn max_settings_scroll(&self) -> f32 {
-        if let Some((content, view)) = self.extents.settings.get() {
+        if let Some((content, view)) = self.layout.extents.settings.get() {
             return (content - view).max(0.0);
         }
-        let rows = self.plugins.len() + self.automations.items.len() + self.projects.projects.len();
+        let rows = self.ext.plugins.len()
+            + self.automation.automations.items.len()
+            + self.ws.projects.projects.len();
         let content = SETTINGS_BASE_CONTENT_H + rows as f32 * SETTINGS_ROW_H;
         (content - self.page_view_h()).max(0.0)
     }
@@ -413,17 +423,18 @@ impl State {
 
     /// Farthest the Inbox page scrolls, in `INBOX_SCROLL_STEP` steps.
     pub(super) fn max_inbox_scroll(&self) -> usize {
-        if let Some((content, view)) = self.extents.inbox.get()
-            && !self.inbox.is_empty()
+        if let Some((content, view)) = self.layout.extents.inbox.get()
+            && !self.attention.inbox.is_empty()
         {
             return layout::scroll_steps(content, view, INBOX_SCROLL_STEP);
         }
-        if self.inbox.is_empty() {
+        if self.attention.inbox.is_empty() {
             return 0;
         }
         let main_w = self.layout_widths().main;
         let content = layout::inbox_content_height(
-            self.inbox
+            self.attention
+                .inbox
                 .iter()
                 .map(|entry| self.inbox_preview_lines(&entry.body, main_w)),
         );
@@ -431,13 +442,13 @@ impl State {
     }
 
     fn viewer_estimate(&self) -> (f32, f32) {
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             return (0.0, 0.0);
         };
         let width = self.viewer_pane_width();
         let max_chars = (((width - 64.0) / (13.0 * 0.605)).max(16.0)) as usize;
         let notebook = self.viewer_notebook_lines();
-        let markdown = self.viewer_preview
+        let markdown = self.preview.viewer_preview
             && !viewer.is_binary
             && (notebook.is_some()
                 || viewer.path.to_lowercase().ends_with(".md")
@@ -478,10 +489,10 @@ impl State {
 
     /// Farthest the file viewer scrolls: content beyond the visible window, in pixels.
     pub(super) fn max_viewer_scroll(&self) -> f32 {
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             return 0.0;
         };
-        if let Some((path, content, view)) = self.extents.viewer.borrow().as_ref()
+        if let Some((path, content, view)) = self.layout.extents.viewer.borrow().as_ref()
             && *path == viewer.path
         {
             return (content - view).max(0.0);
@@ -513,10 +524,10 @@ impl State {
             return 0.0;
         };
         // The last frame's measure: every wheel event follows a render of the visible transcript.
-        let (total, view) = if self.transcript_last_view.get() > 0.0 {
+        let (total, view) = if self.transcript.transcript_last_view.get() > 0.0 {
             (
-                self.transcript_last_total.get(),
-                self.transcript_last_view.get(),
+                self.transcript.transcript_last_total.get(),
+                self.transcript.transcript_last_view.get(),
             )
         } else {
             self.chat_estimate(session)

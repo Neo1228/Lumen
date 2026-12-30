@@ -6,7 +6,7 @@ use super::fakeplugin::spec;
 #[cfg(unix)]
 use super::runtime::{PluginRuntime, RunState, TEST_SPEC};
 use crate::plugins::{Plugin, discover, resolve_alias, set_enabled};
-use crate::test_dir::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::json;
 use std::fs;
 use std::path::Path;

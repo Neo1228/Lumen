@@ -267,7 +267,7 @@ fn install_skill(dir: &Path, skill: &templates::SkillAsset, korean: bool) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn create_builds_home_and_persists() {

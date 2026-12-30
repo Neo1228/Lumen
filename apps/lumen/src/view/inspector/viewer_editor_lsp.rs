@@ -4,11 +4,14 @@
 use crate::state::{
     LspMenuView, MdLine, MdLineKind, MdSpan, MdStyle, SignaturePopup, layout_markdown,
 };
+use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
-use crate::view::theme::{ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK};
+use crate::view::theme::{
+    ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS,
+};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_text, muted};
 use crate::view::widgets::hairline;
 
@@ -28,7 +31,7 @@ pub(super) fn popup_shell(width: f32, height: f32) -> El {
         .layer(1)
         .border(fg_u8(ALPHA_DIM), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(8.0, 4.0))
+        .padding(Edges::xy(SPACE_MD, SPACE_XS))
 }
 
 /// Width of a run of Markdown text in its style.
@@ -99,7 +102,7 @@ pub(super) fn markdown_row(line: &MdLine) -> El {
         MdLineKind::Gap => row().size(Size::Grow(1.0), Size::Fixed(GAP_H)),
         MdLineKind::Rule => col()
             .size(Size::Grow(1.0), Size::Fixed(RULE_H))
-            .padding(Edges::xy(0.0, 4.0))
+            .padding(Edges::xy(0.0, SPACE_XS))
             .child(hairline(divider(), 1.0)),
         MdLineKind::Code => {
             let text = line.spans.first().map_or(String::new(), |s| s.text.clone());
@@ -210,11 +213,11 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
         .role("listbox")
         .label(view.title.clone())
         .absolute(x.min((width - w - 8.0).max(0.0)), y)
-        .padding(Edges::xy(4.0, 4.0));
+        .padding(Edges::xy(SPACE_XS, SPACE_XS));
     shell = shell.child(
         El::text(view.title.clone(), FS_CAPTION, muted())
             .size(Size::Grow(1.0), Size::Fixed(18.0))
-            .padding(Edges::xy(4.0, 2.0)),
+            .padding(Edges::xy(SPACE_XS, SPACE_2XS)),
     );
     if let Some(query) = &view.query {
         let shown = if query.is_empty() {
@@ -225,7 +228,7 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
         shell = shell.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(MENU_ROW_H))
-                .padding(Edges::xy(6.0, 0.0))
+                .padding(Edges::xy(SPACE_SM, 0.0))
                 .align(Align::Center)
                 .radius(RADIUS_XS)
                 .border(fg_u8(ALPHA_TRACK), 1.0)
@@ -247,7 +250,7 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
         return shell.child(
             El::text(note, FS_CAPTION, muted())
                 .size(Size::Grow(1.0), Size::Fixed(MENU_ROW_H))
-                .padding(Edges::xy(6.0, 3.0)),
+                .padding(Edges::xy(SPACE_SM, SPACE_2XS_PLUS)),
         );
     }
     for item in &view.rows {
@@ -263,8 +266,8 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
             } else {
                 Color::TRANSPARENT
             })
-            .padding(Edges::xy(4.0, 0.0))
-            .gap(6.0)
+            .padding(Edges::xy(SPACE_XS, 0.0))
+            .gap(SPACE_SM)
             .align(Align::Center);
         if tag_w > 0.0 {
             line = line.child(

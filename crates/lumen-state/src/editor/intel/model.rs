@@ -172,7 +172,3 @@ pub(super) fn kind_letter(kind: u8) -> char {
         _ => 'a',
     }
 }
-
-pub(super) fn is_word_char(ch: char) -> bool {
-    ch.is_alphanumeric() || ch == '_'
-}

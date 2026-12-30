@@ -10,6 +10,7 @@
 #![warn(unused_qualifications, rust_2018_idioms)]
 
 pub mod crash;
+pub mod desktop_notify;
 pub mod emulator;
 mod error;
 pub mod http;
@@ -18,7 +19,9 @@ pub mod logging;
 pub mod mcp;
 #[cfg(target_os = "macos")]
 pub mod notifier;
+pub mod os_ui;
 pub mod process;
+mod sound;
 pub mod telemetry;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -27,3 +30,4 @@ pub mod url_scheme;
 pub mod version;
 
 pub use error::PlatformError;
+pub use sound::NotifySound;

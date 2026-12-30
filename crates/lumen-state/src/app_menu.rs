@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use lumen_input::{KeyInput, WindowCommand};
 
 use crate::State;
-use crate::menu_nav::{MenuLevels, MenuOutcome, NavConfig, NavItem, NavKey};
 use crate::settings::{MenuBarMode, SettingsPane};
 use crate::status::StatusMessage;
+use lumen_keymap::menu_nav::{MenuLevels, MenuOutcome, NavConfig, NavItem, NavKey};
 
 /// Most recent entries shown in each Open Recent section (the stored lists are longer).
 const RECENT_MENU_LIMIT: usize = 10;
@@ -194,63 +194,63 @@ impl State {
     /// Whether the in-window menu bar is drawn: the `InWindow` mode, or `Native` where no system
     /// menu bar was installed (other platforms, headless runs). `Hidden` never draws it.
     pub fn menu_bar_visible(&self) -> bool {
-        match self.settings_ui.prefs().menu_bar_mode {
+        match self.app.settings_ui.prefs().menu_bar_mode {
             MenuBarMode::InWindow => true,
-            MenuBarMode::Native => !self.menu.app_menu.native_active,
+            MenuBarMode::Native => !self.frame.menu.app_menu.native_active,
             MenuBarMode::Hidden => false,
         }
     }
 
     /// The open top-level menu, if any.
     pub fn app_menu_open(&self) -> Option<AppMenuId> {
-        self.menu.app_menu.open
+        self.frame.menu.app_menu.open
     }
 
     /// Keyboard-active row of the open menu's root level.
     pub fn app_menu_active(&self) -> Option<usize> {
-        self.menu.app_menu.levels.root_active()
+        self.frame.menu.app_menu.levels.root_active()
     }
 
     /// Keyboard-active row of the open submenu, if a submenu is open.
     pub fn app_menu_sub_active(&self) -> Option<usize> {
-        (self.menu.app_menu.levels.depth() > 1)
-            .then(|| self.menu.app_menu.levels.cursor().active(1))
+        (self.frame.menu.app_menu.levels.depth() > 1)
+            .then(|| self.frame.menu.app_menu.levels.cursor().active(1))
             .flatten()
     }
 
     /// True when the Open Recent submenu is open.
     pub fn app_menu_submenu_open(&self) -> bool {
-        self.menu.app_menu.levels.depth() > 1
+        self.frame.menu.app_menu.levels.depth() > 1
     }
 
     /// True when the About dialog is open.
     pub fn about_dialog_open(&self) -> bool {
-        self.menu.app_menu.about_open
+        self.frame.menu.app_menu.about_open
     }
 
     /// Open the About dialog (same entry as Help > About Lumen and the palette command).
     pub fn open_about_dialog(&mut self) {
         self.close_app_menu();
-        self.menu.app_menu.about_open = true;
+        self.frame.menu.app_menu.about_open = true;
     }
 
     pub fn close_about_dialog(&mut self) {
-        self.menu.app_menu.about_open = false;
+        self.frame.menu.app_menu.about_open = false;
     }
 
     /// Toggle a top-level menu: clicking the open title closes it.
     pub fn toggle_app_menu_title(&mut self, id: AppMenuId) {
-        if self.menu.app_menu.open == Some(id) {
+        if self.frame.menu.app_menu.open == Some(id) {
             self.close_app_menu();
         } else {
-            self.menu.app_menu.open = Some(id);
-            self.menu.app_menu.levels = MenuLevels::default();
+            self.frame.menu.app_menu.open = Some(id);
+            self.frame.menu.app_menu.levels = MenuLevels::default();
         }
     }
 
     pub fn close_app_menu(&mut self) {
-        self.menu.app_menu.open = None;
-        self.menu.app_menu.levels = MenuLevels::default();
+        self.frame.menu.app_menu.open = None;
+        self.frame.menu.app_menu.levels = MenuLevels::default();
     }
 
     /// Rows of `id`, with shortcuts read from the keymap table and the Open Recent submenu
@@ -279,7 +279,7 @@ impl State {
                     .collect();
                 AppMenuItem {
                     key: format!("appmenu.item.{}.{index}", id.slug()),
-                    label: crate::i18n::tr_source(spec.label),
+                    label: lumen_i18n::tr_source(spec.label),
                     shortcut,
                     checked: spec.checked == Some(true),
                     enabled: spec.enabled && self.menu_row_enabled(spec.action.as_ref()),
@@ -381,7 +381,7 @@ impl State {
         if entries.is_empty() {
             return vec![AppMenuItem {
                 key: String::new(),
-                label: crate::i18n::tr_source("No open windows"),
+                label: lumen_i18n::tr_source("No open windows"),
                 shortcut: String::new(),
                 checked: false,
                 enabled: false,
@@ -404,7 +404,7 @@ impl State {
                 AppMenuItem {
                     key: String::new(),
                     label: if is_current {
-                        format!("{label} {}", crate::i18n::tr_source("(Current Window)"))
+                        format!("{label} {}", lumen_i18n::tr_source("(Current Window)"))
                     } else {
                         label
                     },
@@ -423,16 +423,22 @@ impl State {
     fn recent_menu_items(&self) -> Vec<AppMenuItem> {
         let mut rows = Vec::new();
         let workspaces: Vec<&String> = self
+            .ws
             .recent_workspaces
             .iter()
             .take(RECENT_MENU_LIMIT)
             .collect();
-        let files: Vec<&String> = self.recent_files.iter().take(RECENT_MENU_LIMIT).collect();
+        let files: Vec<&String> = self
+            .ws
+            .recent_files
+            .iter()
+            .take(RECENT_MENU_LIMIT)
+            .collect();
         let had_workspaces = !workspaces.is_empty();
         if workspaces.is_empty() && files.is_empty() {
             return vec![AppMenuItem {
                 key: String::new(),
-                label: crate::i18n::tr("korean.menu.no_recent_items"),
+                label: lumen_i18n::tr("korean.menu.no_recent_items"),
                 shortcut: String::new(),
                 checked: false,
                 enabled: false,
@@ -459,7 +465,7 @@ impl State {
             let resolved = if Path::new(path).is_absolute() {
                 PathBuf::from(path)
             } else {
-                self.cwd.join(path)
+                self.ws.cwd.join(path)
             };
             rows.push(AppMenuItem {
                 key: String::new(),
@@ -475,7 +481,7 @@ impl State {
         }
         rows.push(AppMenuItem {
             key: String::new(),
-            label: crate::i18n::tr("korean.menu.clear_recently_opened"),
+            label: lumen_i18n::tr("korean.menu.clear_recently_opened"),
             shortcut: String::new(),
             checked: false,
             enabled: true,
@@ -489,7 +495,7 @@ impl State {
 
     /// Pointer press on a menu row at `path` (root index or root then submenu index).
     pub fn app_menu_click(&mut self, path: &[usize]) {
-        let Some(open) = self.menu.app_menu.open else {
+        let Some(open) = self.frame.menu.app_menu.open else {
             return;
         };
         let items = self.app_menu_items(open);
@@ -512,16 +518,17 @@ impl State {
 
     /// Open the submenu of root row `index` (the Open Recent row).
     pub fn app_menu_open_submenu(&mut self, index: usize) {
-        let Some(open) = self.menu.app_menu.open else {
+        let Some(open) = self.frame.menu.app_menu.open else {
             return;
         };
         let items = self.app_menu_items(open);
         if items.get(index).is_none_or(|item| item.children.is_empty()) {
             return;
         }
-        self.menu.app_menu.levels.set_active_at(0, index);
+        self.frame.menu.app_menu.levels.set_active_at(0, index);
         let now = self.store.clock.now();
         let _ = self
+            .frame
             .menu
             .app_menu
             .levels
@@ -529,7 +536,7 @@ impl State {
     }
 
     fn step_app_menu(&mut self, delta: i32) {
-        let Some(open) = self.menu.app_menu.open else {
+        let Some(open) = self.frame.menu.app_menu.open else {
             return;
         };
         let index = AppMenuId::ALL
@@ -538,15 +545,15 @@ impl State {
             .unwrap_or(0) as i32;
         let count = AppMenuId::ALL.len() as i32;
         let next = (index + delta).rem_euclid(count) as usize;
-        self.menu.app_menu.open = Some(AppMenuId::ALL[next]);
-        self.menu.app_menu.levels = MenuLevels::default();
+        self.frame.menu.app_menu.open = Some(AppMenuId::ALL[next]);
+        self.frame.menu.app_menu.levels = MenuLevels::default();
     }
 
     pub(crate) fn run_app_menu_action(&mut self, action: AppMenuAction) {
         match action {
             AppMenuAction::Keymap(id) => self.run_keymap_action_id(id),
             AppMenuAction::Key(KeyInput::Paste) => {
-                if let Some(text) = self.clipboard.text() {
+                if let Some(text) = self.host.clipboard.text() {
                     self.handle_key(KeyInput::Text(text));
                 } else {
                     self.paste_clipboard_image();
@@ -560,7 +567,7 @@ impl State {
             AppMenuAction::ClearRecents => {
                 // Same action as Settings > Privacy > Clear recent files; the menu row is an
                 // explicit choice, so clear without leaving a confirmation armed.
-                self.settings_ui.confirm = None;
+                self.app.settings_ui.confirm = None;
                 self.clear_recent_history();
                 self.clear_recent_history();
             }
@@ -645,14 +652,14 @@ impl State {
         if target.is_dir() {
             self.set_workspace(&target);
         } else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.workspace_not_found_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             ));
-            self.recent_workspaces.retain(|entry| entry != path);
+            self.ws.recent_workspaces.retain(|entry| entry != path);
             self.save();
         }
     }
@@ -661,33 +668,33 @@ impl State {
         let candidate = if Path::new(path).is_absolute() {
             PathBuf::from(path)
         } else {
-            self.cwd.join(path)
+            self.ws.cwd.join(path)
         };
         if candidate.is_file() {
             self.open_file(path);
             self.reveal_inspector();
         } else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.file_not_found_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             ));
-            self.recent_files.retain(|entry| entry != path);
+            self.ws.recent_files.retain(|entry| entry != path);
             self.save();
         }
     }
 
     /// Keys while the About dialog or a menu is open. Returns true when consumed.
     pub(crate) fn app_menu_key(&mut self, key: &KeyInput) -> bool {
-        if self.menu.app_menu.about_open {
+        if self.frame.menu.app_menu.about_open {
             if matches!(key, KeyInput::Escape | KeyInput::Enter | KeyInput::Newline) {
                 self.close_about_dialog();
             }
             return true;
         }
-        let Some(open) = self.menu.app_menu.open else {
+        let Some(open) = self.frame.menu.app_menu.open else {
             return false;
         };
         let nav_keys = NavKey::from_input(key);
@@ -698,10 +705,10 @@ impl State {
         let items = self.app_menu_items(open);
         let now = self.store.clock.now();
         for nav_key in nav_keys {
-            if self.menu.app_menu.levels.depth() == 1
+            if self.frame.menu.app_menu.levels.depth() == 1
                 && matches!(nav_key, NavKey::Left | NavKey::Right)
             {
-                let active = self.menu.app_menu.levels.root_active();
+                let active = self.frame.menu.app_menu.levels.root_active();
                 let has_submenu = active
                     .and_then(|index| items.get(index))
                     .is_some_and(|item| !item.children.is_empty());
@@ -715,6 +722,7 @@ impl State {
                 }
             }
             match self
+                .frame
                 .menu
                 .app_menu
                 .levels
@@ -744,10 +752,10 @@ impl State {
 
     /// Close or consume app-level chord handling while a menu or the About dialog is open.
     pub(crate) fn app_menu_chord(&mut self) {
-        if self.menu.app_menu.about_open {
+        if self.frame.menu.app_menu.about_open {
             self.close_about_dialog();
         }
-        if self.menu.app_menu.open.is_some() {
+        if self.frame.menu.app_menu.open.is_some() {
             self.close_app_menu();
         }
     }

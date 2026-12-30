@@ -1,5 +1,5 @@
 //! The Agent Client Protocol registry: the public list of agents that speak ACP
-//! (<https://agentclientprotocol.com/get-started/registry>).
+//! (the registry of the Agent Client Protocol project).
 //!
 //! The list is fetched only when the user asks to browse it. Adding an agent writes an entry to
 //! `<data dir>/acp_agents.json`; nothing is downloaded then. A package agent is fetched by `npx`

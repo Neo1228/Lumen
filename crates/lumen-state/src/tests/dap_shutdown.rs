@@ -43,7 +43,7 @@ fn wait_for_ready(dir: &Path) {
 /// The disconnect wait is the adapter's whole exit budget; a passing adapter exits at EOF at once, so
 /// a generous value costs nothing and removes the race with a slow `sh` start.
 fn patient(state: &mut State) {
-    state.dap.disconnect_wait = CEILING;
+    state.code.dap.disconnect_wait = CEILING;
 }
 
 #[test]
@@ -53,10 +53,10 @@ fn dap_stop_sends_disconnect_before_ending_the_adapter() {
     let mut state = State::new_with_data_dir(dir.join("data"));
     patient(&mut state);
     state.handle_command(&format!("/dap {} /bin/true", script.display()));
-    assert!(state.dap.session.is_some());
+    assert!(state.code.dap.session.is_some());
     wait_for_ready(&dir);
     state.handle_command("/dap stop");
-    assert!(state.dap.session.is_none() && state.dap.child.is_none());
+    assert!(state.code.dap.session.is_none() && state.code.dap.child.is_none());
     assert!(
         wait_for_log(&log, "\"command\":\"disconnect\""),
         "adapter received: {}",
@@ -72,9 +72,10 @@ fn stopping_an_adapter_that_ignores_disconnect_kills_it_off_the_ui_thread() {
     fs::write(&script, "#!/bin/sh\nexec sleep 600\n").expect("write adapter script");
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod adapter");
     let mut state = State::new_with_data_dir(dir.join("data"));
-    state.dap.disconnect_wait = Duration::from_millis(100);
+    state.code.dap.disconnect_wait = Duration::from_millis(100);
     state.handle_command(&format!("/dap {} /bin/true", script.display()));
     let pid = state
+        .code
         .dap
         .child
         .as_ref()
@@ -83,7 +84,7 @@ fn stopping_an_adapter_that_ignores_disconnect_kills_it_off_the_ui_thread() {
     // `stop` returns at once with the session gone; the kill follows the wait on a worker thread
     // (the adapter would run for ten minutes), so the UI thread never waits for the adapter.
     state.handle_command("/dap stop");
-    assert!(state.dap.session.is_none() && state.dap.child.is_none());
+    assert!(state.code.dap.session.is_none() && state.code.dap.child.is_none());
     state.join_dap_shutdowns();
     let alive = lumen_common::proc::command("kill")
         .args(["-0", &pid.to_string()])

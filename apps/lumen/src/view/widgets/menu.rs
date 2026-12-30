@@ -4,12 +4,11 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_TINY, RADIUS_MD, wash};
+use crate::view::theme::ICON_MD;
+use crate::view::theme::{FS_TINY, RADIUS_MD, disabled, wash};
 use crate::view::widgets::is_hovered;
 
-/// `data-[disabled]:opacity-40`.
-const DISABLED_MENU_ALPHA: f32 = 0.4;
-const CHEVRON: f32 = 14.0;
+const CHEVRON: f32 = ICON_MD;
 const PAD_X: f32 = 8.0;
 const GAP: f32 = 8.0;
 /// Space between a label and its shortcut.
@@ -145,11 +144,7 @@ impl<'a> MenuItem<'a> {
             t().popover_foreground
         };
         let dimmed = |color| {
-            if self.enabled {
-                color
-            } else {
-                faded(color, DISABLED_MENU_ALPHA)
-            }
+            if self.enabled { color } else { disabled(color) }
         };
         let ink = dimmed(base);
         let secondary = dimmed(t().muted_foreground);
@@ -218,9 +213,10 @@ impl<'a> MenuItem<'a> {
             Size::Fixed(shown_w),
             Size::Fixed((self.font * 1.35).round()),
         ));
-        if !self.detail.is_empty() {
-            let room = self.panel_width - reserved - shown_w - GAP;
-            let detail = fit_text(self.detail, FS_TINY, room.max(24.0), false);
+        // The detail gives way before it can push the shortcut or chevron off the panel.
+        let room = self.panel_width - reserved - shown_w - GAP;
+        if !self.detail.is_empty() && room >= 24.0 {
+            let detail = fit_text(self.detail, FS_TINY, room, false);
             let detail_w = text_width_px(&detail, FS_TINY, false) + 1.0;
             el = el.child(
                 El::text(detail, FS_TINY, secondary)

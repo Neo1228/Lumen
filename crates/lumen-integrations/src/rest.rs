@@ -92,7 +92,7 @@ impl Call {
 
     /// Send `value` as JSON with an explicit media type (such as JSON Patch).
     #[must_use]
-    pub fn json_as(mut self, content_type: &str, value: &Value) -> Self {
+    pub(crate) fn json_as(mut self, content_type: &str, value: &Value) -> Self {
         self.headers
             .push(("Content-Type".into(), content_type.into()));
         self.body = Some(value.to_string());
@@ -304,6 +304,16 @@ pub fn classify(reply: &Reply, now: u64) -> FailureKind {
 }
 
 impl FailureKind {
+    /// The error of this failure: [`Self::message`] as [`IntegrationsError::Rejected`] when the
+    /// token was refused, else as [`IntegrationsError::Http`].
+    pub(crate) fn error(&self, provider: &str, detail: &str) -> IntegrationsError {
+        let text = self.message(provider, detail);
+        match self {
+            Self::AuthExpired => IntegrationsError::Rejected(text),
+            _ => IntegrationsError::Http(text),
+        }
+    }
+
     /// Copy for a failure of `provider`'s API, with `detail` (the host's message) appended.
     #[must_use]
     pub fn message(&self, provider: &str, detail: &str) -> String {
@@ -337,7 +347,7 @@ impl FailureKind {
 /// Turn a non-2xx reply into an error carrying classified copy.
 #[must_use]
 pub fn failure(provider: &str, reply: &Reply, now: u64) -> IntegrationsError {
-    IntegrationsError::Http(classify(reply, now).message(provider, &error_detail(&reply.body)))
+    classify(reply, now).error(provider, &error_detail(&reply.body))
 }
 
 /// The most useful short message of a JSON error body (`message`, `error`, `errorMessages`, ...).

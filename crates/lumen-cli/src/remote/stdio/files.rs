@@ -271,7 +271,7 @@ pub(super) fn write_file(
 
 /// Run git in the workspace without the repository's own helpers (monitor, external diff).
 pub(super) fn git(state: &State, args: &[&str]) -> Result<std::process::Output, String> {
-    lumen_common::proc::command("git")
+    lumen_common::proc::git_command()
         .arg("-C")
         .arg(state.cwd())
         .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])

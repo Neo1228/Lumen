@@ -43,7 +43,7 @@ fn approval_gate_blocks_until_decision() {
 #[test]
 fn cancelling_agent_denies_only_its_pending_approvals() {
     let (mut state, dir) = fresh_state("agent-approval");
-    let gate = Arc::clone(&state.approval.gate);
+    let gate = Arc::clone(&state.chat.approval.gate);
     let agent_gate = Arc::clone(&gate);
     let agent = std::thread::spawn(move || {
         agent_gate.request(
@@ -73,7 +73,7 @@ fn cancelling_agent_denies_only_its_pending_approvals() {
         )
     });
     assert!(wait_until(|| gate.pending_count() == 2));
-    state.agents.push(running_agent(7));
+    state.fleet.agents.push(running_agent(7));
     assert!(state.cancel_agent(7));
     assert_eq!(
         agent.join().unwrap_or(ApprovalDecision::Approve),
@@ -107,7 +107,7 @@ fn agent_completion_routes_to_originating_session() {
     assert_ne!(origin, active);
     let (tx, rx) = mpsc::channel::<ChatEvent>();
     let id = 42u32;
-    state.agents.push(AgentRun {
+    state.fleet.agents.push(AgentRun {
         id,
         role: AgentRole::Worker,
         title: "Background task".into(),
@@ -124,25 +124,30 @@ fn agent_completion_routes_to_originating_session() {
         finished_secs: None,
         writes_in: None,
     });
-    state.agent_sessions.insert(id, origin.clone());
+    state.fleet.bind_chat(id, origin.clone());
     let _ = tx.send(ChatEvent::Done {
         text: "finished".into(),
     });
     state.tick();
     assert!(
-        state.inbox.iter().any(|entry| entry.session_id == origin),
+        state
+            .attention
+            .inbox
+            .iter()
+            .any(|entry| entry.session_id == origin),
         "inbox={:?}",
-        state.inbox
+        state.attention.inbox
     );
     assert!(
         state
+            .chats
             .sessions
             .iter()
             .find(|session| session.id == origin)
             .is_some_and(|session| session.unread),
         "origin session should be marked unread"
     );
-    assert!(!state.agent_sessions.contains_key(&id));
+    assert!(!state.fleet.chat_of(id).is_some());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -184,26 +189,32 @@ fn a_bot_request_is_listed_shown_to_phones_and_answered_from_there() {
         .find(|item| item.owner == mine)
         .unwrap();
     assert_eq!(item.detail, "cargo publish");
-    let shown = fs::read_to_string(state.data_dir.join("companion-attention.json")).unwrap();
+    let shown = fs::read_to_string(state.host.data_dir.join("companion-attention.json")).unwrap();
     assert!(shown.contains(&item.id.to_string()), "{shown}");
-    tap(&state.data_dir, item.id, "approve");
+    tap(&state.host.data_dir, item.id, "approve");
     assert!(state.poll_companion_approvals());
     // The same tap resent after a reconnect, and a late answer on this computer.
-    tap(&state.data_dir, item.id, "deny");
+    tap(&state.host.data_dir, item.id, "deny");
     state.poll_companion_approvals();
     assert!(
         !state.answer_attention(item.id, false),
         "the first answer stands"
     );
     assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Approve));
-    assert!(!state.data_dir.join("companion-attention.json").exists());
+    assert!(
+        !state
+            .host
+            .data_dir
+            .join("companion-attention.json")
+            .exists()
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn the_first_answer_to_a_card_wins_and_the_ledger_says_where_it_came_from() {
     let (mut state, dir) = fresh_state("attention-first");
-    let gate = Arc::clone(&state.approval.gate);
+    let gate = Arc::clone(&state.chat.approval.gate);
     let asking = Arc::clone(&gate);
     let waiter = std::thread::spawn(move || {
         asking.request(
@@ -215,14 +226,16 @@ fn the_first_answer_to_a_card_wins_and_the_ledger_says_where_it_came_from() {
     let id = state.pending_approvals()[0].id;
     let session = state.active_session_id();
     let index = state.active_index();
-    state.sessions[index].messages.push(Msg::assistant(""));
-    tap(&state.data_dir, id, "approve");
+    state.chats.sessions[index]
+        .messages
+        .push(Msg::assistant(""));
+    tap(&state.host.data_dir, id, "approve");
     state.poll_companion_approvals();
     state.decide_approval(id, ApprovalDecision::Deny);
-    tap(&state.data_dir, id, "deny");
+    tap(&state.host.data_dir, id, "deny");
     state.poll_companion_approvals();
     assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Approve));
-    let ledger = evidence::ledger_path(&state.data_dir, &session);
+    let ledger = evidence::ledger_path(&state.host.data_dir, &session);
     let rows = fs::read_to_string(ledger).unwrap();
     let answers: Vec<&str> = rows
         .lines()
@@ -239,7 +252,7 @@ fn a_worker_permission_is_listed_and_denied_through_its_run() {
     use crate::attention_list::AttentionOwner;
     use lumen_orchestration::model::{PermissionStatus, TaskSpec};
     let (mut state, dir) = fresh_state("attention-worker");
-    let mut engine = lumen_orchestration::Orchestrator::open(&state.data_dir);
+    let mut engine = lumen_orchestration::Orchestrator::open(&state.host.data_dir);
     let workspace = TestDir::with_prefix("lumen-attention", "ws");
     let spec = TaskSpec {
         id: "t1".into(),
@@ -285,13 +298,13 @@ fn a_worker_permission_is_listed_and_denied_through_its_run() {
 fn a_spawned_agent_follows_the_saved_command_rules() {
     let (mut state, dir) = fresh_state("agent-saved-rules");
     let workspace = TestDir::with_prefix("lumen-agent-rules", "ws");
-    state.cwd = lumen_common::paths::canonicalize(&workspace).unwrap();
-    state.approval_mode = ApprovalMode::Ask;
+    state.ws.cwd = lumen_common::paths::canonicalize(&workspace).unwrap();
+    state.chat.approval_mode = ApprovalMode::Ask;
     // The user once chose "always allow" for this command in this project.
-    let remember = approval_rules::wrap(
+    let remember = lumen_provider::approval_rules::wrap(
         Arc::new(|_| ApprovalDecision::ApproveAlways),
-        state.data_dir.clone(),
-        &state.cwd,
+        state.host.data_dir.clone(),
+        &state.ws.cwd,
         "Always allow".into(),
     );
     remember(ApprovalRequest::tool(
@@ -308,8 +321,8 @@ fn a_spawned_agent_follows_the_saved_command_rules() {
         ));
         let _ = answered.lock().unwrap().send(decision);
     }));
-    state.provider = "fake".into();
-    state.model = "rules".into();
+    state.models.provider = "fake".into();
+    state.models.model = "rules".into();
     let id = state
         .spawn_agent(AgentRole::Worker, "run it")
         .expect("agent");
@@ -322,7 +335,7 @@ fn a_spawned_agent_follows_the_saved_command_rules() {
 
 /// A card asked with `cargo build`, with its thread.
 fn ask_build(state: &State) -> (u64, std::thread::JoinHandle<ApprovalDecision>) {
-    let gate = Arc::clone(&state.approval.gate);
+    let gate = Arc::clone(&state.chat.approval.gate);
     let asking = Arc::clone(&gate);
     let waiter = std::thread::spawn(move || {
         asking.request(
@@ -339,10 +352,12 @@ fn a_queued_phone_answer_beats_a_later_one_on_this_computer() {
     let (mut state, dir) = fresh_state("attention-overtaken");
     let (id, waiter) = ask_build(&state);
     // What the server leaves when it takes a phone's tap that the desktop has not read yet.
-    assert!(lumen_companion::pwa::claim_approval(&state.data_dir, id, false, "phone").is_none());
+    assert!(
+        lumen_companion::pwa::claim_approval(&state.host.data_dir, id, false, "phone").is_none()
+    );
     state.decide_approval(id, ApprovalDecision::Approve);
     assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Deny));
-    let answer = lumen_companion::pwa::approval_answer(&state.data_dir, id).expect("answer");
+    let answer = lumen_companion::pwa::approval_answer(&state.host.data_dir, id).expect("answer");
     assert!(!answer.allowed && answer.by == "phone", "{answer:?}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -351,6 +366,7 @@ fn a_queued_phone_answer_beats_a_later_one_on_this_computer() {
 fn a_card_nobody_answers_is_denied_and_the_ledger_says_it_ran_out() {
     let (mut state, dir) = fresh_state("attention-timeout");
     state
+        .chat
         .approval
         .gate
         .limit
@@ -358,12 +374,14 @@ fn a_card_nobody_answers_is_denied_and_the_ledger_says_it_ran_out() {
         .expect("limit");
     let session = state.active_session_id();
     let index = state.active_index();
-    state.sessions[index].messages.push(Msg::assistant(""));
+    state.chats.sessions[index]
+        .messages
+        .push(Msg::assistant(""));
     // Sets where phones are told the outcome.
     let hook = state.approval_hook(MAIN_TURN_OWNER).expect("hook");
     let waiter =
         std::thread::spawn(move || hook(ApprovalRequest::tool("run_command", "cargo build")));
-    let gate = Arc::clone(&state.approval.gate);
+    let gate = Arc::clone(&state.chat.approval.gate);
     assert!(wait_until(|| gate.pending_count() == 1));
     let id = gate.pending()[0].id;
     state.poll_companion_approvals();
@@ -371,7 +389,7 @@ fn a_card_nobody_answers_is_denied_and_the_ledger_says_it_ran_out() {
     state.poll_companion_approvals();
     state.poll_companion_approvals();
     let rows =
-        fs::read_to_string(evidence::ledger_path(&state.data_dir, &session)).expect("ledger");
+        fs::read_to_string(evidence::ledger_path(&state.host.data_dir, &session)).expect("ledger");
     let answers: Vec<&str> = rows
         .lines()
         .filter(|line| line.contains("\"kind\":\"approval\""))
@@ -379,7 +397,7 @@ fn a_card_nobody_answers_is_denied_and_the_ledger_says_it_ran_out() {
     assert_eq!(answers.len(), 1, "{rows}");
     assert!(answers[0].contains("\"allowed\":false"), "{rows}");
     assert!(answers[0].contains("\"by\":\"timeout\""), "{rows}");
-    let answer = lumen_companion::pwa::approval_answer(&state.data_dir, id).expect("answer");
+    let answer = lumen_companion::pwa::approval_answer(&state.host.data_dir, id).expect("answer");
     assert!(!answer.allowed && answer.by == "timeout", "{answer:?}");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -389,7 +407,7 @@ fn a_waiting_bot_and_worker_are_pushed_to_phones_once_without_what_they_ask() {
     use crate::attention_list::{AttentionOwner, push_text};
     use lumen_orchestration::model::TaskSpec;
     let (mut state, dir) = fresh_state("attention-push");
-    state.notifications = true;
+    state.attention.notifications = true;
     let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::default());
     let cancel = Arc::new(AtomicBool::new(false));
     let hook = pending.hook(
@@ -405,7 +423,7 @@ fn a_waiting_bot_and_worker_are_pushed_to_phones_once_without_what_they_ask() {
             "deploy --token hunter2",
         ))
     });
-    let mut engine = lumen_orchestration::Orchestrator::open(&state.data_dir);
+    let mut engine = lumen_orchestration::Orchestrator::open(&state.host.data_dir);
     let workspace = TestDir::with_prefix("lumen-attention", "push-ws");
     let spec = TaskSpec {
         id: "t1".into(),

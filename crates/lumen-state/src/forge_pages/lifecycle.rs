@@ -5,8 +5,8 @@
 use lumen_integrations::forge::{ForgeCaps, ForgeKind, TaskKind, forge_for_cwd, parse_remote};
 
 use crate::State;
-use crate::i18n::{Arg, display_arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// What a lifecycle button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ impl State {
         self.forge.pr.confirm_merge = false;
         self.forge.pr.action = Some(op.working());
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let kind = self.forge.pr.kind;
         let task_selector = selector.clone();
         self.spawn_task(
@@ -116,7 +116,7 @@ impl State {
                         s.reload_forge_pr();
                     }
                     Err(err) => {
-                        s.forge.pr.action_error = Some(crate::error_text::localize(&err));
+                        s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err));
                         s.status = StatusMessage::error(tr_args(
                             "git.forge.pr.action_failed",
                             &[("err", Arg::Str(&display_arg(&err)))],

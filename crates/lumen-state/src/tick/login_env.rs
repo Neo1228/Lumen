@@ -11,10 +11,9 @@ impl State {
     /// Look for keys and logins again when the login shell's answer arrived since the last look.
     pub(crate) fn login_env_tick(&mut self) -> bool {
         let generation = login_env::generation();
-        if generation == self.login_env_seen {
+        if !self.models.login_env_changed(generation) {
             return false;
         }
-        self.login_env_seen = generation;
         self.apply_login_env(login_env::shell_timed_out());
         true
     }
@@ -25,7 +24,7 @@ impl State {
             self.connections_probe();
         }
         if timed_out {
-            self.status = StatusMessage::error(crate::i18n::tr("perf.login_env.timed_out"));
+            self.status = StatusMessage::error(lumen_i18n::tr("perf.login_env.timed_out"));
         }
     }
 }
@@ -33,7 +32,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use crate::State;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn a_shell_that_never_answers_is_reported_once() {
@@ -43,7 +42,7 @@ mod tests {
         state.apply_login_env(true);
         assert_eq!(
             state.status.text(),
-            crate::i18n::tr("perf.login_env.timed_out")
+            lumen_i18n::tr("perf.login_env.timed_out")
         );
     }
 
@@ -52,11 +51,11 @@ mod tests {
         let dir = TestDir::with_prefix("lumen-login-env", "rediscover");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         // As if an answer arrived after the window read the environment.
-        state.login_env_seen = state.login_env_seen.wrapping_sub(1);
+        state.models.forget_login_env();
         assert!(state.login_env_tick());
         assert!(!state.login_env_tick(), "one look per answer");
         assert_eq!(
-            state.login_env_seen,
+            state.models.login_env_seen(),
             lumen_core::proc::login_env::generation()
         );
     }

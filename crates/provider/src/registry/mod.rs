@@ -5,6 +5,7 @@ mod recorder;
 #[cfg(test)]
 mod recorder_tests;
 mod retry;
+pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 
@@ -14,6 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use lumen_common::admin_policy::AdminPolicy;
 use lumen_common::secrets::Secret;
 
+use crate::decide::{Decision, decide};
+use crate::emit::unapprovable;
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
 use crate::native::Vault;
@@ -21,9 +24,7 @@ use crate::native::gate::{self, Gates, Watch};
 use crate::types::{
     ChatEvent, ChatRequest, Effort, Failure, FailureCause, ModelSpec, ProviderError,
 };
-use crate::{
-    anthropic, claude, codex, config, discovery, gemini, native, ollama, openai, openai_compat,
-};
+use crate::{config, discovery, native, openai, openai_compat};
 
 pub(crate) use self::retry::{
     FailureKind, classify_error, delay_before_retry, random_unit as retry_jitter, sleep_with_cancel,
@@ -39,6 +40,7 @@ pub(crate) fn retry_base_ms() -> u64 {
 }
 
 use self::retry::{DEFAULT_MAX_ATTEMPTS_PER_PAIR, RetryPlan, parse_retry_base_ms, random_unit};
+use self::table::Endpoint;
 
 fn env_base(name: &str) -> Option<String> {
     lumen_common::proc::login_env::var(name)
@@ -228,64 +230,41 @@ impl ProviderRegistry {
                 .timeout_recv_body(Some(BODY_RECV_TIMEOUT))
         });
         let keys = config::opengateway_keys();
-        let bases = config::opengateway_bases();
-        let has_key = !keys.is_empty();
+        let openai = openai_compat::endpoint();
+
+        let mut registry = Self {
+            models: Vec::new(),
+            preferred_key: AtomicUsize::new(0),
+            rejected_keys: keys.iter().map(|_| AtomicBool::new(false)).collect(),
+            retry_base_ms: parse_retry_base_ms(
+                lumen_common::proc::login_env::var("LUMEN_PROVIDER_RETRY_BASE_MS")
+                    .ok()
+                    .as_deref(),
+            ),
+            opengateway_keys: keys,
+            opengateway_bases: config::opengateway_bases(),
+            anthropic_keys: config::direct_api_keys("anthropic"),
+            anthropic_base: config::direct_api_base("anthropic"),
+            gemini_keys: config::direct_api_keys("gemini"),
+            gemini_base: config::direct_api_base("gemini"),
+            openai,
+            ollama_base: config::ollama_base(),
+            codex_path: config::find_on_path("codex"),
+            claude_path: config::find_on_path("claude"),
+            data_dir: data_dir.to_path_buf(),
+            acp_agents: discover_acp_agents(data_dir),
+            agent,
+            stream_agent: streaming_agent(),
+            breaker: breaker::Breaker::default(),
+            #[cfg(any(test, feature = "test-support"))]
+            fakes: crate::fake::Fakes::default(),
+        };
 
         let mut models: Vec<ModelSpec> = Vec::new();
-        let note = if has_key {
-            String::new()
-        } else {
-            "OPENGATEWAY_API_KEY not found in environment or ~/.omp/agent/.env".to_string()
-        };
-        let mut opengateway_models: Vec<ModelSpec> = Vec::new();
-        for (id, label) in config::opengateway_models() {
-            opengateway_models.push(ModelSpec {
-                provider: "opengateway".to_string(),
-                provider_label: "OpenGateway".to_string(),
-                id,
-                label,
-                efforts: Effort::for_provider("opengateway"),
-                available: has_key,
-                note: note.clone(),
-                agentic: false,
-            });
+        for row in table::PROVIDERS {
+            let listed = (row.models)(&registry, &catalog, &models);
+            models.extend(listed);
         }
-        models.extend(opengateway_models.iter().cloned());
-        models.extend(native::native_models(&opengateway_models));
-
-        let codex_path = config::find_on_path("codex");
-        models.extend(codex::models(
-            &codex_path,
-            catalog.models(codex::PROVIDER_ID),
-        ));
-
-        let claude_path = config::find_on_path("claude");
-        models.extend(claude::models(
-            &claude_path,
-            catalog.models(claude::PROVIDER_ID),
-        ));
-
-        let acp_agents = discover_acp_agents(data_dir);
-        models.extend(
-            acp_agents
-                .iter()
-                .filter(|a| a.agent.is_some())
-                .flat_map(|a| acp_models(a, &catalog)),
-        );
-
-        let ollama_base = config::ollama_base();
-        let policy = lumen_common::admin_policy::current();
-        if policy.check_provider("ollama").is_ok() && policy.check_base_url(&ollama_base).is_ok() {
-            models.extend(ollama::models(&ollama_base));
-        }
-        models.extend(anthropic::models());
-        models.extend(gemini::models());
-        let openai = openai_compat::endpoint();
-        models.extend(openai_compat::models(
-            &openai,
-            config::openai_models(),
-            &catalog,
-        ));
 
         // Ids the user typed keep their place in the list.
         for (provider, ids) in &catalog.custom {
@@ -310,33 +289,7 @@ impl ProviderRegistry {
             deduped.push(spec);
         }
 
-        let mut registry = Self {
-            models: deduped,
-            preferred_key: AtomicUsize::new(0),
-            rejected_keys: keys.iter().map(|_| AtomicBool::new(false)).collect(),
-            retry_base_ms: parse_retry_base_ms(
-                lumen_common::proc::login_env::var("LUMEN_PROVIDER_RETRY_BASE_MS")
-                    .ok()
-                    .as_deref(),
-            ),
-            opengateway_keys: keys,
-            opengateway_bases: bases,
-            anthropic_keys: config::direct_api_keys("anthropic"),
-            anthropic_base: config::direct_api_base("anthropic"),
-            gemini_keys: config::direct_api_keys("gemini"),
-            gemini_base: config::direct_api_base("gemini"),
-            openai,
-            ollama_base,
-            codex_path,
-            claude_path,
-            data_dir: data_dir.to_path_buf(),
-            acp_agents,
-            agent,
-            stream_agent: streaming_agent(),
-            breaker: breaker::Breaker::default(),
-            #[cfg(any(test, feature = "test-support"))]
-            fakes: crate::fake::Fakes::default(),
-        };
+        registry.models = deduped;
         registry.restrict(&lumen_common::admin_policy::current());
         registry
     }
@@ -400,10 +353,9 @@ impl ProviderRegistry {
         let mut seen: Vec<&str> = Vec::new();
         let mut out = Vec::new();
         for spec in &self.models {
-            // `lumen-native` mirrors the gateway's ids, and ACP agents choose their own.
+            // Some providers mirror another's ids or choose their own model.
             if !spec.available
-                || spec.provider == "lumen-native"
-                || spec.provider.starts_with("acp-")
+                || table::lookup(&spec.provider).is_some_and(|row| !row.typed_models)
                 || seen.contains(&spec.provider.as_str())
             {
                 continue;
@@ -497,33 +449,14 @@ impl ProviderRegistry {
     /// credentials for it are configured. SetPanesC43: shown in Settings > Privacy.
     #[must_use]
     pub fn network_endpoints(&self) -> Vec<(&'static str, String, bool)> {
-        let mut out: Vec<(&'static str, String, bool)> = Vec::new();
-        let gateway_active = !self.opengateway_keys.is_empty();
-        for base in &self.opengateway_bases {
-            out.push(("OpenGateway", base.clone(), gateway_active));
-        }
-        if !self.anthropic_keys.is_empty() {
-            out.push(("Anthropic API", self.anthropic_base.clone(), true));
-        }
-        if !self.gemini_keys.is_empty() {
-            out.push(("Gemini API", self.gemini_base.clone(), true));
-        }
-        if self.openai.connected() {
-            out.push(("OpenAI-compatible API", self.openai.base.clone(), true));
-        }
-        out.push(("Ollama", self.ollama_base.clone(), true));
-        if self.codex_path.is_some() {
-            out.push(("Codex CLI", "local process (own account)".to_owned(), true));
-        }
-        if self.claude_path.is_some() {
-            out.push(("Claude CLI", "local process (own account)".to_owned(), true));
-        }
-        for acp in self.acp_agents.iter().filter(|a| a.agent.is_some()) {
-            out.push((
-                "ACP agent",
-                format!("{} ({})", acp.label, acp.command),
-                true,
-            ));
+        let mut rows: Vec<_> = table::PROVIDERS
+            .iter()
+            .filter_map(|row| row.privacy)
+            .collect();
+        rows.sort_by_key(|(place, _)| *place);
+        let mut out = Vec::new();
+        for (_, list) in rows {
+            list(self, &mut out);
         }
         out
     }
@@ -569,13 +502,6 @@ impl ProviderRegistry {
             emit(ChatEvent::Error(reason.clone().into()));
             return Err(ProviderError::Other(reason));
         }
-        let screened;
-        let request = if policy.restricts_tools() && crate::admin::is_agent_cli(&request.provider) {
-            screened = crate::admin::screened(&policy, request);
-            &screened
-        } else {
-            request
-        };
         let Some(spec) = self.find(&request.provider, &request.model) else {
             let err = ProviderError::UnknownModel {
                 provider: request.provider.clone(),
@@ -606,15 +532,39 @@ impl ProviderRegistry {
         // An agent CLI runs its own tools: the workspace's gates and the protected files are
         // applied around it. Claude Code also takes the gates through its hook protocol; the
         // others only show the calls they ask about.
-        let gates = (crate::admin::is_agent_cli(&request.provider) && !request.side)
+        let row = table::lookup(&request.provider);
+        let runs_own_tools = row.is_some_and(|row| row.runs_own_tools);
+        let gates = (runs_own_tools && !request.side)
             .then(|| std::sync::Arc::new(Gates::load(&request.cwd, &request.extra_roots)));
+        // Refused before the agent starts: a refusal at its first tool call would lose the work
+        // done until then. Only Plan and full access run with nobody to ask.
+        let only_plans = request.side || request.mode == crate::HarnessMode::Plan;
+        if runs_own_tools
+            && request.approval.is_none()
+            && decide(request.mode, false, only_plans, false) == Decision::Refuse
+        {
+            let err = unapprovable(&spec.provider_label);
+            stop_held(request);
+            emit(ChatEvent::Error(Failure::from(&err)));
+            return Err(err);
+        }
+        // A side call, or a Plan turn nobody answers, only reads: screening it would move it
+        // to the CLI's interactive protocol for nothing.
+        let only_reads = request.side
+            || (request.approval.is_none() && request.mode == crate::HarnessMode::Plan);
+        let denies = (policy.restricts_tools() && runs_own_tools && !only_reads)
+            .then(|| std::sync::Arc::clone(&policy));
+        // Claude Code takes the gates through its own hook protocol.
+        let asked_gates = gates
+            .as_ref()
+            .filter(|gates| gates.screens_calls() && !row.is_some_and(|row| row.gates_by_hook))
+            .cloned();
         let screening;
-        let request = match &gates {
-            Some(gates) if gates.screens_calls() && request.provider != "claude-cli" => {
-                screening = gate::screening(std::sync::Arc::clone(gates), request);
-                &screening
-            }
-            _ => request,
+        let request = if denies.is_some() || asked_gates.is_some() {
+            screening = gate::screening(request, asked_gates, denies);
+            &screening
+        } else {
+            request
         };
         let mut watch = gates.as_deref().map(Gates::watch);
         // A hosted turn may end in a later run: the protected files as they are now go with it.
@@ -678,21 +628,17 @@ impl ProviderRegistry {
         let provider = request.provider.as_str();
         policy.check_provider(provider)?;
         policy.check_mode(request.mode.as_str())?;
-        let base = match provider {
-            "opengateway" | "lumen-native" => {
+        let base = match table::lookup(provider).map(|row| row.endpoint) {
+            Some(Endpoint::Gateway) => {
                 return self
                     .opengateway_bases
                     .iter()
                     .try_for_each(|base| policy.check_base_url(base));
             }
-            "anthropic" => Some(self.anthropic_base.clone()),
-            "gemini" => Some(self.gemini_base.clone()),
-            "ollama" => Some(self.ollama_base.clone()),
-            openai_compat::PROVIDER_ID => Some(self.openai.base.clone()),
+            Some(Endpoint::Configured(base)) => Some(base(self).to_owned()),
             // The CLIs read these from the environment Lumen hands them.
-            "claude-cli" => env_base("ANTHROPIC_BASE_URL"),
-            "codex-cli" => env_base("OPENAI_BASE_URL"),
-            _ => None,
+            Some(Endpoint::CliEnv(variable)) => env_base(variable),
+            Some(Endpoint::None) | None => None,
         };
         base.map_or(Ok(()), |base| policy.check_base_url(&base))
     }
@@ -704,21 +650,21 @@ impl ProviderRegistry {
         }
         self.opengateway_bases
             .retain(|base| policy.check_base_url(base).is_ok());
-        let bases = [
-            ("anthropic", &self.anthropic_base),
-            ("gemini", &self.gemini_base),
-            ("ollama", &self.ollama_base),
-            (openai_compat::PROVIDER_ID, &self.openai.base),
-        ];
         let no_gateway = self.opengateway_bases.is_empty() && policy.restricts_base_urls();
-        for spec in &mut self.models {
-            let provider = spec.provider.as_str();
-            let base = bases.iter().find(|(id, _)| *id == provider);
-            let gateway = matches!(provider, "opengateway" | "lumen-native");
-            if policy.check_provider(provider).is_err()
-                || (gateway && no_gateway)
-                || base.is_some_and(|(_, base)| policy.check_base_url(base).is_err())
-            {
+        let blocked: Vec<bool> = self
+            .models
+            .iter()
+            .map(|spec| {
+                let base_blocked = match table::lookup(&spec.provider).map(|row| row.endpoint) {
+                    Some(Endpoint::Gateway) => no_gateway,
+                    Some(Endpoint::Configured(base)) => policy.check_base_url(base(self)).is_err(),
+                    _ => false,
+                };
+                base_blocked || policy.check_provider(&spec.provider).is_err()
+            })
+            .collect();
+        for (spec, blocked) in self.models.iter_mut().zip(blocked) {
+            if blocked {
                 spec.available = false;
                 spec.note = "blocked by your administrator".to_string();
             }
@@ -737,81 +683,9 @@ impl ProviderRegistry {
         {
             return result;
         }
-        match request.provider.as_str() {
-            "opengateway" => self.send_rotating(request, state, false),
-            "lumen-native" => self.send_rotating(request, state, true),
-            "codex-cli" => match &self.codex_path {
-                Some(path) => {
-                    let mut forward = |event| state.handle(event);
-                    codex::send_codex(path, request, &mut forward)
-                }
-                None => Err(ProviderError::UnknownModel {
-                    provider: request.provider.clone(),
-                    model: request.model.clone(),
-                    reason: "codex executable not found on PATH".to_string(),
-                }),
-            },
-            "claude-cli" => match &self.claude_path {
-                Some(path) => {
-                    let mut forward = |event| state.handle(event);
-                    claude::send_claude(path, request, &mut forward)
-                }
-                None => Err(ProviderError::UnknownModel {
-                    provider: request.provider.clone(),
-                    model: request.model.clone(),
-                    reason: "claude executable not found on PATH".to_string(),
-                }),
-            },
-            provider if provider.starts_with("acp-") => {
-                match self
-                    .acp_agents
-                    .iter()
-                    .find(|acp| acp.provider == provider)
-                    .and_then(|acp| acp.agent.as_ref())
-                {
-                    Some(agent) => {
-                        let mut forward = |event| state.handle(event);
-                        crate::agentproto::acp::send_acp(agent, request, &mut forward)
-                    }
-                    None => Err(ProviderError::UnknownModel {
-                        provider: request.provider.clone(),
-                        model: request.model.clone(),
-                        reason: "ACP agent executable not found".to_string(),
-                    }),
-                }
-            }
-            "ollama" => {
-                let mut forward = |event| state.handle(event);
-                ollama::send_ollama(&self.agent, &self.ollama_base, request, &mut forward)
-            }
-            openai_compat::PROVIDER_ID => self.send_openai(request, state),
-            "anthropic" => {
-                let Some(key) = self.anthropic_keys.first() else {
-                    return Err(ProviderError::MissingKey("anthropic".to_string()));
-                };
-                let mut forward = |event| state.handle(event);
-                anthropic::send_anthropic_at(
-                    &self.stream_agent,
-                    &self.anthropic_base,
-                    key.expose(),
-                    request,
-                    &mut forward,
-                )
-            }
-            "gemini" => {
-                let Some(key) = self.gemini_keys.first() else {
-                    return Err(ProviderError::MissingKey("gemini".to_string()));
-                };
-                let mut forward = |event| state.handle(event);
-                gemini::send_gemini_at(
-                    &self.stream_agent,
-                    &self.gemini_base,
-                    key.expose(),
-                    request,
-                    &mut forward,
-                )
-            }
-            other => Err(ProviderError::UnsupportedProvider(other.to_string())),
+        match table::lookup(&request.provider) {
+            Some(row) => (row.send)(self, request, state),
+            None => Err(ProviderError::UnsupportedProvider(request.provider.clone())),
         }
     }
 
@@ -871,7 +745,7 @@ impl ProviderRegistry {
         native_mode: bool,
     ) -> Result<(), ProviderError> {
         if self.opengateway_keys.is_empty() {
-            return Err(ProviderError::MissingKey("opengateway".to_string()));
+            return Err(ProviderError::MissingKey(table::OPENGATEWAY_ID.to_string()));
         }
         let base_ms = self.retry_base_ms;
         let mut plan = RetryPlan::new(
@@ -983,7 +857,7 @@ impl ProviderRegistry {
 
         match last_err {
             Some(err) => Err(err),
-            None => Err(ProviderError::MissingKey("opengateway".to_string())),
+            None => Err(ProviderError::MissingKey(table::OPENGATEWAY_ID.to_string())),
         }
     }
 }

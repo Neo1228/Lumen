@@ -1,6 +1,8 @@
 //! Full-size image viewer over the window: dim scrim, the picture scaled to fit, a caption with
 //! name, dimensions and position, previous/next buttons for a set and a close button.
 
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::view::theme::ICON_MD;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -8,13 +10,13 @@ use lumen_framework::Image;
 
 use crate::icons::AppIcon;
 use crate::state::State;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::text::text_width_px;
 use crate::view::theme::{FS_SMALL, RADIUS_MD, edges};
 use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
+use lumen_i18n::Arg;
 
 /// Scrim darkness behind the picture.
 pub(in crate::view) const SCRIM_A: u8 = 200;
@@ -28,17 +30,17 @@ pub(in crate::view) const ON_SCRIM_MUTED: Color = Color::rgb(200, 200, 200); // 
 /// Caption bar height.
 const BAR_H: f32 = 36.0;
 
-type Cached = (usize, usize, Arc<Image>);
+type Cached = (Arc<[u8]>, Arc<Image>);
 
 thread_local! {
-    /// The last decoded lightbox picture, keyed by its byte buffer so repaints do not decode again.
+    /// The last decoded lightbox picture, so repaints do not decode again. It holds the source
+    /// buffer: the address cannot be reused while it is the key.
     static DECODED: RefCell<Option<Cached>> = const { RefCell::new(None) };
 }
 
-fn decode(state: &State, bytes: &Arc<Vec<u8>>) -> Option<Arc<Image>> {
-    let key = (Arc::as_ptr(bytes) as usize, bytes.len());
-    if let Some((ptr, len, image)) = DECODED.with(|cache| cache.borrow().clone())
-        && (ptr, len) == key
+fn decode(state: &State, bytes: &Arc<[u8]>) -> Option<Arc<Image>> {
+    if let Some((source, image)) = DECODED.with(|cache| cache.borrow().clone())
+        && Arc::ptr_eq(&source, bytes)
     {
         return Some(image);
     }
@@ -48,7 +50,7 @@ fn decode(state: &State, bytes: &Arc<Vec<u8>>) -> Option<Arc<Image>> {
         let (width, height, rgba) = state.decode_viewer_image(bytes)?;
         Image::new(width, height, rgba)?
     };
-    DECODED.with(|cache| *cache.borrow_mut() = Some((key.0, key.1, Arc::clone(&image))));
+    DECODED.with(|cache| *cache.borrow_mut() = Some((Arc::clone(bytes), Arc::clone(&image))));
     Some(image)
 }
 
@@ -79,7 +81,7 @@ pub(in crate::view) fn image_lightbox_overlay(
         .label(tr("chat.lightbox.title"))
         .size(Size::Fixed(avail_w), Size::Fixed(avail_h + BAR_H + 8.0))
         .absolute(MARGIN, MARGIN)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center);
     let Some(view) = view else {
         let message = tr("chat.lightbox.unreadable");
@@ -88,7 +90,7 @@ pub(in crate::view) fn image_lightbox_overlay(
         let retry_w = (text_width_px(&retry_label, FS_SMALL, true) + 1.0).ceil() + 16.0;
         stage = stage
             .justify(Justify::Center)
-            .gap(10.0)
+            .gap(SPACE_LG)
             .child(
                 El::text(message, FS_SMALL, ON_SCRIM)
                     .key("lightbox.error")
@@ -105,7 +107,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                         row()
                             .size(Size::Fixed(retry_w), Size::Fixed(28.0))
                             .radius(RADIUS_MD)
-                            .padding(edges(8.0, 0.0, 8.0, 0.0))
+                            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                             .align(Align::Center)
                             .border(ON_SCRIM_MUTED, 1.0)
                             .child(
@@ -208,8 +210,8 @@ pub(in crate::view) fn image_lightbox_overlay(
     let mut bar = row()
         .key("lightbox.bar")
         .size(Size::Fixed(avail_w), Size::Fixed(BAR_H))
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             El::text(
@@ -240,7 +242,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 AppIcon::Minus,
                 "lightbox.zoom_out",
                 &tr("chat_agents.lightbox.zoom_out"),
-                14.0,
+                ICON_MD,
                 ON_SCRIM,
             )
             .on_press(|s: &mut State| s.zoom_image_lightbox(1.0 / 1.25)),
@@ -255,7 +257,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 AppIcon::Plus,
                 "lightbox.zoom_in",
                 &tr("chat_agents.lightbox.zoom_in"),
-                14.0,
+                ICON_MD,
                 ON_SCRIM,
             )
             .on_press(|s: &mut State| s.zoom_image_lightbox(1.25)),
@@ -266,7 +268,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 AppIcon::Refresh,
                 "lightbox.rotate",
                 &tr("chat_agents.lightbox.rotate"),
-                14.0,
+                ICON_MD,
                 ON_SCRIM,
             )
             .on_press(|s: &mut State| s.rotate_image_lightbox(true)),
@@ -277,7 +279,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 AppIcon::Maximize,
                 "lightbox.fit",
                 &tr("chat_agents.lightbox.fit"),
-                14.0,
+                ICON_MD,
                 ON_SCRIM,
             )
             .on_press(|s: &mut State| s.fit_image_lightbox()),
@@ -290,7 +292,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                     AppIcon::ChevronLeft,
                     "lightbox.prev",
                     &tr("chat.lightbox.prev"),
-                    14.0,
+                    ICON_MD,
                     ON_SCRIM,
                 )
                 .on_press(|s: &mut State| s.step_image_lightbox(-1)),
@@ -301,7 +303,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                     AppIcon::ChevronRight,
                     "lightbox.next",
                     &tr("chat.lightbox.next"),
-                    14.0,
+                    ICON_MD,
                     ON_SCRIM,
                 )
                 .on_press(|s: &mut State| s.step_image_lightbox(1)),
@@ -313,11 +315,45 @@ pub(in crate::view) fn image_lightbox_overlay(
             AppIcon::Close,
             "lightbox.close",
             &tr("chat.lightbox.close"),
-            14.0,
+            ICON_MD,
             ON_SCRIM,
         )
         .on_press(|s: &mut State| s.close_image_lightbox()),
     );
     stage = stage.child(bar);
     Some(modal_overlay(width, height, backdrop, stage))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 1x1 PNG.
+    const PNG_1X1: [u8; 70] = [
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc,
+        0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+
+    #[test]
+    fn decode_cache_holds_its_buffer_and_decodes_a_new_one_fresh() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-view", "lightbox-cache");
+        let state = State::new_with_data_dir(dir.join("data"));
+        let first: Arc<[u8]> = Arc::from(&PNG_1X1[..]);
+        let held = Arc::downgrade(&first);
+        let image = decode(&state, &first).expect("decodes");
+        let again = decode(&state, &first).expect("cached");
+        assert!(Arc::ptr_eq(&image, &again));
+        drop(first);
+        assert!(
+            held.upgrade().is_some(),
+            "the cache keeps the address taken"
+        );
+
+        let second: Arc<[u8]> = Arc::from(&PNG_1X1[..]);
+        let fresh = decode(&state, &second).expect("decodes");
+        assert!(!Arc::ptr_eq(&image, &fresh));
+    }
 }

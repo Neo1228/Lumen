@@ -4,10 +4,10 @@
 use std::path::Path;
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
 use crate::turn_machine::{Blocked, MAX_CONCURRENT_TURNS};
 use crate::util::shorten;
+use lumen_i18n::Arg;
 
 /// Longest first line shown on a queue card.
 const CARD_PREVIEW_CHARS: usize = 120;
@@ -34,13 +34,14 @@ impl State {
     #[must_use]
     pub fn chat_queue_cards(&self) -> Vec<QueuedCard> {
         let active = self.active_session_id();
-        self.turn
+        self.chat
+            .turn
             .queue
             .iter()
             .map(|pending| {
                 let agent = pending.terminal.as_deref().map(|pane| {
                     self.pane_agent_name(pane)
-                        .map_or_else(|| crate::i18n::tr("korean.msg.the_agent"), str::to_owned)
+                        .map_or_else(|| lumen_i18n::tr("korean.msg.the_agent"), str::to_owned)
                 });
                 let mut lines = pending
                     .text
@@ -58,17 +59,17 @@ impl State {
                     self.turn_admission(id, folder)
                         .err()
                         .and_then(|blocked| match blocked {
-                            Blocked::Folder(other) => Some(crate::i18n::tr_args(
+                            Blocked::Folder(other) => Some(lumen_i18n::tr_args(
                                 "chat.queue.after_chat",
                                 &[(
                                     "title",
                                     Arg::Str(&shorten(
-                                        self.chat_title(&other).unwrap_or_default(),
+                                        self.chats.chat_title(&other).unwrap_or_default(),
                                         24,
                                     )),
                                 )],
                             )),
-                            Blocked::Full => Some(crate::i18n::tr_args(
+                            Blocked::Full => Some(lumen_i18n::tr_args(
                                 "chat.queue.running_cap",
                                 &[("n", Arg::Usize(MAX_CONCURRENT_TURNS))],
                             )),
@@ -80,7 +81,7 @@ impl State {
                         preview,
                         extra_lines,
                         full: pending.text.clone(),
-                        waiting: Some(crate::i18n::tr_args(
+                        waiting: Some(lumen_i18n::tr_args(
                             "chat.queue.after_agent",
                             &[("agent", Arg::Str(&agent))],
                         )),
@@ -93,10 +94,10 @@ impl State {
                     extra_lines,
                     full: pending.text.clone(),
                     chat: (id != active)
-                        .then(|| self.chat_title(id))
+                        .then(|| self.chats.chat_title(id))
                         .flatten()
                         .map(|title| shorten(title, 24)),
-                    interrupts: self.turn.busy_in(id),
+                    interrupts: self.chat.turn.busy_in(id),
                     waiting,
                 }
             })
@@ -105,10 +106,10 @@ impl State {
 
     /// Drop queued prompt `index`. False when there is no such row.
     pub fn remove_queued(&mut self, index: usize) -> bool {
-        if self.turn.queue.remove(index).is_none() {
+        if self.chat.turn.queue.remove(index).is_none() {
             return false;
         }
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.queued_message_removed"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.queued_message_removed"));
         true
     }
 
@@ -122,10 +123,10 @@ impl State {
         } else {
             index + 1
         };
-        if index >= self.turn.queue.len() || target >= self.turn.queue.len() {
+        if index >= self.chat.turn.queue.len() || target >= self.chat.turn.queue.len() {
             return false;
         }
-        self.turn.queue.swap(index, target);
+        self.chat.turn.queue.swap(index, target);
         true
     }
 
@@ -135,26 +136,27 @@ impl State {
     pub fn send_queued_now(&mut self, index: usize) -> bool {
         // A terminal agent is never interrupted or typed at while busy.
         if let Some(pane) = self
+            .chat
             .turn
             .queue
             .get(index)
             .and_then(|pending| pending.terminal.clone())
         {
-            if let Some(pending) = self.turn.queue.get_mut(index) {
+            if let Some(pending) = self.chat.turn.queue.get_mut(index) {
                 pending.held = false;
             }
             if self.pane_agent_ready(&pane) {
                 self.deliver_queued_to_terminal(index);
             } else {
                 let agent = self.pane_agent_name(&pane).unwrap_or_default();
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "review_loop.queued.agent_busy",
                     &[("agent", Arg::Str(agent))],
                 ));
             }
             return true;
         }
-        let Some(pending) = self.turn.queue.remove(index) else {
+        let Some(pending) = self.chat.turn.queue.remove(index) else {
             return false;
         };
         let id = pending
@@ -162,19 +164,20 @@ impl State {
             .clone()
             .unwrap_or_else(|| self.active_session_id());
         let folder = pending.workspace.clone();
-        self.turn.queue.push_front(pending);
+        self.chat.turn.queue.push_front(pending);
         // Stopping holds the chat's queue; this row is the one the person asked for.
         // "Send now" is the person's answer to the spending pause.
         let target = self
+            .chats
             .session_position(&id)
             .unwrap_or_else(|| self.active_index());
         self.spend_confirm(target);
-        let was_busy = self.turn.busy_in(&id);
+        let was_busy = self.chat.turn.busy_in(&id);
         if was_busy {
             self.stop_chat_turn(&id);
             self.save();
         }
-        if let Some(front) = self.turn.queue.front_mut() {
+        if let Some(front) = self.chat.turn.queue.front_mut() {
             front.held = false;
         }
         match self.turn_admission(&id, folder.as_deref().map(Path::new)) {
@@ -194,19 +197,19 @@ impl State {
     /// Pull queued prompt `index` back into the composer for editing (an existing draft stays,
     /// after the pulled text). False when there is no such row.
     pub fn edit_queued(&mut self, index: usize) -> bool {
-        let Some(pending) = self.turn.queue.remove(index) else {
+        let Some(pending) = self.chat.turn.queue.remove(index) else {
             return false;
         };
         let mut text = pending.text;
-        if !self.draft.trim().is_empty() {
+        if !self.composer.draft.trim().is_empty() {
             text.push_str("\n\n");
-            text.push_str(&self.draft);
+            text.push_str(&self.composer.draft);
         }
-        self.cursor = text.len();
-        self.draft = text;
-        self.preedit.clear();
-        self.draft_dirty = true;
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.composer.cursor = text.len();
+        self.composer.draft = text;
+        self.composer.preedit.clear();
+        self.composer.draft_dirty = true;
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.queued_message_moved_to_the_composer",
         ));
         true

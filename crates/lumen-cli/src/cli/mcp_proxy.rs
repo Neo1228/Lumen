@@ -79,7 +79,7 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::mpsc;
 
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     use super::*;
 

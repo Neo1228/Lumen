@@ -120,7 +120,8 @@ impl SplitDock {
     }
 
     /// The first non-primary group (reading order), if the dock is split.
-    pub fn first_secondary(&self) -> Option<u32> {
+    #[cfg(test)]
+    pub(crate) fn first_secondary(&self) -> Option<u32> {
         self.layout
             .leaf_groups()
             .into_iter()

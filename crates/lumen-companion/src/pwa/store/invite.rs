@@ -4,11 +4,11 @@
 //! The CLI is another process: it cannot reach the server's memory, so the code goes through a
 //! private file that the pairing handler reads. It expires and is single use like the start-up code.
 
+use lumen_common::secrets::constant_time_eq;
 use std::fs::{self, File, OpenOptions};
 use std::path::Path;
 
 use super::fsio::{read_capped, write_private_atomic};
-use crate::pwa::auth::token::constant_time_eq;
 
 const INVITE_FILE: &str = "companion-invite.json";
 const RUNNING_FILE: &str = "companion-server.lock";

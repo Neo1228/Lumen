@@ -17,14 +17,18 @@ workspace = true
 [dependencies]
 lumen-common.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 signal-hook = "0.4"
 unicode-segmentation.workspace = true
 
 [dev-dependencies]
 lumen-common = { workspace = true, features = ["test-support"] }
-serde_json.workspace = true
 
 [features]
 # Exposes inspection helpers (`SplitDock::layout/groups/secondary/root_axis`)
 # to other crates' tests. Additive; never enable in release builds.
 test-support = ["lumen-common/test-support"]
+
+[[bench]]
+name = "hot_paths"
+harness = false

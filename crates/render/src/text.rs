@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::fonts::{family_for, font_system, ui_family_override};
-use crate::hash::fnv_bytes;
-use lumen_ui::{FontWeight, RoundedClip, Scene, TextPrimitive};
+use crate::hash::{KeyState, fnv_bytes};
+use lumen_ui::{Color, FontWeight, RoundedClip, Scene, TextPrimitive};
 
 /// Counters for the per-thread text-measure cache, for perf regression tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -362,12 +362,25 @@ pub(crate) struct TextAreaSpec {
     pub(crate) bounds: TextBounds,
 }
 
+/// Everything glyphon turns into one text area's vertices: equal lists (at an equal target size)
+/// mean equal glyph data, so the renderers keep what they prepared last.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct PreparedArea {
+    /// Index of the layer's glyph renderer.
+    pub(crate) renderer: usize,
+    pub(crate) key: TextKey,
+    pub(crate) left: f32,
+    pub(crate) top: f32,
+    pub(crate) bounds: TextBounds,
+    pub(crate) color: Color,
+}
+
 /// Fill `out` with the text areas of `scene` on `layer`. Allocations reuse `out`'s
 /// capacity; no temporary vectors are built per text.
 pub(crate) fn collect_text_areas(
     scene: &Scene,
     text_keys: &[TextKey],
-    text_cache: &HashMap<TextKey, CachedText>,
+    text_cache: &HashMap<TextKey, CachedText, KeyState>,
     layer: u8,
     out: &mut Vec<TextAreaSpec>,
 ) {
@@ -451,7 +464,7 @@ pub(crate) fn text_key(text: &TextPrimitive) -> TextKey {
 #[cfg(test)]
 mod ligature_tests {
     use super::*;
-    use lumen_ui::{Color, El, NodeKind};
+    use lumen_ui::{El, NodeKind};
 
     #[test]
     fn plain_features_switch_every_ligature_table_off() {

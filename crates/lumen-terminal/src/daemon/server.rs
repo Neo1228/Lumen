@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::proto::PROTO_VERSION;
+use super::transport::Stream;
 use super::{conn, pipe, socket_path, transport};
 use crate::terminal::TerminalSession;
 
@@ -58,6 +59,8 @@ pub(super) struct Session {
     pub(super) term: Mutex<TerminalSession>,
     /// Bumped by every attach; a stream whose number is stale was taken over.
     pub(super) generation: AtomicU64,
+    /// The stream of the newest attach, so the next one can end it.
+    pub(super) client: Mutex<Option<Stream>>,
     pub(super) attached: AtomicBool,
     pub(super) stopped: AtomicBool,
     pub(super) detached_since: Mutex<Option<Instant>>,
@@ -68,6 +71,7 @@ impl Session {
         Self {
             term: Mutex::new(term),
             generation: AtomicU64::new(0),
+            client: Mutex::new(None),
             attached: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
             detached_since: Mutex::new(Some(Instant::now())),

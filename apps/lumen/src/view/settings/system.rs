@@ -1,12 +1,13 @@
 //! Privacy and Advanced panes.
 
 use crate::state::Confirm;
-use crate::state::i18n::Arg;
+use crate::state::data_removal::Category;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
-    action_button, danger_button, muted_line, status_word, text_field,
+    action_button, destructive_action, muted_line, status_word, text_field,
 };
+use crate::view::settings::general::preview_lines;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
@@ -14,8 +15,11 @@ use crate::view::settings::rows::{
     settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, format_bytes, text_width_px};
-use crate::view::theme::{FS_BODY, FS_LABEL, RADIUS_MD, dim, fg_body, green, yellow};
+use crate::view::theme::{
+    FS_BODY, FS_LABEL, RADIUS_MD, SPACE_3XL, SPACE_MD, dim, fg_body, green, yellow,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+use lumen_i18n::Arg;
 
 /// The quiet "Open ›" at the end of a permission row: nine rows share one look, so none of them
 /// competes with the row's own title, and its name says which permission it opens.
@@ -45,7 +49,7 @@ fn permission_link(
         ))
 }
 
-pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let privacy = state.settings_ui().privacy();
     let dir = state.data_dir().to_string_lossy().to_string();
     let size = match privacy.bytes() {
@@ -84,7 +88,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 cols,
                 title,
                 desc,
-                vec![danger_button(
+                vec![destructive_action(
                     state,
                     kp,
                     id,
@@ -143,26 +147,9 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     // settings page to open.
     let os = crate::state::DesktopOs::current();
     let has_page = |pane: &str| crate::state::settings_page(os, pane).is_some();
-    let (title_id, subtitle_id, refresh_id) = crate::state::privacy_card_ids(os);
+    let (title_id, subtitle_id, _) = crate::state::privacy_card_ids(os);
     rows.push(settings_group_marker_desc(title_id, subtitle_id));
     let notify = state.notification_status();
-    rows.push(anchored(
-        state,
-        kp,
-        "permissions-refresh",
-        settings_action_row(
-            cols,
-            "settings_a.privacy.refresh",
-            &tr(refresh_id),
-            vec![action_button(
-                state,
-                kp,
-                "permission.refresh",
-                "settings_a.privacy.refresh",
-                |s: &mut State| s.privacy_refresh_permissions(),
-            )],
-        ),
-    ));
     if has_page("notifications") {
         rows.push(anchored(
             state,
@@ -182,16 +169,10 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         ));
     }
-    if notify.desktop_supported {
-        rows.push(settings_info_row(
-            "settings_a.notify.permission_title",
-            tr("settings_a.notify.permission_unknown"),
-        ));
-    }
     if !notify.permission_note.is_empty() {
         rows.push(settings_info_row(
             "settings.notification_backend",
-            crate::state::i18n::tr_source(notify.permission_note),
+            lumen_i18n::tr_source(notify.permission_note),
         ));
     }
     if has_page("microphone") {
@@ -310,14 +291,14 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     rows.push(settings_group_marker("settings.telemetry"));
     rows.push(settings_info_row(
         "settings.network_use",
-        tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con").to_string(),
-    ));
-    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
-        state, cols, kp,
+        tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con"),
     ));
     rows.push(settings_info_row(
         "settings_b.privacy.telemetry_env",
-        tr("settings_b.privacy.telemetry_env_desc").to_string(),
+        tr("settings_b.privacy.telemetry_env_desc"),
+    ));
+    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
+        state, cols, kp,
     ));
 
     // SetPanesC43: every configured provider endpoint that can leave the machine.
@@ -333,7 +314,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "network",
             settings_info_row(
                 "settings.provider_endpoints",
-                tr("settings.no_provider_endpoints_configured").to_string(),
+                tr("settings.no_provider_endpoints_configured"),
             ),
         ));
     }
@@ -382,7 +363,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             kp,
             "secrets",
-            settings_info_row("settings.key_storage", config_note.to_string()),
+            settings_info_row("settings.key_storage", config_note),
         ));
         rows.push(settings_info_row(
             "settings.secret_storage",
@@ -396,7 +377,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                     "a11y_i18n.plural.settings.plaintext_provider_keys_found",
                     &[("count", Arg::Usize(secrets.plaintext_keys))],
                 ),
-                vec![danger_button(
+                vec![destructive_action(
                     state,
                     kp,
                     "privacy.migrate_keys",
@@ -444,7 +425,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         );
         rows.push(settings_info_row("settings.dotenv_file", dotenv_note));
         let env_note = if secrets.env_configured.is_empty() {
-            tr("settings.no_provider_env_vars_set").to_string()
+            tr("settings.no_provider_env_vars_set")
         } else {
             secrets.env_configured.join(", ")
         };
@@ -524,10 +505,81 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         Confirm::ForgetTrust,
         State::forget_workspace_trust,
     ));
+    rows.extend(removal_rows(state, cols, kp));
     rows
 }
 
-pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+/// "Remove Lumen data": the list `lumen uninstall` prints, and the command that removes it. The app
+/// cannot empty its own data folder while it is using it.
+fn removal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let found = state.removal_inventory();
+    let mut rows = vec![anchored(
+        state,
+        kp,
+        "remove-data",
+        settings_action_row(
+            cols,
+            "platform_cli.uninstall.title",
+            "platform_cli.uninstall.desc",
+            vec![action_button(
+                state,
+                kp,
+                "privacy.removal",
+                if found.is_some() {
+                    "platform_cli.uninstall.hide"
+                } else {
+                    "platform_cli.uninstall.show"
+                },
+                State::toggle_removal_inventory,
+            )],
+        ),
+    )];
+    let Some(found) = found else {
+        if state.removal_listing() {
+            rows.push(settings_info_row(
+                "platform_cli.uninstall.title",
+                tr("settings.checking"),
+            ));
+        }
+        return rows;
+    };
+    let lines: Vec<String> = found
+        .entries
+        .iter()
+        .map(|entry| {
+            let kind = tr(match entry.category {
+                Category::Hook => "platform_cli.uninstall.hook",
+                Category::Secret => "platform_cli.uninstall.secret",
+                Category::LinkHandler => "platform_cli.uninstall.link",
+                Category::Data => "platform_cli.uninstall.data",
+                Category::Kept => "platform_cli.uninstall.kept",
+            });
+            format!("{kind}: {}", state.tilde_path(&entry.name)) // i18n-ignore
+        })
+        .collect();
+    if found.unrecognised_data_dir {
+        rows.push(muted_line(
+            tr("platform_cli.uninstall.unrecognised"),
+            cols.content_w - 32.0,
+        ));
+    }
+    rows.extend(preview_lines(&lines, cols));
+    rows.push(settings_action_row(
+        cols,
+        "platform_cli.uninstall.run",
+        "platform_cli.uninstall.run_desc",
+        vec![action_button(
+            state,
+            kp,
+            "privacy.removal_copy",
+            "settings.copy",
+            State::copy_uninstall_command,
+        )],
+    ));
+    rows
+}
+
+pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let doctor = state.settings_ui().doctor();
     let diagnostics = if state.diagnostics_has_run() {
         tr_args(
@@ -546,7 +598,7 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         .filter(|probe| probe.found())
         .count();
     let summary = if doctor.running() {
-        tr("settings.checking").to_string()
+        tr("settings.checking")
     } else if doctor.ran() {
         tr_args(
             "settings.found_total",
@@ -556,7 +608,7 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
             ],
         )
     } else {
-        tr("settings.not_run").to_string()
+        tr("settings.not_run")
     };
     let field_w = if cols.stacked {
         (cols.content_w - 8.0 - 76.0).max(120.0)
@@ -708,8 +760,8 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
             row()
                 .size(Size::Grow(1.0), Size::Fixed(44.0))
                 .align(Align::Center)
-                .gap(8.0)
-                .padding(Edges::xy(20.0, 0.0))
+                .gap(SPACE_MD)
+                .padding(Edges::xy(SPACE_3XL, 0.0))
                 .child(
                     El::text(probe.name, TITLE_FS_PX, fg_body())
                         .size(Size::Fixed(110.0), Size::Fixed(TITLE_LINE_H_PX)),
@@ -734,13 +786,6 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                 }),
         );
     }
-    if doctor.results().is_empty() && !doctor.running() {
-        rows.push(muted_line(
-            tr("settings.tools_lumen_relies_on_found_the_way_a_new_terminal_finds_them")
-                .to_string(),
-            cols.content_w - 32.0,
-        ));
-    }
     rows
 }
 
@@ -748,9 +793,9 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
 fn secret_storage_note(secrets: &crate::state::PrivacySecrets) -> String {
     let Some(status) = &secrets.store else {
         return if secrets.store_loading {
-            tr("settings.secret_storage_checking").to_string()
+            tr("settings.secret_storage_checking")
         } else {
-            tr("settings.secret_storage_unloaded").to_string()
+            tr("settings.secret_storage_unloaded")
         };
     };
     let mut parts = Vec::new();
@@ -762,7 +807,7 @@ fn secret_storage_note(secrets: &crate::state::PrivacySecrets) -> String {
                 ("count", Arg::Usize(status.native_count())),
             ],
         )),
-        None => parts.push(tr("settings.secret_storage_no_native").to_string()),
+        None => parts.push(tr("settings.secret_storage_no_native")),
     }
     let mode = if status.file_owner_only {
         tr("settings.owner_only")

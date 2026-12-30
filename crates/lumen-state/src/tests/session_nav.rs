@@ -1,9 +1,9 @@
 //! The destination model: one route at a time, and one back/forward history over all of them.
 
 use super::support::*;
-use crate::i18n::{Language, text};
 use crate::session_nav::Place;
 use crate::*;
+use lumen_i18n::{Language, text};
 
 fn state_with_sessions(name: &str, count: usize) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(name);
@@ -14,7 +14,7 @@ fn state_with_sessions(name: &str, count: usize) -> (State, TestDir) {
 }
 
 fn id_of(state: &State, index: usize) -> String {
-    state.sessions[index].id.clone()
+    state.chats.sessions[index].id.clone()
 }
 
 #[test]
@@ -26,10 +26,7 @@ fn back_and_forward_walk_the_selection_history() {
     assert!(state.can_go_back() && !state.can_go_forward());
     let (a, b, c) = (id_of(&state, 0), id_of(&state, 1), id_of(&state, 2));
     state.go_back();
-    assert_eq!(
-        state.active_session().map(|s| s.id.clone()),
-        Some(c.clone())
-    );
+    assert_eq!(state.active_session().map(|s| s.id.clone()), Some(c));
     state.go_back();
     assert_eq!(state.active_session().map(|s| s.id.clone()), Some(a));
     assert!(state.can_go_forward());
@@ -48,10 +45,18 @@ fn history_is_bounded_and_skips_deleted_sessions() {
         state.select_session(0);
         state.select_session(1);
     }
-    assert!(state.session_nav.back.len() <= session_nav::MAX_HISTORY);
+    assert!(state.chats.session_nav.back.len() <= session_nav::MAX_HISTORY);
     // A history entry whose session is gone is skipped, not repointed.
-    state.session_nav.back.insert(0, Place::Chat("gone".into()));
-    state.session_nav.back.push(Place::Chat("also-gone".into()));
+    state
+        .chats
+        .session_nav
+        .back
+        .insert(0, Place::Chat("gone".into()));
+    state
+        .chats
+        .session_nav
+        .back
+        .push(Place::Chat("also-gone".into()));
     state.go_back();
     assert!(state.active_session().is_some());
 }

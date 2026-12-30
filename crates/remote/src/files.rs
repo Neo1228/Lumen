@@ -1,21 +1,16 @@
 //! Host key, password and authorized_keys files.
 
-use std::ffi::OsString;
-use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
-use rand::Rng;
+use lumen_common::fs_atomic::write_private;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 
 use crate::RemoteError;
 
 /// Load or create a persistent Ed25519 SSH host key.
-/// Attempts to create a unique temp file before giving up.
-const TMP_FILE_ATTEMPTS: u32 = 16;
 /// Random bytes backing a generated login password.
 const PASSWORD_BYTES: usize = 16;
 
@@ -36,7 +31,7 @@ pub fn ensure_host_key(path: &Path) -> Result<PrivateKey, RemoteError> {
     let pem = key
         .to_openssh(LineEnding::LF)
         .map_err(|err| RemoteError::Key(format!("could not encode host key: {err}")))?;
-    write_private_file(path, pem.as_bytes())?;
+    write_private(path, pem.as_bytes())?;
     Ok(key)
 }
 
@@ -58,69 +53,6 @@ fn require_private(path: &Path, what: &str) -> Result<(), RemoteError> {
     #[cfg(not(unix))]
     let _ = (path, what);
     Ok(())
-}
-
-/// Create `path` atomically with mode 0600 (never readable by others, not even briefly).
-fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), RemoteError> {
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut opened = None;
-    let mut tmp = PathBuf::new();
-    for _ in 0..TMP_FILE_ATTEMPTS {
-        let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let mut name = OsString::from(".");
-        name.push(path.file_name().unwrap_or_default());
-        name.push(format!(".tmp-{}-{sequence}", std::process::id()));
-        let candidate = parent.join(name);
-        match private_options()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(file) => {
-                opened = Some(file);
-                tmp = candidate;
-                break;
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(err.into()),
-        }
-    }
-    let Some(mut file) = opened else {
-        return Err(RemoteError::Key(
-            "could not create a unique temporary file".to_owned(),
-        ));
-    };
-    let outcome = (|| -> std::io::Result<()> {
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp, path)?;
-        sync_parent(path);
-        Ok(())
-    })();
-    if outcome.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    outcome.map_err(RemoteError::from)
-}
-
-fn sync_parent(target: &Path) {
-    #[cfg(unix)]
-    if let Some(parent) = target.parent()
-        && let Ok(dir) = fs::File::open(if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        })
-    {
-        let _ = dir.sync_all();
-    }
-    #[cfg(not(unix))]
-    let _ = target;
 }
 
 fn private_options() -> fs::OpenOptions {
@@ -220,14 +152,8 @@ pub fn ensure_password_file(path: &Path) -> Result<String, RemoteError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let mut bytes = [0u8; PASSWORD_BYTES];
-    rand::rng().fill_bytes(&mut bytes);
-    let mut password = String::with_capacity(PASSWORD_BYTES * 2);
-    for byte in bytes {
-        // Writing into a String cannot fail.
-        let _ = write!(password, "{byte:02x}");
-    }
-    write_private_file(path, format!("{password}\n").as_bytes())?;
+    let password = lumen_common::random::hex(PASSWORD_BYTES);
+    write_private(path, format!("{password}\n").as_bytes())?;
     Ok(password)
 }
 

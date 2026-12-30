@@ -2,10 +2,12 @@
 //! launch settings, resumable Claude/Codex sessions) and the quick-failure card.
 
 use crate::view::theme::RADIUS_XS;
-use crate::view::theme::{FS_MD, FS_XL};
+use crate::view::theme::{
+    FS_MD, FS_XL, SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+};
+use crate::view::theme::{HAIRLINE, ICON_LG, SPACE_2XS_PLUS, SPACE_XS_PLUS};
 use std::fmt::Write as _;
 
-use crate::state::i18n::Arg;
 use crate::state::{AgentCli, AgentCliStatus, AgentField, AgentSessionEntry, FieldBox};
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
@@ -24,9 +26,10 @@ use crate::view::widgets::{
     is_hovered, modal_overlay, overlay_root, scrim, scroll_thumb, small_button, spacer, thumb_len,
 };
 use lumen_core::timeutil::now_secs;
+use lumen_i18n::Arg;
 
 /// Side of a CLI's brand mark in its row.
-const ICON_MARK: f32 = 16.0;
+const ICON_MARK: f32 = ICON_LG;
 
 const PANEL_W: f32 = 760.0;
 const PANEL_MAX_H: f32 = 720.0;
@@ -133,13 +136,13 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
     let subtitle = tr("agents.launch_subtitle");
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
-        .padding(edges(PAD_X, 12.0, 12.0, 10.0))
-        .gap(10.0)
+        .padding(edges(PAD_X, SPACE_XL, SPACE_XL, SPACE_LG))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(42.0))
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(El::text(title.clone(), FS_XL, fg_text()).semibold().size(
                     Size::Fixed(text_width_px(&title, FS_XL, true) + 1.0),
                     Size::Fixed(24.0),
@@ -273,8 +276,8 @@ fn catalog_column(
 fn section_header(title: &str, note: Option<&str>, content_w: f32) -> El {
     let mut line = row()
         .size(Size::Fixed(content_w), Size::Fixed(SECTION_H))
-        .padding(edges(4.0, 0.0, 4.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label_semibold(title, FS_SMALL, fg_text(), 16.0));
     if let Some(note) = note {
@@ -292,7 +295,7 @@ fn empty_row(text: &str, content_w: f32) -> (El, f32) {
     (
         row()
             .size(Size::Fixed(content_w), Size::Fixed(EMPTY_H))
-            .padding(edges(10.0, 0.0, 10.0, 0.0))
+            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
             .align(Align::Center)
             .child(
                 El::text(
@@ -347,8 +350,8 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         .key(key)
         .size(Size::Fixed(content_w), Size::Fixed(AGENT_ROW_H))
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 6.0, 8.0, 6.0))
-        .gap(10.0)
+        .padding(edges(SPACE_LG, SPACE_SM, SPACE_MD, SPACE_SM))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER / 2)))
         .child(dot(dot_color))
@@ -359,7 +362,7 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(38.0))
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(fixed_label_semibold(cli.name, FS_LABEL, name_color, 18.0))
                 .child(
                     El::text(
@@ -449,8 +452,8 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
     let card = col()
         .key(format!("agents.install.{}", cli.id))
         .size(Size::Fixed(content_w), Size::Fixed(INSTALL_H))
-        .padding(edges(16.0, 2.0, 0.0, 2.0))
-        .gap(6.0)
+        .padding(edges(SPACE_2XL, SPACE_2XS, 0.0, SPACE_2XS))
+        .gap(SPACE_SM)
         .child(
             El::text(fit_text(&note, FS_SMALL, inner_w, false), FS_SMALL, muted())
                 .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
@@ -458,7 +461,7 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
         .child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
                     row()
@@ -466,7 +469,7 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
                         .fill(t().background)
                         .border(divider(), 1.0)
                         .radius(RADIUS_SM)
-                        .padding(edges(8.0, 0.0, 8.0, 0.0))
+                        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)
                         .clip()
                         .child(
@@ -521,7 +524,7 @@ fn settings_card(
     let inner_w = (content_w - 24.0).max(120.0);
     let mut model_row = row()
         .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(fixed_label_medium(
             &tr("agents.model"),
@@ -574,8 +577,8 @@ fn settings_card(
         .fill(t().background)
         .border(divider(), 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::all(12.0))
-        .gap(8.0)
+        .padding(Edges::all(SPACE_XL))
+        .gap(SPACE_MD)
         .child(model_row);
     for (index, field) in AgentField::ALL.into_iter().enumerate() {
         let key = format!("agents.{}.field.{}", cli.id, field.slug());
@@ -617,9 +620,9 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
         .fill(select_fill())
         .border(if focused { t().ring } else { control_border() }, 1.0)
         .radius(RADIUS_SM)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
-        .gap(1.0)
+        .gap(HAIRLINE)
         .clip();
     let id = cli.id.to_owned();
     input = input.on_press(move |s: &mut State| s.begin_agent_edit(&id, field));
@@ -648,11 +651,11 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(FIELD_H))
-        .gap(3.0)
+        .gap(SPACE_2XS_PLUS)
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(16.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(fixed_label_semibold(
                     field.label(),
@@ -699,14 +702,14 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
     row()
         .key(format!("agents.session.{}.{}", entry.agent, entry.id))
         .size(Size::Fixed(content_w), Size::Fixed(SESSION_ROW_H))
-        .padding(edges(10.0, 5.0, 6.0, 5.0))
-        .gap(10.0)
+        .padding(edges(SPACE_LG, SPACE_XS_PLUS, SPACE_SM, SPACE_XS_PLUS))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(dot(t().callout_note))
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(38.0))
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(
                     El::text(
                         fit_text(title, FS_LABEL, text_w, false),
@@ -794,13 +797,13 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
         .fill(t().panel_surface)
         .border(over(red(), t().panel_surface), 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::all(16.0))
-        .gap(6.0)
+        .padding(Edges::all(SPACE_2XL))
+        .gap(SPACE_SM)
         .absolute(left, top)
         .child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(20.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(dot(red()))
                 .child(El::text(title_text, FS_MD, red()).semibold().size(
@@ -821,7 +824,7 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
                 .fill(t().background)
                 .border(divider(), 1.0)
                 .radius(RADIUS_SM)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .clip()
                 .child(
@@ -839,7 +842,7 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
             .fill(t().background)
             .border(divider(), 1.0)
             .radius(RADIUS_SM)
-            .padding(Edges::xy(8.0, 6.0))
+            .padding(Edges::xy(SPACE_MD, SPACE_SM))
             .gap(0.0);
         for line in failure
             .output
@@ -860,7 +863,7 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     }
     let mut buttons = row()
         .size(Size::Fixed(inner_w), Size::Fixed(30.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .justify(Justify::End)
         .align(Align::Center);
     // Up to two follow-ups the classification suggests (install, sign in, trust the folder, copy

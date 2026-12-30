@@ -12,34 +12,31 @@ use std::time::{Duration, Instant};
 
 use lumen_core::jobs::Job;
 use lumen_core::textfield::{Lines, TextField};
+use lumen_git::scm::history::ScmView;
+use lumen_git::scm::{
+    BranchCompare, LIST_CAP, ScmArea, ScmEntry, ScmRead, ScmReadError, ScmSnapshot,
+};
 
-use super::conflict::ConflictView;
-use super::diff::DiffView;
 use super::notes::ReviewNotes;
 use crate::State;
+use lumen_git::conflict::ConflictView;
+use lumen_git::diff::DiffView;
 
 pub(crate) mod ai;
-mod depth;
-mod depth_read;
-mod graph;
+mod history;
+mod history_read;
 mod input;
 pub(crate) mod ops;
 mod poll;
 mod presence;
-pub(crate) mod read;
 mod scene;
+mod scene_repo;
 mod scope;
 #[cfg(test)]
 mod tests;
 
-pub use depth::{
-    BranchEdit, BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm, FailureKind,
-    HistoryLoad, PrDialog, PrField, Recovery, RecoveryAction, RefKind, ScmDepth, ScmView,
-    StashEntry,
-};
-pub use graph::{BottomPiece, GraphRow, LANE_COLORS, TopPiece};
+pub use history::ScmDepth;
 pub use ops::{OperationKind, OperationStep, PrimaryKind, ScmAction, ScmMenuItem, ScmPrimary};
-pub(crate) use read::git_text;
 pub use scope::{ChangeScope, ScopeFiles};
 
 /// How old a read may be and still be shown without reading again.
@@ -50,183 +47,12 @@ pub(crate) const EVENT_GAP: Duration = REFRESH_EVERY;
 /// The visible, focused panel reads again this long after its last read even when nothing was
 /// observed: a safety net for what the file watcher cannot see.
 pub(crate) const REFRESH_FALLBACK: Duration = Duration::from_secs(15);
-/// Files listed per area before the panel says there are too many changes to list.
-pub(crate) const LIST_CAP: usize = 5000;
 /// Height of one file row in the panel list.
 pub const ROW_H: f32 = 24.0;
 /// Height of one section header in the panel list.
 pub const SECTION_H: f32 = 40.0;
 
-/// A tab of the right inspector's activity bar.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum InspectorTab {
-    #[default]
-    Files,
-    /// Past agent CLI sessions of this workspace.
-    Agents,
-    SourceControl,
-    Search,
-    Notes,
-    /// Panels contributed by plugins.
-    Plugins,
-}
-
-impl InspectorTab {
-    /// Stable name stored in the session store.
-    pub fn key(self) -> &'static str {
-        match self {
-            Self::Files => "files",
-            Self::Agents => "agents",
-            Self::SourceControl => "source-control",
-            Self::Search => "search",
-            Self::Notes => "notes",
-            Self::Plugins => "plugins",
-        }
-    }
-
-    /// Parse a stored name; unknown values fall back to the default tab.
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "files" => Some(Self::Files),
-            "agents" => Some(Self::Agents),
-            "source-control" => Some(Self::SourceControl),
-            "search" => Some(Self::Search),
-            "notes" => Some(Self::Notes),
-            "plugins" => Some(Self::Plugins),
-            _ => None,
-        }
-    }
-}
-
-/// The sections of the panel list, in display order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ScmArea {
-    Conflicts,
-    Staged,
-    Changes,
-    Untracked,
-    /// Files committed on this branch since the comparison base.
-    Branch,
-}
-
-impl ScmArea {
-    pub const ALL: [Self; 5] = [
-        Self::Conflicts,
-        Self::Staged,
-        Self::Changes,
-        Self::Untracked,
-        Self::Branch,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Conflicts => "Conflicts",
-            Self::Staged => "Staged",
-            Self::Changes => "Changes",
-            Self::Untracked => "Untracked",
-            Self::Branch => "Committed on Branch",
-        }
-    }
-}
-
-/// What happened to a file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScmKind {
-    Modified,
-    Added,
-    Deleted,
-    Renamed,
-    Copied,
-    TypeChanged,
-    Untracked,
-    Conflict,
-}
-
-impl ScmKind {
-    /// The status letter.
-    pub fn letter(self) -> char {
-        match self {
-            Self::Modified => 'M',
-            Self::Added => 'A',
-            Self::Deleted => 'D',
-            Self::Renamed => 'R',
-            Self::Copied => 'C',
-            Self::TypeChanged => 'T',
-            Self::Untracked => 'U',
-            Self::Conflict => '!',
-        }
-    }
-}
-
-/// One file in one section.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScmEntry {
-    pub path: String,
-    /// The previous path of a rename or copy.
-    pub old_path: Option<String>,
-    pub area: ScmArea,
-    pub kind: ScmKind,
-    /// Lines added and removed; `None` for untracked and binary files.
-    pub counts: Option<(u32, u32)>,
-    /// What a conflict is ("Both modified"), for conflict rows.
-    pub conflict: Option<&'static str>,
-}
-
-/// The repository as `git status` and the branch compare last described it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ScmSnapshot {
-    /// Top of the working tree: every change command runs here, whatever the workspace subdirectory.
-    pub root: PathBuf,
-    /// The branch `HEAD` is on; `None` when detached.
-    pub branch: Option<String>,
-    /// Short object name of `HEAD` (empty before the first commit).
-    pub head: String,
-    pub detached: bool,
-    pub upstream: Option<String>,
-    pub ahead: u32,
-    pub behind: u32,
-    /// The repository has at least one commit.
-    pub has_commits: bool,
-    /// The remote a new branch is published to.
-    pub remote: Option<String>,
-    /// A merge, rebase, cherry-pick or revert stopped in the middle.
-    pub operation: Option<&'static str>,
-    pub entries: Vec<ScmEntry>,
-    /// More changes exist than the panel lists.
-    pub truncated: bool,
-    /// What differs inside each changed submodule, by path.
-    pub submodules: BTreeMap<String, SubmoduleState>,
-}
-
-/// The `S<c><m><u>` field of a porcelain status line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SubmoduleState {
-    /// The checked-out commit is not the recorded one.
-    pub commit_changed: bool,
-    /// Tracked files inside it are modified.
-    pub modified: bool,
-    /// It holds untracked files.
-    pub untracked: bool,
-}
-
-impl ScmSnapshot {
-    pub fn count(&self, area: ScmArea) -> usize {
-        self.entries.iter().filter(|e| e.area == area).count()
-    }
-}
-
-/// Files committed on this branch since the comparison base.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BranchCompare {
-    pub base: String,
-    /// Commits on `HEAD` the base does not have.
-    pub ahead: u32,
-    /// Commits on the base `HEAD` does not have.
-    pub behind: u32,
-    pub entries: Vec<ScmEntry>,
-    /// Why the comparison failed (the base does not resolve).
-    pub error: Option<String>,
-}
+pub use crate::pane_kinds::InspectorTab;
 
 /// Where the panel is in reading the repository.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -345,7 +171,7 @@ pub(crate) struct RefreshJob {
     pub(crate) cwd: PathBuf,
     /// The read and how long it ran. Timed on the worker so that a late tick is not taken
     /// for a slow repository.
-    pub(crate) job: Job<(Result<read::ScmRead, read::ScmReadError>, Duration)>,
+    pub(crate) job: Job<(Result<ScmRead, ScmReadError>, Duration)>,
 }
 
 pub(crate) struct RefsJob {
@@ -627,7 +453,7 @@ impl State {
         if tab == InspectorTab::SourceControl {
             self.scm_refresh();
             if !self.workspace_has_repo() {
-                self.status = crate::status::StatusMessage::info(crate::i18n::tr("scm.not_repo"));
+                self.status = crate::status::StatusMessage::info(lumen_i18n::tr("scm.not_repo"));
             }
         }
         self.save();
@@ -764,7 +590,7 @@ impl State {
             self.scm.filter_open = false;
             self.scm.filter.set_text("");
             if self.scm_focused_field() == Some(ScmField::Filter) {
-                self.fields.kb_focus = None;
+                self.composer.fields.kb_focus = None;
             }
         } else {
             self.scm.filter_open = true;
@@ -779,7 +605,7 @@ impl State {
         self.scm.filter_open = false;
         self.scm.filter.set_text("");
         if self.scm_focused_field() == Some(ScmField::Filter) {
-            self.fields.kb_focus = None;
+            self.composer.fields.kb_focus = None;
         }
         self.scm.scroll = 0.0;
     }
@@ -828,7 +654,7 @@ impl State {
         if self.centre_diff_visible() && !self.dock().is_split() {
             return self.diff_pane_wheel(delta);
         }
-        if !self.panel_has_inspector_focus() || self.viewer.is_some() {
+        if !self.panel_has_inspector_focus() || self.preview.viewer.is_some() {
             return false;
         }
         if let Some(diff) = self.scm.diff.as_mut() {
@@ -847,7 +673,7 @@ impl State {
 
     /// The Source Control tab is the one the inspector shows.
     pub(crate) fn panel_has_inspector_focus(&self) -> bool {
-        self.inspector_open && self.inspector_tab() == InspectorTab::SourceControl
+        self.layout.inspector_open && self.inspector_tab() == InspectorTab::SourceControl
     }
 
     pub fn scm_toggle_section(&mut self, area: ScmArea) {
@@ -876,7 +702,7 @@ impl State {
         self.scm
             .snapshot
             .as_ref()
-            .map_or_else(|| self.cwd.clone(), |s| s.root.clone())
+            .map_or_else(|| self.ws.cwd.clone(), |s| s.root.clone())
     }
 }
 

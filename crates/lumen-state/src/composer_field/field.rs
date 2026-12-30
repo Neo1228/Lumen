@@ -225,17 +225,17 @@ pub(crate) fn edit_field_key(field: &mut TextField, key: &KeyInput) -> bool {
 impl State {
     /// Record where a field's text area is drawn (the view calls this each frame).
     pub fn report_field_box(&self, key: &str, boxed: FieldBox) {
-        self.fields.boxes.set(key, boxed);
+        self.composer.fields.boxes.set(key, boxed);
     }
 
     /// Drop the geometry of the previous frame (called at the start of the view).
     pub fn clear_field_boxes(&self) {
-        self.fields.boxes.clear();
+        self.composer.fields.boxes.clear();
     }
 
     /// Geometry last reported for `key`.
     pub fn field_box(&self, key: &str) -> Option<FieldBox> {
-        self.fields.boxes.get(key)
+        self.composer.fields.boxes.get(key)
     }
 
     /// The text field named by a view key (dialogs, panels, agent catalog, settings).
@@ -262,34 +262,34 @@ impl State {
             return Some(self.skills_install_field());
         }
         if key == "plugin.field.edit" {
-            return Some(&self.plugin_host.edit_field);
+            return Some(&self.ext.plugin_host.edit_field);
         }
         if key == "artifacts.field.search" {
             return Some(self.artifacts_query_field());
         }
         match key {
-            "newws.link" => Some(&self.nav.create.link),
-            "newws.name" => Some(&self.nav.create.name),
-            "newws.branch" => Some(&self.nav.create.branch_field),
-            "newws.base" => Some(&self.nav.create.base),
-            "newws.prompt" => Some(&self.nav.create.prompt),
-            "newws.queue" => Some(&self.nav.create.queue),
-            "task.message" => Some(&self.nav.tasks.message),
-            "board.prompt" => Some(&self.nav.board.prompt),
-            "addrepo.path" => Some(&self.nav.add_repo.path),
-            "addrepo.url" => Some(&self.nav.add_repo.url),
-            "addrepo.parent" => Some(&self.nav.add_repo.parent),
-            "addrepo.name" => Some(&self.nav.add_repo.name),
-            "quick.label" => Some(&self.nav.quick.label),
-            "quick.command" => Some(&self.nav.quick.command),
-            "onboarding.folder" => Some(&self.onboarding.folder),
+            "newws.link" => Some(&self.ws.nav.create.link),
+            "newws.name" => Some(&self.ws.nav.create.name),
+            "newws.branch" => Some(&self.ws.nav.create.branch_field),
+            "newws.base" => Some(&self.ws.nav.create.base),
+            "newws.prompt" => Some(&self.ws.nav.create.prompt),
+            "newws.queue" => Some(&self.ws.nav.create.queue),
+            "task.message" => Some(&self.ws.nav.tasks.message),
+            "board.prompt" => Some(&self.ws.nav.board.prompt),
+            "addrepo.path" => Some(&self.ws.nav.add_repo.path),
+            "addrepo.url" => Some(&self.ws.nav.add_repo.url),
+            "addrepo.parent" => Some(&self.ws.nav.add_repo.parent),
+            "addrepo.name" => Some(&self.ws.nav.add_repo.name),
+            "quick.label" => Some(&self.ws.nav.quick.label),
+            "quick.command" => Some(&self.ws.nav.quick.command),
+            "onboarding.folder" => Some(&self.app.onboarding.folder),
             "scm.field.message" => Some(&self.scm.message),
             "scm.field.note" => Some(&self.scm.note),
             "scm.field.filter" => Some(&self.scm.filter),
-            "search.field.query" => Some(&self.search_panel.query),
-            "search.field.include" => Some(&self.search_panel.include),
-            "search.field.exclude" => Some(&self.search_panel.exclude),
-            "search.field.replace" => Some(&self.search_panel.replacement),
+            "search.field.query" => Some(&self.files.search_panel.query),
+            "search.field.include" => Some(&self.files.search_panel.include),
+            "search.field.exclude" => Some(&self.files.search_panel.exclude),
+            "search.field.replace" => Some(&self.files.search_panel.replacement),
             _ => None,
         }
     }
@@ -317,34 +317,34 @@ impl State {
             return Some(self.skills_install_field_mut());
         }
         if key == "plugin.field.edit" {
-            return Some(&mut self.plugin_host.edit_field);
+            return Some(&mut self.ext.plugin_host.edit_field);
         }
         if key == "artifacts.field.search" {
             return Some(&mut self.pages.artifacts.query);
         }
         match key {
-            "newws.link" => Some(&mut self.nav.create.link),
-            "newws.name" => Some(&mut self.nav.create.name),
-            "newws.branch" => Some(&mut self.nav.create.branch_field),
-            "newws.base" => Some(&mut self.nav.create.base),
-            "newws.prompt" => Some(&mut self.nav.create.prompt),
-            "newws.queue" => Some(&mut self.nav.create.queue),
-            "task.message" => Some(&mut self.nav.tasks.message),
-            "board.prompt" => Some(&mut self.nav.board.prompt),
-            "addrepo.path" => Some(&mut self.nav.add_repo.path),
-            "addrepo.url" => Some(&mut self.nav.add_repo.url),
-            "addrepo.parent" => Some(&mut self.nav.add_repo.parent),
-            "addrepo.name" => Some(&mut self.nav.add_repo.name),
-            "quick.label" => Some(&mut self.nav.quick.label),
-            "quick.command" => Some(&mut self.nav.quick.command),
-            "onboarding.folder" => Some(&mut self.onboarding.folder),
+            "newws.link" => Some(&mut self.ws.nav.create.link),
+            "newws.name" => Some(&mut self.ws.nav.create.name),
+            "newws.branch" => Some(&mut self.ws.nav.create.branch_field),
+            "newws.base" => Some(&mut self.ws.nav.create.base),
+            "newws.prompt" => Some(&mut self.ws.nav.create.prompt),
+            "newws.queue" => Some(&mut self.ws.nav.create.queue),
+            "task.message" => Some(&mut self.ws.nav.tasks.message),
+            "board.prompt" => Some(&mut self.ws.nav.board.prompt),
+            "addrepo.path" => Some(&mut self.ws.nav.add_repo.path),
+            "addrepo.url" => Some(&mut self.ws.nav.add_repo.url),
+            "addrepo.parent" => Some(&mut self.ws.nav.add_repo.parent),
+            "addrepo.name" => Some(&mut self.ws.nav.add_repo.name),
+            "quick.label" => Some(&mut self.ws.nav.quick.label),
+            "quick.command" => Some(&mut self.ws.nav.quick.command),
+            "onboarding.folder" => Some(&mut self.app.onboarding.folder),
             "scm.field.message" => Some(&mut self.scm.message),
             "scm.field.note" => Some(&mut self.scm.note),
             "scm.field.filter" => Some(&mut self.scm.filter),
-            "search.field.query" => Some(&mut self.search_panel.query),
-            "search.field.include" => Some(&mut self.search_panel.include),
-            "search.field.exclude" => Some(&mut self.search_panel.exclude),
-            "search.field.replace" => Some(&mut self.search_panel.replacement),
+            "search.field.query" => Some(&mut self.files.search_panel.query),
+            "search.field.include" => Some(&mut self.files.search_panel.include),
+            "search.field.exclude" => Some(&mut self.files.search_panel.exclude),
+            "search.field.replace" => Some(&mut self.files.search_panel.replacement),
             _ => None,
         }
     }
@@ -392,7 +392,7 @@ impl State {
             }
             _ => field.move_to(index, shift),
         }
-        self.fields.drag_field = (clicks == 1).then(|| key.to_owned());
+        self.composer.fields.drag_field = (clicks == 1).then(|| key.to_owned());
         true
     }
 
@@ -515,12 +515,14 @@ impl State {
         if self.pages.open == Some(crate::PageKind::Artifacts) {
             return Some("artifacts.field.search".to_owned());
         }
-        if self.onboarding.active() && self.onboarding.step() == crate::OnboardingStep::Folder {
+        if self.app.onboarding.active()
+            && self.app.onboarding.step() == crate::OnboardingStep::Folder
+        {
             return Some("onboarding.folder".to_owned());
         }
-        if self.nav.overlay == crate::NavOverlay::NewWorkspace {
+        if self.ws.nav.overlay == crate::NavOverlay::NewWorkspace {
             return Some(
-                match self.nav.create.focus {
+                match self.ws.nav.create.focus {
                     crate::CreateField::Link => "newws.link",
                     crate::CreateField::Name => "newws.name",
                     crate::CreateField::Branch => "newws.branch",
@@ -532,21 +534,21 @@ impl State {
                 .to_owned(),
             );
         }
-        if self.nav.overlay == crate::NavOverlay::AddRepo {
+        if self.ws.nav.overlay == crate::NavOverlay::AddRepo {
             return self.add_repo_focused_key().map(str::to_owned);
         }
-        if self.nav.overlay == crate::NavOverlay::TaskGroup {
+        if self.ws.nav.overlay == crate::NavOverlay::TaskGroup {
             return Some("task.message".to_owned());
         }
-        if self.nav.overlay == crate::NavOverlay::Board {
-            if !self.nav.board.rows_focus {
+        if self.ws.nav.overlay == crate::NavOverlay::Board {
+            if !self.ws.nav.board.rows_focus {
                 return Some("board.prompt".to_owned());
             }
             return None;
         }
-        if self.nav.overlay == crate::NavOverlay::QuickManage {
+        if self.ws.nav.overlay == crate::NavOverlay::QuickManage {
             return Some(
-                match self.nav.quick.focus {
+                match self.ws.nav.quick.focus {
                     crate::QuickField::Label => "quick.label",
                     crate::QuickField::Command => "quick.command",
                     _ => return None,

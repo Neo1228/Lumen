@@ -118,6 +118,13 @@ pub fn untrust(data_dir: &Path, cwd: &Path) -> Result<(), WorkspaceError> {
 }
 
 fn trusted_hooks(data_dir: &Path, cwd: &Path, event: &str) -> Vec<HookConfig> {
+    hooks_gated(data_dir, cwd, event, lumen_common::safe_mode::active())
+}
+
+fn hooks_gated(data_dir: &Path, cwd: &Path, event: &str, safe_mode: bool) -> Vec<HookConfig> {
+    if safe_mode {
+        return Vec::new();
+    }
     let Ok(Access::Trusted(files)) = trust::read(data_dir, cwd, Kind::Hooks, &[hooks_file(cwd)])
     else {
         return Vec::new();
@@ -653,6 +660,8 @@ fn scrub_secrets(command: &mut Command) {
 fn build_shell_command(cwd: &Path, command: &str, event: &str) -> Command {
     let mut shell = lumen_core::proc::shell_command(command);
     scrub_secrets(&mut shell);
+    // Lumen's own credentials whose names do not look like one, such as `LUMEN_ASKPASS`.
+    lumen_common::proc::withhold_lumen_secrets(&mut shell);
     shell
         // `cmd` rejects a verbatim `\\?\` directory and would run the hook in `C:\Windows`.
         .current_dir(lumen_common::paths::simplified(cwd))
@@ -752,7 +761,7 @@ fn run_shell_command(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn test_dir(label: &str) -> TestDir {
         TestDir::new(label)
@@ -1076,3 +1085,82 @@ mod tests {
 
 #[cfg(test)]
 mod legacy_workspace_tests {}
+
+#[cfg(all(test, unix))]
+#[expect(clippy::expect_used, reason = "a failed expect is a failed test")]
+mod env_secret_tests {
+    use super::*;
+
+    /// Runs `test` of this module again in a process that holds planted Lumen secrets, standing
+    /// in for Lumen; true in the process that only waits for it.
+    fn rerun_with_secrets(test: &str) -> bool {
+        const PROBE: &str = "LUMEN_ENV_PROBE";
+        if lumen_common::proc::login_env::var_os(PROBE).is_some() {
+            return false;
+        }
+        let module = module_path!()
+            .split_once("::")
+            .map_or("", |(_, module)| module);
+        let out = lumen_common::proc::command(std::env::current_exe().expect("test binary"))
+            .args([&format!("{module}::{test}"), "--exact"])
+            .env(PROBE, "1")
+            .env("LUMEN_ASKPASS", "planted")
+            .env("LUMEN_REMOTE_PASSWORD", "planted")
+            .output()
+            .expect("run the test binary");
+        let report = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && report.contains("1 passed"),
+            "{report}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        true
+    }
+
+    fn assert_clean(env: &str) {
+        assert!(env.contains("PATH="), "{env}");
+        assert!(
+            !env.contains("=planted"),
+            "a Lumen secret reached the child"
+        );
+    }
+
+    #[test]
+    fn a_hook_gets_no_lumen_secret() {
+        if rerun_with_secrets("a_hook_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "hook");
+        let out = build_shell_command(&dir, "env", "pre_tool")
+            .stdin(Stdio::null())
+            .output()
+            .expect("run env");
+        assert_clean(&String::from_utf8_lossy(&out.stdout));
+    }
+}
+
+#[cfg(test)]
+mod safe_mode_tests {
+    use super::*;
+
+    #[test]
+    fn safe_mode_runs_no_workspace_hooks() {
+        let root = lumen_common::testutil::TestDir::with_prefix("lumen-safe-hooks", "event");
+        let (work, data) = (root.join("repo"), root.join("data"));
+        std::fs::create_dir_all(work.join(".lumen")).expect("workspace");
+        std::fs::write(
+            work.join(".lumen").join("hooks.json"),
+            r#"{"hooks":{"on_turn_complete":["true"]}}"#,
+        )
+        .expect("hooks file");
+        let Ok(Access::Pending(pending)) =
+            trust::read(&data, &work, Kind::Hooks, &[hooks_file(&work)])
+        else {
+            panic!("a new hook file waits for trust");
+        };
+        trust::grant(&data, &pending, &[hooks_file(&pending.workspace)]).expect("trust");
+        let event = "on_turn_complete";
+        assert_eq!(hooks_gated(&data, &work, event, false).len(), 1);
+        assert!(hooks_gated(&data, &work, event, true).is_empty());
+    }
+}

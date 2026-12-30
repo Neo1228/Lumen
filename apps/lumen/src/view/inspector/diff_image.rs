@@ -7,14 +7,14 @@ use lumen_framework::Image;
 
 use super::viewer::image_tool;
 use crate::state::ImageDiff;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_TINY, accent, divider, fg_text, muted};
+use crate::view::theme::{FS_TINY, SPACE_LG, SPACE_XL, SPACE_XS, accent, divider, fg_text, muted};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, spacer};
+use lumen_i18n::Arg;
 
 const CAPTION_H: f32 = 26.0;
 const TOOLBAR_H: f32 = 34.0;
@@ -77,8 +77,8 @@ pub(super) fn image_diff_panel(
     let caption = row()
         .key("diff.image.caption")
         .size(Size::Grow(1.0), Size::Fixed(CAPTION_H))
-        .padding(Edges::xy(12.0, 0.0))
-        .gap(10.0)
+        .padding(Edges::xy(SPACE_XL, 0.0))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(
             El::text(kind_label, FS_TINY, kind_color)
@@ -104,8 +104,8 @@ pub(super) fn image_diff_panel(
     let mut bar = row()
         .key("diff.image.toolbar")
         .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H - 1.0))
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             mode_button(

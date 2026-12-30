@@ -104,7 +104,7 @@ pub(crate) fn shape_wanted<S: 'static>(spec: &AppSpec<S>) -> bool {
 }
 
 pub(crate) fn run_window<S: 'static>(
-    spec: AppSpec<S>,
+    spec: &AppSpec<S>,
     size: (f32, f32),
     scene: Option<&str>,
 ) -> Result<(), RunError> {
@@ -121,7 +121,7 @@ pub(crate) fn run_window<S: 'static>(
     let system = os_open::SystemRequests::install(spec.on_open_request.is_some(), &proxy);
     let mut app = WindowApp {
         system,
-        spec,
+        spec: *spec,
         width: size.0.max(1.0),
         height: size.1.max(1.0),
         scene: scene.map(str::to_owned),
@@ -288,6 +288,15 @@ impl<S: 'static> WindowApp<S> {
 }
 
 impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // A start that failed is not a normal end.
+        if self.error.is_none()
+            && let (Some(on_exit), Some(state)) = (self.spec.on_exit, self.state.as_mut())
+        {
+            on_exit(state.runtime.state_mut_clean());
+        }
+    }
+
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::SystemRequest => self.deliver_system_requests(event_loop),
@@ -366,10 +375,13 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
         }
         let attributes = Window::default_attributes()
             .with_title(self.spec.title)
-            .with_inner_size(LogicalSize::new(target_width as f64, target_height as f64))
+            .with_inner_size(LogicalSize::new(
+                f64::from(target_width),
+                f64::from(target_height),
+            ))
             .with_min_inner_size(LogicalSize::new(
-                MIN_WINDOW_W_PX as f64,
-                MIN_WINDOW_H_PX as f64,
+                f64::from(MIN_WINDOW_W_PX),
+                f64::from(MIN_WINDOW_H_PX),
             ))
             .with_visible(false);
         // The persisted preference decides, before the window exists, whether it is created with
@@ -435,7 +447,7 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             window,
             adapter,
             event_loop,
-            self.spec,
+            &self.spec,
             self.scene.as_deref(),
             vibrancy,
         ) {

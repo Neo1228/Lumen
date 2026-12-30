@@ -8,8 +8,8 @@ use std::fs;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
-fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-native-leak", tag).canonical()
+fn temp_root(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-native-leak", tag).canonical()
 }
 
 #[cfg(unix)]

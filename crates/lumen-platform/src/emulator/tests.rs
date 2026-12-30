@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use super::android::{self, SdkEnv};
 use super::ios;
@@ -154,7 +154,7 @@ fn input_helpers_match_adb_rules() {
         Some("emulator_unsupported")
     );
     assert!(android::text_chunks("a\nb").is_err());
-    assert_eq!(android::shell_quote("it's"), "'it'\\''s'");
+    assert_eq!(lumen_common::proc::shell_quote("it's"), "'it'\\''s'");
     assert!(android::valid_identifier("com.example.app"));
     assert!(!android::valid_identifier("a b;rm"));
 }

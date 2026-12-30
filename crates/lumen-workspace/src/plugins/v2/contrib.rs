@@ -10,14 +10,14 @@ use super::ui_tree::{UiNode, parse_tree};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const HOOK_EVENTS: [&str; 5] = [
+pub(crate) const HOOK_EVENTS: [&str; 5] = [
     "on_agent_complete",
     "on_turn_complete",
     "on_git_output",
     "on_worktree_checkpoint",
     "on_worktree_created",
 ];
-pub const PUSH_EVENTS: [&str; 4] = [
+pub(crate) const PUSH_EVENTS: [&str; 4] = [
     "workspace.changed",
     "agent.status.changed",
     "appearance.changed",
@@ -53,7 +53,8 @@ pub const ICONS: [&str; 28] = [
     "zap",
     "refresh",
 ];
-pub const MENU_TARGETS: [&str; 6] = ["file", "folder", "editor", "terminal", "git-change", "tab"];
+pub(crate) const MENU_TARGETS: [&str; 6] =
+    ["file", "folder", "editor", "terminal", "git-change", "tab"];
 
 /// Per-point entry caps.
 pub const LIMITS: [(&str, usize); 17] = [
@@ -163,7 +164,7 @@ pub struct McpServer {
 
 impl McpServer {
     /// The form existing MCP resolution works with.
-    pub fn to_legacy(&self) -> crate::plugins::PluginMcpServer {
+    pub(crate) fn to_legacy(&self) -> crate::plugins::PluginMcpServer {
         crate::plugins::PluginMcpServer {
             name: self.name.clone(),
             command: self.command.clone().unwrap_or_default(),
@@ -315,7 +316,7 @@ const POINTS: [&str; 20] = [
     clippy::field_reassign_with_default,
     reason = "fields are filled one fallible step at a time"
 )]
-pub fn parse_contributes(value: &Value) -> Res<Contributes> {
+pub(crate) fn parse_contributes(value: &Value) -> Res<Contributes> {
     let obj = object(value, "contributes")?;
     only_keys(obj, &POINTS, "contributes")?;
     for reserved in super::profile::RESERVED_POINTS {
@@ -934,7 +935,7 @@ fn events(obj: &Obj) -> Res<Vec<String>> {
 }
 
 /// Optional icon path (manifest-level).
-pub fn opt_icon_path(obj: &Obj, at: &str) -> Res<Option<String>> {
+pub(crate) fn opt_icon_path(obj: &Obj, at: &str) -> Res<Option<String>> {
     opt_path(obj, "icon", at)
 }
 

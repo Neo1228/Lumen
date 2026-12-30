@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use super::{ConnectorEnv, ConnectorHandle, lark_pb};
 use crate::fakes::{FakeLark, FakeSlack, FakeTelegram};
@@ -334,15 +334,13 @@ fn imessage_restart_round() -> bool {
 fn a_restarted_imessage_bot_never_runs_a_message_twice() {
     // Side by side: each round waits out two database polls.
     let passes: usize = std::thread::scope(|scope| {
-        let lanes: Vec<_> = (0..10)
-            .map(|_| {
-                scope.spawn(|| {
-                    (0..ROUNDS / 10)
-                        .filter(|_| imessage_restart_round())
-                        .count()
-                })
+        let lanes: [_; 10] = std::array::from_fn(|_| {
+            scope.spawn(|| {
+                (0..ROUNDS / 10)
+                    .filter(|_| imessage_restart_round())
+                    .count()
             })
-            .collect();
+        });
         lanes.into_iter().filter_map(|lane| lane.join().ok()).sum()
     });
     eprintln!("imessage restart: {passes}/{ROUNDS}");

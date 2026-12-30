@@ -80,9 +80,3 @@ pub fn lumen_data_dir() -> PathBuf {
 pub(crate) fn omp_agent_dir() -> Option<PathBuf> {
     home_dir().map(|h| h.join(".omp").join("agent"))
 }
-
-/// Search PATH manually for an executable without invoking a shell.
-pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
-    lumen_common::proc::find_on_path(name, &lumen_common::proc::login_env::var_os("PATH")?)
-        .filter(|path| lumen_common::host::allows(path))
-}

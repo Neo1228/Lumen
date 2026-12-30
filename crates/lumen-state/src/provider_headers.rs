@@ -55,15 +55,15 @@ pub(crate) fn format_span(seconds: u64) -> String {
 pub(crate) fn headers_summary(headers: &ResponseHeaders, now: u64) -> String {
     let mut parts: Vec<String> = Vec::new();
     match (headers.rate_limit_remaining, headers.rate_limit_limit) {
-        (Some(remaining), Some(limit)) => parts.push(crate::i18n::tr_with(
+        (Some(remaining), Some(limit)) => parts.push(lumen_i18n::tr_with(
             "korean.provider.left",
             &[("remaining", &remaining), ("limit", &limit)],
         )),
-        (Some(remaining), None) => parts.push(crate::i18n::tr_with(
+        (Some(remaining), None) => parts.push(lumen_i18n::tr_with(
             "korean.provider.left_2",
             &[("remaining", &remaining)],
         )),
-        (None, Some(limit)) => parts.push(crate::i18n::tr_with(
+        (None, Some(limit)) => parts.push(lumen_i18n::tr_with(
             "korean.provider.limit",
             &[("limit", &limit)],
         )),
@@ -71,22 +71,22 @@ pub(crate) fn headers_summary(headers: &ResponseHeaders, now: u64) -> String {
     }
     if let Some(reset) = headers.rate_limit_reset {
         if reset > now {
-            parts.push(crate::i18n::tr_with(
+            parts.push(lumen_i18n::tr_with(
                 "korean.provider.resets_in",
                 &[("span", &format_span(reset - now))],
             ));
         } else {
-            parts.push(crate::i18n::tr("korean.provider.window_reset"));
+            parts.push(lumen_i18n::tr("korean.provider.window_reset"));
         }
     }
     if let Some(retry) = headers.retry_after_secs {
-        parts.push(crate::i18n::tr_with(
+        parts.push(lumen_i18n::tr_with(
             "korean.provider.retry_in_s",
             &[("seconds", &retry.min(86_400))],
         ));
     }
     if let Some(id) = headers.request_id.as_deref() {
-        parts.push(crate::i18n::tr_with(
+        parts.push(lumen_i18n::tr_with(
             "korean.provider.request",
             &[("id", &id)],
         ));
@@ -100,42 +100,42 @@ pub(crate) fn headers_detail(headers: &ResponseHeaders, now: u64) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(remaining) = headers.rate_limit_remaining {
         match headers.rate_limit_limit {
-            Some(limit) => parts.push(crate::i18n::tr_with(
+            Some(limit) => parts.push(lumen_i18n::tr_with(
                 "korean.provider.rate_limit_remaining_of",
                 &[("remaining", &remaining), ("limit", &limit)],
             )),
-            None => parts.push(crate::i18n::tr_with(
+            None => parts.push(lumen_i18n::tr_with(
                 "korean.provider.rate_limit_remaining",
                 &[("remaining", &remaining)],
             )),
         }
     } else if let Some(limit) = headers.rate_limit_limit {
-        parts.push(crate::i18n::tr_with(
+        parts.push(lumen_i18n::tr_with(
             "korean.provider.rate_limit_limit",
             &[("limit", &limit)],
         ));
     }
     if let Some(reset) = headers.rate_limit_reset {
         if reset > now {
-            parts.push(crate::i18n::tr_with(
+            parts.push(lumen_i18n::tr_with(
                 "korean.provider.resets_in_2",
                 &[("span", &format_span(reset - now))],
             ));
         } else {
-            parts.push(crate::i18n::tr_with(
+            parts.push(lumen_i18n::tr_with(
                 "korean.provider.reset_ago",
                 &[("span", &format_span(now - reset))],
             ));
         }
     }
     if let Some(retry) = headers.retry_after_secs {
-        parts.push(crate::i18n::tr_with(
+        parts.push(lumen_i18n::tr_with(
             "korean.provider.retry_after_s",
             &[("seconds", &retry.min(86_400))],
         ));
     }
     if let Some(id) = headers.request_id.as_deref() {
-        parts.push(crate::i18n::tr_with(
+        parts.push(lumen_i18n::tr_with(
             "korean.provider.request_id_2",
             &[("id", &id)],
         ));
@@ -147,14 +147,15 @@ impl State {
     /// Store the newest response headers from a provider turn.
     pub(crate) fn record_provider_headers(&mut self, headers: ResponseHeaders) {
         let now = self.display_now_secs();
-        self.provider_headers.headers = Some(headers);
-        self.provider_headers.received_at = now;
+        self.models.provider_headers.headers = Some(headers);
+        self.models.provider_headers.received_at = now;
     }
 
     /// Headers of chat `session`'s turn: the footer's newest and that chat's own.
     pub(crate) fn record_chat_headers(&mut self, session: &str, headers: ResponseHeaders) {
         let now = self.display_now_secs();
-        self.provider_headers
+        self.models
+            .provider_headers
             .by_chat
             .insert(session.to_owned(), (headers.clone(), now));
         self.record_provider_headers(headers);
@@ -162,19 +163,19 @@ impl State {
 
     /// Last captured response headers, if any.
     pub fn provider_headers(&self) -> Option<&ResponseHeaders> {
-        self.provider_headers.headers.as_ref()
+        self.models.provider_headers.headers.as_ref()
     }
 
     /// Compact footer tooltip text for the last provider response headers.
     pub fn provider_headers_tooltip(&self) -> Option<String> {
-        let headers = self.provider_headers.headers.as_ref()?;
+        let headers = self.models.provider_headers.headers.as_ref()?;
         let now = self.display_now_secs();
         let summary = headers_summary(headers, now);
         if summary.is_empty() {
             return None;
         }
-        let age = now.saturating_sub(self.provider_headers.received_at);
-        Some(crate::i18n::tr_with(
+        let age = now.saturating_sub(self.models.provider_headers.received_at);
+        Some(lumen_i18n::tr_with(
             "korean.provider.received_ago",
             &[("summary", &summary), ("age", &format_span(age))],
         ))
@@ -183,17 +184,15 @@ impl State {
     /// Compact chip label for the footer: remaining count when sent, else `429` retry hint,
     /// else the request id tail.
     pub fn provider_headers_chip(&self) -> Option<String> {
-        let headers = self.provider_headers.headers.as_ref()?;
+        let headers = self.models.provider_headers.headers.as_ref()?;
         if let Some(remaining) = headers.rate_limit_remaining {
             return Some(match headers.rate_limit_limit {
                 Some(limit) => format!("{remaining}/{limit}"),
-                None => {
-                    crate::i18n::tr_with("korean.provider.left_2", &[("remaining", &remaining)])
-                }
+                None => lumen_i18n::tr_with("korean.provider.left_2", &[("remaining", &remaining)]),
             });
         }
         if let Some(retry) = headers.retry_after_secs {
-            return Some(crate::i18n::tr_with(
+            return Some(lumen_i18n::tr_with(
                 "korean.provider.retry_s",
                 &[("seconds", &retry)],
             ));
@@ -201,19 +200,19 @@ impl State {
         headers
             .request_id
             .as_ref()
-            .map(|_| crate::i18n::tr("korean.provider.request_id"))
+            .map(|_| lumen_i18n::tr("korean.provider.request_id"))
     }
 
     /// Accounts pane detail row for the last provider response headers.
     pub fn provider_headers_detail(&self) -> Option<String> {
-        let headers = self.provider_headers.headers.as_ref()?;
+        let headers = self.models.provider_headers.headers.as_ref()?;
         let now = self.display_now_secs();
         let detail = headers_detail(headers, now);
         if detail.is_empty() {
             return None;
         }
-        let age = now.saturating_sub(self.provider_headers.received_at);
-        Some(crate::i18n::tr_with(
+        let age = now.saturating_sub(self.models.provider_headers.received_at);
+        Some(lumen_i18n::tr_with(
             "korean.provider.received_ago",
             &[("summary", &detail), ("age", &format_span(age))],
         ))

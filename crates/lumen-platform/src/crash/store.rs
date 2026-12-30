@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn reports_are_stored_newest_first_bounded_and_owner_only() {
-        let data = lumen_core::testutil::temp_dir("crash-store");
+        let data = lumen_common::testutil::temp_dir("crash-store");
         let store = Store::new(&data);
         for index in 0..15u64 {
             assert!(
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn secrets_never_reach_the_stored_text() {
-        let data = lumen_core::testutil::temp_dir("crash-secret");
+        let data = lumen_common::testutil::temp_dir("crash-secret");
         let store = Store::new(&data);
         let report = Report::new(
             "failed with token=abcdefghijklmnopqrstuvwxyz and Bearer zzzz1234567890",
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_damaged_or_oversized_store_reads_as_empty() {
-        let data = lumen_core::testutil::temp_dir("crash-damaged");
+        let data = lumen_common::testutil::temp_dir("crash-damaged");
         let store = Store::new(&data);
         std::fs::create_dir_all(data.join("crashes")).expect("dir");
         std::fs::write(data.join("crashes/reports.json"), "{{{ not json").expect("write");

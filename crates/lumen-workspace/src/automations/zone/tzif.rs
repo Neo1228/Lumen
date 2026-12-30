@@ -224,7 +224,7 @@ mod tests {
         }
         assert!(parse(b"").is_err());
         assert!(parse(b"TZxf0000000000000000000000000000000000000000000000").is_err());
-        let mut bad_kind = image.clone();
+        let mut bad_kind = image;
         let kind_at = HEADER_LEN + (4 + 1 + 2 * 6 + 2) + HEADER_LEN + 8;
         bad_kind[kind_at] = 9;
         assert!(parse(&bad_kind).is_err());

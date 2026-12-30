@@ -4,12 +4,14 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::ApprovalMode;
-use crate::state::i18n::Arg;
 use crate::state::{PickerKind, ProviderFix};
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::composer;
 use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::Elevation;
 use crate::view::theme::{ALPHA_TINT, ICON_LG_PLUS, RADIUS_CARD, RADIUS_XXS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, muted, over, wash, yellow,
@@ -19,6 +21,7 @@ use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
+use lumen_i18n::Arg;
 use lumen_provider::{Effort, HarnessMode, ModelSpec};
 
 /// Model popover: wide enough for a model name beside its badge, `rounded-xl` border.
@@ -42,10 +45,8 @@ const STOP_GAP: f32 = 48.0;
 const MODE_W: f32 = 288.0;
 const MODE_ROW_H: f32 = 46.0;
 
-/// Where the pill and chip sit, from the composer card's edges (see `composer::composer_row`).
+/// The composer card's bottom inset under its control row.
 const CARD_PAD: f32 = 7.0;
-/// Right of the pill: Send, mic and the context ring with their gaps.
-const PILL_RIGHT_FROM_CARD: f32 = CARD_PAD + 38.0 + 6.0 + 32.0 + 6.0 + 28.0 + 6.0;
 
 macro_rules! lucide {
     ($body:expr) => {
@@ -254,14 +255,27 @@ pub(in crate::view) fn composer_popover(
     let lane_left = ((pane_w - chat_w) / 2.0).max(0.0);
     let (panel, w, h, anchor_x, anchor_top) = if kind == PickerKind::Modes {
         let (panel, h) = mode_panel(state);
-        let chip_left = lane_left + CARD_PAD + composer_chrome::ICON_BTN_PX + 2.0;
-        (panel, MODE_W, h, chip_left, row_center - 14.0)
+        let chip_left = lane_left + composer::MODE_CHIP_LEFT_FROM_CARD;
+        (
+            panel,
+            MODE_W,
+            h,
+            chip_left,
+            row_center - composer_chrome::TOOL_PX / 2.0,
+        )
     } else {
         let model_w = MODEL_W.min(pane_w - 16.0);
         let (panel, h) = model_panel(state, model_w);
-        let pill_right =
-            lane_left + chat_w - PILL_RIGHT_FROM_CARD - composer_chrome::draft_mark_width(state);
-        (panel, model_w, h, pill_right - model_w, row_center - 12.0)
+        let pill_right = lane_left + chat_w
+            - composer::PILL_RIGHT_FROM_CARD
+            - composer_chrome::draft_mark_width(state);
+        (
+            panel,
+            model_w,
+            h,
+            pill_right - model_w,
+            row_center - composer_chrome::TOOL_PX / 2.0,
+        )
     };
     let x = anchor_x.clamp(8.0, (pane_w - w - 8.0).max(8.0));
     let y = (anchor_top - SIDE_OFFSET - h).max(8.0);
@@ -273,15 +287,13 @@ pub(in crate::view) fn composer_popover(
         .absolute(0.0, 0.0)
         .on_press(|s: &mut State| s.set_picker(PickerKind::None));
     let mut layers = vec![scrim];
-    layers.extend(crate::view::widgets::drop_shadow(
+    layers.extend(crate::view::widgets::elevate(
+        Elevation::Popover,
         x,
         y,
         w,
         h,
-        12.0,
-        8.0,
-        24.0,
-        (0.5, 0.18),
+        RADIUS_CARD,
     ));
     layers.push(panel.absolute(x, y));
     Some(
@@ -452,8 +464,8 @@ fn search_row(state: &State, w: f32) -> El {
         .label(tr("picker.placeholder.models"))
         .access(access)
         .size(Size::Fixed(w), Size::Fixed(SEARCH_H))
-        .padding(edges(16.0, 0.0, 16.0, 0.0))
-        .gap(10.0)
+        .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, 0.0))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
     if !shown.is_empty() {
@@ -518,7 +530,7 @@ fn account_chip(state: &State) -> Option<El> {
             row()
                 .size(Size::Fixed(ACCOUNT_W), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
-                .padding(Edges::xy(6.0, 0.0))
+                .padding(Edges::xy(SPACE_SM, 0.0))
                 .align(Align::Center)
                 .child(fixed_label_medium(
                     &fit_text(&label, FS_TINY, ACCOUNT_W - 12.0, false),
@@ -558,9 +570,9 @@ fn header_row(
     };
     let mut line = row()
         .size(Size::Fixed(w), Size::Fixed(height))
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::End)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(fixed_label_semibold(
             &fit_text(&text, FS_TINY, w - 24.0 - button_w, true),
             FS_TINY,
@@ -651,8 +663,8 @@ fn model_item(
         .focusable(active)
         .size(Size::Fixed(w), Size::Fixed(ROW_H))
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .on_press(move |s: &mut State| match &connect {
             Some(provider) => s.apply_provider_fix(provider, ProviderFix::AddKey),
@@ -714,10 +726,7 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     let named = |effort: Effort| {
         tr_args(
             "ui_polish.effort_value",
-            &[(
-                "level",
-                Arg::Str(&crate::state::i18n::tr_source(effort.label())),
-            )],
+            &[("level", Arg::Str(&lumen_i18n::tr_source(effort.label())))],
         )
     };
     let label_w = stops
@@ -732,8 +741,8 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     row()
         .key("effort.footer")
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             El::text(named(current), FS_BODY + 1.0, fg_text())
@@ -820,7 +829,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
             row()
                 .key(format!("effort.{effort:?}"))
                 .role("radio")
-                .label(crate::state::i18n::tr_source(effort.label()))
+                .label(lumen_i18n::tr_source(effort.label()))
                 .checked(effort == current)
                 .size(Size::Fixed(right - left), Size::Fixed(SLIDER_H))
                 .absolute(left, 0.0)
@@ -845,7 +854,7 @@ fn mode_panel(state: &State) -> (El, f32) {
     let row_h = |mode| MODE_ROW_H + 16.0 * lines(mode).len().saturating_sub(1) as f32;
     let h = 2.0 + 8.0 + modes.into_iter().map(row_h).sum::<f32>();
     let mut panel = surface("picker.panel", tr("picker.title.modes"), MODE_W, h)
-        .padding(Edges::all(4.0))
+        .padding(Edges::all(SPACE_XS))
         .role("menu");
     for (index, mode) in modes.into_iter().enumerate() {
         let key = format!("mode.{mode:?}");
@@ -863,8 +872,8 @@ fn mode_panel(state: &State) -> (El, f32) {
             .focusable(state.picker().index == index)
             .size(Size::Fixed(inner), Size::Fixed(row_h(mode)))
             .radius(RADIUS_MD)
-            .padding(edges(10.0, 0.0, 10.0, 0.0))
-            .gap(10.0)
+            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+            .gap(SPACE_LG)
             .align(Align::Center)
             .child(El::icon(
                 composer_chrome::mode_glyph(mode),
@@ -881,7 +890,7 @@ fn mode_panel(state: &State) -> (El, f32) {
                 desc.iter().fold(
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(row_h(mode) - 12.0))
-                        .gap(2.0)
+                        .gap(SPACE_2XS)
                         .child(fixed_label_medium(
                             &name,
                             FS_BODY,
@@ -932,7 +941,7 @@ fn mode_text(state: &State, mode: HarnessMode) -> (String, String) {
 
 #[cfg(test)]
 mod connect_tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_framework::{Env, KeyInput, Runtime};
 
     use super::*;

@@ -9,10 +9,13 @@ mod discord;
 mod discord_backfill_tests;
 mod discord_history;
 mod imessage;
+mod kind;
 mod lark;
 #[doc(hidden)]
 pub mod lark_pb;
 pub(crate) mod net;
+mod resume;
+mod session;
 mod slack;
 mod split;
 mod telegram;
@@ -27,10 +30,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{ConnectorConfig, ConnectorKind};
+use crate::model::ConnectorConfig;
 use crate::secrets::{SERVICE, SecretStore, account};
 
+use kind::ConnectorSpec;
+
 pub use imessage::canonical_address;
+pub use kind::{ConnectorForm, ConnectorKind, SetupAction, SetupKind};
 pub use net::{ConnectorError, validate_endpoint, validate_socket_url};
 pub use split::{Streamer, split_message};
 
@@ -269,7 +275,7 @@ impl ConnectorEnv {
 
 /// A running connector.
 #[derive(Debug)]
-pub struct ConnectorHandle {
+pub(crate) struct ConnectorHandle {
     pub kind: ConnectorKind,
     status: StatusCell,
     stop: Arc<AtomicBool>,
@@ -283,19 +289,11 @@ pub(crate) const STOP_SLICE: Duration = Duration::from_millis(200);
 impl ConnectorHandle {
     /// Start the connector of `env.config.kind`; incoming messages go to `inbox`.
     #[must_use]
-    pub fn start(env: ConnectorEnv, inbox: Sender<Delivery>) -> Self {
+    pub(crate) fn start(env: ConnectorEnv, inbox: Sender<Delivery>) -> Self {
         let kind = env.config.kind;
         let status: StatusCell = Arc::new(Mutex::new(ConnectorStatus::Connecting));
         let stop = Arc::new(AtomicBool::new(false));
-        let (poster, thread): (Arc<dyn Poster>, JoinHandle<()>) = match kind {
-            ConnectorKind::Telegram => telegram::spawn(env, inbox, status.clone(), stop.clone()),
-            ConnectorKind::Slack => slack::spawn(env, inbox, status.clone(), stop.clone()),
-            ConnectorKind::Discord => discord::spawn(env, inbox, status.clone(), stop.clone()),
-            ConnectorKind::IMessage => imessage::spawn(env, inbox, status.clone(), stop.clone()),
-            ConnectorKind::Lark | ConnectorKind::Feishu => {
-                lark::spawn(env, inbox, status.clone(), stop.clone())
-            }
-        };
+        let (poster, thread) = (kind.spec().spawn)(env, inbox, status.clone(), stop.clone());
         Self {
             kind,
             status,
@@ -307,24 +305,24 @@ impl ConnectorHandle {
 
     /// The current status.
     #[must_use]
-    pub fn status(&self) -> ConnectorStatus {
+    pub(crate) fn status(&self) -> ConnectorStatus {
         self.status.lock().map(|s| s.clone()).unwrap_or_default()
     }
 
     /// A shared view of the status, readable from other threads.
     #[must_use]
-    pub fn status_cell(&self) -> StatusCell {
+    pub(crate) fn status_cell(&self) -> StatusCell {
         self.status.clone()
     }
 
     /// The reply sender.
     #[must_use]
-    pub fn poster(&self) -> Arc<dyn Poster> {
+    pub(crate) fn poster(&self) -> Arc<dyn Poster> {
         self.poster.clone()
     }
 
     /// Ask the thread to stop; it ends within one poll or socket slice.
-    pub fn stop(&self) {
+    pub(crate) fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
 }

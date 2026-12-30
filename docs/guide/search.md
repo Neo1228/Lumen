@@ -40,7 +40,8 @@ line is broken, and nothing inside a string or a comment.
   code, so `assert!($A == $B)` finds little.
 
 The agent's `symbol_map` tool uses the same parsers. It lists the declarations of the files under
-a folder with their line numbers, leaving out ignored files, secrets and build folders.
+a folder with their line numbers, leaving out ignored files, secrets and build folders. The files
+that other files refer to most come first.
 
 ## Regular expressions
 

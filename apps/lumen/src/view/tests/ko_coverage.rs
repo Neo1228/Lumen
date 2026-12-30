@@ -8,7 +8,7 @@
 //! one file per shard, instead of failing.
 
 use super::*;
-use crate::state::i18n::{Language, catalog, set_current};
+use lumen_i18n::{Language, catalog, set_current};
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -183,7 +183,7 @@ fn shard(index: usize) {
     let names: HashSet<String> = NAMES.split_whitespace().map(str::to_lowercase).collect();
     let allow: HashSet<&str> = ALLOW.lines().filter(|line| !line.is_empty()).collect();
     let mut found = BTreeSet::new();
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     for (name, _) in crate::state::scenes().iter().skip(index).step_by(SHARDS) {
         let ws = root.join("ws");
         let data = root.join("data");
@@ -193,7 +193,7 @@ fn shard(index: usize) {
         std::fs::write(ws.join("README.md"), "# gate\n").expect("workspace");
         std::fs::write(ws.join("src/main.rs"), "fn main() {}\n").expect("workspace");
         set_current(Language::En);
-        let mut state = State::desktop_in(data, Some(ws.clone()), true);
+        let mut state = State::desktop_in(data, Some(ws), true);
         state.set_language(crate::state::Lang::Ko);
         set_current(Language::Ko);
         let runtime = lumen_framework::render_scene(

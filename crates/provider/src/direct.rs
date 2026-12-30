@@ -16,10 +16,10 @@ use crate::native::direct_roots::{
 use crate::native::gate::{self, Gates};
 use crate::native::{
     Limits, Repeat, RepeatGuard, ToolOutcome, ToolScope, Vault, approval_detail, asks_first,
-    cancel_scope, execute_tool_traced, head_tail, is_user_input, parse_tool_arguments,
-    plan_denial_detail, plan_denied, preview_for_call, request_approval, requires_approval,
-    run_user_input, split_image_result, start_mcp, tool_definitions_for, tool_summary,
-    user_input_definitions, vault_scope,
+    auto_approved_rule, cancel_scope, edited_files, execute_tool_traced, head_tail, is_user_input,
+    parse_tool_arguments, plan_denial_detail, plan_denied, post_edit_errors, preview_for_call,
+    request_approval, requires_approval, run_user_input, split_image_result, start_mcp,
+    tool_definitions_for, tool_summary, user_input_definitions, vault_scope,
 };
 use crate::types::{ChatEvent, ChatRequest, ProviderError, ToolActivity};
 use lumen_common::ToolStatus;
@@ -309,6 +309,7 @@ impl ToolRuntime {
             self.vault.scrub_preview(&mut preview);
             preview
         });
+        let gated = required.is_some();
         let selection = match vault_scope(&self.vault, || {
             request_approval(
                 request.mode,
@@ -353,7 +354,17 @@ impl ToolRuntime {
             }));
             return "Request cancelled".to_string();
         }
+        if let Some(by) = vault_scope(&self.vault, || {
+            auto_approved_rule(request.mode, name, &args, gated)
+        }) {
+            emit(ChatEvent::AutoApproved {
+                tool: name.to_string(),
+                detail: summary.clone(),
+                by,
+            });
+        }
         let mut watched = Some(self.pipeline.watch(&tool));
+        let mut edited = Vec::new();
         let (mut result, mut status) = if crate::mcp::runs_on_mcp(name) {
             match cancel_scope(&request.cancel, || self.mcp.call_tool(name, &args)) {
                 Ok(text) => (text, ToolStatus::Done),
@@ -377,6 +388,7 @@ impl ToolRuntime {
                         .any(|path| path.ends_with(&change.path))
                 });
             }
+            edited = edited_files(&root, name, &changes);
             absolute_changes(&self.root, &root, &mut changes);
             self.vault.scrub_changes(&mut changes);
             let (text, status) = match outcome {
@@ -401,6 +413,9 @@ impl ToolRuntime {
         {
             result.push_str(&reverted.note);
             status = ToolStatus::Error;
+        }
+        if let Some(report) = post_edit_errors(request.diagnostics.as_ref(), &edited) {
+            result.push_str(&report);
         }
         // Everything hooks, the model, the transcript and the logs get from here on.
         result = self.vault.scrub(result);

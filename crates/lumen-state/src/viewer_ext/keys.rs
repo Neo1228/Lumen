@@ -9,13 +9,13 @@ impl State {
     /// Page keys of the PDF viewer, Enter or Space to play media, cell keys of the table.
     /// `true` when the key was used.
     pub(crate) fn viewer_ext_key(&mut self, key: &KeyInput) -> bool {
-        if self.viewer.is_none() || self.focus() != FocusArea::Viewer {
+        if self.preview.viewer.is_none() || self.focus() != FocusArea::Viewer {
             return false;
         }
         if self.table_key(key) {
             return true;
         }
-        if self.edit_mode || self.tools.prompt.is_some() {
+        if self.code.edit_mode || self.code.tools.prompt.is_some() {
             return false;
         }
         if self.viewer_pdf_active() {
@@ -42,6 +42,7 @@ impl State {
         // A binary file shown as hex: Enter hands it to the system's default application.
         if matches!(key, KeyInput::Enter)
             && let Some(path) = self
+                .preview
                 .viewer
                 .as_ref()
                 .filter(|viewer| viewer.is_binary && viewer.image_png.is_none())

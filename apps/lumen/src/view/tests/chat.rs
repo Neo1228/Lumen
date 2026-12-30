@@ -1,3 +1,7 @@
+mod attachments;
+
+mod popovers;
+
 use super::*;
 
 #[test]
@@ -728,4 +732,30 @@ fn a_selection_is_painted_over_code_blocks_bubbles_and_chips() {
             .expect("writes the frame");
     }
     crate::theme_tokens::set_dark(true);
+}
+
+#[test]
+fn pressing_continue_on_the_spend_pause_row_removes_it() {
+    let dir = temp_dir("spend-continue");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.set_session_spend_limit(100);
+    if let Some(session) = state.raw().sessions.first_mut() {
+        let mut paid = Msg::assistant("done");
+        paid.cost_usd = 1.5;
+        let mut pause = Msg::assistant("Paused");
+        pause.error = true;
+        pause.notice = Some(lumen_core::session::MsgNotice::SpendPause);
+        session.messages = vec![Msg::user("go"), paid, pause];
+    }
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    for key in ["msg.retry ", "key=msg.provider.switch "] {
+        assert!(
+            !runtime.tree_text().contains(key),
+            "no error recoveries: {key}"
+        );
+    }
+    click(&mut runtime, "msg.spend.continue");
+    assert!(!runtime.tree_text().contains("key=msg.spend.continue "));
+    let session = runtime.state().active_session().expect("a chat");
+    assert!(!session.messages.iter().any(State::is_spend_pause));
 }

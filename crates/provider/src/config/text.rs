@@ -9,12 +9,7 @@ pub(crate) const STDERR_TEXT_BYTES: usize = 1024;
 
 /// Truncate a string to at most `max` characters on a UTF-8 boundary, appending an ellipsis mark.
 pub(crate) fn truncate_chars(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max).collect();
-    out.push_str("…[truncated]");
-    out
+    lumen_common::text::truncate_chars(s, max, "\u{2026}[truncated]")
 }
 
 /// The newest user message when it is a slash command (`/name args`). An agent CLI only runs a
@@ -104,6 +99,7 @@ mod tests {
             role,
             content,
             images: Vec::new(),
+            rounds: Vec::new(),
         }
     }
 

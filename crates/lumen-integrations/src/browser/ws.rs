@@ -6,7 +6,7 @@ use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-use crate::codec::{base64_encode, random_bytes, sha1};
+use crate::codec::{base64_encode, sha1};
 use crate::error::ResultExt;
 
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
@@ -70,7 +70,7 @@ fn unmask(payload: &mut [u8], mask: [u8; 4]) {
 }
 
 fn build_client_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
-    let mask = random_bytes::<4>();
+    let mask = lumen_common::random::bytes::<4>();
     let mut out = Vec::with_capacity(14 + payload.len());
     out.push(0x80 | (opcode & 0x0f));
     let len = payload.len();
@@ -490,7 +490,7 @@ fn handshake<S: Read + Write>(
     path: &str,
     host_header: &str,
 ) -> Result<(), IntegrationsError> {
-    let key = base64_encode(&random_bytes::<16>());
+    let key = base64_encode(&lumen_common::random::bytes::<16>());
     let request = format!(
         "GET {path} HTTP/1.1\r\nHost: {host_header}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
     );

@@ -1,6 +1,7 @@
 //! Automated geometry, text-fit and token-conformance sweep over every headless scene.
 //!
-//! The sweep renders each scene as dark English and light Korean, two desktop
+//! The sweep renders each scene as dark English and light Korean (the icon rules also as light
+//! English and dark Korean), two desktop
 //! widths, walks the presented scene and reports:
 //!
 //! * text whose shaped width or height exceeds its box (overflow, height deficit, clipped runs and
@@ -13,7 +14,7 @@
 //! * single-line and wrapped line-height ratios outside 1.3–1.7,
 //! * font sizes outside the type scale.
 //!
-//! `fit_allow.txt` / `fit_allow.d/<owner>.txt` hold the reviewed allow-list; a new unallowed finding
+//! `fit_allow.txt` holds the reviewed allow-list; a new unallowed finding
 //! identity fails the shard test.
 //! Stacked drop-shadow layers (translucent black, rounded, borderless) sit outside their panel on
 //! fractional offsets by design, so the grid and card-bounds checks skip them.
@@ -22,7 +23,6 @@ use super::*;
 use crate::state::Lang;
 use lumen_framework::{FontWeight, HitTarget, Rect};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
 
 /// Font sizes accepted by the interface type scale.
 const TYPE_SCALE: &[f32] = &[
@@ -879,13 +879,543 @@ pub(super) fn audit_runtime(
         }
     }
 
+    // (e) Text inside a small rounded surface (badge, chip, pill, button) keeps air on every
+    // side, and a lone label sits in its middle. (f) Text runs do not print over each other.
+    let runs: Vec<(Rect, &str, u8, Option<Rect>)> = scene
+        .texts
+        .iter()
+        .enumerate()
+        .filter(|(index, text)| {
+            !overlays.contains(index) && !text.content.trim().is_empty() && text.size > 0.0
+        })
+        .map(|(_, text)| {
+            let shaped = width_of(
+                &text.content,
+                text.size,
+                text.mono,
+                text.weight,
+                text.family.as_deref(),
+            );
+            let slack = text.rect.w - shaped;
+            let left = if slack > 0.0 && slack <= text.ink_slack {
+                text.rect.x + slack * 0.5
+            } else {
+                text.rect.x
+            };
+            // A wrapped or cut run fills its box; a single line may be shorter or spill.
+            let width = if text.wrap || text.ellipsis {
+                text.rect.w
+            } else {
+                shaped
+            };
+            let ink = Rect::new(left, text.rect.y, width, text.rect.h);
+            (ink, text.content.as_str(), text.layer, text.clip)
+        })
+        .collect();
+    for &(ink, content, layer, clip) in &runs {
+        // Cut off by a scroller: not all of it is on screen to judge.
+        if clip.is_some_and(|clip| !inside(ink, clip, 0.5)) {
+            continue;
+        }
+        let (cx, cy) = (ink.x + ink.w * 0.5, ink.y + ink.h * 0.5);
+        let owner = scene
+            .rects
+            .iter()
+            .filter(|r| {
+                r.layer == layer
+                    && r.clip.is_some() == clip.is_some()
+                    && (r.radius > 0.0 || r.radii.is_some())
+                    && (r.fill.a > 0 || r.border_width > 0.0)
+                    && (12.0..=32.0).contains(&r.rect.h)
+                    && r.rect.w <= 200.0
+                    && !is_drop_shadow(r)
+                    && contains_point(r.rect, cx, cy)
+            })
+            .min_by(|a, b| (a.rect.w * a.rect.h).total_cmp(&(b.rect.w * b.rect.h)));
+        let Some(owner) = owner.map(|r| r.rect) else {
+            continue;
+        };
+        at.set(owner);
+        let key = owner_key_at(owner, layer, hits);
+        if key.contains("terminal.grid") {
+            continue;
+        }
+        // A run mostly outside the surface only crosses it; it is not its label.
+        let shared = intersection(ink, owner).map_or(0.0, |r| r.w);
+        if shared < ink.w * 0.8 || ink.y < owner.y - 1.0 || ink.y + ink.h > owner.y + owner.h + 1.0
+        {
+            continue;
+        }
+        let left = ink.x - owner.x;
+        let right = owner.x + owner.w - (ink.x + ink.w);
+        // A highlight as tall as its line has no padding to keep; a box around a label does.
+        let spills = left < -0.5 || right < -0.5;
+        let crowded = owner.h >= ink.h + 2.0 && (left < 1.0 || right < 1.0);
+        if spills || crowded {
+            push(
+                "badge-crowded",
+                &key,
+                format!(
+                    "l{left:.1} r{right:.1} in {:.0}x{:.0} '{}'",
+                    owner.w,
+                    owner.h,
+                    excerpt(content)
+                ),
+            );
+        }
+        let alone = runs
+            .iter()
+            .filter(|run| run.2 == layer && inside(run.0, owner, 2.0))
+            .count()
+            == 1
+            && !scene
+                .icons
+                .iter()
+                .any(|icon| icon.layer == layer && inside(icon.rect, owner, 0.5))
+            && !scene
+                .images
+                .iter()
+                .any(|image| image.layer == layer && inside(image.rect, owner, 0.5));
+        if !alone || owner.h > 24.0 {
+            continue;
+        }
+        let top = ink.y - owner.y;
+        let bottom = owner.y + owner.h - (ink.y + ink.h);
+        if owner.w <= 40.0 && (left - right).abs() > 1.5 || (top - bottom).abs() > 1.5 {
+            push(
+                "badge-off-centre",
+                &key,
+                format!(
+                    "l{left:.1} r{right:.1} t{top:.1} b{bottom:.1} '{}'",
+                    excerpt(content)
+                ),
+            );
+        }
+    }
+    for (index, &(a, first, layer, clip)) in runs.iter().enumerate() {
+        for &(b, second, other_layer, other_clip) in &runs[index + 1..] {
+            if layer != other_layer || clip != other_clip {
+                continue;
+            }
+            let Some(overlap) = intersection(a, b) else {
+                continue;
+            };
+            if overlap.w <= 1.0 || overlap.h <= 4.0 {
+                continue;
+            }
+            at.set(overlap);
+            let key = owner_key_at(a, layer, hits);
+            if key.contains("terminal.grid") {
+                continue;
+            }
+            push(
+                "text-overlap",
+                &key,
+                format!("'{}' over '{}'", excerpt(first), excerpt(second)),
+            );
+        }
+    }
+
+    // (g) Icon ink: nothing of a glyph falls outside its box or its clip, and it sits in the
+    // middle of its box. (h) Icons in one toolbar row share a vertical centre and, on icon-only
+    // buttons, a size.
+    // The vertical edges of tall clips: scroll viewports and panes, not a box too small for
+    // its glyph.
+    let viewport_edges: Vec<f32> = scene
+        .rects
+        .iter()
+        .filter_map(|r| r.clip)
+        .chain(scene.texts.iter().filter_map(|t| t.clip))
+        .filter(|clip| clip.h >= 48.0)
+        .flat_map(|clip| [clip.y, clip.y + clip.h])
+        .collect();
+    let turning: std::collections::HashSet<usize> = scene
+        .spinners
+        .iter()
+        .map(|&(index, _)| index as usize)
+        .collect();
+    for (index, icon) in scene.icons.iter().enumerate() {
+        let Some(ink) = ink_of(icon.source) else {
+            continue;
+        };
+        at.set(icon.rect);
+        let key = owner_key_at(icon.rect, icon.layer, hits);
+        let unit = icon.rect.w.min(icon.rect.h);
+        if ink.overflow > INK_OVERFLOW {
+            push(
+                "icon-ink",
+                &key,
+                format!("ink {:.2} of the box past the viewBox", ink.overflow),
+            );
+        }
+        // A spinner and a progress arc are part of a ring by design.
+        let arc = turning.contains(&index) || icon.source.contains("stroke-dasharray");
+        if ink.off_centre > INK_OFF_CENTRE && unit > 0.0 && !arc {
+            push(
+                "icon-ink-off-centre",
+                &key,
+                format!("ink centre {:.2} of the box off", ink.off_centre),
+            );
+        }
+        // What is painted, which a spinner takes as authored.
+        let [left, top, right, bottom] = if turning.contains(&index) {
+            [ink.x, ink.y, ink.x + ink.w, ink.y + ink.h]
+        } else {
+            ink.painted
+        };
+        let painted_off = ((left + right) * 0.5 - 0.5)
+            .abs()
+            .max(((top + bottom) * 0.5 - 0.5).abs());
+        if !arc && !ink.anchored && painted_off > PAINTED_OFF_CENTRE {
+            push(
+                "icon-ink-off-centre",
+                &key,
+                format!("painted ink centre {painted_off:.3} of the box off"),
+            );
+        }
+        let spill = (-left).max(-top).max(right - 1.0).max(bottom - 1.0);
+        if spill > INK_OVERFLOW {
+            push(
+                "icon-ink",
+                &key,
+                format!("painted ink {spill:.2} of the box outside it"),
+            );
+        }
+        let Some(clip) = icon.clip else {
+            continue;
+        };
+        let painted = Rect::new(
+            icon.rect.x + left * icon.rect.w,
+            icon.rect.y + top * icon.rect.h,
+            (right - left) * icon.rect.w,
+            (bottom - top) * icon.rect.h,
+        );
+        // Half scrolled out of a list is not a clipped glyph.
+        let scrolled = scene.scrolls.iter().any(|region| {
+            region.overflows()
+                && region.layer == icon.layer
+                && intersection(region.visible(), painted).is_some()
+                && !inside(painted, region.visible(), 0.5)
+        });
+        let cut_by_viewport = viewport_edges.iter().any(|&edge| {
+            (approx(edge, clip.y) && painted.y < clip.y)
+                || (approx(edge, clip.y + clip.h) && painted.y + painted.h > clip.y + clip.h)
+        });
+        if icon.rotation == 0.0
+            && !scrolled
+            && !cut_by_viewport
+            && intersection(painted, clip).is_some()
+            && !inside(painted, clip, 0.5)
+        {
+            push(
+                "icon-ink",
+                &key,
+                format!(
+                    "clipped: ink {:.0}x{:.0} clip {:.0}x{:.0}",
+                    painted.w, painted.h, clip.w, clip.h
+                ),
+            );
+        }
+    }
+    for (category, key, detail, rect) in toolbar_row_faults(hits, &scene.icons, &scene.texts) {
+        at.set(rect);
+        push(category, &key, detail);
+    }
+
     let _ = scene_name;
     let _ = context;
 }
 
-/// One scene on one state at the matrix cells (dark-en and light-ko x each width), resizing the
+/// A long sentence of every language through the shared widgets, at three column widths.
+fn widget_gallery(state: &State, _cx: &mut lumen_framework::Cx<State>) -> El {
+    use crate::view::widgets::chip::Chip;
+    use crate::view::widgets::list_row::ListRow;
+    use crate::view::widgets::menu::MenuItem;
+    let long = crate::view::i18n::tr("platform_cli.safe_mode.banner");
+    let mut page = col().size(Size::Grow(1.0), Size::Grow(1.0)).gap(8.0);
+    for width in [96.0, 180.0, 320.0] {
+        page = page.child(
+            col()
+                .size(Size::Fixed(width), Size::Auto)
+                .gap(8.0)
+                .child(
+                    ListRow::new(format!("gallery.row.{width}"), &long, width)
+                        .detail(&long)
+                        .build(state, |_| {}),
+                )
+                .child(Chip::new(&long).width(width).view())
+                .child(Chip::new(&long).width(width).filter(
+                    state,
+                    &format!("gallery.filter.{width}"),
+                    true,
+                    |_| {},
+                ))
+                .child(crate::view::widgets::badge_pill_glyph(
+                    &long,
+                    11.0,
+                    None,
+                    Color::rgba(255, 255, 255, 255),
+                    Color::rgba(0, 0, 0, 255),
+                    None,
+                    8.0,
+                    20.0,
+                    10.0,
+                    width,
+                ))
+                .child(
+                    MenuItem::new(format!("gallery.menu.{width}"), &long, width, 28.0, 13.0)
+                        .detail(&long)
+                        .shortcut("Cmd+Shift+K")
+                        .build(state, |_| {}),
+                ),
+        );
+    }
+    page
+}
+
+#[test]
+fn shared_widgets_keep_long_text_of_every_language_inside_their_box() {
+    lumen_framework::install_renderer_measure();
+    let dir = temp_dir("fit-gallery");
+    let state = State::new_with_data_dir(dir.join("data"));
+    let mut runtime = Runtime::new(state, widget_gallery, (700.0, 1200.0), Env::default());
+    for lang in Lang::ALL {
+        runtime.state_mut().set_language(lang);
+        runtime.mark_dirty();
+        runtime.frame(0.0);
+        let long = crate::view::i18n::tr("platform_cli.safe_mode.banner");
+        let mut findings = Vec::new();
+        audit_runtime(&runtime, "gallery", "gallery", &mut findings);
+        let faults: Vec<String> = findings
+            .iter()
+            .filter(|f| {
+                [
+                    "text-overflow",
+                    "text-clipped",
+                    "outside-parent",
+                    "outside-window",
+                    "badge-crowded",
+                    "text-overlap",
+                ]
+                .contains(&f.category)
+            })
+            .map(|f| format!("{} {}", f.identity(), f.detail))
+            .collect();
+        assert!(faults.is_empty(), "{lang:?}: {faults:#?}");
+        let tree = runtime.tree_text();
+        assert!(tree.contains(&*long), "{lang:?}: the full label is gone");
+    }
+}
+
+/// Ink of an icon as fractions of its box, as authored.
+#[derive(Clone, Copy)]
+struct Ink {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    /// How far the ink reaches past the box on its worst edge.
+    overflow: f32,
+    /// How far the ink's centre is from the box's centre on its worst axis.
+    off_centre: f32,
+    /// The same pixels after the placement the renderer paints with: left, top, right, bottom.
+    painted: [f32; 4],
+    /// The paint keeps this glyph where it was authored (optical centre or dashed arc).
+    anchored: bool,
+}
+
+/// Past the edge by more than this share of the box (a third of a unit on a 24 grid) is cut off.
+const INK_OVERFLOW: f32 = 0.015;
+/// Lucide art sits within 2 units of 24 of the middle; further is a broken or misdrawn glyph.
+const INK_OFF_CENTRE: f32 = 2.0 / 24.0;
+/// Raster side the ink is measured at.
+const INK_PX: u32 = 160;
+/// The paint centres a glyph's ink on the pixel: anything further is a broken placement.
+const PAINTED_OFF_CENTRE: f32 = 1.0 / INK_PX as f32;
+
+/// The ink bounds of `source`, rasterised with room around its viewBox so that ink the app
+/// would cut off is still seen.
+fn ink_of(source: &'static str) -> Option<Ink> {
+    thread_local! {
+        static CACHE: std::cell::RefCell<HashMap<usize, Option<Ink>>> =
+            std::cell::RefCell::default();
+    }
+    CACHE.with(|cache| {
+        *cache
+            .borrow_mut()
+            .entry(source.as_ptr() as usize)
+            .or_insert_with(|| measure_ink(source))
+    })
+}
+
+fn measure_ink(source: &str) -> Option<Ink> {
+    let start = source.find("viewBox=\"")? + "viewBox=\"".len();
+    let end = start + source[start..].find('"')?;
+    let values: Vec<f32> = source[start..end]
+        .split([' ', ','])
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    let &[vx, vy, vw, vh] = values.as_slice() else {
+        return None;
+    };
+    let pad = 0.25;
+    let padded = format!(
+        "{}{} {} {} {}{}",
+        &source[..start],
+        vx - vw * pad,
+        vy - vh * pad,
+        vw * (1.0 + 2.0 * pad),
+        vh * (1.0 + 2.0 * pad),
+        &source[end..]
+    );
+    let pixels = lumen_render::svg_icon::rasterize_colored(
+        &padded,
+        INK_PX,
+        INK_PX,
+        Color::rgba(255, 255, 255, 255),
+    )?;
+    let (mut x0, mut y0, mut x1, mut y1) = (INK_PX, INK_PX, 0, 0);
+    for (index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+        // Low enough to see a quarter-opacity track.
+        if pixel[3] > 40 {
+            let (x, y) = (index as u32 % INK_PX, index as u32 / INK_PX);
+            (x0, y0) = (x0.min(x), y0.min(y));
+            (x1, y1) = (x1.max(x + 1), y1.max(y + 1));
+        }
+    }
+    if x1 <= x0 {
+        return None;
+    }
+    let fraction = |px: u32| px as f32 / INK_PX as f32 * (1.0 + 2.0 * pad) - pad;
+    let (left, top, right, bottom) = (fraction(x0), fraction(y0), fraction(x1), fraction(y1));
+    let ink = lumen_render::svg_icon::icon_ink(source)?;
+    let placement = ink.placement(INK_PX as f32, INK_PX as f32);
+    let place = |at: f32, shift: f32| 0.5 + (at - 0.5) * placement.scale + shift / INK_PX as f32;
+    Some(Ink {
+        painted: [
+            place(left, placement.dx),
+            place(top, placement.dy),
+            place(right, placement.dx),
+            place(bottom, placement.dy),
+        ],
+        anchored: ink.is_anchored(),
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+        overflow: (-left).max(-top).max(right - 1.0).max(bottom - 1.0),
+        off_centre: ((left + right) * 0.5 - 0.5)
+            .abs()
+            .max(((top + bottom) * 0.5 - 0.5).abs()),
+    })
+}
+
+/// Toolbar rows are runs of neighbouring one-line buttons of one surface (one parent and one
+/// key prefix). Their icons share a vertical centre; icon-only buttons also share a size.
+fn toolbar_row_faults(
+    hits: &[HitTarget],
+    icons: &[lumen_framework::IconPrimitive],
+    texts: &[lumen_framework::TextPrimitive],
+) -> Vec<(&'static str, String, String, Rect)> {
+    let mut siblings: BTreeMap<(Option<u32>, u8, &str), Vec<&HitTarget>> = BTreeMap::new();
+    for hit in hits {
+        let pressable = hit.press || hit.role.as_deref() == Some("button");
+        // Wider hits are list rows, not toolbar items.
+        let item = (16.0..=40.0).contains(&hit.rect.h) && hit.rect.w <= 220.0;
+        if let Some(key) = hit.key.as_deref()
+            && pressable
+            && item
+        {
+            let surface = key.split('.').next().unwrap_or(key);
+            siblings
+                .entry((hit.parent, hit.layer, surface))
+                .or_default()
+                .push(hit);
+        }
+    }
+    let mut faults = Vec::new();
+    for mut group in siblings.into_values() {
+        group.sort_by(|a, b| a.rect.x.total_cmp(&b.rect.x));
+        let mut rows: Vec<Vec<&HitTarget>> = Vec::new();
+        for hit in group {
+            let joined = rows.iter_mut().find(|row| {
+                row.last().is_some_and(|last| {
+                    let overlap = (last.rect.y + last.rect.h).min(hit.rect.y + hit.rect.h)
+                        - last.rect.y.max(hit.rect.y);
+                    let gap = hit.rect.x - (last.rect.x + last.rect.w);
+                    overlap > last.rect.h.min(hit.rect.h) * 0.5 && (-1.0..=16.0).contains(&gap)
+                })
+            });
+            match joined {
+                Some(row) => row.push(hit),
+                None => rows.push(vec![hit]),
+            }
+        }
+        for row in rows.into_iter().filter(|row| row.len() > 1) {
+            let mut centres: Vec<(f32, &HitTarget)> = Vec::new();
+            let mut sizes: Vec<(f32, &HitTarget)> = Vec::new();
+            for hit in row {
+                let own: Vec<Rect> = icons
+                    .iter()
+                    .filter(|icon| {
+                        // Content half under an edge is not part of this button.
+                        icon.layer == hit.layer
+                            && icon.clip.is_none_or(|clip| inside(icon.rect, clip, 0.5))
+                            && contains_point(
+                                hit.rect,
+                                icon.rect.x + icon.rect.w * 0.5,
+                                icon.rect.y + icon.rect.h * 0.5,
+                            )
+                    })
+                    .map(|icon| icon.rect)
+                    .collect();
+                let Some(first) = own.first() else {
+                    continue;
+                };
+                centres.extend(own.iter().map(|icon| (icon.y + icon.h * 0.5, hit)));
+                let labelled = texts.iter().any(|text| {
+                    !text.content.trim().is_empty()
+                        && contains_point(
+                            hit.rect,
+                            text.rect.x + text.rect.w * 0.5,
+                            text.rect.y + text.rect.h * 0.5,
+                        )
+                });
+                if !labelled && own.len() == 1 {
+                    sizes.push((first.w, hit));
+                }
+            }
+            for (category, values, tolerance) in [
+                ("row-icon-centre", &centres, 1.0),
+                ("row-icon-size", &sizes, 0.5),
+            ] {
+                let mut sorted: Vec<f32> = values.iter().map(|(value, _)| *value).collect();
+                sorted.sort_by(f32::total_cmp);
+                let Some(&median) = sorted.get(sorted.len() / 2) else {
+                    continue;
+                };
+                for (value, hit) in values {
+                    if (value - median).abs() > tolerance {
+                        faults.push((
+                            category,
+                            hit.key.as_deref().unwrap_or("unkeyed").to_owned(),
+                            format!("{value:.1} against {median:.1} in its row"),
+                            hit.rect,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    faults
+}
+
+/// One scene on one state at the matrix cells (theme x language x each width), resizing the
 /// runtime between cells.
 fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
+    // Without it layout counts terminal cells, and a fitted label gets a box the app never draws.
+    lumen_framework::install_renderer_measure();
     let dir = temp_dir("fit-audit");
     let mut state = State::new_with_data_dir(dir.join("data"));
     if scene_name == "skills" || scene_name == "artifacts" {
@@ -898,10 +1428,15 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     state.handle_resize(widths[0], HEIGHT);
     let mut runtime = Runtime::new(state, view, (widths[0], HEIGHT), Env::default());
     let mut out = Vec::new();
-    // Each theme and each language once: theme does not move geometry, so the cross
-    // product only repeated the same layout.
-    for (dark, ko) in [(true, false), (false, true)] {
-        *runtime.state_mut_clean().raw().theme_dark = dark;
+    // Each theme and each language once lays everything out. The icon rules then run on the
+    // other two pairings too, where a theme may swap a glyph.
+    for (dark, ko, icons_only) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, true, true),
+    ] {
+        runtime.state_mut().set_theme(dark);
         runtime
             .state_mut()
             .set_language(if ko { Lang::Ko } else { Lang::En });
@@ -921,6 +1456,11 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
             out.extend(
                 findings
                     .into_iter()
+                    .filter(|finding| {
+                        !icons_only
+                            || finding.category.starts_with("icon-")
+                            || finding.category.starts_with("row-icon")
+                    })
                     .map(|finding| (finding, context.clone())),
             );
         }
@@ -928,19 +1468,10 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     out
 }
 
-/// Reviewed findings, one identity per line: `fit_allow.txt` plus `fit_allow.d/<owner>.txt`.
+/// Reviewed findings, one identity per line (`fit_allow.txt`).
 fn load_allow() -> BTreeSet<String> {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view/tests");
-    let mut text = std::fs::read_to_string(base.join("fit_allow.txt")).unwrap_or_default();
-    for entry in std::fs::read_dir(base.join("fit_allow.d"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        text.push('\n');
-        text.push_str(&std::fs::read_to_string(entry.path()).unwrap_or_default());
-    }
-    text.lines()
+    include_str!("fit_allow.txt")
+        .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(str::to_owned)
@@ -965,7 +1496,7 @@ pub(super) fn chunk_test(scene_names: &[&str]) {
         return;
     }
     let report = format!(
-        "{} new fit-audit finding(s); fix them or add reviewed entries to fit_allow.d/<owner>.txt:\n{}",
+        "{} new fit-audit finding(s); fix them or add reviewed entries to fit_allow.txt:\n{}",
         unexpected.len(),
         unexpected
             .iter()

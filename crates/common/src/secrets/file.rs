@@ -53,32 +53,9 @@ impl FileBackend {
         }
         let text =
             serde_json::to_string_pretty(map).map_err(|err| SecretError::Io(err.to_string()))?;
-        write_private(&self.path, text.as_bytes()).map_err(|err| SecretError::Io(err.to_string()))
+        crate::fs_atomic::write_private(&self.path, text.as_bytes())
+            .map_err(|err| SecretError::Io(err.to_string()))
     }
-}
-
-/// Atomically write `bytes` to `path` with mode `0600` (temp file in the same directory, then rename).
-pub(super) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let tmp = path.with_extension("tmp");
-    {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&tmp)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        }
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)
 }
 
 impl SecretBackend for FileBackend {

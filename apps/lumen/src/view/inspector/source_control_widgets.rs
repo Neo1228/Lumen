@@ -4,7 +4,9 @@
 use crate::theme_tokens::mix_alpha;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_TINY, RADIUS_MD, divider_strong, edges, fg_text, muted, over};
+use crate::view::theme::{
+    FS_TINY, RADIUS_MD, SPACE_MD, SPACE_XL, divider_strong, edges, fg_text, muted, over,
+};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 
 /// Height of a text pill.
@@ -84,7 +86,7 @@ pub(super) fn pill(
 pub(super) fn section_label(width: f32, text: &str) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(28.0))
-        .padding(edges(12.0, 8.0, 12.0, 0.0))
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
         .align(Align::Center)
         .child(
             El::text(

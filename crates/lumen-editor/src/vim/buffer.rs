@@ -44,8 +44,8 @@ impl Marks {
         *self = Self::default();
     }
 
-    pub(crate) fn remove(&mut self, name: &char) {
-        self.named.remove(name);
+    pub(crate) fn remove(&mut self, name: char) {
+        self.named.remove(&name);
     }
 
     /// The named marks.

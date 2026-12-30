@@ -27,8 +27,8 @@ fn agent_chat(tag: &str, provider: &str) -> (State, TestDir, Arc<Mutex<Vec<Strin
             });
         })
     );
-    state.provider = provider.to_owned();
-    state.model = "fake-model".to_owned();
+    state.models.provider = provider.to_owned();
+    state.models.model = "fake-model".to_owned();
     (state, dir, sent)
 }
 
@@ -53,7 +53,7 @@ fn a_provider_without_commands_of_its_own_still_reports_an_unknown_one() {
 #[test]
 fn a_typed_model_id_can_be_picked_and_is_kept() {
     let (mut state, dir, _sent) = agent_chat("custom-model", "plainfake");
-    state.picker_query = "vendor/next-model".to_owned();
+    state.palette.picker_query = "vendor/next-model".to_owned();
     let rows = state.filtered_models();
     let typed = rows
         .iter()
@@ -61,7 +61,7 @@ fn a_typed_model_id_can_be_picked_and_is_kept() {
         .expect("a row offers the typed id");
     assert!(typed.label.contains("vendor/next-model"));
     state.select_model("plainfake", "vendor/next-model");
-    assert_eq!(state.model, "vendor/next-model");
+    assert_eq!(state.models.model, "vendor/next-model");
     let saved = std::fs::read_to_string(dir.join("data").join("model-catalog.json")).unwrap();
     assert!(saved.contains("vendor/next-model"));
 }

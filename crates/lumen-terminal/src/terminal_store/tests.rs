@@ -1,7 +1,7 @@
 //! Store tests: caps, persistence, restore and daemon probing.
 
 use super::*;
-use crate::testutil::temp_dir;
+use lumen_common::testutil::temp_dir;
 
 fn snapshot(tab_id: &str, updated_unix: u64) -> TerminalSnapshot {
     TerminalSnapshot {
@@ -98,7 +98,7 @@ fn save_and_load_roundtrip_caps_and_normalizes() {
 fn restore_keeps_daemon_source_only_when_socket_connects() {
     use std::os::unix::net::UnixListener;
 
-    let dir = crate::testutil::short_temp_dir();
+    let dir = lumen_common::testutil::short_temp_dir();
     let socket_path = dir.join("d.sock");
     let listener = UnixListener::bind(&socket_path);
     assert!(listener.is_ok(), "bind test socket");
@@ -197,7 +197,7 @@ fn daemon_socket_must_be_a_private_socket_owned_by_the_data_dir_owner() {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixListener;
 
-    let dir = crate::testutil::short_temp_dir();
+    let dir = lumen_common::testutil::short_temp_dir();
     let socket_path = dir.join("trusted.sock");
     let listener = UnixListener::bind(&socket_path).expect("bind");
     assert!(daemon_reachable(&dir, &socket_path.to_string_lossy()));

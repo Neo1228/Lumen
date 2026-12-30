@@ -8,13 +8,13 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::support::*;
-use crate::dictation::native;
 use crate::tabs::TERMINAL_TAB;
 use crate::*;
+use lumen_dictation::native;
 use std::sync::Arc;
 
 fn write_script(path: &Path, body: &str) {
-    lumen_core::testutil::write_script(path, body);
+    lumen_common::testutil::write_script(path, body);
 }
 
 fn recorder_script(dir: &Path, sidecar: &Path) -> PathBuf {
@@ -79,10 +79,11 @@ fn configure_local(state: &mut State, dir: &Path, sidecar: &Path, args_log: &Pat
     let whisper = whisper_script(&bin, args_log, text);
     let model = dir.join("ggml-base.bin");
     fs::write(&model, b"fake model").expect("model file");
-    state.dictation.fixed_backends = Some(fixed_backends(recorder, Some(whisper), Some(&model)));
-    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
-    state.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
-    state.settings_ui.prefs.dictation_language = DictationLanguage::Ko;
+    state.composer.dictation.fixed_backends =
+        Some(fixed_backends(recorder, Some(whisper), Some(&model)));
+    state.app.settings_ui.prefs.dictation_engine = DictationEngine::Local;
+    state.app.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
+    state.app.settings_ui.prefs.dictation_language = DictationLanguage::Ko;
 }
 
 #[test]
@@ -92,8 +93,8 @@ fn local_recording_transcribes_and_inserts_at_the_caret() {
     let args_log = dir.join("whisper.args");
     configure_local(&mut state, &dir, &sidecar, &args_log, "hello from whisper");
     state.set_voice_vocabulary("Lumen, Kubernetes\nHyun-woo");
-    state.draft = "hello world".into();
-    state.cursor = 5;
+    state.composer.draft = "hello world".into();
+    state.composer.cursor = 5;
 
     state.toggle_dictation();
     assert_eq!(state.dictation_phase(), DictationPhase::Recording);
@@ -139,12 +140,11 @@ fn spawn_endpoint_server(
     let handle = std::thread::spawn(move || {
         // Block until the worker connects: a loaded machine may take longer than any fixed
         // deadline to start the recorder and upload the clip. Wait for it, do not expire.
-        let (mut stream, _) = match listener.accept() {
-            Ok(accepted) => accepted,
-            Err(_) => return,
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
         };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
-        let buf = lumen_core::testutil::read_http_request(&mut stream);
+        let buf = lumen_common::testutil::read_http_request(&mut stream);
         let _ = tx.send(buf);
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
@@ -162,13 +162,13 @@ fn endpoint_engine_uploads_the_clip_with_the_provider_key() {
     fs::create_dir_all(&bin).expect("bin dir");
     let sidecar = dir.join("wav.path");
     let recorder = recorder_script(&bin, &sidecar);
-    state.dictation.fixed_backends = Some(fixed_backends(recorder, None, None));
-    state.settings_ui.prefs.dictation_engine = DictationEngine::Endpoint;
-    state.settings_ui.prefs.dictation_language = DictationLanguage::En;
-    state.settings_ui.prefs.dictation_model = "whisper-1".into();
-    state.dictation.key_override = Some(vec!["sk-state".into()]);
+    state.composer.dictation.fixed_backends = Some(fixed_backends(recorder, None, None));
+    state.app.settings_ui.prefs.dictation_engine = DictationEngine::Endpoint;
+    state.app.settings_ui.prefs.dictation_language = DictationLanguage::En;
+    state.app.settings_ui.prefs.dictation_model = "whisper-1".into();
+    state.composer.dictation.key_override = Some(vec!["sk-state".into()]);
     let (endpoint, requests, server) = spawn_endpoint_server("{\"text\":\"from endpoint\"}");
-    state.settings_ui.prefs.dictation_endpoint = endpoint;
+    state.app.settings_ui.prefs.dictation_endpoint = endpoint;
 
     state.toggle_dictation();
     wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
@@ -205,10 +205,10 @@ fn quitting_while_recording_leaves_no_recorder_or_clip() {
         1,
     );
     write_script(&recorder, &script);
-    state.dictation.fixed_backends = Some(fixed_backends(recorder, None, None));
-    state.settings_ui.prefs.dictation_engine = DictationEngine::Endpoint;
-    state.settings_ui.prefs.dictation_endpoint = "http://127.0.0.1:9/v1/audio".into();
-    state.dictation.key_override = Some(vec!["sk-state".into()]);
+    state.composer.dictation.fixed_backends = Some(fixed_backends(recorder, None, None));
+    state.app.settings_ui.prefs.dictation_engine = DictationEngine::Endpoint;
+    state.app.settings_ui.prefs.dictation_endpoint = "http://127.0.0.1:9/v1/audio".into();
+    state.composer.dictation.key_override = Some(vec!["sk-state".into()]);
     state.toggle_dictation();
     wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
     let wav = wav_path_from_sidecar(&sidecar).expect("wav path written");
@@ -226,7 +226,7 @@ fn quitting_while_recording_leaves_no_recorder_or_clip() {
 }
 
 fn hold_chord(text: &str) -> lumen_input::HoldChord {
-    dictation::hold_key::parse(text).expect("hold chord parses")
+    lumen_keymap::hold_key::parse(text).expect("hold chord parses")
 }
 
 fn recorder_script_with_wav(dir: &Path, sidecar: &Path, wav: &[u8]) -> PathBuf {
@@ -248,8 +248,8 @@ fn hold_release_before_minimum_cancels_the_clip() {
     let sidecar = dir.join("wav.path");
     let args_log = dir.join("whisper.args");
     configure_local(&mut state, &dir, &sidecar, &args_log, "never inserted");
-    state.draft = "keep".into();
-    state.dictation.min_hold_override = Some(Duration::from_secs(60));
+    state.composer.draft = "keep".into();
+    state.composer.dictation.min_hold_override = Some(Duration::from_secs(60));
     let chord = hold_chord("Ctrl+Space");
     state.handle_key(lumen_input::KeyInput::HoldPressed(chord));
     assert_eq!(state.dictation_phase(), DictationPhase::Recording);
@@ -258,7 +258,7 @@ fn hold_release_before_minimum_cancels_the_clip() {
     wait_for(&mut state, |s| {
         s.dictation_phase() == DictationPhase::Idle && s.status.contains("Hold the shortcut longer")
     });
-    assert_eq!(state.draft, "keep");
+    assert_eq!(state.composer.draft, "keep");
     let wav = wav_path_from_sidecar(&sidecar).expect("wav path");
     wait_for(&mut state, |_| !wav.exists());
 }
@@ -275,18 +275,19 @@ fn silence_after_speech_auto_stops_when_enabled() {
         (phase.sin() * 0.25 * 32_767.0) as i16
     }));
     pcm.extend(std::iter::repeat_n(0_i16, 16_000 * 1_600 / 1000));
-    let wav = dictation::wav::encode_pcm16_wav(16_000, 1, &pcm);
+    let wav = lumen_dictation::wav::encode_pcm16_wav(16_000, 1, &pcm);
     let sidecar = dir.join("wav.path");
     let recorder = recorder_script_with_wav(&bin, &sidecar, &wav);
     let whisper = whisper_script(&bin, &dir.join("whisper.args"), "auto stopped");
     let model = dir.join("ggml-base.bin");
     fs::write(&model, b"fake model").expect("model file");
-    state.dictation.fixed_backends = Some(fixed_backends(recorder, Some(whisper), Some(&model)));
-    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
-    state.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
-    assert!(!state.settings_ui.prefs.dictation_silence_stop);
+    state.composer.dictation.fixed_backends =
+        Some(fixed_backends(recorder, Some(whisper), Some(&model)));
+    state.app.settings_ui.prefs.dictation_engine = DictationEngine::Local;
+    state.app.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
+    assert!(!state.app.settings_ui.prefs.dictation_silence_stop);
     state.set_dictation_silence_stop(true);
-    assert!(state.settings_ui.prefs.dictation_silence_stop);
+    assert!(state.app.settings_ui.prefs.dictation_silence_stop);
 
     state.toggle_dictation();
     wait_for(&mut state, |s| {
@@ -310,10 +311,10 @@ fn built_in_capture_needs_no_recorder_program() {
         kind: RecorderKind::Native,
         program: PathBuf::new(),
     }];
-    state.dictation.fixed_backends = Some(backends);
-    state.dictation.microphone = Some(spoken_microphone());
-    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
-    state.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
+    state.composer.dictation.fixed_backends = Some(backends);
+    state.composer.dictation.microphone = Some(spoken_microphone());
+    state.app.settings_ui.prefs.dictation_engine = DictationEngine::Local;
+    state.app.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
     state.toggle_composer_dictation();
     assert_eq!(state.dictation_phase(), DictationPhase::Recording);
     wait_for(&mut state, |s| s.dictation_level() > 0.0);
@@ -352,7 +353,7 @@ fn a_transcript_goes_to_the_field_that_has_the_keys() {
     wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
     state.stop_dictation();
     wait_for(&mut state, |s| s.dictation_phase() == DictationPhase::Idle);
-    wait_for(&mut state, |s| s.picker_query == "spoken words");
+    wait_for(&mut state, |s| s.palette.picker_query == "spoken words");
     assert!(state.composer().draft.is_empty());
 }
 
@@ -366,10 +367,14 @@ fn a_transcript_is_typed_into_the_focused_terminal() {
     // Not the account's shell: its startup files differ between machines.
     if cfg!(unix) {
         state.set_terminal_shell_mode(true);
-        state.settings_ui.prefs.terminal_shell = "/bin/sh".to_owned();
+        state.app.settings_ui.prefs.terminal_shell = "/bin/sh".to_owned();
     }
     state.open_terminal();
-    assert!(state.term.session.is_some(), "no pty: {}", state.status);
+    assert!(
+        state.terms.term.session.is_some(),
+        "no pty: {}",
+        state.status
+    );
     // Type once the shell has drawn its prompt.
     wait_for(&mut state, |s| {
         s.terminal_screen()

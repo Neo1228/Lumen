@@ -13,16 +13,16 @@ use std::sync::{Mutex, PoisonError};
 use crate::repo_config;
 
 /// First port of the worktree's block.
-pub const PORT_VAR: &str = "LUMEN_PORT";
+pub(crate) const PORT_VAR: &str = "LUMEN_PORT";
 /// The checkout the process belongs to.
-pub const WORKTREE_VAR: &str = "LUMEN_WORKTREE";
+pub(crate) const WORKTREE_VAR: &str = "LUMEN_WORKTREE";
 /// The repository's main checkout.
-pub const ROOT_VAR: &str = "LUMEN_ROOT";
+pub(crate) const ROOT_VAR: &str = "LUMEN_ROOT";
 /// The checkout's directory name.
-pub const NAME_VAR: &str = "LUMEN_WORKSPACE_NAME";
+pub(crate) const NAME_VAR: &str = "LUMEN_WORKSPACE_NAME";
 
 /// Ports in one block: `LUMEN_PORT` up to `LUMEN_PORT + 9` belong to the worktree.
-pub const PORT_BLOCK: u16 = 10;
+pub(crate) const PORT_BLOCK: u16 = 10;
 const FIRST_PORT: u16 = 20_000;
 const BLOCKS: u16 = 1_000;
 const PORT_FILE: &str = "port-blocks.json";
@@ -71,7 +71,7 @@ pub fn parse_assignment(line: &str) -> Option<(String, String)> {
 
 /// The checkout containing `start`: the nearest directory holding `.git`.
 #[must_use]
-pub fn checkout_root(start: &Path) -> Option<PathBuf> {
+pub(crate) fn checkout_root(start: &Path) -> Option<PathBuf> {
     let start = lumen_common::paths::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
     start
         .ancestors()
@@ -216,7 +216,7 @@ pub fn env_for(data_dir: &Path, cwd: &Path) -> Vec<(String, String)> {
 mod tests {
     use super::*;
     use crate::repo_config::RepoSettings;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn checkout(dir: &TestDir, name: &str) -> PathBuf {
         let root = dir.join(name);

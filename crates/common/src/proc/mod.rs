@@ -1,15 +1,23 @@
 //! Bounded child-process helpers: capped pipe reads, process-group spawn,
 //! deadline waits and tree kill.
 
+mod env_policy;
+#[cfg(all(test, unix))]
+mod git_env_tests;
 #[cfg(windows)]
 mod job;
 pub mod login_env;
+mod posix;
 mod shell_env;
 mod tree;
 
+pub use env_policy::{
+    APP_SECRET_VARS, INJECTED_SECRET_VARS, helper_environment, withhold_lumen_secrets,
+};
 #[cfg(windows)]
 pub use job::{Containment, contain};
 pub use login_env::command;
+pub use posix::{Ends, run_posix_bounded, run_user_shell_bounded, shell_quote, shell_word};
 pub use shell_env::{
     IMPORTED_VARS, common_install_dirs, launch_environment, merge_path, parse_env_dump,
     probe_shell_env, shell_environment,
@@ -83,27 +91,62 @@ pub fn executable_names(program: &str, windows: bool) -> Vec<String> {
     names
 }
 
+/// Whether `meta` is a regular file with an execute bit; always false where files carry no mode.
+#[must_use]
+pub fn has_exec_bit(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// [`has_exec_bit`] of the file at `path`, following links.
+#[must_use]
+pub fn is_executable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| has_exec_bit(&meta))
+}
+
+/// Whether `path` can be started: an executable file on Unix, any file elsewhere.
+#[must_use]
+pub fn is_program(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| {
+        if cfg!(unix) {
+            has_exec_bit(&meta)
+        } else {
+            meta.is_file()
+        }
+    })
+}
+
+/// Every runnable `directory/name`, directory by directory, then in `names` order. Empty
+/// directory entries are skipped.
+pub fn programs_in(
+    names: Vec<String>,
+    dirs: impl IntoIterator<Item = PathBuf>,
+) -> impl Iterator<Item = PathBuf> {
+    dirs.into_iter()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .flat_map(move |dir| names.iter().map(|name| dir.join(name)).collect::<Vec<_>>())
+        .filter(|candidate| is_program(candidate))
+}
+
 /// First runnable `program` in the directories of `path_var`, without a shell.
 #[must_use]
 pub fn find_on_path(program: &str, path_var: &OsStr) -> Option<PathBuf> {
     let names = executable_names(program, cfg!(windows));
-    std::env::split_paths(path_var)
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-        .find(|candidate| {
-            let Ok(meta) = std::fs::metadata(candidate) else {
-                return false;
-            };
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                meta.is_file() && meta.permissions().mode() & 0o111 != 0
-            }
-            #[cfg(not(unix))]
-            {
-                meta.is_file()
-            }
-        })
+    programs_in(names, std::env::split_paths(path_var)).next()
+}
+
+/// First runnable `program` on the login `PATH` that this host may run.
+#[must_use]
+pub fn find_program(program: &str) -> Option<PathBuf> {
+    find_on_path(program, &login_env::var_os("PATH")?).filter(|path| crate::host::allows(path))
 }
 
 /// The path to hand `Command::new` for a user-configured `program`. Windows
@@ -118,6 +161,15 @@ pub fn resolve_program(program: &str) -> PathBuf {
         return found;
     }
     PathBuf::from(program)
+}
+
+/// `git` without Lumen's own secrets: the hooks, filters and helpers it runs are repository code.
+/// Every git child Lumen starts directly begins here.
+#[must_use]
+pub fn git_command() -> Command {
+    let mut command = command(resolve_program("git"));
+    withhold_lumen_secrets(&mut command);
+    command
 }
 
 /// `/bin/sh <unix_flag> script`, or `cmd /D /S /C "script"` on Windows. The
@@ -271,30 +323,6 @@ pub fn apply_cwd_env(command: &mut Command) {
     command.envs(source(&dir));
 }
 
-/// Credentials Lumen puts into the processes it starts: a terminal's status-hook token and the
-/// password-prompt channel of its `ssh`. A copy inherited from an outer Lumen is stale, so no
-/// child gets one it was not handed.
-pub const INJECTED_SECRET_VARS: [&str; 2] = ["LUMEN_AGENT_HOOK_TOKEN", "LUMEN_ASKPASS"];
-
-/// Credentials only Lumen itself reads. An agent CLI has no use for them. `LUMEN_IPC_TOKEN` is not
-/// one: the `lumen` command an agent runs signs in with it, and without it would use the
-/// unrestricted token on disk.
-pub const APP_SECRET_VARS: [&str; 2] = ["LUMEN_REMOTE_PASSWORD", "LUMEN_GITEA_TOKEN"];
-
-/// Keep Lumen's own credentials out of an agent process. Everything else it inherits stays, the
-/// provider keys and tokens of the user's environment included, as does a variable `command` was
-/// explicitly given.
-pub fn withhold_lumen_secrets(command: &mut Command) {
-    for name in INJECTED_SECRET_VARS.into_iter().chain(APP_SECRET_VARS) {
-        let given = command
-            .get_envs()
-            .any(|(key, value)| key == name && value.is_some());
-        if !given {
-            command.env_remove(name);
-        }
-    }
-}
-
 /// Result of [`capture`].
 #[derive(Debug)]
 #[must_use = "the captured output and outcome are the point of the call"]
@@ -373,7 +401,22 @@ pub fn capture_until(
     }
 }
 
+/// A hidden, non-interactive PowerShell running `script`. Pass data through the environment so
+/// it is never parsed as script.
+#[must_use]
+pub fn powershell(script: &str) -> Command {
+    let mut command = command(crate::host::program("powershell"));
+    command.args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failed unwrap is a failed test")]
 mod tests {
     use super::*;
 
@@ -405,6 +448,24 @@ mod tests {
             Some(r#""a b""#),
             "{text}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_files_with_an_execute_bit_are_programs() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::testutil::TestDir::new("programs");
+        let (plain, tool) = (dir.join("plain"), dir.join("tool"));
+        for (path, mode) in [(&plain, 0o644), (&tool, 0o755)] {
+            std::fs::write(path, "").unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        assert!(is_executable(&tool) && is_program(&tool));
+        assert!(!is_executable(&plain) && !is_program(&plain));
+        assert!(!is_executable(&dir) && !is_program(&dir));
+        let path_var = std::env::join_paths([dir.to_path_buf()]).unwrap();
+        assert_eq!(find_on_path("tool", &path_var), Some(tool));
+        assert_eq!(find_on_path("plain", &path_var), None);
     }
 
     #[test]
@@ -537,33 +598,6 @@ mod tests {
 #[cfg(test)]
 mod cwd_env_tests {
     use super::*;
-
-    #[test]
-    fn agents_get_no_lumen_credentials_but_keep_provider_keys() {
-        let mut command = command("agent");
-        command
-            .env("ANTHROPIC_API_KEY", "user-key")
-            .env("LUMEN_GITEA_TOKEN", "given-on-purpose");
-        withhold_lumen_secrets(&mut command);
-        let changes: Vec<_> = command.get_envs().collect();
-        let removed = |name: &str| changes.contains(&(OsStr::new(name), None));
-        for name in [
-            "LUMEN_AGENT_HOOK_TOKEN",
-            "LUMEN_ASKPASS",
-            "LUMEN_REMOTE_PASSWORD",
-        ] {
-            assert!(removed(name), "{name}");
-        }
-        assert!(!removed("LUMEN_GITEA_TOKEN"), "explicitly given");
-        for name in [
-            "ANTHROPIC_API_KEY",
-            "OPENAI_API_KEY",
-            "LUMEN_IPC_TOKEN",
-            "PATH",
-        ] {
-            assert!(!removed(name), "{name} is the user's");
-        }
-    }
 
     #[test]
     fn installed_variables_follow_the_working_directory() {

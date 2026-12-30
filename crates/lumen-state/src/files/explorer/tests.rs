@@ -3,12 +3,12 @@ use std::fs;
 
 use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 
-use super::super::git_status::{GitMark, GitRead};
 use super::view::{OpenInApp, SelectMode};
 use crate::State;
+use lumen_git::status::{GitMark, GitRead};
 
-fn scratch(tag: &str) -> (State, lumen_core::testutil::TestDir) {
-    let root = lumen_core::testutil::TestDir::with_prefix("lumen-explorer", tag);
+fn scratch(tag: &str) -> (State, lumen_common::testutil::TestDir) {
+    let root = lumen_common::testutil::TestDir::with_prefix("lumen-explorer", tag);
     let workspace = root.join("workspace");
     fs::create_dir_all(&workspace).expect("workspace dir");
     let mut state = State::new_with_data_dir(root.join("data"));
@@ -18,7 +18,7 @@ fn scratch(tag: &str) -> (State, lumen_core::testutil::TestDir) {
 }
 
 fn wait(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-    lumen_core::testutil::wait_for("the explorer", || {
+    lumen_common::testutil::wait_for("the explorer", || {
         state.tick();
         done(state)
     });
@@ -53,13 +53,13 @@ fn type_text(state: &mut State, text: &str) {
 #[test]
 fn dotfiles_and_git_ignored_toggle_and_dim() {
     let (mut state, _root) = scratch("visibility");
-    let ws = state.cwd.clone();
+    let ws = state.ws.cwd.clone();
     fs::write(ws.join("keep.rs"), "fn main() {}").unwrap();
     fs::write(ws.join(".env"), "SECRET=1").unwrap();
     fs::write(ws.join("ignored.log"), "log").unwrap();
     state.reload_files();
     wait_rows(&mut state, &["keep.rs", ".env", "ignored.log"]);
-    state.tree.explorer.git = GitRead {
+    state.files.tree.explorer.git = GitRead {
         marks: std::collections::HashMap::from([("keep.rs".to_owned(), GitMark::Modified)]),
         ignored: HashSet::from(["ignored.log".to_owned()]),
     };
@@ -103,7 +103,7 @@ fn dotfiles_and_git_ignored_toggle_and_dim() {
 #[test]
 fn inline_new_rename_and_undo_redo_round_trip() {
     let (mut state, _root) = scratch("inline");
-    let ws = state.cwd.clone();
+    let ws = state.ws.cwd.clone();
     wait_rows(&mut state, &[]);
     state.start_inline_new("", false);
     assert!(state.files_text_input_active());
@@ -143,7 +143,7 @@ fn inline_new_rename_and_undo_redo_round_trip() {
 #[test]
 fn multi_select_batch_delete_moves_to_trash_and_undo_redo() {
     let (mut state, _root) = scratch("batch");
-    let ws = state.cwd.clone();
+    let ws = state.ws.cwd.clone();
     fs::create_dir_all(ws.join("sub")).unwrap();
     for name in ["a.rs", "b.rs", "c.rs", "sub/d.rs"] {
         fs::write(ws.join(name), name).unwrap();

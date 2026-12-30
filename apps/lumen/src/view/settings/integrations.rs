@@ -3,8 +3,12 @@
 //! (URL, account, token), the connection test result with scopes and rate limit, the saved accounts and,
 //! where the host supports it, device or browser sign-in.
 
-use crate::view::theme::{FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, RADIUS_PILL};
-use lumen_integrations::accounts::Provider;
+use crate::theme_tokens::HAIRLINE;
+use crate::view::theme::ICON_LG;
+use crate::view::theme::{
+    FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, SPACE_MD, SPACE_XL,
+};
+use lumen_integrations::accounts::{FieldKind, Provider, SignIn};
 
 use crate::state::{IntegrationAccountRow, IntegrationChip as Chip, SettingsField};
 use crate::view::prelude::*;
@@ -15,7 +19,8 @@ use crate::view::settings::rows::{
     settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{control_border, dim, fg_text, green, over, red, wash};
+use crate::view::theme::{control_border, dim, fg_text, green, red};
+use crate::view::widgets::chip::{Chip as StatusChip, ChipTone};
 
 /// Height of a provider row (reference: 57px pitch including the divider).
 const ROW_H: f32 = 57.0;
@@ -38,7 +43,7 @@ fn brand_color(provider: Provider) -> Color {
     }
 }
 
-fn chip_color(chip: Chip) -> Color {
+fn connection_color(chip: Chip) -> Color {
     match chip {
         Chip::Connected => green(),
         Chip::Rejected | Chip::Unreachable => red(),
@@ -48,53 +53,24 @@ fn chip_color(chip: Chip) -> Color {
 }
 
 /// The widest status chip any provider shows.
-fn chip_column_width(state: &State) -> f32 {
+fn connection_column_width(state: &State) -> f32 {
     Provider::ALL
         .into_iter()
-        .map(|provider| chip_width(&tr(state.integrations().chip(provider).label())))
+        .map(|provider| connection_width(&tr(state.integrations().chip(provider).label())))
         .fold(0.0, f32::max)
 }
 
-fn chip_width(text: &str) -> f32 {
+fn connection_width(text: &str) -> f32 {
     crate::view::text::text_width_px_weight(text, FS_SMALL, lumen_framework::FontWeight::Medium)
         + 29.0
 }
 
-fn chip(chip: Chip) -> El {
+fn connection_chip(chip: Chip) -> El {
     let text = tr(chip.label());
-    let color = chip_color(chip);
-    let text_w = crate::view::text::text_width_px_weight(
-        &text,
-        FS_SMALL,
-        lumen_framework::FontWeight::Medium,
-    ) + 1.0;
-    row()
-        .size(Size::Fixed(text_w + 28.0), Size::Fixed(24.0))
-        .radius(RADIUS_PILL)
-        .border(over(color, t().card), 1.0)
-        .fill(wash(color, 24))
-        .center()
-        .child(
-            El::text(text, FS_SMALL, color)
-                .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-        )
-}
-
-fn provider_description(provider: Provider) -> &'static str {
-    match provider {
-        Provider::GitHub => "GitHub authentication via the gh CLI.",
-        Provider::GitLab => "GitLab authentication via the glab CLI.",
-        Provider::Bitbucket => {
-            "Bitbucket Cloud authentication with a saved API token or environment variables."
-        }
-        Provider::AzureDevOps => {
-            "Azure DevOps Repos authentication via token environment variables."
-        }
-        Provider::Gitea => "Gitea authentication via API token environment variables.",
-        Provider::Linear => "Connect Linear to browse and link issues.",
-        Provider::Jira => "Connect Jira Cloud or update Jira API token credentials.",
-    }
+    StatusChip::new(&text)
+        .tone(ChipTone::Tint(connection_color(chip)))
+        .width(connection_width(&text))
+        .view()
 }
 
 fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider) -> El {
@@ -103,31 +79,38 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let status = ui.chip(provider);
     let name = provider.label();
     let status_label = tr(status.label());
-    let description = tr(provider_description(provider));
+    let description = tr(provider.spec().description);
     let key = format!("{kp}settings.integrations.row.{}", provider.id());
     let w = cols.content_w;
     // Everything left of the status chip and the chevron; the description is cut with an
     // ellipsis only when even that is too narrow.
     // One status column as wide as the longest status, so chips and chevrons line up.
-    let chip_w = chip_column_width(state);
+    let chip_w = connection_column_width(state);
     let text_w = (w - ICON_XL - 16.0 - chip_w - 4.0 * 12.0 - 8.0).max(140.0);
     // Two lines at most: the second is cut with an ellipsis, never the first.
     let mut desc_lines = crate::view::text::wrap_to_width(&description, 12.5, text_w, false);
-    if desc_lines.len() > 2 {
+    let cut = desc_lines.len() > 2;
+    if cut {
         let rest = desc_lines.split_off(1).join(" ");
-        desc_lines.push(fit_text(&rest, 12.5, text_w, false));
+        desc_lines.push(crate::view::settings::fields::fill_text(
+            &rest, 12.5, text_w,
+        ));
     }
     row()
         .key(key)
         .role("button")
-        .label(format!("{name}: {status_label}"))
+        .label(if cut {
+            format!("{name}: {status_label}. {description}")
+        } else {
+            format!("{name}: {status_label}")
+        })
         .focusable(true)
         .size(
             Size::Grow(1.0),
             Size::Fixed(ROW_H.max(37.0 + 17.0 * desc_lines.len() as f32)),
         )
         .align(Align::Center)
-        .gap(12.0)
+        .gap(SPACE_XL)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
         .child(provider_icon(provider))
         .child(
@@ -138,7 +121,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
                         Size::Fixed(21.0 + 17.0 * desc_lines.len() as f32),
                     )
                     .justify(Justify::Center)
-                    .gap(1.0)
+                    .gap(HAIRLINE)
                     .child(
                         El::text(name.to_owned(), FS_MD, fg_text())
                             .medium()
@@ -157,137 +140,25 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
             row()
                 .size(Size::Fixed(chip_w), Size::Fixed(24.0))
                 .justify(Justify::End)
-                .child(chip(status)),
+                .child(connection_chip(status)),
         )
         .child(crate::view::widgets::disclosure_chevron(
             format!("integrations.chev.{}", provider.id()),
             open,
-            16.0,
+            ICON_LG,
             dim(),
         ))
 }
 
-/// Setup form of one provider: (field, label, description, placeholder).
-type FormField = (SettingsField, &'static str, &'static str, &'static str);
-
-fn form_fields(provider: Provider) -> Vec<FormField> {
-    let url = |label, desc, placeholder| (SettingsField::IntegrationUrl, label, desc, placeholder);
-    let token = |label, desc| {
-        (
-            SettingsField::IntegrationToken,
-            label,
-            desc,
-            "Paste the token",
-        )
-    };
-    match provider {
-        Provider::GitHub => vec![
-            url(
-                "Enterprise URL",
-                "Leave empty for github.com, or enter your enterprise host.",
-                "https://github.internal",
-            ),
-            token(
-                "Personal access token",
-                "Stored in the secret store. Optional when the gh CLI is signed in.",
-            ),
-            (
-                SettingsField::IntegrationClientId,
-                "OAuth app client id",
-                "For device sign-in without a token: your OAuth app (device flow enabled).",
-                "Iv1.…",
-            ),
-        ],
-        Provider::GitLab => vec![
-            url(
-                "GitLab URL",
-                "Leave empty for gitlab.com, or enter your self-managed host.",
-                "https://gitlab.internal",
-            ),
-            token(
-                "Personal access token",
-                "Scope api. Stored in the secret store. The glab CLI keeps working on its own.",
-            ),
-            (
-                SettingsField::IntegrationClientId,
-                "OAuth application id",
-                "For device sign-in (GitLab 17.2+): an application with the device flow enabled.",
-                "application id",
-            ),
-        ],
-        Provider::Bitbucket => vec![
-            (
-                SettingsField::IntegrationWorkspace,
-                "Workspace",
-                "The workspace slug in bitbucket.org/<workspace>/<repository>.",
-                "my-workspace",
-            ),
-            (
-                SettingsField::IntegrationUser,
-                "Email or username",
-                "Needed for an API token or app password. Leave empty for a bearer access token.",
-                "you@company.internal",
-            ),
-            token(
-                "API token or access token",
-                "Needs read and write access to pull requests.",
-            ),
-        ],
-        Provider::AzureDevOps => vec![
-            (
-                SettingsField::IntegrationWorkspace,
-                "Organization",
-                "The organization in dev.azure.com/<organization>.",
-                "my-org",
-            ),
-            (
-                SettingsField::IntegrationProject,
-                "Project",
-                "Default project when a remote does not name one.",
-                "my-project",
-            ),
-            token(
-                "Personal access token",
-                "Needs Code (read and write). The API version is negotiated automatically.",
-            ),
-        ],
-        Provider::Gitea => vec![
-            url(
-                "Server URL",
-                "Your Gitea or Forgejo host. Remotes on this host use it for pull requests.",
-                "https://git.internal",
-            ),
-            token(
-                "Access token",
-                "Needs repository read and write. Sent only to this host.",
-            ),
-        ],
-        Provider::Linear => vec![
-            token(
-                "API key",
-                "Create one under Linear settings, API. Stored in the secret store.",
-            ),
-            (
-                SettingsField::IntegrationClientId,
-                "OAuth client id",
-                "Optional: sign in through the browser with your own Linear OAuth app instead.",
-                "client id",
-            ),
-        ],
-        Provider::Jira => vec![
-            url(
-                "Site URL",
-                "Jira Cloud (https://you.atlassian.net) or your own server.",
-                "https://you.atlassian.net",
-            ),
-            (
-                SettingsField::IntegrationUser,
-                "Email",
-                "Atlassian account email. Leave empty on Server/Data Center, which uses a personal access token.",
-                "you@company.internal",
-            ),
-            token("API token", "From id.atlassian.com, security, API tokens."),
-        ],
+/// The settings input behind one form field.
+const fn input(kind: FieldKind) -> SettingsField {
+    match kind {
+        FieldKind::Url => SettingsField::IntegrationUrl,
+        FieldKind::Token => SettingsField::IntegrationToken,
+        FieldKind::ClientId => SettingsField::IntegrationClientId,
+        FieldKind::Workspace => SettingsField::IntegrationWorkspace,
+        FieldKind::User => SettingsField::IntegrationUser,
+        FieldKind::Project => SettingsField::IntegrationProject,
     }
 }
 
@@ -314,7 +185,7 @@ fn secret_field(
         .fill(control_fill())
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
         .on_press(move |s: &mut State| s.settings_focus_field(field))
         .child(El::text(dots, FS_MD, fg_text()))
@@ -347,20 +218,16 @@ fn account_row(
         )
         .label(crate::view::i18n::tr_args(
             "korean.settings.use",
-            &[("account", crate::state::i18n::Arg::Str(&account.label))],
+            &[("account", lumen_i18n::Arg::Str(&account.label))],
         ))
     };
     row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
-            El::text(
-                fit_text(&title, 14.0, text_w, false).to_string(),
-                FS_MD,
-                fg_text(),
-            )
-            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+            El::text(fit_text(&title, 14.0, text_w, false), FS_MD, fg_text())
+                .size(Size::Fixed(text_w), Size::Fixed(20.0)),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(control)
@@ -372,18 +239,20 @@ fn status_text(state: &State, provider: Provider) -> String {
     if !info.user.is_empty() {
         parts.push(format!("{} {}", tr("Signed in as"), info.user));
     } else if info.cli_authed {
-        parts.push(tr("Signed in through the CLI").to_string());
+        parts.push(tr("Signed in through the CLI"));
     }
     if !info.scopes.is_empty() {
         parts.push(format!("{}: {}", tr("Scopes"), info.scopes.join(", ")));
-    } else if provider == Provider::GitHub && !info.user.is_empty() {
-        parts.push(tr("Scopes: not reported (fine-grained token)").to_string());
+    } else if let Some(note) = provider.spec().unreported_scopes
+        && !info.user.is_empty()
+    {
+        parts.push(tr(note));
     }
     if !info.rate.is_empty() {
         parts.push(format!("{}: {}", tr("Rate limit"), info.rate));
     }
     if !info.detail.is_empty() {
-        parts.push(info.detail.clone());
+        parts.push(info.detail);
     }
     parts.join(" · ")
 }
@@ -395,13 +264,20 @@ fn form_rows(state: &State, cols: SettingsCols, kp: &str, provider: Provider) ->
     let mut out = Vec::new();
     let field_w = 280.0_f32.min((cols.content_w - 24.0).max(120.0));
     let ui = state.integrations();
-    for (field, label, desc, placeholder) in form_fields(provider) {
-        let control = if field == SettingsField::IntegrationToken {
+    let spec = provider.spec();
+    for part in spec.fields {
+        let (field, placeholder) = (input(part.kind), part.placeholder);
+        let control = if part.kind == FieldKind::Token {
             secret_field(state, kp, field, placeholder, field_w)
         } else {
             text_field(state, kp, field, placeholder, field_w)
         };
-        out.push(settings_action_row(cols, label, desc, vec![control]));
+        out.push(settings_action_row(
+            cols,
+            part.label,
+            part.help,
+            vec![control],
+        ));
     }
     let id = provider.id();
     let mut buttons: Vec<El> = vec![action_button(
@@ -434,32 +310,30 @@ fn form_rows(state: &State, cols: SettingsCols, kp: &str, provider: Provider) ->
             move |s: &mut State| s.integrations_disconnect(provider),
         ));
     }
-    if provider == Provider::GitHub {
-        buttons.push(action_button(
-            state,
-            kp,
-            "integrations.cli.github",
-            "Use gh token",
-            |s: &mut State| s.integrations_use_cli(Provider::GitHub),
-        ));
-    }
-    if matches!(provider, Provider::GitHub | Provider::GitLab) {
-        buttons.push(action_button(
-            state,
-            kp,
-            &format!("integrations.device.{id}"),
-            "Sign in with device code",
-            move |s: &mut State| s.integrations_device_start(provider),
-        ));
-    }
-    if provider == Provider::Linear {
-        buttons.push(action_button(
-            state,
-            kp,
-            "integrations.oauth.linear",
-            "Sign in with Linear",
-            |s: &mut State| s.integrations_linear_oauth(),
-        ));
+    for sign_in in spec.sign_in {
+        buttons.push(match sign_in {
+            SignIn::CliToken => action_button(
+                state,
+                kp,
+                &format!("integrations.cli.{id}"),
+                "Use gh token",
+                move |s: &mut State| s.integrations_use_cli(provider),
+            ),
+            SignIn::DeviceCode => action_button(
+                state,
+                kp,
+                &format!("integrations.device.{id}"),
+                "Sign in with device code",
+                move |s: &mut State| s.integrations_device_start(provider),
+            ),
+            SignIn::LinearOAuth => action_button(
+                state,
+                kp,
+                "integrations.oauth.linear",
+                "Sign in with Linear",
+                |s: &mut State| s.integrations_linear_oauth(),
+            ),
+        });
     }
     let prefs = state.pane_prefs();
     let shown_in_tasks: Option<(bool, SetShown)> = match provider {
@@ -496,7 +370,7 @@ fn form_rows(state: &State, cols: SettingsCols, kp: &str, provider: Provider) ->
     ));
     if let Some(device) = ui.device().filter(|d| d.provider == provider) {
         let code = if device.user_code.is_empty() {
-            tr("Waiting for the browser").to_string()
+            tr("Waiting for the browser")
         } else {
             format!("{} {}", tr("Enter this code:"), device.user_code)
         };
@@ -527,7 +401,7 @@ fn form_rows(state: &State, cols: SettingsCols, kp: &str, provider: Provider) ->
         ));
     }
     let accounts = ui.accounts(provider);
-    if accounts.len() > 1 || (accounts.len() == 1 && provider != Provider::GitHub) {
+    if accounts.len() > 1 || (accounts.len() == 1 && spec.lone_account_row) {
         for account in &accounts {
             out.push(account_row(state, kp, cols, provider, account));
         }
@@ -542,7 +416,7 @@ fn form_rows(state: &State, cols: SettingsCols, kp: &str, provider: Provider) ->
     out
 }
 
-pub(super) fn integrations_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn integrations_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = Vec::new();
     for (title, desc, review) in [
         (

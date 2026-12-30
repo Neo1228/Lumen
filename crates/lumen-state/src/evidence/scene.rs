@@ -37,10 +37,19 @@ impl State {
             ToolStatus::Error,
             "exit code: 101\ntest result: FAILED. 11 passed; 1 failed",
         );
-        let _ = fs::remove_file(ledger_path(&self.data_dir, session));
-        self.evidence.cache.get_mut().remove(session);
+        let _ = fs::remove_file(ledger_path(&self.host.data_dir, session));
+        self.chat.evidence.cache.get_mut().remove(session);
         self.evidence_prompt(session, PROMPT, "openai", "gpt-large");
-        self.evidence_usage(session, "gpt-small", "explore", 18_400, 900, 12_000, 0.0041);
+        self.evidence_usage(
+            session,
+            "gpt-small",
+            "explore",
+            18_400,
+            900,
+            12_000,
+            0,
+            0.0041,
+        );
         self.evidence_tool(session, &edit);
         self.evidence_file(
             session,
@@ -65,12 +74,26 @@ impl State {
             },
         );
         self.evidence_tool(session, &test);
-        self.evidence_usage(session, "gpt-large", "turn", 42_300, 1_800, 30_000, 0.0712);
+        self.evidence_usage(
+            session,
+            "gpt-large",
+            "turn",
+            42_300,
+            1_800,
+            30_000,
+            4_000,
+            0.0712,
+        );
         self.evidence_reply(session, REPLY, true);
         let mut reply = crate::model::Msg::assistant(REPLY);
         reply.tools = vec![edit, test];
         reply.worked_secs = Some(48);
-        self.sessions = vec![crate::model::Session {
+        reply.tokens = 62_700;
+        reply.cached_tokens = 42_000;
+        reply.cache_write_tokens = 4_000;
+        reply.cost_usd = 0.0753;
+        crate::cost::add_detail(&mut reply, 2_700, Some(lumen_provider::Purpose::Compaction));
+        self.chats.sessions = vec![crate::model::Session {
             id: session.to_owned(),
             parent_id: None,
             title: "Upload retry".to_owned(),
@@ -80,7 +103,7 @@ impl State {
             updated: now_secs(),
             unread: false,
         }];
-        self.active = 0;
+        self.chats.active = 0;
         self.sync_open_tabs();
         // Captures must not show when they were taken.
         self.freeze_evidence_times(session);
@@ -90,8 +113,8 @@ impl State {
     pub(crate) fn scene_evidence_run(&mut self) {
         let ko = self.lang() == crate::Language::Ko;
         let session = "orchestration-r-91c2";
-        let _ = fs::remove_file(ledger_path(&self.data_dir, session));
-        self.evidence.cache.get_mut().remove(session);
+        let _ = fs::remove_file(ledger_path(&self.host.data_dir, session));
+        self.chat.evidence.cache.get_mut().remove(session);
         for (number, english, korean, command, passed, by) in [
             (
                 1,
@@ -141,7 +164,7 @@ impl State {
     }
 
     fn freeze_evidence_times(&mut self, session: &str) {
-        let path = ledger_path(&self.data_dir, session);
+        let path = ledger_path(&self.host.data_dir, session);
         let text: String = read_records(&path)
             .into_iter()
             .filter_map(|(mut record, _)| {
@@ -151,6 +174,6 @@ impl State {
             .map(|line| line + "\n")
             .collect();
         let _ = lumen_core::fsutil::write_private(&path, text);
-        self.evidence.cache.get_mut().remove(session);
+        self.chat.evidence.cache.get_mut().remove(session);
     }
 }

@@ -1,17 +1,21 @@
 //! The chat transcript: the scrolled column of messages (built lazily from the layout memo in [`layout`]), the jump-to-latest button and the per-message item builders.
 
+use crate::theme_tokens::SPACE_6XL;
+use crate::view::theme::ICON_SM;
 pub(super) mod blocks;
 pub(super) mod code;
 pub(super) mod code_block;
 pub(super) mod estimate;
 pub(super) mod find_bar;
 pub(super) mod inline;
+pub(super) mod landing;
 pub(super) mod layout;
 pub(super) mod mermaid_block;
 pub(super) mod messages;
 pub(super) mod metrics;
 pub(super) mod rollup;
 pub(super) mod select;
+mod starters;
 pub(super) mod subagents;
 pub(super) mod table;
 pub(super) mod tool_card;
@@ -20,9 +24,9 @@ pub(super) mod tooltip;
 pub(super) mod window;
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{Msg, RoleKind, Session};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::chat::blocks::InChat;
 use crate::view::chat::code_block::Owner;
 use crate::view::chat::layout::{ScrollSource, TranscriptLayout};
@@ -45,6 +49,7 @@ use crate::view::widgets::{
 };
 use crate::view::worker::subagent_row;
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 pub(super) fn transcript_row(
     state: &State,
@@ -201,7 +206,7 @@ fn transcript_column_scrolled(
         .role("list")
         .label(tr("chat.transcript"))
         .size(Size::Fixed(chat_w), Size::Fixed(height))
-        .padding(edges(0.0, 40.0, 0.0, 32.0))
+        .padding(edges(0.0, SPACE_6XL + SPACE_MD, 0.0, SPACE_6XL))
         .clip()
         .children(children);
     if show_jump && effective_scroll > 48.0 {
@@ -230,7 +235,7 @@ fn transcript_column_scrolled(
                         1.0,
                     )
                     .radius(RADIUS_2XL)
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .center()
                     .child(El::icon(
                         icons::svg(AppIcon::ArrowDown),
@@ -555,11 +560,14 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
     let empty = session.messages.is_empty()
         && state.pending_approvals().is_empty()
         && state.agents().is_empty();
-    let landing = empty && crate::view::sidebar_home_parts::landing::wanted(state);
+    let landing = empty && landing::wanted(state);
     if landing {
-        items.push(crate::view::sidebar_home_parts::landing::no_project_landing(state, chat_w));
+        items.push(landing::no_project_landing(state, chat_w));
     }
-    if empty && !landing {
+    let first_steps = state.starter_tasks();
+    if empty && !landing && !first_steps.is_empty() {
+        items.push(starters::item(state, chat_w, first_steps));
+    } else if empty && !landing {
         // `native-chat-empty-state.ts:10-17`, `NativeChatEmptyState.tsx:66-92`: a 48px icon disc,
         // a 14px medium title and a 12px muted line.
         let heading = tr("chat.empty.heading");
@@ -568,7 +576,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
         let mut intro = col()
             .size(Size::Grow(1.0), Size::Fixed(180.0))
             .center()
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 row()
                     .size(Size::Fixed(48.0), Size::Fixed(48.0))
@@ -611,13 +619,13 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 .checked(expanded)
                 .size(Size::Fixed(chat_w), Size::Fixed(28.0))
                 .radius(crate::view::theme::RADIUS_MD)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.toggle_details("background-tasks".into()))
                 .child(crate::view::widgets::disclosure_chevron(
                     "subagents.toggle.chevron",
                     expanded,
-                    12.0,
+                    ICON_SM,
                     dim(),
                 ))
                 .child(fixed_label_medium(&label, FS_LABEL, fg_text(), 18.0))
@@ -647,7 +655,7 @@ pub(super) fn system_item(msg: &Msg, chat_w: f32) -> (f32, El) {
     let h = lines.len() as f32 * 20.0 + 16.0;
     let mut col_el = col()
         .size(Size::Grow(1.0), Size::Fixed(h))
-        .padding(Edges::xy(8.0, 8.0))
+        .padding(Edges::xy(SPACE_MD, SPACE_MD))
         .gap(0.0);
     for line in lines.iter() {
         col_el = col_el.child(El::text(line.clone(), FS_LABEL, muted()).height(Size::Fixed(20.0)));

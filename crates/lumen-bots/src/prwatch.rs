@@ -10,11 +10,11 @@ use crate::model::{Bot, SeenPr};
 use crate::secrets::{SERVICE, SecretStore, account};
 
 /// The public GitHub API.
-pub const DEFAULT_ENDPOINT: &str = "https://api.github.com";
+pub(crate) const DEFAULT_ENDPOINT: &str = "https://api.github.com";
 /// Most open pull requests read per repository.
-pub const PER_REPO_CAP: usize = 50;
+pub(crate) const PER_REPO_CAP: usize = 50;
 /// Most pull requests remembered between polls.
-pub const SEEN_CAP: usize = 400;
+pub(crate) const SEEN_CAP: usize = 400;
 /// Most pages of one repository read per poll.
 const MAX_PAGES: usize = 4;
 
@@ -92,7 +92,7 @@ pub struct RemotePr {
 
 /// Parse a GitHub `GET /repos/{owner}/{repo}/pulls` response body.
 #[must_use]
-pub fn parse_pulls(body: &Value) -> Vec<RemotePr> {
+pub(crate) fn parse_pulls(body: &Value) -> Vec<RemotePr> {
     let Some(items) = body.as_array() else {
         return Vec::new();
     };

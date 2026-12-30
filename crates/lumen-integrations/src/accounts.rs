@@ -13,8 +13,11 @@ use lumen_core::timeutil::now_secs;
 
 use crate::oauth::CodeFlow;
 
+mod spec;
+pub use spec::{Field, FieldKind, ProviderSpec, SignIn, Unconnected};
+
 /// Name of the account book inside the data directory.
-pub const BOOK_FILE: &str = "integrations.json";
+pub(crate) const BOOK_FILE: &str = "integrations.json";
 /// Most accounts kept.
 const MAX_ACCOUNTS: usize = 64;
 /// Largest account book read, in bytes.
@@ -275,7 +278,7 @@ impl AccountBook {
 
     /// The account of `provider` whose host equals `host` (a remote's host).
     #[must_use]
-    pub fn for_host(&self, provider: Provider, host: &str) -> Option<&Account> {
+    pub(crate) fn for_host(&self, provider: Provider, host: &str) -> Option<&Account> {
         let host = host.to_ascii_lowercase();
         self.of(provider).find(|account| {
             let configured = account.host();
@@ -535,7 +538,7 @@ pub fn install_source(source: Arc<dyn CredentialSource>) {
 
 /// The code host a connected account names `host`.
 #[must_use]
-pub fn provider_for_host(host: &str) -> Option<Provider> {
+pub(crate) fn provider_for_host(host: &str) -> Option<Provider> {
     let guard = SOURCE.get()?.read().ok()?;
     guard.as_ref()?.provider_for_host(host)
 }
@@ -561,8 +564,8 @@ mod tests {
         }
     }
 
-    fn dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-acct", name)
+    fn dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-acct", name)
     }
 
     #[test]

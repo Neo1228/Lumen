@@ -8,7 +8,7 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::time::Instant;
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::{Value, json};
 
 use super::{McpProxyGates, McpProxyOptions, run_mcp_proxy};

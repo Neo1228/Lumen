@@ -2,7 +2,6 @@
 //! shows its ours, optional base and theirs sides, with actions that accept either side or both.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     CONFLICT_HEAD_H, CONFLICT_LINE_H, ConflictChoice, ConflictLoad, ConflictRow, ConflictView,
     ScmKind,
@@ -18,7 +17,9 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::{FS_3XS, ICON_SM};
+use crate::view::theme::{
+    FS_3XS, ICON_SM, SPACE_2XL, SPACE_2XS, SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+};
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
     divider_strong, edges, fg_text, inspector_surface, muted, over,
@@ -26,6 +27,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };
+use lumen_i18n::Arg;
 
 use super::super::source_control::git_color;
 
@@ -114,7 +116,7 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
                     Size::Fixed(text_width(&counter, FS_TINY, false) + COUNTER_PAD_X_PX),
                     Size::Fixed(LINE_H_SMALL),
                 )
-                .padding(edges(8.0, 0.0, 0.0, 0.0)),
+                .padding(edges(SPACE_MD, 0.0, 0.0, 0.0)),
         )
         .child(spacer());
     let conflict_files = state.conflict_paths();
@@ -240,8 +242,8 @@ fn header_action(state: &State, key: &str, label: &str) -> El {
 fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(16.0, 24.0, 16.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_2XL, SPACE_4XL, SPACE_2XL, 0.0))
+        .gap(SPACE_XS)
         .child(
             El::text(text, FS_SMALL, fg_text())
                 .medium()
@@ -357,8 +359,8 @@ impl Ctx<'_> {
         let number = format!("{:>5}", line + 1);
         row()
             .size(Size::Fixed(self.width), Size::Fixed(CONFLICT_LINE_H))
-            .padding(edges(8.0, 0.0, 12.0, 0.0))
-            .gap(6.0)
+            .padding(edges(SPACE_MD, 0.0, SPACE_XL, 0.0))
+            .gap(SPACE_SM)
             .align(Align::Center)
             .key(format!("scm.conflict.line.{index}"))
             .child(El::mono(number, FS_MICRO, dim()).size(Size::Fixed(gutter_w), Size::Fixed(16.0)))
@@ -408,7 +410,7 @@ impl Ctx<'_> {
             .fill(mix_alpha(t().muted_foreground, 8.0, 255))
             .border(over(t().border, inspector_surface()), 1.0)
             .radius(RADIUS_MD)
-            .padding(edges(8.0, 8.0, 8.0, 8.0))
+            .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
             .gap(0.0)
             .clip();
         let title = tr_args(
@@ -421,7 +423,7 @@ impl Ctx<'_> {
         card = card.child(
             row()
                 .size(Size::Fixed(content_w), Size::Fixed(18.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(El::icon(
                     icons::svg(AppIcon::ShieldQuestion),
@@ -474,7 +476,7 @@ impl Ctx<'_> {
         let resolving = self.view.resolving;
         let mut actions = row()
             .size(Size::Fixed(content_w), Size::Fixed(26.0))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center)
             .justify(Justify::End);
         for (choice, suffix) in [
@@ -482,7 +484,7 @@ impl Ctx<'_> {
             (ConflictChoice::Theirs, "theirs"),
             (ConflictChoice::Both, "both"),
         ] {
-            let label = crate::state::i18n::tr_source(choice.label());
+            let label = lumen_i18n::tr_source(choice.label());
             let label = label.as_str();
             let key = format!("scm.conflict.{block_index}|{suffix}");
             let hovered = is_hovered(self.state, &key) && !resolving;
@@ -514,7 +516,7 @@ impl Ctx<'_> {
         card = card.child(actions);
         row()
             .size(Size::Fixed(self.width), Size::Fixed(height))
-            .padding(edges(8.0, 2.0, 8.0, 2.0))
+            .padding(edges(SPACE_MD, SPACE_2XS, SPACE_MD, SPACE_2XS))
             .child(card)
     }
 }

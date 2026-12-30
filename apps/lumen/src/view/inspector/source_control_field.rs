@@ -8,7 +8,7 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::theme::{
-    FS_SMALL, RADIUS_MD, dim, edges, fg_text, inspector_surface, muted, over,
+    FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text, inspector_surface, muted, over,
 };
 use lumen_core::textfield::wrap::layout;
 
@@ -210,7 +210,7 @@ pub(super) fn scm_text_field_rows(
         .fill(field_fill())
         .border(border, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(8.0, FIELD_PAD_Y, 8.0, FIELD_PAD_Y))
+        .padding(edges(SPACE_MD, FIELD_PAD_Y, SPACE_MD, FIELD_PAD_Y))
         .on_press(move |s: &mut State| s.scm_focus_field(field))
         .child(body);
     (el, rows)
@@ -276,7 +276,7 @@ pub(super) fn scm_filter_field_labeled(
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 6.0, 8.0, 6.0))
+        .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
         .on_press(|s: &mut State| s.scm_focus_field(ScmField::Filter))
         .child(body)
 }

@@ -77,22 +77,7 @@ fn protocol_for(scheme: &str) -> Option<ProxyProtocol> {
 }
 
 fn percent_decode(raw: &str) -> String {
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && let Some(hex) = raw.get(i + 1..i + 3)
-            && let Ok(value) = u8::from_str_radix(hex, 16)
-        {
-            out.push(value);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8_lossy(&crate::percent::decode_lenient(raw)).into_owned()
 }
 
 fn parse(url: &str) -> Result<Parsed, ProxyUrlError> {
@@ -153,7 +138,7 @@ pub fn validate_url(value: &str) -> Result<(), ProxyUrlError> {
 
 /// Split a bypass list on `;`, `,` and newlines, trim each rule and drop empties.
 #[must_use]
-pub fn split_bypass(value: &str) -> Vec<String> {
+pub(crate) fn split_bypass(value: &str) -> Vec<String> {
     value
         .chars()
         .take(BYPASS_MAX_LEN)

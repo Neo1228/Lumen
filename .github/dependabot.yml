@@ -7,6 +7,13 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "build(deps)"
+    # Wait before taking a new release: a compromised one is usually pulled within days.
+    # Security updates skip the cooldown.
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 3
     ignore:
       # 0.14 drops abstract unix sockets and duplicates the 0.13 that winit, arboard and
       # enigo still use. Remove this rule when they move.
@@ -23,6 +30,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Only `default-days` is supported for actions. Third-party actions are pinned to commit
+    # SHAs; Dependabot moves the pin and its version comment together.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "ci(deps)"
     ignore:

@@ -7,12 +7,15 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use super::depth::{DepthRead, HistoryLoad};
-use super::read::{git_text, parse_name_status, parse_numstat};
-use super::{ScmArea, ScmEntry, ScmKind, ScmMenu};
+use super::ScmMenu;
+use super::history::DepthRead;
 use crate::State;
 use crate::checkpoints::FileAction;
-use crate::git::DiffSource;
+use lumen_git::diff::DiffSource;
+use lumen_git::scm::git_text;
+use lumen_git::scm::history::HistoryLoad;
+use lumen_git::scm::{ScmArea, ScmEntry, ScmKind};
+use lumen_git::scm::{parse_name_status, parse_numstat};
 
 /// The object name of the empty tree: the left side of a range that starts at a root commit.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -256,7 +259,7 @@ impl State {
 
     /// The latest checkpoint turn of the active session that changed files in this workspace.
     pub fn last_changed_turn(&self) -> Option<&crate::checkpoints::CheckpointTurn> {
-        let workspace = self.cwd.to_string_lossy();
+        let workspace = self.ws.cwd.to_string_lossy();
         self.checkpoint_turns()
             .into_iter()
             .rev()
@@ -275,7 +278,7 @@ impl State {
                     path: file.path.clone(),
                     old_path: None,
                     area: ScmArea::Branch,
-                    kind: turn_file_kind(&file.action),
+                    kind: turn_file_kind(file.action),
                     counts: Some((file.added, file.removed)),
                     conflict: None,
                 })
@@ -437,13 +440,13 @@ impl State {
     pub fn scm_area_label(&self, area: ScmArea) -> String {
         match (&self.scm.scope, area) {
             (ChangeScope::Range { .. }, ScmArea::Branch) => {
-                crate::i18n::tr("scm.scope.section_range")
+                lumen_i18n::tr("scm.scope.section_range")
             }
-            (ChangeScope::LastTurn, ScmArea::Branch) => crate::i18n::tr("git.scope.section_turn"),
+            (ChangeScope::LastTurn, ScmArea::Branch) => lumen_i18n::tr("git.scope.section_turn"),
             (ChangeScope::LastCommit | ChangeScope::Commit(_), ScmArea::Branch) => {
-                crate::i18n::tr("scm.scope.section_commit")
+                lumen_i18n::tr("scm.scope.section_commit")
             }
-            _ => crate::i18n::tr_source(area.label()),
+            _ => lumen_i18n::tr_source(area.label()),
         }
     }
 
@@ -463,7 +466,7 @@ impl State {
     }
 }
 
-fn turn_file_kind(action: &FileAction) -> ScmKind {
+fn turn_file_kind(action: FileAction) -> ScmKind {
     match action {
         FileAction::Added => ScmKind::Added,
         FileAction::Modified => ScmKind::Modified,

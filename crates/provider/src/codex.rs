@@ -6,7 +6,8 @@ use serde_json::Value;
 use crate::config::{
     DETAIL_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt, truncate_bytes, truncate_chars,
 };
-use crate::emit::{cancelled, check_cancel, fail, refuse_unapprovable};
+use crate::decide::{Decision, decide};
+use crate::emit::{cancelled, check_cancel, fail, unapprovable};
 use crate::openai::MAX_RESPONSE_BYTES;
 use crate::process::StreamingChild;
 use crate::types::{
@@ -343,8 +344,11 @@ pub(crate) fn send_codex(
     if request.approval.is_some() {
         return crate::agentproto::codex::send_codex_app_server(executable, request, emit);
     }
-    if let Err(err) = refuse_unapprovable(request, "Codex") {
-        return fail(emit, err);
+    // `codex exec` runs what its sandbox allows without asking: only the read-only one of Plan
+    // mode and full access may run with nobody to ask.
+    let plan = request.mode == HarnessMode::Plan;
+    if decide(request.mode, false, plan, false) == Decision::Refuse {
+        return fail(emit, unapprovable("Codex"));
     }
     let prompt = build_prompt(&request.system, &request.messages, PROMPT_HISTORY);
     let mut cmd = lumen_common::proc::command(executable);

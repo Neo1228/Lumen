@@ -411,17 +411,14 @@ pub fn fetch_claude_limits(
         .iter()
         .map(|(name, value)| (*name, value.as_str()))
         .collect();
-    let response = match http.get(CLAUDE_USAGE_URL, &header_refs) {
-        Ok(response) => response,
-        Err(_) => {
-            return ProviderLimits::error(
-                "claude",
-                "network",
-                "Claude usage is unavailable right now.",
-                "oauth",
-                now,
-            );
-        }
+    let Ok(response) = http.get(CLAUDE_USAGE_URL, &header_refs) else {
+        return ProviderLimits::error(
+            "claude",
+            "network",
+            "Claude usage is unavailable right now.",
+            "oauth",
+            now,
+        );
     };
     match response.status {
         200..=299 => match parse_claude_usage(&response.body, credentials.plan_type.clone(), now) {
@@ -495,17 +492,14 @@ pub fn fetch_codex_limits(
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    let response = match http.get(CODEX_USAGE_URL, &header_refs) {
-        Ok(response) => response,
-        Err(_) => {
-            return ProviderLimits::error(
-                "codex",
-                "network",
-                "Codex usage is unavailable right now.",
-                "web",
-                now,
-            );
-        }
+    let Ok(response) = http.get(CODEX_USAGE_URL, &header_refs) else {
+        return ProviderLimits::error(
+            "codex",
+            "network",
+            "Codex usage is unavailable right now.",
+            "web",
+            now,
+        );
     };
     match response.status {
         200..=299 => {

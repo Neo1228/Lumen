@@ -9,16 +9,19 @@ use crate::*;
 
 fn open_in_vim(tag: &str, text: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
-    let file = state.cwd.join("note.txt");
+    let file = state.ws.cwd.join("note.txt");
     fs::write(&file, text).expect("write fixture");
     state.set_vim_mode(true);
     state.open_file("note.txt");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "note.txt")
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.path == "note.txt")
     });
     state.enter_edit_mode();
     assert!(
-        state.edit_mode && state.editor.is_some(),
+        state.code.edit_mode && state.code.editor.is_some(),
         "{}",
         state.status
     );
@@ -32,7 +35,7 @@ fn keys(state: &mut State, input: &str) {
 }
 
 fn cursor(state: &State) -> usize {
-    state.editor.as_ref().map_or(0, |editor| editor.cursor)
+    state.code.editor.as_ref().map_or(0, |editor| editor.cursor)
 }
 
 #[test]

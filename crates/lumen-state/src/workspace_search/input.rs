@@ -1,5 +1,5 @@
 //! Keys for the workspace search panel: field editing, focus cycling, result navigation and
-//! Escape. Fields track focus through `State::fields.kb_focus`, like Source Control's fields.
+//! Escape. Fields track focus through `State::composer.fields.kb_focus`, like Source Control's fields.
 
 use lumen_core::textfield::TextField;
 use lumen_input::{Chord, ChordKey, KeyInput};
@@ -56,19 +56,20 @@ impl SearchField {
 impl State {
     /// Keys the search panel owns while it is visible. `true` when consumed.
     pub(crate) fn search_panel_key(&mut self, key: &KeyInput) -> bool {
-        if !self.inspector_open || self.inspector_tab() != InspectorTab::Search {
+        if !self.layout.inspector_open || self.inspector_tab() != InspectorTab::Search {
             return false;
         }
         if let Some(field) = self.search_field_focused() {
             return self.search_field_key(field, key);
         }
-        if self.fields.kb_focus.as_deref() == Some("inspector.tab.search")
+        if self.composer.fields.kb_focus.as_deref() == Some("inspector.tab.search")
             && matches!(key, KeyInput::Text(_) | KeyInput::Enter)
         {
-            self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+            self.composer.fields.kb_focus = Some(SearchField::Query.key().to_owned());
             return self.search_field_key(SearchField::Query, key);
         }
         let on_search_control = self
+            .composer
             .fields
             .kb_focus
             .as_deref()
@@ -81,11 +82,11 @@ impl State {
             KeyInput::Down => self.search_move_active(1),
             KeyInput::Enter => self.search_open_active(),
             KeyInput::Escape => {
-                if self.search_panel.active.take().is_some() {
+                if self.files.search_panel.active.take().is_some() {
                     return true;
                 }
                 self.set_inspector_tab(InspectorTab::Files);
-                self.fields.kb_focus = None;
+                self.composer.fields.kb_focus = None;
             }
             _ => return false,
         }
@@ -116,7 +117,7 @@ impl State {
             KeyInput::Copy => {
                 if !self.search_copy(field) {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_copy"));
+                        StatusMessage::info(lumen_i18n::tr("state.msg.select_text_to_copy"));
                 }
             }
             KeyInput::Cut => {
@@ -143,9 +144,9 @@ impl State {
             return false;
         };
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
-            crate::status::copied_selection().to_owned()
+            crate::status::copied_selection()
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
         true
     }
@@ -153,7 +154,7 @@ impl State {
     fn search_enter(&mut self, field: SearchField) {
         match field {
             SearchField::Query | SearchField::Include | SearchField::Exclude => {
-                if self.search_panel.active.is_some() && field == SearchField::Query {
+                if self.files.search_panel.active.is_some() && field == SearchField::Query {
                     self.search_open_active();
                 } else {
                     self.restart_search();
@@ -167,9 +168,9 @@ impl State {
         let order: Vec<SearchField> = SearchField::KEYS
             .iter()
             .map(|(_, field)| *field)
-            .filter(|field| *field != SearchField::Replace || self.search_panel.replace_open)
+            .filter(|field| *field != SearchField::Replace || self.files.search_panel.replace_open)
             .filter(|field| {
-                self.search_panel.filters_open
+                self.files.search_panel.filters_open
                     || !matches!(field, SearchField::Include | SearchField::Exclude)
             })
             .collect();
@@ -178,7 +179,7 @@ impl State {
         };
         let next = (index as isize + step).rem_euclid(order.len() as isize) as usize;
         if let Some(next) = order.get(next) {
-            self.fields.kb_focus = Some(next.key().to_owned());
+            self.composer.fields.kb_focus = Some(next.key().to_owned());
         }
     }
 
@@ -187,42 +188,42 @@ impl State {
             self.search_field_mut(field).set_preedit("");
             return;
         }
-        if field == SearchField::Replace && self.search_panel.replace_open {
-            self.search_panel.replace_open = false;
-            self.search_panel.preview = false;
-            self.search_panel.bump_layout();
-            self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        if field == SearchField::Replace && self.files.search_panel.replace_open {
+            self.files.search_panel.replace_open = false;
+            self.files.search_panel.preview = false;
+            self.files.search_panel.bump_layout();
+            self.composer.fields.kb_focus = Some(SearchField::Query.key().to_owned());
         } else {
             // Hand keys to the result list (Up/Down/Enter) without a runtime focus target.
-            self.fields.kb_focus = Some("search.results".to_owned());
+            self.composer.fields.kb_focus = Some("search.results".to_owned());
         }
     }
 
     /// Edit a field, then re-run the search when the field shapes the query.
     fn search_edit<R>(&mut self, field: SearchField, edit: impl FnOnce(&mut TextField) -> R) -> R {
-        let before = self.search_panel.replacement.revision();
+        let before = self.files.search_panel.replacement.revision();
         let out = edit(self.search_field_mut(field));
         // A structural rewrite is computed by the scan, so its text is part of the query.
-        let rewrite_changed =
-            self.search_panel.structural && self.search_panel.replacement.revision() != before;
+        let rewrite_changed = self.files.search_panel.structural
+            && self.files.search_panel.replacement.revision() != before;
         if field != SearchField::Replace || rewrite_changed {
             self.search_after_edit();
         } else {
-            self.search_panel.bump_layout();
+            self.files.search_panel.bump_layout();
         }
         out
     }
 
     pub(crate) fn search_after_edit(&mut self) {
-        if self.search_panel.query.text().trim().is_empty() {
-            self.search_panel.scheduled = None;
+        if self.files.search_panel.query.text().trim().is_empty() {
+            self.files.search_panel.scheduled = None;
             self.cancel_search_job();
-            self.search_panel.results.clear();
-            self.search_panel.collapsed.clear();
-            self.search_panel.summary = None;
-            self.search_panel.active = None;
-            self.search_panel.phase = super::SearchPhase::Idle;
-            self.search_panel.bump_layout();
+            self.files.search_panel.results.clear();
+            self.files.search_panel.collapsed.clear();
+            self.files.search_panel.summary = None;
+            self.files.search_panel.active = None;
+            self.files.search_panel.phase = super::SearchPhase::Idle;
+            self.files.search_panel.bump_layout();
         } else {
             self.schedule_search_after_edit();
         }
@@ -286,7 +287,7 @@ impl State {
     fn paste_or_copy(&mut self, field: SearchField, cut: bool) {
         if !self.search_copy(field) {
             if !cut {
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_copy"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.msg.select_text_to_copy"));
             }
             return;
         }

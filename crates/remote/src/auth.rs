@@ -1,19 +1,13 @@
 //! Credential checks for the SSH handler.
 
+use lumen_common::secrets::constant_time_eq;
 use std::sync::Arc;
 
 use russh::keys::PublicKey;
 
-pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |diff, (l, r)| diff | (l ^ r)) == 0
-}
-
 #[derive(Clone)]
 pub(crate) struct AuthData {
-    authorized: Arc<Vec<PublicKey>>,
+    authorized: Arc<[PublicKey]>,
     password: Option<Arc<str>>,
 }
 
@@ -21,7 +15,7 @@ impl AuthData {
     /// An empty password is "no password": it must never let a blank login through.
     pub(crate) fn new(authorized: Vec<PublicKey>, password: Option<String>) -> Self {
         Self {
-            authorized: Arc::new(authorized),
+            authorized: Arc::from(authorized),
             password: password.filter(|p| !p.is_empty()).map(Arc::from),
         }
     }

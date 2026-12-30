@@ -7,40 +7,34 @@ use crate::State;
 impl State {
     /// Current workspace todo list (empty when none has been written).
     pub fn todos(&self) -> &[TodoItem] {
-        &self.todos
+        self.chat.todos()
     }
 
     /// Re-read the todo file when the workspace or file modification time changed.
     pub(crate) fn sync_todos(&mut self) -> bool {
-        let path = self.cwd.join(lumen_provider::todo::TODO_FILE);
+        let path = self.ws.cwd.join(lumen_provider::todo::TODO_FILE);
         let stamp = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        if let Some((loaded_path, loaded_stamp)) = &self.todos_stamp
-            && loaded_path == &self.cwd
-            && loaded_stamp == &stamp
-        {
+        if self.chat.todos_loaded(&self.ws.cwd, stamp) {
             return false;
         }
         let items = if path.is_file() {
-            read_todos(&self.cwd)
+            read_todos(&self.ws.cwd)
         } else {
             Vec::new()
         };
-        let changed = items != self.todos;
-        self.todos = items;
-        self.todos_stamp = Some((self.cwd.clone(), stamp));
-        changed
+        self.chat.load_todos(self.ws.cwd.clone(), stamp, items)
     }
 
     /// Force a todo reload on the next tick (after a `todo` tool event or a workspace switch).
     pub(crate) fn invalidate_todos(&mut self) {
-        self.todos_stamp = None;
+        self.chat.invalidate_todos();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_provider::todo::TodoStatus;
 
     #[test]

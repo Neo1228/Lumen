@@ -7,11 +7,14 @@ use super::fs_tools::{
 };
 use super::patch::{apply_edit, apply_patch, patch_preview};
 use super::shell::tool_run_command;
+use crate::decide::{Decision, decide};
 use crate::types::{
-    ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, FileChange, HarnessMode,
+    ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, DiagnosticsHook, FileChange,
+    HarnessMode,
 };
 use serde_json::Value;
-use std::path::Path;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 
 /// What a tool call can do, decided from its name and arguments. It is the one input to both
 /// the approval prompt and the Plan-mode refusal.
@@ -167,6 +170,36 @@ pub(crate) fn preview_for_call(
     }
 }
 
+/// The user turned off asking before each computer action.
+fn computer_auto_approved(name: &str) -> bool {
+    name.starts_with("computer_")
+        && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
+            .computer_ask_each_action
+}
+
+/// What let a call that changes something run with nobody asked and no approval hook consulted:
+/// `full_access` or `computer_setting`. `None` for a call that asks, and for one that changes
+/// nothing. `required` says a gate hook wanted a person. Calls a hook approves are recorded by
+/// the host that installed the hook.
+pub(crate) fn auto_approved_rule(
+    mode: HarnessMode,
+    name: &str,
+    args: &Value,
+    required: bool,
+) -> Option<&'static str> {
+    let explicit = required
+        || (name == "run_command"
+            && (super::command_sandbox::asks_for_network(args)
+                || !super::user_input::current().pending_names().is_empty()));
+    if explicit || !requires_approval(name, args) {
+        None
+    } else if mode == HarnessMode::Full {
+        Some("full_access")
+    } else {
+        (asks_first(mode) && computer_auto_approved(name)).then_some("computer_setting")
+    }
+}
+
 /// Ask the approval hook (when one is installed) for a decision. Returns `Ok(None)` for a full
 /// approval, `Ok(Some(ids))` for a hunk selection, and an error with the model-facing detail on
 /// denial. `preview` is the same structure the UI showed; selected ids refer to its hunk ids.
@@ -191,22 +224,19 @@ pub(crate) fn request_approval(
     };
     // Using the network despite the sandbox is for a person to decide, in every mode.
     let network = name == "run_command" && super::command_sandbox::asks_for_network(args);
-    if required.is_none() && secrets.is_empty() && !network {
-        if !asks_first(mode) || !requires_approval(name, args) {
-            return Ok(None);
+    let explicit = required.is_some() || !secrets.is_empty() || network;
+    let settled = !explicit
+        && (!asks_first(mode) || !requires_approval(name, args) || computer_auto_approved(name));
+    // Fail closed: unattended callers pass `auto_approve_hook`.
+    let hook = match (decide(mode, explicit, settled, hook.is_some()), hook) {
+        (Decision::Run, _) => return Ok(None),
+        (Decision::Ask, Some(hook)) => hook,
+        _ => {
+            return Err(format!(
+                "{name} denied: approval required but no approval hook is installed"
+            )
+            .into());
         }
-        if name.starts_with("computer_")
-            && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
-                .computer_ask_each_action
-        {
-            return Ok(None);
-        }
-    }
-    // Fail closed: no hook means nobody can approve. Unattended callers pass `auto_approve_hook`.
-    let Some(hook) = hook else {
-        return Err(
-            format!("{name} denied: approval required but no approval hook is installed").into(),
-        );
     };
     let has_preview = preview.is_some();
     // With no diff to show, the card's words are what gets approved: all of them. The short
@@ -220,7 +250,7 @@ pub(crate) fn request_approval(
         preview,
         ..ApprovalRequest::tool(name, detail)
     };
-    request.context.explicit = required.is_some() || !secrets.is_empty() || network;
+    request.context.explicit = explicit;
     request.context.reason = required;
     request.context.secrets = secrets;
     request.context.network = network;
@@ -265,6 +295,27 @@ mod effect_tests {
         assert!(!requires_approval("browser_wait", &wait));
         assert!(plan_denied(HarnessMode::Plan, "browser_wait", &wait));
         assert!(requires_approval("mcp__server__tool", &wait));
+    }
+}
+
+#[cfg(test)]
+mod auto_approved_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_change_full_access_ran_unprompted_names_a_rule() {
+        let args = json!({"command": "ls"});
+        let rule = |mode, name, required| auto_approved_rule(mode, name, &args, required);
+        assert_eq!(
+            rule(HarnessMode::Full, "run_command", false),
+            Some("full_access")
+        );
+        assert_eq!(rule(HarnessMode::Full, "read_file", false), None);
+        // A gate hook sent it to a card, which the transcript keeps itself.
+        assert_eq!(rule(HarnessMode::Full, "run_command", true), None);
+        assert_eq!(rule(HarnessMode::Build, "run_command", false), None);
+        assert_eq!(rule(HarnessMode::Plan, "run_command", false), None);
     }
 }
 
@@ -526,6 +577,111 @@ pub(crate) fn execute_tool_traced(
     execute_untraced(root, mode, name, args, selection)
 }
 
+/// Errors listed per edit and characters kept of each message.
+const MAX_ERRORS: usize = 10;
+const MAX_ERROR_CHARS: usize = 200;
+
+/// Absolute paths of the files an edit tool left on disk; empty for every other tool, so only an
+/// edit ever waits for the language server.
+pub(crate) fn edited_files(root: &Path, name: &str, changes: &[FileChange]) -> Vec<PathBuf> {
+    if !matches!(
+        Tool::parse(name),
+        Some(Tool::WriteFile | Tool::ReplaceInFile | Tool::ApplyPatch | Tool::Edit)
+    ) {
+        return Vec::new();
+    }
+    changes
+        .iter()
+        .filter(|change| change.after != crate::types::FileContent::Absent)
+        .map(|change| root.join(&change.path))
+        .collect()
+}
+
+/// What to append to the result of the edit that wrote `files`: the new errors, compact and capped.
+pub(crate) fn post_edit_errors(
+    hook: Option<&DiagnosticsHook>,
+    files: &[PathBuf],
+) -> Option<String> {
+    let hook = hook.filter(|_| !files.is_empty())?;
+    let errors = hook(files);
+    if errors.is_empty() {
+        return None;
+    }
+    let mut report =
+        "\nLanguage server errors after this edit (fix the ones your change caused):".to_string();
+    for error in errors.iter().take(MAX_ERRORS) {
+        let message = error
+            .message
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let message: String = message.chars().take(MAX_ERROR_CHARS).collect();
+        let _ = write!(
+            report,
+            "\n{}:{}:{} {message}",
+            error.path, error.line, error.column
+        );
+    }
+    if errors.len() > MAX_ERRORS {
+        let _ = write!(report, "\n... {} more", errors.len() - MAX_ERRORS);
+    }
+    Some(report)
+}
+
+#[cfg(test)]
+mod post_edit_tests {
+    use super::*;
+    use crate::types::PostEditError;
+
+    fn change(path: &str, after: Option<&str>) -> FileChange {
+        FileChange {
+            path: path.into(),
+            before: None::<Vec<u8>>.into(),
+            after: after.map(|text| text.as_bytes().to_vec()).into(),
+            added: 0,
+            removed: 0,
+            executable: false,
+        }
+    }
+
+    #[test]
+    fn only_edits_of_files_that_still_exist_ask_the_language_server() {
+        let changes = [change("a.rs", Some("x")), change("gone.rs", None)];
+        let root = Path::new("/w");
+        assert_eq!(
+            edited_files(root, "apply_patch", &changes),
+            [root.join("a.rs")]
+        );
+        assert!(edited_files(root, "run_command", &changes).is_empty());
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let seen = std::sync::Arc::clone(&asked);
+        let hook: DiagnosticsHook = std::sync::Arc::new(move |_| {
+            seen.store(true, std::sync::atomic::Ordering::Relaxed);
+            Vec::new()
+        });
+        assert_eq!(post_edit_errors(Some(&hook), &[]), None);
+        assert!(!asked.load(std::sync::atomic::Ordering::Relaxed));
+    }
+
+    #[test]
+    fn errors_are_listed_compactly_and_capped() {
+        let hook: DiagnosticsHook = std::sync::Arc::new(|_| {
+            (1..=12)
+                .map(|line| PostEditError {
+                    path: "a.rs".into(),
+                    line,
+                    column: 1,
+                    message: "mismatched\n   types".into(),
+                })
+                .collect()
+        });
+        let report = post_edit_errors(Some(&hook), &["/w/a.rs".into()]).unwrap_or_default();
+        assert!(report.contains("\na.rs:1:1 mismatched types\n"), "{report}");
+        assert!(!report.contains("a.rs:11:"), "{report}");
+        assert!(report.ends_with("\n... 2 more"), "{report}");
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn execute_tool(
     root: &Path,
@@ -540,7 +696,7 @@ pub(crate) fn execute_tool(
 mod count_tests {
     use super::execute_tool_traced;
     use crate::types::HarnessMode;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     #[test]

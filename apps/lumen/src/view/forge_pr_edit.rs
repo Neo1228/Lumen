@@ -12,15 +12,16 @@ use lumen_integrations::forge::{REACTIONS, Reaction, TaskKind};
 use super::forge_pages::header_button;
 use super::forge_pr_files::reaction_word;
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{PrEditField, PrEditScope, ReactSpot};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::text_width;
 use crate::view::prelude::*;
 use crate::view::theme::{
-    FS_BODY, FS_TINY, RADIUS_LG, RADIUS_MD, canvas, divider, fg_text, muted, over,
+    FS_BODY, FS_TINY, RADIUS_LG, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, canvas,
+    divider, fg_text, muted, over,
 };
 use crate::view::widgets::{is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of one text line of an editor field.
 const FIELD_LINE: f32 = 20.0;
@@ -182,7 +183,7 @@ fn text_area(
         .fill(over(t().input, canvas()))
         .border(if focused { t().ring } else { t().input }, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, FIELD_PAD))
+        .padding(Edges::xy(SPACE_MD, FIELD_PAD))
         .on_press(move |s: &mut State| s.pr_edit_focus(focus))
         .child(body);
     (el, height)
@@ -238,7 +239,7 @@ pub(super) fn description_editor(state: &State, width: f32, key_prefix: &str) ->
     let pending = state.forge_pr_ai_pending();
     let mut buttons = row()
         .size(Size::Fixed(inner), Size::Fixed(BUTTON_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center);
     if pr.kind == TaskKind::PullRequest {
         buttons = buttons.child(action_button(
@@ -278,8 +279,8 @@ pub(super) fn description_editor(state: &State, width: f32, key_prefix: &str) ->
         .fill(t().card)
         .border(divider(), 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::xy(12.0, 12.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_XL, SPACE_XL))
+        .gap(SPACE_MD)
         .child(title)
         .child(body)
         .child(buttons);
@@ -315,7 +316,7 @@ pub(super) fn list_editor(
     );
     let buttons = row()
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(spacer())
         .child(action_button(
@@ -338,7 +339,7 @@ pub(super) fn list_editor(
         .role("group")
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(height))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(field)
         .child(buttons);
     Some((el, height))
@@ -369,10 +370,10 @@ pub(super) fn reaction_bar(
     let slug = spot_slug(&spot);
     let mut chips = row()
         .size(Size::Fixed(width), Size::Fixed(CHIP_ROW_H))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center);
     for reaction in reactions {
-        let word = crate::state::i18n::tr_source(reaction_word(&reaction.content));
+        let word = lumen_i18n::tr_source(reaction_word(&reaction.content));
         let word = word.as_str();
         let text = format!("{word} \u{b7} {}", reaction.count);
         let w = text_width(&text, FS_TINY, false).ceil() + 14.0;
@@ -426,17 +427,17 @@ pub(super) fn reaction_bar(
                 ),
         );
     }
-    let mut bar = col().gap(4.0);
+    let mut bar = col().gap(SPACE_XS);
     let mut height = CHIP_ROW_H;
     bar = bar.child(chips);
     if picker_open {
         let mut line = row()
             .size(Size::Fixed(width), Size::Fixed(CHIP_ROW_H))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center);
         let mut used = 0.0_f32;
         for content in REACTIONS {
-            let word = crate::state::i18n::tr_source(reaction_word(content));
+            let word = lumen_i18n::tr_source(reaction_word(content));
             let word = word.as_str();
             let w = text_width(word, FS_TINY, false).ceil() + 14.0;
             if used + w > width && used > 0.0 {
@@ -444,7 +445,7 @@ pub(super) fn reaction_bar(
                 height += 4.0 + CHIP_ROW_H;
                 line = row()
                     .size(Size::Fixed(width), Size::Fixed(CHIP_ROW_H))
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .align(Align::Center);
                 used = 0.0;
             }

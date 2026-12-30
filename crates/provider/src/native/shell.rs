@@ -17,9 +17,6 @@ use std::time::{Duration, Instant};
 
 /// Most combined stdout/stderr characters shown for one run_command call.
 const COMMAND_OUTPUT_LIMIT: usize = 8192;
-/// Most bytes read per stream from a command the user's own tools run (git reads for the
-/// panels); long histories and diffs must not be cut at the model-facing limit.
-const USER_OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
 /// Most bytes per stream kept of a model's command, for the saved full output.
 const SAVED_OUTPUT_LIMIT: usize = 2 * 1024 * 1024;
 /// Most characters of stderr shown when stdout also has much to say.
@@ -100,7 +97,7 @@ const PIPE_HELD_NOTE: &str = "[output may be incomplete: a background process ke
 
 /// What one pipe delivered, with the turn's secrets masked before anything is kept.
 struct Sink {
-    ends: crate::process::Ends,
+    ends: lumen_common::proc::Ends,
     patterns: Option<Arc<Patterns>>,
     scrubber: Scrubber,
 }
@@ -137,7 +134,7 @@ impl PipeReader {
         patterns: Option<Arc<Patterns>>,
     ) -> Self {
         let sink = Arc::new(Mutex::new(Sink {
-            ends: crate::process::Ends::new(limit),
+            ends: lumen_common::proc::Ends::new(limit),
             patterns,
             scrubber: Scrubber::default(),
         }));
@@ -339,34 +336,6 @@ pub fn run_shell_bounded(
     .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
 }
 
-/// Run an explicit user-requested command with inherited environment (needed
-/// for git/gh credentials and SSH agent). Model tool calls still use the
-/// scrubbed [`run_shell_bounded`] path.
-pub fn run_user_shell_bounded(
-    root: &Path,
-    command: &str,
-    timeout: Duration,
-) -> Result<(Option<i32>, String, String), String> {
-    if root.as_os_str().is_empty() {
-        return Err("working directory is empty".to_string());
-    }
-    let root = lumen_common::paths::canonicalize(root)
-        .map_err(|err| format!("could not resolve cwd: {err}"))?;
-    let mut cmd = lumen_common::proc::script_command("-c", command);
-    cmd.current_dir(&root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("TERM", "dumb");
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    spawn_and_wait_command(&mut cmd, timeout, USER_OUTPUT_LIMIT, &Exposed::default())
-        .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
-}
-
 /// An empty per-process directory (mode 0700) that stands in for `$HOME` of model-run commands.
 fn scratch_home() -> PathBuf {
     static HOME: OnceLock<PathBuf> = OnceLock::new();
@@ -512,7 +481,7 @@ fn spawn_and_wait_command(
 #[cfg(unix)]
 mod end_tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn run(command: &str, timeout_secs: u64) -> String {
         let dir = TestDir::with_prefix("lumen-shell-end", "end");

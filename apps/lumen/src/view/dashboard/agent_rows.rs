@@ -3,7 +3,6 @@
 
 use super::{DashboardCard, lane_color};
 use crate::icons::AppIcon;
-use crate::state::i18n::Arg;
 use crate::state::{
     AgentMarkState, DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow, DashboardLane, State,
 };
@@ -11,8 +10,12 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, FS_TINY, RADIUS_CHIP, RADIUS_XS, dim, fg_text, muted};
+use crate::view::theme::ICON_XS_PLUS;
+use crate::view::theme::{
+    ALPHA_HOVER, FS_TINY, RADIUS_CHIP, RADIUS_XS, SPACE_XS, dim, fg_text, muted,
+};
 use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Text line with name, model and age.
 const TITLE_H: f32 = 16.0;
@@ -90,7 +93,7 @@ fn title_line(row_data: &DashboardAgentRow, width: f32) -> El {
     let mut line = row()
         .size(Size::Fixed(width), Size::Fixed(TITLE_H))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
@@ -132,7 +135,7 @@ fn stop_buttons(state: &State, row_data: &DashboardAgentRow, key: &str) -> Vec<E
                 AppIcon::Stop,
                 &format!("dashboard.agent.stop.{key}"),
                 &label,
-                11.0,
+                ICON_XS_PLUS,
                 muted(),
             )
             .on_press(move |s: &mut State| {
@@ -154,7 +157,7 @@ fn stop_buttons(state: &State, row_data: &DashboardAgentRow, key: &str) -> Vec<E
                 AppIcon::Stop,
                 &format!("dashboard.agent.interrupt.{key}"),
                 &label,
-                11.0,
+                ICON_XS_PLUS,
                 muted(),
             )
             .on_press(move |s: &mut State| {
@@ -191,7 +194,7 @@ fn agent_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f32
                         .align(Align::Center)
                         .child(fixed_label(
                             &fit_text(
-                                &crate::state::i18n::tr_source(&row_data.preview),
+                                &lumen_i18n::tr_source(&row_data.preview),
                                 FS_TINY,
                                 press_w - 4.0,
                                 false,

@@ -2,7 +2,7 @@
 
 use lumen_ui::Color;
 use roxmltree::{Document, Node};
-use tiny_skia::{FillRule, Paint, Pixmap, Stroke};
+use tiny_skia::{FillRule, Paint, Path, Pixmap, Stroke};
 
 use super::gradient;
 use super::shape::build_shape;
@@ -10,7 +10,7 @@ use super::style::{PaintKind, Style};
 use super::transform::{Mat, parse_transform};
 
 /// SVG default `stroke-miterlimit`.
-const MITER_LIMIT: f32 = 4.0;
+pub(super) const MITER_LIMIT: f32 = 4.0;
 
 // Tree rendering
 // ---------------------------------------------------------------------------
@@ -24,19 +24,14 @@ pub(super) struct Frame<'a, 'd> {
     pub(super) color: Color,
 }
 
-pub(super) fn render_node(
-    node: Node<'_, '_>,
+/// Visit every drawable shape under `node` with its resolved style and its matrix in viewBox
+/// units.
+pub(super) fn walk<'a, 'd>(
+    node: Node<'a, 'd>,
     parent_style: &Style,
     parent_mat: Mat,
-    frame: Frame<'_, '_>,
-    pixmap: &mut Pixmap,
+    visit: &mut dyn FnMut(Node<'a, 'd>, &str, &Style, Mat, Path),
 ) {
-    let Frame {
-        view,
-        doc,
-        viewport,
-        color,
-    } = frame;
     if !node.is_element() {
         return;
     }
@@ -48,7 +43,7 @@ pub(super) fn render_node(
             let style = parent_style.clone().apply_node(node);
             let user = parent_mat.compose(parse_transform(node.attribute("transform")));
             for child in node.children() {
-                render_node(child, &style, user, frame, pixmap);
+                walk(child, &style, user, visit);
             }
             return;
         }
@@ -57,10 +52,47 @@ pub(super) fn render_node(
     }
 
     let style = parent_style.clone().apply_node(node);
-    let local = parse_transform(node.attribute("transform"));
+    let mat = parent_mat.compose(parse_transform(node.attribute("transform")));
+    let Some(path) = build_shape(node, tag) else {
+        return;
+    };
+    visit(node, tag, &style, mat, path);
+}
+
+pub(super) fn render_node(
+    node: Node<'_, '_>,
+    parent_style: &Style,
+    parent_mat: Mat,
+    frame: Frame<'_, '_>,
+    pixmap: &mut Pixmap,
+) {
+    walk(
+        node,
+        parent_style,
+        parent_mat,
+        &mut |_, tag, style, mat, path| {
+            paint_shape(tag, style, mat, &path, frame, pixmap);
+        },
+    );
+}
+
+fn paint_shape(
+    tag: &str,
+    style: &Style,
+    user: Mat,
+    path: &Path,
+    frame: Frame<'_, '_>,
+    pixmap: &mut Pixmap,
+) {
+    let Frame {
+        view,
+        doc,
+        viewport,
+        color,
+    } = frame;
     // Device = viewBox * root/group transforms * local transform: local transforms operate in
     // user space before the viewBox scales to pixels.
-    let mat = view.compose(parent_mat).compose(local);
+    let mat = view.compose(user);
     if !mat.a.is_finite()
         || !mat.b.is_finite()
         || !mat.c.is_finite()
@@ -74,10 +106,6 @@ pub(super) fn render_node(
     if !transform.is_valid() {
         return;
     }
-
-    let Some(path) = build_shape(node, tag) else {
-        return;
-    };
 
     let bbox = path.compute_tight_bounds().unwrap_or_else(|| path.bounds());
     let paint_for = |kind: PaintKind, url: Option<&str>, opacity: f32| -> Option<Paint<'static>> {
@@ -105,7 +133,7 @@ pub(super) fn render_node(
             style.opacity * style.fill_opacity,
         )
     {
-        pixmap.fill_path(&path, &paint, FillRule::Winding, transform, None);
+        pixmap.fill_path(path, &paint, FillRule::Winding, transform, None);
     }
 
     // Strokes.
@@ -127,7 +155,7 @@ pub(super) fn render_node(
                 .as_ref()
                 .and_then(|array| tiny_skia::StrokeDash::new(array.clone(), style.dash_offset)),
         };
-        pixmap.stroke_path(&path, &paint, &stroke, transform, None);
+        pixmap.stroke_path(path, &paint, &stroke, transform, None);
     }
 }
 

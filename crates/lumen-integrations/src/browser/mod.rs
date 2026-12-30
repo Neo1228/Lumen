@@ -11,6 +11,10 @@
 //! - `target` / `ws` / `cdp`: page-target selection, websocket, CDP calls
 //! - `store` / `history` / `annotate`: per-workspace JSON persistence
 
+pub mod input;
+pub mod ops;
+pub mod panel;
+
 mod agent;
 mod annotate;
 mod cdp;
@@ -74,7 +78,7 @@ pub use ws_client::{WsClient, WsServerConn, close_code};
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     pub(super) fn temp_dir(label: &str) -> Result<TestDir, String> {
         Ok(TestDir::with_prefix("lumen-browser-test", label))

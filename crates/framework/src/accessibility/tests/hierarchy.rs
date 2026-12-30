@@ -6,6 +6,9 @@ use lumen_ui::{El, Runtime, col, row};
 
 use crate::accessibility::{AccessTree, TreeInput};
 
+/// Non-`Copy` state for views that read none.
+struct Stateless;
+
 fn tree_of<S: 'static>(rt: &Runtime<S>) -> (accesskit::TreeUpdate, AccessTree) {
     let mut tree = AccessTree::default();
     let update = tree.full(&TreeInput {
@@ -34,7 +37,7 @@ fn item(key: &str, role: &str) -> El {
 
 #[test]
 fn containers_with_roles_become_parents_of_their_content() {
-    fn view(_: &(), _: &mut lumen_ui::Cx<()>) -> El {
+    fn view(_: &Stateless, _: &mut lumen_ui::Cx<Stateless>) -> El {
         col()
             .key("window")
             .role("group")
@@ -50,7 +53,7 @@ fn containers_with_roles_become_parents_of_their_content() {
             )
             .child(item("main", "main"))
     }
-    let rt = runtime((), view);
+    let rt = runtime(Stateless, view);
     let (update, _) = tree_of(&rt);
     let root = node(&update, NodeId(0));
     assert_eq!(root.role(), Role::Window);
@@ -72,7 +75,7 @@ fn containers_with_roles_become_parents_of_their_content() {
 
 #[test]
 fn an_accessible_tree_groups_its_children_under_one_node() {
-    fn view(_: &(), _: &mut lumen_ui::Cx<()>) -> El {
+    fn view(_: &Stateless, _: &mut lumen_ui::Cx<Stateless>) -> El {
         col().key("root").size_px(300.0, 200.0).child(
             El::accessible_tree(vec![
                 item("inside.one", "button").focusable(true),
@@ -82,7 +85,7 @@ fn an_accessible_tree_groups_its_children_under_one_node() {
             .label("Grouped controls"),
         )
     }
-    let rt = runtime((), view);
+    let rt = runtime(Stateless, view);
     let (update, _) = tree_of(&rt);
     assert_eq!(by_key(&update, "group").role(), Role::Group);
     assert_eq!(by_key(&update, "group").label(), Some("Grouped controls"));

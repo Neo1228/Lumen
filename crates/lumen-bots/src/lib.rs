@@ -25,6 +25,7 @@ pub mod host;
 pub mod hub;
 mod ids;
 pub mod items;
+pub mod lease;
 pub mod manager;
 pub mod mcp;
 pub mod memory;

@@ -62,7 +62,7 @@ fn serve_once(status: &'static str, headers: &'static str, body: String) -> Stri
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{headers}Connection: close\r\n\r\n{body}",
         body.len()
     );
-    lumen_core::testutil::http::serve_replies(vec![response], |_| {})
+    lumen_common::testutil::http::serve_replies(vec![response], |_| {})
         .trim_start_matches("http://")
         .to_owned()
 }

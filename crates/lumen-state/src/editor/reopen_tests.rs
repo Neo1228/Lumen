@@ -3,7 +3,7 @@
 use std::fs;
 use std::time::{Duration, Instant};
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use crate::State;
 
@@ -11,6 +11,7 @@ fn open(state: &mut State, path: &str) {
     state.open_file(path);
     let deadline = Instant::now() + Duration::from_secs(20);
     while state
+        .preview
         .viewer
         .as_ref()
         .is_none_or(|viewer| viewer.path != path)

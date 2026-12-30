@@ -12,7 +12,7 @@
 //! up within one retry interval. A held-open stream would pin one of the 32 connection slots per
 //! open page.
 //!
-//! Spec: <https://html.spec.whatwg.org/multipage/server-sent-events.html>
+//! The wire format follows the HTML specification of server-sent events.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

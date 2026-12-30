@@ -119,7 +119,7 @@ fn s15f16(bytes: &[u8], at: usize) -> Option<f32> {
     Some(be_u32(bytes, at)? as i32 as f32 / 65_536.0)
 }
 
-fn tag<'a>(bytes: &'a [u8], sig: &[u8; 4]) -> Option<&'a [u8]> {
+fn tag(bytes: &[u8], sig: [u8; 4]) -> Option<&[u8]> {
     if bytes.len() < 132 || bytes.get(36..40)? != b"acsp" {
         return None;
     }
@@ -207,16 +207,16 @@ impl IccTransform {
             return None;
         }
         // LUT-based profiles are recognised and skipped: only matrix/TRC profiles are converted.
-        if tag(bytes, b"A2B0").is_some() || tag(bytes, b"B2A0").is_some() {
+        if tag(bytes, *b"A2B0").is_some() || tag(bytes, *b"B2A0").is_some() {
             return None;
         }
-        let r = xyz_tag(tag(bytes, b"rXYZ")?)?;
-        let g = xyz_tag(tag(bytes, b"gXYZ")?)?;
-        let b = xyz_tag(tag(bytes, b"bXYZ")?)?;
+        let r = xyz_tag(tag(bytes, *b"rXYZ")?)?;
+        let g = xyz_tag(tag(bytes, *b"gXYZ")?)?;
+        let b = xyz_tag(tag(bytes, *b"bXYZ")?)?;
         let trc = [
-            trc_tag(tag(bytes, b"rTRC")?)?,
-            trc_tag(tag(bytes, b"gTRC")?)?,
-            trc_tag(tag(bytes, b"bTRC")?)?,
+            trc_tag(tag(bytes, *b"rTRC")?)?,
+            trc_tag(tag(bytes, *b"gTRC")?)?,
+            trc_tag(tag(bytes, *b"bTRC")?)?,
         ];
         // Matrix maps linear RGB to PCS XYZ: columns are the primaries.
         let to_pcs = [[r[0], g[0], b[0]], [r[1], g[1], b[1]], [r[2], g[2], b[2]]];

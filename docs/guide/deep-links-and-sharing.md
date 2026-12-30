@@ -9,11 +9,11 @@ Lumen routes `lumen://` deep links through the running window (`open.link`) or l
 | `lumen://settings` or `lumen://settings/<pane>` | Open Settings on the requested pane slug (`general`, `appearance`, `notifications`, `shortcuts`, `privacy`, `account`, `agent`, `accounts`, `bots`, `voice`, `projects`, `repository`, `git`, `tasks`, `editor`, `terminal`, `integrations`, `mcp`, `plugins`, `browser`, `remote`, `mobile`, `advanced`, `about`; older slugs such as `usage`, `sharing`, `skills`, `automations` and `experimental` still resolve) |
 | `lumen://plugins/<publisher.name>[?catalog=official\|community\|<https URL>]` | Open Plugins, fill the plugin search and source fields |
 | `lumen://bot/<id>[?botItem=<n>]` | Open a bot/bot item in the Bots pane |
-| `lumen://bot/access-request?t=<token>` | Open a bot access request for review |
-| `lumen://<github\|linear>/link?t=<token>` | Start or review an account/integration link |
-| `lumen://skills/share/<id>` / `lumen://bots/share/<id>` | Open a shared skill or bot import prompt |
+| `lumen://bot/access-request?t=<token>` | Open Bots, where access requests are reviewed |
+| `lumen://<github\|linear>/link?t=<token>` | Open Settings -> Integrations, where you finish connecting |
+| `lumen://skills/share/<id>` / `lumen://bots/share/<id>` | Open Skills or Bots; the link carries no files, so import the shared bundle there |
 
-Token links are single-purpose and expire; Lumen validates the route and token before showing a confirmation. Unknown routes or malformed parameters exit with code 2 on a cold CLI launch and are ignored by a running window.
+Lumen checks the shape of a link token and does not keep or redeem it. Unknown routes or malformed parameters exit with code 2 on a cold CLI launch and are ignored by a running window.
 
 ## Sharing pane
 

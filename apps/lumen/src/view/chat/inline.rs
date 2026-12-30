@@ -1,7 +1,6 @@
 //! Inline Markdown text: width measurement, word wrapping and `rich_line` painting of styled runs (emphasis, inline code, links).
 
 use crate::markdown::inline_spans;
-use crate::state::i18n::Arg;
 use crate::view::chat::code::stable_key;
 use crate::view::chat::metrics::{
     BODY_LINE_HEIGHT_RATIO, INLINE_BOLD_SLACK_PX, INLINE_CODE_EXTRA_W_PX, INLINE_CODE_MIN_W_PX,
@@ -12,6 +11,7 @@ use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::{looks_like_file_path, mono_width, text_width};
 use crate::view::theme::{RADIUS_SM, code_text, inline_code};
+use lumen_i18n::Arg;
 
 /// Width of one styled run: inline code is monospace with its chip padding, prose is measured at
 /// its weight (`rich_line` paints exactly these widths).
@@ -30,7 +30,7 @@ fn blank_w(w: f32, h: f32) -> El {
     row().size(Size::Fixed(w), Size::Fixed(h))
 }
 
-fn chip_gap(x: f32) -> f32 {
+fn pixel_gap(x: f32) -> f32 {
     let gap = x.ceil() - x;
     if gap < 0.01 || gap > 0.99 { 0.0 } else { gap }
 }
@@ -418,7 +418,7 @@ pub(in crate::view) fn rich_line_weighted(
             let chip_w = (mono_w + INLINE_CODE_EXTRA_W_PX)
                 .ceil()
                 .max(INLINE_CODE_MIN_W_PX);
-            let gap = chip_gap(x);
+            let gap = pixel_gap(x);
             if gap > 0.0 {
                 out = out.child(blank_w(gap, line_h));
                 x += gap;
@@ -446,7 +446,7 @@ pub(in crate::view) fn rich_line_weighted(
                         .center()
                         .on_press(move |s: &mut State| s.open_chat_link(&click_path))
                         .child(
-                            El::mono(path.clone(), mono_size, t().callout_note)
+                            El::mono(path, mono_size, t().callout_note)
                                 .size(Size::Fixed(label_w), Size::Fixed(label_h)),
                         ),
                 );
@@ -527,7 +527,7 @@ pub(in crate::view) fn rich_line_boundaries_weighted(
     let mut end = 0.0_f32;
     for span in inline_spans(line) {
         if span.mono {
-            x += chip_gap(x);
+            x += pixel_gap(x);
             let chip_w = (mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX)
                 .ceil()
                 .max(INLINE_CODE_MIN_W_PX);

@@ -154,6 +154,8 @@ pub struct AppSpec<S: 'static> {
     /// [`WindowCommand::Close`]. Return `false` to stay open (for example to show a prompt about
     /// unsaved work); request [`WindowCommand::Close`] again once the user has answered.
     pub on_close_request: Option<fn(&mut S) -> bool>,
+    /// See [`AppSpec::on_exit`].
+    pub on_exit: Option<fn(&mut S)>,
     /// macOS: the native menu bar. Polled (throttled) while the window is alive; the host builds
     /// and updates the system menu from it and routes a chosen row to [`AppSpec::on_menu`].
     /// Other platforms ignore it (the app keeps its own in-window menu).
@@ -279,6 +281,7 @@ impl<S: 'static> AppSpec<S> {
             window_command: None,
             dock_badge: None,
             on_close_request: None,
+            on_exit: None,
             native_menu: None,
             on_menu: None,
             on_native_menu: None,
@@ -605,6 +608,13 @@ impl<S: 'static> AppSpec<S> {
         self
     }
 
+    /// Called once when a running window's event loop ends. On macOS a system `terminate:` ends
+    /// the process without returning from [`run`], so this is the last code that runs.
+    pub const fn on_exit(mut self, callback: fn(&mut S)) -> Self {
+        self.on_exit = Some(callback);
+        self
+    }
+
     /// Veto or allow a close request; see [`AppSpec::on_close_request`].
     pub const fn on_close_request(mut self, callback: fn(&mut S) -> bool) -> Self {
         self.on_close_request = Some(callback);
@@ -662,7 +672,7 @@ impl<S: 'static> AppSpec<S> {
 /// `--script`, `--scene`, `--size`, `--at`, `--scale`) and otherwise opens a
 /// native GPU window.
 pub fn run<S: 'static>(spec: AppSpec<S>) {
-    if let Err(error) = run_inner(spec) {
+    if let Err(error) = run_inner(&spec) {
         let program = if spec.title.trim().is_empty() {
             "lumen"
         } else {
@@ -673,7 +683,7 @@ pub fn run<S: 'static>(spec: AppSpec<S>) {
     }
 }
 
-fn run_inner<S: 'static>(spec: AppSpec<S>) -> Result<(), RunError> {
+fn run_inner<S: 'static>(spec: &AppSpec<S>) -> Result<(), RunError> {
     let options = parse_args(spec.size)?;
     if options.version {
         #[allow(clippy::print_stdout, reason = "`--version` prints the version line")]
@@ -699,7 +709,7 @@ fn run_inner<S: 'static>(spec: AppSpec<S>) -> Result<(), RunError> {
             // the snapshot renders; open the GPU device in parallel with that wait.
             lumen_render::prewarm_headless_device();
         }
-        return run_headless(&spec, &options);
+        return run_headless(spec, &options);
     }
     crate::window::run_window(spec, options.size, options.scene.as_deref())
 }

@@ -33,41 +33,48 @@ impl State {
         if from == to {
             return;
         }
-        let text = std::mem::take(&mut self.draft);
-        let images = std::mem::take(&mut self.pending_images);
-        let cursor = std::mem::take(&mut self.cursor);
+        let text = std::mem::take(&mut self.composer.draft);
+        let images = std::mem::take(&mut self.composer.pending_images);
+        let cursor = std::mem::take(&mut self.composer.cursor);
         self.park_draft(ParkedDraft {
             session: from.to_owned(),
             text,
             cursor,
             images,
         });
-        if let Some(at) = self.parked_drafts.iter().position(|d| d.session == to) {
-            let parked = self.parked_drafts.remove(at);
-            self.cursor = crate::util::clamp_boundary(&parked.text, parked.cursor);
-            self.draft = parked.text;
-            self.pending_images = parked.images;
+        if let Some(at) = self
+            .composer
+            .parked_drafts
+            .iter()
+            .position(|d| d.session == to)
+        {
+            let parked = self.composer.parked_drafts.remove(at);
+            self.composer.cursor = crate::util::clamp_boundary(&parked.text, parked.cursor);
+            self.composer.draft = parked.text;
+            self.composer.pending_images = parked.images;
         }
-        self.preedit.clear();
+        self.composer.preedit.clear();
         self.clear_draft_history();
         self.mark_dirty();
     }
 
     /// Keep `draft` for its session (nothing to keep: forget the older one).
     pub(crate) fn park_draft(&mut self, draft: ParkedDraft) {
-        self.parked_drafts.retain(|d| d.session != draft.session);
+        self.composer
+            .parked_drafts
+            .retain(|d| d.session != draft.session);
         if draft.text.is_empty() && draft.images.is_empty() {
             return;
         }
-        self.parked_drafts.push(draft);
-        if self.parked_drafts.len() > MAX_PARKED_DRAFTS {
-            self.parked_drafts.remove(0);
+        self.composer.parked_drafts.push(draft);
+        if self.composer.parked_drafts.len() > MAX_PARKED_DRAFTS {
+            self.composer.parked_drafts.remove(0);
         }
     }
 
     pub(super) fn mark_dirty(&mut self) {
-        self.draft_dirty = true;
-        self.last_autosave = std::time::Instant::now();
+        self.composer.draft_dirty = true;
+        self.composer.last_autosave = std::time::Instant::now();
     }
 
     /// The draft is about to be changed from outside the field (an attached path, a palette
@@ -77,8 +84,8 @@ impl State {
     }
 
     pub(super) fn clear_draft_history(&mut self) {
-        self.fields.draft.clear_history();
-        self.fields.recall.reset();
+        self.composer.fields.draft.clear_history();
+        self.composer.fields.recall.reset();
     }
 
     pub(super) fn draft_undo_action(&mut self) {
@@ -100,7 +107,7 @@ impl State {
     fn focus_chat_after_history(&mut self) {
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
-        self.preedit.clear();
+        self.composer.preedit.clear();
     }
 
     /// Type or paste `text` at the caret, replacing the selection.

@@ -1,6 +1,6 @@
 //! Shared fixtures for the plugin module tests.
 
-use crate::test_dir::TestDir;
+use lumen_common::testutil::TestDir;
 use std::fs;
 use std::path::Path;
 

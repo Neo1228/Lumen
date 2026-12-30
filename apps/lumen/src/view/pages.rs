@@ -2,22 +2,23 @@
 //! Skills): header with close button, clipped scroll body and scrollbar thumb.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{PageKind, State};
+use crate::theme_tokens::{SPACE_4XL, SPACE_SM, SPACE_XL};
 use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::rail::{HistoryDir, history_button};
+use crate::view::theme::ICON_MD;
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
     FS_SMALL, RADIUS_MD, canvas, divider, edges, fg_text, frame_divider, muted,
 };
-use crate::view::theme::{ICON_LG, ICON_MD};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     scroll_thumb, spacer, thumb_len,
 };
+use lumen_i18n::Arg;
 
 const PAGE_HEADER_H: f32 = 51.0;
 /// Gap between the page header's hairline and the first control of the page.
@@ -25,8 +26,9 @@ pub(in crate::view) const PAGE_BODY_TOP: f32 = 16.0;
 
 /// The open page covering the centre card, if any.
 pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> Option<El> {
-    // Inbox, Tasks and Settings are laid out in the centre slot itself.
+    // Pages without a body here are laid out in the centre slot itself.
     let kind = state.page().filter(|kind| !kind.hosts_itself())?;
+    let page = crate::view::panes::page_view(kind);
     let widths = state.layout_widths();
     let page_w = widths.main.max(320.0);
     let menu_h = crate::view::app_menu::menu_bar_height(state);
@@ -35,30 +37,10 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let body_h = (page_h - PAGE_HEADER_H - 2.0).max(80.0);
     let pad_x = if page_w < 520.0 { 16.0 } else { 28.0 };
     let content_w = (page_w - pad_x * 2.0).clamp(220.0, 920.0);
-    let (body, content_h) = match kind {
-        PageKind::Stats => crate::view::stats::stats_body(state, content_w),
-        PageKind::History => crate::view::history::history_body(state, content_w),
-        PageKind::Artifacts => crate::view::artifacts::artifacts_body(state, content_w),
-        PageKind::Skills => crate::view::skills::skills_body(state, content_w),
-        PageKind::Automations => crate::view::automations::automations_body(state, content_w),
-        PageKind::Dashboard => crate::view::dashboard::dashboard_body(state, content_w),
-        PageKind::Orchestration => crate::view::orchestration::orchestration_body(state, content_w),
-        PageKind::Mobile => crate::view::mobile::mobile_body(state, content_w),
-        PageKind::Plugin => crate::view::plugin_page::plugin_body(state, content_w),
-        PageKind::Evidence => crate::view::evidence::evidence_body(state, content_w),
-        PageKind::Inbox | PageKind::Tasks | PageKind::Settings => return None,
-    };
+    let (body, content_h) = (page.body?)(state, content_w);
     // Every page starts its first control `PAGE_BODY_TOP` under the header hairline. Some bodies
     // open with a row that already centres its control lower, so only the rest is added here.
-    let top = PAGE_BODY_TOP
-        - match kind {
-            PageKind::Dashboard => 12.0,
-            PageKind::Stats | PageKind::Evidence => 6.0,
-            PageKind::Artifacts => 5.0,
-            PageKind::Skills => 3.0,
-            PageKind::History => 2.0,
-            _ => 0.0,
-        };
+    let top = PAGE_BODY_TOP - page.top_offset;
     let total_h = (content_h + top).max(body_h);
     state.report_page_extent(total_h, body_h);
     let max_scroll = (total_h - body_h).max(0.0);
@@ -113,7 +95,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let surface = col()
         .key(format!("page.surface.{}", kind.key()))
         .role("dialog")
-        .label(crate::state::i18n::tr_source(kind.title()))
+        .label(lumen_i18n::tr_source(kind.title()))
         .size(Size::Fixed(page_w), Size::Fixed(page_h))
         .fill(canvas())
         .border(frame_divider(), 1.0)
@@ -161,21 +143,12 @@ pub(in crate::view) fn routed_page(
 fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     let close_key = format!("page.close.{}", kind.key());
     let hovered = is_hovered(state, &close_key);
-    let title = match kind {
-        PageKind::Automations => tr("automations.title"),
-        PageKind::Dashboard => tr("dashboard.title"),
-        PageKind::Orchestration => tr("orchestration.title"),
-        PageKind::Mobile => tr("settings_a.mobile_page.page_title"),
-        PageKind::Plugin => state.plugin_surface_view().map_or_else(
-            || crate::state::i18n::tr_source(kind.title()),
-            |view| view.title,
-        ),
-        _ => crate::state::i18n::tr_source(kind.title()),
-    };
+    let title = (crate::view::panes::page_view(kind).heading)(state)
+        .unwrap_or_else(|| lumen_i18n::tr_source(kind.title()));
     let close = crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new(
-            &close_key.clone(),
+            &close_key,
             &tr_args("pages.close", &[("page", Arg::Str(&title))]),
             icons::svg(AppIcon::Close),
         )
@@ -195,8 +168,8 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     row()
         .key(format!("page.header.{}", kind.key()))
         .size(Size::Fixed(page_w), Size::Fixed(PAGE_HEADER_H))
-        .padding(edges(24.0, 0.0, 24.0, 0.0))
-        .gap(12.0)
+        .padding(edges(SPACE_4XL, 0.0, SPACE_4XL, 0.0))
+        .gap(SPACE_XL)
         .align(Align::Center)
         .child(history_pair(state))
         .child(
@@ -237,7 +210,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                         icons::svg(AppIcon::Ellipsis),
                     )
                     .size(32.0)
-                    .icon_size(ICON_LG)
+                    .icon_size(ICON_MD)
                     .ink(fg_text())
                     .radius(RADIUS_MD),
                     |s: &mut State| {
@@ -255,7 +228,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                             .size(Size::Fixed(new_w), Size::Fixed(32.0))
                             .radius(RADIUS_MD)
                             .center()
-                            .gap(6.0)
+                            .gap(SPACE_SM)
                             .child(El::icon(
                                 icons::svg(AppIcon::Plus),
                                 ICON_MD,

@@ -26,6 +26,10 @@ fn wait_until(state: &mut State, mut done: impl FnMut(&State) -> bool) -> bool {
     }
 }
 
+fn top_frame(state: &State) -> Option<&Frame> {
+    state.code.tools.debug.frames.first()
+}
+
 fn debug_state(tag: &str, extra: &[&str]) -> Option<(State, TestDir, PathBuf, PathBuf)> {
     if !has_python() {
         return None;
@@ -47,7 +51,8 @@ fn debug_state(tag: &str, extra: &[&str]) -> Option<(State, TestDir, PathBuf, Pa
 
 /// Stopped with the stack already fetched: the stopped event arrives before the stack response.
 fn stopped(state: &State) -> bool {
-    state.tools.debug.phase() == Some(Phase::Stopped) && !state.tools.debug.frames.is_empty()
+    state.code.tools.debug.phase() == Some(Phase::Stopped)
+        && !state.code.tools.debug.frames.is_empty()
 }
 
 #[test]
@@ -61,12 +66,12 @@ fn a_debug_session_runs_from_start_to_termination() {
         wait_until(&mut state, stopped),
         "status={} phase={:?} log={:?}",
         state.status(),
-        state.tools.debug.phase(),
+        state.code.tools.debug.phase(),
         fs::read_to_string(&log).unwrap_or_default()
     );
     assert_eq!(state.editor_debug_line(), Some(1));
     assert_eq!(
-        state.editor.as_ref().map(|e| e.cursor),
+        state.code.editor.as_ref().map(|e| e.cursor),
         Some(PROGRAM.find("    x = 1").unwrap_or(0))
     );
     // The stop is announced; moving the caret into the stopped line then rewrites the status
@@ -133,33 +138,21 @@ fn a_debug_session_runs_from_start_to_termination() {
 
     // Step over moves one line; step into a frame and back out.
     state.handle_command("/debug next");
-    assert!(wait_until(&mut state, |s| s
-        .tools
-        .debug
-        .frames
-        .first()
-        .is_some_and(|f| f.line == 3)));
+    assert!(wait_until(&mut state, |s| top_frame(s).is_some_and(|f| f.line == 3)));
     assert_eq!(state.editor_debug_line(), Some(2));
     state.handle_command("/debug step");
     assert!(wait_until(&mut state, |s| {
-        s.tools
-            .debug
-            .frames
-            .first()
-            .is_some_and(|f| f.name == "inner")
+        top_frame(s).is_some_and(|f| f.name == "inner")
     }));
     state.handle_command("/debug out");
     assert!(wait_until(&mut state, |s| {
-        s.tools
-            .debug
-            .frames
-            .first()
-            .is_some_and(|f| f.name == "main" && f.line == 4)
+        top_frame(s).is_some_and(|f| f.name == "main" && f.line == 4)
     }));
 
     // Continue: the rest of the program has no breakpoint, so the debuggee ends.
     state.handle_command("/debug continue");
-    assert!(wait_until(&mut state, |s| s.tools.debug.phase() == Some(Phase::Ended)));
+    assert!(wait_until(&mut state, |s| s.code.tools.debug.phase()
+        == Some(Phase::Ended)));
     assert!(state.status().contains("Debug session finished"));
     let log_text = fs::read_to_string(&log).unwrap_or_default();
     for command in [
@@ -195,8 +188,8 @@ fn an_adapter_crash_ends_the_session_without_leaving_it_running() {
     state.handle_command("/debug stub prog.py");
     assert!(wait_until(&mut state, stopped));
     state.handle_command("/debug continue");
-    assert!(wait_until(&mut state, |s| !s.tools.debug.live()));
-    assert_eq!(state.tools.debug.phase(), Some(Phase::Ended));
+    assert!(wait_until(&mut state, |s| !s.code.tools.debug.live()));
+    assert_eq!(state.code.tools.debug.phase(), Some(Phase::Ended));
     assert!(
         state.status().contains("Debugging ended"),
         "{}",
@@ -373,7 +366,14 @@ fn breakpoints_watches_and_filters_come_back_after_a_restart() {
             .iter()
             .any(|r| r.label == "prog.py:3" && r.detail == "if x == 2 · hit 2")
     );
-    assert!(state.tools.debug.exception_filters.contains("uncaught"));
+    assert!(
+        state
+            .code
+            .tools
+            .debug
+            .exception_filters
+            .contains("uncaught")
+    );
     // Another workspace starts empty; removing everything forgets the entry.
     let other = fresh_dir("dbg-persist-other");
     *state.raw().cwd = other.to_path_buf();

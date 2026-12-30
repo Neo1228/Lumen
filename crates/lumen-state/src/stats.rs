@@ -224,24 +224,10 @@ impl StatsSnapshot {
     }
 }
 
-/// Calendar date (year, month 1-12, day 1-31) of a Unix timestamp.
-fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
-    let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (if m <= 2 { y + 1 } else { y }, m as u32, d as u32)
-}
-
 /// `YYYY-MM-DD` for a Unix timestamp (UTC).
 pub(crate) fn day_key(ts: u64) -> String {
     let days = (ts / 86_400) as i64;
-    let (y, m, d) = civil_from_days(days);
+    let (y, m, d) = lumen_common::civil::civil_from_days(days);
     format!("{y:04}-{m:02}-{d:02}")
 }
 
@@ -255,8 +241,8 @@ pub(crate) fn day_label(date: &str) -> String {
     let day: u32 = parts.next().and_then(|d| d.parse().ok()).unwrap_or(0);
     let name = MONTHS
         .get(month.wrapping_sub(1))
-        .map_or_else(|| "—".to_owned(), |name| crate::i18n::tr_source(name));
-    crate::i18n::tr_with("korean.stats.x", &[("month", &name), ("day", &day)])
+        .map_or_else(|| "—".to_owned(), |name| lumen_i18n::tr_source(name));
+    lumen_i18n::tr_with("korean.stats.x", &[("month", &name), ("day", &day)])
 }
 
 /// Route of the ledger file under `data_dir`.
@@ -279,7 +265,7 @@ pub(crate) fn parse_ledger(text: &str) -> Vec<UsageEntry> {
 
 impl State {
     fn stats_entries_path(&self) -> PathBuf {
-        usage_path(&self.data_dir)
+        usage_path(&self.host.data_dir)
     }
 
     /// Reload the ledger from disk (opening the Stats page).
@@ -304,13 +290,12 @@ impl State {
     /// Open the Stats page and reload the ledger.
     pub fn open_stats_page(&mut self) {
         self.exit_edit_mode();
-        self.picker = crate::types::PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.stats_reload();
         self.open_agent_history();
-        self.route_to_page(crate::pages::PageKind::Stats);
+        self.route_to_page(crate::PageKind::Stats);
         self.set_focus(crate::types::FocusArea::Chat);
         self.save();
     }
@@ -364,12 +349,16 @@ impl State {
         }
         // The turn that spent this may belong to a chat and folder other than the ones on screen.
         let run = self
+            .chat
             .turn
             .chat(session)
             .and_then(|machine| machine.current());
-        let workspace = run.map_or(&self.cwd, |run| &run.cwd).display().to_string();
+        let workspace = run
+            .map_or(&self.ws.cwd, |run| &run.cwd)
+            .display()
+            .to_string();
         let (provider, model) = run.filter(|run| !run.model.is_empty()).map_or_else(
-            || (self.provider.clone(), self.model.clone()),
+            || (self.models.provider.clone(), self.models.model.clone()),
             |run| (run.provider.clone(), run.model.clone()),
         );
         let session_id = session.to_owned();
@@ -391,8 +380,8 @@ impl State {
             let cut = self.pages.stats.entries.len() - USAGE_MAX_ENTRIES;
             self.pages.stats.entries.drain(..cut);
         }
-        if let Err(err) = append_ledger(&self.data_dir, &entry, &self.pages.stats.entries) {
-            self.notices.push(crate::i18n::tr_with(
+        if let Err(err) = append_ledger(&self.host.data_dir, &entry, &self.pages.stats.entries) {
+            self.host.note(lumen_i18n::tr_with(
                 "korean.msg.could_not_write_the_usage_ledger",
                 &[("err", &err)],
             ));
@@ -524,11 +513,12 @@ impl State {
         snapshot.days = days;
         snapshot.models = models;
         snapshot.session_count = self
+            .chats
             .sessions
             .iter()
             .filter(|session| since.is_none_or(|since| session.updated >= since))
             .count();
-        for session in &self.sessions {
+        for session in &self.chats.sessions {
             if since.is_some_and(|since| session.updated < since) {
                 continue;
             }
@@ -591,27 +581,24 @@ impl State {
                 entry.cost_usd
             ));
         }
-        let dir = self.data_dir.join("exports");
+        let dir = self.host.data_dir.join("exports");
         let path = dir.join(format!("usage-{}.csv", now_secs()));
         if let Err(err) = fs::create_dir_all(&dir)
             .and_then(|()| lumen_core::fsutil::write_atomic(&path, out.as_bytes()))
         {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_export_usage_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return None;
         }
         let shown = path.display().to_string();
         self.pages.stats.last_export = Some(shown.clone());
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.exported_usage_to_shown",
             &[(
                 "shown",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
             )],
         ));
         Some(shown)
@@ -668,7 +655,7 @@ impl State {
     )]
     pub(crate) fn scene_usage_sessions(&mut self) {
         use crate::model::{Msg, Session};
-        let entries = scene_ledger_entries(self.cwd.display().to_string());
+        let entries = scene_ledger_entries(self.ws.cwd.display().to_string());
         let mut text = String::new();
         for entry in &entries {
             if let Ok(line) = serde_json::to_string(entry) {
@@ -676,8 +663,8 @@ impl State {
                 text.push('\n');
             }
         }
-        let _ = fs::create_dir_all(&self.data_dir);
-        let _ = lumen_core::fsutil::write_private(&usage_path(&self.data_dir), text);
+        let _ = fs::create_dir_all(&self.host.data_dir);
+        let _ = lumen_core::fsutil::write_private(&usage_path(&self.host.data_dir), text);
         self.pages.stats.entries = entries;
         self.pages.stats.loaded = true;
         self.pages.stats.range = StatsRange::All;
@@ -690,7 +677,7 @@ impl State {
                 Msg::assistant(format!("Updated module {index} and checked its tests.")),
             ];
             if error {
-                messages.push(Msg::assistant(crate::i18n::tr(
+                messages.push(Msg::assistant(lumen_i18n::tr(
                     "korean.msg.opengateway_is_rate_limited_wait_a_littl",
                 )));
                 if let Some(last) = messages.last_mut() {
@@ -715,9 +702,9 @@ impl State {
                 unread: false,
             });
         }
-        self.sessions = sessions;
-        self.active = 0;
-        self.counter = self.sessions.len() as u64;
+        self.chats.sessions = sessions;
+        self.chats.active = 0;
+        self.chats.reset_serial();
     }
 }
 

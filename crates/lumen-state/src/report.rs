@@ -13,25 +13,25 @@ const MAX_REPORT_MATCHES: usize = 12;
 impl State {
     /// `lumen status --json`: the provider, model, usage and settings summary.
     pub fn status_json(&self) -> Value {
-        let runtime_running = self.platform.ipc.is_some();
+        let runtime_running = self.app.platform.ipc.is_some();
         json!({
             "app_running": runtime_running,
             "pid": runtime_running.then(std::process::id),
             "runtime_state": if runtime_running { "running" } else { "stopped" },
             "runtime_reachable": runtime_running,
-            "runtime_id": self.platform.ipc.as_ref().map(|server| format!("{}:{}", server.endpoint().pid, server.endpoint().version)),
+            "runtime_id": self.app.platform.ipc.as_ref().map(|server| format!("{}:{}", server.endpoint().pid, server.endpoint().version)),
             "graph_state": if self.active_agents() > 0 { "running" } else { "idle" },
-            "provider": self.provider.clone(),
-            "model": self.model.clone(),
-            "effort": self.effort.as_str(),
-            "mode": self.mode.as_str(),
-            "sessions": self.sessions.len(),
+            "provider": self.models.provider.clone(),
+            "model": self.models.model.clone(),
+            "effort": self.models.effort.as_str(),
+            "mode": self.models.mode.as_str(),
+            "sessions": self.chats.sessions.len(),
             "active_session": self.active_session().map(|s| s.title.clone()),
-            "tokens": self.total_tokens,
-            "cost_usd": self.total_cost,
+            "tokens": self.chats.total_tokens,
+            "cost_usd": self.chats.total_cost,
             "cwd": self.cwd_display(),
-            "keepawake": self.keepawake_mode.label(),
-            "notifications": self.notifications,
+            "keepawake": self.attention.keepawake_mode.label(),
+            "notifications": self.attention.notifications,
             "active_agents": self.active_agents(),
         })
     }
@@ -40,12 +40,12 @@ impl State {
     pub fn status_line(&self) -> String {
         format!(
             "{} · {} · {} · {} · {} tok · ${:.3}",
-            self.provider,
+            self.models.provider,
             self.model_label(),
             self.cwd_display(),
-            lumen_provider::count_noun(self.sessions.len(), "session", "sessions"),
-            self.total_tokens,
-            self.total_cost
+            lumen_provider::count_noun(self.chats.sessions.len(), "session", "sessions"),
+            self.chats.total_tokens,
+            self.chats.total_cost
         )
     }
 
@@ -55,15 +55,18 @@ impl State {
             "text": text,
             "error": error || text.is_empty(),
             "status": self.status.text(),
-            "tokens": self.total_tokens,
-            "cost_usd": self.total_cost,
+            "tokens": self.chats.total_tokens,
+            "cost_usd": self.chats.total_cost,
             "session": self.session_title(),
         })
     }
 
     /// Token and cost totals as the remote REPL prints them after a turn.
     pub fn usage_line(&self) -> String {
-        format!("{} tok · ${:.3}", self.total_tokens, self.total_cost)
+        format!(
+            "{} tok · ${:.3}",
+            self.chats.total_tokens, self.chats.total_cost
+        )
     }
 }
 
@@ -104,7 +107,7 @@ impl ViewerState {
                 })
                 .collect();
             if lines.is_empty() {
-                out.push(crate::i18n::tr("korean.msg.no_matches"));
+                out.push(lumen_i18n::tr("korean.msg.no_matches"));
             } else {
                 out.push(format!("{}\r\n", lines.join("\r\n")));
             }
@@ -116,7 +119,7 @@ impl ViewerState {
             out.push(format!("{:>4}  {}\r\n", index + 1, safe));
         }
         if self.lines.len() > count || self.truncated {
-            out.push(crate::i18n::tr(
+            out.push(lumen_i18n::tr(
                 "korean.msg.truncated_use_find_query_or_open_the_des",
             ));
         }

@@ -40,7 +40,7 @@ pub fn new_hook_id() -> String {
 
 /// The inbox file for a bots directory.
 #[must_use]
-pub fn inbox_path(bots_root: &Path) -> PathBuf {
+pub(crate) fn inbox_path(bots_root: &Path) -> PathBuf {
     bots_root.join(INBOX_FILE)
 }
 
@@ -310,7 +310,7 @@ pub fn encode_event(event: &WebhookEvent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     fn event(provider: WebhookProvider, name: &str) -> WebhookEvent {

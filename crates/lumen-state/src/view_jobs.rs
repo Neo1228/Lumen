@@ -88,9 +88,10 @@ impl Drop for Running {
 }
 
 fn start<V: Send + 'static>(load: impl FnOnce() -> V + Send + 'static) -> Receiver<V> {
+    // Unbounded: one value per load.
     let (sender, receiver) = channel();
     RUNNING.fetch_add(1, Ordering::AcqRel);
-    std::thread::spawn(crate::i18n::inherit(move || {
+    std::thread::spawn(lumen_i18n::inherit(move || {
         let _running = Running;
         // The cache entry may be gone already; the value is then dropped.
         let _ = sender.send(load());

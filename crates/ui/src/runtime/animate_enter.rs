@@ -86,29 +86,16 @@ pub(super) struct Xf {
 impl Xf {
     /// `settled` 0..1: 1 is the element as built.
     fn of(enter: &Enter, rect: Rect, settled: f32) -> Self {
-        Self::build(enter, rect, settled, settled, false)
+        Self::build(enter, rect, settled, false)
     }
 
-    /// Exit transform: `alpha_settled` and `motion_settled` run separately so a fade can finish
-    /// before the clip/slide geometry collapses (`native-chat-quiet-turn-leave`).
-    fn of_exit(enter: &Enter, rect: Rect, alpha_settled: f32, motion_settled: f32) -> Self {
-        Self::build(enter, rect, alpha_settled, motion_settled, true)
+    /// Exit transform: `remaining` runs from 1 (as built) to 0 (gone).
+    fn of_exit(enter: &Enter, rect: Rect, remaining: f32) -> Self {
+        Self::build(enter, rect, remaining, true)
     }
 
-    fn build(
-        enter: &Enter,
-        rect: Rect,
-        alpha_settled: f32,
-        motion_settled: f32,
-        exit: bool,
-    ) -> Self {
-        let alpha_settled = alpha_settled.clamp(0.0, 1.0);
-        let motion_settled = motion_settled.clamp(0.0, 1.0);
-        let alpha_from = if exit && enter.exit_fade.is_some() {
-            0.0
-        } else {
-            enter.alpha
-        };
+    fn build(enter: &Enter, rect: Rect, settled: f32, exit: bool) -> Self {
+        let settled = settled.clamp(0.0, 1.0);
         let scale_from = if exit {
             enter.exit_scale.unwrap_or(enter.scale)
         } else {
@@ -121,20 +108,18 @@ impl Xf {
         };
         let mix = |from: f32, to: f32, s: f32| from + (to - from) * s;
         Self {
-            alpha: mix(alpha_from, 1.0, alpha_settled).clamp(0.0, 1.0),
-            scale: mix(scale_from, 1.0, motion_settled).max(0.0),
+            alpha: mix(enter.alpha, 1.0, settled).clamp(0.0, 1.0),
+            scale: mix(scale_from, 1.0, settled).max(0.0),
             slide: (
-                slide_base.0 * (1.0 - motion_settled)
-                    + enter.slide_fraction.0 * rect.w * (1.0 - motion_settled),
-                slide_base.1 * (1.0 - motion_settled)
-                    + enter.slide_fraction.1 * rect.h * (1.0 - motion_settled),
+                slide_base.0 * (1.0 - settled) + enter.slide_fraction.0 * rect.w * (1.0 - settled),
+                slide_base.1 * (1.0 - settled) + enter.slide_fraction.1 * rect.h * (1.0 - settled),
             ),
             origin: (
                 rect.x + rect.w * enter.origin.0,
                 rect.y + rect.h * enter.origin.1,
             ),
-            reveal_right: enter.clip_x.then_some(rect.x + rect.w * motion_settled),
-            reveal_bottom: enter.clip_y.then_some(rect.y + rect.h * motion_settled),
+            reveal_right: enter.clip_x.then_some(rect.x + rect.w * settled),
+            reveal_bottom: enter.clip_y.then_some(rect.y + rect.h * settled),
         }
     }
 
@@ -460,14 +445,13 @@ impl<S: 'static> Runtime<S> {
             let elapsed = (now - ghost.start).max(0.0) as f32;
             for part in &ghost.parts {
                 let Some(enter) = part.enter else { continue };
-                let alpha = enter.exit_fade_progress(elapsed, reduce);
-                let motion = enter.exit_geometry_progress(elapsed, reduce);
-                if alpha <= 0.0 && motion <= 0.0 {
+                let remaining = enter.exit_progress(elapsed, reduce);
+                if remaining <= 0.0 {
                     continue;
                 }
                 moving = true;
                 let mut copy = part.clone();
-                Xf::of_exit(&enter, part.rect, alpha, motion).apply(&mut copy);
+                Xf::of_exit(&enter, part.rect, remaining).apply(&mut copy);
                 self.scene.rects.append(&mut copy.rects);
                 self.scene.texts.append(&mut copy.texts);
                 self.scene.icons.append(&mut copy.icons);

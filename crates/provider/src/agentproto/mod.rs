@@ -33,6 +33,8 @@ pub(crate) mod lumen_mcp;
 mod pinned;
 #[cfg(test)]
 mod pipeline_tests;
+#[cfg(test)]
+mod policy_tests;
 mod rpc;
 #[cfg(test)]
 mod spawn_tests;

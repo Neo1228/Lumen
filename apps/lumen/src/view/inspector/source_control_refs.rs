@@ -8,47 +8,35 @@ use super::source_control_widgets::{
     PILL_H, PillTone, divider, pill, pill_w, section_label, windowed,
 };
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{BranchEdit, BranchInfo, HistoryLoad, ScmField, StashEntry};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
+use crate::view::text::{fit_mono_head, fit_text, mono_width};
 use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_MICRO, FS_SMALL, FS_TINY, edges, fg_text, muted};
-use crate::view::widgets::spacer;
+use crate::view::theme::{
+    FS_MICRO, FS_SMALL, SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL, SPACE_XS, edges, fg_text, muted,
+};
+use crate::view::theme::{ICON_SM, ICON_SM_PLUS};
+use crate::view::widgets::surfaces::Banner;
+use crate::view::widgets::{inline_empty, loading_pane, spacer};
+use lumen_i18n::Arg;
 
 const STASH_ROW_H: f32 = 56.0;
 const BRANCH_ROW_H: f32 = 40.0;
 const TOOLBAR_H: f32 = 44.0;
 
-fn note(width: f32, title: &str, detail: &str) -> El {
-    let mut c = col()
+fn failed_note(width: f32, title: &str, said: &str) -> El {
+    let message = format!("{title}: {said}");
+    let (banner, _) = Banner::unkeyed(&message, width - 2.0 * SPACE_2XL).plain();
+    col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(edges(16.0, 24.0, 16.0, 0.0))
-        .gap(4.0);
-    c = c.child(
-        El::text(
-            fit_text(title, FS_SMALL, width - 32.0, true),
-            FS_SMALL,
-            fg_text(),
-        )
-        .semibold()
-        .size(Size::Fixed(width - 32.0), Size::Fixed(18.0)),
-    );
-    for line in wrap_to_width(detail, FS_TINY, width - 32.0, false)
-        .into_iter()
-        .take(6)
-    {
-        c = c.child(
-            El::text(line, FS_TINY, muted()).size(Size::Fixed(width - 32.0), Size::Fixed(16.0)),
-        );
-    }
-    c
+        .padding(Edges::all(SPACE_2XL))
+        .child(banner)
 }
 
 fn age(state: &State, time: i64) -> String {
-    crate::state::i18n::relative_time(lang(), time, state.scm_depth().now_secs())
+    lumen_i18n::relative_time(lang(), time, state.scm_depth().now_secs())
 }
 
 // ---- stashes ---------------------------------------------------------------------------------
@@ -62,8 +50,8 @@ pub(super) fn stashes_body(state: &State, width: f32, height: f32) -> El {
     state.report_scm_field_rect(ScmField::Filter, 12.0, BRANCH_H + 8.0, field_w, 28.0);
     let toolbar = row()
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .padding(edges(12.0, 8.0, 12.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(scm_filter_field_labeled(
             state,
@@ -91,18 +79,18 @@ pub(super) fn stashes_body(state: &State, width: f32, height: f32) -> El {
     let list = depth.stashes();
     match depth.stashes_load() {
         HistoryLoad::Failed(said) => {
-            return out.child(note(width, &tr("git.stash.failed"), said));
+            return out.child(failed_note(width, &tr("git.stash.failed"), said));
         }
         HistoryLoad::Idle | HistoryLoad::Loading if list.is_empty() => {
-            return out.child(note(width, &tr("git.stash.loading"), ""));
+            return out.child(loading_pane(&tr("git.stash.loading"), width, list_h));
         }
         _ => {}
     }
     if list.is_empty() {
-        return out.child(note(
-            width,
+        return out.child(inline_empty(
             &tr("git.stash.empty"),
             &tr("git.stash.empty_detail"),
+            width,
         ));
     }
     let heights = vec![STASH_ROW_H; list.len()];
@@ -138,7 +126,7 @@ fn stash_row(state: &State, width: f32, stash: &StashEntry) -> El {
     let meta_w = (inner - buttons_w - 8.0).max(40.0);
     let line2 = row()
         .size(Size::Fixed(inner), Size::Fixed(PILL_H))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             El::text(fit_text(&meta, FS_MICRO, meta_w, false), FS_MICRO, muted())
@@ -172,8 +160,8 @@ fn stash_row(state: &State, width: f32, stash: &StashEntry) -> El {
     let mut el = col()
         .size(Size::Fixed(width), Size::Fixed(STASH_ROW_H))
         .key(key)
-        .padding(edges(12.0, 8.0, 12.0, 4.0))
-        .gap(2.0)
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_XS))
+        .gap(SPACE_2XS)
         .child(
             El::text(
                 fit_text(&message, FS_SMALL, inner, false),
@@ -218,8 +206,8 @@ pub(super) fn branches_body(state: &State, width: f32, height: f32) -> El {
     state.report_scm_field_rect(ScmField::Filter, 12.0, BRANCH_H + 8.0, field_w, 28.0);
     let mut toolbar = row()
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .padding(edges(12.0, 8.0, 12.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(scm_filter_field_labeled(
             state,
@@ -256,7 +244,7 @@ pub(super) fn branches_body(state: &State, width: f32, height: f32) -> El {
                 "scm.branch.cancel",
                 icons::svg(AppIcon::Close),
                 &tr("git.branch.cancel"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| s.scm_branch_cancel_edit()),
@@ -268,9 +256,11 @@ pub(super) fn branches_body(state: &State, width: f32, height: f32) -> El {
         .child(divider(width));
     let list_h = height - TOOLBAR_H - 1.0;
     match depth.branches_load() {
-        HistoryLoad::Failed(said) => return out.child(note(width, &tr("git.branch.failed"), said)),
+        HistoryLoad::Failed(said) => {
+            return out.child(failed_note(width, &tr("git.branch.failed"), said));
+        }
         HistoryLoad::Idle | HistoryLoad::Loading if depth.branches().is_empty() => {
-            return out.child(note(width, &tr("git.branch.loading"), ""));
+            return out.child(loading_pane(&tr("git.branch.loading"), width, list_h));
         }
         _ => {}
     }
@@ -306,7 +296,7 @@ pub(super) fn branches_body(state: &State, width: f32, height: f32) -> El {
         items.extend(remotes.into_iter().map(|b| Item::Branch(b)));
     }
     if items.is_empty() {
-        return out.child(note(width, &tr("git.branch.empty"), ""));
+        return out.child(inline_empty(&tr("git.branch.empty"), "", width));
     }
     let heights: Vec<f32> = items
         .iter()
@@ -337,7 +327,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         icons::svg(AppIcon::GitBranch)
     };
     // Right side: hover actions, otherwise the ahead/behind counts.
-    let mut right = row().gap(2.0).align(Align::Center);
+    let mut right = row().gap(SPACE_2XS).align(Align::Center);
     let mut right_w = 0.0_f32;
     let name = branch.name.clone();
     if branch.current || hovered {
@@ -348,7 +338,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                 &format!("{key}|copy"),
                 icons::svg(AppIcon::Copy),
                 &tr("git.branch.copy"),
-                13.0,
+                ICON_SM_PLUS,
                 muted(),
             )
             .on_press(move |s: &mut State| s.scm_branch_copy(&n)),
@@ -364,7 +354,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                     &format!("{key}|switch"),
                     icons::svg(AppIcon::ArrowRight),
                     &tr("git.branch.switch"),
-                    14.0,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(move |s: &mut State| s.scm_branch_checkout(&n)),
@@ -379,21 +369,21 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                     &format!("{key}|rename"),
                     glyphs::PENCIL,
                     &tr("git.branch.rename"),
-                    13.0,
+                    ICON_SM_PLUS,
                     muted(),
                 )
                 .on_press(move |s: &mut State| s.scm_branch_begin_rename(&n)),
             );
             right_w += 26.0;
             if !branch.current {
-                let n = name.clone();
+                let n = name;
                 right = right.child(
                     glyph_button(
                         state,
                         &format!("{key}|delete"),
                         glyphs::TRASH,
                         &tr("git.branch.delete"),
-                        13.0,
+                        ICON_SM_PLUS,
                         muted(),
                     )
                     .on_press(move |s: &mut State| s.scm_branch_request_delete(&n)),
@@ -449,8 +439,8 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         row()
             .checked(current)
             .size(Size::Fixed(width), Size::Fixed(BRANCH_ROW_H))
-            .padding(edges(12.0, 0.0, 12.0, 0.0))
-            .gap(8.0)
+            .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(El::icon(icon, ICON_MD, color))
             .child(text_col),

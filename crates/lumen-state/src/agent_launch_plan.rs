@@ -15,7 +15,7 @@ use crate::State;
 use crate::agent_launch::AgentCli;
 use crate::pane_prefs::AgentPermission;
 use crate::status::StatusMessage;
-use crate::util::home_dir;
+use lumen_common::host::home_dir;
 
 /// Output kept for the failure card's Copy button.
 const FULL_OUTPUT_LINES: usize = 200;
@@ -111,7 +111,7 @@ impl State {
             permission,
         } = *choices;
         let permission = permission_of(
-            permission.unwrap_or_else(|| self.agent_launch.prefs.permission_for(row.id)),
+            permission.unwrap_or_else(|| self.fleet.agent_launch.prefs.permission_for(row.id)),
         );
         let mut req = LaunchRequest::new(row.spec, Platform::current());
         req.program = Some(program);
@@ -125,15 +125,15 @@ impl State {
         req.is_root = permission == Permission::Yolo && running_as_root();
         let planned = plan(&req);
         if planned.notes.contains(&PlanNote::RestrictedByAdmin) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "admin.launch_limited",
-                &[("name", crate::i18n::Arg::Str(row.name))],
+                &[("name", lumen_i18n::Arg::Str(row.name))],
             ));
         }
         if planned.notes.contains(&PlanNote::RootBypassDropped) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.name_does_not_use_full_access_as_root",
-                &[("name", crate::i18n::Arg::Str(row.name))],
+                &[("name", lumen_i18n::Arg::Str(row.name))],
             ));
         }
         planned
@@ -143,10 +143,10 @@ impl State {
     /// folder it starts in. Refusals (a home folder, a damaged config, an explicit "untrusted")
     /// leave the agent to ask.
     pub(crate) fn pre_trust_for_launch(&mut self, row: &AgentCli, user_env: &[(String, String)]) {
-        if !self.agent_launch.prefs.trust_folders || row.spec.trust.is_none() {
+        if !self.fleet.agent_launch.prefs.trust_folders || row.spec.trust.is_none() {
             return;
         }
-        let Some(home) = self.agent_launch.sessions_home().or_else(home_dir) else {
+        let Some(home) = self.fleet.agent_launch.sessions_home().or_else(home_dir) else {
             return;
         };
         let mut env: Vec<(String, String)> = TRUST_ENV
@@ -164,17 +164,14 @@ impl State {
             platform: Platform::current(),
             now_secs: lumen_core::timeutil::now_secs(),
         };
-        match trust::grant_for(row.spec, &self.cwd, &ctx) {
+        match trust::grant_for(row.spec, &self.ws.cwd, &ctx) {
             Ok(Outcome::Granted(_) | Outcome::Unchanged | Outcome::Skipped(_)) => {}
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_mark_the_folder_trusted_for_name_err",
                     &[
-                        ("name", crate::i18n::Arg::Str(row.name)),
-                        (
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        ),
+                        ("name", lumen_i18n::Arg::Str(row.name)),
+                        ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                     ],
                 ));
             }
@@ -183,7 +180,7 @@ impl State {
 
     /// The terminal output at the moment of a failure, bounded for the card.
     pub(crate) fn terminal_output_full(&self) -> String {
-        let Some(session) = self.term.session.as_ref() else {
+        let Some(session) = self.terms.term.session.as_ref() else {
             return String::new();
         };
         let text = session.transcript(FULL_OUTPUT_LINES).join("\n");
@@ -201,18 +198,20 @@ impl State {
     /// prompt, press Enter after the settle time, and once more after the agent's retry delay.
     /// True when something happened.
     pub(crate) fn poll_post_start(&mut self) -> bool {
-        let Some(run) = self.agent_launch.post_start.as_mut() else {
+        let Some(run) = self.fleet.agent_launch.post_start.as_mut() else {
             return false;
         };
         let session = match run.hidden_run {
             None => self
+                .terms
                 .term
                 .session
                 .as_mut()
                 .filter(|session| session.process_id() == run.process_id),
-            Some(id) => std::iter::once(&mut self.term)
+            Some(id) => std::iter::once(&mut self.terms.term)
                 .chain(
-                    self.parked_terminals
+                    self.terms
+                        .parked_terminals
                         .workspaces
                         .values_mut()
                         .flat_map(std::collections::BTreeMap::values_mut),
@@ -220,11 +219,11 @@ impl State {
                 .find_map(|pane| pane.agent_session_mut(id)),
         };
         let Some(session) = session else {
-            self.agent_launch.post_start = None;
+            self.fleet.agent_launch.post_start = None;
             return true;
         };
         if session.exit_info().is_some() {
-            self.agent_launch.post_start = None;
+            self.fleet.agent_launch.post_start = None;
             return true;
         }
         let now = Instant::now();
@@ -256,7 +255,7 @@ impl State {
                     };
                     true
                 } else {
-                    self.agent_launch.post_start = None;
+                    self.fleet.agent_launch.post_start = None;
                     true
                 }
             }
@@ -276,7 +275,7 @@ impl State {
                     acted = true;
                 }
                 if submit_at.is_none() && retry_at.is_none() {
-                    self.agent_launch.post_start = None;
+                    self.fleet.agent_launch.post_start = None;
                     return true;
                 }
                 run.phase = Phase::Pasted {
@@ -293,7 +292,7 @@ impl State {
     /// Carry out one follow-up action of the failure card (`index` into its action list).
     pub fn agent_failure_act(&mut self, index: usize) {
         use lumen_agents::failure::FailureAction;
-        let Some(failure) = self.agent_launch.failure.clone() else {
+        let Some(failure) = self.fleet.agent_launch.failure.clone() else {
             return;
         };
         let Some(action) = failure.actions.get(index) else {
@@ -304,11 +303,11 @@ impl State {
             FailureAction::OpenHomepage(_) => self.open_agent_homepage(&failure.agent_id),
             FailureAction::SignIn(argv) => self.run_agent_sign_in(&failure.agent_id, &argv.clone()),
             FailureAction::SignInSlash(slash) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "a11y_i18n.josa.type_slash_to_sign_in",
                     &[
-                        ("slash", crate::i18n::Arg::Str(slash)),
-                        ("name", crate::i18n::Arg::Str(&failure.name)),
+                        ("slash", lumen_i18n::Arg::Str(slash)),
+                        ("name", lumen_i18n::Arg::Str(&failure.name)),
                     ],
                 ));
             }
@@ -327,9 +326,9 @@ impl State {
                 };
                 let ok = self.clipboard_set(&text);
                 self.status = StatusMessage::from(if ok {
-                    crate::i18n::tr("state.msg.copied_the_agent_output")
+                    lumen_i18n::tr("state.msg.copied_the_agent_output")
                 } else {
-                    crate::status::copy_failed().to_owned()
+                    crate::status::copy_failed()
                 });
             }
         }
@@ -362,7 +361,7 @@ impl State {
         let title = row
             .as_ref()
             .map_or_else(|| program.clone(), |row| format!("{} sign in", row.name));
-        self.agent_launch.failure = None;
+        self.fleet.agent_launch.failure = None;
         let _ = self.open_terminal_program(&program, rest, &env, &title);
     }
 }

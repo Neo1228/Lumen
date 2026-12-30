@@ -2,8 +2,7 @@
 //!
 //! `serde_json::from_reader` is the obvious way to bound memory, but its reader parses
 //! byte-at-a-time and is about eight times slower than a slice parse (measured on a 24 MiB store,
-//! release build: 19 ms with `from_str`, 153 ms streamed; see
-//! <https://github.com/serde-rs/json/issues/160>). Instead the file is read in chunks and split
+//! release build: 19 ms with `from_str`, 153 ms streamed; a known `serde_json` limit). Instead the file is read in chunks and split
 //! by a small JSON-aware scanner ([`split_store`]) into
 //!
 //! - everything except the sessions (a few KiB: settings, tabs, dock), with the sessions array
@@ -701,8 +700,8 @@ mod tests {
     }
 
     fn store_text(sessions: &[Session]) -> String {
-        let mut store: Persisted = serde_json::from_str(r#"{"version":4,"counter":9,"cwd":"/w"}"#)
-            .unwrap_or_else(|_| unreachable!());
+        let mut store: Persisted =
+            serde_json::from_str(r#"{"version":4,"counter":9,"cwd":"/w"}"#).unwrap();
         store.sessions = sessions.to_vec();
         serde_json::to_string_pretty(&store).unwrap_or_default()
     }
@@ -724,7 +723,7 @@ mod tests {
     #[test]
     fn the_split_parse_reads_the_same_store_as_a_whole_parse() {
         let text = store_text(&[session("a", 3), session("b", 0), session("c", 40)]);
-        let whole: Persisted = serde_json::from_str(&text).unwrap_or_else(|_| unreachable!());
+        let whole: Persisted = serde_json::from_str(&text).unwrap();
         let parsed = parse(&text, "same");
         assert!(
             parsed.as_ref().is_ok_and(|p| same(p, &whole)),
@@ -894,18 +893,17 @@ mod tests {
             session("d", 80),
         ];
         let text = store_text(&sessions);
-        let whole: Persisted = serde_json::from_str(&text).unwrap_or_else(|_| unreachable!());
+        let whole: Persisted = serde_json::from_str(&text).unwrap();
         let dir = std::env::temp_dir().join(format!("lumen-read-big-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let path = dir.join("sessions.json");
         let _ = fs::write(&path, &text);
         let size = text.len() as u64;
         for (tag, size_hint) in [("sequential", 0), ("workers", size.max(PARALLEL_MIN_BYTES))] {
-            let file = File::open(&path).unwrap_or_else(|_| unreachable!());
+            let file = File::open(&path).unwrap();
             let split = parse_sessions(file, &path, size_hint, 1024);
             let ok = split.as_ref().is_ok_and(|(rest, parsed)| {
-                let mut persisted: Persisted =
-                    serde_json::from_slice(rest).unwrap_or_else(|_| unreachable!());
+                let mut persisted: Persisted = serde_json::from_slice(rest).unwrap();
                 persisted.sessions = parsed.clone();
                 same(&persisted, &whole)
             });

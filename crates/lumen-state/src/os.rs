@@ -1,6 +1,5 @@
 //! Desktop/OS helpers (notifications, opening URLs, program lookup).
 
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,12 +11,12 @@ impl State {
     /// Put `text` on the clipboard and report it in the status line as "Copied `what`".
     pub fn copy_text(&mut self, text: &str, what: &str) {
         self.status = StatusMessage::from(if self.clipboard_set(text) {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.copied_what",
-                &[("what", crate::i18n::Arg::Str(&crate::i18n::tr_source(what)))],
+                &[("what", lumen_i18n::Arg::Str(&lumen_i18n::tr_source(what)))],
             )
         } else {
-            crate::i18n::tr("state.msg.clipboard_unavailable")
+            lumen_i18n::tr("state.msg.clipboard_unavailable")
         });
     }
 }
@@ -49,14 +48,14 @@ pub(super) fn notification_sound_path(
     sound: crate::settings::NotifySound,
     custom: &str,
 ) -> Option<String> {
-    crate::os_ui::sound_file(crate::os_ui::DesktopOs::current(), sound, custom)
+    lumen_platform::os_ui::sound_file(lumen_i18n::DesktopOs::current(), sound, custom)
 }
 
 /// Play `path` at `volume` percent and wait for it to finish.
 pub(super) fn play_sound_blocking(path: &str, volume: u8) {
-    let os = crate::os_ui::DesktopOs::current();
-    let has = |name: &str| find_program(name).is_some();
-    if let Some(mut command) = crate::os_ui::sound_command(os, path, volume, has) {
+    let os = lumen_i18n::DesktopOs::current();
+    let has = |name: &str| lumen_platform::process::find_program(name).is_some();
+    if let Some(mut command) = lumen_platform::os_ui::sound_command(os, path, volume, has) {
         let _ = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -94,13 +93,14 @@ pub(crate) fn note_window_focus(focused: bool) {
     }
 }
 
-/// Read Reduce Motion, High Contrast and (while `follow` is set) light/dark on one worker thread:
+/// Read Reduce Motion, High Contrast, Reduce Transparency and (while `follow` is set) light/dark on one worker thread:
 /// at once, again whenever the window regains focus, and every [`OS_PROBE_INTERVAL`] while it is
 /// focused. The thread ends once the state drops the flags. Tests skip it so they stay
 /// deterministic and fast.
 pub(crate) fn watch_os_settings(
     reduce_motion: &Arc<AtomicBool>,
     high_contrast: &Arc<AtomicBool>,
+    reduce_transparency: &Arc<AtomicBool>,
     dark: &Arc<AtomicBool>,
     follow: &Arc<AtomicBool>,
 ) {
@@ -112,18 +112,27 @@ pub(crate) fn watch_os_settings(
         Arc::downgrade(high_contrast),
         Arc::downgrade(dark),
         Arc::downgrade(follow),
+        Arc::downgrade(reduce_transparency),
     );
     let spawned = std::thread::Builder::new()
         .name("lumen-os-probe".to_owned())
         .spawn(move || {
             loop {
                 if WINDOW_FOCUSED.load(Ordering::Relaxed) {
-                    let (Some(motion), Some(contrast), Some(dark), Some(follow)) = (
+                    let (
+                        Some(motion),
+                        Some(contrast),
+                        Some(dark),
+                        Some(follow),
+                        Some(transparency),
+                    ) = (
                         weak.0.upgrade(),
                         weak.1.upgrade(),
                         weak.2.upgrade(),
                         weak.3.upgrade(),
-                    ) else {
+                        weak.4.upgrade(),
+                    )
+                    else {
                         return;
                     };
                     if let Some(value) = read_reduce_motion() {
@@ -131,6 +140,9 @@ pub(crate) fn watch_os_settings(
                     }
                     if let Some(value) = read_high_contrast() {
                         contrast.store(value, Ordering::Relaxed);
+                    }
+                    if let Some(value) = read_reduce_transparency() {
+                        transparency.store(value, Ordering::Relaxed);
                     }
                     if follow.load(Ordering::Relaxed)
                         && let Some(value) = read_os_dark()
@@ -303,6 +315,51 @@ fn read_high_contrast() -> Option<bool> {
     probe_output(command).and_then(|text| parse_windows_high_contrast(&text))
 }
 
+/// Windows "Transparency effects" off (`EnableTransparency` 0) asks for solid surfaces.
+#[cfg(any(windows, test))]
+pub(crate) fn parse_windows_transparency(output: &str) -> Option<bool> {
+    match parse_reg_value(output, "EnableTransparency")?.trim() {
+        "0x0" | "0" => Some(true),
+        "0x1" | "1" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn read_reduce_transparency() -> Option<bool> {
+    let mut command = lumen_common::proc::command(lumen_common::host::program("defaults"));
+    command.args(["read", "com.apple.universalaccess", "reduceTransparency"]);
+    probe_output(command).and_then(|text| parse_bool_setting(&text))
+}
+
+#[cfg(windows)]
+fn read_reduce_transparency() -> Option<bool> {
+    let mut command = lumen_common::proc::command(lumen_common::host::program("reg.exe"));
+    command.args([
+        "query",
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "/v",
+        "EnableTransparency",
+    ]);
+    probe_output(command).and_then(|text| parse_windows_transparency(&text))
+}
+
+/// Linux desktops have no standard setting for it.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn read_reduce_transparency() -> Option<bool> {
+    None
+}
+
+/// Whether window chrome may be translucent: the glass window runs and neither the app's Reduce
+/// effects nor the OS Reduce Transparency asks for solid surfaces.
+pub(crate) const fn chrome_translucent(
+    glass_window: bool,
+    reduce_effects: bool,
+    reduce_transparency: bool,
+) -> bool {
+    glass_window && !reduce_effects && !reduce_transparency
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn read_reduce_motion() -> Option<bool> {
     None
@@ -369,15 +426,7 @@ pub(super) fn open_in_browser(url: &str) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::crash::spawn_reaped(command).is_some()
-}
-
-pub(super) fn find_program(name: &str) -> Option<PathBuf> {
-    lumen_core::proc::find_on_path(
-        name,
-        &lumen_common::proc::login_env::var_os(lumen_core::env::PATH)?,
-    )
-    .filter(|path| lumen_common::host::allows(path))
+    lumen_platform::process::spawn_reaped(command).is_some()
 }
 
 #[cfg(test)]
@@ -442,6 +491,18 @@ mod tests {
             Some(true)
         );
         assert_eq!(super::parse_windows_high_contrast(""), None);
+    }
+
+    #[test]
+    fn reduce_transparency_and_reduce_effects_each_make_the_chrome_solid() {
+        let row = |data: &str| format!("    EnableTransparency    REG_DWORD    {data}\n");
+        assert_eq!(super::parse_windows_transparency(&row("0x0")), Some(true));
+        assert_eq!(super::parse_windows_transparency(&row("0x1")), Some(false));
+        assert_eq!(super::parse_windows_transparency(""), None);
+        assert!(super::chrome_translucent(true, false, false));
+        assert!(!super::chrome_translucent(true, true, false));
+        assert!(!super::chrome_translucent(true, false, true));
+        assert!(!super::chrome_translucent(false, false, false));
     }
 
     #[cfg(windows)]

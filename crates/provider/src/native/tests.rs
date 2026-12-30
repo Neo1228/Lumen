@@ -4,8 +4,8 @@ use crate::types::{ApprovalDecision, ApprovalHook, HarnessMode};
 use serde_json::json;
 use std::fs;
 
-fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-native-test", tag).canonical()
+fn temp_root(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-native-test", tag).canonical()
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn hash_anchored_edits_and_approval_hook_enforce_optimistic_concurrency() {
 
 /// Serve `replies` (status, JSON body) one per connection on a loopback port.
 pub(crate) fn stub_server(replies: Vec<(u16, String)>) -> Option<String> {
-    Some(lumen_core::testutil::http::serve_replies(
+    Some(lumen_common::testutil::http::serve_replies(
         json_replies(replies),
         |_| {},
     ))
@@ -158,7 +158,7 @@ fn json_replies(replies: Vec<(u16, String)>) -> Vec<String> {
     replies
         .into_iter()
         .map(|(status, body)| {
-            lumen_core::testutil::http::http_reply(
+            lumen_common::testutil::http::http_reply(
                 &format!("{status} X"),
                 "application/json",
                 &[],
@@ -175,8 +175,8 @@ pub(crate) fn recording_stub_server(
     replies: Vec<(u16, String)>,
 ) -> Option<(String, std::sync::mpsc::Receiver<serde_json::Value>)> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let base = lumen_core::testutil::http::serve_replies(json_replies(replies), move |request| {
-        let (_, body) = lumen_core::testutil::http::split_http_request(&request);
+    let base = lumen_common::testutil::http::serve_replies(json_replies(replies), move |request| {
+        let (_, body) = lumen_common::testutil::http::split_http_request(&request);
         if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) {
             let _ = tx.send(value);
         }
@@ -252,6 +252,7 @@ mod send_native_loop {
                     ChatEvent::Thought(text) => format!("thought:{text}"),
                     ChatEvent::Delta(text) => format!("delta:{text}"),
                     ChatEvent::Tool(tool) => format!("tool:{}:{}", tool.name, tool.status),
+                    ChatEvent::ToolRound(round) => format!("round:{}", round.calls.len()),
                     ChatEvent::Usage {
                         input_tokens,
                         output_tokens,
@@ -260,14 +261,29 @@ mod send_native_loop {
                     ChatEvent::RoutedUsage { model, .. } => format!("routed:{model}"),
                     ChatEvent::Compacted { .. } => "compacted".to_string(),
                     ChatEvent::CacheWrite { .. } => "cache-write".to_string(),
+                    ChatEvent::CacheBreak { cause, .. } => format!("cache:{}", cause.as_str()),
                     ChatEvent::FileChange(_) => "file_change".to_string(),
                     ChatEvent::ResponseHeaders(_) => "headers".to_string(),
                     ChatEvent::Done { text } => format!("done:{text}"),
                     ChatEvent::Error(text) => format!("error:{text}"),
+                    ChatEvent::AutoApproved { by, .. } => format!("auto:{by}"),
                 });
             });
         let _ = fs::remove_dir_all(&root);
         Some((result, lines))
+    }
+
+    #[test]
+    fn a_turn_stopped_for_repeating_still_reports_its_round() {
+        let calls = (0..8)
+            .map(|i| tool_call(&format!("c{i}"), "list_dir", "{\"path\":\"missing\"}"))
+            .collect();
+        let Some((result, lines)) = run("repeat", HarnessMode::Plan, vec![reply("", calls, None)])
+        else {
+            return;
+        };
+        assert!(result.is_err());
+        assert!(lines.contains(&"round:8".to_string()), "{lines:?}");
     }
 
     #[test]
@@ -352,7 +368,15 @@ mod send_native_loop {
             return;
         };
         assert!(result.is_ok());
-        assert_eq!(lines, ["delta:hello", "usage:10+5", "done:hello"]);
+        assert_eq!(
+            lines,
+            [
+                "cache:first_request",
+                "delta:hello",
+                "usage:10+5",
+                "done:hello"
+            ]
+        );
     }
 
     #[test]
@@ -376,8 +400,10 @@ mod send_native_loop {
         assert_eq!(
             lines,
             [
+                "cache:first_request",
                 "tool:list_dir:running",
                 "tool:list_dir:done",
+                "round:1",
                 "delta:all done",
                 "usage:6+2",
                 "done:all done"
@@ -409,8 +435,10 @@ mod send_native_loop {
         assert_eq!(
             lines,
             [
+                "cache:first_request",
                 "tool:list_dir:running",
                 "tool:list_dir:done",
+                "round:1",
                 "delta:ok",
                 "done:ok"
             ]
@@ -440,8 +468,10 @@ mod send_native_loop {
         assert_eq!(
             lines,
             [
+                "cache:first_request",
                 "tool:list_dir:error",
                 "tool:list_dir:error",
+                "round:2",
                 "delta:ok",
                 "done:ok"
             ]
@@ -471,7 +501,13 @@ mod send_native_loop {
         assert!(result.is_ok());
         assert_eq!(
             lines,
-            ["tool:write_file:denied", "delta:planned", "done:planned"]
+            [
+                "cache:first_request",
+                "tool:write_file:denied",
+                "round:1",
+                "delta:planned",
+                "done:planned"
+            ]
         );
     }
 

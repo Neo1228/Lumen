@@ -7,6 +7,8 @@
 //! thread of the owner's is ever looked at. The bot's own replies come back through the same
 //! database; they are recognised by their text and skipped.
 
+use super::resume;
+use super::session::{self, RecentIds};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -20,10 +22,10 @@ use rusqlite::{Connection, OpenFlags, params};
 
 use super::net::{ConnectorError, ErrorKind};
 use super::{
-    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver,
-    hold_position, set_status, sleep_unless_stopped,
+    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, deliver, hold_position,
+    set_status, sleep_unless_stopped,
 };
-use crate::model::ConnectorKind;
+use super::{ConnectorForm, ConnectorKind, ConnectorSpec};
 
 const DEFAULT_PROGRAM: &str = "/usr/bin/osascript";
 const POLL: Duration = Duration::from_secs(2);
@@ -263,24 +265,15 @@ fn database_path(env: &ConnectorEnv) -> Option<PathBuf> {
 }
 
 fn cursor_path(env: &ConnectorEnv) -> Option<PathBuf> {
-    env.state_dir
-        .as_ref()
-        .map(|dir| dir.join(format!("imessage-{}.cursor", env.bot_id)))
+    resume::state_path(env, "imessage", "cursor")
 }
 
 fn load_cursor(env: &ConnectorEnv) -> Option<i64> {
-    cursor_path(env)
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| text.trim().parse().ok())
+    resume::load(cursor_path(env))
 }
 
 fn save_cursor(env: &ConnectorEnv, cursor: i64) {
-    if let Some(path) = cursor_path(env) {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = lumen_core::fsutil::write_atomic(&path, cursor.to_string());
-    }
+    resume::save(cursor_path(env), &cursor.to_string());
 }
 
 /// Save `cursor` unless another connector is already further on. Call while holding it.
@@ -376,6 +369,25 @@ fn sole_participant(conn: &Connection, chat_id: i64) -> Option<String> {
     }
 }
 
+pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
+    slug: "imessage",
+    title: "iMessage",
+    // The Messages app signs in for the bot; nothing to store.
+    message_limit: 4000,
+    secret_fields: &[],
+    form: ConnectorForm {
+        chats: false,
+        people_hint: "Your own iMessage address: a phone number with country code, or an email. \
+                      Only your conversation with yourself is read.",
+        people_placeholder: "me@mail.test, +15550100000",
+        apply_hint: "Saving restarts this connector. Lumen needs Full Disk Access to read \
+                     Messages and Automation permission to send.",
+        shared_access: false,
+        ..ConnectorForm::BOT
+    },
+    spawn,
+};
+
 pub(super) fn spawn(
     env: ConnectorEnv,
     inbox: Sender<Delivery>,
@@ -435,25 +447,22 @@ fn run(
         fail(status, "Cannot find the home folder");
         return;
     };
-    let mut attempt = 0u32;
-    let conn = loop {
-        if stop.load(Ordering::SeqCst) {
-            return;
-        }
-        match open(&path) {
-            Ok(conn) => break conn,
-            Err(problem) if problem.starts_with("Messages cannot be read") => {
-                fail(status, &problem);
-                return;
-            }
-            Err(problem) => {
-                set_status(status, ConnectorStatus::Retrying(problem));
-                if !sleep_unless_stopped(backoff(attempt), stop) {
-                    return;
-                }
-                attempt += 1;
-            }
-        }
+    let Some(conn) = session::connect(
+        status,
+        stop,
+        |err| err.message.clone(),
+        || {
+            open(&path).map_err(|problem| {
+                let kind = if problem.starts_with("Messages cannot be read") {
+                    ErrorKind::Auth
+                } else {
+                    ErrorKind::Transient
+                };
+                ConnectorError::new(kind, problem)
+            })
+        },
+    ) else {
+        return;
     };
     set_status(
         status,
@@ -473,7 +482,7 @@ fn run(
     }) else {
         return;
     };
-    let mut seen: VecDeque<String> = VecDeque::new();
+    let mut seen = RecentIds::default();
     let mut recent: VecDeque<(String, i64)> = VecDeque::new();
     let kind = ConnectorKind::IMessage;
     while !stop.load(Ordering::SeqCst) {
@@ -513,10 +522,7 @@ fn run(
                 if seen.contains(&row.guid) {
                     continue;
                 }
-                seen.push_back(row.guid.clone());
-                if seen.len() > 256 {
-                    seen.pop_front();
-                }
+                seen.remember(row.guid.clone());
             }
             if echoes.take(&text) {
                 continue;

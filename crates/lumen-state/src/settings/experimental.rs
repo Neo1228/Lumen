@@ -138,8 +138,8 @@ fn shell_word(word: String) -> String {
         return word;
     }
     match word.strip_prefix("~/") {
-        Some(rest) => format!("~/{}", crate::remote_hosts::shell_quote(rest)),
-        None => crate::remote_hosts::shell_quote(&word),
+        Some(rest) => format!("~/{}", lumen_common::proc::shell_quote(rest)),
+        None => lumen_common::proc::shell_quote(&word),
     }
 }
 
@@ -206,6 +206,7 @@ impl State {
         match flag {
             FeatureFlag::Pet => self.pet_enabled(),
             FeatureFlag::MultiWindow | FeatureFlag::AppRail | FeatureFlag::ActivityCenter => self
+                .app
                 .settings_ui
                 .workflow
                 .flags
@@ -223,7 +224,8 @@ impl State {
         match flag {
             FeatureFlag::Pet => self.set_pet_enabled(on),
             FeatureFlag::MultiWindow | FeatureFlag::AppRail | FeatureFlag::ActivityCenter => {
-                self.settings_ui
+                self.app
+                    .settings_ui
                     .workflow
                     .flags
                     .insert(flag.id().to_owned(), on);
@@ -235,29 +237,29 @@ impl State {
     /// Save the default base branch typed in the field. Empty branches from the current commit.
     pub fn settings_save_default_base(&mut self) {
         let raw = self
+            .app
             .settings_ui
             .text(SettingsField::GitDefaultBase)
             .trim()
             .to_owned();
         if raw.is_empty() || lumen_core::branch::BranchName::parse(&raw).is_ok() {
-            self.settings_ui.workflow.default_base = raw;
+            self.app.settings_ui.workflow.default_base = raw;
             self.save_workflow();
-            self.settings_note(crate::i18n::tr("korean.msg.base_branch_saved"));
+            self.settings_note(lumen_i18n::tr("korean.msg.base_branch_saved"));
         } else {
-            self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.not_a_valid_branch_name"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.not_a_valid_branch_name"));
         }
     }
 
     /// Saved SSH hosts.
     #[must_use]
     pub fn remote_hosts(&self) -> &[RemoteHost] {
-        &self.settings_ui.workflow.remote_hosts
+        &self.app.settings_ui.workflow.remote_hosts
     }
 
     /// Add the host typed in the form, or save the host being edited.
     pub fn settings_remote_add(&mut self) {
-        let field = |f| self.settings_ui.text(f).trim().to_owned();
+        let field = |f| self.app.settings_ui.text(f).trim().to_owned();
         let label = field(SettingsField::RemoteLabel);
         let host = field(SettingsField::RemoteHost);
         let port_text = field(SettingsField::RemotePort);
@@ -276,7 +278,7 @@ impl State {
             None
         };
         if let Some(refusal) = refusal {
-            self.status = StatusMessage::error(crate::i18n::tr(refusal));
+            self.status = StatusMessage::error(lumen_i18n::tr(refusal));
             return;
         }
         let label: String = if label.is_empty() {
@@ -291,11 +293,11 @@ impl State {
             identity_file,
             jump_host,
         };
-        let editing = self.settings_ui.remote.editing();
-        let hosts = &mut self.settings_ui.workflow.remote_hosts;
+        let editing = self.app.settings_ui.remote.editing();
+        let hosts = &mut self.app.settings_ui.workflow.remote_hosts;
         let editing = editing.filter(|index| *index < hosts.len());
         if editing.is_none() && hosts.len() >= MAX_REMOTE_HOSTS {
-            self.settings_note(crate::i18n::tr("korean.msg.the_host_list_is_full"));
+            self.settings_note(lumen_i18n::tr("korean.msg.the_host_list_is_full"));
             return;
         }
         let duplicate = hosts.iter().enumerate().any(|(index, other)| {
@@ -305,7 +307,7 @@ impl State {
                 && other.jump_host == saved.jump_host
         });
         if duplicate {
-            self.settings_note(crate::i18n::tr("korean.msg.that_host_is_already_saved"));
+            self.settings_note(lumen_i18n::tr("korean.msg.that_host_is_already_saved"));
             return;
         }
         match editing {
@@ -313,7 +315,7 @@ impl State {
                 if hosts[index] != saved {
                     hosts[index] = saved;
                     // The open session was made with the old settings.
-                    self.settings_ui.remote.reset(index);
+                    self.app.settings_ui.remote.reset(index);
                 }
             }
             None => hosts.push(saved),
@@ -323,7 +325,7 @@ impl State {
             self.settings_set_text(field, "");
         }
         self.settings_remote_dialog_close();
-        self.settings_note(crate::i18n::tr("korean.msg.host_saved"));
+        self.settings_note(lumen_i18n::tr("korean.msg.host_saved"));
     }
 
     /// Open the host dialog filled with saved host `index`.
@@ -332,7 +334,7 @@ impl State {
             return;
         };
         self.settings_remote_focus_add();
-        self.settings_ui.remote.set_editing(Some(index));
+        self.app.settings_ui.remote.set_editing(Some(index));
         let port = host.port.map(|port| port.to_string()).unwrap_or_default();
         self.settings_set_text(SettingsField::RemoteLabel, &host.label);
         self.settings_set_text(SettingsField::RemoteHost, &host.host);
@@ -344,10 +346,10 @@ impl State {
 
     /// Forget host `index`.
     pub fn settings_remote_remove(&mut self, index: usize) {
-        let hosts = &mut self.settings_ui.workflow.remote_hosts;
+        let hosts = &mut self.app.settings_ui.workflow.remote_hosts;
         if index < hosts.len() {
             hosts.remove(index);
-            self.settings_ui.remote.remove(index);
+            self.app.settings_ui.remote.remove(index);
             self.save_workflow();
         }
     }

@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use lumen_core::jobs::{Job, JobPoll};
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::notify::ToastKind;
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// First check this long after start, so launch work is not slowed.
 const FIRST_CHECK: Duration = Duration::from_secs(45);
@@ -54,12 +54,12 @@ fn disk_space(path: &Path) -> Option<(u64, u64)> {
 impl State {
     /// Collect the finished `df` and raise the disk notice when space is low.
     fn poll_disk_notice(&mut self) -> bool {
-        let Some(job) = self.notify.perf.disk_job.take() else {
+        let Some(job) = self.attention.notify.perf.disk_job.take() else {
             return false;
         };
         let space = match job.poll() {
             JobPoll::Pending => {
-                self.notify.perf.disk_job = Some(job);
+                self.attention.notify.perf.disk_job = Some(job);
                 return false;
             }
             JobPoll::Done(space) => space,
@@ -68,12 +68,12 @@ impl State {
         let Some((free, total)) = space else {
             return false;
         };
-        if self.notify.perf.disk_shown
+        if self.attention.notify.perf.disk_shown
             || !(free < LOW_DISK_BYTES || free.saturating_mul(20) < total)
         {
             return false;
         }
-        self.notify.perf.disk_shown = true;
+        self.attention.notify.perf.disk_shown = true;
         let gigabytes = (free / (1024 * 1024 * 1024)).to_string();
         let body = tr_args(
             "settings_a.perf.disk_body",
@@ -92,32 +92,40 @@ impl State {
     /// Raise the due performance notices. Cheap: it returns at once between checks.
     pub(crate) fn check_perf_notices(&mut self) -> bool {
         // Scenes never read the host: free disk space is not theirs to show.
-        if self.headless || self.scene_fixed {
+        if self.host.headless || self.host.scene_fixed {
             return false;
         }
         let mut raised = self.poll_disk_notice();
         let now = self.store.clock.now();
-        let due = *self.notify.perf.next_check.get_or_insert(now + FIRST_CHECK);
+        let due = *self
+            .attention
+            .notify
+            .perf
+            .next_check
+            .get_or_insert(now + FIRST_CHECK);
         if now < due {
             return raised;
         }
-        self.notify.perf.next_check = Some(now + CHECK_EVERY);
-        let prefs = self.settings_ui.prefs();
+        self.attention.notify.perf.next_check = Some(now + CHECK_EVERY);
+        let prefs = self.app.settings_ui.prefs();
         let (want_disk, want_history, want_tabs) = (
             prefs.perf_disk_notice,
             prefs.perf_history_notice,
             prefs.perf_tabs_notice,
         );
-        if want_disk && !self.notify.perf.disk_shown && self.notify.perf.disk_job.is_none() {
-            let dir = self.data_dir.clone();
-            self.notify.perf.disk_job = Some(Job::spawn(move || disk_space(&dir)));
+        if want_disk
+            && !self.attention.notify.perf.disk_shown
+            && self.attention.notify.perf.disk_job.is_none()
+        {
+            let dir = self.host.data_dir.clone();
+            self.attention.notify.perf.disk_job = Some(Job::spawn(move || disk_space(&dir)));
         }
-        if want_history && !self.notify.perf.history_shown {
-            let size = std::fs::metadata(self.data_dir.join("sessions.json"))
+        if want_history && !self.attention.notify.perf.history_shown {
+            let size = std::fs::metadata(self.host.data_dir.join("sessions.json"))
                 .map(|meta| meta.len())
                 .unwrap_or(0);
             if size > LARGE_HISTORY_BYTES {
-                self.notify.perf.history_shown = true;
+                self.attention.notify.perf.history_shown = true;
                 let megabytes = (size / (1024 * 1024)).to_string();
                 let body = tr_args(
                     "settings_a.perf.history_body",
@@ -133,10 +141,13 @@ impl State {
                 raised = true;
             }
         }
-        if want_tabs && !self.notify.perf.tabs_shown && !self.pane_prefs().browser_memory_saver {
+        if want_tabs
+            && !self.attention.notify.perf.tabs_shown
+            && !self.pane_prefs().browser_memory_saver
+        {
             let hidden = self.browser().tabs.len().saturating_sub(1);
             if hidden >= HIDDEN_TABS {
-                self.notify.perf.tabs_shown = true;
+                self.attention.notify.perf.tabs_shown = true;
                 let count = hidden.to_string();
                 let body = tr_args("settings_a.perf.tabs_body", &[("count", Arg::Str(&count))]);
                 self.push_toast(

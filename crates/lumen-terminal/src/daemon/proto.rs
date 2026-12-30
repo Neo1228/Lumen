@@ -10,6 +10,7 @@
     allow(dead_code, reason = "only the daemon client and server use these")
 )]
 
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,10 @@ pub(crate) struct SpawnSpec {
     pub(crate) program: String,
     pub(crate) args: Vec<String>,
     pub(crate) env: Vec<(String, String)>,
+    /// Inherited variables that are not valid Unicode. A field of their own, so a daemon that
+    /// does not know it still reads the request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) raw_env: Vec<(OsString, OsString)>,
     pub(crate) rows: u16,
     pub(crate) cols: u16,
     pub(crate) scrollback: Option<usize>,
@@ -102,7 +107,12 @@ pub(crate) struct SpawnSpec {
 impl std::fmt::Debug for SpawnSpec {
     /// Variable values hold tokens: only their names are printed.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        let names: Vec<&OsStr> = self
+            .env
+            .iter()
+            .map(|(name, _)| OsStr::new(name))
+            .chain(self.raw_env.iter().map(|(name, _)| name.as_os_str()))
+            .collect();
         f.debug_struct("SpawnSpec")
             .field("key", &self.key)
             .field("program", &self.program)

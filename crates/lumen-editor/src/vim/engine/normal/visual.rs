@@ -73,7 +73,7 @@ impl Vim {
                 self.visual_paste(register, ch == 'P', cx);
                 self.complete(true);
             }
-            VimKey::Char('I') | VimKey::Char('A') if kind == VisualKind::Block => {
+            VimKey::Char('I' | 'A') if kind == VisualKind::Block => {
                 let shape = self
                     .visual
                     .map(|visual| ops::shape_of_visual(cx.buf, visual));
@@ -83,7 +83,7 @@ impl Vim {
                     None => self.complete(true),
                 }
             }
-            VimKey::Char('I') | VimKey::Char('A') => {
+            VimKey::Char('I' | 'A') => {
                 // Charwise/linewise: insert at the start (I) or after the end (A) of the selection.
                 let (start, end) = ops::visual_bounds(cx.buf, self.visual);
                 self.leave_visual_keep(cx);

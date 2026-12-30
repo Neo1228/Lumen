@@ -1,4 +1,4 @@
-//! Image attachment validation and std-only base64 encoding for vision content blocks.
+//! Image attachment validation and base64 encoding for vision content blocks.
 
 use crate::types::ImageAttachment;
 
@@ -7,27 +7,7 @@ pub const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 /// Most images accepted on one message.
 pub const MAX_IMAGES_PER_MESSAGE: usize = 4;
 
-const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Standard padded base64 without line breaks.
-pub fn base64_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let bits = chunk.iter().enumerate().fold(0u32, |acc, (i, &byte)| {
-            acc | u32::from(byte) << (16 - 8 * i)
-        });
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(
-                    BASE64_TABLE[(bits >> (18 - 6 * i) & 0x3f) as usize],
-                ));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
+pub use lumen_common::base64::encode as base64_encode;
 
 /// Sniff a supported image type from its magic bytes.
 pub fn image_media_type(bytes: &[u8]) -> Option<&'static str> {
@@ -101,15 +81,6 @@ pub fn attachment_from_path(path: &std::path::Path) -> Result<ImageAttachment, S
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn base64_matches_known_vectors_for_all_tail_lengths() {
-        assert_eq!(base64_encode(b""), "");
-        assert_eq!(base64_encode(b"f"), "Zg==");
-        assert_eq!(base64_encode(b"fo"), "Zm8=");
-        assert_eq!(base64_encode(b"foo"), "Zm9v");
-        assert_eq!(base64_encode(b"hello"), "aGVsbG8=");
-    }
 
     #[test]
     fn sniffing_accepts_supported_formats_and_refuses_others() {

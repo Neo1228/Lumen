@@ -1,10 +1,15 @@
+use super::support::streaming_state;
 use super::support::*;
+use crate::model::Msg;
+use crate::model::RoleKind;
 use crate::*;
+use lumen_provider::ChatEvent;
+use std::fs;
 
 #[test]
 fn close_asks_about_unsaved_text_and_save_all_writes_it() {
     let (mut state, dir) = editing_state("exit-safety", "old\n");
-    let editor = state.editor.as_mut().expect("editor");
+    let editor = state.code.editor.as_mut().expect("editor");
     editor.text = "new\n".to_owned();
     editor.dirty = true;
 
@@ -15,7 +20,7 @@ fn close_asks_about_unsaved_text_and_save_all_writes_it() {
     ));
     state.quit_saving_all();
     let file = dir.join("workspace/note.rs");
-    assert_eq!(std::fs::read_to_string(file).expect("read"), "new\n");
+    assert_eq!(fs::read_to_string(file).expect("read"), "new\n");
     assert!(state.allow_close());
 }
 
@@ -40,11 +45,11 @@ fn close_asks_before_stopping_a_running_turn() {
 fn switching_workspace_asks_about_a_dirty_background_tab() {
     let (mut state, dir) = editing_state("switch-safety", "old\n");
     let other_file = dir.join("workspace/other.rs");
-    std::fs::write(&other_file, "x\n").expect("write");
+    fs::write(&other_file, "x\n").expect("write");
     state.open_file("other.rs");
     settle(&mut state);
     state.switch_editor_tab(0);
-    let editor = state.editor.as_mut().expect("editor");
+    let editor = state.code.editor.as_mut().expect("editor");
     editor.text = "new\n".to_owned();
     editor.dirty = true;
     state.switch_editor_tab(1);
@@ -55,18 +60,18 @@ fn switching_workspace_asks_about_a_dirty_background_tab() {
             .any(|tab| tab.dirty && !tab.active)
     );
     let other = dir.join("elsewhere");
-    std::fs::create_dir_all(&other).expect("dir");
-    let before = state.cwd.clone();
+    fs::create_dir_all(&other).expect("dir");
+    let before = state.ws.cwd.clone();
 
     state.set_workspace(&other);
-    assert_eq!(state.cwd, before, "the switch must wait for an answer");
+    assert_eq!(state.ws.cwd, before, "the switch must wait for an answer");
     assert!(matches!(
         state.confirm_state().map(|confirm| &confirm.kind),
         Some(ConfirmKind::SwitchUnsaved { .. })
     ));
     state.switch_saving_all();
-    assert_ne!(state.cwd, before);
-    let saved = std::fs::read_to_string(dir.join("workspace/note.rs")).expect("read");
+    assert_ne!(state.ws.cwd, before);
+    let saved = fs::read_to_string(dir.join("workspace/note.rs")).expect("read");
     assert_eq!(saved, "new\n");
 }
 
@@ -83,4 +88,61 @@ fn a_deleted_session_comes_back_in_place() {
     assert!(state.undo_session_delete());
     assert_eq!(ids(&state), before);
     assert!(!state.undo_session_delete());
+}
+
+#[test]
+fn quitting_mid_turn_persists_the_partial_answer_as_interrupted() {
+    let (state, dir, tx) = streaming_state("r7-quit");
+    let data = dir.join("data");
+    let _ = tx.send(ChatEvent::Delta("partial answer".into()));
+    drop(state); // the exit path: `Drop` interrupts the turn and flushes
+    let reopened = State::new_with_data_dir(data);
+    let msg = reopened
+        .chats
+        .sessions
+        .iter()
+        .flat_map(|s| s.messages.iter())
+        .find(|m| m.role == RoleKind::Assistant)
+        .cloned()
+        .expect("assistant message");
+    assert!(msg.text.starts_with("partial answer"), "{}", msg.text);
+    assert!(msg.text.contains("/retry"));
+    assert!(msg.error);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn load_marks_a_prompt_without_reply_as_interrupted() {
+    let (mut state, dir) = fresh_state("r7-repair");
+    let data = dir.join("data");
+    state.new_session();
+    if let Some(session) = state.active_session_mut() {
+        session.messages.push(Msg::user("SLOW quitmid"));
+        session.messages.push(Msg::assistant(""));
+    }
+    state.save_now();
+    state.flush_saves();
+    let reopened = State::new_with_data_dir(data);
+    let last = reopened
+        .chats
+        .sessions
+        .iter()
+        .find_map(|s| s.messages.last().filter(|m| m.role == RoleKind::Assistant))
+        .cloned()
+        .expect("assistant row");
+    assert!(last.error);
+    assert!(last.text.contains("/retry"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn quitting_with_jobs_in_flight_drops_them_cleanly() {
+    let (mut state, _dir) = editing_state("quit-jobs", "let a = 1;\n");
+    state.code.tools.format_runner = gated_upper;
+    state.palette.index_runner = gated_index;
+    state.handle_command("/format");
+    state.open_quick_picker_query("zzz");
+    assert!(state.has_pending_io());
+    // Dropping the state is what quitting does; workers finish on their own threads.
+    drop(state);
 }

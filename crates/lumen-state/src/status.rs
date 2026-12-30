@@ -11,44 +11,44 @@ use std::time::Instant;
 
 /// The idle line.
 pub(crate) fn ready_text() -> String {
-    crate::i18n::tr("state.status.ready")
+    lumen_i18n::tr("state.status.ready")
 }
 
 /// Shown when the system clipboard is unavailable and a copy did not happen.
 pub(crate) fn copy_failed() -> String {
-    crate::i18n::tr("state.status.copy_failed")
+    lumen_i18n::tr("state.status.copy_failed")
 }
 
 /// Shown when a selection is kept after the clipboard refused it.
 pub(crate) fn clipboard_selection_kept() -> String {
-    crate::i18n::tr("state.status.clipboard_kept")
+    lumen_i18n::tr("state.status.clipboard_kept")
 }
 
 /// Shown when a copy of the selection succeeded.
 pub(crate) fn copied_selection() -> String {
-    crate::i18n::tr("state.status.copied_selection")
+    lumen_i18n::tr("state.status.copied_selection")
 }
 
 /// Shown when there is no local edit to undo.
 pub(crate) fn nothing_to_undo() -> String {
-    crate::i18n::tr("state.status.nothing_to_undo")
+    lumen_i18n::tr("state.status.nothing_to_undo")
 }
 
 /// Shown when there is no undone edit to redo.
 pub(crate) fn nothing_to_redo() -> String {
-    crate::i18n::tr("state.status.nothing_to_redo")
+    lumen_i18n::tr("state.status.nothing_to_redo")
 }
 
 /// Set while the quick-open index is built in the background.
 pub(crate) fn indexing_text() -> String {
-    crate::i18n::tr("state.status.indexing")
+    lumen_i18n::tr("state.status.indexing")
 }
 
 /// The line shown while the background command `label` runs.
 pub(crate) fn working(label: &str) -> String {
-    crate::i18n::tr_args(
+    lumen_i18n::tr_args(
         "state.status.working",
-        &[("label", crate::i18n::Arg::Str(label))],
+        &[("label", lumen_i18n::Arg::Str(label))],
     )
 }
 
@@ -78,9 +78,9 @@ impl StatusKind {
     }
 }
 
-/// A failure line in the UI language (see [`crate::error_text`]).
+/// A failure line in the UI language (see [`lumen_i18n::error_text`]).
 fn localized(text: Cow<'static, str>) -> Cow<'static, str> {
-    let shown = crate::error_text::localize(&text);
+    let shown = lumen_i18n::error_text::localize(&text);
     if shown == text { text } else { shown.into() }
 }
 

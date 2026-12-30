@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 fn cli_bin() -> &'static str {
     env!("CARGO_BIN_EXE_lumen-orchestrate")
@@ -64,7 +64,7 @@ fn run_live(
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         for call in server.poll(8) {
-            let reply = state.ipc_dispatch(&call.method.clone(), &call.params.clone());
+            let reply = state.ipc_dispatch(&call.method.clone(), &call.params);
             call.reply(reply);
         }
         if child.try_wait().expect("wait CLI").is_some() {

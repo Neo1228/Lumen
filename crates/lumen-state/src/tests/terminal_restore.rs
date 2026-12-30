@@ -25,21 +25,21 @@ fn seed_store(state: &State) {
             agent: None,
         },
     );
-    terminal_store::save(&store, &state.data_dir).expect("save terminal store");
+    terminal_store::save(&store, &state.host.data_dir).expect("save terminal store");
 }
 
 fn gated_state(tag: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
     // State startup already spawned a real restore job on the same data dir; let it finish
     // before seeding the store, or it can overwrite the seeded snapshot after a restart.
-    if let Some(job) = state.term.restore_job.take() {
-        lumen_core::testutil::wait_for("the startup restore job", || {
+    if let Some(job) = state.terms.term.restore_job.take() {
+        lumen_common::testutil::wait_for("the startup restore job", || {
             !matches!(job.poll(), JobPoll::Pending)
         });
     }
-    state.term.restored = None;
+    state.terms.term.restored = None;
     seed_store(&state);
-    state.term.restorer = gated_restore;
+    state.terms.term.restorer = gated_restore;
     (state, dir)
 }
 
@@ -48,21 +48,25 @@ fn a_late_restore_never_replaces_a_live_terminal() {
     let (mut state, _dir) = gated_state("tr-late");
     state.refresh_runtime_extensions();
     state.open_terminal();
-    assert!(state.term.session.is_some());
+    assert!(state.terms.term.session.is_some());
     assert!(
-        state.term.restore_job.is_none(),
+        state.terms.term.restore_job.is_none(),
         "starting a shell cancels the restore"
     );
-    release(&state.data_dir);
+    release(&state.host.data_dir);
     // Wait for the worker to finish after the release: its late snapshot is then ignored, not
     // merely not yet delivered.
     assert!(wait_until(|| state
+        .host
         .data_dir
         .join("restore-finished")
         .exists()));
     state.tick();
-    assert!(state.term.restored.is_none());
-    assert!(state.term.session.is_some(), "the running shell stays");
+    assert!(state.terms.term.restored.is_none());
+    assert!(
+        state.terms.term.session.is_some(),
+        "the running shell stays"
+    );
     state.terminal_restart();
 }
 
@@ -70,10 +74,13 @@ fn a_late_restore_never_replaces_a_live_terminal() {
 fn snapshots_wait_while_a_restore_is_rewriting_the_store() {
     let (mut state, _dir) = gated_state("tr-race");
     state.refresh_runtime_extensions();
-    state.term.dirty = true;
-    state.term.last_save = 0;
+    state.terms.term.dirty = true;
+    state.terms.term.last_save = 0;
     state.persist_terminal_snapshot(24, 80, 100);
-    assert!(state.term.dirty, "no snapshot write while the restore runs");
-    release(&state.data_dir);
-    wait_for(&mut state, |s| s.term.restore_job.is_none());
+    assert!(
+        state.terms.term.dirty,
+        "no snapshot write while the restore runs"
+    );
+    release(&state.host.data_dir);
+    wait_for(&mut state, |s| s.terms.term.restore_job.is_none());
 }

@@ -8,7 +8,7 @@ use crate::settings::experimental::RemoteHost;
 impl State {
     /// The Remote hosts pane with two saved hosts, one with a long label.
     pub(crate) fn scene_settings_remote(&mut self) {
-        self.settings_ui.workflow.remote_hosts = vec![
+        self.app.settings_ui.workflow.remote_hosts = vec![
             RemoteHost {
                 label: "Build machine".to_owned(),
                 host: "build.internal".to_owned(),
@@ -28,9 +28,9 @@ impl State {
     /// The Privacy pane with a fixed data size: the live measurement walks the data directory,
     /// whose size moves while the scene renders, so the scene keeps it from starting.
     pub(crate) fn scene_settings_privacy(&mut self) {
-        self.settings_ui.privacy.loading = true;
+        self.app.settings_ui.privacy.loading = true;
         self.show_settings_pane(SettingsPane::Privacy);
-        let privacy = &mut self.settings_ui.privacy;
+        let privacy = &mut self.app.settings_ui.privacy;
         privacy.bytes = Some(22_528);
         privacy.truncated = false;
         privacy.loading = false;
@@ -64,7 +64,6 @@ impl State {
             "folder" => self.settings_open_sub(crate::SettingsSub::WorkspaceFolder),
             "worktrees" => self.settings_open_sub(crate::SettingsSub::Worktrees),
             "open-in" => self.settings_open_sub(crate::SettingsSub::OpenIn),
-            "editor-diffs" => self.settings_open_sub(crate::SettingsSub::EditorDiffs),
             _ => {}
         }
         if var("LUMEN_SCENE_NAV") == "1" {

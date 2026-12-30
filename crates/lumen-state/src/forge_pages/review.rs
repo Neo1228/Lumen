@@ -10,8 +10,8 @@ use lumen_integrations::forge::{PrFile, PrThreads, TaskKind, detect_remote, forg
 
 use super::model::{PrDiff, PrDraft, PrDraftTarget, PrFileView, PrLoad, PrTab};
 use crate::State;
-use crate::git::{DiffLayout, DiffSource, DiffView};
 use crate::status::StatusMessage;
+use lumen_git::diff::{DiffLayout, DiffSource, DiffView};
 
 /// Longest reply or file comment, in characters.
 const MAX_DRAFT_CHARS: usize = 4000;
@@ -72,7 +72,7 @@ impl State {
         };
         let generation = self.forge.pr.generation;
         self.forge.pr.threads_load = PrLoad::Loading;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge threads",
             move || -> Result<PrThreads, String> { forge_for_cwd(&cwd)?.pr_threads(&cwd, number) },
@@ -83,7 +83,8 @@ impl State {
                 match result {
                     Ok(read) => s.apply_pr_threads(read),
                     Err(err) => {
-                        s.forge.pr.threads_load = PrLoad::Failed(crate::error_text::localize(&err))
+                        s.forge.pr.threads_load =
+                            PrLoad::Failed(lumen_i18n::error_text::localize(&err))
                     }
                 }
             },
@@ -118,8 +119,8 @@ impl State {
         };
         let generation = self.forge.pr.generation;
         self.forge.pr.files.load = PrLoad::Loading;
-        let cwd = self.cwd.clone();
-        let data_dir = self.data_dir.clone();
+        let cwd = self.ws.cwd.clone();
+        let data_dir = self.host.data_dir.clone();
         self.spawn_task(
             "forge files",
             move || -> Result<(Vec<PrFile>, String, BTreeSet<String>), String> {
@@ -135,7 +136,8 @@ impl State {
                 match result {
                     Ok((files, key, viewed)) => s.apply_pr_files(files, key, viewed),
                     Err(err) => {
-                        s.forge.pr.files.load = PrLoad::Failed(crate::error_text::localize(&err))
+                        s.forge.pr.files.load =
+                            PrLoad::Failed(lumen_i18n::error_text::localize(&err))
                     }
                 }
             },
@@ -229,7 +231,7 @@ impl State {
         }
         let key = files.key.clone();
         let viewed = files.viewed.clone();
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         if key.is_empty() {
             return;
         }
@@ -349,7 +351,7 @@ impl State {
         };
         let resolved = !thread.resolved;
         let id = id.to_owned();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let task_id = id.clone();
         self.spawn_task(
             "forge thread",
@@ -363,7 +365,7 @@ impl State {
                     }
                     s.forge.pr.thread_toggled.remove(&id);
                 }
-                Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
+                Err(err) => s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err)),
             },
         );
     }
@@ -410,9 +412,9 @@ impl State {
             .map(|d| d.head_oid.clone())
             .unwrap_or_default();
         let generation = self.forge.pr.generation;
-        self.forge.pr.action = Some(crate::i18n::tr("forge.pr.posting"));
+        self.forge.pr.action = Some(lumen_i18n::tr("forge.pr.posting"));
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge review comment",
             move || -> Result<(), String> {
@@ -435,7 +437,9 @@ impl State {
                         s.forge.pr.action_error = None;
                         s.load_pr_threads();
                     }
-                    Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
+                    Err(err) => {
+                        s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err))
+                    }
                 }
             },
         );
@@ -456,9 +460,9 @@ impl State {
             .as_ref()
             .is_some_and(|d| d.auto_merge.is_none());
         let method = self.forge.pr.merge_method;
-        self.forge.pr.action = Some(crate::i18n::tr("forge.pr.auto_merge_working"));
+        self.forge.pr.action = Some(lumen_i18n::tr("forge.pr.auto_merge_working"));
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let selector = self.forge.pr.selector.clone();
         self.spawn_task(
             "forge auto-merge",
@@ -475,7 +479,9 @@ impl State {
                         s.status = StatusMessage::info(text);
                         s.reload_forge_pr();
                     }
-                    Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
+                    Err(err) => {
+                        s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err))
+                    }
                 }
             },
         );

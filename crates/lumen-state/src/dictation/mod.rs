@@ -8,14 +8,7 @@
 //! Temporary WAV files live in the system temp directory under a unique name and are removed as
 //! soon as the recording ends, on every path including cancel and failure.
 
-mod cleanup;
-mod detect;
-pub(crate) mod hold_key;
 mod models;
-pub(crate) mod native;
-pub(crate) mod vad;
-pub(crate) mod wav;
-mod worker;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -23,18 +16,14 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_dictation::{MAX_RECORD_SECONDS, cleanup, native, worker};
+use lumen_i18n::{Arg, tr, tr_args};
 
-pub use detect::{DictationBackends, Recorder, RecorderKind};
-pub(crate) use detect::{detect_current, recorder_plan};
-pub(crate) use worker::{CaptureCmd, DictationEvent, DictationPipeline, TranscriberPlan};
+use lumen_dictation::detect::{DictationBackends, Recorder, RecorderKind};
+use lumen_dictation::detect::{detect_current, recorder_plan};
+use lumen_dictation::worker::{CaptureCmd, DictationEvent, DictationPipeline, TranscriberPlan};
 
-/// Longest single dictation clip. The recorder receives this bound and the worker stops the
-/// recording at the same deadline even if the recorder ignores it.
-pub(crate) const MAX_RECORD_SECONDS: u32 = 120;
-/// Largest WAV uploaded or handed to whisper.
-pub(crate) const MAX_WAV_BYTES: u64 = 24 * 1024 * 1024;
 /// Interval between input level readings while recording.
 const LEVEL_READ_INTERVAL: Duration = Duration::from_millis(60);
 /// Shortest hold that produces a transcript; a shorter press cancels the clip.
@@ -246,42 +235,43 @@ impl State {
 
     /// Current dictation phase (idle, recording or transcribing).
     pub fn dictation_phase(&self) -> DictationPhase {
-        self.dictation.phase
+        self.composer.dictation.phase
     }
 
     /// Seconds since the current recording or transcription started (0 when idle).
     pub fn dictation_elapsed_secs(&self) -> u64 {
-        self.dictation
+        self.composer
+            .dictation
             .started
             .map_or(0, |started| started.elapsed().as_secs())
     }
 
     /// Smoothed input level in `0.0..=1.0` while recording.
     pub fn dictation_level(&self) -> f32 {
-        self.dictation.level
+        self.composer.dictation.level
     }
 
     /// Latest partial transcript while recording, when the engine streams one.
     pub fn dictation_partial(&self) -> Option<&str> {
-        self.dictation.partial.as_deref()
+        self.composer.dictation.partial.as_deref()
     }
 
     /// Last detected recorder, local whisper and endpoint backends.
     pub fn dictation_backends(&self) -> &DictationBackends {
-        &self.dictation.backends
+        &self.composer.dictation.backends
     }
 
     // ---- settings actions --------------------------------------------------------------------
 
     /// Probe the machine for audio recorders and transcription tools and store the result.
     pub fn refresh_dictation_backends(&mut self) {
-        if let Some(fixed) = &self.dictation.fixed_backends {
-            self.dictation.backends = fixed.clone();
+        if let Some(fixed) = &self.composer.dictation.fixed_backends {
+            self.composer.dictation.backends = fixed.clone();
             return;
         }
         let path_var = lumen_common::proc::login_env::var_os("PATH").unwrap_or_default();
         let mut backends = detect_current(&path_var);
-        let prefs = &self.settings_ui.prefs;
+        let prefs = &self.app.settings_ui.prefs;
         backends.whisper_model = if prefs.dictation_whisper_model.trim().is_empty() {
             None
         } else {
@@ -292,11 +282,17 @@ impl State {
             .as_ref()
             .is_some_and(|path| path.is_file());
         match self
+            .models
             .providers
-            .transcription_target(&self.provider, &prefs.dictation_endpoint)
+            .transcription_target(&self.models.provider, &prefs.dictation_endpoint)
         {
             Ok(target) => {
-                let keys = self.dictation.key_override.clone().unwrap_or(target.keys);
+                let keys = self
+                    .composer
+                    .dictation
+                    .key_override
+                    .clone()
+                    .unwrap_or(target.keys);
                 backends.endpoint = Some(target.endpoint);
                 backends.endpoint_keys = keys.len();
                 backends.endpoint_problem = None;
@@ -308,11 +304,11 @@ impl State {
             }
         }
         backends.probed = true;
-        self.dictation.backends = backends;
+        self.composer.dictation.backends = backends;
     }
 
     pub fn set_dictation_engine(&mut self, engine: DictationEngine) {
-        self.settings_ui.prefs.dictation_engine = engine;
+        self.app.settings_ui.prefs.dictation_engine = engine;
         self.save_prefs();
         self.status = StatusMessage::info(tr_args(
             "state.dictation.engine_set",
@@ -321,7 +317,7 @@ impl State {
     }
 
     pub fn set_dictation_language(&mut self, language: DictationLanguage) {
-        self.settings_ui.prefs.dictation_language = language;
+        self.app.settings_ui.prefs.dictation_language = language;
         self.save_prefs();
         self.status = StatusMessage::info(tr_args(
             "state.dictation.language_set",
@@ -331,7 +327,7 @@ impl State {
 
     /// Stop recording on its own after a pause once speech was heard.
     pub fn set_dictation_silence_stop(&mut self, on: bool) {
-        self.settings_ui.prefs.dictation_silence_stop = on;
+        self.app.settings_ui.prefs.dictation_silence_stop = on;
         self.save_prefs();
         let id = if on {
             "state.dictation.silence_stop_on"
@@ -342,14 +338,14 @@ impl State {
     }
 
     pub fn set_dictation_endpoint(&mut self, endpoint: &str) {
-        self.settings_ui.prefs.dictation_endpoint = endpoint.trim().to_owned();
+        self.app.settings_ui.prefs.dictation_endpoint = endpoint.trim().to_owned();
         self.save_prefs();
         self.refresh_dictation_backends();
         self.status = StatusMessage::info(tr("state.dictation.endpoint_saved"));
     }
 
     pub fn set_dictation_model(&mut self, model: &str) {
-        self.settings_ui.prefs.dictation_model = model.trim().to_owned();
+        self.app.settings_ui.prefs.dictation_model = model.trim().to_owned();
         self.save_prefs();
         self.status = StatusMessage::info(tr("state.dictation.model_saved"));
     }
@@ -375,28 +371,29 @@ impl State {
             endpoint_keys: 1,
             endpoint_problem: None,
         };
-        self.dictation.backends = backends.clone();
-        self.dictation.fixed_backends = Some(backends);
+        self.composer.dictation.backends = backends.clone();
+        self.composer.dictation.fixed_backends = Some(backends);
     }
 
     /// Deterministic recording state for the composer scene: live indicator, elapsed clock and
     /// a fixed input level, without starting a recorder.
     pub(crate) fn scene_dictation_recording(&mut self) {
-        self.dictation.phase = DictationPhase::Recording;
+        self.composer.dictation.phase = DictationPhase::Recording;
         // Started an hour from now: `elapsed()` saturates at zero, so the readout stays "0:00"
         // however late the snapshot is taken.
-        self.dictation.started = Some(
+        self.composer.dictation.started = Some(
             Instant::now()
                 .checked_add(Duration::from_secs(3600))
                 .unwrap_or_else(Instant::now),
         );
-        self.dictation.level = 0.58;
-        self.dictation.session_id = self.active_session().map(|session| session.id.clone());
+        self.composer.dictation.level = 0.58;
+        self.composer.dictation.session_id =
+            self.active_session().map(|session| session.id.clone());
         self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
     }
 
     pub fn set_dictation_whisper_model(&mut self, path: &str) {
-        self.settings_ui.prefs.dictation_whisper_model = path.trim().to_owned();
+        self.app.settings_ui.prefs.dictation_whisper_model = path.trim().to_owned();
         self.save_prefs();
         self.refresh_dictation_backends();
         self.status = StatusMessage::info(tr("state.dictation.whisper_model_saved"));
@@ -413,10 +410,10 @@ impl State {
                     self.record_hold_chord(*chord);
                     return true;
                 }
-                if self.modal_open() || self.picker != crate::types::PickerKind::None {
+                if self.modal_open() || self.palette.picker != crate::types::PickerKind::None {
                     return true;
                 }
-                if self.keys.map.matches_hold(*chord) {
+                if self.app.keys.map.matches_hold(*chord) {
                     self.hold_dictation_pressed();
                 }
                 true
@@ -433,17 +430,17 @@ impl State {
 
     /// The hold shortcut went down: start when idle; a repeated press cancels a pending release.
     pub(crate) fn hold_dictation_pressed(&mut self) {
-        match self.dictation.phase {
+        match self.composer.dictation.phase {
             DictationPhase::Idle => {
                 self.start_dictation();
-                if self.dictation.phase == DictationPhase::Recording {
-                    self.dictation.hold_active = true;
-                    self.dictation.hold_released_at = None;
+                if self.composer.dictation.phase == DictationPhase::Recording {
+                    self.composer.dictation.hold_active = true;
+                    self.composer.dictation.hold_released_at = None;
                 }
             }
             DictationPhase::Recording => {
-                if self.dictation.hold_active {
-                    self.dictation.hold_released_at = None;
+                if self.composer.dictation.hold_active {
+                    self.composer.dictation.hold_released_at = None;
                 }
             }
             DictationPhase::Transcribing => {}
@@ -452,27 +449,32 @@ impl State {
 
     /// The hold shortcut went up: end the recording after the release grace.
     pub(crate) fn hold_dictation_released(&mut self) {
-        if self.dictation.phase == DictationPhase::Recording
-            && self.dictation.hold_active
-            && self.dictation.hold_released_at.is_none()
+        if self.composer.dictation.phase == DictationPhase::Recording
+            && self.composer.dictation.hold_active
+            && self.composer.dictation.hold_released_at.is_none()
         {
-            self.dictation.hold_released_at = Some(Instant::now());
+            self.composer.dictation.hold_released_at = Some(Instant::now());
         }
     }
 
     fn finish_hold_release(&mut self, released_at: Instant) {
-        if self.dictation.phase != DictationPhase::Recording {
-            self.dictation.hold_active = false;
+        if self.composer.dictation.phase != DictationPhase::Recording {
+            self.composer.dictation.hold_active = false;
             return;
         }
         let min_hold = self
+            .composer
             .dictation
             .min_hold_override
             .unwrap_or(MIN_HOLD_DURATION);
-        let held = self.dictation.started.map_or(Duration::MAX, |started| {
-            released_at.saturating_duration_since(started)
-        });
-        self.dictation.hold_active = false;
+        let held = self
+            .composer
+            .dictation
+            .started
+            .map_or(Duration::MAX, |started| {
+                released_at.saturating_duration_since(started)
+            });
+        self.composer.dictation.hold_active = false;
         if held < min_hold {
             self.cancel_dictation();
             self.status = StatusMessage::info(tr("state.dictation.hold_too_short"));
@@ -484,7 +486,7 @@ impl State {
     /// Mic button and shortcut entry: start when idle, stop when recording, cancel while
     /// transcribing.
     pub fn toggle_dictation(&mut self) {
-        match self.dictation.phase {
+        match self.composer.dictation.phase {
             DictationPhase::Idle => self.start_dictation(),
             DictationPhase::Recording => self.stop_dictation(),
             DictationPhase::Transcribing => self.cancel_dictation(),
@@ -493,11 +495,11 @@ impl State {
 
     /// Start recording into a temporary WAV and transcribe when stopped.
     pub fn start_dictation(&mut self) {
-        if self.dictation.phase != DictationPhase::Idle {
+        if self.composer.dictation.phase != DictationPhase::Idle {
             return;
         }
         self.refresh_dictation_backends();
-        let recorders = &self.dictation.backends.recorders;
+        let recorders = &self.composer.dictation.backends.recorders;
         let Some(first) = recorders.first().map(|recorder| recorder.kind) else {
             self.status = StatusMessage::error(tr("state.dictation.no_recorder"));
             return;
@@ -508,12 +510,13 @@ impl State {
             .find(|recorder| recorder.kind != RecorderKind::Native)
             .cloned();
         let microphone = (first == RecorderKind::Native).then(|| {
-            self.dictation
+            self.composer
+                .dictation
                 .microphone
                 .clone()
                 .unwrap_or_else(default_microphone)
         });
-        let language = self.settings_ui.prefs.dictation_language;
+        let language = self.app.settings_ui.prefs.dictation_language;
         let (wav_path, log_path) = unique_temp_paths();
         let planned =
             external.map(|recorder| recorder_plan(&recorder, &wav_path, MAX_RECORD_SECONDS));
@@ -532,8 +535,11 @@ impl State {
                 return;
             }
         };
+        // Unbounded: Stop and Cancel presses.
         let (tx, cmd_rx) = std::sync::mpsc::channel();
+        // Unbounded: a few states, and one partial text per finished transcription.
         let (event_tx, event_rx) = std::sync::mpsc::channel();
+        // Unbounded: closes once.
         let (release, released) = std::sync::mpsc::channel();
         let abort = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let spec = worker::PipelineSpec {
@@ -546,8 +552,8 @@ impl State {
             max_seconds: MAX_RECORD_SECONDS,
             transcriber,
             language: self.lang(),
-            silence_auto_stop: self.settings_ui.prefs.dictation_silence_stop,
-            vocabulary: vocabulary_prompt(&self.settings_ui.prefs.voice_vocabulary),
+            silence_auto_stop: self.app.settings_ui.prefs.dictation_silence_stop,
+            vocabulary: vocabulary_prompt(&self.app.settings_ui.prefs.voice_vocabulary),
         };
         let spawned = std::thread::Builder::new()
             .name("lumen-dictation".to_owned())
@@ -560,16 +566,17 @@ impl State {
             return;
         }
         let now = Instant::now();
-        self.dictation.phase = DictationPhase::Recording;
-        self.dictation.started = Some(now);
-        self.dictation.level = 0.0;
-        self.dictation.level_at = Some(now);
-        self.dictation.hold_active = false;
-        self.dictation.hold_released_at = None;
-        self.dictation.partial = None;
-        self.dictation.temp_path = Some(wav_path);
-        self.dictation.session_id = self.active_session().map(|session| session.id.clone());
-        self.dictation.pipeline = Some(DictationPipeline {
+        self.composer.dictation.phase = DictationPhase::Recording;
+        self.composer.dictation.started = Some(now);
+        self.composer.dictation.level = 0.0;
+        self.composer.dictation.level_at = Some(now);
+        self.composer.dictation.hold_active = false;
+        self.composer.dictation.hold_released_at = None;
+        self.composer.dictation.partial = None;
+        self.composer.dictation.temp_path = Some(wav_path);
+        self.composer.dictation.session_id =
+            self.active_session().map(|session| session.id.clone());
+        self.composer.dictation.pipeline = Some(DictationPipeline {
             tx,
             rx: event_rx,
             abort,
@@ -591,7 +598,7 @@ impl State {
     /// The composer's microphone button: what is said goes into the composer, whatever had the
     /// keys before.
     pub fn toggle_composer_dictation(&mut self) {
-        if self.dictation.phase == DictationPhase::Idle {
+        if self.composer.dictation.phase == DictationPhase::Idle {
             self.focus_composer_for_dictation();
         }
         self.toggle_dictation();
@@ -599,54 +606,57 @@ impl State {
 
     /// Stop recording and hand the clip to the transcriber.
     pub fn stop_dictation(&mut self) {
-        if self.dictation.phase != DictationPhase::Recording {
+        if self.composer.dictation.phase != DictationPhase::Recording {
             return;
         }
-        if let Some(pipeline) = &self.dictation.pipeline {
+        if let Some(pipeline) = &self.composer.dictation.pipeline {
             let _ = pipeline.tx.send(CaptureCmd::Stop);
         }
-        self.dictation.phase = DictationPhase::Transcribing;
-        self.dictation.started = Some(Instant::now());
-        self.dictation.level = 0.0;
-        self.dictation.hold_active = false;
-        self.dictation.hold_released_at = None;
-        self.dictation.temp_path = None;
+        self.composer.dictation.phase = DictationPhase::Transcribing;
+        self.composer.dictation.started = Some(Instant::now());
+        self.composer.dictation.level = 0.0;
+        self.composer.dictation.hold_active = false;
+        self.composer.dictation.hold_released_at = None;
+        self.composer.dictation.temp_path = None;
         self.status = StatusMessage::info(tr("state.dictation.transcribing"));
     }
 
     /// Abandon the recording or transcription; the draft is left untouched.
     pub fn cancel_dictation(&mut self) {
-        if self.dictation.phase == DictationPhase::Idle && self.dictation.pipeline.is_none() {
+        if self.composer.dictation.phase == DictationPhase::Idle
+            && self.composer.dictation.pipeline.is_none()
+        {
             return;
         }
-        if let Some(pipeline) = self.dictation.pipeline.take() {
+        if let Some(pipeline) = self.composer.dictation.pipeline.take() {
             pipeline.cancel();
         }
-        self.dictation.phase = DictationPhase::Idle;
-        self.dictation.started = None;
-        self.dictation.level = 0.0;
-        self.dictation.level_at = None;
-        self.dictation.hold_active = false;
-        self.dictation.hold_released_at = None;
-        self.dictation.partial = None;
-        self.dictation.temp_path = None;
-        self.dictation.session_id = None;
+        self.composer.dictation.phase = DictationPhase::Idle;
+        self.composer.dictation.started = None;
+        self.composer.dictation.level = 0.0;
+        self.composer.dictation.level_at = None;
+        self.composer.dictation.hold_active = false;
+        self.composer.dictation.hold_released_at = None;
+        self.composer.dictation.partial = None;
+        self.composer.dictation.temp_path = None;
+        self.composer.dictation.session_id = None;
         self.status = StatusMessage::info(tr("state.dictation.cancelled"));
     }
 
     fn resolve_transcriber(&self, language: DictationLanguage) -> Result<TranscriberPlan, String> {
-        let prefs = &self.settings_ui.prefs;
+        let prefs = &self.app.settings_ui.prefs;
         let language_code = language.code().unwrap_or("auto");
         let engine = prefs.dictation_engine;
-        let local_problem = match local_plan(&self.dictation.backends, prefs, language_code) {
-            Some(plan) => {
-                if engine == DictationEngine::Auto || engine == DictationEngine::Local {
-                    return Ok(plan);
+        let local_problem =
+            match local_plan(&self.composer.dictation.backends, prefs, language_code) {
+                Some(plan) => {
+                    if engine == DictationEngine::Auto || engine == DictationEngine::Local {
+                        return Ok(plan);
+                    }
+                    Some(tr("state.dictation.local_unavailable"))
                 }
-                Some(tr("state.dictation.local_unavailable"))
-            }
-            None => Some(local_issue(&self.dictation.backends, prefs)),
-        };
+                None => Some(local_issue(&self.composer.dictation.backends, prefs)),
+            };
         let endpoint_plan = self.resolve_endpoint_transcriber(language_code);
         match engine {
             DictationEngine::Local => {
@@ -664,17 +674,23 @@ impl State {
     }
 
     fn resolve_endpoint_transcriber(&self, language: &str) -> Result<TranscriberPlan, String> {
-        let prefs = &self.settings_ui.prefs;
+        let prefs = &self.app.settings_ui.prefs;
         let target = self
+            .models
             .providers
-            .transcription_target(&self.provider, &prefs.dictation_endpoint)
+            .transcription_target(&self.models.provider, &prefs.dictation_endpoint)
             .map_err(|problem| {
                 tr_args(
                     "state.dictation.endpoint_problem",
                     &[("problem", Arg::Str(&problem))],
                 )
             })?;
-        let keys = self.dictation.key_override.clone().unwrap_or(target.keys);
+        let keys = self
+            .composer
+            .dictation
+            .key_override
+            .clone()
+            .unwrap_or(target.keys);
         if keys.iter().all(|key| key.expose().trim().is_empty()) {
             return Err(tr("state.dictation.endpoint_no_key"));
         }
@@ -696,15 +712,15 @@ impl State {
     /// Apply worker events, update the input level and insert finished transcripts.
     pub(super) fn poll_dictation(&mut self) -> bool {
         let mut changed = self.poll_voice_model_job();
-        if let Some(released_at) = self.dictation.hold_released_at
+        if let Some(released_at) = self.composer.dictation.hold_released_at
             && released_at.elapsed() >= HOLD_RELEASE_GRACE
         {
-            self.dictation.hold_released_at = None;
+            self.composer.dictation.hold_released_at = None;
             self.finish_hold_release(released_at);
             changed = true;
         }
         let mut events = Vec::new();
-        if let Some(pipeline) = &self.dictation.pipeline {
+        if let Some(pipeline) = &self.composer.dictation.pipeline {
             while let Ok(event) = pipeline.rx.try_recv() {
                 events.push(event);
             }
@@ -712,17 +728,18 @@ impl State {
         for event in events {
             changed |= self.apply_dictation_event(event);
         }
-        if self.dictation.phase == DictationPhase::Recording {
+        if self.composer.dictation.phase == DictationPhase::Recording {
             let due = self
+                .composer
                 .dictation
                 .level_at
                 .is_none_or(|at| at.elapsed() >= LEVEL_READ_INTERVAL);
-            if due && let Some(path) = &self.dictation.temp_path {
+            if due && let Some(path) = &self.composer.dictation.temp_path {
                 let level = read_level(path);
-                let next = (self.dictation.level * 0.55 + level * 0.45).clamp(0.0, 1.0);
-                self.dictation.level_at = Some(Instant::now());
-                if (next - self.dictation.level).abs() > 0.01 {
-                    self.dictation.level = next;
+                let next = (self.composer.dictation.level * 0.55 + level * 0.45).clamp(0.0, 1.0);
+                self.composer.dictation.level_at = Some(Instant::now());
+                if (next - self.composer.dictation.level).abs() > 0.01 {
+                    self.composer.dictation.level = next;
                     changed = true;
                 }
             }
@@ -733,16 +750,17 @@ impl State {
     fn apply_dictation_event(&mut self, event: DictationEvent) -> bool {
         match event {
             DictationEvent::Transcribing => {
-                self.dictation.phase = DictationPhase::Transcribing;
-                self.dictation.level = 0.0;
-                self.dictation.temp_path = None;
+                self.composer.dictation.phase = DictationPhase::Transcribing;
+                self.composer.dictation.level = 0.0;
+                self.composer.dictation.temp_path = None;
                 true
             }
             DictationEvent::Partial(text) => {
-                if self.dictation.phase == DictationPhase::Recording {
+                if self.composer.dictation.phase == DictationPhase::Recording {
                     let text = text.trim();
-                    if !text.is_empty() && self.dictation.partial.as_deref() != Some(text) {
-                        self.dictation.partial = Some(text.to_owned());
+                    if !text.is_empty() && self.composer.dictation.partial.as_deref() != Some(text)
+                    {
+                        self.composer.dictation.partial = Some(text.to_owned());
                         return true;
                     }
                 }
@@ -798,8 +816,8 @@ impl State {
         }
         let current = self.active_session().map(|session| session.id.clone());
         if !self.editor_has_keys()
-            && self.dictation.session_id.is_some()
-            && self.dictation.session_id != current
+            && self.composer.dictation.session_id.is_some()
+            && self.composer.dictation.session_id != current
         {
             return false;
         }
@@ -808,16 +826,16 @@ impl State {
     }
 
     fn clear_dictation_after_job(&mut self) {
-        self.dictation.pipeline = None;
-        self.dictation.phase = DictationPhase::Idle;
-        self.dictation.started = None;
-        self.dictation.level = 0.0;
-        self.dictation.level_at = None;
-        self.dictation.hold_active = false;
-        self.dictation.hold_released_at = None;
-        self.dictation.partial = None;
-        self.dictation.temp_path = None;
-        self.dictation.session_id = None;
+        self.composer.dictation.pipeline = None;
+        self.composer.dictation.phase = DictationPhase::Idle;
+        self.composer.dictation.started = None;
+        self.composer.dictation.level = 0.0;
+        self.composer.dictation.level_at = None;
+        self.composer.dictation.hold_active = false;
+        self.composer.dictation.hold_released_at = None;
+        self.composer.dictation.partial = None;
+        self.composer.dictation.temp_path = None;
+        self.composer.dictation.session_id = None;
     }
 }
 
@@ -905,7 +923,7 @@ fn read_level(path: &std::path::Path) -> f32 {
     buf.truncate(n - (n % 2));
     let mut peak = 0_i32;
     for pair in buf.as_chunks::<2>().0 {
-        let value = i16::from_le_bytes([pair[0], pair[1]]) as i32;
+        let value = i32::from(i16::from_le_bytes([pair[0], pair[1]]));
         peak = peak.max(value.abs());
     }
     (peak as f32 / 32768.0).clamp(0.0, 1.0)

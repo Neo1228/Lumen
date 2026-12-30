@@ -7,7 +7,7 @@ use super::agent::{self, AgentEvent, AgentProgram};
 use super::server::{ServerConfig, run_with};
 use super::{PersistTarget, Program, shutdown, socket_path, status, transport};
 use crate::terminal::{TerminalConfig, TerminalSession};
-use lumen_core::testutil::{TestDir, wait_for};
+use lumen_common::testutil::{TestDir, wait_for};
 
 fn fast() -> ServerConfig {
     ServerConfig {

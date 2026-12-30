@@ -74,7 +74,7 @@ fn call(
 impl State {
     /// Where local copies of remote files live, registered as a place the editor may open.
     pub(crate) fn remote_mirror_base(&self) -> PathBuf {
-        let base = self.data_dir.join(MIRROR_DIR);
+        let base = self.host.data_dir.join(MIRROR_DIR);
         let _ = lumen_core::fsutil::ensure_private_dir(&base);
         let base = lumen_common::paths::canonicalize(&base).unwrap_or(base);
         lumen_editor::editor::allow_external_root(&base);
@@ -99,7 +99,7 @@ impl State {
             return None;
         }
         let (_, entry) = self.mirror_entry(path)?;
-        Some(crate::i18n::tr_with(
+        Some(lumen_i18n::tr_with(
             "terminal_browser.remote.file_label",
             &[("host", &entry.label), ("path", &entry.path)],
         ))
@@ -118,7 +118,7 @@ impl State {
         position: Option<(u32, u32)>,
     ) {
         let Some(host) = self.remote_hosts().get(index).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         let workspace = self
@@ -128,7 +128,7 @@ impl State {
         let (Some(workspace), Some(connect), Some(relative)) =
             (workspace, self.remote_connect_for(index), inside(path))
         else {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.connect_first",
                 &[("host", &host.label)],
             ));
@@ -140,6 +140,7 @@ impl State {
         // Unsaved typing keeps the version it started from: reading the host's copy again would
         // let the next save overwrite what changed there.
         let typing = self
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.dirty && Path::new(&editor.path) == local.as_path());
@@ -158,18 +159,18 @@ impl State {
         {
             self.show_remote_file(&local);
             self.place_caret(position);
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.file_unsent",
                 &[("host", &host.label)],
             ));
             return;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_with(
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
             "terminal_browser.remote.opening",
             &[("path", &path), ("host", &host.label)],
         ));
         let remote_path = path.to_owned();
-        let label = host.label.clone();
+        let label = host.label;
         self.spawn_task(
             "ssh",
             {
@@ -219,7 +220,7 @@ impl State {
                     state.show_remote_file(&local);
                     state.place_caret(position);
                     if truncated {
-                        state.status = StatusMessage::info(crate::i18n::tr_with(
+                        state.status = StatusMessage::info(lumen_i18n::tr_with(
                             "terminal_browser.remote.file_truncated",
                             &[("host", &label)],
                         ));
@@ -241,7 +242,7 @@ impl State {
         let unsent = self.remote_store().files.get(&old).is_some_and(|entry| {
             entry.path == path
                 && (entry.pending && old_local.is_file()
-                    || self.editor.as_ref().is_some_and(|editor| {
+                    || self.code.editor.as_ref().is_some_and(|editor| {
                         editor.dirty && Path::new(&editor.path) == old_local.as_path()
                     }))
         });
@@ -258,7 +259,7 @@ impl State {
 
     /// Put the caret on a 1-based line and column of the open editor.
     fn place_caret(&mut self, position: Option<(u32, u32)>) {
-        let (Some((line, column)), Some(editor)) = (position, self.editor.as_ref()) else {
+        let (Some((line, column)), Some(editor)) = (position, self.code.editor.as_ref()) else {
             return;
         };
         let before: usize = editor
@@ -281,6 +282,7 @@ impl State {
         self.close_settings();
         let path = local.display().to_string();
         let open = self
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.path == path && !editor.dirty);
@@ -299,7 +301,7 @@ impl State {
             return;
         };
         if entry.truncated {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.not_saved_truncated",
                 &[("host", &entry.label)],
             ));
@@ -311,7 +313,7 @@ impl State {
             }
         });
         let Some(index) = self.remote_host_index(&entry.host) else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         let Some(connect) = self.remote_connect_for(index) else {
@@ -319,15 +321,16 @@ impl State {
         };
         // One write per file at a time: a second one would still expect the older version and
         // report the first as a change made on the host.
-        if let Some(again) = self.settings_ui.remote.saving.get_mut(&entry_key) {
+        if let Some(again) = self.app.settings_ui.remote.saving.get_mut(&entry_key) {
             *again = true;
             return;
         }
-        self.settings_ui
+        self.app
+            .settings_ui
             .remote
             .saving
             .insert(entry_key.clone(), false);
-        self.status = StatusMessage::info(crate::i18n::tr_with(
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
             "terminal_browser.remote.saving",
             &[("host", &entry.label)],
         ));
@@ -363,7 +366,7 @@ impl State {
         entry: &MirrorFile,
         result: Result<Value, String>,
     ) -> bool {
-        let again = self.settings_ui.remote.saving.remove(entry_key) == Some(true);
+        let again = self.app.settings_ui.remote.saving.remove(entry_key) == Some(true);
         let arguments: [(&str, &dyn std::fmt::Display); 2] =
             [("path", &entry.path), ("host", &entry.label)];
         match result {
@@ -383,12 +386,12 @@ impl State {
                     }
                 });
                 self.status = if conflict {
-                    StatusMessage::error(crate::i18n::tr_with(
+                    StatusMessage::error(lumen_i18n::tr_with(
                         "terminal_browser.remote.save_conflict",
                         &arguments,
                     ))
                 } else {
-                    StatusMessage::success(crate::i18n::tr_with(
+                    StatusMessage::success(lumen_i18n::tr_with(
                         "terminal_browser.remote.saved",
                         &arguments,
                     ))
@@ -396,7 +399,7 @@ impl State {
                 return again && !conflict;
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_with(
+                self.status = StatusMessage::error(lumen_i18n::tr_with(
                     "terminal_browser.remote.save_remote_failed",
                     &[("host", &entry.label), ("err", &err)],
                 ));
@@ -409,7 +412,7 @@ impl State {
     /// the whole diff in the editor. `workspace` defaults to the host's open one.
     pub fn remote_show_changes(&mut self, index: usize, workspace: Option<String>) {
         let Some(host) = self.remote_hosts().get(index).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         let workspace = workspace.or_else(|| {
@@ -417,7 +420,7 @@ impl State {
                 .and_then(|session| session.workspace.clone())
         });
         let (Some(workspace), Some(connect)) = (workspace, self.remote_connect_for(index)) else {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.connect_first",
                 &[("host", &host.label)],
             ));
@@ -432,11 +435,11 @@ impl State {
         let in_chat = self
             .active_remote_chat()
             .is_some_and(|chat| chat.host == key && chat.workspace == workspace);
-        let label = host.label.clone();
+        let label = host.label;
         self.spawn_task(
             "ssh",
             {
-                let (workspace, file) = (workspace.clone(), file.clone());
+                let (workspace, file) = (workspace, file.clone());
                 move || {
                     let mut link = connect.open(Some(&workspace))?;
                     let status = link.call("git_status", json!({}))?;
@@ -460,7 +463,7 @@ impl State {
                     }
                 };
                 if status.get("repo").and_then(Value::as_bool) != Some(true) {
-                    state.status = StatusMessage::info(crate::i18n::tr_with(
+                    state.status = StatusMessage::info(lumen_i18n::tr_with(
                         "terminal_browser.remote.not_a_repository",
                         &[("host", &label)],
                     ));
@@ -471,7 +474,7 @@ impl State {
                     state.push_system(changes_message(&label, &status, text));
                 }
                 if text.is_empty() {
-                    state.status = StatusMessage::info(crate::i18n::tr_with(
+                    state.status = StatusMessage::info(lumen_i18n::tr_with(
                         "terminal_browser.remote.no_changes",
                         &[("host", &label)],
                     ));
@@ -489,14 +492,14 @@ fn changes_message(host: &str, status: &Value, diff: &str) -> String {
         .get("branch")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let mut text = crate::i18n::tr_with(
+    let mut text = lumen_i18n::tr_with(
         "terminal_browser.remote.changes_title",
         &[("host", &host), ("branch", &branch)],
     );
     let files = status.get("files").and_then(Value::as_array);
     if files.is_none_or(Vec::is_empty) {
         text.push_str("\n\n");
-        text.push_str(&crate::i18n::tr_with(
+        text.push_str(&lumen_i18n::tr_with(
             "terminal_browser.remote.no_changes",
             &[("host", &host)],
         ));

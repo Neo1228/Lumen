@@ -5,7 +5,6 @@
 //! second channel between the provider thread and the UI.
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -106,9 +105,9 @@ fn parse_items(value: &Value) -> Option<Vec<TodoItem>> {
     Some(items)
 }
 
-/// Replace `path` without following a link: a repository can ship its `.lumen` directory or the
-/// temporary file as a symlink that points outside the workspace.
-fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+/// Replace `path`, refusing a linked folder: a repository can ship its `.lumen` directory as a
+/// symlink that points outside the workspace.
+fn replace_in_workspace(path: &Path, contents: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
         if !fs::symlink_metadata(parent)?.is_dir() {
@@ -117,21 +116,7 @@ fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
             ));
         }
     }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let tmp = path.with_extension(format!("{}-{nanos}.tmp", std::process::id()));
-    // `create_new` never opens an existing file or link.
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)
-        .and_then(|mut file| file.write_all(contents.as_bytes()))
-        .and_then(|()| fs::rename(&tmp, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written
+    lumen_core::fsutil::write_atomic(path, contents)
 }
 
 /// Save `items` to the workspace's todo file (creating `.lumen/` when needed).
@@ -139,7 +124,7 @@ pub fn save_todos(root: &Path, items: &[TodoItem]) -> Result<(), String> {
     let payload = serde_json::json!({ "todos": items });
     let contents =
         serde_json::to_string_pretty(&payload).map_err(|err| format!("encode failed: {err}"))?;
-    write_atomic(&root.join(TODO_FILE), &contents).map_err(|err| err.to_string())
+    replace_in_workspace(&root.join(TODO_FILE), &contents).map_err(|err| err.to_string())
 }
 
 /// Execute the `todo` tool: replace the workspace todo list and return a concise summary.
@@ -190,8 +175,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-todo", tag)
+    fn temp_root(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-todo", tag)
     }
 
     #[test]

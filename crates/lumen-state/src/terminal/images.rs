@@ -38,16 +38,16 @@ pub(crate) fn save_pasted_image(data_dir: &Path, bytes: &[u8]) -> Result<PathBuf
         return Err("empty image".into());
     }
     if bytes.len() > MAX_PASTED_IMAGE_BYTES {
-        return Err(crate::i18n::tr("korean.msg.image_too_large"));
+        return Err(lumen_i18n::tr("korean.msg.image_too_large"));
     }
     let decoded = decode_image(bytes)
         .map_err(|err| err.to_string())?
-        .ok_or_else(|| crate::i18n::tr("korean.msg.unsupported_image_format"))?;
+        .ok_or_else(|| lumen_i18n::tr("korean.msg.unsupported_image_format"))?;
     let png = encode_png(decoded.width, decoded.height, &decoded.rgba)
-        .ok_or_else(|| crate::i18n::tr("korean.msg.could_not_encode_the_image"))?;
+        .ok_or_else(|| lumen_i18n::tr("korean.msg.could_not_encode_the_image"))?;
     let dir = pasted_images_dir(data_dir);
     fs::create_dir_all(&dir)
-        .map_err(|err| crate::i18n::tr_with("korean.msg.pasted_images_folder", &[("err", &err)]))?;
+        .map_err(|err| lumen_i18n::tr_with("korean.msg.pasted_images_folder", &[("err", &err)]))?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis());
@@ -68,7 +68,7 @@ pub(crate) fn save_pasted_image(data_dir: &Path, bytes: &[u8]) -> Result<PathBuf
             Ok(mut file) => {
                 if let Err(err) = file.write_all(&png) {
                     let _ = fs::remove_file(&path);
-                    return Err(crate::i18n::tr_with(
+                    return Err(lumen_i18n::tr_with(
                         "korean.msg.write_pasted_image",
                         &[("err", &err)],
                     ));
@@ -78,14 +78,14 @@ pub(crate) fn save_pasted_image(data_dir: &Path, bytes: &[u8]) -> Result<PathBuf
             }
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(err) => {
-                return Err(crate::i18n::tr_with(
+                return Err(lumen_i18n::tr_with(
                     "korean.msg.create_pasted_image",
                     &[("err", &err)],
                 ));
             }
         }
     }
-    Err(crate::i18n::tr(
+    Err(lumen_i18n::tr(
         "korean.msg.could_not_allocate_a_pasted_image_name",
     ))
 }
@@ -129,7 +129,7 @@ pub(crate) fn gc_pasted_images(dir: &Path, max_bytes: u64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn solid_png() -> Vec<u8> {
         encode_png(

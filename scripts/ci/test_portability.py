@@ -169,7 +169,7 @@ def added_lines(base):
     """`{path: line numbers}` of what differs from the merge base with `base`."""
     since = git("merge-base", "HEAD", base).strip()
     added, path = {}, None
-    for line in git("diff", "--unified=0", "--no-color", since, "--", "*.rs").split("\n"):
+    for line in git("diff", "--unified=0", "--no-color", "--find-renames", since, "--", "*.rs").split("\n"):
         if line.startswith("+++ "):
             path = line[6:] if line.startswith("+++ b/") else None
         elif path and line.startswith("@@"):

@@ -7,8 +7,8 @@ use std::rc::Rc;
 use lumen_input::KeyInput;
 
 use super::support::*;
-use crate::git::ScmArea;
 use crate::*;
+use lumen_git::scm::ScmArea;
 
 fn keyboard_menu(state: &mut State, key: &str) {
     state.handle_keyboard_context(40.0, 40.0, Some(key.to_owned()), false);
@@ -25,7 +25,7 @@ fn right_menu_down_enter(state: &mut State, key: &str) {
 
 fn trust_state(tag: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
-    let lumen = state.cwd.join(".lumen");
+    let lumen = state.ws.cwd.join(".lumen");
     std::fs::create_dir_all(&lumen).expect("folder");
     std::fs::write(
         lumen.join("hooks.json"),
@@ -43,7 +43,7 @@ fn menu_keys_over_the_trust_dialog_never_trust_the_workspace() {
     right_menu_down_enter(&mut state, "trust.accept");
     assert!(state.input().context_menu.is_none());
     assert!(
-        lumen_workspace::hooks::pending_trust(&state.data_dir, &state.cwd).is_some(),
+        lumen_workspace::hooks::pending_trust(&state.host.data_dir, &state.ws.cwd).is_some(),
         "the workspace was trusted"
     );
 }
@@ -53,11 +53,15 @@ fn menu_keys_over_the_delete_dialog_never_delete_the_session() {
     let (mut state, _dir) = fresh_state("modal-input-delete");
     state.new_session();
     state.new_session();
-    let sessions = state.sessions.len();
+    let sessions = state.chats.sessions.len();
     state.open_confirm_delete_session(state.active_index());
     right_menu_down_enter(&mut state, "confirm.accept");
     assert!(state.input().context_menu.is_none());
-    assert_eq!(state.sessions.len(), sessions, "the session was deleted");
+    assert_eq!(
+        state.chats.sessions.len(),
+        sessions,
+        "the session was deleted"
+    );
 }
 
 /// A dialog by name, and how to put it on screen.
@@ -103,9 +107,9 @@ fn an_open_menu_takes_enter_before_any_dialog() {
     for (name, open) in dialogs() {
         let (mut state, _dir) = fresh_state("modal-input-top");
         open(&mut state);
-        let sessions = state.sessions.len();
+        let sessions = state.chats.sessions.len();
         // A menu that was open when the dialog arrived is drawn over it.
-        state.context_menu = Some(ContextMenuState {
+        state.frame.context_menu = Some(ContextMenuState {
             x: 40.0,
             y: 40.0,
             key: None,
@@ -113,7 +117,7 @@ fn an_open_menu_takes_enter_before_any_dialog() {
         assert!(state.wants_text_input(), "{name}: Enter goes to the app");
         state.handle_key(KeyInput::Enter);
         assert!(state.dialog_open(), "{name}: the dialog was answered");
-        assert_eq!(state.sessions.len(), sessions, "{name}");
+        assert_eq!(state.chats.sessions.len(), sessions, "{name}");
         assert!(!state.agent_status_hooks_consented(), "{name}");
         state.handle_key(KeyInput::Escape);
         assert!(state.input().context_menu.is_none(), "{name}: Escape");
@@ -132,7 +136,7 @@ fn a_confirmation_outside_the_product_dialogs_keeps_every_key() {
     );
     state.handle_key(KeyInput::Text("x".into()));
     state.handle_key(KeyInput::Enter);
-    assert!(state.draft.is_empty(), "typed behind the dialog");
+    assert!(state.composer.draft.is_empty(), "typed behind the dialog");
     assert!(state.scm.confirm.is_some());
     state.handle_key(KeyInput::Escape);
     assert!(state.scm.confirm.is_none());
@@ -173,7 +177,7 @@ fn a_text_field_gets_edit_rows_and_other_controls_get_no_app_menu() {
 
 #[test]
 fn a_missing_transcription_endpoint_names_the_pane_that_has_the_field() {
-    use crate::i18n::{Arg, Language, text, text_args};
+    use lumen_i18n::{Arg, Language, text, text_args};
     for lang in Language::ALL {
         let said = text_args(
             lang,
@@ -187,7 +191,7 @@ fn a_missing_transcription_endpoint_names_the_pane_that_has_the_field() {
 
 #[test]
 fn open_as_an_action_reads_as_a_verb() {
-    use crate::i18n::{Language, text};
+    use lumen_i18n::{Language, text};
     for (lang, verb) in [
         (Language::Ru, "Открыть"),
         (Language::Es, "Abrir"),

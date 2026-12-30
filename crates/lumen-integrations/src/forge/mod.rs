@@ -12,6 +12,10 @@
 use std::path::Path;
 use std::time::Duration;
 
+pub mod merge_state;
+pub mod pages;
+pub mod query;
+
 mod adf;
 mod azure_devops;
 mod bitbucket;

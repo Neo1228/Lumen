@@ -2,19 +2,15 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::NoteEntry;
-use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::inspector::viewer::viewer_code_body;
 use crate::view::inspector::viewer_markdown::viewer_markdown_preview;
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
-use crate::view::theme::ICON_SM;
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_LABEL, FS_SMALL, RADIUS_SM, divider, edges, fg_text, muted,
-};
+use crate::view::theme::{FS_SMALL, ICON_SM, SPACE_2XS, SPACE_MD, divider, edges};
+use crate::view::widgets::list_row::ListRow;
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, is_hovered, scroll_thumb, small_button, small_button_with_icon,
-    spacer, thumb_len,
+    ScrollThumb, inline_empty, scroll_thumb, small_button, small_button_with_icon, spacer,
+    thumb_len,
 };
 
 const ROW_H: f32 = 26.0;
@@ -25,7 +21,7 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
     let notes = state.notes();
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(8.0, 0.0, 8.0, 8.0));
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, SPACE_MD));
     let split_label = if state.notes_split() {
         tr("inspector.notes.split_on")
     } else {
@@ -39,7 +35,7 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
     body = body.child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H))
-            .padding(edges(0.0, 2.0, 0.0, 2.0))
+            .padding(edges(0.0, SPACE_2XS, 0.0, SPACE_2XS))
             .align(Align::Center)
             .child(
                 small_button_with_icon(state, &new_label, AppIcon::Plus, "notes.new", new_w)
@@ -61,32 +57,11 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
     let view_h = (height - TOOLBAR_H - 8.0).max(40.0);
     let visible = ((view_h / ROW_H).floor() as usize).max(1);
     if notes.is_empty() {
-        body = body.child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(72.0))
-                .padding(Edges::xy(8.0, 8.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .child(
-                    El::text(tr("inspector.notes.empty"), FS_LABEL, muted())
-                        .fit_content()
-                        .height(Size::Fixed(18.0)),
-                )
-                .child(
-                    El::text(
-                        fit_text(
-                            &tr("inspector.notes.hint"),
-                            FS_SMALL,
-                            toolbar_w - 16.0,
-                            false,
-                        ),
-                        FS_SMALL,
-                        muted(),
-                    )
-                    .fit_content()
-                    .height(Size::Fixed(16.0)),
-                ),
-        );
+        body = body.child(inline_empty(
+            &tr("inspector.notes.empty"),
+            &tr("inspector.notes.hint"),
+            toolbar_w,
+        ));
         return body;
     }
     let start = state
@@ -114,41 +89,23 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
 }
 
 fn note_row(state: &State, note: &NoteEntry, width: f32) -> El {
-    let key = format!("notes.row.{}", note.file);
-    let hovered = is_hovered(state, &key);
     let selected = state
         .inspector()
         .viewer
         .is_some_and(|viewer| viewer.path == note.path);
-    let fill = if selected {
-        t().explorer_selected
-    } else if hovered {
-        fg_u8(ALPHA_ROW_HOVER)
-    } else {
-        Color::TRANSPARENT
-    };
-    let title = fit_text(&note.title, FS_SMALL, (width - 42.0).max(40.0), true);
     let file = note.file.clone();
-    crate::view::widgets::press::Pressable::new(key, note.title.clone())
-        .rest(fill)
-        .build(
-            row()
-                .checked(selected)
-                .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                .radius(RADIUS_SM)
-                .padding(edges(8.0, 2.0, 8.0, 2.0))
-                .gap(4.0)
-                .align(Align::Center)
-                .child(El::icon(
-                    icons::svg(AppIcon::FileText),
-                    ICON_SM,
-                    if selected { fg_text() } else { muted() },
-                ))
-                .child(fixed_label(&title, FS_SMALL, fg_text(), 16.0)),
-            move |s: &mut State| {
-                s.open_note(&file);
-            },
-        )
+    // 10px of the row stays free for the scroll thumb's lane.
+    ListRow::new(
+        format!("notes.row.{}", note.file),
+        &note.title,
+        width - 10.0,
+    )
+    .icon(icons::svg(AppIcon::FileText))
+    .height(ROW_H)
+    .selected(selected)
+    .build(state, move |s: &mut State| {
+        s.open_note(&file);
+    })
 }
 
 /// The open note split in two: the editor (or source view) on the left and its live Markdown

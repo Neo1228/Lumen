@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::RwLock;
 
+use lumen_i18n::PackOverlay;
 use lumen_workspace::plugins::Plugin;
 use lumen_workspace::plugins::v2::registry::entries;
 
@@ -15,18 +15,9 @@ const MAX_PACK_BYTES: u64 = 256 * 1024;
 const MAX_MESSAGES: usize = 4096;
 const MAX_TEMPLATE_CHARS: usize = 2048;
 
-type Overlay = BTreeMap<String, BTreeMap<String, String>>;
-
-static OVERLAY: RwLock<Overlay> = RwLock::new(BTreeMap::new());
-
-/// The plugin's translation of `id` in language `code` (`ko`), if an active pack has one.
-pub(crate) fn lookup(code: &str, id: &str) -> Option<String> {
-    OVERLAY.read().ok()?.get(code)?.get(id).cloned()
-}
-
 /// Replace the overlay with the packs of the active plugins in `plugins`.
 pub(crate) fn reload(plugins: &[Plugin]) {
-    let mut overlay: Overlay = BTreeMap::new();
+    let mut overlay = PackOverlay::new();
     for entry in entries(plugins, |c| c.language_packs.as_slice()) {
         let path = entry.plugin.path(&entry.item.path);
         let Some(messages) = read_pack(&path) else {
@@ -45,9 +36,7 @@ pub(crate) fn reload(plugins: &[Plugin]) {
             language.entry(id).or_insert(template);
         }
     }
-    if let Ok(mut slot) = OVERLAY.write() {
-        *slot = overlay;
-    }
+    lumen_i18n::set_packs(overlay);
 }
 
 fn read_pack(path: &Path) -> Option<BTreeMap<String, String>> {
@@ -61,20 +50,10 @@ fn read_pack(path: &Path) -> Option<BTreeMap<String, String>> {
     Some(
         object
             .iter()
-            .filter(|(id, _)| crate::i18n::has_message(id))
+            .filter(|(id, _)| lumen_i18n::has_message(id))
             .filter_map(|(id, text)| Some((id.clone(), text.as_str()?.to_owned())))
             .filter(|(_, text)| !text.is_empty() && text.chars().count() <= MAX_TEMPLATE_CHARS)
             .take(MAX_MESSAGES)
             .collect(),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lookup_is_empty_until_a_pack_is_loaded() {
-        assert_eq!(lookup("zz", "settings.add_plugin"), None);
-    }
 }

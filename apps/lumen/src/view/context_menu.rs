@@ -7,9 +7,11 @@
 //! roving focus is expressed the same way a roving tabindex is: while a row is active only that
 //! row is focusable, so the accessibility signature changes with the active row.
 
+use crate::theme_tokens::HAIRLINE;
+use crate::view::theme::{Elevation, RADIUS_CARD};
+use crate::view::theme::{ICON_MD, ICON_MD_PLUS};
 use crate::view::widgets::menu::MenuItem;
 
-use crate::state::i18n::Arg;
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
 use crate::theme_tokens::dense;
 use crate::view::i18n::{lang, tr, tr_args};
@@ -18,8 +20,9 @@ use crate::view::prelude::*;
 use crate::view::text::text_width_px;
 use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA};
 use crate::view::widgets::{
-    ScrollThumb, drop_shadow, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
+    ScrollThumb, elevate, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
 };
+use lumen_i18n::Arg;
 
 /// `menuSeparatorVariants`: `h-px` with `my-[6px]` (`my-[5px]` compact).
 fn group_gap() -> f32 {
@@ -41,13 +44,13 @@ const MENU_MIN_W: f32 = 208.0;
 const SUB_MIN_W: f32 = 176.0;
 
 /// `ROW_ICON` `size-[15px]`, `gap-2` to the label, `px-2.5` row padding.
-const ICON_PX: f32 = 15.0;
+const ICON_PX: f32 = ICON_MD_PLUS;
 const ROW_GAP: f32 = 8.0;
 const ROW_PAD_X: f32 = 10.0;
 /// `MENU_SHORTCUT_CLASS` `pl-4`.
 const SHORTCUT_GAP: f32 = 16.0;
 /// `MENU_SUB_TRIGGER_CHEVRON_CLASS` `size-3.5`.
-const CHEVRON_PX: f32 = 14.0;
+const CHEVRON_PX: f32 = ICON_MD;
 /// Radix `alignOffset = -5` levels the first submenu row with its trigger.
 const SUB_ALIGN: f32 = -5.0;
 
@@ -96,7 +99,7 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     ));
     let shadowed = |wrapper: El, left: f32, top: f32, w: f32, panel_h: f32| {
         // `shadow-[0_12px_32px_rgba(0,0,0,0.45)]` behind the 12px-radius surface.
-        drop_shadow(left, top, w, panel_h, 12.0, 12.0, 32.0, (0.45, 0.10))
+        elevate(Elevation::Popover, left, top, w, panel_h, RADIUS_CARD)
             .into_iter()
             .fold(wrapper, El::child)
     };
@@ -148,10 +151,8 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
 /// owns the translations keyed by that text. Text without a catalog entry (app names, paths)
 /// stays as it is.
 fn row_label(label: &str) -> String {
-    crate::state::i18n::id_for_source(label).map_or_else(
-        || label.to_owned(),
-        |id| crate::state::i18n::text(lang(), id),
-    )
+    lumen_i18n::id_for_source(label)
+        .map_or_else(|| label.to_owned(), |id| lumen_i18n::text(lang(), id))
 }
 
 /// Label of the row that opens the next level (its submenu's accessible name).
@@ -254,7 +255,7 @@ fn panel(
         ))
         .role("menu")
         .label(label.to_owned())
-        .padding(Edges::xy(1.0, panel_pad()))
+        .padding(Edges::xy(HAIRLINE, panel_pad()))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_height(rows)));
     let active = cursor.active(level);
     for (index, entry) in rows.iter().enumerate() {

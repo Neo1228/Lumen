@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::http;
 
 /// Issue tracker the dialog's "Report on GitHub" button opens.
-pub const ISSUE_URL: &str = "https://github.com/Neo1228/Lumen/issues/new";
+pub(crate) const ISSUE_URL: &str = "https://github.com/Neo1228/Lumen/issues/new";
 const URL_BODY_MAX: usize = 3500;
 
 #[derive(Default, Serialize, Deserialize)]
@@ -51,18 +51,6 @@ pub fn set_endpoint(data_dir: &Path, url: &str) -> Result<()> {
     Ok(())
 }
 
-fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 3);
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
 /// A new-issue URL carrying the report text, truncated to what a URL can hold.
 #[must_use]
 pub fn issue_url(report: &Report) -> String {
@@ -76,14 +64,14 @@ pub fn issue_url(report: &Report) -> String {
         .collect();
     format!(
         "{ISSUE_URL}?title={}&body={}",
-        percent_encode(&title),
-        percent_encode(&format!("```\n{text}\n```"))
+        lumen_common::percent::encode(&title, b""),
+        lumen_common::percent::encode(&format!("```\n{text}\n```"), b"")
     )
 }
 
 /// Diagnostic bundle attached to an upload or copied with the report preview.
 #[must_use]
-pub fn diagnostics_bundle() -> String {
+pub(crate) fn diagnostics_bundle() -> String {
     format!(
         "diagnostics:\n  app_version: {}\n  os: {}\n  arch: {}\n  pid: {}\n",
         env!("CARGO_PKG_VERSION"),
@@ -159,7 +147,7 @@ mod tests {
 
     #[test]
     fn upload_needs_an_endpoint_and_sends_exactly_the_previewed_text() {
-        let data = lumen_core::testutil::temp_dir("crash-upload");
+        let data = lumen_common::testutil::temp_dir("crash-upload");
         assert!(send(&data, &report(), "").is_err(), "no default endpoint");
         let server = FakeServer::start();
         server.set("/crash", Route::Status(200));

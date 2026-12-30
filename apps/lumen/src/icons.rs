@@ -1,11 +1,13 @@
 //! Lucide icon assets for the Lumen UI.
 //!
-//! Icon SVGs are unmodified originals from lucide-static 0.577.0
-//! (<https://unpkg.com/lucide-static@0.577.0/>), licensed under the ISC License.
+//! Icon SVGs are unmodified originals from lucide-static 0.577.0, licensed under the ISC
+//! License.
 //! See `assets/icons/LICENSE` for full license text.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
+
+use lumen_render::svg_icon::OPTICAL_ATTRIBUTE;
 
 type StrokeCacheKey = (usize, usize, u32);
 type StrokeCache = Mutex<HashMap<StrokeCacheKey, &'static str>>;
@@ -172,6 +174,13 @@ const CORNER_DOWN_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width
 /// top-right corner on lucide's 24px grid and 2px stroke.
 const MARK_UNREAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6"/><circle cx="18" cy="6" r="3"/></svg>"#;
 
+/// The play glyph marked to keep its authored position in the box: the triangle sits half a unit
+/// right of the middle of its bounding box so that it looks centred.
+static PLAY_OPTICAL_SVG: LazyLock<String> = LazyLock::new(|| {
+    let marked = format!("<svg {OPTICAL_ATTRIBUTE}=\"\"");
+    include_str!("../../../assets/icons/play.svg").replacen("<svg", &marked, 1)
+});
+
 pub(crate) fn svg(icon: AppIcon) -> &'static str {
     match icon {
         AppIcon::Inbox => include_str!("../../../assets/icons/bell.svg"),
@@ -181,7 +190,7 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::SplitDown => include_str!("../../../assets/icons/rows-2.svg"),
         AppIcon::PanelTopLeft => PANEL_TOP_LEFT,
         AppIcon::More => include_str!("../../../assets/icons/ellipsis.svg"),
-        AppIcon::Play => include_str!("../../../assets/icons/play.svg"),
+        AppIcon::Play => &PLAY_OPTICAL_SVG,
         AppIcon::Settings => include_str!("../../../assets/icons/settings.svg"),
         AppIcon::SidebarToggle => SIDEBAR_TOGGLE_LEFT,
         AppIcon::Plus => include_str!("../../../assets/icons/plus.svg"),

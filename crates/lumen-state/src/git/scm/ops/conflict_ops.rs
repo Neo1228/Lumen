@@ -3,8 +3,8 @@
 
 use super::{Effect, ScmBusy, paths_step};
 use crate::State;
-use crate::git::ScmArea;
-use crate::i18n::{Arg, display_arg, tr_args};
+use lumen_git::scm::ScmArea;
+use lumen_i18n::{Arg, display_arg, tr_args};
 
 impl State {
     /// What kind of conflict `path` is ("Deleted by us"), when it is one of the listed conflicts.
@@ -109,7 +109,7 @@ fn append_gitignore(root: &std::path::Path, line: &str) -> Result<bool, String> 
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(err) => {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.cannot_read_gitignore",
                 &[("err", &err)],
             ));
@@ -127,7 +127,7 @@ fn append_gitignore(root: &std::path::Path, line: &str) -> Result<bool, String> 
     next.push_str(line);
     next.push('\n');
     lumen_core::fsutil::write_atomic(&file, next).map_err(|err| {
-        crate::i18n::tr_with("korean.msg.cannot_write_gitignore", &[("err", &err)])
+        lumen_i18n::tr_with("korean.msg.cannot_write_gitignore", &[("err", &err)])
     })?;
     Ok(true)
 }

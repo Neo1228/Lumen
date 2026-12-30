@@ -62,15 +62,16 @@ pub(crate) fn is_project_root(path: &Path) -> bool {
         lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
     };
     let path = canonical(path);
-    path.parent().is_some() && crate::util::home_dir().is_none_or(|home| canonical(&home) != path)
+    path.parent().is_some()
+        && lumen_common::host::home_dir().is_none_or(|home| canonical(&home) != path)
 }
 
 impl State {
     /// Worktrees of `path`'s repository that may become its parent: every other worktree that
     /// is not one of its descendants. Pairs of (path, display name).
     pub(crate) fn workspace_parent_candidates(&self, path: &str) -> Vec<(String, String)> {
-        let prefs = &self.nav.list.prefs;
-        let Some(repo) = self.nav.list.repos.iter().find(|repo| {
+        let prefs = &self.ws.nav.list.prefs;
+        let Some(repo) = self.ws.nav.list.repos.iter().find(|repo| {
             repo.items
                 .iter()
                 .any(|item| item.entry.path.to_string_lossy() == path)
@@ -102,15 +103,16 @@ impl State {
 
     /// Parent worktree of `path`, when one is set.
     pub(crate) fn workspace_parent(&self, path: &str) -> Option<String> {
-        self.nav.list.prefs.parents.get(path).cloned()
+        self.ws.nav.list.prefs.parents.get(path).cloned()
     }
 
     /// Nest `child` under `parent`; refused for itself and for cycles.
     pub(crate) fn nest_workspace(&mut self, child: &str, parent: &str) {
-        if child == parent || is_descendant(&self.nav.list.prefs.parents, parent, child) {
+        if child == parent || is_descendant(&self.ws.nav.list.prefs.parents, parent, child) {
             return;
         }
-        self.nav
+        self.ws
+            .nav
             .list
             .prefs
             .parents
@@ -122,15 +124,16 @@ impl State {
     pub(crate) fn set_workspace_parent(&mut self, child: &str, parent: Option<&str>) {
         match parent {
             Some(parent) => {
-                if child == parent || is_descendant(&self.nav.list.prefs.parents, parent, child) {
+                if child == parent || is_descendant(&self.ws.nav.list.prefs.parents, parent, child)
+                {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("sidebar_home.msg.parent_cycle"));
+                        StatusMessage::info(lumen_i18n::tr("sidebar_home.msg.parent_cycle"));
                     return;
                 }
                 self.nest_workspace(child, parent);
             }
             None => {
-                if self.nav.list.prefs.parents.remove(child).is_some() {
+                if self.ws.nav.list.prefs.parents.remove(child).is_some() {
                     self.save_nav_prefs();
                 }
             }
@@ -139,10 +142,10 @@ impl State {
 
     /// Fold the child worktrees away from the list, or show them again.
     pub fn toggle_child_workspaces(&mut self) {
-        let hide = !self.nav.list.prefs.hide_children;
-        self.nav.list.prefs.hide_children = hide;
+        let hide = !self.ws.nav.list.prefs.hide_children;
+        self.ws.nav.list.prefs.hide_children = hide;
         self.save_nav_prefs();
-        self.status = StatusMessage::info(crate::i18n::tr(if hide {
+        self.status = StatusMessage::info(lumen_i18n::tr(if hide {
             "sidebar_home.msg.children_hidden"
         } else {
             "sidebar_home.msg.children_shown"
@@ -151,7 +154,7 @@ impl State {
 
     /// Whether the list folds child worktrees away.
     pub fn child_workspaces_hidden(&self) -> bool {
-        self.nav.list.prefs.hide_children
+        self.ws.nav.list.prefs.hide_children
     }
 
     /// Menu row: open the parent worktree of `child`.
@@ -165,6 +168,7 @@ impl State {
     /// nests under `parent`.
     pub(crate) fn new_child_workspace(&mut self, parent: &str) {
         let root = self
+            .ws
             .nav
             .list
             .repos
@@ -181,7 +185,7 @@ impl State {
     /// Every worktree nested below `path` in the parent links, deepest first (children before
     /// their parents, the order to remove them in). Empty for a worktree with no children.
     pub(crate) fn workspace_descendants(&self, path: &str) -> Vec<String> {
-        let parents = &self.nav.list.prefs.parents;
+        let parents = &self.ws.nav.list.prefs.parents;
         let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
         for (child, parent) in parents {
             children
@@ -218,7 +222,7 @@ impl State {
 
     /// A worktree went away: its children become top-level rows.
     pub(crate) fn forget_workspace_lineage(&mut self, path: &str) {
-        let parents = &mut self.nav.list.prefs.parents;
+        let parents = &mut self.ws.nav.list.prefs.parents;
         let before = parents.len();
         parents.remove(path);
         parents.retain(|_, parent| parent != path);
@@ -236,15 +240,16 @@ impl State {
     /// directory or a file-system root, which are no project.
     #[must_use]
     pub fn launch_folder_name(&self) -> Option<String> {
-        if !self.cwd.is_dir() || !is_project_root(&self.cwd) {
+        if !self.ws.cwd.is_dir() || !is_project_root(&self.ws.cwd) {
             return None;
         }
-        Some(self.cwd.file_name()?.to_string_lossy().into_owned())
+        Some(self.ws.cwd.file_name()?.to_string_lossy().into_owned())
     }
 
     /// Whether the project at `root` is a plain folder without git.
     pub(crate) fn is_folder_project(&self, root: &Path) -> bool {
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
@@ -259,7 +264,7 @@ impl State {
             return;
         }
         let folder =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         // A repository of its own (even nested in another one) is a project.
         let inside_repo = !folder.join(".git").exists()
             && folder
@@ -267,14 +272,14 @@ impl State {
                 .skip(1)
                 .any(|above| above.join(".git").exists());
         let root = folder.to_string_lossy().into_owned();
-        if !inside_repo && !self.nav.list.prefs.removed_projects.contains(&root) {
+        if !inside_repo && !self.ws.nav.list.prefs.removed_projects.contains(&root) {
             self.remember_folder_project(&folder);
         }
     }
 
     /// The home button: the launch folder becomes a project.
     pub fn open_launch_folder(&mut self) {
-        let folder = self.cwd.clone();
+        let folder = self.ws.cwd.clone();
         self.set_workspace(&folder);
         self.remember_folder_project(&folder);
     }
@@ -285,7 +290,7 @@ impl State {
         let canonical =
             lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let root = canonical.to_string_lossy().into_owned();
-        let prefs = &mut self.nav.list.prefs;
+        let prefs = &mut self.ws.nav.list.prefs;
         prefs.removed_projects.remove(&root);
         // The home directory and a file-system root hold everything else: never a plain-folder
         // project (a git repository there is still listed by the scan).
@@ -305,22 +310,23 @@ impl State {
         // The open workspace belongs to the deepest worktree that contains it: a folder project
         // above that one does not hold it.
         let owner = self
+            .ws
             .nav
             .list
             .repos
             .iter()
             .flat_map(|repo| repo.items.iter().map(move |item| (repo, &item.entry.path)))
-            .filter(|(_, path)| self.cwd.starts_with(path))
+            .filter(|(_, path)| self.ws.cwd.starts_with(path))
             .max_by_key(|(_, path)| path.components().count())
             .map(|(repo, _)| repo);
         let holds_cwd = owner.map_or_else(
-            || self.cwd.starts_with(&canonical),
+            || self.ws.cwd.starts_with(&canonical),
             |repo| repo.root.to_string_lossy() == root,
         );
         // A home or root folder saved by an earlier build can always be removed.
         let removable = !is_project_root(&canonical) && self.is_folder_project(Path::new(root));
         if holds_cwd && !removable {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.switch_to_another_workspace_first",
             ));
             return;
@@ -329,17 +335,23 @@ impl State {
             || root.to_owned(),
             |name| name.to_string_lossy().into_owned(),
         );
-        self.nav.list.prefs.removed_projects.insert(root.to_owned());
-        self.nav
+        self.ws
+            .nav
+            .list
+            .prefs
+            .removed_projects
+            .insert(root.to_owned());
+        self.ws
+            .nav
             .list
             .repos
             .retain(|repo| repo.root.to_string_lossy() != root);
         self.save_nav_prefs();
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "sidebar_home.msg.project_removed",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             )],
         ));
     }
@@ -365,14 +377,14 @@ impl State {
             return;
         };
         order.insert(if after { to + 1 } else { to }, item);
-        self.nav.list.prefs.project_order = order;
+        self.ws.nav.list.prefs.project_order = order;
         self.save_nav_prefs();
     }
 
     /// The project header being dragged and where a drop would land: the dragged project's root
     /// and, once over another header, that header's root and whether the drop is behind it.
     pub fn project_drag(&self) -> Option<(&str, Option<(&str, bool)>)> {
-        match self.drag.workspace()? {
+        match self.layout.drag.workspace()? {
             crate::drag::WorkspaceDrag::ProjectMoving { root, over } => Some((
                 root.as_str(),
                 over.as_ref()
@@ -405,13 +417,14 @@ impl State {
         }
         let item = order.remove(at);
         order.insert(to, item);
-        self.nav.list.prefs.project_order = order;
+        self.ws.nav.list.prefs.project_order = order;
         self.save_nav_prefs();
     }
 
     /// Removed projects as (root, name), for the restore rows.
     pub(crate) fn removed_projects(&self) -> Vec<(String, String)> {
-        self.nav
+        self.ws
+            .nav
             .list
             .prefs
             .removed_projects
@@ -427,7 +440,7 @@ impl State {
 
     /// Bring a removed project back into the sidebar.
     pub(crate) fn restore_project(&mut self, root: &str) {
-        if self.nav.list.prefs.removed_projects.remove(root) {
+        if self.ws.nav.list.prefs.removed_projects.remove(root) {
             self.save_nav_prefs();
             self.request_workspace_scan();
         }
@@ -436,8 +449,8 @@ impl State {
     /// Drop removed projects from a fresh scan. A project holding the open workspace is shown
     /// again (opening a folder or cloning brings its project back); true when that cleared one.
     pub(super) fn drop_removed_projects(&mut self, repos: &mut Vec<super::list::ScanRepo>) -> bool {
-        let cwd = self.cwd.clone();
-        let removed = &mut self.nav.list.prefs.removed_projects;
+        let cwd = self.ws.cwd.clone();
+        let removed = &mut self.ws.nav.list.prefs.removed_projects;
         if removed.is_empty() {
             return false;
         }
@@ -492,7 +505,7 @@ mod tests {
 
     #[test]
     fn starting_in_a_folder_lists_it_once_and_respects_a_removal() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-lineage", "adopt");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-lineage", "adopt");
         let folder = dir.join("notes");
         std::fs::create_dir_all(&folder).expect("folder");
         // A broken gitfile keeps git from answering for a checkout above the temp directory.
@@ -501,6 +514,7 @@ mod tests {
         state.set_workspace(&folder);
         state.adopt_launch_folder();
         let root = state
+            .ws
             .nav
             .list
             .prefs
@@ -509,11 +523,11 @@ mod tests {
             .find(|root| root.ends_with("notes"))
             .cloned()
             .expect("adopted");
-        state.nav.list.prefs.folders.clear();
-        state.nav.list.prefs.removed_projects.insert(root);
+        state.ws.nav.list.prefs.folders.clear();
+        state.ws.nav.list.prefs.removed_projects.insert(root);
         state.adopt_launch_folder();
         assert!(
-            state.nav.list.prefs.folders.is_empty(),
+            state.ws.nav.list.prefs.folders.is_empty(),
             "a removed project stays removed"
         );
     }

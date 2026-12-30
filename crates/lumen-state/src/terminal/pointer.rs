@@ -71,17 +71,17 @@ fn mods_of(mods: ChordMods) -> Mods {
 
 impl State {
     pub(crate) fn terminal_dragging(&self) -> bool {
-        self.term.pointer.drag.is_some()
+        self.terms.term.pointer.drag.is_some()
     }
 
     fn terminal_grid_if_live(&self) -> Option<TerminalGrid> {
-        self.term.session.as_ref()?;
+        self.terms.term.session.as_ref()?;
         self.reported_terminal_grid()
     }
 
     /// Scroll the history so the scrollbar thumb centres on window `y`.
     fn terminal_scrollbar_to(&mut self, grid: &TerminalGrid, y: f32) -> bool {
-        let (Some(track), Some(session)) = (grid.track, self.term.session.as_mut()) else {
+        let (Some(track), Some(session)) = (grid.track, self.terms.term.session.as_mut()) else {
             return false;
         };
         let history = session.history_len();
@@ -91,7 +91,7 @@ impl State {
         let delta =
             i64::try_from(target).unwrap_or(0) - i64::try_from(session.view_offset()).unwrap_or(0);
         session.scroll_view(i32::try_from(delta).unwrap_or(0));
-        self.term.hover = None;
+        self.terms.term.hover = None;
         delta != 0
     }
 
@@ -108,7 +108,7 @@ impl State {
             return false;
         };
         if grid.track.is_some_and(|track| track.contains(x, y)) {
-            self.term.pointer.drag = Some(Drag::Scrollbar);
+            self.terms.term.pointer.drag = Some(Drag::Scrollbar);
             self.terminal_scrollbar_to(&grid, y);
             return true;
         }
@@ -117,10 +117,11 @@ impl State {
         }
         let hit = grid_cell(&grid, x, y);
         let row = u16::try_from(hit.row).unwrap_or(0);
-        self.term.pointer.last_press = Some((x, y));
-        self.term.pointer.last_cell = Some((hit.row, hit.col));
+        self.terms.term.pointer.last_press = Some((x, y));
+        self.terms.term.pointer.last_cell = Some((hit.row, hit.col));
         if mods.cmd
             && let Some(link) = self
+                .terms
                 .term
                 .session
                 .as_ref()
@@ -129,8 +130,9 @@ impl State {
             self.terminal_open_link_with(&link.target, mods.shift);
             return true;
         }
-        self.term.pointer.press_link = if clicks == 1 {
-            self.term
+        self.terms.term.pointer.press_link = if clicks == 1 {
+            self.terms
+                .term
                 .session
                 .as_ref()
                 .and_then(|s| s.link_at(row, hit.col))
@@ -138,7 +140,7 @@ impl State {
         } else {
             None
         };
-        let Some(session) = self.term.session.as_ref() else {
+        let Some(session) = self.terms.term.session.as_ref() else {
             return false;
         };
         if session.modes().reports_mouse() && !mods.shift {
@@ -149,7 +151,7 @@ impl State {
                 col: hit.col,
                 mods: mods_of(mods),
             });
-            self.term.pointer.drag = Some(Drag::Report);
+            self.terms.term.pointer.drag = Some(Drag::Report);
             return true;
         }
         if mods.shift && session.has_selection() {
@@ -163,8 +165,8 @@ impl State {
             };
             session.select_start(row, hit.col, hit.right_half, kind);
         }
-        self.term.pointer.drag = Some(Drag::Select);
-        self.term.hover = None;
+        self.terms.term.pointer.drag = Some(Drag::Select);
+        self.terms.term.hover = None;
         true
     }
 
@@ -175,30 +177,30 @@ impl State {
             return false;
         };
         let hit = grid_cell(&grid, x, y);
-        match self.term.pointer.drag {
+        match self.terms.term.pointer.drag {
             Some(Drag::Scrollbar) => return self.terminal_scrollbar_to(&grid, y),
             Some(Drag::Select) => {
-                self.term.pointer.last_press = Some((x, y));
+                self.terms.term.pointer.last_press = Some((x, y));
                 let rows = i32::from(grid.rows);
-                self.term.pointer.autoscroll = if hit.row < 0 {
+                self.terms.term.pointer.autoscroll = if hit.row < 0 {
                     1
                 } else if hit.row >= rows {
                     -1
                 } else {
                     0
                 };
-                if let Some(session) = self.term.session.as_ref() {
+                if let Some(session) = self.terms.term.session.as_ref() {
                     session.select_update(hit.row, hit.col, hit.right_half);
                 }
                 return true;
             }
             Some(Drag::Report) => {
                 let cell = (hit.row.clamp(0, i32::from(grid.rows) - 1), hit.col);
-                if self.term.pointer.last_cell == Some(cell) {
+                if self.terms.term.pointer.last_cell == Some(cell) {
                     return false;
                 }
-                self.term.pointer.last_cell = Some(cell);
-                if let Some(session) = self.term.session.as_ref() {
+                self.terms.term.pointer.last_cell = Some(cell);
+                if let Some(session) = self.terms.term.session.as_ref() {
                     session.report_mouse(MouseEvent {
                         button: MouseButton::Left,
                         action: MouseAction::Motion,
@@ -215,20 +217,20 @@ impl State {
         if inside
             && self.pane_prefs().terminal_focus_follows_mouse
             && !self.terminal_input_active()
-            && self.term.pointer.drag.is_none()
+            && self.terms.term.pointer.drag.is_none()
         {
             self.set_focus(crate::types::FocusArea::Terminal);
         }
         let cell = inside.then_some((hit.row, hit.col));
-        if self.term.pointer.last_cell == cell {
+        if self.terms.term.pointer.last_cell == cell {
             return false;
         }
-        self.term.pointer.last_cell = cell;
+        self.terms.term.pointer.last_cell = cell;
         let Some((row, col)) = cell else {
-            return self.term.hover.take().is_some();
+            return self.terms.term.hover.take().is_some();
         };
         let row = u16::try_from(row).unwrap_or(0);
-        let Some(session) = self.term.session.as_ref() else {
+        let Some(session) = self.terms.term.session.as_ref() else {
             return false;
         };
         if session.report_mouse(MouseEvent {
@@ -239,22 +241,23 @@ impl State {
             mods: Mods::NONE,
         }) {
             // A program tracking bare motion draws its own hover feedback.
-            return self.term.hover.take().is_some();
+            return self.terms.term.hover.take().is_some();
         }
         let link: Option<TerminalLink> = session.link_at(row, col);
-        let changed = self.term.hover != link;
-        self.term.hover = link;
+        let changed = self.terms.term.hover != link;
+        self.terms.term.hover = link;
         changed
     }
 
     /// Button release: ends a drag; a program that owns the mouse gets the release.
     pub(crate) fn terminal_pointer_up(&mut self, x: f32, y: f32) {
-        let Some(drag) = self.term.pointer.drag.take() else {
+        let Some(drag) = self.terms.term.pointer.drag.take() else {
             return;
         };
-        self.term.pointer.autoscroll = 0;
-        if drag == Drag::Select && self.settings_ui.prefs.terminal_copy_on_select() {
+        self.terms.term.pointer.autoscroll = 0;
+        if drag == Drag::Select && self.app.settings_ui.prefs.terminal_copy_on_select() {
             let selected = self
+                .terms
                 .term
                 .session
                 .as_ref()
@@ -263,11 +266,11 @@ impl State {
                 let text = self.terminal_copy_payload(text);
                 let count = text.chars().count();
                 if self.clipboard_set(&text) {
-                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.copied_count_characters",
                         &[(
                             "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         )],
                     ));
                 }
@@ -279,9 +282,10 @@ impl State {
         if drag != Drag::Report {
             return;
         }
-        let (Some(grid), Some(session)) =
-            (self.reported_terminal_grid(), self.term.session.as_ref())
-        else {
+        let (Some(grid), Some(session)) = (
+            self.reported_terminal_grid(),
+            self.terms.term.session.as_ref(),
+        ) else {
             return;
         };
         let hit = grid_cell(&grid, x, y);
@@ -306,6 +310,7 @@ impl State {
         }
         // Full-screen programs get the TUI multiplier, scrollback the normal one.
         let full_screen = self
+            .terms
             .term
             .session
             .as_ref()
@@ -316,7 +321,7 @@ impl State {
         } else {
             prefs.terminal_scroll_normal_x100
         };
-        let pointer = &mut self.term.pointer;
+        let pointer = &mut self.terms.term.pointer;
         pointer.wheel_px += delta * f32::from(speed) / 100.0;
         let rows = (pointer.wheel_px / grid.row_h).trunc();
         if rows == 0.0 {
@@ -325,10 +330,10 @@ impl State {
         pointer.wheel_px -= rows * grid.row_h;
         let hit = grid_cell(&grid, x, y);
         let row = u16::try_from(hit.row.clamp(0, i32::from(grid.rows) - 1)).unwrap_or(0);
-        if let Some(session) = self.term.session.as_mut()
+        if let Some(session) = self.terms.term.session.as_mut()
             && session.wheel(rows as i32, row, hit.col, Mods::NONE) != WheelEffect::None
         {
-            self.term.hover = None;
+            self.terms.term.hover = None;
             self.mark_dirty();
         }
         true
@@ -336,13 +341,14 @@ impl State {
 
     /// Scroll a selection that is being dragged past the edge by one row per tick.
     pub(super) fn terminal_autoscroll_tick(&mut self) -> bool {
-        let step = self.term.pointer.autoscroll;
-        if step == 0 || self.term.pointer.drag != Some(Drag::Select) {
+        let step = self.terms.term.pointer.autoscroll;
+        if step == 0 || self.terms.term.pointer.drag != Some(Drag::Select) {
             return false;
         }
-        let (Some(grid), Some(session)) =
-            (self.reported_terminal_grid(), self.term.session.as_mut())
-        else {
+        let (Some(grid), Some(session)) = (
+            self.reported_terminal_grid(),
+            self.terms.term.session.as_mut(),
+        ) else {
             return false;
         };
         session.scroll_view(step);
@@ -351,7 +357,12 @@ impl State {
         } else {
             i32::from(grid.rows) - 1
         };
-        let (x, _) = self.term.pointer.last_press.unwrap_or((grid.x, grid.y));
+        let (x, _) = self
+            .terms
+            .term
+            .pointer
+            .last_press
+            .unwrap_or((grid.x, grid.y));
         let hit = grid_cell(&grid, x.max(grid.x), grid.y);
         session.select_update(edge_row, hit.col, hit.right_half);
         true
@@ -360,7 +371,7 @@ impl State {
     /// A release where a plain press landed on a link, without a drag: do what the Plain click
     /// setting says (actions menu, open the link, or nothing beyond the selection).
     fn terminal_plain_click_link(&mut self, x: f32, y: f32) {
-        let Some((target, (px, py))) = self.term.pointer.press_link.take() else {
+        let Some((target, (px, py))) = self.terms.term.pointer.press_link.take() else {
             return;
         };
         if (x - px).abs() > 3.0 || (y - py).abs() > 3.0 {
@@ -388,7 +399,8 @@ impl State {
             return false;
         }
         let hit = grid_cell(&grid, x, y);
-        let (Ok(row), Some(session)) = (u16::try_from(hit.row), self.term.session.as_ref()) else {
+        let (Ok(row), Some(session)) = (u16::try_from(hit.row), self.terms.term.session.as_ref())
+        else {
             return false;
         };
         if session.modes().reports_mouse() {
@@ -424,25 +436,25 @@ impl State {
                 .terminal_remote()
                 .map(|remote| crate::remote_hosts::HostKey::of_terminal(&remote));
             self.set_remote_link_origin(origin);
-            let opened = self.open_web_link(target, self.term.link_opener, shift_held);
-            if self.browser_ui.link_ask.is_some() {
+            let opened = self.open_web_link(target, self.terms.term.link_opener, shift_held);
+            if self.preview.browser_ui.link_ask.is_some() {
                 // The "Ask each time" dialog is open; its answer reports the result.
                 return;
             }
             self.status = StatusMessage::from(if opened {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.opened_target",
                     &[(
                         "target",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                     )],
                 )
             } else {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.could_not_open_target",
                     &[(
                         "target",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                     )],
                 )
             });
@@ -450,16 +462,18 @@ impl State {
             && (target.starts_with("file://") || looks_like_path_line(target))
         {
             // The path names a file on the other machine; a local one would be a different file.
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.not_opening_a_file_link_to_another_host",
             ));
         } else if let Some(path) = target.strip_prefix("file://") {
             // `file://host/path` and `file:///path`: only local paths are opened.
             let path = path.strip_prefix("localhost").unwrap_or(path);
             if path.starts_with('/') {
-                self.open_file(crate::util::local_url_path(&percent_decode(path)));
+                self.open_file(crate::util::local_url_path(
+                    &lumen_common::percent::decode_lossy(path, false),
+                ));
             } else {
-                self.status = StatusMessage::error(crate::i18n::tr(
+                self.status = StatusMessage::error(lumen_i18n::tr(
                     "state.msg.not_opening_a_file_link_to_another_host",
                 ));
             }
@@ -468,11 +482,11 @@ impl State {
             self.open_file(&resolved);
         } else {
             let scheme = target.split(':').next().unwrap_or("");
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.not_opening_scheme_links_from_a_terminal",
                 &[(
                     "scheme",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&scheme)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&scheme)),
                 )],
             ));
         }
@@ -526,39 +540,9 @@ fn looks_like_path_line(target: &str) -> bool {
     rest.contains('/') || rest.contains('.')
 }
 
-fn percent_decode(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let hex = bytes
-            .get(index + 1..index + 3)
-            .and_then(|pair| std::str::from_utf8(pair).ok())
-            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
-        match (bytes[index], hex) {
-            (b'%', Some(value)) => {
-                out.push(value);
-                index += 3;
-            }
-            (byte, _) => {
-                out.push(byte);
-                index += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn percent_decoding() {
-        assert_eq!(percent_decode("/a%20b/c%2Fd"), "/a b/c/d");
-        assert_eq!(percent_decode("/100%"), "/100%");
-        assert_eq!(percent_decode("/%zz"), "/%zz");
-    }
 
     #[test]
     fn cells_map_with_halves_and_clamping() {

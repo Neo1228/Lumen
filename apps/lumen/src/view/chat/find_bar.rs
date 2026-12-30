@@ -2,12 +2,14 @@
 //! field, active/total count, previous/next and close.
 
 use crate::icons::AppIcon;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{Elevation, ICON_MD, RADIUS_MD};
 use crate::view::theme::{FS_SMALL, FS_TINY, muted, over, wash};
-use crate::view::theme::{ICON_MD, RADIUS_MD};
-use crate::view::widgets::{drop_shadow, is_hovered};
+use crate::view::widgets::enter::{self, Side};
+use crate::view::widgets::{elevate, is_hovered};
 use lumen_framework::{AccessInfo, Live};
 
 const FIND_W: f32 = 340.0;
@@ -144,8 +146,8 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .fill(over(wash(t().popover, 242), page))
         .border(over(t().border, page), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .on_press(|s: &mut State| s.chat_find_focus())
         .child(field);
@@ -158,7 +160,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                 .label(status.clone())
                 .access(AccessInfo::default().with_live(Live::Polite))
                 .size(Size::Fixed(status_w), Size::Fixed(16.0))
-                .padding(Edges::xy(4.0, 0.0))
+                .padding(Edges::xy(SPACE_XS, 0.0))
                 .align(Align::Center)
                 .child(El::text(shown, FS_TINY, muted()).size(
                     Size::Fixed((text_width_px(&status, FS_TINY, false) + 1.0).min(status_w - 8.0)),
@@ -196,8 +198,9 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     let mut outer = row()
         .size(Size::Fixed(width), Size::Fixed(FIND_H))
         .absolute(x, 8.0)
-        .layer(2);
-    for layer in drop_shadow(0.0, 0.0, width, FIND_H, 8.0, 8.0, 24.0, (0.45, 0.16)) {
+        .layer(2)
+        .enter(enter::panel("chat.find.bar", Side::Bottom));
+    for layer in elevate(Elevation::Popover, 0.0, 0.0, width, FIND_H, 8.0) {
         outer = outer.child(layer);
     }
     Some(outer.child(panel))

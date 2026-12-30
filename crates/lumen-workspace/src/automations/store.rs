@@ -264,32 +264,10 @@ pub(crate) fn find<'a>(store: &'a AutomationStore, selector: &str) -> Option<&'a
 }
 
 fn slugify(name: &str) -> String {
-    let mut slug = String::new();
-    let mut pending_dash = false;
-    for ch in name.chars() {
-        if ch.is_ascii_alphanumeric() {
-            if pending_dash && !slug.is_empty() {
-                slug.push('-');
-            }
-            slug.push(ch.to_ascii_lowercase());
-            pending_dash = false;
-        } else {
-            pending_dash = true;
-        }
-    }
-    while slug.ends_with('-') {
-        slug.pop();
-    }
-    if slug.is_empty() {
-        slug.push_str("automation");
-    }
-    if slug.len() > MAX_SLUG_CHARS {
-        slug.truncate(MAX_SLUG_CHARS);
-        while slug.ends_with('-') {
-            slug.pop();
-        }
-    }
-    slug
+    let slug = lumen_common::text::slug_or(name, "automation");
+    lumen_common::text::prefix_chars(&slug, MAX_SLUG_CHARS)
+        .trim_end_matches('-')
+        .to_owned()
 }
 
 fn next_id(store: &AutomationStore, slug: &str) -> String {

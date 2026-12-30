@@ -2,14 +2,17 @@
 //! state owns its text); pressing it focuses it, and `State::settings_field_key` edits it.
 
 use crate::state::SettingsField;
+use crate::theme_tokens::HAIRLINE;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, control_border, dim, fg_text, muted, wash};
-use crate::view::theme::{FS_SMALL, ICON_MD, RADIUS_MD};
+use crate::view::theme::ICON_XL;
+use crate::view::theme::{Elevation, FS_SMALL, ICON_MD, RADIUS_MD};
+use crate::view::theme::{control_border, dim, fg_text, muted, wash};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
@@ -106,7 +109,7 @@ pub(in crate::view) fn search_field(
 }
 
 /// Width the magnifier and its gap take inside a search box.
-const SEARCH_ICON_W: f32 = 22.0;
+const SEARCH_ICON_W: f32 = ICON_XL;
 
 #[expect(
     clippy::too_many_arguments,
@@ -124,7 +127,7 @@ fn input(
 ) -> El {
     let focused = state.settings_ui().focus() == Some(field);
     let key = field_key(key_prefix, field);
-    let placeholder = tr(placeholder).to_string();
+    let placeholder = tr(placeholder);
     let Some(inner) = state.settings_ui().field(field) else {
         return row().size(Size::Fixed(width), Size::Fixed(height));
     };
@@ -168,10 +171,10 @@ fn input(
         .fill(control_fill())
         .border(if focused { t().ring } else { control_border() }, 1.0)
         .radius(RADIUS_MD)
-        .shadow(lumen_framework::Shadow::xs())
+        .shadow(Elevation::Card.shadow())
         .padding(Edges::xy(FIELD_PAD_X, 0.0))
         .align(Align::Center)
-        .gap(1.0)
+        .gap(HAIRLINE)
         .on_press(move |s: &mut State| s.settings_focus_field(field));
     let el = if search {
         el.child(
@@ -225,8 +228,24 @@ pub(in crate::view) fn status_word_width(text: &str) -> f32 {
 
 pub(in crate::view) fn status_word(text: &str, color: Color, width: f32) -> El {
     let width = width.max(status_word_width(text));
-    El::text(tr(text).to_string(), DESC_FS_PX, color)
-        .size(Size::Fixed(width), Size::Fixed(DESC_LINE_H_PX))
+    El::text(tr(text), DESC_FS_PX, color).size(Size::Fixed(width), Size::Fixed(DESC_LINE_H_PX))
+}
+
+/// `text`, or its longest prefix plus an ellipsis that fits `max_width` as shaped. Unlike
+/// `fit_text`, which adds up cluster widths, a long unbroken name leaves no gap before the end.
+pub(in crate::view) fn fill_text(text: &str, size: f32, max_width: f32) -> String {
+    if text_width_px(text, size, false) <= max_width {
+        return text.to_owned();
+    }
+    let ends: Vec<usize> = text
+        .grapheme_indices(true)
+        .map(|(index, _)| index)
+        .collect();
+    let cut = |end: usize| format!("{}…", &text[..end]);
+    let fitting = ends.partition_point(|&end| text_width_px(&cut(end), size, false) <= max_width);
+    fitting
+        .checked_sub(1)
+        .map_or_else(String::new, |index| cut(ends[index]))
 }
 
 /// A row-height muted line of text (used for empty lists and read-only notes).
@@ -333,9 +352,9 @@ pub(in crate::view) fn locked_button(state: &State, key: &str, label: &str) -> E
     )
 }
 
-/// A button for a destructive action: it reads "Press again to confirm" in the warning colour
-/// once armed, and does the work on the second press.
-pub(in crate::view) fn danger_button(
+/// A settings button for a destructive action: the shared confirm button under the pane's key
+/// prefix.
+pub(in crate::view) fn destructive_action(
     state: &State,
     key_prefix: &str,
     id: &str,
@@ -343,37 +362,12 @@ pub(in crate::view) fn danger_button(
     armed: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
-    let shown = tr(if armed {
-        "settings.press_again_to_confirm"
-    } else {
-        label
-    });
-    let width = (text_width_px(&shown, FS_BODY, true) + 26.0)
-        .ceil()
-        .max(48.0);
-    let key = format!("{key_prefix}settings.{id}");
-    let hovered = crate::view::widgets::is_hovered(state, &key);
-    let tint = t().destructive;
-    let spec = ButtonSpec::new(&key, &shown)
-        .variant(ButtonVariant::DangerOutline)
-        .size(ButtonSize::Md32)
-        .height(BUTTON_H)
-        .width(width)
-        .font(FS_BODY)
-        .radius(RADIUS_MD)
-        .ink(if armed || hovered { tint } else { muted() })
-        .fill(if armed {
-            wash(tint, 40)
-        } else if hovered {
-            wash(tint, 24)
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(if armed || hovered {
-            tint
-        } else {
-            control_border()
-        });
-    Button::new(spec).on_press(on_press).build(state)
+    crate::view::widgets::controls::ConfirmButton {
+        key: &format!("{key_prefix}settings.{id}"),
+        label: &tr(label),
+        confirm: &tr("settings.press_again_to_confirm"),
+        armed,
+        height: BUTTON_H,
+    }
+    .build(state, on_press)
 }

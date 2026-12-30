@@ -426,7 +426,7 @@ struct GitOutput {
 }
 
 fn run_git_bounded(root: &Path, args: &[&str], max_bytes: usize) -> Option<GitOutput> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(root)
@@ -538,9 +538,8 @@ fn walk_primary_dir(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>
     if out.len() >= MAX_PRIMARY_PATHS || depth > PRIMARY_MAX_DEPTH {
         return;
     }
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => return,
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
     };
     let mut children: Vec<_> = entries.filter_map(Result::ok).collect();
     children.sort_by_key(|entry| entry.file_name());
@@ -550,9 +549,8 @@ fn walk_primary_dir(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>
         }
         let name = entry.file_name().to_string_lossy().to_string();
         let path = entry.path();
-        let file_type = match entry.file_type() {
-            Ok(ft) => ft,
-            Err(_) => continue,
+        let Ok(file_type) = entry.file_type() else {
+            continue;
         };
         if file_type.is_symlink() {
             continue;
@@ -593,9 +591,8 @@ fn collect_ignored_dir(
     if out.len() >= MAX_IGNORED_PATHS || depth > IGNORED_MAX_DEPTH {
         return;
     }
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => return,
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
     };
     let mut children: Vec<_> = entries.filter_map(Result::ok).collect();
     children.sort_by_key(|entry| entry.file_name());
@@ -605,9 +602,8 @@ fn collect_ignored_dir(
         }
         let name = entry.file_name().to_string_lossy().to_string();
         let path = entry.path();
-        let file_type = match entry.file_type() {
-            Ok(ft) => ft,
-            Err(_) => continue,
+        let Ok(file_type) = entry.file_type() else {
+            continue;
         };
         if file_type.is_symlink() {
             continue;

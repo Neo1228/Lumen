@@ -21,6 +21,6 @@ cargo test -p lumen-render
 
 ## Status
 
-Stable; used by `lumen-framework` and `apps/agent-console`.
+Stable; used by `lumen-framework` and `apps/lumen`.
 
 See [docs/architecture/crates.md](../../docs/architecture/crates.md) for the workspace map.

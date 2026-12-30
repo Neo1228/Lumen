@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::endpoint::{self, Endpoint, Stream};
-use super::protocol::{MAX_LINE, Request, Response};
+use super::protocol::{MAX_LINE, Request, Response, RpcError};
 use super::token::TokenStore;
 use crate::error::{PlatformError, Result};
 
@@ -18,7 +18,7 @@ const CALL_TIMEOUT: Duration = super::server::REPLY_TIMEOUT.saturating_add(Durat
 const _: () = assert!(CALL_TIMEOUT.as_secs() > super::server::REPLY_TIMEOUT.as_secs());
 
 /// Environment variable carrying a token for tools that must not read the master token file.
-pub const TOKEN_ENV: &str = "LUMEN_IPC_TOKEN";
+pub(crate) const TOKEN_ENV: &str = "LUMEN_IPC_TOKEN";
 
 /// A connection to the running app.
 #[derive(Debug)]
@@ -86,6 +86,25 @@ impl Client {
     /// Call `method` and return its result. Error answers become [`PlatformError`]: unauthorized
     /// and forbidden are [`PlatformError::Denied`], the rest [`PlatformError::Protocol`].
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        match self.exchange(method, params)? {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                let text = format!("{}: {}", error.code, error.message);
+                Err(match error.code.as_str() {
+                    "unauthorized" | "forbidden" => PlatformError::Denied(text),
+                    _ => PlatformError::Protocol(text),
+                })
+            }
+        }
+    }
+
+    /// Send `method` and read its answer: the outer error is the connection's, the inner one is
+    /// the app's, with its stable machine code.
+    pub fn exchange(
+        &mut self,
+        method: &str,
+        params: Value,
+    ) -> Result<std::result::Result<Value, RpcError>> {
         let id = self.next_id;
         self.next_id += 1;
         let request = Request {
@@ -118,16 +137,11 @@ impl Client {
             }
             let response: Response = serde_json::from_value(value)?;
             if response.ok {
-                return Ok(response.result.unwrap_or(Value::Null));
+                return Ok(Ok(response.result.unwrap_or(Value::Null)));
             }
-            let error = response
+            return Ok(Err(response
                 .error
-                .unwrap_or_else(|| super::protocol::RpcError::new("internal", "no error detail"));
-            let text = format!("{}: {}", error.code, error.message);
-            return Err(match error.code.as_str() {
-                "unauthorized" | "forbidden" => PlatformError::Denied(text),
-                _ => PlatformError::Protocol(text),
-            });
+                .unwrap_or_else(|| RpcError::new("internal", "no error detail"))));
         }
     }
 

@@ -29,7 +29,7 @@ use crate::secrets::SecretStore;
 use crate::store::BotStore;
 
 /// Messages that may wait behind a run in one conversation.
-pub const MAX_QUEUE: usize = 3;
+pub(crate) const MAX_QUEUE: usize = 3;
 /// Streamed text is sent in blocks once this many characters wait at a paragraph break.
 const STREAM_FLUSH: usize = 1200;
 
@@ -178,7 +178,7 @@ impl BotHost {
 
     /// Keys of the conversations with a run in progress.
     #[must_use]
-    pub fn active_keys(&self) -> Vec<String> {
+    pub(crate) fn active_keys(&self) -> Vec<String> {
         self.shared
             .runs
             .lock()
@@ -188,7 +188,7 @@ impl BotHost {
 
     /// A function that posts `text` to the first allowed chat of every connector; it holds the
     /// host's connections only through the shared posters, so it may outlive a restart.
-    pub fn announce_handle(&self) -> Box<dyn Fn(&str) + Send> {
+    pub(crate) fn announce_handle(&self) -> Box<dyn Fn(&str) + Send> {
         let shared = self.shared.clone();
         Box::new(move |text| announce(&shared, text))
     }
@@ -396,8 +396,8 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
     else {
         return true;
     };
-    // A Telegram pairing code claims a token-connected bot before the allow-list gate.
-    if inbound.kind == ConnectorKind::Telegram && !config.allows(&inbound.chat, &inbound.user) {
+    // A pairing code claims a token-connected bot before the allow-list gate.
+    if inbound.kind.form().pairing_code && !config.allows(&inbound.chat, &inbound.user) {
         match shared
             .deps
             .hub
@@ -408,7 +408,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
                 shared.deps.hub.note(
                     &shared.bot.id,
                     EventKind::Command,
-                    format!("Telegram {} paired", inbound.user),
+                    format!("{} {} paired", inbound.kind.title(), inbound.user),
                 );
                 post_later(
                     shared,
@@ -445,8 +445,8 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
         {
             return true;
         }
-        // Slack delivers unmentioned channel messages for answers only.
-        if inbound.kind == ConnectorKind::Slack {
+        // Unmentioned channel messages are delivered for answers only.
+        if inbound.kind.form().overhears_rooms {
             return true;
         }
     }
@@ -479,7 +479,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
                 connector: inbound.kind,
                 chat: inbound.chat.clone(),
                 user: inbound.user.clone(),
-                user_name: inbound.user_name.clone(),
+                user_name: inbound.user_name,
                 at: lumen_core::timeutil::now_secs(),
                 count: 1,
             });

@@ -1,6 +1,7 @@
 //! App-level Mobile page: intro, then the pairing QR with paired devices.
 
-use crate::view::theme::{FS_2XL, ICON_MD};
+use crate::theme_tokens::SPACE_5XL;
+use crate::view::theme::{CONTROL_LG, FS_2XL, ICON_MD, SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::theme::{FS_3XL, FS_HERO, RADIUS_CARD};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,6 +13,7 @@ use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, divider, fg_text, green, muted,
 };
+use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
 use lumen_core::qr;
 
@@ -93,18 +95,6 @@ fn button(
     Button::new(spec).on_press(press).build(state)
 }
 
-fn eyebrow() -> El {
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(22.0))
-        .align(Align::Center)
-        .child(fixed_label_semibold(
-            &tr("settings_a.mobile_page.eyebrow"),
-            FS_TINY,
-            muted(),
-            16.0,
-        ))
-}
-
 fn intro(state: &State, width: f32) -> (El, f32) {
     let body_w = (width - 64.0).clamp(260.0, 620.0);
     let lead = wrap_to_width(&tr("settings_a.mobile_page.lead"), FS_BODY, body_w, false);
@@ -113,13 +103,12 @@ fn intro(state: &State, width: f32) -> (El, f32) {
         .size(Size::Fixed(width), Size::Grow(1.0))
         .justify(Justify::Center)
         .align(Align::Center)
-        .gap(12.0)
+        .gap(SPACE_XL)
         .child(
             col()
                 .size(Size::Fixed(body_w), Size::Fixed(300.0))
-                .gap(12.0)
+                .gap(SPACE_XL)
                 .justify(Justify::Center)
-                .child(eyebrow())
                 .child(
                     El::text(
                         fit_text(&tr("settings_a.mobile_page.title"), 24.0, body_w, true),
@@ -142,7 +131,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                     row()
                         .size(Size::Fixed(body_w), Size::Fixed(26.0))
                         .align(Align::Center)
-                        .gap(8.0)
+                        .gap(SPACE_MD)
                         .child(fixed_label(
                             &tr("settings_a.mobile_page.available"),
                             FS_LABEL,
@@ -211,8 +200,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
     let mut copy = col()
         .size(Size::Fixed(content_w - 220.0), Size::Grow(1.0))
         .justify(Justify::Center)
-        .gap(10.0)
-        .child(eyebrow())
+        .gap(SPACE_LG)
         .child(
             El::text(tr("settings_a.mobile_page.pair"), FS_3XL, fg_text())
                 .semibold()
@@ -243,7 +231,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
             row()
                 .size(Size::Fixed(content_w - 220.0), Size::Fixed(32.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(button(
                     state,
                     "mobile.page.new_code",
@@ -311,7 +299,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                     .key(format!("mobile.page.device.{id}"))
                     .size(Size::Fixed(content_w - 220.0), Size::Fixed(30.0))
                     .align(Align::Center)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(El::icon(icons::svg(AppIcon::Globe), ICON_MD, green()))
                     .child(
                         El::text(
@@ -326,24 +314,20 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                         let armed = state
                             .settings_ui()
                             .confirm_armed(&crate::state::Confirm::DeviceRevoke(revoke_id.clone()));
-                        button(
-                            state,
-                            &format!("mobile.page.revoke.{id}"),
-                            &tr(if armed {
-                                "session.undo.confirm_again"
-                            } else {
-                                "settings.revoke"
-                            }),
-                            if armed { 176.0 } else { 74.0 },
-                            false,
-                            move |s| {
-                                if s.settings_confirm(crate::state::Confirm::DeviceRevoke(
-                                    revoke_id.clone(),
-                                )) {
-                                    s.mobile_revoke(&revoke_id);
-                                }
-                            },
-                        )
+                        ConfirmButton {
+                            key: &format!("mobile.page.revoke.{id}"),
+                            label: &tr("settings.revoke"),
+                            confirm: &tr("session.undo.confirm_again"),
+                            armed,
+                            height: CONTROL_LG,
+                        }
+                        .build(state, move |s| {
+                            if s.settings_confirm(crate::state::Confirm::DeviceRevoke(
+                                revoke_id.clone(),
+                            )) {
+                                s.mobile_revoke(&revoke_id);
+                            }
+                        })
                     }),
             );
         }
@@ -390,14 +374,14 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
         .key("mobile.page.pair_step")
         .size(Size::Fixed(content_w), Size::Fixed(340.0))
         .align(Align::Center)
-        .gap(28.0)
+        .gap(SPACE_5XL)
         .child(copy)
         .child(qr_el);
     let footer = row()
         .size(Size::Fixed(content_w), Size::Fixed(40.0))
         .align(Align::Center)
         .justify(Justify::End)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(button(
             state,
             "mobile.page.back2",
@@ -411,7 +395,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
         .size(Size::Fixed(width), Size::Grow(1.0))
         .justify(Justify::Center)
         .align(Align::Center)
-        .gap(12.0)
+        .gap(SPACE_XL)
         .child(content)
         .child(footer);
     (body, 420.0)

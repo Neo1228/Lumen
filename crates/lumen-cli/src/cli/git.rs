@@ -16,7 +16,7 @@ const PIPE_GRACE: Duration = Duration::from_millis(250);
 
 /// Run `git -C <cwd> <args>` with a deadline and an output cap; stdout on success.
 pub(super) fn run_git(cwd: &Path, args: &[&str]) -> Result<String, CliError> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(cwd)

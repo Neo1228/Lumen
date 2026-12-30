@@ -1,7 +1,7 @@
 //! Session tests: PTY I/O, resize, exit handling and process-tree kill.
 
 use super::*;
-use crate::testutil::{is_pid_alive as pid_alive, wait_for};
+use lumen_common::testutil::{is_pid_alive as pid_alive, wait_for};
 
 /// Spawn `/bin/sh` on a PTY. A missing PTY is an environment error, not a pass.
 #[cfg(unix)]
@@ -22,12 +22,14 @@ fn a_pane_keeps_the_users_environment_but_not_an_outer_lumens_token() {
     cmd.env("LUMEN_IPC_TOKEN", "user-token");
     cmd.env("LUMEN_AGENT_HOOK_TOKEN", "outer-hook");
     cmd.env("LUMEN_ASKPASS", "127.0.0.1:1#outer");
+    cmd.env("LUMEN_GITEA_TOKEN", "app-only");
     set_pane_env(&mut cmd, &[("LUMEN_PANE_KEY", "pane:1")]);
     let get = |name: &str| cmd.get_env(name).and_then(std::ffi::OsStr::to_str);
     assert_eq!(get("ANTHROPIC_API_KEY"), Some("user-key"));
     assert_eq!(get("LUMEN_IPC_TOKEN"), Some("user-token"));
     assert_eq!(get("LUMEN_AGENT_HOOK_TOKEN"), None);
     assert_eq!(get("LUMEN_ASKPASS"), None);
+    assert_eq!(get("LUMEN_GITEA_TOKEN"), None);
     assert_eq!(get("LUMEN_PANE_KEY"), Some("pane:1"));
     set_pane_env(&mut cmd, &[("LUMEN_AGENT_HOOK_TOKEN", "this-app")]);
     assert_eq!(
@@ -35,6 +37,49 @@ fn a_pane_keeps_the_users_environment_but_not_an_outer_lumens_token() {
             .and_then(std::ffi::OsStr::to_str),
         Some("this-app")
     );
+}
+
+/// Real shells: what the app holds does not reach a pane, what a login shell's profile exports does.
+#[test]
+#[cfg(unix)]
+fn a_pane_shell_gets_lumens_credentials_only_from_the_users_profile() {
+    let home = lumen_common::testutil::short_temp_dir();
+    std::fs::write(
+        home.join(".profile"),
+        "export LUMEN_GITEA_TOKEN=from-profile\n",
+    )
+    .expect("profile");
+    let app = [
+        "LUMEN_REMOTE_PASSWORD",
+        "LUMEN_GITEA_TOKEN",
+        "LUMEN_UPDATE_KEY",
+        "MY_PROJECT_VAR",
+    ]
+    .map(|name| (name.into(), "set".into()));
+    let script = "echo \"got:${LUMEN_REMOTE_PASSWORD-none}:${LUMEN_GITEA_TOKEN-none}:\
+                  ${LUMEN_UPDATE_KEY-none}:${MY_PROJECT_VAR-none}.\"; exec cat";
+    let home_dir = home.to_str().expect("UTF-8 temp dir");
+    for (args, expected) in [
+        (vec!["-c", script], "got:none:none:none:set."),
+        (vec!["-l", "-c", script], "got:none:from-profile:none:set."),
+    ] {
+        let mut session = TerminalSession::spawn_inheriting(
+            &home,
+            "/bin/sh",
+            &args,
+            &app,
+            &[("HOME", home_dir)],
+            12,
+            60,
+            TerminalConfig::default(),
+        )
+        .expect("spawn");
+        wait_for(expected, || {
+            session.poll();
+            session.transcript(200).join("\n").contains(expected)
+        });
+        session.kill();
+    }
 }
 
 #[test]

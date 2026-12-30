@@ -189,7 +189,7 @@ fn expired_certificate_is_regenerated_when_the_server_starts() -> Result<(), Str
     let now = now_unix();
     let old = TlsContext::local(&dir, &hosts, now.saturating_sub(400 * 86_400))?;
     let old_fp = old.fingerprint.clone().unwrap_or_default();
-    let old_ca = old.ca_fingerprint.clone().unwrap_or_default();
+    let old_ca = old.ca_fingerprint.unwrap_or_default();
     let meta_path = tls_dir(&dir).join("meta.json");
     let before: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&meta_path).map_err(|err| err.to_string())?)

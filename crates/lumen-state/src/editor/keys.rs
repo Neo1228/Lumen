@@ -28,7 +28,7 @@ impl State {
             self.toggle_comment();
             return true;
         }
-        if self.vim_mode {
+        if self.code.vim_mode {
             return self.vim_chord(chord);
         }
         let (shift, alt, cmd) = (mods.shift, mods.alt, mods.cmd);
@@ -151,27 +151,27 @@ impl State {
         if self.debug_console_key(key) {
             return true;
         }
-        if self.tools.lsp_x.menu.is_some() && self.lsp_menu_key(key) {
+        if self.code.tools.lsp_x.menu.is_some() && self.lsp_menu_key(key) {
             return true;
         }
-        if self.tools.bar.is_some() && self.bar_key(key) {
+        if self.code.tools.bar.is_some() && self.bar_key(key) {
             return true;
         }
-        if self.tools.lsp_x.signature.is_some() && self.lsp_signature_key(key) {
+        if self.code.tools.lsp_x.signature.is_some() && self.lsp_signature_key(key) {
             return true;
         }
-        if self.tools.hover.take().is_some() && matches!(key, KeyInput::Escape) {
+        if self.code.tools.hover.take().is_some() && matches!(key, KeyInput::Escape) {
             return true;
         }
-        if self.tools.completion.is_some() && self.completion_key(key) {
+        if self.code.tools.completion.is_some() && self.completion_key(key) {
             return true;
         }
         match key {
-            KeyInput::Undo if self.vim_mode => {
+            KeyInput::Undo if self.code.vim_mode => {
                 self.vim_undo_redo(false);
                 return true;
             }
-            KeyInput::Redo if self.vim_mode => {
+            KeyInput::Redo if self.code.vim_mode => {
                 self.vim_undo_redo(true);
                 return true;
             }
@@ -190,7 +190,7 @@ impl State {
             KeyInput::SelectAll => {
                 self.edit_buffer(TextField::select_all);
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.selected_all_editor_text"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.selected_all_editor_text"));
                 return true;
             }
             KeyInput::Cut => {
@@ -200,7 +200,7 @@ impl State {
                 match selected {
                     Some(text) if self.clipboard_set(&text) => {
                         self.edit_buffer(|field| field.cut());
-                        self.status = StatusMessage::success(crate::i18n::tr(
+                        self.status = StatusMessage::success(lumen_i18n::tr(
                             "state.msg.cut_editor_selection",
                         ));
                     }
@@ -208,7 +208,7 @@ impl State {
                         self.status = StatusMessage::info(crate::status::clipboard_selection_kept())
                     }
                     None => {
-                        self.status = StatusMessage::error(crate::i18n::tr(
+                        self.status = StatusMessage::error(lumen_i18n::tr(
                             "state.msg.nothing_selected_to_cut",
                         ))
                     }
@@ -220,31 +220,32 @@ impl State {
                     .edit_buffer(|field| field.copy().map(str::to_owned))
                     .flatten();
                 let (text, what) = match selected {
-                    Some(text) => (text, crate::i18n::tr("korean.msg.editor_selection")),
+                    Some(text) => (text, lumen_i18n::tr("korean.msg.editor_selection")),
                     None => (
-                        self.editor
+                        self.code
+                            .editor
                             .as_ref()
                             .map(|e| e.text.clone())
                             .unwrap_or_default(),
-                        crate::i18n::tr("korean.msg.editor_buffer"),
+                        lumen_i18n::tr("korean.msg.editor_buffer"),
                     ),
                 };
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.copied_what",
                         &[(
                             "what",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&what)),
                         )],
                     )
                 } else {
-                    crate::status::copy_failed().to_owned()
+                    crate::status::copy_failed()
                 });
                 return true;
             }
             _ => {}
         }
-        if self.vim_mode {
+        if self.code.vim_mode {
             return self.handle_vim_key(key);
         }
         self.handle_plain_editor_key(key)
@@ -256,14 +257,14 @@ impl State {
         }
         match key {
             KeyInput::Text(text) => {
-                self.tools.preedit.clear();
+                self.code.tools.preedit.clear();
                 self.note_edit_time();
-                let unit = self.tools.indent.unit();
+                let unit = self.code.tools.indent.unit();
                 let language = self.editor_language();
                 self.edit_buffer(|field| insert_typed(field, text, &unit, language));
                 self.lsp_after_typing(text.chars().next_back());
             }
-            KeyInput::Preedit(text) => self.tools.preedit.clone_from(text),
+            KeyInput::Preedit(text) => self.code.tools.preedit.clone_from(text),
             KeyInput::Backspace => {
                 self.note_edit_time();
                 self.edit_buffer(backspace_pair);
@@ -275,16 +276,16 @@ impl State {
                 self.lsp_after_typing(None);
             }
             KeyInput::Enter | KeyInput::Newline => {
-                let unit = self.tools.indent.unit();
+                let unit = self.code.tools.indent.unit();
                 let colon = lumen_editor::indent::colon_blocks(self.editor_language());
                 self.edit_buffer(|field| editor_newline(field, &unit, colon));
             }
             KeyInput::Tab => {
-                let unit = self.tools.indent.unit();
+                let unit = self.code.tools.indent.unit();
                 self.edit_buffer(|field| reindent(field, false, &unit));
             }
             KeyInput::BackTab => {
-                let unit = self.tools.indent.unit();
+                let unit = self.code.tools.indent.unit();
                 self.edit_buffer(|field| reindent(field, true, &unit));
             }
             KeyInput::Left => {
@@ -329,7 +330,11 @@ impl State {
                 });
             }
             KeyInput::Escape => {
-                let selected = self.editor.as_ref().is_some_and(|e| e.anchor.is_some());
+                let selected = self
+                    .code
+                    .editor
+                    .as_ref()
+                    .is_some_and(|e| e.anchor.is_some());
                 if selected {
                     self.edit_buffer(TextField::collapse);
                 } else if !self.guard_unsaved(PendingAction::LeaveEdit) {

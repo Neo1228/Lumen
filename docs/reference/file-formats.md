@@ -158,6 +158,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "editor_formatters": {},
   "terminal_scrollback": 5000,
   "terminal_copy_on_select": false,
+  "terminal_shell_integration": true,
   "terminal_palette": "midnight",
   "suppress_when_focused": true,
   "notify_sound": true,
@@ -224,6 +225,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `editor_formatters` | object | empty object |
 | `terminal_scrollback` | integer | 5000 |
 | `terminal_copy_on_select` | bool | false |
+| `terminal_shell_integration` | bool | true |
 | `terminal_palette` | string | `midnight` |
 | `suppress_when_focused` | bool | true |
 | `notify_sound` | bool | true |

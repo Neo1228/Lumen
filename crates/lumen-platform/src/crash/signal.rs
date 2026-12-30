@@ -418,7 +418,7 @@ mod linux {
         candidates.sort_by_key(|path| file_modified_secs(path));
         let path = candidates.pop()?;
         Some(OsCrash {
-            path: path.clone(),
+            path,
             summary: "core dump written".to_owned(),
             reason: Some("SIGSEGV/SIGABRT (core)".to_owned()),
             frame: None,
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn a_leftover_session_marker_becomes_a_signal_report_and_is_cleared() {
-        let dir = lumen_core::testutil::short_temp_dir();
+        let dir = lumen_common::testutil::short_temp_dir();
         let marker = leftover(&dir);
         recover_previous(&dir);
         assert!(!marker.exists());
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn a_running_window_is_not_reported_as_crashed() {
-        let dir = lumen_core::testutil::short_temp_dir();
+        let dir = lumen_common::testutil::short_temp_dir();
         // Held by a live guard, under a name and pid that are not this call's own.
         let other = crashes_dir(&dir).join("session-1.json");
         std::fs::create_dir_all(crashes_dir(&dir)).expect("crash dir");
@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn a_dropped_guard_is_a_clean_exit() {
-        let dir = lumen_core::testutil::short_temp_dir();
+        let dir = lumen_common::testutil::short_temp_dir();
         {
             let _guard = begin_session(&dir);
         }

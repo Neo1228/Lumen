@@ -7,7 +7,7 @@
 use lumen_provider::{Failure, FailureCause};
 
 use crate::State;
-use crate::i18n::{self, Arg, Language};
+use lumen_i18n::{Arg, Language};
 
 /// Headers older than this at failure time belong to an earlier response, not the failing one.
 const HEADERS_FRESH_SECS: u64 = 120;
@@ -107,7 +107,7 @@ pub(crate) fn clock_label(language: Language, unix: u64, offset_minutes: i32) ->
         .div_euclid(60);
     let hour = u32::try_from(minutes / 60).unwrap_or(0);
     let minute = u32::try_from(minutes % 60).unwrap_or(0);
-    i18n::format_clock(language, hour, minute)
+    lumen_i18n::format_clock(language, hour, minute)
 }
 
 impl UsageLimitNotice {
@@ -188,24 +188,24 @@ impl UsageLimitNotice {
             (UsageLimitPhase::Waiting, Some(at)) => {
                 let clock = clock_label(language, at, self.reset_offset_minutes);
                 if local_day(at, self.reset_offset_minutes) == self.noted_day {
-                    i18n::text_args(
+                    lumen_i18n::text_args(
                         language,
                         "chat.usage_limit.back_at",
                         &[("time", Arg::Str(&clock))],
                     )
                 } else {
-                    let date = i18n::format_date(
+                    let date = lumen_i18n::format_date(
                         language,
                         at as i64 + i64::from(self.reset_offset_minutes) * 60,
                     );
-                    i18n::text_args(
+                    lumen_i18n::text_args(
                         language,
                         "chat.usage_limit.back_on",
                         &[("date", Arg::Str(&date)), ("time", Arg::Str(&clock))],
                     )
                 }
             }
-            (UsageLimitPhase::Ready, _) => i18n::text(language, "chat.usage_limit.ready"),
+            (UsageLimitPhase::Ready, _) => lumen_i18n::text(language, "chat.usage_limit.ready"),
             _ => String::new(),
         };
         UsageLimitView {
@@ -227,7 +227,12 @@ impl State {
         let Some(kind) = classify_limit(failure) else {
             return;
         };
-        let headers = self.provider_headers.by_chat.get(session_id).cloned();
+        let headers = self
+            .models
+            .provider_headers
+            .by_chat
+            .get(session_id)
+            .cloned();
         let now = self.display_now_secs();
         let mut notice = UsageLimitNotice::new(
             session_id.to_owned(),
@@ -242,6 +247,7 @@ impl State {
         );
         notice.auto_continue = self.pane_prefs().continue_after_limit;
         notice.model = self
+            .chat
             .turn
             .chat(session_id)
             .and_then(|machine| machine.current())
@@ -270,19 +276,21 @@ impl State {
 
     fn put_usage_notice(&mut self, notice: UsageLimitNotice) {
         self.drop_usage_notice(&notice.session_id);
-        self.provider_headers.notices.push(notice);
+        self.models.provider_headers.notices.push(notice);
     }
 
     /// Forget the limit of chat `session`: it moved on.
     pub(crate) fn drop_usage_notice(&mut self, session: &str) {
-        self.provider_headers
+        self.models
+            .provider_headers
             .notices
             .retain(|notice| notice.session_id != session);
     }
 
     fn notice_here(&self) -> Option<&UsageLimitNotice> {
         let id = &self.active_session()?.id;
-        self.provider_headers
+        self.models
+            .provider_headers
             .notices
             .iter()
             .find(|notice| notice.session_id == *id)
@@ -290,7 +298,8 @@ impl State {
 
     fn notice_here_mut(&mut self) -> Option<&mut UsageLimitNotice> {
         let id = self.active_session_id();
-        self.provider_headers
+        self.models
+            .provider_headers
             .notices
             .iter_mut()
             .find(|notice| notice.session_id == id)
@@ -307,7 +316,7 @@ impl State {
         if !session.messages.last().is_some_and(|m| m.error) {
             return None;
         }
-        Some(notice.view(i18n::current(), self.display_now_secs()))
+        Some(notice.view(lumen_i18n::current(), self.display_now_secs()))
     }
 
     /// Height the composer reserves for the banner.
@@ -371,7 +380,7 @@ impl State {
             return false;
         }
         let id = self.active_session_id();
-        let prompt = i18n::tr("chat.usage_limit.continue_prompt");
+        let prompt = lumen_i18n::tr("chat.usage_limit.continue_prompt");
         let sent = self.send_prompt_text(&prompt);
         if sent {
             self.drop_usage_notice(&id);
@@ -384,6 +393,7 @@ impl State {
     pub(crate) fn usage_limit_tick(&mut self) -> bool {
         let now = self.display_now_secs();
         let Some(id) = self
+            .models
             .provider_headers
             .notices
             .iter()
@@ -400,8 +410,9 @@ impl State {
         else {
             return false;
         };
-        let index = self.session_position(&id).filter(|index| {
-            self.sessions
+        let index = self.chats.session_position(&id).filter(|index| {
+            self.chats
+                .sessions
                 .get(*index)
                 .and_then(|session| session.messages.last())
                 .is_some_and(|message| message.error)
@@ -410,8 +421,9 @@ impl State {
             self.drop_usage_notice(&id);
             return false;
         };
-        let prompt = i18n::tr("chat.usage_limit.continue_prompt");
+        let prompt = lumen_i18n::tr("chat.usage_limit.continue_prompt");
         let pin = self
+            .models
             .provider_headers
             .notices
             .iter()
@@ -428,6 +440,7 @@ impl State {
         if sent {
             self.drop_usage_notice(&id);
         } else if let Some(notice) = self
+            .models
             .provider_headers
             .notices
             .iter_mut()

@@ -11,8 +11,8 @@ use crate::State;
 impl State {
     /// Diagnostics that belong to the open file.
     pub(crate) fn editor_diagnostics(&self) -> impl Iterator<Item = &LspDiagnostic> {
-        let path = self.editor.as_ref().map(|editor| editor.path.clone());
-        self.lsp_diagnostics.iter().filter(move |diag| {
+        let path = self.code.editor.as_ref().map(|editor| editor.path.clone());
+        self.code.lsp_diagnostics.iter().filter(move |diag| {
             path.as_deref().is_some_and(|path| {
                 diag.path == path
                     || diag.path.ends_with(&format!("/{path}"))
@@ -35,20 +35,21 @@ impl State {
 
     /// Name of the connected language server, if any.
     pub(super) fn lsp_server_name(&self) -> Option<String> {
-        self.tools.lsp.as_ref().map(|_| {
-            self.tools
+        self.code.tools.lsp.as_ref().map(|_| {
+            self.code
+                .tools
                 .lsp_command
                 .clone()
-                .unwrap_or_else(|| crate::i18n::tr("korean.msg.language_server"))
+                .unwrap_or_else(|| lumen_i18n::tr("korean.msg.language_server"))
         })
     }
 
     pub(super) fn decorate_diagnostics(&self, decor: &mut EditorDecor, lines: Range<usize>) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let text = &editor.text;
-        let encoding = self.tools.lsp_encoding;
+        let encoding = self.code.tools.lsp_encoding;
         let mut worst: std::collections::BTreeMap<usize, u8> = std::collections::BTreeMap::new();
         for diag in self.editor_diagnostics() {
             let line = diag.line as usize;

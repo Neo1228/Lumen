@@ -19,11 +19,11 @@ fn start_server(replies: Vec<(String, String)>) -> (String, std::sync::mpsc::Rec
     let replies = replies
         .into_iter()
         .map(|(content_type, payload)| {
-            lumen_core::testutil::http::http_reply("200 OK", &content_type, &[], &payload)
+            lumen_common::testutil::http::http_reply("200 OK", &content_type, &[], &payload)
         })
         .collect();
-    let base = lumen_core::testutil::http::serve_replies(replies, move |request| {
-        let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+    let base = lumen_common::testutil::http::serve_replies(replies, move |request| {
+        let (head, body) = lumen_common::testutil::http::split_http_request(&request);
         let body = serde_json::from_slice(body).unwrap_or(Value::Null);
         let _ = tx.send(Captured { head, body });
     });
@@ -51,6 +51,7 @@ fn request_with_cwd(cwd: &std::path::Path) -> ChatRequest {
             role: Role::User,
             content: "What is in this image?".into(),
             images: vec![small_image()],
+            rounds: Vec::new(),
         }],
         ..ChatRequest::for_test()
     }
@@ -89,8 +90,8 @@ fn small_image() -> ImageAttachment {
     attachment_from_bytes("shot.png", b"\x89PNG\r\n\x1a\npixels").unwrap()
 }
 
-fn temp_workspace(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-direct", tag)
+fn temp_workspace(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-direct", tag)
 }
 
 fn agent() -> ureq::Agent {
@@ -186,4 +187,63 @@ fn anthropic_streams_text_with_images_cache_control_and_thinking() {
         json!("ephemeral")
     );
     assert!(content.last().unwrap()["cache_control"].is_object());
+}
+
+/// Median of nine runs of one long reply read from a loopback server.
+/// `cargo test --release -p lumen-provider perf_stream -- --ignored --nocapture`
+#[test]
+#[ignore = "timing"]
+fn perf_stream_of_many_deltas() {
+    const DELTAS: usize = 20_000;
+    let cwd = temp_workspace("perf-stream");
+    let mut events = vec![
+        json!({"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":1}}}),
+        json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+    ];
+    events.extend((0..DELTAS).map(|_| {
+        json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"word "}})
+    }));
+    events.push(json!({"type":"message_stop"}));
+    let anthropic = sse_response(&events);
+    let openai = sse_response(&vec![
+        json!({"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"content":"word "},"finish_reason":null}]});
+        DELTAS
+    ]);
+    let mut request = request_with_cwd(&cwd);
+    request.messages[0].images.clear();
+    for (name, reply) in [("anthropic", anthropic), ("openai", openai)] {
+        let mut runs: Vec<Duration> = (0..9)
+            .map(|_| {
+                let (base, _rx) = start_server(vec![reply.clone()]);
+                let mut pieces = 0usize;
+                let mut count = |event: ChatEvent| {
+                    pieces += usize::from(matches!(event, ChatEvent::Delta(_)));
+                };
+                let start = std::time::Instant::now();
+                if name == "anthropic" {
+                    crate::anthropic::send_anthropic_at(
+                        &agent(),
+                        &base,
+                        "sk-test",
+                        &request,
+                        &mut count,
+                    )
+                } else {
+                    crate::openai::send_opengateway(
+                        &agent(),
+                        &base,
+                        "sk-test",
+                        &request,
+                        &mut count,
+                    )
+                }
+                .unwrap();
+                let elapsed = start.elapsed();
+                assert_eq!(pieces, DELTAS, "{name}");
+                elapsed
+            })
+            .collect();
+        runs.sort_unstable();
+        eprintln!("{name}: median {:?} min {:?}", runs[4], runs[0]);
+    }
 }

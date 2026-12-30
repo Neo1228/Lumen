@@ -50,7 +50,7 @@ pub enum RemoteError {
 }
 
 /// Chunks of application output queued for one SSH client before the application is made to wait.
-pub const OUTPUT_QUEUE_CHUNKS: usize = 256;
+pub(crate) const OUTPUT_QUEUE_CHUNKS: usize = 256;
 
 /// Terminal size requested through SSH `pty-req` / `window-change`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

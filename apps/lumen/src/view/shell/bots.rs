@@ -6,16 +6,19 @@ use crate::state::{
     BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H, BotChatRow, BotRow, SettingsField,
 };
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::i18n::tr;
 use crate::view::page::scrollable_page_thumb;
 use crate::view::prelude::*;
 use crate::view::shell::sidebar::{SIDEBAR_INSET, inset};
 use crate::view::text::{fit_text, fit_text_weight, short_time_ago, text_width_px};
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_STRONG, FS_3XS, FS_BODY, FS_SMALL, FS_TINY, ICON_SM, RADIUS_CHIP, RADIUS_LG,
     RADIUS_MD, RADIUS_SM, edges, fg_text, muted, sidebar_surface,
 };
 use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::inline_empty;
 use crate::view::widgets::{
     disclosure_chevron, fixed_label, is_hovered, section_header, working_spinner,
 };
@@ -44,7 +47,7 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
         // The promo waits for a first project, so the fresh home keeps one primary action.
         if state.bots_empty_dismissed()
             || !state.bots_enabled()
-            || crate::view::sidebar_home_parts::landing::no_project(state)
+            || crate::view::chat::landing::no_project(state)
         {
             return Vec::new();
         }
@@ -116,8 +119,8 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
             .role("group")
             .label(tr("settings_a.bot_sidebar.empty_title"))
             .size(Size::Fixed(card_w), Size::Fixed(54.0 + buttons_h))
-            .padding(Edges::all(12.0))
-            .gap(10.0)
+            .padding(Edges::all(SPACE_XL))
+            .gap(SPACE_LG)
             .radius(RADIUS_LG)
             .fill(t().card)
             .border(t().border, 1.0)
@@ -125,7 +128,7 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
                 row()
                     .size(Size::Fixed(inner_w), Size::Fixed(20.0))
                     .align(Align::Center)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(faces)
                     .child(
                         El::text(title_text, FS_BODY, fg_text())
@@ -176,7 +179,7 @@ fn header(state: &State, title: &str, rows: &[BotRow], collapsed: bool) -> El {
                 // 2px past the row padding: the title starts where the rows' glyphs do.
                 .padding(edges(ROW_PAD + 2.0, 0.0, ROW_PAD, 0.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .radius(RADIUS_MD)
                 .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                 .child(fixed_label(title, FS_SMALL, muted(), 16.0).semibold()),
@@ -186,7 +189,7 @@ fn header(state: &State, title: &str, rows: &[BotRow], collapsed: bool) -> El {
         toggle = toggle.child(disclosure_chevron(
             "sidebar.bots.toggle.chevron",
             !collapsed,
-            12.0,
+            ICON_SM,
             muted(),
         ));
     }
@@ -209,7 +212,7 @@ fn header(state: &State, title: &str, rows: &[BotRow], collapsed: bool) -> El {
         crate::view::widgets::controls::icon_button(
             state,
             IconButtonSpec::new(key, &label, svg)
-                .icon_size(14.0)
+                .icon_size(ICON_MD)
                 .ink(if hovered { fg_text() } else { muted() })
                 .radius(RADIUS_SM),
             press,
@@ -259,13 +262,11 @@ fn list(state: &State, title: &str, width: f32, height: f32) -> El {
             row()
                 .key("sidebar.bots.nomatch")
                 .size(Size::Grow(1.0), Size::Fixed(48.0))
-                .padding(Edges::xy(10.0, 0.0))
                 .align(Align::Center)
-                .child(fixed_label(
+                .child(inline_empty(
                     &tr("settings_a.bot_sidebar.no_match"),
-                    FS_SMALL,
-                    muted(),
-                    18.0,
+                    "",
+                    inner,
                 )),
         );
     }
@@ -376,7 +377,7 @@ fn bot_row(state: &State, bot: &BotRow, inner: f32, now: u64) -> El {
                         row()
                             .size(Size::Fixed(text_w), Size::Fixed(20.0))
                             .align(Align::Center)
-                            .gap(8.0)
+                            .gap(SPACE_MD)
                             .child(name_el)
                             .child(time),
                     )
@@ -403,7 +404,7 @@ fn bot_row(state: &State, bot: &BotRow, inner: f32, now: u64) -> El {
         strip = strip.child(disclosure_chevron(
             format!("{fold_key}.chevron"),
             open,
-            14.0,
+            ICON_MD,
             muted(),
         ));
     } else if bot.working {
@@ -414,7 +415,7 @@ fn bot_row(state: &State, bot: &BotRow, inner: f32, now: u64) -> El {
                 .label(tr("settings_a.bot_sidebar.working"))
                 .size(Size::Fixed(14.0), Size::Fixed(14.0))
                 .center()
-                .child(working_spinner(12.0, t().warning_text)),
+                .child(working_spinner(ICON_SM, t().warning_text)),
         );
     }
     let fold = crate::view::widgets::press::Pressable::new(
@@ -447,7 +448,7 @@ fn chat_row(state: &State, bot: &BotRow, chat: &BotChatRow, inner: f32, now: u64
         .unwrap_or_else(|| El::icon(icon, ICON_SM, muted()));
     let (mut trailing, mut trailing_w) = time_label(chat.last_at, now);
     if chat.working {
-        trailing = working_spinner(12.0, t().warning_text);
+        trailing = working_spinner(ICON_SM, t().warning_text);
         trailing_w = 12.0;
     }
     let text_w = (inner - CHAT_INDENT - ICON_SM - 6.0 - ROW_PAD - trailing_w - 8.0).max(16.0);
@@ -460,7 +461,7 @@ fn chat_row(state: &State, bot: &BotRow, chat: &BotChatRow, inner: f32, now: u64
             .size(Size::Grow(1.0), Size::Fixed(BOT_CHAT_H))
             .padding(edges(CHAT_INDENT, 0.0, ROW_PAD, 0.0))
             .align(Align::Center)
-            .gap(6.0)
+            .gap(SPACE_SM)
             .radius(RADIUS_SM)
             .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
             .child(mark)

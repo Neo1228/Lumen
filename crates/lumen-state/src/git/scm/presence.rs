@@ -38,8 +38,8 @@ impl State {
     pub fn workspace_has_repo(&self) -> bool {
         // A handed-in snapshot (scenes, tests) stands for its repository.
         self.scm.pinned
-            || (self.scm.snapshot.is_some() && self.scm.cwd == self.cwd)
-            || self.scm.probe.under_git(&self.cwd)
+            || (self.scm.snapshot.is_some() && self.scm.cwd == self.ws.cwd)
+            || self.scm.probe.under_git(&self.ws.cwd)
     }
 }
 
@@ -48,8 +48,8 @@ mod tests {
     use super::*;
     use crate::InspectorTab;
 
-    fn scratch(name: &str) -> lumen_core::testutil::TestDir {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-probe", name);
+    fn scratch(name: &str) -> lumen_common::testutil::TestDir {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-probe", name);
         std::fs::create_dir_all(dir.join("work")).expect("scratch folder is writable");
         dir
     }
@@ -62,11 +62,11 @@ mod tests {
             return;
         }
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.cwd = dir.join("work");
+        state.ws.cwd = dir.join("work");
         assert!(!state.workspace_has_repo());
         state.set_inspector_tab(InspectorTab::SourceControl);
         assert_eq!(state.inspector_tab(), InspectorTab::Files);
-        assert_eq!(state.status.text(), crate::i18n::tr("scm.not_repo"));
+        assert_eq!(state.status.text(), lumen_i18n::tr("scm.not_repo"));
     }
 
     #[test]
@@ -74,7 +74,7 @@ mod tests {
         let dir = scratch("repo");
         std::fs::create_dir_all(dir.join(".git")).expect("scratch folder is writable");
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.cwd = dir.join("work");
+        state.ws.cwd = dir.join("work");
         assert!(state.workspace_has_repo());
         state.set_inspector_tab(InspectorTab::SourceControl);
         assert_eq!(state.inspector_tab(), InspectorTab::SourceControl);

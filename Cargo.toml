@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/agent-core", "crates/agent-policy", "crates/agent-runtime", "crates/provider", "crates/remote", "apps/agent-console", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-orchestration", "crates/lumen-cli", "crates/lumen-share", "crates/lumen-agent-history", "crates/lumen-computer", "crates/lumen-agents", "crates/lumen-bots", "crates/lumen-platform"]
+members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/provider", "crates/remote", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-orchestration", "crates/lumen-cli", "crates/lumen-share", "crates/lumen-agent-history", "crates/lumen-computer", "crates/lumen-agents", "crates/lumen-bots", "crates/lumen-platform", "crates/lumen-i18n", "crates/lumen-agent-status", "crates/lumen-git", "crates/lumen-store", "crates/lumen-keymap", "crates/lumen-dictation"]
 resolver = "3"
 
 [workspace.package]
@@ -19,10 +19,24 @@ redundant_lifetimes = "warn"
 unit_bindings = "warn"
 unused_macro_rules = "warn"
 unexpected_cfgs = "warn"
-# Deferred (documented in docs/refactor/05-tooling.md; enable once the warnings are fixed per crate):
-#   unreachable_pub, unused_qualifications (~100 hits), rust_2018_idioms (8 hidden lifetimes).
+# `unreachable_pub` is on per crate (`#![warn(unreachable_pub)]` in each lib.rs). Deferred, enable
+# once the warnings are fixed per crate: unused_qualifications, rust_2018_idioms.
 
 [workspace.lints.clippy]
+# Promoted 2026-12-30 after fixing every hit (counts in the PR); keep them at zero.
+mutex_atomic = "warn"
+large_types_passed_by_value = "warn"
+explicit_iter_loop = "warn"
+unreachable = "warn"
+needless_collect = "warn"
+unnested_or_patterns = "warn"
+rc_buffer = "warn"
+uninlined_format_args = "warn"
+cast_lossless = "warn"
+manual_let_else = "warn"
+trivially_copy_pass_by_ref = "warn"
+implicit_clone = "warn"
+redundant_clone = "warn"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
@@ -44,6 +58,13 @@ flat_map_option = "warn"
 unused_async = "warn"
 fn_params_excessive_bools = "warn"
 
+# Cargo's own lint, stable since Cargo 1.100. Zero hits on macOS when enabled. It sees only the targets being built, skips
+# dev-dependencies and a crate that is also reached transitively, so cargo-machete stays in CI.
+# rustc's `unused_crate_dependencies` is left off: it reports each dev-dependency a test target
+# does not use.
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
 [workspace.dependencies]
 lumen-framework = { path = "crates/framework" }
 lumen-common = { path = "crates/common" }
@@ -55,9 +76,6 @@ lumen-ui = { path = "crates/ui" }
 lumen-render = { path = "crates/render" }
 lumen-provider = { path = "crates/provider" }
 lumen-remote = { path = "crates/remote" }
-lumen-agent-core = { path = "crates/agent-core" }
-lumen-agent-policy = { path = "crates/agent-policy" }
-lumen-agent-runtime = { path = "crates/agent-runtime" }
 lumen-core = { path = "crates/lumen-core" }
 lumen-terminal = { path = "crates/lumen-terminal" }
 lumen-editor = { path = "crates/lumen-editor" }
@@ -73,6 +91,12 @@ lumen-cli = { path = "crates/lumen-cli", default-features = false }
 lumen-agent-history = { path = "crates/lumen-agent-history" }
 lumen-bots = { path = "crates/lumen-bots" }
 lumen-platform = { path = "crates/lumen-platform" }
+lumen-i18n = { path = "crates/lumen-i18n" }
+lumen-agent-status = { path = "crates/lumen-agent-status" }
+lumen-git = { path = "crates/lumen-git" }
+lumen-store = { path = "crates/lumen-store" }
+lumen-keymap = { path = "crates/lumen-keymap" }
+lumen-dictation = { path = "crates/lumen-dictation" }
 thiserror = "2"
 bytemuck = "1.25.2"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }

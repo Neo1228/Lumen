@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use lumen_core::tabs::TabKind;
 use lumen_core::timeutil::now_secs;
 
-use crate::agent_status::{AgentStatusRow, DotState};
 use crate::agents::RunState;
 use crate::terminal::FLOATING_GROUP;
 use crate::util::shorten;
 use crate::workspaces::cleanup::age_label;
 use crate::workspaces::{AgentMark, AgentMarkState};
-use crate::{PRIMARY_GROUP, State, StatusMessage};
+use crate::{State, StatusMessage};
+use lumen_agent_status::{AgentStatusRow, DotState};
+use lumen_core::dock::PRIMARY_GROUP;
 
 /// Rows a card lists before it folds the rest into "+N more".
 pub const DASHBOARD_AGENT_ROWS_SHOWN: usize = 3;
@@ -62,12 +63,12 @@ pub struct DashboardAgentRow {
 /// The display name of a provider id an agent reported as its type.
 fn provider_brand(id: &str) -> String {
     match id {
-        "anthropic" => "Anthropic".to_owned(),
-        "openai" => "OpenAI".to_owned(),
         "google" => "Google".to_owned(),
-        "opengateway" => "OpenGateway".to_owned(),
         "openrouter" => "OpenRouter".to_owned(),
-        other => other.to_owned(),
+        other => {
+            let label = lumen_provider::provider_traits(other).label;
+            if label.is_empty() { other } else { label }.to_owned()
+        }
     }
 }
 
@@ -141,7 +142,7 @@ impl State {
             children: payload
                 .subagents
                 .iter()
-                .filter(|child| child.state != crate::agent_status::AgentStatusState::Done)
+                .filter(|child| child.state != lumen_agent_status::AgentStatusState::Done)
                 .count()
                 + payload.background_tasks,
             count: 1,
@@ -157,8 +158,8 @@ impl State {
     ) -> Vec<DashboardAgentRow> {
         let now = now_secs();
         let mut rows: Vec<DashboardAgentRow> = Vec::new();
-        for run in &self.agents {
-            if self.agent_workspaces.get(&run.id).map(PathBuf::as_path) != Some(Path::new(path)) {
+        for run in &self.fleet.agents {
+            if self.fleet.folder_of(run.id).map(PathBuf::as_path) != Some(Path::new(path)) {
                 continue;
             }
             let state = match run.status {
@@ -228,9 +229,9 @@ impl State {
             self.open_worker_sheet(id);
         } else if let Some(key) = &row.pane_key {
             return self.focus_agent_pane(path, key);
-        } else if row.glyph == self.provider {
+        } else if row.glyph == self.models.provider {
             self.select_center_chat();
-        } else if self.bench.contains(&TabKind::Terminal) {
+        } else if self.layout.bench.contains(&TabKind::Terminal) {
             self.select_tab_kind(TabKind::Terminal);
             self.focus_terminal();
         }
@@ -260,12 +261,12 @@ impl State {
             let same = |a: &Path, b: &Path| {
                 a == b || lumen_common::paths::canonicalize(a).is_ok_and(|a| a == b)
             };
-            if !same(&target, &self.cwd) {
+            if !same(&target, &self.ws.cwd) {
                 if !target.is_dir() {
                     return false;
                 }
                 self.open_workspace_row(workspace);
-                if !same(&target, &self.cwd) {
+                if !same(&target, &self.ws.cwd) {
                     // An unsaved-changes prompt or another window holds the workspace.
                     return false;
                 }
@@ -275,11 +276,11 @@ impl State {
         let Some((group, tab)) = self.find_agent_pane(pane_key) else {
             return false;
         };
-        if self.floating.open && group != FLOATING_GROUP {
+        if self.terms.floating.open && group != FLOATING_GROUP {
             self.toggle_floating_terminal();
         }
         if group == FLOATING_GROUP {
-            if !self.floating.open {
+            if !self.terms.floating.open {
                 self.open_floating_terminal();
             }
         } else if group == PRIMARY_GROUP {
@@ -299,8 +300,8 @@ impl State {
 
     /// The group holding `pane_key`, with the strip index when it is not the active tab.
     fn find_agent_pane(&self, pane_key: &str) -> Option<(u32, Option<usize>)> {
-        std::iter::once(&self.term)
-            .chain(self.term_panes.values())
+        std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
             .find_map(|pane| {
                 let shell_key = format!("pane:{}", pane.group);
                 let matches = |agent: Option<&crate::agent_hibernate::TabAgent>| match agent {
@@ -340,6 +341,7 @@ impl State {
             return self.focus_agent_pane(workspace, pane_key);
         }
         match self
+            .chats
             .sessions
             .iter()
             .position(|session| session.id == target)
@@ -355,6 +357,6 @@ impl State {
     /// Say on the status line that a notification target is gone.
     pub(crate) fn report_missing_target(&mut self) {
         self.status =
-            StatusMessage::info(crate::i18n::tr("state.msg.that_session_no_longer_exists"));
+            StatusMessage::info(lumen_i18n::tr("state.msg.that_session_no_longer_exists"));
     }
 }

@@ -22,7 +22,7 @@ fn fnv(data: &[u8]) -> u64 {
     })
 }
 
-fn chunk(tag: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+fn chunk(tag: [u8; 4], payload: &[u8]) -> Vec<u8> {
     let mut out = tag.to_vec();
     out.extend((payload.len() as u32).to_le_bytes());
     out.extend(payload);
@@ -45,7 +45,7 @@ fn vp8x(flags: u8, width: u32, height: u32) -> Vec<u8> {
     let mut payload = vec![flags, 0, 0, 0];
     payload.extend(&(width - 1).to_le_bytes()[..3]);
     payload.extend(&(height - 1).to_le_bytes()[..3]);
-    chunk(b"VP8X", &payload)
+    chunk(*b"VP8X", &payload)
 }
 
 struct Rng(u64);
@@ -130,32 +130,32 @@ fn hostile_headers_are_rejected_before_allocating() {
     lossless.extend(0x0FFF_FFFFu32.to_le_bytes());
     lossless.extend([0; 16]);
     assert_eq!(
-        decode(&riff(&[chunk(b"VP8L", &lossless)])).unwrap_err(),
+        decode(&riff(&[chunk(*b"VP8L", &lossless)])).unwrap_err(),
         Error::Dimensions
     );
     // VP8L with a non-zero version.
     let mut versioned = lossless.clone();
     versioned[4] |= 0xE0;
     versioned[1..4].copy_from_slice(&[7, 0, 0]);
-    assert!(decode(&riff(&[chunk(b"VP8L", &versioned)])).is_err());
+    assert!(decode(&riff(&[chunk(*b"VP8L", &versioned)])).is_err());
     // VP8 key frame declaring 16383 x 16383.
     let mut lossy = vec![0x10, 0x00, 0x00, 0x9D, 0x01, 0x2A, 0xFF, 0x3F, 0xFF, 0x3F];
     lossy.extend([0; 16]);
     assert_eq!(
-        decode(&riff(&[chunk(b"VP8 ", &lossy)])).unwrap_err(),
+        decode(&riff(&[chunk(*b"VP8 ", &lossy)])).unwrap_err(),
         Error::Dimensions
     );
     // Inter frame, wrong start code, hidden frame.
     let mut inter = lossy.clone();
     inter[0] |= 1;
     assert!(matches!(
-        decode(&riff(&[chunk(b"VP8 ", &inter)])),
+        decode(&riff(&[chunk(*b"VP8 ", &inter)])),
         Err(Error::Unsupported(_))
     ));
     let mut start = lossy.clone();
     start[3] = 0;
     assert!(matches!(
-        decode(&riff(&[chunk(b"VP8 ", &start)])),
+        decode(&riff(&[chunk(*b"VP8 ", &start)])),
         Err(Error::Malformed(_))
     ));
     // Canvas of 2^24 x 2^24.
@@ -172,7 +172,7 @@ fn hostile_headers_are_rejected_before_allocating() {
         payload.extend([0; 3]);
         payload.extend([10, 0, 0, 0]);
         payload.extend(tail);
-        riff(&[vp8x(2, 8, 8), chunk(b"ANMF", &payload)])
+        riff(&[vp8x(2, 8, 8), chunk(*b"ANMF", &payload)])
     };
     assert!(matches!(
         decode(&frame(6, 4, &[])),

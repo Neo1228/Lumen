@@ -1,5 +1,7 @@
 //! Settings sidebar, panes, search, narrow layout, fields and translation.
 
+mod locks;
+
 use super::*;
 use crate::state::{SETTINGS_ENTRIES, SettingsField, SettingsPane, settings_row_shown};
 use crate::view::settings::i18n::ko;
@@ -216,7 +218,7 @@ fn mcp_catalog_row_click_adds_server_like_the_pill() {
 fn viewer_honours_word_wrap_and_editor_font_size() {
     use super::viewer_state;
     let long = "abcdefghij".repeat(30);
-    let (_dir, mut state) = viewer_state("viewer-wrap", "long.txt", vec![long.clone()], false);
+    let (_dir, mut state) = viewer_state("viewer-wrap", "long.txt", vec![long], false);
     assert!(state.settings_ui().prefs().word_wrap());
     let body = inspector_viewer_body(&state, 420.0, 760.0);
     fn node<'a>(el: &'a El, key: &str) -> Option<&'a El> {
@@ -367,6 +369,75 @@ fn every_route_but_settings_keeps_the_rail_with_one_current_button() {
         } else {
             assert_eq!(current.len(), 1, "{kind:?}: {current:?}");
         }
+        finish_background_work(runtime.state_mut());
+    }
+}
+
+/// General used to open a second copy of the Editor pane: its links and the Auto save search
+/// hit now land on the Editor pane itself.
+#[test]
+fn old_editor_links_and_auto_save_open_the_editor_pane() {
+    for slug in ["editor-link", "editor-diffs", "Editor and diffs"] {
+        assert_eq!(
+            SettingsPane::parse_link(slug),
+            Some((SettingsPane::Editor, None)),
+            "{slug}"
+        );
+    }
+    let (_dir, mut state) = fresh("editor-links");
+    state.show_settings();
+    state.settings_set_query("auto save");
+    state.settings_activate_result(0);
+    state.handle_resize(1512.0, 3000.0);
+    let runtime = runtime_at(state, 1512.0, 3000.0);
+    assert_eq!(runtime.state().settings_ui().pane(), SettingsPane::Editor);
+    assert!(has_key(&runtime, "settings.row.auto-save"));
+}
+
+/// The review block has no Close button of its own: Escape closes it, and so does leaving the
+/// page through its close button, which the keyboard can reach.
+#[test]
+fn a_skill_review_is_left_by_keyboard() {
+    let (_dir, mut state) = fresh("skill-review-escape");
+    assert!(state.apply_scene("skills-review"));
+    state.handle_resize(1512.0, 948.0);
+    let mut runtime = runtime_at(state, 1512.0, 948.0);
+    assert!(has_key(&runtime, "skills.review"));
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Escape);
+    runtime.frame(0.0);
+    assert!(!has_key(&runtime, "skills.review"));
+    assert!(has_key(&runtime, "skills.body"), "Escape left the page too");
+    assert!(runtime.focus_key_by_key("page.close.skills"));
+    click(&mut runtime, "page.close.skills");
+    assert!(!has_key(&runtime, "skills.body"));
+    finish_background_work(runtime.state_mut());
+}
+
+/// The pairing row is named by the connector's own descriptor, whichever connector offers it.
+#[test]
+fn every_connector_names_its_own_pairing_code() {
+    for kind in crate::state::bots::ConnectorKind::ALL {
+        let (_dir, mut state) = fresh("pairing-name");
+        state.show_settings_pane(SettingsPane::Bots);
+        state.bots_create("").expect("bot");
+        state.bots_toggle_connector_form(kind);
+        state.handle_resize(1512.0, 6000.0);
+        let mut runtime = runtime_at(state, 1512.0, 6000.0);
+        let tree = runtime.tree_text();
+        assert_eq!(
+            tree.contains(&format!("{} pairing code", kind.title())),
+            kind.form().pairing_code,
+            "{}",
+            kind.slug()
+        );
+        assert_eq!(
+            tree.matches("pairing code").count() > 0,
+            kind.form().pairing_code,
+            "{} shows a code under another name",
+            kind.slug()
+        );
         finish_background_work(runtime.state_mut());
     }
 }

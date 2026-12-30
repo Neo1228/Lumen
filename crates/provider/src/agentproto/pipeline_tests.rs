@@ -9,9 +9,9 @@ use std::sync::Mutex;
 #[cfg(unix)]
 use std::sync::atomic::Ordering;
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 #[cfg(unix)]
-use lumen_core::testutil::{http, read_http_request};
+use lumen_common::testutil::{http, read_http_request};
 #[cfg(unix)]
 use lumen_workspace::hooks;
 use serde_json::{Value, json};
@@ -199,7 +199,7 @@ fn claude_writes_are_recorded_for_undo_without_any_gate() {
     let root: PathBuf = fixture.root.to_path_buf();
     std::fs::write(root.join("edit.txt"), "old\n").expect("write");
     std::fs::write(root.join("gone.txt"), "bye\n").expect("write");
-    let work = root.clone();
+    let work = root;
     let wire = connect(move |mut agent| {
         let init = agent.expect_method_type("control_request");
         let hooks = &init["request"]["hooks"];
@@ -253,7 +253,7 @@ fn claude_writes_are_recorded_for_undo_without_any_gate() {
 fn a_write_the_user_denies_is_not_attributed_to_the_agent() {
     let fixture = Fixture::new("lumen-claude-denied");
     let root: PathBuf = fixture.root.to_path_buf();
-    let work = root.clone();
+    let work = root;
     let wire = connect(move |mut agent| {
         agent.expect_method_type("control_request");
         agent.expect_method_type("user");
@@ -411,7 +411,7 @@ fn through_claude(req: &ChatRequest, path: &str) -> bool {
 #[cfg(unix)]
 fn as_the_registry_sends_it(req: &ChatRequest) -> ChatRequest {
     let gates = Arc::new(Gates::load(&req.cwd, &[]));
-    gate::screening(gates, req)
+    gate::screening(req, Some(gates), None)
 }
 
 /// A permission request, then the write it was for through the client's `fs/write_text_file`.
@@ -794,7 +794,8 @@ fn a_post_tool_report_reaches_an_acp_agent_after_its_turn() {
         std::fs::write(&fixed, "").expect("write");
         answer(&mut agent, &again["id"], json!({"stopReason": "end_turn"}));
     });
-    let req = fixture.request("acp-test", HarnessMode::Build);
+    let mut req = fixture.request("acp-test", HarnessMode::Build);
+    req.approval = Some(auto_approve_hook());
     acp::run(wire, "Fake", &req, &mut |_| {}).expect("turn");
 }
 
@@ -871,7 +872,12 @@ fn a_codex_that_refuses_the_gate_policy_ends_the_turn() {
     });
     let req = fixture.request("codex-cli", HarnessMode::Build);
     let error = codex::run(wire, &req, &mut |_| {}).expect_err("refused");
-    assert!(error.to_string().contains("gate hooks need"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("gate hooks and administrator rules need"),
+        "{error}"
+    );
     assert!(!rx.recv().expect("server"), "no second thread/start");
 }
 

@@ -171,16 +171,18 @@ pub(super) struct Freshness {
 }
 
 impl Freshness {
-    pub(super) fn record(&mut self, result: &Value) {
-        let ttl = result.get("ttlMs").and_then(Value::as_u64).unwrap_or(0);
-        self.until = Instant::now().checked_add(Duration::from_millis(ttl).max(MIN_TTL));
+    /// A whole list was just read; its pages stay fresh for `ttl_ms`.
+    pub(super) fn record(&mut self, ttl_ms: u64) {
+        self.until = Instant::now().checked_add(Duration::from_millis(ttl_ms).max(MIN_TTL));
     }
 
-    /// True once after the list went stale.
+    /// True once after the list went stale. Should reading it again fail, it is due again
+    /// after the shortest lifetime, not never.
     pub(super) fn take_stale(&mut self) -> bool {
-        let stale = self.until.is_some_and(|until| Instant::now() >= until);
+        let now = Instant::now();
+        let stale = self.until.is_some_and(|until| now >= until);
         if stale {
-            self.until = None;
+            self.until = now.checked_add(MIN_TTL);
         }
         stale
     }

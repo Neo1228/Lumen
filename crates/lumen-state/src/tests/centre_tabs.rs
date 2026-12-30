@@ -39,7 +39,7 @@ fn a_single_click_file_replaces_the_preview_tab_in_place() {
     open_in(&mut state, "a.rs");
     state.open_file_preview("b.rs");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "b.rs")
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == "b.rs")
     });
     assert!(
         state
@@ -48,7 +48,7 @@ fn a_single_click_file_replaces_the_preview_tab_in_place() {
     );
     state.open_file_preview("c.rs");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "c.rs")
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == "c.rs")
     });
     assert_eq!(
         strip_editors(&state),
@@ -60,7 +60,7 @@ fn a_single_click_file_replaces_the_preview_tab_in_place() {
     state.make_editor_tab_permanent(state.editor_tab_for_path("c.rs").expect("slot"));
     state.open_file_preview("b.rs");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "b.rs")
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == "b.rs")
     });
     assert_eq!(strip_editors(&state), vec!["a.rs", "c.rs", "b.rs"]);
 }
@@ -74,10 +74,13 @@ fn closing_a_centre_tab_closes_its_buffer_and_falls_back_to_a_neighbour() {
     assert_eq!(strip_editors(&state), vec!["a.rs"]);
     assert_eq!(state.editor_tabs().len(), 1);
     assert_eq!(state.tabs().active, editor("a.rs"));
-    assert_eq!(state.viewer.as_ref().map(|v| v.path.as_str()), Some("a.rs"));
+    assert_eq!(
+        state.preview.viewer.as_ref().map(|v| v.path.as_str()),
+        Some("a.rs")
+    );
     state.close_tab(&tabs::tab_id_from_kind(&editor("a.rs")));
     assert!(strip_editors(&state).is_empty());
-    assert!(state.viewer.is_none());
+    assert!(state.preview.viewer.is_none());
     assert_eq!(state.center_tab(), CenterTab::Chat);
     state.check_invariants().expect("workbench stays valid");
 }
@@ -104,12 +107,12 @@ fn a_file_splits_beside_the_chat_but_not_off_a_pane_of_its_own() {
     open_in(&mut state, "a.rs");
     state.move_tab_to_group(&editor("a.rs"), 1);
     assert_eq!(
-        state.bench.group_of(&editor("a.rs")),
+        state.layout.bench.group_of(&editor("a.rs")),
         Some(PRIMARY_GROUP),
         "there is no pane 1 to move to"
     );
     state.split_tab_by_key("tab.editor.a.rs", lumen_core::dock::SplitAxis::Horizontal);
-    let pane = state.bench.group_of(&editor("a.rs")).expect("open");
+    let pane = state.layout.bench.group_of(&editor("a.rs")).expect("open");
     assert_ne!(pane, PRIMARY_GROUP);
     assert_eq!(state.center_tab(), CenterTab::Chat);
     state.split_tab_by_key(
@@ -130,14 +133,14 @@ fn centre_tabs_survive_a_restart_with_the_active_one_in_front() {
 
     let mut restored = State::new_with_data_dir(dir.join("data"));
     wait_for(&mut restored, |s| {
-        s.editor_tabs().len() == 2 && s.viewer.is_some()
+        s.editor_tabs().len() == 2 && s.preview.viewer.is_some()
     });
     restored.tick();
     assert_eq!(strip_editors(&restored), vec!["a.rs", "b.rs"]);
     assert_eq!(restored.tabs().active, editor("a.rs"));
     assert_eq!(restored.center_tab(), CenterTab::Editor);
     assert_eq!(
-        restored.viewer.as_ref().map(|v| v.path.as_str()),
+        restored.preview.viewer.as_ref().map(|v| v.path.as_str()),
         Some("a.rs")
     );
     restored.check_invariants().expect("workbench stays valid");

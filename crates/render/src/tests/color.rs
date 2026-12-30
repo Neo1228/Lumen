@@ -16,7 +16,7 @@ fn render(root: &El, width: u32, height: u32) -> Option<Snapshot> {
 /// Largest value per channel over the image: a fully covered glyph pixel.
 fn peak(snap: &Snapshot) -> [u8; 3] {
     let mut out = [0u8; 3];
-    for px in snap.pixels.as_chunks::<4>().0.iter() {
+    for px in snap.pixels.as_chunks::<4>().0 {
         for c in 0..3 {
             out[c] = out[c].max(px[c]);
         }
@@ -75,7 +75,7 @@ fn glyph_edges_blend_between_background_and_colour() {
         return;
     };
     let mut partial = 0;
-    for px in snap.pixels.as_chunks::<4>().0.iter() {
+    for px in snap.pixels.as_chunks::<4>().0 {
         assert!(px[0] <= 202, "never brighter than the colour: {px:?}");
         if px[0] > 20 && px[0] < 180 {
             partial += 1;

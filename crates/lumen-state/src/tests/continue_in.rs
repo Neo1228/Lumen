@@ -45,7 +45,7 @@ fn a_chat_continues_in_a_terminal_and_back_by_the_same_session_id() {
 
     state.new_session();
     let index = state.active_index();
-    let chat = state.sessions[index].id.clone();
+    let chat = state.chats.sessions[index].id.clone();
     let key = format!("tab.session.{chat}");
     state.load_agent_sessions();
     assert!(!menu_labels(&state, &key).contains(&"Continue in Terminal".to_owned()));
@@ -69,16 +69,16 @@ fn a_chat_continues_in_a_terminal_and_back_by_the_same_session_id() {
     let workspace = lumen_common::paths::canonicalize(dir.join("workspace")).expect("workspace");
     let project = home
         .join(".claude/projects")
-        .join(agent_launch_sessions::claude_project_slug(&workspace));
+        .join(lumen_agent_history::workspace_sessions::claude_project_slug(&workspace));
     fs::create_dir_all(&project).expect("claude project dir");
     fs::write(
         project.join("sess-42.jsonl"),
         "{\"type\":\"user\",\"sessionId\":\"sess-42\",\"message\":{\"role\":\"user\",\"content\":\"hello there\"}}\n",
     )
     .expect("transcript");
-    let before = state.sessions.len();
+    let before = state.chats.sessions.len();
     state.run_terminal_action(TerminalAction::ContinueInChat);
-    wait_for(&mut state, |s| s.sessions.len() > before);
+    wait_for(&mut state, |s| s.chats.sessions.len() > before);
     let opened = state.active_session().expect("new chat");
     assert_ne!(opened.id, chat);
     assert_eq!(
@@ -87,7 +87,7 @@ fn a_chat_continues_in_a_terminal_and_back_by_the_same_session_id() {
     );
     let (id, history) = (opened.id.clone(), opened.messages.len());
     assert_eq!(state.center_tab(), CenterTab::Chat);
-    assert_eq!(state.provider, "claude-cli");
+    assert_eq!(state.models.provider, "claude-cli");
     let slot = state
         .agent_slot(&id, "claude-cli", history, history + 2)
         .expect("an agent slot");
@@ -105,19 +105,26 @@ fn the_editor_selection_is_quoted_with_its_place() {
     state.handle_resize(1400.0, 800.0);
     open_in(&mut state, "a.rs");
     state.enter_edit_mode();
-    let editor = state.editor.as_mut().expect("editor");
+    let editor = state.code.editor.as_mut().expect("editor");
     editor.anchor = Some(0);
     editor.cursor = "one\ntwo ```\n".len();
     state.run_menu_action(MenuAction::AddSelectionToChat { line: None });
     assert_eq!(state.center_tab(), CenterTab::Chat, "the composer is shown");
-    assert_eq!(state.draft, "`a.rs:1-2`\n````rs\none\ntwo ```\n````\n\n");
+    assert_eq!(
+        state.composer.draft,
+        "`a.rs:1-2`\n````rs\none\ntwo ```\n````\n\n"
+    );
 
-    state.draft.clear();
-    state.cursor = 0;
+    state.composer.draft.clear();
+    state.composer.cursor = 0;
     state.select_tab_kind(TabKind::Editor("a.rs".into()));
     state.exit_edit_mode();
     state.run_menu_action(MenuAction::AddSelectionToChat { line: Some(2) });
-    assert!(state.draft.starts_with("`a.rs:3`\n"), "{}", state.draft);
+    assert!(
+        state.composer.draft.starts_with("`a.rs:3`\n"),
+        "{}",
+        state.composer.draft
+    );
 }
 
 #[test]
@@ -159,8 +166,8 @@ fn a_markdown_preview_selection_is_quoted_with_its_file() {
     state.run_menu_action(MenuAction::QuoteChatSelection);
     assert_eq!(state.center_tab(), CenterTab::Chat);
     assert!(
-        state.draft.starts_with("`notes.md`\n> beta\n\n"),
+        state.composer.draft.starts_with("`notes.md`\n> beta\n\n"),
         "{}",
-        state.draft
+        state.composer.draft
     );
 }

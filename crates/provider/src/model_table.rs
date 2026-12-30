@@ -37,6 +37,9 @@ impl ModelFamily {
     }
 }
 
+/// The day the prices below were last read from the vendors' pages (`YYYY-MM-DD`).
+pub const PRICES_CHECKED: &str = "2026-12-28";
+
 /// Prices in USD per million tokens.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ModelPricing {
@@ -74,7 +77,7 @@ impl ModelPricing {
 
     /// The same prices, multiplied for a prompt longer than `above_tokens`.
     #[must_use]
-    pub const fn with_long_context(self, above_tokens: u64, multiplier: f64) -> Self {
+    pub(crate) const fn with_long_context(self, above_tokens: u64, multiplier: f64) -> Self {
         Self {
             long_context: Some(LongContext {
                 above_tokens,
@@ -100,7 +103,7 @@ impl ModelPricing {
 
     /// The same prices with a surcharge for cache writes.
     #[must_use]
-    pub const fn with_cache_write(self, cache_write_per_mtok: f64) -> Self {
+    pub(crate) const fn with_cache_write(self, cache_write_per_mtok: f64) -> Self {
         Self {
             cache_write_per_mtok,
             ..self
@@ -114,7 +117,7 @@ impl ModelPricing {
 
     /// [`Self::cost_usd`] for a report that also says how many of the input tokens were written
     /// to the prompt cache.
-    pub fn cost_usd_with_cache_write(
+    pub(crate) fn cost_usd_with_cache_write(
         &self,
         input_tokens: u64,
         cached_input_tokens: u64,
@@ -158,9 +161,8 @@ const DEEPSEEK_PRICING: ModelPricing = ModelPricing::new(0.28, 0.028, 0.42);
 const ERGO_PRICING: ModelPricing = ModelPricing::new(0.35, 0.035, 0.90);
 const UNPRICED: ModelPricing = ModelPricing::new(0.0, 0.0, 0.0);
 
-/// OpenAI list prices (standard tier, short context) of the models that bill cache writes, read
-/// 2026-12-28 from <https://developers.openai.com/api/docs/pricing>. GPT-5.5 and earlier have no
-/// write charge and are not listed.
+/// OpenAI list prices (standard tier, short context) of the models that bill cache writes.
+/// GPT-5.5 and earlier have no write charge and are not listed.
 const GPT_MODELS: [(&str, ModelPricing); 11] = [
     ("gpt-6-3-astra", gpt(8.0, 0.40, 40.0)),
     ("gpt-6-2-astra", gpt(8.0, 0.40, 40.0)),
@@ -175,10 +177,9 @@ const GPT_MODELS: [(&str, ModelPricing); 11] = [
     ("gpt-5-6-luna", gpt(0.20, 0.02, 1.20)),
 ];
 
-/// Gemini list prices (standard tier, paid), read 2026-12-28 from
-/// <https://ai.google.dev/gemini-api/docs/pricing>; 3.8 Flash at the rate that starts
-/// 2027-01-01. The two 2.5 names route to Gemini 3 models at those rates since 2026-12-01
-/// (<https://ai.google.dev/gemini-api/docs/deprecations>). The API reports no cache writes.
+/// Gemini list prices (standard tier, paid); 3.8 Flash at the rate that starts
+/// 2027-01-01. The two 2.5 names route to Gemini 3 models at those rates since 2026-12-01.
+/// The API reports no cache writes.
 const GEMINI_MODELS: [(&str, ModelPricing); 9] = [
     ("gemini-4-carbon", ModelPricing::new(4.0, 0.20, 20.0)),
     ("gemini-4-neon", ModelPricing::new(3.0, 0.15, 15.0)),
@@ -192,8 +193,7 @@ const GEMINI_MODELS: [(&str, ModelPricing); 9] = [
     ("gemini-2-5-flash", ModelPricing::new(0.30, 0.03, 2.50)),
 ];
 
-/// Claude models Anthropic's own API no longer serves: `(id, retired on, replacement)`, read
-/// 2026-12-28 from <https://platform.claude.com/docs/en/about-claude/model-deprecations>. Other
+/// Claude models Anthropic's own API no longer serves: `(id, retired on, replacement)`. Other
 /// platforms set their own dates.
 const RETIRED_CLAUDE: [(&str, &str, &str); 9] = [
     ("claude-sonnet-4-5", "2026-11-30", "claude-sonnet-5-6"),
@@ -320,14 +320,7 @@ impl ClaudeModel {
     }
 }
 
-/// Read 2026-12-28: thinking types from
-/// <https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration>,
-/// effort levels from <https://platform.claude.com/docs/en/build-with-claude/effort>, prices from
-/// <https://platform.claude.com/docs/en/about-claude/pricing> (Haiku 5.5 at its rate for prompts
-/// up to 100,000 tokens, 5x above that), context windows from
-/// <https://platform.claude.com/docs/en/build-with-claude/context-windows> and
-/// <https://support.claude.com/en/articles/8606394>, preserved thinking from
-/// <https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks>.
+/// Haiku 5.5 is priced at its rate for prompts up to 100,000 tokens, 5x above that.
 /// Models retired on Anthropic's own API stay for the platforms that still serve them.
 const CLAUDE_MODELS: [ClaudeModel; 22] = {
     use ClaudeThinking::{Adaptive, AdaptiveNoXhigh, Budget, BudgetAndEffort};
@@ -411,10 +404,11 @@ fn claude_row(id: &str) -> Option<&'static ClaudeModel> {
 /// Classify a model id into the estimator family. Provider names are used only as a hint.
 pub fn family_for(provider: &str, id: &str) -> ModelFamily {
     let lower = id.to_ascii_lowercase();
-    let provider = provider.to_ascii_lowercase();
+    let hint =
+        crate::registry::table::lookup(&provider.to_ascii_lowercase()).and_then(|row| row.family);
     if lower.contains("deepseek")
         || lower.contains("claude")
-        || provider == "claude-cli"
+        || hint == Some(ModelFamily::Claude)
         || matches!(lower.as_str(), "opus" | "sonnet" | "fable")
     {
         if lower.contains("deepseek") {
@@ -426,14 +420,14 @@ pub fn family_for(provider: &str, id: &str) -> ModelFamily {
         || lower.contains("ergo")
         || lower.contains("o3")
         || lower.contains("o4")
-        || provider == "codex-cli"
+        || hint == Some(ModelFamily::OpenAi)
     {
         ModelFamily::OpenAi
     } else if lower.contains("llama")
         || lower.contains("qwen")
         || lower.contains("mistral")
         || lower.contains("gemma")
-        || provider == "ollama"
+        || hint == Some(ModelFamily::Llama)
     {
         ModelFamily::Llama
     } else {
@@ -473,7 +467,7 @@ pub fn model_info(provider: &str, id: &str) -> ModelInfo {
             .find(|(name, _)| names(&normalized, name))
             .map_or(UNPRICED, |(_, pricing)| *pricing);
         (DEFAULT_CONTEXT_WINDOW, pricing)
-    } else if provider == "ollama" {
+    } else if crate::registry::table::lookup(provider).is_some_and(|row| row.local) {
         (LOCAL_DEFAULT_CONTEXT_WINDOW, UNPRICED)
     } else if lower.contains("llama") || lower.contains("qwen") || lower.contains("mistral") {
         (32_768, UNPRICED)
@@ -620,10 +614,10 @@ mod tests {
         );
     }
 
-    /// The priced walk-throughs on the vendors' own pages (read 2026-12-28).
+    /// The priced walk-throughs on the vendors' own pages.
     #[test]
     fn costs_match_the_published_walkthroughs() {
-        // platform.claude.com/docs/en/about-claude/pricing, session pricing: Opus 5.6, 50,000
+        // Anthropic's session pricing walk-through: Opus 5.6, 50,000
         // input and 15,000 output tokens; then with 40,000 of the input read from the cache. The
         // page's totals add $0.08 of session runtime, which is not a token cost.
         let opus = model_info("anthropic", "claude-opus-5-6").pricing;

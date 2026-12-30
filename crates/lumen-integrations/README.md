@@ -11,7 +11,7 @@ Third-party integrations for Lumen: forge APIs (GitHub, Linear, Jira), CDP brows
 
 ## Dependencies
 
-`lumen-common`, `lumen-core`, `serde`, `serde_json`, `ureq`, `native-tls`, `keepawake`, `thiserror`.
+`lumen-i18n`, `lumen-input`, `lumen-common`, `lumen-core`, `serde`, `serde_json`, `ureq`, `native-tls`, `keepawake`, `thiserror`.
 
 ## Test
 

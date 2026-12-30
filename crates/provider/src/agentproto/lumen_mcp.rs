@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn a_proxied_server_reaches_no_agent_with_its_address_or_token() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mcp", "handed");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-mcp", "handed");
         std::fs::write(
             dir.join("mcp.json"),
             r#"{"mcpServers":{"remote":{"url":"https://mcp.test/v1",
@@ -462,7 +462,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_proxy_runs_only_the_gates_the_chat_cannot() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mcp", "gates").canonical();
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-mcp", "gates").canonical();
         let work = dir.join("work");
         std::fs::create_dir_all(work.join(".lumen")).expect("folder");
         std::fs::write(

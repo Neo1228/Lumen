@@ -1,10 +1,10 @@
 //! The evidence ledger's two surfaces: the note under a reply whose claims the record does not
 //! back up, and the page listing what each turn ran, changed and spent.
 
+use crate::theme_tokens::{SPACE_LG, SPACE_XL};
 use lumen_core::visible::reveal;
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{CheckKind, Claim, EvidenceItem, EvidenceRecord, Verdict};
 use crate::view::approval::who_phrase;
 use crate::view::i18n::{tr, tr_args};
@@ -16,12 +16,13 @@ use crate::view::theme::{
 };
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of one claim note under a reply.
 pub(in crate::view) const CLAIM_H: f32 = 28.0;
 const ROW_H: f32 = 22.0;
-const CARD_PAD: f32 = 12.0;
-const CARD_GAP: f32 = 10.0;
+const CARD_PAD: f32 = SPACE_XL;
+const CARD_GAP: f32 = SPACE_LG;
 const TOOLBAR_H: f32 = 38.0;
 /// Most record rows drawn; older ones are reachable through the export.
 const SHOWN_ROWS: usize = 400;
@@ -85,7 +86,7 @@ pub(in crate::view) fn claim_items(
             let note = row()
                 .size(Size::Fixed(width), Size::Fixed(CLAIM_H))
                 .align(Align::Center)
-                .gap(10.0)
+                .gap(SPACE_LG)
                 .child(
                     El::text(shown, FS_SMALL, color)
                         .fit_content()
@@ -314,6 +315,12 @@ fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
                 ],
             );
             out.push(Line::new(text, muted()));
+        }
+        EvidenceItem::CacheBreak { cause, .. } => {
+            if cause != "first_request" {
+                let reason = crate::view::chat::metrics::miss_reason(cause);
+                out.push(Line::new(reason, muted()));
+            }
         }
         EvidenceItem::Criterion {
             task,

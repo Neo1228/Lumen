@@ -4,12 +4,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::state::i18n::Arg;
 use crate::state::{SettingsField, TailnetDiagnosis, tailnet_diagnosis_text};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
+use crate::view::settings::fields::BUTTON_H;
 use crate::view::settings::fields::{
-    action_button, action_button_width, named_button, primary_action_button, text_field,
+    action_button, action_button_width, primary_action_button, text_field,
 };
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
@@ -23,8 +23,12 @@ use crate::view::settings::rows::{
     settings_toggle_row_locked,
 };
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::{FS_LABEL, RADIUS_MD, dim, fg_body, fg_text};
+use crate::view::theme::{
+    FS_LABEL, RADIUS_MD, SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XL, dim, fg_body, fg_text,
+};
+use crate::view::widgets::controls::ConfirmButton;
 use lumen_core::qr;
+use lumen_i18n::Arg;
 
 const QR_SIZE: f32 = 192.0;
 const QR_QUIET: usize = 4;
@@ -76,9 +80,9 @@ fn fingerprint_groups(fingerprint: &str) -> String {
 
 fn tls_mode_label(mode: crate::state::TlsMode) -> String {
     match mode {
-        crate::state::TlsMode::Https => tr("settings.tls_https_local_ca").to_string(),
-        crate::state::TlsMode::Proxy => tr("settings.tls_https_proxy").to_string(),
-        crate::state::TlsMode::Http => tr("settings.tls_http_this_machine").to_string(),
+        crate::state::TlsMode::Https => tr("settings.tls_https_local_ca"),
+        crate::state::TlsMode::Proxy => tr("settings.tls_https_proxy"),
+        crate::state::TlsMode::Http => tr("settings.tls_http_this_machine"),
     }
 }
 
@@ -133,16 +137,16 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
         col()
             .size(Size::Grow(1.0), Size::Fixed(height + 54.0))
             .align(Align::Start)
-            .gap(8.0)
-            .padding(Edges::xy(0.0, 12.0))
+            .gap(SPACE_MD)
+            .padding(Edges::xy(0.0, SPACE_XL))
             .child(label)
             .child(card)
     } else {
         row()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Center)
-            .gap(16.0)
-            .padding(Edges::xy(0.0, 12.0))
+            .gap(SPACE_2XL)
+            .padding(Edges::xy(0.0, SPACE_XL))
             .child(label)
             .child(card)
     }
@@ -165,8 +169,8 @@ fn device_row(
     row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))
         .align(Align::Center)
-        .gap(6.0)
-        .padding(Edges::xy(20.0, 0.0))
+        .gap(SPACE_SM)
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .child(
             El::text(
                 fit_text(name, TITLE_FS_PX, (cols.content_w - 220.0).max(40.0), false),
@@ -179,25 +183,26 @@ fn device_row(
             El::text(fit_text(&seen, FS_LABEL, 140.0, false), FS_LABEL, dim())
                 .size(Size::Fixed(140.0), Size::Fixed(DESC_LINE_H_PX)),
         )
-        .child(named_button(
-            state,
-            kp,
-            &format!("mobile.revoke.{id}"),
-            if state
-                .settings_ui()
-                .confirm_armed(&crate::state::Confirm::DeviceRevoke(id.clone()))
-            {
-                "session.undo.confirm_again"
-            } else {
-                "settings.revoke"
-            },
-            tr_args("settings.revoke_name", &[("name", Arg::Str(name))]),
-            move |s| {
-                if s.settings_confirm(crate::state::Confirm::DeviceRevoke(id.clone())) {
-                    s.mobile_revoke(&id);
-                }
-            },
-        ))
+        .child(
+            ConfirmButton {
+                key: &format!("{kp}settings.mobile.revoke.{id}"),
+                label: &tr("settings.revoke"),
+                confirm: &tr("session.undo.confirm_again"),
+                armed: state
+                    .settings_ui()
+                    .confirm_armed(&crate::state::Confirm::DeviceRevoke(id.clone())),
+                height: BUTTON_H,
+            }
+            .build_named(
+                state,
+                &tr_args("settings.revoke_name", &[("name", Arg::Str(name))]),
+                move |s| {
+                    if s.settings_confirm(crate::state::Confirm::DeviceRevoke(id.clone())) {
+                        s.mobile_revoke(&id);
+                    }
+                },
+            ),
+        )
 }
 
 fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -406,7 +411,7 @@ fn emulator_device_row(state: &State, cols: SettingsCols, kp: &str) -> El {
         .collect();
     if !owned.iter().any(|(_, _, selected, _)| *selected) {
         let label = if stored.is_empty() {
-            tr("settings_b.emulator.choose").to_string()
+            tr("settings_b.emulator.choose")
         } else {
             stored.to_owned()
         };
@@ -437,7 +442,7 @@ fn emulator_device_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     )
 }
 
-pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = mobile_reference_top(state, cols, kp);
     rows.extend(mobile_existing_rows(state, cols, kp));
     rows.extend(mobile_emulator_rows(state, cols, kp));
@@ -455,12 +460,12 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     let status = if running {
         match mobile.tailscale_url().or_else(|| mobile.pair_url()) {
             Some(url) => tr_args("settings.listening_url", &[("url", Arg::Str(url.as_str()))]),
-            None => tr("settings.not_found").to_string(),
+            None => tr("settings.not_found"),
         }
     } else if let Some(error) = mobile.error() {
         error.to_owned()
     } else {
-        tr("phone.pair_desc").to_string()
+        tr("phone.pair_desc")
     };
     let mut pair_controls = Vec::new();
     if running {
@@ -599,7 +604,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     }
     if let Some(mode) = mobile.tls_mode() {
         let mode_text = if mobile.tailscale_cert() && mobile.network() {
-            tr("settings.tailscale_cert").to_string()
+            tr("settings.tailscale_cert")
         } else {
             tls_mode_label(mode)
         };
@@ -625,16 +630,13 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 state,
                 kp,
                 "tls-ca",
-                settings_info_row("settings.certificate_authority", ca_url.clone()),
+                settings_info_row("settings.certificate_authority", ca_url),
             ));
         }
     }
     rows.extend(tailscale_rows(state, cols, kp));
     rows.extend(discovery_rows(state, kp));
-    rows.push(settings_group_marker_desc(
-        "settings_b.mobile.connected_devices",
-        "settings_b.mobile.connected_devices_desc",
-    ));
+    rows.push(settings_group_marker(""));
     let device_count = mobile.devices().len();
     if device_count == 0 {
         rows.push(anchored(
@@ -915,15 +917,12 @@ fn discovery_rows(state: &State, kp: &str) -> Vec<El> {
         tr("settings.local_discovery_info")
     };
     vec![
-        settings_group_marker_desc(
-            "settings.local_discovery",
-            "settings.advertise_this_computer_on_the_local_network_so_the_app_and_cli_can_fi",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
             "local-discovery",
-            settings_info_row("settings.mdns_service", text),
+            settings_info_row("settings.local_discovery", text),
         ),
     ]
 }

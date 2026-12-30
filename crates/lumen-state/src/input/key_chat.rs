@@ -51,25 +51,25 @@ impl State {
             return;
         }
         // The slash suggestion popover takes navigation and accept keys before the composer.
-        if !self.searching && self.slash_popup_key(&key) {
+        if !self.chats.searching && self.slash_popup_key(&key) {
             return;
         }
-        if !self.searching && self.mention_popup_key(&key) {
+        if !self.chats.searching && self.mention_popup_key(&key) {
             return;
         }
         match key {
             KeyInput::Text(text) => self.text_key(&text),
             KeyInput::Preedit(text) => {
-                if self.searching {
-                    self.search_preedit = text;
+                if self.chats.searching {
+                    self.chats.search_preedit = text;
                 } else {
-                    self.preedit = text;
+                    self.composer.preedit = text;
                 }
             }
             KeyInput::Backspace => self.backspace_key(),
             KeyInput::Delete => self.delete_key(),
             KeyInput::Newline => {
-                if !self.searching {
+                if !self.chats.searching {
                     self.set_focus(FocusArea::Chat);
                     self.insert_draft("\n");
                 }
@@ -106,7 +106,7 @@ impl State {
             }
             KeyInput::Copy => self.copy_key(),
             KeyInput::Left | KeyInput::Right | KeyInput::Home | KeyInput::End => {
-                if !self.searching {
+                if !self.chats.searching {
                     self.composer_key(&key);
                 }
             }
@@ -115,7 +115,7 @@ impl State {
                     self.composer_key(&key);
                 } else {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_cut"));
+                        StatusMessage::info(lumen_i18n::tr("state.msg.select_text_to_cut"));
                 }
             }
             KeyInput::Undo => self.undo_key(),
@@ -124,7 +124,7 @@ impl State {
                 if self.composer_has_arrows() {
                     self.composer_key(&key);
                 } else {
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "state.msg.select_all_is_available_in_the_composer_and_the_file_editor",
                     ));
                 }
@@ -137,10 +137,10 @@ impl State {
     }
 
     fn text_key(&mut self, text: &str) {
-        self.preedit.clear();
-        self.search_preedit.clear();
-        if self.searching {
-            self.search.push_str(text);
+        self.composer.preedit.clear();
+        self.chats.search_preedit.clear();
+        if self.chats.searching {
+            self.chats.search.push_str(text);
         } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
@@ -163,14 +163,14 @@ impl State {
     }
 
     fn backspace_key(&mut self) {
-        if self.searching {
-            if !self.search_preedit.is_empty() {
-                self.search_preedit.clear();
+        if self.chats.searching {
+            if !self.chats.search_preedit.is_empty() {
+                self.chats.search_preedit.clear();
             } else {
-                pop_grapheme(&mut self.search);
+                pop_grapheme(&mut self.chats.search);
             }
-        } else if !self.preedit.is_empty() {
-            self.preedit.clear();
+        } else if !self.composer.preedit.is_empty() {
+            self.composer.preedit.clear();
         } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
@@ -179,10 +179,10 @@ impl State {
     }
 
     fn delete_key(&mut self) {
-        if self.searching {
-            self.search_preedit.clear();
-        } else if !self.preedit.is_empty() {
-            self.preedit.clear();
+        if self.chats.searching {
+            self.chats.search_preedit.clear();
+        } else if !self.composer.preedit.is_empty() {
+            self.composer.preedit.clear();
         } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
@@ -230,11 +230,11 @@ impl State {
     }
 
     fn enter_key(&mut self) {
-        if !self.preedit.is_empty() || !self.search_preedit.is_empty() {
+        if !self.composer.preedit.is_empty() || !self.chats.search_preedit.is_empty() {
             return;
         }
-        if self.searching {
-            self.searching = false;
+        if self.chats.searching {
+            self.chats.searching = false;
         } else {
             self.submit_from_composer();
         }
@@ -243,7 +243,7 @@ impl State {
     pub(crate) fn escape_target(&self) -> EscapeTarget {
         if self.dictation_phase() != crate::DictationPhase::Idle {
             EscapeTarget::Dictation
-        } else if self.worker_sheet.is_some() {
+        } else if self.fleet.worker_sheet.is_some() {
             EscapeTarget::WorkerSheet
         } else if self.browser_has_focus() {
             EscapeTarget::Browser
@@ -257,15 +257,15 @@ impl State {
             EscapeTarget::TerminalTab
         } else if self.focus() == FocusArea::Terminal || self.viewer_pane_focused() {
             EscapeTarget::TerminalFocus
-        } else if self.searching {
+        } else if self.chats.searching {
             EscapeTarget::Search
         } else if self.viewer_in_inspector() {
             EscapeTarget::Viewer
-        } else if !self.file_jobs.is_empty() {
+        } else if !self.files.file_jobs.is_empty() {
             EscapeTarget::FileJob
         } else if self.turn_is_here() || self.active_agents() > 0 {
             EscapeTarget::StopRun
-        } else if !self.search.is_empty() {
+        } else if !self.chats.search.is_empty() {
             // Enter left the filter applied; Esc drops it.
             EscapeTarget::ClearFilter
         } else {
@@ -279,12 +279,12 @@ impl State {
             return;
         }
         // An active IME composition is cancelled before the Escape chain runs.
-        if !self.search_preedit.is_empty() {
-            self.search_preedit.clear();
+        if !self.chats.search_preedit.is_empty() {
+            self.chats.search_preedit.clear();
             return;
         }
-        if !self.preedit.is_empty() {
-            self.preedit.clear();
+        if !self.composer.preedit.is_empty() {
+            self.composer.preedit.clear();
             return;
         }
         // Words typed on an approval card go first; on an empty line Escape reaches the stop.
@@ -332,29 +332,29 @@ impl State {
                 self.set_focused_group(PRIMARY_GROUP);
             }
             EscapeTarget::Search => {
-                self.searching = false;
-                self.search.clear();
-                self.search_preedit.clear();
+                self.chats.searching = false;
+                self.chats.search.clear();
+                self.chats.search_preedit.clear();
             }
             EscapeTarget::Viewer => self.close_viewer(),
             EscapeTarget::FileJob => {
                 self.cancel_file_jobs();
             }
             EscapeTarget::StopRun => self.stop(),
-            EscapeTarget::ClearFilter => self.search.clear(),
-            EscapeTarget::Nothing => self.preedit.clear(),
+            EscapeTarget::ClearFilter => self.chats.search.clear(),
+            EscapeTarget::Nothing => self.composer.preedit.clear(),
         }
     }
 
     fn copy_key(&mut self) {
         if self.preview_selection_path().is_some() {
             self.copy_chat_selection();
-        } else if self.focus() == FocusArea::Viewer && self.viewer.is_some() {
+        } else if self.focus() == FocusArea::Viewer && self.preview.viewer.is_some() {
             let content = self.viewer_content();
             self.status = StatusMessage::from(if self.clipboard_set(&content) {
-                crate::i18n::tr("state.msg.copied_file")
+                lumen_i18n::tr("state.msg.copied_file")
             } else {
-                crate::status::copy_failed().to_owned()
+                crate::status::copy_failed()
             });
         } else if !self.composer_copy_selection() {
             self.copy_last();
@@ -363,16 +363,16 @@ impl State {
 
     fn undo_key(&mut self) {
         // A just-deleted session comes first, unless the composer holds text being edited.
-        if self.draft.is_empty() && self.undo_session_delete() {
+        if self.composer.draft.is_empty() && self.undo_session_delete() {
             return;
         }
         if self.focus() == FocusArea::Chat
             && self.center_tab() == CenterTab::Chat
-            && !self.searching
+            && !self.chats.searching
         {
             self.draft_undo_action();
         } else if self.focus() == FocusArea::Viewer {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.enter_edit_mode_to_undo_file_edits",
             ));
         } else {
@@ -383,7 +383,7 @@ impl State {
     fn redo_key(&mut self) {
         if self.focus() == FocusArea::Chat
             && self.center_tab() == CenterTab::Chat
-            && !self.searching
+            && !self.chats.searching
         {
             self.draft_redo_action();
         } else {

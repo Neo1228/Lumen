@@ -7,10 +7,13 @@ use crate::geometry::{Color, Rect};
 use crate::runtime::{Cx, Env, Runtime, SHIMMER_PERIOD};
 use crate::scene::SHIMMER_LAYERS;
 
+/// Non-`Copy` state for views that read none.
+struct Stateless;
+
 const BASE: Color = Color::rgb(120, 120, 120);
 const HIGH: Color = Color::rgb(250, 250, 250);
 
-fn view(_: &(), _: &mut Cx<()>) -> El {
+fn view(_: &Stateless, _: &mut Cx<Stateless>) -> El {
     col().w_full().h_full().child(
         El::text("Working through it", 14.0, BASE)
             .size_px(160.0, 20.0)
@@ -18,14 +21,14 @@ fn view(_: &(), _: &mut Cx<()>) -> El {
     )
 }
 
-fn runtime() -> Runtime<()> {
-    let mut rt = Runtime::new((), view, (300.0, 100.0), Env::default());
+fn runtime() -> Runtime<Stateless> {
+    let mut rt = Runtime::new(Stateless, view, (300.0, 100.0), Env::default());
     rt.frame(0.0);
     rt
 }
 
 /// Clips of the overlays, widest band first.
-fn bands(rt: &Runtime<()>) -> Vec<Rect> {
+fn bands(rt: &Runtime<Stateless>) -> Vec<Rect> {
     let shimmer = rt.scene().shimmers[0];
     (0..SHIMMER_LAYERS)
         .map(|n| rt.scene().texts[shimmer.first as usize + n].clip.unwrap())
@@ -60,7 +63,7 @@ fn the_band_sweeps_left_to_right_and_leaves_no_trace_at_the_ends() {
 
 #[test]
 fn reduced_motion_shows_plain_text() {
-    let mut rt = Runtime::new((), view, (300.0, 100.0), Env::default());
+    let mut rt = Runtime::new(Stateless, view, (300.0, 100.0), Env::default());
     rt.set_reduce_motion(true);
     rt.frame(0.0);
     for _ in 0..40 {

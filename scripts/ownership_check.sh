@@ -45,12 +45,12 @@ def is_cargo(path):
 
 def owns(owner, path):
     if is_cargo(path):
-        return owner == "Fixup"
+        return owner == "Core"
     pos, neg = compiled[owner]
     return not any(r.match(path) for r in neg) and any(r.match(path) for r in pos)
 
 def is_fragment(path):
-    """A `*`-row file (changelog.d, fixup.d): named for its owner, so never unowned."""
+    """A `*`-row file (changelog.d): named for its owner, so never unowned."""
     return any(re.match(fnmatch.translate(g.replace("{slug}", snake(o))), path) for o in order for g in generic)
 
 out = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"])

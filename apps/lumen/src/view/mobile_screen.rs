@@ -8,12 +8,14 @@ use lumen_framework::Image;
 use lumen_platform::emulator::Backend;
 use lumen_state::ScreenFrame;
 
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, divider, fg_text, muted, red};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_SM, divider, fg_text, muted, red,
+};
 use crate::view::widgets::small_button;
+use lumen_i18n::Arg;
 
 /// The element whose place on screen turns a click into a point of the device.
 pub(in crate::view) const SCREEN_KEY: &str = "emulator.screen";
@@ -73,7 +75,7 @@ impl Column {
             row()
                 .size(Size::Fixed(self.width), Size::Fixed(height))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(el),
         );
         self.height += height + GAP;
@@ -100,7 +102,7 @@ pub(in crate::view) fn screen_body(state: &State, width: f32) -> (El, f32) {
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
         .align(Align::Center)
-        .gap(6.0);
+        .gap(SPACE_SM);
     let (back, _) = button(
         state,
         &tr("settings_b.emulator.phone_pairing"),
@@ -169,7 +171,7 @@ pub(in crate::view) fn screen_body(state: &State, width: f32) -> (El, f32) {
         let line = row()
             .size(Size::Fixed(width), Size::Fixed(ROW_H))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 El::text(
                     fit_text(&device.name, FS_BODY, name_w, false),
@@ -225,7 +227,7 @@ pub(in crate::view) fn screen_body(state: &State, width: f32) -> (El, f32) {
     let body = col()
         .key("emulator.page")
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(crate::view::theme::edges(0.0, 16.0, 0.0, 0.0))
+        .padding(crate::view::theme::edges(0.0, SPACE_2XL, 0.0, 0.0))
         .gap(0.0)
         .child(column.body.gap(GAP));
     (body, height)

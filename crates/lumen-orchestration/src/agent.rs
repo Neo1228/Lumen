@@ -61,7 +61,7 @@ pub fn run_agent(
 }
 
 /// Like [`run_agent`], but also kills the agent and its descendants once `stop` returns true.
-pub fn run_agent_until(
+pub(crate) fn run_agent_until(
     config: &AgentConfig,
     prompt: &str,
     cwd: Option<&Path>,
@@ -74,6 +74,7 @@ pub fn run_agent_until(
     }
     let program = lumen_common::proc::resolve_program(&config.program);
     let mut command = lumen_common::proc::command(lumen_common::host::program(program));
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
     let flags =
         lumen_common::admin_policy::current().check_agent_command(&config.program, &config.args)?;
     command.args(&config.args).args(flags);
@@ -173,7 +174,7 @@ fn capture(pipe: Option<impl Read>) -> String {
 
 /// Pull the first balanced JSON object or array out of agent output (which may wrap it in
 /// prose or a Markdown code fence). Returns the raw JSON slice.
-pub fn extract_json(output: &str) -> Option<&str> {
+pub(crate) fn extract_json(output: &str) -> Option<&str> {
     let bytes = output.as_bytes();
     for (start, byte) in bytes.iter().enumerate() {
         if *byte != b'{' && *byte != b'[' {
@@ -212,4 +213,58 @@ pub fn extract_json(output: &str) -> Option<&str> {
         }
     }
     None
+}
+
+#[cfg(all(test, unix))]
+#[expect(clippy::expect_used, reason = "a failed expect is a failed test")]
+mod env_secret_tests {
+    use super::*;
+
+    /// Runs `test` of this module again in a process that holds planted Lumen secrets, standing
+    /// in for Lumen; true in the process that only waits for it.
+    fn rerun_with_secrets(test: &str) -> bool {
+        const PROBE: &str = "LUMEN_ENV_PROBE";
+        if lumen_common::proc::login_env::var_os(PROBE).is_some() {
+            return false;
+        }
+        let module = module_path!()
+            .split_once("::")
+            .map_or("", |(_, module)| module);
+        let out = lumen_common::proc::command(std::env::current_exe().expect("test binary"))
+            .args([&format!("{module}::{test}"), "--exact"])
+            .env(PROBE, "1")
+            .env("LUMEN_ASKPASS", "planted")
+            .env("LUMEN_REMOTE_PASSWORD", "planted")
+            .output()
+            .expect("run the test binary");
+        let report = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && report.contains("1 passed"),
+            "{report}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        true
+    }
+
+    fn assert_clean(env: &str) {
+        assert!(env.contains("PATH="), "{env}");
+        assert!(
+            !env.contains("=planted"),
+            "a Lumen secret reached the child"
+        );
+    }
+
+    #[test]
+    fn an_orchestrated_agent_gets_no_lumen_secret() {
+        if rerun_with_secrets("an_orchestrated_agent_gets_no_lumen_secret") {
+            return;
+        }
+        let config = AgentConfig {
+            program: "sh".to_owned(),
+            args: vec!["-c".to_owned(), "env".to_owned()],
+        };
+        let output = run_agent_until(&config, "", None, &AgentEnv::default(), None, || false)
+            .expect("run sh");
+        assert_clean(&output.stdout);
+    }
 }

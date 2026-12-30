@@ -8,7 +8,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -20,6 +20,11 @@ use crate::types::{ApprovalDecision, ApprovalHook, ApprovalRequest, ProviderErro
 const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 /// Stderr kept for crash reports.
 const STDERR_KEEP: usize = 8 * 1024;
+/// Agent output the inbox holds before the reader stops reading, so the pipe stalls the agent.
+/// Lines are never dropped: the protocols wait for requests and responses.
+const INBOX_BYTES: usize = 32 * 1024 * 1024;
+/// What one queued line costs besides its text, so a flood of empty lines is bounded too.
+const LINE_OVERHEAD: usize = 64;
 /// How long a crash report waits for the rest of stderr.
 const STDERR_WAIT: Duration = Duration::from_millis(500);
 
@@ -38,6 +43,81 @@ pub(crate) enum Inbox {
         token: u64,
         decision: ApprovalDecision,
     },
+}
+
+/// The byte budget shared by the thread that fills the inbox and the driver that empties it.
+/// Approval answers bypass it, so a helper thread never blocks.
+#[derive(Debug)]
+struct Gate {
+    limit: usize,
+    state: Mutex<GateState>,
+    room: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct GateState {
+    queued: usize,
+    /// The driver is writing to the agent: the reader must keep draining, or an agent blocked on
+    /// its own output never reads the input the driver is blocked on.
+    writing: bool,
+    /// Nobody will take another item.
+    closed: bool,
+}
+
+impl Gate {
+    fn new(limit: usize) -> Arc<Self> {
+        Arc::new(Self {
+            limit,
+            state: Mutex::default(),
+            room: Condvar::new(),
+        })
+    }
+
+    fn state(&self) -> MutexGuard<'_, GateState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Wait for room and take `cost` of it. A line larger than the whole budget goes through
+    /// once the inbox is empty. False when the wire is gone.
+    fn admit(&self, cost: usize) -> bool {
+        let mut state = self
+            .room
+            .wait_while(self.state(), |state| {
+                !state.closed
+                    && !state.writing
+                    && state.queued > 0
+                    && state.queued.saturating_add(cost) > self.limit
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        state.queued = state.queued.saturating_add(cost);
+        !state.closed
+    }
+
+    fn release(&self, cost: usize) {
+        let mut state = self.state();
+        state.queued = state.queued.saturating_sub(cost);
+        drop(state);
+        self.room.notify_all();
+    }
+
+    fn set_writing(&self, writing: bool) {
+        self.state().writing = writing;
+        self.room.notify_all();
+    }
+
+    fn close(&self) {
+        self.state().closed = true;
+        self.room.notify_all();
+    }
+}
+
+/// What `item` weighs against the inbox budget.
+fn cost(item: &Inbox) -> usize {
+    match item {
+        Inbox::Line(line) => line.len() + LINE_OVERHEAD,
+        Inbox::Oversized { .. } => LINE_OVERHEAD,
+        Inbox::Eof | Inbox::Answer { .. } => 0,
+    }
 }
 
 /// Kills the agent's process tree when dropped, so a panic, a dropped turn or an early return
@@ -67,6 +147,7 @@ pub(crate) struct Wire {
     out: Box<dyn Write + Send>,
     inbox: Receiver<Inbox>,
     tx: Sender<Inbox>,
+    gate: Arc<Gate>,
     proc: Option<ProcGuard>,
     /// The writing side of a hosted agent, which takes the place of `out`.
     hosted: Option<Box<dyn HostedControl>>,
@@ -84,6 +165,7 @@ pub(crate) struct Wire {
 /// not ended goes on.
 impl Drop for Wire {
     fn drop(&mut self) {
+        self.gate.close();
         for (_, withdrawal) in &self.asked {
             withdrawal.withdraw();
         }
@@ -164,7 +246,7 @@ fn read_capped_line(reader: &mut impl BufRead) -> Option<Line> {
     ))
 }
 
-fn spawn_reader(reader: impl Read + Send + 'static, tx: Sender<Inbox>) {
+fn spawn_reader(reader: impl Read + Send + 'static, tx: Sender<Inbox>, gate: Arc<Gate>) {
     std::thread::spawn(move || {
         let mut reader = BufReader::new(reader);
         while let Some(line) = read_capped_line(&mut reader) {
@@ -172,7 +254,7 @@ fn spawn_reader(reader: impl Read + Send + 'static, tx: Sender<Inbox>) {
                 Line::Text(text) => Inbox::Line(text),
                 Line::Oversized { bytes } => Inbox::Oversized { bytes },
             };
-            if tx.send(item).is_err() {
+            if !gate.admit(cost(&item)) || tx.send(item).is_err() {
                 return;
             }
         }
@@ -243,9 +325,18 @@ impl Wire {
         reader: impl Read + Send + 'static,
         writer: impl Write + Send + 'static,
     ) -> Self {
+        Self::bounded(reader, writer, INBOX_BYTES)
+    }
+
+    fn bounded(
+        reader: impl Read + Send + 'static,
+        writer: impl Write + Send + 'static,
+        limit: usize,
+    ) -> Self {
         let (tx, inbox) = mpsc::channel();
-        spawn_reader(reader, tx.clone());
-        Self::from_parts(Box::new(writer), inbox, tx)
+        let gate = Gate::new(limit);
+        spawn_reader(reader, tx.clone(), Arc::clone(&gate));
+        Self::from_parts(Box::new(writer), inbox, tx, gate)
     }
 
     /// Wire over a joined hosted agent, and what both sides had said to it before.
@@ -269,7 +360,13 @@ impl Wire {
             }
         }
         let (tx, inbox) = mpsc::channel();
-        let mut wire = Self::from_parts(Box::new(std::io::sink()), inbox, tx.clone());
+        let gate = Gate::new(INBOX_BYTES);
+        let mut wire = Self::from_parts(
+            Box::new(std::io::sink()),
+            inbox,
+            tx.clone(),
+            Arc::clone(&gate),
+        );
         wire.hosted = Some(control);
         let exit = Arc::clone(&wire.hosted_exit);
         let stderr = Arc::clone(&wire.stderr);
@@ -289,7 +386,7 @@ impl Wire {
                     }
                     HostedEvent::Client(_) | HostedEvent::Live => continue,
                 };
-                if tx.send(item).is_err() {
+                if !gate.admit(cost(&item)) || tx.send(item).is_err() {
                     return;
                 }
             }
@@ -298,11 +395,17 @@ impl Wire {
         Ok((wire, history))
     }
 
-    fn from_parts(out: Box<dyn Write + Send>, inbox: Receiver<Inbox>, tx: Sender<Inbox>) -> Self {
+    fn from_parts(
+        out: Box<dyn Write + Send>,
+        inbox: Receiver<Inbox>,
+        tx: Sender<Inbox>,
+        gate: Arc<Gate>,
+    ) -> Self {
         Self {
             out,
             inbox,
             tx,
+            gate,
             proc: None,
             hosted: None,
             hosted_exit: Arc::default(),
@@ -340,12 +443,13 @@ impl Wire {
             Some(hosted) => hosted,
             None => &mut self.out,
         };
-        out.write_all(line.as_bytes())
-            .and_then(|()| out.flush())
-            .map_err(|source| ProviderError::Io {
-                context: "failed to write to agent",
-                source,
-            })
+        self.gate.set_writing(true);
+        let written = out.write_all(line.as_bytes()).and_then(|()| out.flush());
+        self.gate.set_writing(false);
+        written.map_err(|source| ProviderError::Io {
+            context: "failed to write to agent",
+            source,
+        })
     }
 
     /// Wait up to `timeout` for the next inbox item. A closed channel reads as [`Inbox::Eof`].
@@ -355,6 +459,7 @@ impl Wire {
         }
         match self.inbox.recv_timeout(timeout) {
             Ok(item) => {
+                self.gate.release(cost(&item));
                 if matches!(item, Inbox::Eof) {
                     self.eof = true;
                 }
@@ -487,6 +592,92 @@ mod tests {
         ));
         assert!(matches!(read_capped_line(&mut reader), Some(Line::Text(text)) if text == "next"));
         assert!(oversized(MAX_LINE_BYTES + 11).to_string().contains("8 MiB"));
+    }
+
+    /// A reader that counts the bytes taken from it and tells when it is dropped.
+    struct Flood {
+        data: std::io::Cursor<Vec<u8>>,
+        taken: Arc<std::sync::atomic::AtomicUsize>,
+        _gone: Sender<()>,
+    }
+
+    impl Read for Flood {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let read = self.data.read(buf)?;
+            self.taken
+                .fetch_add(read, std::sync::atomic::Ordering::SeqCst);
+            Ok(read)
+        }
+    }
+
+    #[test]
+    fn a_flood_stalls_at_the_budget_arrives_whole_and_is_abandoned_on_drop() {
+        const LINES: usize = 20_000;
+        const LIMIT: usize = 4 * 1024;
+        let flood = || {
+            let taken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let (gone_tx, gone) = mpsc::channel();
+            let data: String = (0..LINES).map(|n| format!("{n:09}\n")).collect();
+            let reader = Flood {
+                data: std::io::Cursor::new(data.into_bytes()),
+                taken: Arc::clone(&taken),
+                _gone: gone_tx,
+            };
+            (Wire::bounded(reader, std::io::sink(), LIMIT), taken, gone)
+        };
+        let (mut wire, taken, _gone) = flood();
+        std::thread::sleep(Duration::from_millis(200));
+        // The budget plus what the buffered reader took ahead.
+        let held = taken.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(held <= LIMIT + 16 * 1024, "{held}");
+        for n in 0..LINES {
+            let line = format!("{n:09}");
+            assert!(
+                matches!(wire.recv(Duration::from_secs(5)), Some(Inbox::Line(got)) if got == line)
+            );
+        }
+        assert!(matches!(
+            wire.recv(Duration::from_secs(5)),
+            Some(Inbox::Eof)
+        ));
+
+        let (wire, _taken, gone) = flood();
+        std::thread::sleep(Duration::from_millis(50));
+        drop(wire);
+        assert_eq!(
+            gone.recv_timeout(Duration::from_secs(5)),
+            Err(RecvTimeoutError::Disconnected),
+            "the blocked reader thread ends"
+        );
+    }
+
+    /// An agent that reads its input only after its output was taken.
+    struct WaitsForReader(Receiver<()>);
+
+    impl Write for WaitsForReader {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            match self.0.recv_timeout(Duration::from_secs(5)) {
+                Err(RecvTimeoutError::Disconnected) => Ok(buf.len()),
+                _ => Err(std::io::ErrorKind::TimedOut.into()),
+            }
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn writing_to_the_agent_lifts_the_budget_so_neither_side_deadlocks() {
+        let (gone_tx, gone) = mpsc::channel();
+        let reader = Flood {
+            data: std::io::Cursor::new("0123456789\n".repeat(20_000).into_bytes()),
+            taken: Arc::default(),
+            _gone: gone_tx,
+        };
+        // The write returns once the reader thread has taken every line and dropped its input.
+        let mut wire = Wire::bounded(reader, WaitsForReader(gone), 1024);
+        wire.send(&Value::Null).expect("the write is not blocked");
     }
 
     #[test]

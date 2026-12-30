@@ -31,7 +31,7 @@ impl State {
     /// Where the emulator probe stands.
     #[must_use]
     pub(crate) fn emulator_status(&self) -> EmulatorStatus {
-        let ui = &self.settings_ui.emulator;
+        let ui = &self.app.settings_ui.emulator;
         if !self.pane_prefs().mobile_emulator_enabled {
             EmulatorStatus::Disabled
         } else if ui.pending.is_some() || ui.result.is_none() {
@@ -46,7 +46,8 @@ impl State {
     /// Devices the last probe found.
     #[must_use]
     pub fn emulator_devices(&self) -> &[Device] {
-        self.settings_ui
+        self.app
+            .settings_ui
             .emulator
             .result
             .as_ref()
@@ -71,7 +72,7 @@ impl State {
     /// The localised sentence under the Availability title.
     #[must_use]
     pub fn emulator_status_text(&self) -> String {
-        use crate::i18n::{Arg, tr, tr_args};
+        use lumen_i18n::{Arg, tr, tr_args};
         match self.emulator_status() {
             EmulatorStatus::Disabled => tr("settings_b.emulator.status_off"),
             EmulatorStatus::Checking => tr("settings_b.emulator.checking"),
@@ -88,6 +89,7 @@ impl State {
             }
             EmulatorStatus::NeedsSetup => {
                 let issue = self
+                    .app
                     .settings_ui
                     .emulator
                     .result
@@ -108,53 +110,55 @@ impl State {
     /// Probe the toolchains again on a worker. Does nothing while a probe runs or the emulator is
     /// turned off (a disabled emulator must not start `adb`).
     pub fn emulator_refresh(&mut self) {
-        if !self.pane_prefs().mobile_emulator_enabled || self.settings_ui.emulator.pending.is_some()
+        if !self.pane_prefs().mobile_emulator_enabled
+            || self.app.settings_ui.emulator.pending.is_some()
         {
             return;
         }
         // Tests never run the host's toolchains: `adb` leaves a server behind that outlives the
         // test. They get the scene answer unless they supply their own service.
-        let host_probe_in_test =
-            cfg!(any(test, feature = "test-support")) && self.emulator_screen.service.is_none();
-        if self.scene_fixed || host_probe_in_test {
-            self.settings_ui.emulator.result = Some(scene_availability());
+        let host_probe_in_test = cfg!(any(test, feature = "test-support"))
+            && self.preview.emulator_screen.service.is_none();
+        if self.host.scene_fixed || host_probe_in_test {
+            self.app.settings_ui.emulator.result = Some(scene_availability());
             return;
         }
-        let dir = self.data_dir.clone();
-        let service = self.emulator_screen.service.clone();
+        let dir = self.host.data_dir.clone();
+        let service = self.preview.emulator_screen.service.clone();
+        // Unbounded: one probe result.
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("emulator-probe".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = tx.send(service.map_or_else(
                     || Emulators::new(&dir).availability(),
                     |service| service.availability(),
                 ));
             }));
         if spawned.is_ok() {
-            self.settings_ui.emulator.pending = Some(rx);
+            self.app.settings_ui.emulator.pending = Some(rx);
         }
     }
 
     /// True while a toolchain probe runs on its worker.
     pub(crate) fn emulator_probe_pending(&self) -> bool {
-        self.settings_ui.emulator.pending.is_some()
+        self.app.settings_ui.emulator.pending.is_some()
     }
 
     /// Take a finished probe. True when the pane needs a repaint.
     pub(crate) fn poll_emulator(&mut self) -> bool {
-        let Some(rx) = self.settings_ui.emulator.pending.as_ref() else {
+        let Some(rx) = self.app.settings_ui.emulator.pending.as_ref() else {
             return false;
         };
         match rx.try_recv() {
             Ok(result) => {
-                self.settings_ui.emulator.result = Some(result);
-                self.settings_ui.emulator.pending = None;
+                self.app.settings_ui.emulator.result = Some(result);
+                self.app.settings_ui.emulator.pending = None;
                 true
             }
             Err(TryRecvError::Empty) => false,
             Err(TryRecvError::Disconnected) => {
-                self.settings_ui.emulator.pending = None;
+                self.app.settings_ui.emulator.pending = None;
                 true
             }
         }
@@ -175,7 +179,7 @@ impl State {
 
     /// Entering the Mobile pane: probe once.
     pub(crate) fn emulator_enter_pane(&mut self) {
-        if self.settings_ui.emulator.result.is_none() {
+        if self.app.settings_ui.emulator.result.is_none() {
             self.emulator_refresh();
         }
     }
@@ -206,7 +210,7 @@ fn scene_availability() -> Availability {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn disabled_emulator_probes_nothing_and_reads_off() {
@@ -216,7 +220,7 @@ mod tests {
         assert_eq!(state.emulator_status(), EmulatorStatus::Disabled);
         state.emulator_refresh();
         assert!(
-            state.settings_ui.emulator.pending.is_none(),
+            state.app.settings_ui.emulator.pending.is_none(),
             "no worker while off"
         );
         assert!(!state.poll_emulator());

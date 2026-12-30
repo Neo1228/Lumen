@@ -81,9 +81,9 @@ impl TerminalSearch {
         let summary = if self.field.is_empty() {
             "0/0".to_owned()
         } else if self.invalid {
-            crate::i18n::tr("terminal_browser.search.invalid")
+            lumen_i18n::tr("terminal_browser.search.invalid")
         } else if total == 0 {
-            crate::i18n::tr("terminal_browser.search.no_results")
+            lumen_i18n::tr("terminal_browser.search.no_results")
         } else {
             let cap = if self.all_tabs { MAX_ALL_HITS } else { 1_000 };
             let capped = total >= cap;
@@ -114,8 +114,8 @@ impl State {
     /// Cmd+F: show the bar and focus the query (selecting what is in it).
     pub fn terminal_search_open(&mut self) {
         self.sync_terminal_pane();
-        self.term.history = Default::default();
-        let search = &mut self.term.search;
+        self.terms.term.history = Default::default();
+        let search = &mut self.terms.term.search;
         search.open = true;
         search.focused = true;
         search.field.select_all();
@@ -124,14 +124,14 @@ impl State {
 
     /// The bar's `Aa` toggle: match case or not.
     pub fn terminal_search_toggle_case(&mut self) {
-        let search = &mut self.term.search;
+        let search = &mut self.terms.term.search;
         search.options.case_sensitive = !search.options.case_sensitive;
         self.refresh_terminal_search(true);
     }
 
     /// The bar's `.*` toggle: read the query as a regular expression or as plain text.
     pub fn terminal_search_toggle_regex(&mut self) {
-        let search = &mut self.term.search;
+        let search = &mut self.terms.term.search;
         search.options.regex = !search.options.regex;
         self.refresh_terminal_search(true);
     }
@@ -139,38 +139,42 @@ impl State {
     /// The bar's **All tabs** toggle: search every terminal tab in the pane.
     pub fn terminal_search_toggle_all_tabs(&mut self) {
         self.sync_terminal_pane();
-        let search = &mut self.term.search;
+        let search = &mut self.terms.term.search;
         search.all_tabs = !search.all_tabs;
         self.refresh_terminal_search(true);
     }
 
     pub fn terminal_search_close(&mut self) {
-        let search = &mut self.term.search;
+        let search = &mut self.terms.term.search;
         search.open = false;
         search.focused = false;
         search.matches.clear();
         search.current = None;
         search.all_hits.clear();
         search.all_current = None;
-        self.status = StatusMessage::info(crate::i18n::tr("terminal.title"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal.title"));
     }
 
     pub fn terminal_search_query(&self) -> Option<&str> {
-        self.term.search.open.then(|| self.term.search.field.text())
+        self.terms
+            .term
+            .search
+            .open
+            .then(|| self.terms.term.search.field.text())
     }
 
     /// Step to the next (`forward`) or previous hit, wrapping, and scroll it into view.
     pub fn terminal_search_step(&mut self, forward: bool) {
-        if !self.term.search.open {
+        if !self.terms.term.search.open {
             return;
         }
         self.refresh_terminal_search(false);
-        if self.term.search.all_tabs {
-            let count = self.term.search.all_hits.len();
+        if self.terms.term.search.all_tabs {
+            let count = self.terms.term.search.all_hits.len();
             if count == 0 {
                 return;
             }
-            let next = match (self.term.search.all_current, forward) {
+            let next = match (self.terms.term.search.all_current, forward) {
                 (None, true) => 0,
                 (None, false) => count - 1,
                 (Some(index), true) => (index + 1) % count,
@@ -179,11 +183,11 @@ impl State {
             self.select_all_hit(next);
             return;
         }
-        let count = self.term.search.matches.len();
+        let count = self.terms.term.search.matches.len();
         if count == 0 {
             return;
         }
-        let next = match (self.term.search.current, forward) {
+        let next = match (self.terms.term.search.current, forward) {
             (None, true) => 0,
             (None, false) => count - 1,
             (Some(index), true) => (index + 1) % count,
@@ -193,27 +197,35 @@ impl State {
     }
 
     fn select_terminal_match(&mut self, index: usize) {
-        let Some(line) = self.term.search.matches.get(index).map(|hit| hit.line) else {
+        let Some(line) = self
+            .terms
+            .term
+            .search
+            .matches
+            .get(index)
+            .map(|hit| hit.line)
+        else {
             return;
         };
-        self.term.search.current = Some(index);
-        if let Some(session) = self.term.session.as_mut() {
+        self.terms.term.search.current = Some(index);
+        if let Some(session) = self.terms.term.session.as_mut() {
             session.reveal_line(line);
             let total = session.history_len() + usize::from(session.rows());
-            self.term.search.from_bottom = total.saturating_sub(line);
+            self.terms.term.search.from_bottom = total.saturating_sub(line);
         }
     }
 
     /// Make all-tabs hit `index` current, switching tabs when the hit lives in another tab.
     fn select_all_hit(&mut self, index: usize) {
-        let Some(chosen) = self.term.search.all_hits.get(index).cloned() else {
+        let Some(chosen) = self.terms.term.search.all_hits.get(index).cloned() else {
             return;
         };
-        let active = self.term.active_tab_index();
+        let active = self.terms.term.active_tab_index();
         if chosen.tab != active {
             self.terminal_select_tab_keep_search(chosen.tab);
         }
         let matches: Vec<TerminalMatch> = self
+            .terms
             .term
             .search
             .all_hits
@@ -226,11 +238,11 @@ impl State {
                 && hit.start_col == chosen.hit.start_col
                 && hit.end_col == chosen.hit.end_col
         });
-        let search = &mut self.term.search;
+        let search = &mut self.terms.term.search;
         search.matches = matches;
         search.all_current = Some(index);
         search.current = local;
-        if let Some(session) = self.term.session.as_mut() {
+        if let Some(session) = self.terms.term.session.as_mut() {
             session.reveal_line(chosen.hit.line);
             let total = session.history_len() + usize::from(session.rows());
             search.from_bottom = total.saturating_sub(chosen.hit.line);
@@ -249,15 +261,15 @@ impl State {
         reason = "one search refresh flow: active tab, all-tabs aggregate and hit selection share state"
     )]
     fn refresh_terminal_search_select(&mut self, jump: bool, select_all: Option<usize>) {
-        if !self.term.search.open {
+        if !self.terms.term.search.open {
             return;
         }
-        let query = self.term.search.field.text().to_owned();
-        let options = self.term.search.options;
-        let all_tabs = self.term.search.all_tabs;
-        let active_idx = self.term.active_tab_index();
-        let tab_total = self.term.tab_count();
-        let (active_matches, mut invalid) = match self.term.session.as_ref() {
+        let query = self.terms.term.search.field.text().to_owned();
+        let options = self.terms.term.search.options;
+        let all_tabs = self.terms.term.search.all_tabs;
+        let active_idx = self.terms.term.active_tab_index();
+        let tab_total = self.terms.term.tab_count();
+        let (active_matches, mut invalid) = match self.terms.term.session.as_ref() {
             Some(session) => match session.find_with(&query, options) {
                 Ok(matches) => (matches, false),
                 Err(_) => (Vec::new(), true),
@@ -272,6 +284,7 @@ impl State {
                 } else {
                     let stash = if strip < active_idx { strip } else { strip - 1 };
                     let Some(session) = self
+                        .terms
                         .term
                         .tabs
                         .get(stash)
@@ -301,19 +314,20 @@ impl State {
                 all_hits.clear();
             }
         }
-        let total_rows = self.term.session.as_ref().map_or(0, |session| {
+        let total_rows = self.terms.term.session.as_ref().map_or(0, |session| {
             session.history_len() + usize::from(session.rows())
         });
-        let top_line = self.term.session.as_ref().map_or(0, |session| {
+        let top_line = self.terms.term.session.as_ref().map_or(0, |session| {
             session.history_len().saturating_sub(session.view_offset())
         });
         let old_hit = self
+            .terms
             .term
             .search
             .all_current
-            .and_then(|index| self.term.search.all_hits.get(index).cloned());
-        let old_from_bottom = self.term.search.from_bottom;
-        let old_current = self.term.search.current;
+            .and_then(|index| self.terms.term.search.all_hits.get(index).cloned());
+        let old_from_bottom = self.terms.term.search.from_bottom;
+        let old_current = self.terms.term.search.current;
 
         let mut chosen_all: Option<usize> = None;
         let mut active_choice: Option<usize> = None;
@@ -405,7 +419,7 @@ impl State {
                 active_matches
             }
         } else if all_tabs && switched {
-            let active_now = self.term.active_tab_index();
+            let active_now = self.terms.term.active_tab_index();
             all_hits
                 .iter()
                 .filter(|entry| entry.tab == active_now)
@@ -417,7 +431,7 @@ impl State {
         let chosen_hit = chosen_all.and_then(|index| all_hits.get(index).cloned());
         let local_current = if all_tabs {
             chosen_hit.as_ref().and_then(|chosen| {
-                (chosen.tab == self.term.active_tab_index()).then(|| {
+                (chosen.tab == self.terms.term.active_tab_index()).then(|| {
                     matches_for_active.iter().position(|hit| {
                         hit.line == chosen.hit.line
                             && hit.start_col == chosen.hit.start_col
@@ -429,7 +443,7 @@ impl State {
             active_choice
         };
 
-        let search = &mut self.term.search;
+        let search = &mut self.terms.term.search;
         search.refreshed = Some(Instant::now());
         search.invalid = invalid;
         search.matches = matches_for_active;
@@ -438,14 +452,14 @@ impl State {
         search.all_current = chosen_all;
         if jump || select_all.is_some() {
             if let Some(hit) = chosen_hit {
-                if let Some(session) = self.term.session.as_mut() {
+                if let Some(session) = self.terms.term.session.as_mut() {
                     session.reveal_line(hit.hit.line);
                     let total = session.history_len() + usize::from(session.rows());
                     search.from_bottom = total.saturating_sub(hit.hit.line);
                 }
             } else if let Some(index) = local_current
                 && let Some(line) = search.matches.get(index).map(|hit| hit.line)
-                && let Some(session) = self.term.session.as_mut()
+                && let Some(session) = self.terms.term.session.as_mut()
             {
                 session.reveal_line(line);
                 let total = session.history_len() + usize::from(session.rows());
@@ -457,34 +471,35 @@ impl State {
     /// Called from the poll loop: new output may have moved or added hits.
     pub(super) fn refresh_search_on_output(&mut self) {
         let due = self
+            .terms
             .term
             .search
             .refreshed
             .is_none_or(|at| at.elapsed() >= REFRESH_EVERY);
-        if self.term.search.open && due && !self.term.search.field.is_empty() {
+        if self.terms.term.search.open && due && !self.terms.term.search.field.is_empty() {
             self.refresh_terminal_search(false);
         }
     }
 
     /// Keys while the bar is open. `true` when consumed.
     pub(crate) fn terminal_search_key(&mut self, key: &KeyInput) -> bool {
-        if !self.term.search.open {
+        if !self.terms.term.search.open {
             return false;
         }
         if matches!(key, KeyInput::Escape) {
             self.terminal_search_close();
             return true;
         }
-        let focused = self.term.search.focused;
+        let focused = self.terms.term.search.focused;
         let edited = match key {
             KeyInput::Enter | KeyInput::Down if focused => {
                 // Enter commits the query: step to the next hit and hand `n` / `N` the keys.
-                self.term.search.focused = false;
+                self.terms.term.search.focused = false;
                 self.terminal_search_step(true);
                 return true;
             }
             KeyInput::Newline | KeyInput::Up if focused => {
-                self.term.search.focused = false;
+                self.terms.term.search.focused = false;
                 self.terminal_search_step(false);
                 return true;
             }
@@ -506,35 +521,35 @@ impl State {
                     return true;
                 }
                 "/" | "i" => {
-                    self.term.search.focused = true;
+                    self.terms.term.search.focused = true;
                     return true;
                 }
                 _ => return true,
             },
             KeyInput::Text(text) => {
                 let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();
-                self.term.search.field.insert(&single_line)
+                self.terms.term.search.field.insert(&single_line)
             }
-            KeyInput::Backspace if focused => self.term.search.field.backspace(),
-            KeyInput::Delete if focused => self.term.search.field.delete_forward(),
+            KeyInput::Backspace if focused => self.terms.term.search.field.backspace(),
+            KeyInput::Delete if focused => self.terms.term.search.field.delete_forward(),
             KeyInput::Left if focused => {
-                self.term.search.field.move_left(false);
+                self.terms.term.search.field.move_left(false);
                 false
             }
             KeyInput::Right if focused => {
-                self.term.search.field.move_right(false);
+                self.terms.term.search.field.move_right(false);
                 false
             }
             KeyInput::Home if focused => {
-                self.term.search.field.move_line_start(false);
+                self.terms.term.search.field.move_line_start(false);
                 false
             }
             KeyInput::End if focused => {
-                self.term.search.field.move_line_end(false);
+                self.terms.term.search.field.move_line_end(false);
                 false
             }
             KeyInput::SelectAll if focused => {
-                self.term.search.field.select_all();
+                self.terms.term.search.field.select_all();
                 false
             }
             KeyInput::Paste | KeyInput::Copy | KeyInput::Cut => return true,

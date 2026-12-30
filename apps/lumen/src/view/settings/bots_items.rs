@@ -2,13 +2,12 @@
 //! pane with its note, status, assignee, due day, links, comments and activity.
 
 use crate::state::bots::{Item, ItemStatus};
-use crate::state::i18n::Arg;
 use crate::state::{Board, SettingsField};
 use crate::theme_tokens::{fg_u8, mix};
 use crate::view::i18n::{lang, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::bots_controls::{gated_button, who_label};
-use crate::view::settings::fields::{action_button, danger_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, destructive_action, named_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, controls_width, settings_action_row, settings_group_marker_desc,
@@ -17,9 +16,11 @@ use crate::view::settings::rows::{
 use crate::view::text::fit_text;
 use crate::view::theme::ALPHA_ROW_HOVER;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_text, muted,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, dim, edges,
+    fg_text, muted,
 };
 use crate::view::widgets::spacer;
+use lumen_i18n::Arg;
 
 pub(super) fn status_label(status: ItemStatus) -> String {
     tr(&format!("bots.item_status.{}", status.slug()))
@@ -119,9 +120,9 @@ fn items_board(state: &State, items: &[Item], cols: SettingsCols, kp: &str) -> V
                 row()
                     .size(Size::Fixed(card_w), Size::Fixed(ITEM_HEADER_H))
                     .align(Align::Center)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(
-                        El::text(label.clone(), FS_SMALL, fg_text())
+                        El::text(label, FS_SMALL, fg_text())
                             .semibold()
                             .fit_content()
                             .height(Size::Fixed(17.0)),
@@ -230,13 +231,13 @@ fn item_card(
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 6.0, 8.0, 6.0))
-        .gap(8.0)
+        .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             col()
                 .size(Size::Fixed(text_w), Size::Fixed(ITEM_CARD_H - 14.0))
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .justify(Justify::Center)
                 .child(
                     El::text(
@@ -257,7 +258,7 @@ fn item_card(
         .child(
             row()
                 .size(Size::Fixed(buttons_w), Size::Fixed(24.0))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .children(buttons),
         )
@@ -500,7 +501,7 @@ fn item_pane(state: &State, item: &Item, cols: SettingsCols, kp: &str, field_w: 
         "settings_a.bots_ui.remove_item",
         "This cannot be undone.",
         vec![
-            danger_button(
+            destructive_action(
                 state,
                 kp,
                 "bots.item.remove",

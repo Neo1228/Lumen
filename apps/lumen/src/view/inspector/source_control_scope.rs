@@ -5,15 +5,19 @@
 
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{ChangeScope, CommitRow, HistoryLoad, ScmMenu};
+use crate::theme_tokens::HAIRLINE;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_MICRO, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_text, muted};
+use crate::view::theme::{
+    FS_MICRO, FS_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
+    SPACE_XS, edges, fg_text, muted,
+};
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{hairline, hit_target, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of the scope row.
 pub(super) const SCOPE_H: f32 = 34.0;
@@ -106,8 +110,8 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
         let clear_hover = is_hovered(state, "scm.filter.clear");
         return row()
             .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
-            .padding(edges(12.0, 0.0, 12.0, 0.0))
-            .gap(4.0)
+            .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+            .gap(SPACE_XS)
             .align(Align::Center)
             .child(super::source_control_field::scm_filter_field(
                 state,
@@ -157,7 +161,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
             row()
                 .checked(open)
                 .size(Size::Fixed(shown_w + 4.0 + 12.0 + 2.0), Size::Fixed(24.0))
-                .padding(edges(2.0, 0.0, 2.0, 0.0))
+                .padding(edges(SPACE_2XS, 0.0, SPACE_2XS, 0.0))
                 .radius(RADIUS_MD)
                 .align(Align::Center)
                 .child(
@@ -171,7 +175,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
         // Right 10: the last tool's 24px target holds a 20px chip that sits 12px from the edge.
-        .padding(edges(10.0, 0.0, 10.0, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(0.0)
         .align(Align::Center)
         .child(trigger);
@@ -189,7 +193,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
                 })
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted())),
+                .child(El::icon(icons::svg(AppIcon::Close), ICON_MD, muted())),
         ));
     }
     if !count.is_empty() {
@@ -249,7 +253,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
 fn micro_row(width: f32, height: f32, text: El) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
         .child(text.size(Size::Fixed(width - 16.0), Size::Fixed(14.0)))
 }
@@ -266,7 +270,7 @@ fn item(
     let hovered = is_hovered(state, &key);
     let text_w = w - 8.0 - 22.0 - 8.0;
     let mut text = col()
-        .gap(1.0)
+        .gap(HAIRLINE)
         .size(Size::Fixed(text_w), Size::Fixed(ITEM_H - 8.0));
     text = text.child(
         El::text(
@@ -292,8 +296,8 @@ fn item(
                 .checked(selected)
                 .size(Size::Fixed(w - 8.0), Size::Fixed(ITEM_H))
                 .radius(RADIUS_SM)
-                .padding(edges(6.0, 4.0, 8.0, 4.0))
-                .gap(4.0)
+                .padding(edges(SPACE_SM, SPACE_XS, SPACE_MD, SPACE_XS))
+                .gap(SPACE_XS)
                 .align(Align::Start)
                 .child(if selected {
                     El::icon(icons::svg(AppIcon::Check), ICON_SM, fg_text())
@@ -306,7 +310,7 @@ fn item(
 }
 
 fn commit_detail(state: &State, commit: &CommitRow) -> String {
-    let when = crate::state::i18n::relative_time(lang(), commit.time, state.scm_depth().now_secs());
+    let when = lumen_i18n::relative_time(lang(), commit.time, state.scm_depth().now_secs());
     format!("{} · {} · {}", short(&commit.id), commit.author, when)
 }
 
@@ -368,7 +372,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
         .fill(t().popover)
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(4.0, 4.0, 4.0, 4.0))
+        .padding(edges(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS))
         .gap(0.0);
     for (key, title, detail, target) in [
         (
@@ -463,7 +467,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
                         .role("menuitem")
                         .size(Size::Fixed(w - 8.0), Size::Fixed(OLDER_H))
                         .radius(RADIUS_SM)
-                        .padding(edges(8.0, 0.0, 8.0, 0.0))
+                        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)
                         .child(
                             El::text(tr("scm.scope.older"), FS_SMALL, fg_text())

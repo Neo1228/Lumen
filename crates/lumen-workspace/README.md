@@ -12,7 +12,7 @@ Workspace-level services with no `State` coupling: fuzzy file index, git-worktre
 
 ## Dependencies
 
-`lumen-common`, `lumen-core`, `lumen-editor`, `serde`, `serde_json`, `sha2`, `thiserror`; dev: `lumen-core` with `test-support`. Also `ed25519-dalek`, `flate2`, `toml_edit`; Windows: `jiff-tzdb`.
+`lumen-i18n`, `lumen-common`, `lumen-core`, `lumen-editor`, `serde`, `serde_json`, `sha2`, `thiserror`; dev: `lumen-core` with `test-support`. Also `ed25519-dalek`, `flate2`, `toml_edit`; Windows: `jiff-tzdb`.
 
 ## Test
 

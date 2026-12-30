@@ -33,6 +33,7 @@ impl State {
         let answered = item(9_003, worker("verify"), "permission", "rm -rf target/debug");
         let now = self.store.clock.now();
         let mut external = self
+            .chat
             .approval
             .gate
             .external
@@ -70,6 +71,7 @@ impl State {
         let key = crate::approval_reading::approval_text_key(&command);
         {
             let mut external = self
+                .chat
                 .approval
                 .gate
                 .external

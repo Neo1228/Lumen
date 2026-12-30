@@ -45,7 +45,7 @@ impl State {
     pub fn history_cli_enabled_sources(&self) -> Vec<Source> {
         Source::ALL
             .into_iter()
-            .filter(|source| self.agent_history.prefs.allows(*source))
+            .filter(|source| self.fleet.agent_history.prefs.allows(*source))
             .collect()
     }
 
@@ -76,7 +76,7 @@ impl State {
     /// Cycle the source filter: all, then each enabled source.
     pub fn history_cli_cycle_source(&mut self) {
         let enabled = self.history_cli_enabled_sources();
-        let next = match self.agent_history.selected_source {
+        let next = match self.fleet.agent_history.selected_source {
             None => enabled.first().copied(),
             Some(current) => enabled
                 .iter()
@@ -84,18 +84,18 @@ impl State {
                 .and_then(|at| enabled.get(at + 1))
                 .copied(),
         };
-        self.agent_history.selected_source = next;
+        self.fleet.agent_history.selected_source = next;
     }
 
     pub fn history_cli_source(&self) -> Option<Source> {
-        self.agent_history.selected_source
+        self.fleet.agent_history.selected_source
     }
 
     /// Rows for the page: search hits while a query is typed, otherwise every scanned session,
     /// newest first. Honors the source filter.
     pub fn history_cli_rows(&self) -> Vec<CliSessionRow> {
-        let sessions = &self.agent_history.sessions;
-        let filter = self.agent_history.selected_source;
+        let sessions = &self.fleet.agent_history.sessions;
+        let filter = self.fleet.agent_history.selected_source;
         let row = |index: usize, meta: &SessionMeta, preview: String| CliSessionRow {
             index,
             source: meta.source,
@@ -111,7 +111,7 @@ impl State {
             messages: meta.message_count,
             preview,
         };
-        if self.agent_history.query.trim().is_empty() {
+        if self.fleet.agent_history.query.trim().is_empty() {
             let mut rows: Vec<CliSessionRow> = sessions
                 .iter()
                 .enumerate()
@@ -122,7 +122,8 @@ impl State {
             rows.truncate(MAX_ROWS);
             return rows;
         }
-        self.agent_history
+        self.fleet
+            .agent_history
             .hits
             .iter()
             .filter(|hit| filter.is_none_or(|source| hit.source == source))

@@ -35,13 +35,14 @@ fn add_long_session(state: &mut State, messages: usize, size: usize) -> String {
         updated: 1_000,
         unread: false,
     };
-    state.sessions.push(session);
+    state.chats.sessions.push(session);
     state.save();
     "long-1".into()
 }
 
 fn long_index(state: &State, id: &str) -> usize {
     state
+        .chats
         .sessions
         .iter()
         .position(|session| session.id == id)
@@ -56,11 +57,30 @@ fn stored_messages(dir: &Path, id: &str) -> usize {
 
 fn texts(state: &State, id: &str) -> Vec<String> {
     state
+        .chats
         .sessions
         .iter()
         .find(|s| s.id == id)
         .map(|s| s.messages.iter().map(|m| m.text.clone()).collect())
         .unwrap_or_default()
+}
+
+#[test]
+fn a_cold_session_still_counts_toward_usage_and_its_spend_limit() {
+    let (mut state, _dir) = fresh_state("cold-usage");
+    let id = add_long_session(&mut state, 60, 300);
+    let index = long_index(&state, &id);
+    let reply = &mut state.chats.sessions[index].messages[1];
+    reply.tokens = 100;
+    reply.cost_usd = 2.0;
+    reply.usage_detail = Some(Box::default());
+    state.save();
+    let before = state.all_chats_usage();
+    assert_eq!(state.evict_cold_transcripts(50, 60), 1);
+    assert_eq!(state.all_chats_usage(), before);
+    assert!((before.cost_usd - 2.0).abs() < 1e-9);
+    state.set_session_spend_limit(100);
+    assert!(state.spend_hold(long_index(&state, &id)));
 }
 
 #[test]
@@ -70,7 +90,10 @@ fn a_cold_session_leaves_memory_but_never_the_store() {
     let before = texts(&state, &id);
     assert_eq!(state.evict_cold_transcripts(50, 60), 1);
     let index = long_index(&state, &id);
-    assert!(state.sessions[index].messages.is_empty(), "stub is empty");
+    assert!(
+        state.chats.sessions[index].messages.is_empty(),
+        "stub is empty"
+    );
     assert!(state.is_cold(&id));
     assert_eq!(state.cold_message_count(&id), Some(60));
     assert!(
@@ -80,7 +103,7 @@ fn a_cold_session_leaves_memory_but_never_the_store() {
         "preview"
     );
     // Saves keep writing the whole transcript.
-    state.sessions[0].title = "Renamed active".into();
+    state.chats.sessions[0].title = "Renamed active".into();
     state.save();
     assert_eq!(stored_messages(&dir, &id), 60);
     assert!(state.is_cold(&id), "a save does not wake a cold session");
@@ -102,7 +125,7 @@ fn a_touched_cold_session_loads_back_before_it_is_saved() {
     assert_eq!(state.evict_cold_transcripts(50, 60), 1);
     let index = long_index(&state, &id);
     // A background result lands on the stub: the new message follows the loaded ones.
-    state.sessions[index]
+    state.chats.sessions[index]
         .messages
         .push(Msg::system("late note"));
     state.save();
@@ -114,7 +137,7 @@ fn a_touched_cold_session_loads_back_before_it_is_saved() {
     assert_eq!(stored_messages(&dir, &id), 61);
     // A rename (metadata only) also loads it back instead of saving a stub.
     assert_eq!(state.evict_cold_transcripts(50, 60), 1);
-    state.sessions[index].title = "Renamed".into();
+    state.chats.sessions[index].title = "Renamed".into();
     state.save();
     assert_eq!(stored_messages(&dir, &id), 61);
 }
@@ -139,14 +162,15 @@ fn another_window_writing_the_store_never_loses_a_cold_transcript() {
     {
         let mut other = State::new_with_data_dir(dir.join("data"));
         other.new_session();
-        other.sessions[0].title = "From another window".into();
+        other.chats.sessions[0].title = "From another window".into();
         other.save();
     }
-    state.sessions[0].title = "Mine".into();
+    state.chats.sessions[0].title = "Mine".into();
     state.save();
     assert_eq!(stored_messages(&dir, &id), 60, "transcript intact");
     assert!(
         state
+            .chats
             .sessions
             .iter()
             .any(|s| s.title == "From another window"),
@@ -166,7 +190,7 @@ fn an_external_edit_to_a_cold_transcript_loads_the_newer_copy() {
     {
         let mut other = State::new_with_data_dir(dir.join("data"));
         let index = long_index(&other, &id);
-        other.sessions[index]
+        other.chats.sessions[index]
             .messages
             .push(Msg::user("written elsewhere"));
         other.save();
@@ -187,7 +211,7 @@ fn an_external_delete_of_a_cold_transcript_removes_it_without_loading() {
     {
         let mut other = State::new_with_data_dir(dir.join("data"));
         let index = long_index(&other, &id);
-        other.sessions.remove(index);
+        other.chats.sessions.remove(index);
         other.save();
     }
     state.save();
@@ -211,7 +235,7 @@ fn deleting_a_cold_session_removes_its_spill_file() {
     };
     assert_eq!(spills(&dir), 1);
     let index = long_index(&state, &id);
-    state.sessions.remove(index);
+    state.chats.sessions.remove(index);
     state.save();
     assert_eq!(spills(&dir), 0);
     assert_eq!(stored_messages(&dir, &id), 0);
@@ -224,7 +248,11 @@ fn a_few_huge_messages_go_cold_by_size_not_count() {
     let id = add_long_session(&mut state, 10, 1024 * 1024);
     assert_eq!(state.evict_cold_transcripts(2_000, 60), 1);
     assert!(state.is_cold(&id));
-    assert!(state.sessions[long_index(&state, &id)].messages.is_empty());
+    assert!(
+        state.chats.sessions[long_index(&state, &id)]
+            .messages
+            .is_empty()
+    );
 }
 
 // ---- the workspace extensions read ----

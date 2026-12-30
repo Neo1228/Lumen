@@ -79,8 +79,8 @@ impl State {
     /// Open the command history picker with every finished command of this session.
     pub fn terminal_history_open(&mut self) {
         self.sync_terminal_pane();
-        let Some(session) = self.term.session.as_ref() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_terminal_is_running"));
+        let Some(session) = self.terms.term.session.as_ref() else {
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_terminal_is_running"));
             return;
         };
         // Newest first, one entry per distinct command line.
@@ -91,29 +91,29 @@ impl State {
                 commands.push(command);
             }
         }
-        self.term.search.open = false;
-        self.term.paste_prompt = None;
+        self.terms.term.search.open = false;
+        self.terms.term.paste_prompt = None;
         let picker = TerminalHistoryPicker {
             open: true,
             commands,
             ..Default::default()
         };
-        self.term.history = picker;
-        self.term.history.open = true;
+        self.terms.term.history = picker;
+        self.terms.term.history.open = true;
     }
 
     pub fn terminal_history_close(&mut self) {
-        self.term.history = TerminalHistoryPicker::default();
+        self.terms.term.history = TerminalHistoryPicker::default();
     }
 
     /// The picker overlay for the view.
     pub(super) fn terminal_history_view(&self) -> Option<HistoryPickerView> {
-        self.term.history.view()
+        self.terms.term.history.view()
     }
 
     /// Keys while the history picker is open. `true` when consumed.
     pub(crate) fn terminal_history_key(&mut self, key: &KeyInput) -> bool {
-        if !self.term.history.open {
+        if !self.terms.term.history.open {
             return false;
         }
         match key {
@@ -123,10 +123,11 @@ impl State {
             }
             KeyInput::Enter => {
                 let selected = self
+                    .terms
                     .term
                     .history
                     .filtered()
-                    .get(self.term.history.selected)
+                    .get(self.terms.term.history.selected)
                     .cloned();
                 self.terminal_history_close();
                 if let Some(command) = selected {
@@ -135,55 +136,55 @@ impl State {
                 true
             }
             KeyInput::Up => {
-                let total = self.term.history.filtered().len();
+                let total = self.terms.term.history.filtered().len();
                 if total > 0 {
-                    let selected = self.term.history.selected.min(total - 1);
-                    self.term.history.selected = (selected + total - 1) % total;
+                    let selected = self.terms.term.history.selected.min(total - 1);
+                    self.terms.term.history.selected = (selected + total - 1) % total;
                 }
                 true
             }
             KeyInput::Down => {
-                let total = self.term.history.filtered().len();
+                let total = self.terms.term.history.filtered().len();
                 if total > 0 {
-                    let selected = self.term.history.selected.min(total - 1);
-                    self.term.history.selected = (selected + 1) % total;
+                    let selected = self.terms.term.history.selected.min(total - 1);
+                    self.terms.term.history.selected = (selected + 1) % total;
                 }
                 true
             }
             KeyInput::Text(text) => {
                 let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();
-                self.term.history.field.insert(&single_line);
-                self.term.history.selected = 0;
+                self.terms.term.history.field.insert(&single_line);
+                self.terms.term.history.selected = 0;
                 true
             }
             KeyInput::Backspace => {
-                self.term.history.field.backspace();
-                self.term.history.selected = 0;
+                self.terms.term.history.field.backspace();
+                self.terms.term.history.selected = 0;
                 true
             }
             KeyInput::Delete => {
-                self.term.history.field.delete_forward();
-                self.term.history.selected = 0;
+                self.terms.term.history.field.delete_forward();
+                self.terms.term.history.selected = 0;
                 true
             }
             KeyInput::Left => {
-                self.term.history.field.move_left(false);
+                self.terms.term.history.field.move_left(false);
                 true
             }
             KeyInput::Right => {
-                self.term.history.field.move_right(false);
+                self.terms.term.history.field.move_right(false);
                 true
             }
             KeyInput::Home => {
-                self.term.history.field.move_line_start(false);
+                self.terms.term.history.field.move_line_start(false);
                 true
             }
             KeyInput::End => {
-                self.term.history.field.move_line_end(false);
+                self.terms.term.history.field.move_line_end(false);
                 true
             }
             KeyInput::SelectAll => {
-                self.term.history.field.select_all();
+                self.terms.term.history.field.select_all();
                 true
             }
             _ => true,
@@ -193,24 +194,25 @@ impl State {
     /// Paste a picked command at the prompt and run it (through broadcast when active).
     fn terminal_run_history_command(&mut self, command: &str) {
         let live = self
+            .terms
             .term
             .session
             .as_ref()
             .is_some_and(|session: &TerminalSession| !session.exited);
         if !live {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.terminal_exited_press_enter_to_restart",
             ));
             return;
         }
         self.terminal_paste_now(command);
         self.terminal_send(b"\r");
-        self.term.dirty = true;
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.terms.term.dirty = true;
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.ran_history_command_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                     &(crate::util::shorten(command, 60)),
                 )),
             )],

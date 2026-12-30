@@ -25,14 +25,17 @@ fn big_source() -> String {
 
 fn open(vim: bool) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(if vim { "latency-vim" } else { "latency-plain" });
-    fs::write(state.cwd.join("big.rs"), big_source()).expect("write fixture");
+    fs::write(state.ws.cwd.join("big.rs"), big_source()).expect("write fixture");
     state.set_vim_mode(vim);
     state.open_file("big.rs");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "big.rs")
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.path == "big.rs")
     });
     state.enter_edit_mode();
-    assert!(state.editor.is_some(), "{}", state.status);
+    assert!(state.code.editor.is_some(), "{}", state.status);
     (state, dir)
 }
 
@@ -60,8 +63,8 @@ fn editor_latency_on_a_large_file() {
         let mode = if vim { "vim" } else { "plain" };
         let (mut state, dir) = open(vim);
         // Put the caret in the middle of the file.
-        let middle = state.editor.as_ref().map_or(0, |e| e.text.len() / 2);
-        if let Some(editor) = state.editor.as_mut() {
+        let middle = state.code.editor.as_ref().map_or(0, |e| e.text.len() / 2);
+        if let Some(editor) = state.code.editor.as_mut() {
             editor.cursor = middle;
         }
         if vim {

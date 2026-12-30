@@ -6,7 +6,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::ToolNote;
-use crate::state::i18n::Arg;
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::chat::tools::{ToolPhase, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -18,6 +18,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// First line of a shell tool result (written by the shell tool, not UI text).
 const EXIT_PREFIX: &str = "exit code: "; // i18n-ignore
@@ -30,9 +31,9 @@ const MAX_SEARCH_HITS: usize = 8;
 /// Header row, line and padding heights.
 const HEADER_H: f32 = 28.0;
 const LINE_H: f32 = 16.0;
-const PAD_BOTTOM: f32 = 8.0;
+const PAD_BOTTOM: f32 = SPACE_MD;
 /// Space under the card.
-const GAP_BELOW: f32 = 6.0;
+const GAP_BELOW: f32 = SPACE_SM;
 /// Left indent: under the tool row's text, past its glyph.
 const INDENT: f32 = 20.0;
 
@@ -222,8 +223,8 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
         .fill(t().chat_code_surface)
         .border(t().chat_code_border, 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::xy(8.0, 8.0))
-        .gap(2.0);
+        .padding(Edges::xy(SPACE_MD, SPACE_MD))
+        .gap(SPACE_2XS);
     for (index, (title, url)) in parsed.hits.iter().enumerate() {
         let row_key = format!("tool.link.{key}.{index}");
         let hovered = is_hovered(state, &row_key);
@@ -241,7 +242,7 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
         } else {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(16.0))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(
                     El::text(title_shown, FS_SMALL, color)
@@ -315,7 +316,7 @@ pub(in crate::view) fn tool_card(
     let status_w = (text_width_px(&status_text, FS_TINY, true) + 1.0).ceil();
     let mut header = row()
         .size(Size::Fixed(card_w - 14.0), Size::Fixed(HEADER_H))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             El::text(status_text.clone(), FS_TINY, status_color)
@@ -350,7 +351,7 @@ pub(in crate::view) fn tool_card(
         .fill(inline_code())
         .border(t().chat_inline_code_border, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(12.0, 0.0, 0.0, 0.0))
+        .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
         .gap(0.0)
         .child(header);
     let body_color = if parsed.failed { red() } else { fg_body() };
@@ -370,7 +371,7 @@ pub(in crate::view) fn tool_card(
         };
         let toggle_key = format!("tool.full.toggle.{key}");
         let hovered = is_hovered(state, &toggle_key);
-        let detail_key = full_key.clone();
+        let detail_key = full_key;
         let label_w = (text_width_px(&label, FS_SMALL, true) + 1.0).ceil();
         let button = crate::view::widgets::press::Pressable::new(toggle_key, label.clone())
             .rest(if hovered {
@@ -383,7 +384,7 @@ pub(in crate::view) fn tool_card(
                     .checked(full)
                     .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
                     .radius(RADIUS_MD)
-                    .padding(edges(6.0, 0.0, 6.0, 0.0))
+                    .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
                     .align(Align::Center)
                     .child(
                         El::text(

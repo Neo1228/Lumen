@@ -3,23 +3,34 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
-use crate::state::i18n::Arg;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
+use crate::view::queue_panel::{Trays, first_page, page};
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{FS_CAPTION, FS_SMALL, edges, muted, red};
 use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 use lumen_provider::todo::TodoStatus;
 
 /// Height of one todo row.
-const ROW_H: f32 = 22.0;
+pub(in crate::view) const TODO_ROW_H: f32 = 22.0;
+/// The closed card and the 8 px under it.
+pub(in crate::view) const TODO_CLOSED_H: f32 = PAD_Y * 2.0 + HEADER_H + 8.0;
+/// Page keys of a list too long for the window.
+const PAGE_KEY: &str = "chat.todos.page.";
+
+/// Whether the list is open.
+pub(in crate::view) fn todo_expanded(state: &State) -> bool {
+    state.is_detail_expanded(EXPANDED_KEY)
+}
 /// Header line height (`px-3 py-2` around a 16px line).
 const HEADER_H: f32 = 32.0;
 /// Vertical padding of the panel card.
-const PAD_Y: f32 = 8.0;
+const PAD_Y: f32 = SPACE_MD;
 /// Detail key that expands the list.
 const EXPANDED_KEY: &str = "chat.todos.expanded";
 
@@ -67,27 +78,13 @@ fn status_glyph(status: TodoStatus) -> &'static str {
     }
 }
 
-/// Height the todo panel occupies in the chat flow (0 when the list is empty).
-pub(in crate::view) fn todo_panel_height(state: &State) -> f32 {
-    let count = state.todos().len();
-    if count == 0 {
-        return 0.0;
-    }
-    let rows = if state.is_detail_expanded(EXPANDED_KEY) {
-        count as f32
-    } else {
-        0.0
-    };
-    PAD_Y * 2.0 + HEADER_H + rows * ROW_H + 8.0
-}
-
-/// The panel card, or a zero-height spacer when there are no todos.
-pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
+/// The panel card as tall as `trays` allows, or a zero-height spacer when there are no todos.
+pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> El {
     let todos = state.todos();
-    if todos.is_empty() {
+    if todos.is_empty() || trays.todo_h <= 0.0 {
         return row().size(Size::Grow(1.0), Size::Fixed(0.0));
     }
-    let height = todo_panel_height(state);
+    let height = trays.todo_h;
     let done = todos
         .iter()
         .filter(|item| item.status == TodoStatus::Completed)
@@ -103,7 +100,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
         .fill(t().chat_composer_surface)
         .border(t().chat_composer_border, 1.0)
         .radius(RADIUS_CARD)
-        .padding(edges(12.0, PAD_Y, 12.0, PAD_Y))
+        .padding(edges(SPACE_XL, PAD_Y, SPACE_XL, PAD_Y))
         .gap(0.0);
     let progress = tr_args(
         "chat_agents.todo.progress",
@@ -117,7 +114,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
     let hovered = is_hovered(state, toggle_key);
     let progress_text = format!("{done}/{}", todos.len());
     let progress_w = text_width_px(&progress_text, FS_CAPTION, false).ceil() + 1.0;
-    let header = crate::view::widgets::press::Pressable::new(toggle_key, progress.clone())
+    let header = crate::view::widgets::press::Pressable::new(toggle_key, progress)
         .rest(if hovered {
             ghost_hover_fill()
         } else {
@@ -127,7 +124,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
             row()
                 .checked(expanded)
                 .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .padding(edges(0.0, 0.0, 0.0, 0.0))
                 .radius(RADIUS_SM)
                 .align(Align::Center)
@@ -169,8 +166,16 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
             |s: &mut State| s.toggle_details(EXPANDED_KEY.to_owned()),
         );
     card = card.child(header);
-    if expanded {
-        for item in todos {
+    if expanded && trays.todo_lines > 0 {
+        // A list longer than the window shows one page and a line that leads on.
+        let paged = trays.todo_lines < todos.len();
+        let per_page = trays.todo_lines - usize::from(paged);
+        let first = if paged {
+            (page(state, PAGE_KEY) * per_page).min((todos.len() - 1) / per_page * per_page)
+        } else {
+            0
+        };
+        for item in todos.iter().skip(first).take(per_page) {
             let glyph = status_glyph(item.status);
             let (color, text_color, medium) = match item.status {
                 TodoStatus::Completed | TodoStatus::Skipped => (muted(), muted(), false),
@@ -186,8 +191,8 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
             }
             card = card.child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                    .gap(6.0)
+                    .size(Size::Grow(1.0), Size::Fixed(TODO_ROW_H))
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .role("listitem")
                     .label(tr_args(
@@ -201,14 +206,53 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
                     .child(label),
             );
         }
+        if paged {
+            let next = first + per_page;
+            let label = if next < todos.len() {
+                tr_args("chat.queue.more", &[("n", Arg::Usize(todos.len() - next))])
+            } else {
+                tr("chat.queue.start")
+            };
+            let turn_page = page(state, PAGE_KEY) + 1;
+            let width = (text_width_px(&label, FS_SMALL, false).ceil() + 1.0).min(inner_w);
+            card = card.child(
+                crate::view::widgets::press::Pressable::new("chat.todos.more", label.clone())
+                    .rest(if is_hovered(state, "chat.todos.more") {
+                        ghost_hover_fill()
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .build(
+                        row()
+                            .size(Size::Fixed(width), Size::Fixed(TODO_ROW_H))
+                            .radius(RADIUS_SM)
+                            .align(Align::Center)
+                            .child(
+                                El::text(label, FS_SMALL, muted())
+                                    .size(Size::Fixed(width), Size::Fixed(16.0)),
+                            ),
+                        move |s: &mut State| {
+                            if next < todos_len(s) {
+                                s.toggle_details(format!("{PAGE_KEY}{turn_page}"));
+                            } else {
+                                first_page(s, PAGE_KEY);
+                            }
+                        },
+                    ),
+            );
+        }
     }
     row()
         .key("chat.todo_slot")
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(0.0, 0.0, 0.0, 8.0))
+        .padding(edges(0.0, 0.0, 0.0, SPACE_MD))
         .align(Align::Start)
         .justify(Justify::Center)
         .child(card)
+}
+
+fn todos_len(state: &State) -> usize {
+    state.todos().len()
 }
 
 fn status_word(status: TodoStatus) -> String {

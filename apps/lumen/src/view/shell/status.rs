@@ -4,12 +4,13 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, format_tokens, text_width_px, text_width_px_weight};
+use crate::view::theme::ICON_2XL;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{
     ALPHA_HOVER, FS_3XS, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_SM, STATUS_H, dim, edges,
@@ -17,14 +18,15 @@ use crate::view::theme::{
 };
 use crate::view::theme::{ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP, RADIUS_LG};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// `px-3.5` of the reference status bar.
 const BAR_PAD: f32 = 14.0;
 /// Gap inside the right strip (`gap-3` minus the buttons' own horizontal padding).
 const SEG_GAP: f32 = 4.0;
 /// Icon-only segment button: 24x24 pointer target centered in the 24px bar.
-const ICON_BTN: f32 = 24.0;
-const SEG_ICON: f32 = 12.0;
+const ICON_BTN: f32 = ICON_2XL;
+const SEG_ICON: f32 = ICON_SM;
 const CHIP_H: f32 = 24.0;
 const CHIP_PAD: f32 = 4.0;
 const CHIP_GAP: f32 = 4.0;
@@ -67,13 +69,34 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
     {
         return Some(percent(used.round() as i64));
     }
-    if state.total_tokens() > 0 {
-        return Some(tr_args(
+    session_usage_text(state)
+}
+
+/// The session's own reading, tokens and cost: the status bar's fallback when no provider limit
+/// is known. "0 · $0.00" says nothing, so it waits for the first use.
+pub(in crate::view) fn session_usage_text(state: &State) -> Option<String> {
+    (state.total_tokens() > 0 || state.total_cost() > 0.0).then(|| {
+        tr_args(
             "shell_ux.header.session",
-            &[("usage", Arg::Str(&format_tokens(state.total_tokens())))],
-        ));
-    }
-    None
+            &[(
+                "usage",
+                Arg::Str(&format!(
+                    "{} · ${:.2}",
+                    format_tokens(state.total_tokens()),
+                    state.total_cost()
+                )),
+            )],
+        )
+    })
+}
+
+/// Whether the status bar is showing [`session_usage_text`], so the header need not repeat it.
+pub(in crate::view) fn status_shows_session(state: &State) -> bool {
+    let prefs = state.pane_prefs();
+    prefs.status_bar_visible
+        && prefs.status_show_usage
+        && provider_usage(state).is_empty()
+        && usage_status_text(state) == session_usage_text(state)
 }
 
 /// Tooltip line for the usage segment (provider, headers and totals).
@@ -100,7 +123,7 @@ pub(in crate::view) fn usage_status_tooltip(state: &State) -> String {
             ],
         ));
     }
-    if state.total_tokens() > 0 {
+    if state.total_tokens() > 0 && !status_shows_session(state) {
         parts.push(tr_args(
             "shell.status.tokens_total",
             &[(
@@ -116,7 +139,7 @@ pub(in crate::view) fn usage_status_tooltip(state: &State) -> String {
     parts.join(" · ")
 }
 
-fn chip_w(text: &str, icon: bool, gap: f32) -> f32 {
+fn segment_w(text: &str, icon: bool, gap: f32) -> f32 {
     let icon_w = if icon { SEG_ICON + gap } else { 0.0 };
     (2.0 * CHIP_PAD + icon_w + text_width_px(text, FS_TINY, false) + 1.0).ceil()
 }
@@ -160,7 +183,7 @@ fn icon_button(
 
 /// Icon + text segment: 24px high chip with 12px leading glyph and 11px text.
 #[allow(clippy::too_many_arguments)]
-fn chip_button(
+fn segment_toggle(
     state: &State,
     key: &str,
     svg: Option<&'static str>,
@@ -173,7 +196,7 @@ fn chip_button(
     let hovered = is_hovered(state, key);
     let lit = hovered || active;
     let gap = if medium { 6.0 } else { CHIP_GAP };
-    let w = chip_w(text, svg.is_some(), gap).max(if svg.is_some() && text.is_empty() {
+    let w = segment_w(text, svg.is_some(), gap).max(if svg.is_some() && text.is_empty() {
         ICON_BTN
     } else {
         0.0
@@ -281,8 +304,8 @@ fn attention_pill(state: &State) -> Option<El> {
                 Size::Fixed(CHIP_H),
             )
             .radius(RADIUS_LG)
-            .padding(Edges::xy(6.0, 0.0))
-            .gap(4.0)
+            .padding(Edges::xy(SPACE_SM, 0.0))
+            .gap(SPACE_XS)
             .align(Align::Center)
             .fill(if hovered {
                 fg_u8(ALPHA_TINT)
@@ -318,12 +341,7 @@ fn provider_usage(state: &State) -> Vec<(String, String)> {
 }
 
 fn provider_icon(provider: &str) -> &'static str {
-    match provider {
-        "claude" => include_str!("../../../../../assets/brand-icons/claude.svg"),
-        "codex" => include_str!("../../../../../assets/brand-icons/openai.svg"),
-        "gemini" => include_str!("../../../../../assets/brand-icons/gemini.svg"),
-        _ => nav_icons::GAUGE,
-    }
+    crate::view::brand_marks::brand_glyph(provider).map_or(nav_icons::GAUGE, |(svg, _)| svg)
 }
 
 /// "Used", one chip per provider and a refresh button. A narrow window drops the word.
@@ -352,7 +370,7 @@ fn usage_strip(state: &State, providers: &[(String, String)], width: f32) -> El 
                 Arg::Str(&[provider.as_str(), text.as_str()].join(" ")),
             )],
         );
-        strip = strip.child(chip_button(
+        strip = strip.child(segment_toggle(
             state,
             &format!("status.usage.{provider}"),
             Some(provider_icon(provider)),
@@ -396,7 +414,7 @@ fn plugin_chips(state: &State, mut bar: El, right: bool) -> El {
             ],
         );
         let (plugin, command) = (item.plugin.clone(), item.command.clone());
-        bar = bar.child(chip_button(
+        bar = bar.child(segment_toggle(
             state,
             &key,
             Some(icons::svg(icon)),
@@ -459,7 +477,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     {
         let on = state.nav_overlay() == NavOverlay::Usage;
         let label = tr_args("shell.status.usage", &[("text", Arg::Str(&text))]);
-        bar = bar.child(chip_button(
+        bar = bar.child(segment_toggle(
             state,
             "status.usage",
             Some(nav_icons::GAUGE),
@@ -613,7 +631,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     let port_count = state.port_count();
     let port_text = port_count.to_string();
     let ports_on = state.nav_overlay() == NavOverlay::Ports;
-    bar = bar.child(chip_button(
+    bar = bar.child(segment_toggle(
         state,
         "status.ports",
         Some(icons::svg(AppIcon::Plug)),
@@ -625,7 +643,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     ));
     let ssh_hosts = state.remote_hosts().len();
     if ssh_hosts > 0 {
-        bar = bar.child(chip_button(
+        bar = bar.child(segment_toggle(
             state,
             "status.ssh",
             Some(icons::svg(AppIcon::Server)),
@@ -636,18 +654,21 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
             |s: &mut State| s.toggle_ssh_panel(),
         ));
     }
-    let account_name = state.account_active_name();
-    bar = bar.child(icon_button(
-        state,
-        "status.accounts",
-        nav_icons::USER_ROUND,
-        tr_args(
-            "shell.status.accounts",
-            &[("name", Arg::Str(&account_name))],
-        ),
-        state.nav_overlay() == NavOverlay::Accounts,
-        |s: &mut State| s.toggle_accounts_panel(),
-    ));
+    // The rail's profile avatar opens the same panel; without the rail this is the way in.
+    if state.layout_widths().rail <= 0.0 {
+        let account_name = state.account_active_name();
+        bar = bar.child(icon_button(
+            state,
+            "status.accounts",
+            nav_icons::USER_ROUND,
+            tr_args(
+                "shell.status.accounts",
+                &[("name", Arg::Str(&account_name))],
+            ),
+            state.nav_overlay() == NavOverlay::Accounts,
+            |s: &mut State| s.toggle_accounts_panel(),
+        ));
+    }
     if let Some(pill) = attention_pill(state) {
         bar = bar.child(pill);
     }

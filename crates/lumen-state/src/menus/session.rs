@@ -6,8 +6,8 @@ use lumen_core::tabs::TabKind;
 
 use crate::State;
 use crate::input::layers::TEXT_MENU;
-use crate::menu_nav::{MenuLevels, MenuNav, MenuOutcome, NavConfig, NavItem, NavKey};
 use crate::types::{ContextMenuState, FocusArea, PickerKind};
+use lumen_keymap::menu_nav::{MenuLevels, MenuNav, MenuOutcome, NavConfig, NavItem, NavKey};
 
 use super::MenuEntry;
 
@@ -40,20 +40,24 @@ impl State {
         FocusSnapshot {
             area: self.focus(),
             group: self.focused_group(),
-            center: self.bench.center().clone(),
+            center: self.layout.bench.center().clone(),
         }
     }
 
     pub(crate) fn restore_focus(&mut self, snapshot: FocusSnapshot) {
         // The popup may have switched the centre pane; bring back what it covered.
-        if self.bench.center() != &snapshot.center && self.bench.contains(&snapshot.center) {
-            self.bench.show_in_primary(snapshot.center.clone());
+        if self.layout.bench.center() != &snapshot.center
+            && self.layout.bench.contains(&snapshot.center)
+        {
+            self.layout.bench.show_in_primary(snapshot.center.clone());
             self.apply_active_tab();
         }
         self.set_focus(snapshot.area);
         // The group may have closed while the popup was open.
-        if !self.bench.focus_group(snapshot.group) {
-            self.bench.focus_group(lumen_core::dock::PRIMARY_GROUP);
+        if !self.layout.bench.focus_group(snapshot.group) {
+            self.layout
+                .bench
+                .focus_group(lumen_core::dock::PRIMARY_GROUP);
         }
     }
 
@@ -113,31 +117,31 @@ impl State {
         text_field: bool,
     ) -> bool {
         // Asking again from inside the open menu (Menu key on one of its rows) keeps it.
-        if self.context_menu.is_some() && key.is_some_and(|key| key.starts_with("context.")) {
+        if self.frame.context_menu.is_some() && key.is_some_and(|key| key.starts_with("context.")) {
             return true;
         }
         self.menu_refused_by_dialog(key, text_field) || self.browser_context(x, y)
     }
 
     fn show_context_menu(&mut self, x: f32, y: f32, key: Option<String>) {
-        self.menu.levels = MenuLevels::default();
-        self.extents.reset_menu();
-        self.menu.context_return = Some(self.focus_snapshot());
+        self.frame.menu.levels = MenuLevels::default();
+        self.layout.extents.reset_menu();
+        self.frame.menu.context_return = Some(self.focus_snapshot());
         self.load_agent_sessions();
         self.terminal_context_opened(x, y, key.as_deref());
         let key = key.map(|key| self.stable_menu_key(&key));
-        self.context_menu = Some(ContextMenuState { x, y, key });
+        self.frame.context_menu = Some(ContextMenuState { x, y, key });
     }
 
     /// Open the menu of element `key` at `(x, y)` without any of the click routing of
     /// [`Self::handle_context`].
     pub(crate) fn open_context_menu_at(&mut self, x: f32, y: f32, key: &str) {
-        self.menu.levels = MenuLevels::default();
-        self.extents.reset_menu();
-        self.menu.context_return = Some(self.focus_snapshot());
+        self.frame.menu.levels = MenuLevels::default();
+        self.layout.extents.reset_menu();
+        self.frame.menu.context_return = Some(self.focus_snapshot());
         self.load_agent_sessions();
         let key = self.stable_menu_key(key);
-        self.context_menu = Some(ContextMenuState {
+        self.frame.context_menu = Some(ContextMenuState {
             x,
             y,
             key: Some(key),
@@ -146,18 +150,18 @@ impl State {
 
     /// The Projects header's "+": add a project or create a workspace, under the pointer.
     pub fn open_projects_add_menu(&mut self) {
-        let (px, py) = self.pointer;
+        let (px, py) = self.frame.pointer;
         self.open_context_menu_at(px, py + 12.0, "section.workspaces.toggle");
     }
 
     /// Open the menu of the inspector tabs that did not fit (`hidden`: stored tab names, with
     /// `checks` for the checks panel), under the inspector's activity bar.
     pub fn open_inspector_tabs_menu(&mut self, hidden: &[&str]) {
-        let left = self.viewport.0 - self.layout_widths().inspector;
+        let left = self.layout.viewport.0 - self.layout_widths().inspector;
         // The menu hangs from its button by the right edge: `x` is that edge, and the view
         // subtracts the menu width. A key press has no pointer in the bar, so the edge is the
         // window's (the view clamps it).
-        let (px, py) = self.pointer;
+        let (px, py) = self.frame.pointer;
         let (x, y) = if px >= left && py > 0.0 && py < 72.0 {
             (px + 14.0, py + 18.0)
         } else {
@@ -173,9 +177,9 @@ impl State {
 
     /// Close the menu and give focus back to where it was before it opened.
     pub fn close_context_menu(&mut self) {
-        self.context_menu = None;
-        self.menu.levels = MenuLevels::default();
-        if let Some(snapshot) = self.menu.context_return.take() {
+        self.frame.context_menu = None;
+        self.frame.menu.levels = MenuLevels::default();
+        if let Some(snapshot) = self.frame.menu.context_return.take() {
             self.restore_focus(snapshot);
         }
     }
@@ -184,6 +188,7 @@ impl State {
     /// command key (new session, command palette, ...) continue to the usual routing.
     pub(crate) fn context_menu_key(&mut self, key: &KeyInput) -> bool {
         let Some(menu_key) = self
+            .frame
             .context_menu
             .as_ref()
             .map(|menu| menu.key.clone().unwrap_or_default())
@@ -199,7 +204,12 @@ impl State {
         let rows = self.context_menu_entries(&menu_key);
         let now = self.store.clock.now();
         for nav_key in nav_keys {
-            match self.menu.levels.press(nav_key, &rows, NavConfig::MENU, now) {
+            match self
+                .frame
+                .menu
+                .levels
+                .press(nav_key, &rows, NavConfig::MENU, now)
+            {
                 MenuOutcome::Close => {
                     self.close_context_menu();
                     break;
@@ -222,6 +232,7 @@ impl State {
     /// (the highlight follows the pointer and the keyboard continues from there).
     pub(crate) fn menu_pointer_over(&mut self, hovered: Option<&str>) {
         let Some(menu_key) = self
+            .frame
             .context_menu
             .as_ref()
             .map(|menu| menu.key.clone().unwrap_or_default())
@@ -233,7 +244,7 @@ impl State {
         };
         let rows = self.context_menu_entries(&menu_key);
         let mut level_rows: &[MenuEntry] = &rows;
-        let active = self.menu.levels.active_path();
+        let active = self.frame.menu.levels.active_path();
         for parent in 0..level {
             match active
                 .get(parent)
@@ -249,7 +260,7 @@ impl State {
             .get(index)
             .is_some_and(|row| row.enabled && NavItem::enabled(row))
         {
-            self.menu.levels.set_active_at(level, index);
+            self.frame.menu.levels.set_active_at(level, index);
             // Hovering a submenu trigger opens its submenu, as menus do with a pointer.
             if level_rows
                 .get(index)
@@ -257,6 +268,7 @@ impl State {
             {
                 let now = self.store.clock.now();
                 let _ = self
+                    .frame
                     .menu
                     .levels
                     .press(NavKey::Right, &rows, NavConfig::MENU, now);
@@ -266,17 +278,17 @@ impl State {
 
     /// Remember where focus is before a picker takes it.
     pub(crate) fn remember_picker_invoker(&mut self) {
-        if self.picker == PickerKind::None {
-            self.menu.picker_return = Some(self.focus_snapshot());
+        if self.palette.picker == PickerKind::None {
+            self.frame.menu.picker_return = Some(self.focus_snapshot());
         }
     }
 
     /// Close the picker without a choice and return focus to where it opened from.
     pub(crate) fn dismiss_picker(&mut self) {
-        self.picker = PickerKind::None;
-        self.fields.picker.set_preedit("");
-        self.picker_query.clear();
-        if let Some(snapshot) = self.menu.picker_return.take() {
+        self.palette.picker = PickerKind::None;
+        self.composer.fields.picker.set_preedit("");
+        self.palette.picker_query.clear();
+        if let Some(snapshot) = self.frame.menu.picker_return.take() {
             self.restore_focus(snapshot);
         }
     }

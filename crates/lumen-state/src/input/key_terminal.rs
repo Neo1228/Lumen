@@ -106,6 +106,7 @@ impl State {
             }
             KeyInput::Copy if exited => {
                 if self
+                    .terms
                     .term
                     .session
                     .as_ref()
@@ -126,7 +127,7 @@ impl State {
             if matches!(key, KeyInput::Enter) {
                 self.terminal_restart();
             } else {
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.terminal_exited_press_enter_to_restart",
                 ));
             }
@@ -135,7 +136,7 @@ impl State {
         match key {
             // A live shell owns Escape (vim, less, fzf); only an exited one leaves to chat.
             KeyInput::Escape if !exited => {
-                if self.worker_sheet.is_some() {
+                if self.fleet.worker_sheet.is_some() {
                     self.close_worker_sheet();
                 } else {
                     self.terminal_send(b"\x1b");
@@ -149,11 +150,11 @@ impl State {
             }
             KeyInput::Text(text) => self.terminal_text(text),
             // An IME composition is drawn at the cursor; the committed text arrives as `Text`.
-            KeyInput::Preedit(text) => self.term.preedit.clone_from(text),
+            KeyInput::Preedit(text) => self.terms.term.preedit.clone_from(text),
             KeyInput::Stop => self.terminal_send(b"\x03"),
             KeyInput::Cut | KeyInput::Undo | KeyInput::Redo => {
                 self.status =
-                    StatusMessage::error(crate::i18n::tr("state.msg.not_available_in_terminal"));
+                    StatusMessage::error(lumen_i18n::tr("state.msg.not_available_in_terminal"));
             }
             KeyInput::Copy => self.terminal_copy_or_interrupt(),
             // Paste arrives as `Text`; the chord itself does nothing.
@@ -169,7 +170,13 @@ impl State {
     /// Encode `key` for the program's current modes and send it.
     fn terminal_send_key(&mut self, key: Key, mods: Mods) {
         self.terminal_snap_to_bottom();
-        let Some(modes) = self.term.session.as_ref().map(|session| session.modes()) else {
+        let Some(modes) = self
+            .terms
+            .term
+            .session
+            .as_ref()
+            .map(|session| session.modes())
+        else {
             return;
         };
         let quirk = match key {
@@ -221,7 +228,7 @@ impl State {
         if cfg!(target_os = "macos")
             && let (ChordKey::Left | ChordKey::Right, false, false, true) =
                 (chord.key, mods.shift, mods.alt, mods.cmd)
-            && let Some(modes) = self.term.session.as_ref().map(|s| s.modes())
+            && let Some(modes) = self.terms.term.session.as_ref().map(|s| s.modes())
             && let Some(bytes) = self
                 .active_agent_keys()
                 .cmd_arrow(chord.key == ChordKey::Left, &modes)
@@ -230,6 +237,7 @@ impl State {
             return true;
         }
         let alt_screen = self
+            .terms
             .term
             .session
             .as_ref()
@@ -277,8 +285,8 @@ impl State {
     pub fn handle_raw_chord(&mut self, chord: RawChord) -> bool {
         self.note_user_input();
         self.sync_terminal_pane();
-        if self.context_menu.is_some()
-            || self.focused_seam.is_some()
+        if self.frame.context_menu.is_some()
+            || self.layout.focused_seam.is_some()
             || !self.terminal_input_active()
         {
             return false;
@@ -300,6 +308,7 @@ impl State {
                     }
                     'c' => {
                         if self
+                            .terms
                             .term
                             .session
                             .as_ref()
@@ -356,7 +365,8 @@ impl State {
     /// Rows of one page of scrolling.
     fn terminal_page_rows(&self) -> i32 {
         i32::from(
-            self.term
+            self.terms
+                .term
                 .session
                 .as_ref()
                 .map_or(1, |session| session.rows().saturating_sub(1).max(1)),
@@ -403,7 +413,7 @@ impl State {
 
     /// Jump to the oldest (`top`) or newest output.
     fn terminal_scroll_edge(&mut self, top: bool) -> bool {
-        if let Some(session) = self.term.session.as_mut() {
+        if let Some(session) = self.terms.term.session.as_mut() {
             if top {
                 session.scroll_to_top();
             } else {

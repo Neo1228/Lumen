@@ -191,26 +191,27 @@ impl State {
     /// The notes listed in the inspector (newest first).
     #[must_use]
     pub fn notes(&self) -> &[NoteEntry] {
-        &self.notes.entries
+        &self.ws.notes.entries
     }
 
     /// Where the workspace's notes live.
     #[must_use]
     pub fn notes_dir(&self) -> PathBuf {
-        self.cwd.join(NOTES_DIR)
+        self.ws.cwd.join(NOTES_DIR)
     }
 
     /// Whether a note is shown with the side-by-side Markdown preview.
     #[must_use]
     pub fn notes_split(&self) -> bool {
-        self.notes.split
+        self.ws.notes.split
     }
 
     /// True while the open viewer file is a workspace note and the split preview is on.
     #[must_use]
     pub fn note_split_active(&self) -> bool {
-        self.notes.split
+        self.ws.notes.split
             && self
+                .preview
                 .viewer
                 .as_ref()
                 .is_some_and(|viewer| !viewer.is_binary && is_note_path(&viewer.path))
@@ -218,7 +219,7 @@ impl State {
 
     /// Re-read `.lumen/notes` for the current workspace.
     pub fn refresh_notes(&mut self) {
-        if self.headless {
+        if self.host.headless {
             return;
         }
         let dir = self.notes_dir();
@@ -262,52 +263,55 @@ impl State {
                 .then_with(|| a.file.cmp(&b.file))
         });
         entries.truncate(MAX_NOTES);
-        self.notes.entries = entries;
-        self.notes.loaded_for = Some(self.cwd.clone());
-        self.notes.dir_stamp = dir_stamp(&dir);
+        self.ws.notes.entries = entries;
+        self.ws.notes.loaded_for = Some(self.ws.cwd.clone());
+        self.ws.notes.dir_stamp = dir_stamp(&dir);
     }
 
     /// Per-tick housekeeping: refresh the list when the workspace or notes folder changed, and
     /// enter edit mode once a note opened for editing has loaded into the viewer.
     pub(crate) fn poll_notes(&mut self) -> bool {
-        if self.headless {
+        if self.host.headless {
             return false;
         }
         let mut changed = false;
         let dir = self.notes_dir();
-        if self.notes.loaded_for.as_deref() != Some(self.cwd.as_path())
-            || self.notes.dir_stamp != dir_stamp(&dir)
+        if self.ws.notes.loaded_for.as_deref() != Some(self.ws.cwd.as_path())
+            || self.ws.notes.dir_stamp != dir_stamp(&dir)
         {
             self.refresh_notes();
             changed = true;
         }
         let open_stamp = self
+            .preview
             .viewer
             .as_ref()
             .filter(|viewer| is_note_path(&viewer.path))
             .and_then(|viewer| {
-                file_stamp(&self.cwd.join(&viewer.path))
+                file_stamp(&self.ws.cwd.join(&viewer.path))
                     .map(|(nanos, size)| (viewer.path.clone(), nanos, size))
             });
         if let Some(key) = open_stamp
-            && self.notes.viewer_stamp.as_ref() != Some(&key)
+            && self.ws.notes.viewer_stamp.as_ref() != Some(&key)
         {
-            self.notes.viewer_stamp = Some(key);
+            self.ws.notes.viewer_stamp = Some(key);
             self.refresh_notes();
             changed = true;
         }
-        if let Some(pending) = self.notes.pending_edit.clone()
+        if let Some(pending) = self.ws.notes.pending_edit.clone()
             && self
+                .preview
                 .viewer
                 .as_ref()
                 .is_some_and(|viewer| viewer.path == pending && !viewer.is_binary)
         {
-            self.notes.pending_edit = None;
-            if !self.edit_mode {
+            self.ws.notes.pending_edit = None;
+            if !self.code.edit_mode {
                 self.enter_edit_mode();
             }
-            if std::mem::take(&mut self.notes.pending_title)
+            if std::mem::take(&mut self.ws.notes.pending_title)
                 && let Some(range) = self
+                    .code
                     .editor
                     .as_ref()
                     .and_then(|editor| heading_range(&editor.text))
@@ -321,14 +325,14 @@ impl State {
 
     /// Show the Notes tab of the inspector (closing a clean viewer so the list is visible).
     pub fn show_notes(&mut self) {
-        if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(crate::i18n::tr(
+        if self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.save_or_discard_the_editor_buffer_before_leaving_the_file_viewer",
             ));
             self.set_inspector_tab(InspectorTab::Notes);
             return;
         }
-        if self.viewer.is_some() {
+        if self.preview.viewer.is_some() {
             self.close_viewer();
         }
         self.refresh_notes();
@@ -337,35 +341,32 @@ impl State {
 
     /// Toggle the side-by-side Markdown preview for notes.
     pub fn toggle_notes_split(&mut self) {
-        let next = !self.notes.split;
+        let next = !self.ws.notes.split;
         self.set_notes_split(next);
     }
 
     pub fn set_notes_split(&mut self, on: bool) {
-        self.notes.split = on;
+        self.ws.notes.split = on;
         self.status = StatusMessage::info(if on {
-            crate::i18n::tr("state.msg.notes_preview_split_on")
+            lumen_i18n::tr("state.msg.notes_preview_split_on")
         } else {
-            crate::i18n::tr("state.msg.notes_preview_split_off")
+            lumen_i18n::tr("state.msg.notes_preview_split_off")
         });
     }
 
     /// Create a new markdown note in `.lumen/notes` and open it in the editor.
     pub fn new_note(&mut self) -> Option<String> {
-        if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(crate::i18n::tr(
+        if self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.save_or_discard_the_editor_buffer_before_creating_another_note",
             ));
             return None;
         }
         let dir = self.notes_dir();
         if let Err(err) = fs::create_dir_all(&dir) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_notes_folder_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return None;
         }
@@ -378,12 +379,9 @@ impl State {
         }
         let path = dir.join(&name);
         if let Err(err) = lumen_core::fsutil::write_atomic(&path, NEW_NOTE_BODY) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_note_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return None;
         }
@@ -395,26 +393,26 @@ impl State {
 
     /// Rename a note: its name is its first heading, so open it with that text selected.
     pub fn rename_note(&mut self, file: &str) {
-        self.notes.pending_title = true;
+        self.ws.notes.pending_title = true;
         if self.open_note(file) {
-            self.status = StatusMessage::info(crate::i18n::tr("fixup.notes.rename_hint"));
+            self.status = StatusMessage::info(lumen_i18n::tr("fixup.notes.rename_hint"));
         } else {
-            self.notes.pending_title = false;
+            self.ws.notes.pending_title = false;
         }
     }
 
     /// Open an existing note from the notes folder by file name.
     pub fn open_note(&mut self, file: &str) -> bool {
         let Some(clean) = clean_note_file(file) else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.unknown_note"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.unknown_note"));
             return false;
         };
         if !fs::symlink_metadata(self.notes_dir().join(clean)).is_ok_and(|meta| meta.is_file()) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.note_not_found_clean",
                 &[(
                     "clean",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&clean)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&clean)),
                 )],
             ));
             return false;
@@ -425,18 +423,19 @@ impl State {
     }
 
     fn open_note_file(&mut self, rel: &str) {
-        if self.editor.as_ref().is_some_and(|editor| editor.dirty)
+        if self.code.editor.as_ref().is_some_and(|editor| editor.dirty)
             && self
+                .preview
                 .viewer
                 .as_ref()
                 .is_some_and(|viewer| viewer.path != rel)
         {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.save_or_discard_the_editor_buffer_before_opening_another_note",
             ));
             return;
         }
-        self.notes.pending_edit = Some(rel.to_owned());
+        self.ws.notes.pending_edit = Some(rel.to_owned());
         self.reveal_inspector();
         self.set_focus(FocusArea::Files);
         self.open_file(rel);
@@ -452,8 +451,8 @@ mod tests {
     use super::*;
     use crate::State;
 
-    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-notes", name)
+    fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-notes", name)
     }
 
     #[test]

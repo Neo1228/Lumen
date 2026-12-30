@@ -2,6 +2,7 @@ use crate::instances::{ICON_VERTEX_FLOATS, round_clip_params, upload_instances};
 use crate::pipeline::texture_bind_group;
 use crate::renderer::Renderer;
 use lumen_ui::{Color, Rect, Scene};
+use std::hash::{Hash, Hasher};
 use wgpu::{
     BindGroup, Device, Extent3d, Origin3d, Queue, TexelCopyBufferLayout, TexelCopyTextureInfo,
     TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
@@ -139,11 +140,35 @@ pub(crate) fn turned_icon_quad(
 const CLIP_EDGE_RADIUS: f32 = 0.001;
 
 /// What an icon-pipeline texture shows: a tinted SVG or a decoded image.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]
 pub(crate) enum TextureSource {
+    /// An SVG document, identified by its address: hashing and comparing the text would read
+    /// the whole document for every icon on every frame. Equal documents at two addresses only
+    /// cost a second texture.
     Svg(&'static str),
     /// Content id of a [`lumen_ui::Image`].
     Image(u64),
+}
+
+impl PartialEq for TextureSource {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Self::Svg(a), Self::Svg(b)) => std::ptr::eq(a, b),
+            (Self::Image(a), Self::Image(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for TextureSource {}
+
+impl Hash for TextureSource {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match *self {
+            Self::Svg(source) => (false, source.as_ptr().addr(), source.len()).hash(state),
+            Self::Image(id) => (true, id).hash(state),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -155,6 +180,8 @@ pub(crate) struct IconKey {
     pub(super) a: u8,
     pub(super) width: u32,
     pub(super) height: u32,
+    /// A spinner turns about the middle of its viewBox, so its ink is not moved.
+    pub(super) spins: bool,
 }
 
 pub(crate) struct IconTexture {
@@ -201,7 +228,19 @@ impl Renderer {
             return false;
         }
         let color = Color::rgba(key.r, key.g, key.b, key.a);
-        let Some(data) = crate::svg_icon::rasterize(source, key.width, key.height, color) else {
+        // The ink is measured once per document, whatever sizes and colours it is painted in.
+        let ink = *self
+            .icon_inks
+            .entry((source.as_ptr().addr(), source.len()))
+            .or_insert_with(|| crate::svg_icon::icon_ink(source));
+        let placement = ink
+            .filter(|_| !key.spins)
+            .map_or(crate::svg_icon::Placement::AUTHORED, |ink| {
+                ink.placement(key.width as f32, key.height as f32)
+            });
+        let Some(data) =
+            crate::svg_icon::rasterize_icon(source, key.width, key.height, color, placement)
+        else {
             // Rasterising fails on the document (the clamped sizes are always valid), so
             // every size and colour of this source fails the same way.
             if self.bad_icons.len() >= BAD_ICON_LIMIT {
@@ -290,6 +329,7 @@ impl Renderer {
             a: 0,
             width: image.width(),
             height: image.height(),
+            spins: false,
         };
         if let Some(texture) = self.icon_cache.get_mut(&key) {
             texture.generation = generation;
@@ -359,7 +399,7 @@ impl Renderer {
         self.icon_draws.clear();
         for index in 0..self.frame_layers.len() {
             let layer = self.frame_layers[index].layer;
-            for icon in &scene.icons {
+            for (index, icon) in scene.icons.iter().enumerate() {
                 if icon.layer != layer {
                     continue;
                 }
@@ -379,6 +419,10 @@ impl Renderer {
                     a: icon.color.a,
                     width: (icon.rect.w.ceil() as u32).clamp(1, MAX_ICON_SIDE),
                     height: (icon.rect.h.ceil() as u32).clamp(1, MAX_ICON_SIDE),
+                    spins: scene
+                        .spinners
+                        .iter()
+                        .any(|&(turning, _)| turning as usize == index),
                 };
                 if !self.ensure_icon(device, queue, key, icon_generation) {
                     continue;

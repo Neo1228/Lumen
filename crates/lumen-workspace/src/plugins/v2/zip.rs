@@ -215,7 +215,7 @@ pub fn extract_bytes(bytes: &[u8], dest: &Path) -> Res<usize> {
             }
             parent.push_str(part);
             if files.contains(&parent) {
-                return Err(format!("\"{}\" is both a file and a folder", parent));
+                return Err(format!("\"{parent}\" is both a file and a folder"));
             }
         }
         let data = inflate(entry, bytes)?;
@@ -278,7 +278,7 @@ pub fn create(root: &Path, files: &[String], out: &Path) -> Res<u64> {
         body.extend_from_slice(&0u16.to_le_bytes());
         body.extend_from_slice(name.as_bytes());
         body.extend_from_slice(&payload);
-        let mode: u32 = if is_executable(&path) {
+        let mode: u32 = if lumen_common::proc::is_executable(&path) {
             0o100_755
         } else {
             0o100_644
@@ -314,17 +314,6 @@ pub fn create(root: &Path, files: &[String], out: &Path) -> Res<u64> {
     body.extend_from_slice(&0u16.to_le_bytes());
     fs::write(out, &body).map_err(|err| format!("cannot write {}: {err}", out.display()))?;
     Ok(body.len() as u64)
-}
-
-#[cfg(unix)]
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt as _;
-    fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn is_executable(_path: &Path) -> bool {
-    false
 }
 
 /// Every regular file under `root` as `/`-separated relative names, skipping `.git`. Symbolic
@@ -369,7 +358,7 @@ pub fn list_files(root: &Path) -> Res<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn write_tree(root: &Path) {
         assert!(fs::create_dir_all(root.join("sub")).is_ok());

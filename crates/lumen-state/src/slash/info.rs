@@ -8,7 +8,7 @@ const SESSIONS_MATCH_SHOWN: usize = 20;
 
 impl State {
     pub(super) fn slash_status(&mut self) {
-        let session_count = self.sessions.len();
+        let session_count = self.chats.sessions.len();
         let agent_count = self.active_agents();
         let lines = self
             .active_session()
@@ -16,17 +16,17 @@ impl State {
             .unwrap_or(0);
         self.push_system(format!(
             "Status: provider={} model={} effort={} mode={} cwd={} sessions={} messages={} agents={} busy={} tokens={} cost=${:.4}",
-            self.provider,
-            self.model,
-            self.effort.label(),
-            self.mode.label(),
-            self.cwd.display(),
+            self.models.provider,
+            self.models.model,
+            self.models.effort.label(),
+            self.models.mode.label(),
+            self.ws.cwd.display(),
             session_count,
             lines,
             agent_count,
             self.busy(),
-            self.total_tokens,
-            self.total_cost
+            self.chats.total_tokens,
+            self.chats.total_cost
         ));
     }
 
@@ -42,6 +42,7 @@ impl State {
                 }
             };
             let list: Vec<String> = self
+                .code
                 .diagnostics
                 .iter()
                 .filter(|diag| diag.path.contains(rest))
@@ -54,7 +55,7 @@ impl State {
                 })
                 .collect();
             if list.is_empty() {
-                self.push_system(crate::i18n::tr_with(
+                self.push_system(lumen_i18n::tr_with(
                     "korean.msg.no_diagnostics_for_run_diagnostics_to_re",
                     &[("rest", &rest)],
                 ));
@@ -80,14 +81,14 @@ impl State {
             // An empty sum is -0.0, which prints as "$-0.0000".
             + 0.0;
         let context = self.context_summary();
-        self.push_system(crate::i18n::tr_with(
+        self.push_system(lumen_i18n::tr_with(
             "korean.msg.usage_this_session_tokens_cached_cost_al",
             &[
                 ("session_tokens", &session_tokens),
                 ("session_cached", &session_cached),
                 ("session_cost", &format!("{session_cost:.4}")),
-                ("total_tokens", &self.total_tokens),
-                ("total_cost", &format!("{:.4}", self.total_cost)),
+                ("total_tokens", &self.chats.total_tokens),
+                ("total_cost", &format!("{:.4}", self.chats.total_cost)),
                 (
                     "used",
                     &crate::context_info::format_context_tokens(context.usage.used_tokens),
@@ -96,22 +97,23 @@ impl State {
                     "window",
                     &crate::context_info::format_context_tokens(context.usage.window_tokens),
                 ),
-                ("quality", &crate::i18n::tr_source(&context.usage.quality())),
+                ("quality", &lumen_i18n::tr_source(&context.usage.quality())),
                 ("model", &self.model_label()),
-                ("effort", &crate::i18n::tr_source(self.effort.label())),
+                ("effort", &lumen_i18n::tr_source(self.models.effort.label())),
             ],
         ));
     }
 
     pub(super) fn slash_models(&mut self) {
         let lines: Vec<String> = self
+            .models
             .providers
             .models()
             .iter()
             .map(|m| {
                 format!(
                     "{} {}/{} — {}{}",
-                    if m.provider == self.provider && m.id == self.model {
+                    if m.provider == self.models.provider && m.id == self.models.model {
                         "*"
                     } else {
                         " "
@@ -131,6 +133,7 @@ impl State {
         let query = rest.trim();
         if query.is_empty() {
             let lines: Vec<String> = self
+                .chats
                 .sessions
                 .iter()
                 .enumerate()
@@ -149,14 +152,19 @@ impl State {
         let by_number = query
             .parse::<usize>()
             .ok()
-            .filter(|n| *n < self.sessions.len());
-        let by_id = self.sessions.iter().position(|session| session.id == query);
+            .filter(|n| *n < self.chats.sessions.len());
+        let by_id = self
+            .chats
+            .sessions
+            .iter()
+            .position(|session| session.id == query);
         if let Some(index) = by_number.or(by_id) {
             self.select_session(index);
             return;
         }
         let needle = query.to_lowercase();
         let hits: Vec<usize> = self
+            .chats
             .sessions
             .iter()
             .enumerate()
@@ -164,7 +172,7 @@ impl State {
             .map(|(index, _)| index)
             .collect();
         match hits.as_slice() {
-            [] => self.push_system(crate::i18n::tr_with(
+            [] => self.push_system(lumen_i18n::tr_with(
                 "korean.msg.no_session_matching_sessions_lists_them",
                 &[("query", &query)],
             )),
@@ -173,9 +181,9 @@ impl State {
                 let lines: Vec<String> = many
                     .iter()
                     .take(SESSIONS_MATCH_SHOWN)
-                    .map(|index| format!(" {index:02} {}", self.sessions[*index].title))
+                    .map(|index| format!(" {index:02} {}", self.chats.sessions[*index].title))
                     .collect();
-                self.push_system(crate::i18n::tr_with(
+                self.push_system(lumen_i18n::tr_with(
                     "korean.msg.sessions_match_pick_one_with_sessions_n",
                     &[
                         ("count", &many.len()),
@@ -193,7 +201,7 @@ impl State {
     }
 
     pub(crate) fn show_help(&mut self) {
-        self.picker = PickerKind::None;
+        self.palette.picker = PickerKind::None;
         self.handle_command("/help");
     }
 }

@@ -49,7 +49,7 @@ impl State {
                 }
                 Err(err) => {
                     projects.list.clear();
-                    projects.list_error = Some(crate::error_text::localize(&err));
+                    projects.list_error = Some(lumen_i18n::error_text::localize(&err));
                 }
             }
         });
@@ -186,7 +186,7 @@ impl State {
                     Err(err) => {
                         projects.views.clear();
                         projects.table = None;
-                        projects.table_error = Some(crate::error_text::localize(&err));
+                        projects.table_error = Some(lumen_i18n::error_text::localize(&err));
                     }
                 }
             },
@@ -256,7 +256,7 @@ impl State {
                     }
                     Err(err) => {
                         if projects.table_generation == generation {
-                            projects.paste_error = Some(crate::error_text::localize(&err));
+                            projects.paste_error = Some(lumen_i18n::error_text::localize(&err));
                         }
                     }
                 }
@@ -277,7 +277,7 @@ impl State {
             return;
         };
         if row.url.is_empty() || !crate::os::open_in_browser(&row.url) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
         }
     }
 
@@ -468,7 +468,7 @@ impl State {
         };
         let generation = self.forge.tasks.projects.table_generation;
         let project_id = table.project_id.clone();
-        let original = table.rows.clone();
+        let original = table.rows;
         let projects = &mut self.forge.tasks.projects;
         projects.pending_mutation = true;
         projects.mutation_error = None;
@@ -476,7 +476,7 @@ impl State {
             table.rows = order;
         }
         let item_for_task = item_id.to_owned();
-        let after_for_task = after_id.clone();
+        let after_for_task = after_id;
         self.spawn_task(
             "project reorder",
             move || reorder_project_item(&project_id, &item_for_task, after_for_task.as_deref()),
@@ -489,7 +489,7 @@ impl State {
                     Ok(()) => s.forge.tasks.projects.mutation_error = None,
                     Err(err) => {
                         s.forge.tasks.projects.mutation_error =
-                            Some(crate::error_text::localize(&err));
+                            Some(lumen_i18n::error_text::localize(&err));
                         if let Some(table) = s.forge.tasks.projects.table.as_mut() {
                             table.rows = original;
                         }
@@ -515,7 +515,7 @@ impl State {
             return;
         };
         let generation = self.forge.tasks.projects.table_generation;
-        let project_id = table.project_id.clone();
+        let project_id = table.project_id;
         let item_id = item_id.to_owned();
         let field_id = field_id.to_owned();
         let projects = &mut self.forge.tasks.projects;
@@ -529,8 +529,8 @@ impl State {
         {
             row.field_values.remove(&field_id);
         }
-        let item_for_task = item_id.clone();
-        let field_for_task = field_id.clone();
+        let item_for_task = item_id;
+        let field_for_task = field_id;
         self.spawn_task(
             "project clear",
             move || clear_project_field(&project_id, &item_for_task, &field_for_task),
@@ -540,7 +540,8 @@ impl State {
                 }
                 s.forge.tasks.projects.pending_mutation = false;
                 if let Err(err) = result {
-                    s.forge.tasks.projects.mutation_error = Some(crate::error_text::localize(&err));
+                    s.forge.tasks.projects.mutation_error =
+                        Some(lumen_i18n::error_text::localize(&err));
                 }
             },
         );
@@ -602,9 +603,9 @@ impl State {
         {
             row.field_values.insert(field_id.clone(), value);
         }
-        let item_for_task = item_id.clone();
-        let field_for_task = field_id.clone();
-        let value_for_task = value.clone();
+        let item_for_task = item_id;
+        let field_for_task = field_id;
+        let value_for_task = value;
         self.spawn_task(
             "project field",
             move || {
@@ -624,7 +625,7 @@ impl State {
                     Ok(()) => s.forge.tasks.projects.mutation_error = None,
                     Err(err) => {
                         s.forge.tasks.projects.mutation_error =
-                            Some(crate::error_text::localize(&err))
+                            Some(lumen_i18n::error_text::localize(&err))
                     }
                 }
             },

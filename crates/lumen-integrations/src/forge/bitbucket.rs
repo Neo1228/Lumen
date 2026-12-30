@@ -57,7 +57,7 @@ impl BitbucketClient {
 
     /// Client for a remote, using the installed credential source then the environment.
     #[must_use]
-    pub fn for_remote(owner: &str, repo: &str, host: &str) -> Self {
+    pub(crate) fn for_remote(owner: &str, repo: &str, host: &str) -> Self {
         let cred = crate::accounts::credential(Provider::Bitbucket, host).or_else(env_credential);
         let base = cred
             .as_ref()

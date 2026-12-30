@@ -5,12 +5,12 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lumen_core::testutil::{TestDir, git, init_repo};
+use lumen_common::testutil::{TestDir, git, init_repo};
 use lumen_provider::FileChange;
 
 use super::{AuthorFilter, LineAuthor, Tracker};
 use crate::State;
-use crate::git::{DiffLoad, DiffRow, DiffSource, LineKind};
+use lumen_git::diff::{DiffLoad, DiffRow, DiffSource, LineKind};
 
 use LineAuthor::{Agent, Human, Unknown};
 
@@ -18,16 +18,19 @@ use LineAuthor::{Agent, Human, Unknown};
 fn marked_files_have_the_line_hashes_of_their_text() {
     use lumen_common::text_encoding::{Encoding, encode};
     let text = "one\r\ntwo 😀\n";
-    let plain = super::line_hashes(text.as_bytes());
+    let plain = lumen_git::authorship::line_hashes(text.as_bytes());
     assert!(plain.is_some());
     for encoding in [Encoding::Utf16Le, Encoding::Utf16Be, Encoding::Utf8Bom] {
         assert_eq!(
-            super::line_hashes(&encode(text, encoding)),
+            lumen_git::authorship::line_hashes(&encode(text, encoding)),
             plain,
             "{encoding:?}"
         );
     }
-    assert_eq!(super::line_hashes(&encode("a\0", Encoding::Utf16Le)), None);
+    assert_eq!(
+        lumen_git::authorship::line_hashes(&encode("a\0", Encoding::Utf16Le)),
+        None
+    );
 }
 
 struct Fixture {
@@ -45,7 +48,7 @@ fn fixture(tag: &str, content: &str) -> Fixture {
     git(&repo, &["commit", "-q", "-m", "init"]);
     let mut state = State::new_with_data_dir(data.to_path_buf());
     state.set_workspace(&repo);
-    state.shell_timeout = Duration::from_secs(300);
+    state.ws.shell_timeout = Duration::from_secs(300);
     state.store.save_debounce = Duration::from_secs(60);
     Fixture { state, repo, data }
 }
@@ -80,9 +83,14 @@ impl Fixture {
     /// The user types in the editor and saves.
     fn user_saves(&mut self, path: &str, content: &str) {
         self.state.open_file(path);
-        self.wait(|s| s.viewer.as_ref().is_some_and(|v| !v.lines.is_empty()));
+        self.wait(|s| {
+            s.preview
+                .viewer
+                .as_ref()
+                .is_some_and(|v| !v.lines.is_empty())
+        });
         self.state.enter_edit_mode();
-        if let Some(editor) = self.state.editor.as_mut() {
+        if let Some(editor) = self.state.code.editor.as_mut() {
             editor.text = content.into();
             editor.dirty = true;
         }
@@ -103,7 +111,7 @@ impl Fixture {
                 Instant::now() < end,
                 "timed out: {:?} viewer={} status={:?}",
                 self.state.diff(),
-                self.state.viewer.is_some(),
+                self.state.preview.viewer.is_some(),
                 self.state.status
             );
             std::thread::sleep(Duration::from_millis(2));
@@ -269,14 +277,11 @@ fn a_checkpoint_restore_brings_back_the_authors_of_that_turn() {
         .active_session()
         .map(|session| session.id.clone())
         .unwrap_or_default();
-    let turn = f
-        .state
-        .checkpoint_commit_turn(&session)
-        .map(|turn| turn.id)
-        .unwrap_or_default();
+    assert!(f.state.checkpoint_commit_turn(&session).is_some());
     f.outside_writes("a.txt", "rewritten\n");
-    assert!(f.state.request_restore_turn_files(turn));
-    f.state.confirm_file_rewind();
+    f.state.slash_rewind_files("1");
+    assert!(f.state.pending_file_rewind().is_some());
+    assert!(f.state.confirm_file_rewind());
     assert_eq!(f.unstaged("a.txt"), marks(&[("+four", Agent)]));
 }
 
@@ -378,5 +383,8 @@ fn storage_holds_no_file_contents_and_stays_bounded() {
         .collect();
     assert_eq!(stored.len(), 1);
     assert!(!stored[0].contains("secret sentence"));
-    assert_eq!(stored[0].matches("\"by\"").count(), super::MAX_VERSIONS);
+    assert_eq!(
+        stored[0].matches("\"by\"").count(),
+        lumen_git::authorship::MAX_VERSIONS
+    );
 }

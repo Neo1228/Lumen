@@ -109,80 +109,71 @@ impl State {
     /// Pin the footer/header branch and host name for tests and scenes (no repository read).
     #[cfg(any(test, feature = "test-support"))]
     pub fn seed_workspace_info(&mut self, branch: &str, host: &str) {
-        self.info.branch = Some(branch.to_owned());
-        self.info.host = Some(host.to_owned());
+        self.ws.info.branch = Some(branch.to_owned());
+        self.ws.info.host = Some(host.to_owned());
     }
 
     /// Git branch (or detached short sha) of the active workspace; `None` outside a repository
     /// or until the first background read lands. Cached; see the module docs.
     pub fn workspace_branch(&self) -> Option<String> {
-        if self.sample_data {
+        if self.host.sample_data {
             return Some(SEED_BRANCH.to_owned());
         }
-        self.info.branch.clone()
-    }
-
-    /// Machine name for the composer footer. Empty until resolved.
-    /// Empty until resolved.
-    pub fn host_label(&self) -> String {
-        if self.sample_data {
-            return SEED_HOST.to_owned();
-        }
-        self.info.host.clone().unwrap_or_default()
+        self.ws.info.branch.clone()
     }
 
     /// Scenes: a fixed host name instead of the machine's.
     pub(crate) fn seed_scene_host(&mut self) {
-        self.info.host = Some(SEED_HOST.to_owned());
-        self.info.host_job = None;
+        self.ws.info.host = Some(SEED_HOST.to_owned());
+        self.ws.info.host_job = None;
     }
 
     /// Drop the cached branch (workspace switched): the next tick re-reads it.
     pub(crate) fn invalidate_workspace_branch(&mut self) {
-        self.info.branch = None;
-        self.info.branch_root = None;
-        self.info.branch_checked = None;
-        self.info.branch_job = None;
+        self.ws.info.branch = None;
+        self.ws.info.branch_root = None;
+        self.ws.info.branch_checked = None;
+        self.ws.info.branch_job = None;
     }
 
     /// True while a host-name or branch read is running or about to start: only a poll notices
     /// when it finishes.
     pub(crate) fn info_reads_pending(&self) -> bool {
-        !self.headless
-            && (self.info.host.is_none()
-                || self.info.host_job.is_some()
-                || self.info.branch_job.is_some())
+        !self.host.headless
+            && (self.ws.info.host.is_none()
+                || self.ws.info.host_job.is_some()
+                || self.ws.info.branch_job.is_some())
     }
 
     /// True while a host-name or branch read worker is running.
     pub(crate) fn info_jobs_pending(&self) -> bool {
-        self.info.host_job.is_some() || self.info.branch_job.is_some()
+        self.ws.info.host_job.is_some() || self.ws.info.branch_job.is_some()
     }
 
     /// Advance the background reads; true when something the footer shows changed.
     pub(crate) fn poll_workspace_info(&mut self) -> bool {
-        if self.headless {
+        if self.host.headless {
             return false;
         }
         let mut changed = false;
-        if self.info.host.is_none() && self.info.host_job.is_none() {
-            self.info.host_job = Some(Job::spawn(machine_name));
+        if self.ws.info.host.is_none() && self.ws.info.host_job.is_none() {
+            self.ws.info.host_job = Some(Job::spawn(machine_name));
         }
-        if let Some(job) = &self.info.host_job {
+        if let Some(job) = &self.ws.info.host_job {
             match job.poll() {
                 JobPoll::Pending => {}
                 JobPoll::Done(name) => {
-                    self.info.host = Some(name);
-                    self.info.host_job = None;
+                    self.ws.info.host = Some(name);
+                    self.ws.info.host_job = None;
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.info.host = Some("this computer".into());
-                    self.info.host_job = None;
+                    self.ws.info.host = Some("this computer".into());
+                    self.ws.info.host_job = None;
                 }
             }
         }
-        if let Some((root, job)) = &self.info.branch_job {
+        if let Some((root, job)) = &self.ws.info.branch_job {
             match job.poll() {
                 JobPoll::Pending => {}
                 result => {
@@ -191,30 +182,28 @@ impl State {
                         JobPoll::Done(value) => value,
                         _ => None,
                     };
-                    self.info.branch_job = None;
+                    self.ws.info.branch_job = None;
                     // Ignore an answer for a workspace the user already left.
-                    if root == self.cwd {
-                        changed = self.info.branch != value;
-                        self.info.branch = value;
-                        self.info.branch_root = Some(root);
+                    if root == self.ws.cwd {
+                        changed = self.ws.info.branch != value;
+                        self.ws.info.branch = value;
+                        self.ws.info.branch_root = Some(root);
                     }
                 }
             }
         }
-        let stale = self.info.branch_root.as_deref() != Some(self.cwd.as_path())
+        let stale = self.ws.info.branch_root.as_deref() != Some(self.ws.cwd.as_path())
             || self
+                .ws
                 .info
                 .branch_checked
                 .is_none_or(|at| at.elapsed() >= BRANCH_RECHECK);
-        if stale && self.info.branch_job.is_none() {
-            let root = self.cwd.clone();
+        if stale && self.ws.info.branch_job.is_none() {
+            let root = self.ws.cwd.clone();
             let work_root = root.clone();
-            self.info.branch_checked = Some(Instant::now());
-            self.info.branch_job = Some((root, Job::spawn(move || read_head(&work_root))));
+            self.ws.info.branch_checked = Some(Instant::now());
+            self.ws.info.branch_job = Some((root, Job::spawn(move || read_head(&work_root))));
         }
         changed
     }
 }
-
-#[cfg(test)]
-impl State {}

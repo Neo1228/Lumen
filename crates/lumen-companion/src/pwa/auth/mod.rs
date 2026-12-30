@@ -86,45 +86,13 @@ fn basic_credentials(headers: &Headers) -> Option<(String, String)> {
         let (scheme, rest) = (value.get(..6)?, value.get(6..)?);
         scheme.eq_ignore_ascii_case("basic ").then(|| rest.trim())
     })?;
-    let decoded = base64_decode(raw)?;
+    if raw.len() > MAX_BASIC_B64_BYTES || raw.bytes().any(|byte| byte.is_ascii_whitespace()) {
+        return None;
+    }
+    let decoded = lumen_common::base64::decode(raw)?;
     let text = String::from_utf8(decoded).ok()?;
     let (id, token) = text.split_once(':')?;
     Some((id.to_owned(), token.to_owned()))
-}
-
-/// Small strict base64 decoder for the Basic challenge (no new dependency, bounded input).
-fn base64_decode(input: &str) -> Option<Vec<u8>> {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    if input.len() > MAX_BASIC_B64_BYTES || !input.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = Vec::with_capacity(input.len() / 4 * 3);
-    for quad in input.as_bytes().as_chunks::<4>().0 {
-        let mut acc = 0u32;
-        let mut padding = 0usize;
-        for (index, byte) in quad.iter().enumerate() {
-            let value = match byte {
-                b'=' => {
-                    padding += 1;
-                    0
-                }
-                _ => TABLE.iter().position(|candidate| candidate == byte)? as u32,
-            };
-            acc |= value << (18 - 6 * index);
-        }
-        if padding > 2 {
-            return None;
-        }
-        out.extend_from_slice(&acc.to_be_bytes()[1..]);
-    }
-    let padding = input
-        .as_bytes()
-        .iter()
-        .rev()
-        .take_while(|byte| **byte == b'=')
-        .count();
-    out.truncate(out.len().saturating_sub(padding));
-    Some(out)
 }
 
 /// Id of the paired device that sent this request, if its token is valid.

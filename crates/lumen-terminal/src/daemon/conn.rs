@@ -8,6 +8,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use lumen_common::secrets::constant_time_eq;
+
 use super::pipe;
 use super::proto::{
     self, AttachInfo, Frame, PIPE_PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec,
@@ -25,6 +27,9 @@ const POLL: Duration = Duration::from_millis(100);
 const STATUS_EVERY: Duration = Duration::from_millis(250);
 /// Output bytes coalesced into one write.
 const BATCH: usize = 256 * 1024;
+/// PTY reads queued for a client that is behind, each at most the reader's buffer. Once full the
+/// PTY is not read, which pauses the program that prints.
+const TAP_CHUNKS: usize = 256;
 
 struct ConnGuard<'a>(&'a Hub);
 
@@ -71,7 +76,7 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
     let Ok(Request::Hello { proto, token, .. }) = proto::read_json::<Request>(&mut stream) else {
         return;
     };
-    if token != hub.token {
+    if !constant_time_eq(token.as_bytes(), hub.token.as_bytes()) {
         let _ = reply(&mut stream, &failure("bad token"));
         return;
     }
@@ -239,10 +244,11 @@ fn create(hub: &Hub, spec: SpawnSpec) -> Result<Arc<Session>, String> {
         scrollback: spec.scrollback,
         ..TerminalConfig::default()
     };
-    let term = TerminalSession::spawn_with_env_config(
+    let term = TerminalSession::spawn_inheriting(
         Path::new(&spec.cwd),
         &spec.program,
         &args,
+        &spec.raw_env,
         &env,
         spec.rows,
         spec.cols,
@@ -275,10 +281,18 @@ fn create(hub: &Hub, spec: SpawnSpec) -> Result<Arc<Session>, String> {
 /// Join `session` and pump its output to the client until either side ends.
 fn stream_session(hub: &Hub, session: &Arc<Session>, rows: u16, cols: u16, stream: Stream) {
     let mut out = stream;
-    let generation = session.generation.fetch_add(1, Ordering::AcqRel) + 1;
-    let (tap, output) = mpsc::channel::<Vec<u8>>();
-    let (info, replay, busy) = {
+    let (tap, output) = mpsc::sync_channel::<Vec<u8>>(TAP_CHUNKS);
+    let (generation, info, replay, busy) = {
+        // One lock for all of it: of two clients attaching at once, one owns both the number
+        // and the tap.
         let mut term = lock(&session.term);
+        let generation = session.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let previous = std::mem::replace(&mut *lock(&session.client), out.try_clone().ok());
+        // A client that stopped reading holds the PTY reader in its full queue: end its
+        // connection, so that its stream drops the queue now.
+        if let Some(previous) = previous {
+            transport::close(&previous);
+        }
         if rows > 0 && cols > 0 {
             term.resize(rows, cols);
         }
@@ -290,7 +304,7 @@ fn stream_session(hub: &Hub, session: &Arc<Session>, rows: u16, cols: u16, strea
             title: term.title(),
             cwd: term.reported_cwd(),
         };
-        (info, replay, term.foreground_busy())
+        (generation, info, replay, term.foreground_busy())
     };
     session.attached.store(true, Ordering::Release);
     *lock(&session.detached_since) = None;
@@ -312,8 +326,11 @@ fn stream_session(hub: &Hub, session: &Arc<Session>, rows: u16, cols: u16, strea
         closed.store(true, Ordering::Release);
     }
     pump(hub, session, generation, &output, &mut out, &closed, busy);
+    // Before any lock: a reader waiting on a full queue goes on as soon as this is gone.
+    drop(output);
     if session.generation.load(Ordering::Acquire) == generation {
         lock(&session.term).detach_tap();
+        lock(&session.client).take();
         session.attached.store(false, Ordering::Release);
         *lock(&session.detached_since) = Some(Instant::now());
     }
@@ -402,12 +419,7 @@ fn pump(
             }
         }
         if let Some(exit) = exit {
-            // The shell's last bytes reach the tap before it counts as exited.
-            let mut rest = Vec::new();
-            while let Ok(more) = output.try_recv() {
-                rest.extend_from_slice(&more);
-            }
-            let _ = proto::write_bytes(out, false, &rest);
+            drain(session, output, out);
             let _ = proto::write_json(
                 out,
                 &Response::Exit {
@@ -415,6 +427,28 @@ fn pump(
                     signal: exit.signal,
                 },
             );
+            return;
+        }
+    }
+}
+
+/// Send what the program printed before it exited. The exit can be known while its last bytes
+/// still wait in the kernel behind a paused reader, so go on until end of file. A job the shell
+/// left behind holds the PTY open: then stop at a quiet moment, or after [`WRITE_TIMEOUT`].
+fn drain(session: &Session, output: &Receiver<Vec<u8>>, out: &mut Stream) {
+    let deadline = Instant::now() + WRITE_TIMEOUT;
+    while Instant::now() < deadline {
+        // Read before the queue: the reader reports end of file after its last send.
+        let ended = lock(&session.term).output_ended();
+        let next = if ended {
+            output.try_recv().ok()
+        } else {
+            output.recv_timeout(POLL).ok()
+        };
+        let Some(bytes) = next else {
+            return;
+        };
+        if proto::write_bytes(out, false, &bytes).is_err() {
             return;
         }
     }

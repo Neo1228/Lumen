@@ -22,14 +22,14 @@ impl State {
         if self.poll_diagnostics_result() {
             changed = true;
         }
-        if self.diag.auto_pending && !self.diag.running {
-            self.diag.auto_pending = false;
+        if self.code.diag.auto_pending && !self.code.diag.running {
+            self.code.diag.auto_pending = false;
             self.run_diagnostics(false);
             changed = true;
         }
-        let pending = self.approval.gate.pending_count();
-        if pending != self.approval.last_pending {
-            self.approval.last_pending = pending;
+        let pending = self.chat.approval.gate.pending_count();
+        if pending != self.chat.approval.last_pending {
+            self.chat.approval.last_pending = pending;
             self.sync_approval_notifications();
             changed = true;
         }
@@ -37,74 +37,77 @@ impl State {
     }
 
     fn poll_scan_results(&mut self) -> bool {
-        let Some(rx) = self.tree.scan_rx.take() else {
+        let Some(rx) = self.files.tree.scan_rx.take() else {
             return false;
         };
         let mut changed = false;
         while let Ok(result) = rx.try_recv() {
-            self.tree.pending_scans = self.tree.pending_scans.saturating_sub(1);
-            if result.epoch != self.tree.epoch {
+            self.files.tree.pending_scans = self.files.tree.pending_scans.saturating_sub(1);
+            if result.epoch != self.files.tree.epoch {
                 continue;
             }
-            self.tree.loading_dirs.remove(&result.dir);
+            self.files.tree.loading_dirs.remove(&result.dir);
             if let Some(error) = result.error {
                 if result.dir.is_empty() {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.could_not_list_workspace_error",
                         &[(
                             "error",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                         )],
                     ));
                 }
             } else {
                 let dir = result.dir;
                 if result.offset == 0 {
-                    self.tree.dir_children.insert(dir.clone(), result.entries);
+                    self.files
+                        .tree
+                        .dir_children
+                        .insert(dir.clone(), result.entries);
                 } else {
-                    let list = self.tree.dir_children.entry(dir.clone()).or_default();
+                    let list = self.files.tree.dir_children.entry(dir.clone()).or_default();
                     let existing = list.len();
                     if result.offset == existing {
                         list.extend(result.entries);
                     }
                 }
                 if result.has_more {
-                    self.tree.dir_more.insert(dir);
+                    self.files.tree.dir_more.insert(dir);
                 } else {
-                    self.tree.dir_more.remove(&dir);
+                    self.files.tree.dir_more.remove(&dir);
                 }
                 self.bump_file_tree();
                 self.file_rows_changed();
             }
             changed = true;
         }
-        self.tree.scan_rx = Some(rx);
+        self.files.tree.scan_rx = Some(rx);
         changed
     }
 
     fn poll_open_results(&mut self) -> bool {
-        let Some(rx) = self.tree.open_rx.take() else {
+        let Some(rx) = self.files.tree.open_rx.take() else {
             return false;
         };
         let mut changed = false;
         while let Ok(result) = rx.try_recv() {
-            self.tree.pending_open = self.tree.pending_open.saturating_sub(1);
+            self.files.tree.pending_open = self.files.tree.pending_open.saturating_sub(1);
             changed = true;
-            if result.seq != self.tree.open_seq {
+            if result.seq != self.files.tree.open_seq {
                 continue;
             }
             if let Some(error) = result.error {
-                self.restore_scroll = None;
-                self.tree.pending_open_line = None;
-                self.tools.tabs.pending_preview_intent = false;
-                self.tools.tabs.pending_new_preview = false;
+                self.ws.restore_scroll = None;
+                self.files.tree.pending_open_line = None;
+                self.code.tools.tabs.pending_preview_intent = false;
+                self.code.tools.tabs.pending_new_preview = false;
                 self.status = StatusMessage::from(error);
                 continue;
             }
             self.show_opened_file(result);
         }
-        self.tree.open_rx = Some(rx);
-        if self.tree.pending_open == 0 && self.restoring_buffers() {
+        self.files.tree.open_rx = Some(rx);
+        if self.files.tree.pending_open == 0 && self.restoring_buffers() {
             if let Some(path) = self.take_restore_next() {
                 self.open_file(&path);
             }
@@ -116,15 +119,20 @@ impl State {
     /// Put a freshly read file into the viewer and focus it.
     fn show_opened_file(&mut self, result: crate::files::OpenResult) {
         self.begin_opened_tab();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.viewing_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(result.path))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(result.path))),
             )],
         ));
         self.remember_file(&result.path);
-        let selected_line = self.tree.pending_open_line.take().map(|line| line - 1);
+        let selected_line = self
+            .files
+            .tree
+            .pending_open_line
+            .take()
+            .map(|line| line - 1);
         let lower = result.path.to_lowercase();
         let markdown = !result.is_binary
             && (lower.ends_with(".md")
@@ -133,8 +141,8 @@ impl State {
                     && lower.ends_with(".ipynb")
                     && lumen_editor::notebook::notebook_to_markdown(&result.lines.join("\n"))
                         .is_some()));
-        let explicit_preview = std::mem::take(&mut self.tree.pending_preview);
-        let default_view = self.settings_ui.prefs.markdown_default_view;
+        let explicit_preview = std::mem::take(&mut self.files.tree.pending_preview);
+        let default_view = self.app.settings_ui.prefs.markdown_default_view;
         let (want_preview, want_split) = if !markdown {
             (false, false)
         } else if explicit_preview {
@@ -147,7 +155,7 @@ impl State {
             }
         };
         self.drop_clean_editor();
-        self.viewer = Some(ViewerState {
+        self.preview.viewer = Some(ViewerState {
             rev: 0,
             path: result.path,
             is_binary: result.is_binary,
@@ -165,19 +173,24 @@ impl State {
         if !self.editor_in_centre() {
             self.reveal_inspector();
         }
-        self.viewer_preview = want_preview;
-        self.viewer_split_preview = want_split;
+        self.preview.viewer_preview = want_preview;
+        self.preview.viewer_split_preview = want_split;
         let max_scroll = self.viewer_content_bound();
-        let restored = self.restore_scroll.take();
+        let restored = self.ws.restore_scroll.take();
         let wanted = restored.or_else(|| {
             let line = selected_line.filter(|_| !want_preview)?;
             Some(self.viewer_scroll_for_line(line))
         });
-        self.viewer_scroll = wanted.unwrap_or(0.0).clamp(0.0, max_scroll);
+        self.preview.viewer_scroll = wanted.unwrap_or(0.0).clamp(0.0, max_scroll);
         self.set_focus(FocusArea::Viewer);
-        self.picker = PickerKind::None;
+        self.palette.picker = PickerKind::None;
         self.finish_opened_tab();
-        if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+        if let Some(path) = self
+            .preview
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.path.clone())
+        {
             self.show_editor_centre(&path);
         }
         self.after_file_shown();
@@ -185,45 +198,45 @@ impl State {
     }
 
     fn poll_diagnostics_result(&mut self) -> bool {
-        let Some(rx) = self.diag.rx.take() else {
+        let Some(rx) = self.code.diag.rx.take() else {
             return false;
         };
         match rx.try_recv() {
             Ok(diagnostics) => {
-                self.diag.running = false;
-                self.diag.completed = true;
+                self.code.diag.running = false;
+                self.code.diag.completed = true;
                 let count = diagnostics.len();
-                let print = self.diag.requested;
+                let print = self.code.diag.requested;
                 let summary = diagnostics_summary(&diagnostics);
-                self.diagnostics = diagnostics;
+                self.code.diagnostics = diagnostics;
                 self.status = StatusMessage::from(if count == 0 {
-                    crate::i18n::tr("state.msg.no_diagnostics")
+                    lumen_i18n::tr("state.msg.no_diagnostics")
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.count_diagnostics",
                         &[(
                             "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         )],
                     )
                 });
                 if print {
                     self.push_system(if count == 0 {
-                        crate::i18n::tr("korean.msg.diagnostics_clean_0_findings")
+                        lumen_i18n::tr("korean.msg.diagnostics_clean_0_findings")
                     } else {
-                        format!("Diagnostics ({count}):\n{}", summary)
+                        format!("Diagnostics ({count}):\n{summary}")
                     });
-                    self.diag.requested = false;
+                    self.code.diag.requested = false;
                 }
                 true
             }
             Err(TryRecvError::Empty) => {
-                self.diag.rx = Some(rx);
+                self.code.diag.rx = Some(rx);
                 false
             }
             Err(TryRecvError::Disconnected) => {
-                self.diag.running = false;
-                self.status = StatusMessage::error(crate::i18n::tr(
+                self.code.diag.running = false;
+                self.status = StatusMessage::error(lumen_i18n::tr(
                     "state.msg.diagnostics_failed_worker_stopped_without_results",
                 ));
                 true

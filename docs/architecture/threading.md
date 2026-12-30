@@ -9,7 +9,7 @@
 
 ## `JobSlot` registry
 
-`JOBS` in `crates/lumen-state/src/tick/jobs.rs` is the ordered list `State::tick` runs. Each slot declares:
+`JOBS` in `crates/lumen-state/src/tick/jobs/mod.rs` is the ordered list `State::tick` runs. Each slot declares:
 
 | Field | Purpose |
 | --- | --- |

@@ -35,6 +35,10 @@ const fn pair(dark: Color, light: Color) -> ThemedColor {
 }
 
 pub(in crate::view) const CLAUDE_ORANGE: Color = Color::rgb(217, 119, 87);
+pub(in crate::view) const GEMINI_BLUE: Color = Color::rgb(0x31, 0x86, 0xff);
+pub(in crate::view) const QWEN_PURPLE: Color = Color::rgb(0x61, 0x5c, 0xed);
+pub(in crate::view) const DEEPSEEK_BLUE: Color = Color::rgb(0x4d, 0x6b, 0xfe);
+pub(in crate::view) const MISTRAL_ORANGE: Color = Color::rgb(0xfa, 0x52, 0x0f);
 pub(in crate::view) const NEW_TAB_INPUT_FILL_DARK: Color = Color::rgba(255, 255, 255, 10);
 pub(in crate::view) const NEW_TAB_INPUT_BORDER: ThemedColor =
     pair(Color::rgba(255, 255, 255, 75), Color::rgb(189, 189, 189));

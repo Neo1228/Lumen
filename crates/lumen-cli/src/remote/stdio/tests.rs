@@ -1,12 +1,12 @@
 //! The stdio protocol over in-memory streams and pipes: no ssh, no network, a scripted model.
 
-use lumen_core::testutil::git;
+use lumen_common::testutil::git;
 use std::io::{BufRead, BufReader, Cursor, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use lumen_provider::{
     AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent, QuestionAnswer,
     QuestionOption,

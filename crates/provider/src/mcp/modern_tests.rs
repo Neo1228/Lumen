@@ -14,12 +14,12 @@ use std::thread;
 const STUB: &str = include_str!("stub_server.py");
 
 struct Fixture {
-    dir: lumen_core::testutil::TestDir,
+    dir: lumen_common::testutil::TestDir,
 }
 
 impl Fixture {
     fn new(tag: &str) -> Self {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mcp-modern", tag);
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-mcp-modern", tag);
         assert!(std::fs::write(dir.join("stub.py"), STUB).is_ok());
         Self { dir }
     }
@@ -285,8 +285,8 @@ fn http_server(requests: usize) -> (String, thread::JoinHandle<Vec<Seen>>) {
             let Ok((mut stream, _)) = listener.accept() else {
                 break;
             };
-            let request = lumen_core::testutil::read_http_request(&mut stream);
-            let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+            let request = lumen_common::testutil::read_http_request(&mut stream);
+            let (head, body) = lumen_common::testutil::http::split_http_request(&request);
             let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
             let result = match body["method"].as_str() {
                 Some("server/discover") => json!({
@@ -328,7 +328,7 @@ fn http_server(requests: usize) -> (String, thread::JoinHandle<Vec<Seen>>) {
 
 #[test]
 fn modern_http_requests_carry_routing_and_parameter_headers() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mcp-modern", "http");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-mcp-modern", "http");
     let (url, server) = http_server(3);
     let config = McpServerConfig {
         name: "remote".to_string(),
@@ -388,8 +388,8 @@ fn an_http_server_that_refuses_discovery_gets_the_handshake() {
             let Ok((mut stream, _)) = listener.accept() else {
                 break;
             };
-            let request = lumen_core::testutil::read_http_request(&mut stream);
-            let (_, body) = lumen_core::testutil::http::split_http_request(&request);
+            let request = lumen_common::testutil::read_http_request(&mut stream);
+            let (_, body) = lumen_common::testutil::http::split_http_request(&request);
             let body: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
             let method = body["method"].as_str().unwrap_or("").to_string();
             let (status, reply) = match method.as_str() {

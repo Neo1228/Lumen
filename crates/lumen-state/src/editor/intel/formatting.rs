@@ -30,32 +30,32 @@ impl State {
             return;
         };
         let token = self.rev_token();
-        let width = self.tools.indent.width(4);
-        let options = json!({"tabSize": width, "insertSpaces": self.tools.indent != lumen_editor::indent::IndentStyle::Tabs});
-        if let Some(session) = self.tools.lsp.as_mut() {
+        let width = self.code.tools.indent.width(4);
+        let options = json!({"tabSize": width, "insertSpaces": self.code.tools.indent != lumen_editor::indent::IndentStyle::Tabs});
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(Kind::Format, &path, 0, options, token);
         }
-        self.tools.lsp_format_wait = Some(FormatWait {
+        self.code.tools.lsp_format_wait = Some(FormatWait {
             token,
             save_after,
             deadline: self.store.clock.now() + FORMAT_WAIT,
         });
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.formatting"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.formatting"));
     }
 
     /// The server did not answer in time: carry on with the external formatter.
     pub(crate) fn poll_lsp_format_deadline(&mut self) -> bool {
-        let Some(wait) = self.tools.lsp_format_wait else {
+        let Some(wait) = self.code.tools.lsp_format_wait else {
             return false;
         };
         if self.store.clock.now() < wait.deadline {
             return false;
         }
-        self.tools.lsp_format_wait = None;
-        if let Some(session) = self.tools.lsp.as_mut() {
+        self.code.tools.lsp_format_wait = None;
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.cancel_kind(Kind::Format);
         }
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.the_language_server_did_not_answer_formatting_using_the_d0e3f97",
         ));
         self.start_external_format(wait.save_after);
@@ -63,14 +63,14 @@ impl State {
     }
 
     pub(super) fn finish_lsp_format(&mut self, token: u64, value: &Value) {
-        let Some(wait) = self.tools.lsp_format_wait.take() else {
+        let Some(wait) = self.code.tools.lsp_format_wait.take() else {
             return;
         };
         if wait.token != token || token != self.rev_token() {
             self.status = StatusMessage::from(if wait.save_after.is_some() {
-                crate::i18n::tr("state.msg.save_cancelled_buffer_changed_while_formatting")
+                lumen_i18n::tr("state.msg.save_cancelled_buffer_changed_while_formatting")
             } else {
-                crate::i18n::tr("state.msg.lsp_format_discarded_buffer_changed")
+                lumen_i18n::tr("state.msg.lsp_format_discarded_buffer_changed")
             });
             return;
         }
@@ -79,34 +79,31 @@ impl State {
             .map(|list| list.iter().filter_map(parse_text_edit).collect())
             .unwrap_or_default();
         if !edits.is_empty() {
-            let Some(editor) = self.editor.as_ref() else {
+            let Some(editor) = self.code.editor.as_ref() else {
                 return;
             };
-            match apply_edits(&editor.text, &edits, self.tools.lsp_encoding) {
+            match apply_edits(&editor.text, &edits, self.code.tools.lsp_encoding) {
                 Ok(new_text) if new_text != editor.text => {
                     let (len, caret) = (editor.text.len(), editor.cursor);
                     self.replace_range(0..len, &new_text);
                     self.set_caret(caret.min(new_text.len()));
-                    self.status = StatusMessage::info(crate::i18n::tr("state.msg.lsp_formatted"));
+                    self.status = StatusMessage::info(lumen_i18n::tr("state.msg.lsp_formatted"));
                 }
                 Ok(_) => {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.lsp_already_formatted"))
+                        StatusMessage::info(lumen_i18n::tr("state.msg.lsp_already_formatted"))
                 }
                 Err(err) => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.lsp_format_failed_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ));
                     self.start_external_format(wait.save_after);
                     return;
                 }
             }
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.lsp_already_formatted"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.lsp_already_formatted"));
         }
         if let Some(force) = wait.save_after {
             self.save_editor_now(force);

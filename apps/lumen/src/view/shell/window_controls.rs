@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
+use crate::view::theme::ICON_2XS;
 use crate::view::theme::{TOPBAR_H, fg_text, muted};
 use crate::view::widgets::is_hovered;
 
@@ -115,7 +116,7 @@ fn traffic_light(
             move |s: &mut State| s.request_window_command(command),
         );
     if group_hovered {
-        light = light.child(El::icon(icons::svg(glyph.0), 8.0, glyph.1));
+        light = light.child(El::icon(icons::svg(glyph.0), ICON_2XS, glyph.1));
     }
     light
 }

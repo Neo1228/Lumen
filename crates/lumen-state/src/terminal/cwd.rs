@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use lumen_core::jobs::{Job, JobPoll};
 
 use crate::State;
-use crate::util::{home_dir, tilde_display};
+use lumen_common::host::home_dir;
+use lumen_common::paths::tilde_display;
 
 /// Lookups are at least this far apart.
 const LOOKUP_EVERY: Duration = Duration::from_secs(1);
@@ -32,6 +33,7 @@ impl State {
     /// directory changed.
     pub(super) fn poll_terminal_cwd(&mut self, output: bool) -> bool {
         let Some(pid) = self
+            .terms
             .term
             .session
             .as_ref()
@@ -40,7 +42,7 @@ impl State {
         else {
             return false;
         };
-        let cwd = &mut self.term.cwd;
+        let cwd = &mut self.terms.term.cwd;
         if cwd.pid != Some(pid) {
             *cwd = TerminalCwd {
                 pid: Some(pid),
@@ -62,11 +64,12 @@ impl State {
             Some(JobPoll::Pending) | None => {}
         }
         let reports_itself = self
+            .terms
             .term
             .session
             .as_ref()
             .is_some_and(|session| session.reported_cwd().is_some());
-        let cwd = &mut self.term.cwd;
+        let cwd = &mut self.terms.term.cwd;
         if cwd.job.is_none()
             && cwd.stale
             && !reports_itself
@@ -88,13 +91,14 @@ impl State {
             return None;
         }
         let reported = self
+            .terms
             .term
             .session
             .as_ref()
             .and_then(|session| session.reported_cwd());
         reported
             .map(PathBuf::from)
-            .or_else(|| self.term.cwd.polled.clone())
+            .or_else(|| self.terms.term.cwd.polled.clone())
     }
 
     /// [`Self::terminal_cwd`] as the hint row shows it (`~/work/app`).

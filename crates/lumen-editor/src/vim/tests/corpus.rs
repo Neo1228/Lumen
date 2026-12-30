@@ -87,8 +87,7 @@ fn the_engine_matches_recorded_vim_behaviour() {
         }
         if !(same_text && got_cursor == want_cursor) {
             failures.push(format!(
-                "{name} [{keys}]\n   text {:?}\n   want {:?}\n   got  {:?}\n   cursor want {want_cursor:?} got {got_cursor:?}",
-                text, want_text, got_text
+                "{name} [{keys}]\n   text {text:?}\n   want {want_text:?}\n   got  {got_text:?}\n   cursor want {want_cursor:?} got {got_cursor:?}"
             ));
         }
     }

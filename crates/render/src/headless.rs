@@ -14,7 +14,7 @@ use wgpu::{
 };
 
 const BYTES_PER_PIXEL: u32 = 4;
-const SNAPSHOT_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+pub(crate) const SNAPSHOT_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
 /// A rendered frame: `width * height` RGBA8 pixels, row by row.
 #[derive(Clone, Debug)]
@@ -94,6 +94,22 @@ fn render_headless_with(
         return Err(RenderError::InvalidSize { width, height, max });
     }
 
+    let mut renderer = Renderer::new(&device, &queue, SNAPSHOT_FORMAT)?;
+    renderer.set_window_shape(shape);
+    renderer.set_translucent(translucent);
+    capture(&mut renderer, &device, &queue, scene, width, height)
+}
+
+/// Draw `scene` with `renderer` (built for [`SNAPSHOT_FORMAT`]) into a new offscreen texture
+/// and read it back.
+pub(crate) fn capture(
+    renderer: &mut Renderer,
+    device: &Device,
+    queue: &Queue,
+    scene: &Scene,
+    width: u32,
+    height: u32,
+) -> Result<Snapshot> {
     let texture = device.create_texture(&TextureDescriptor {
         label: Some("lumen snapshot"),
         size: Extent3d {
@@ -110,19 +126,14 @@ fn render_headless_with(
         texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&TextureViewDescriptor::default());
-
-    let mut renderer = Renderer::new(&device, &queue, SNAPSHOT_FORMAT)?;
-    renderer.set_window_shape(shape);
-    renderer.set_translucent(translucent);
-    renderer.render_scene(&device, &queue, scene, &view, width, height)?;
-
-    read_back(&device, &queue, &texture, width, height)
+    renderer.render_scene(device, queue, scene, &view, width, height)?;
+    read_back(device, queue, &texture, width, height)
 }
 
 /// One headless device per process (cloned cheaply): snapshots in a process reuse
 /// the adapter and device instead of paying their setup (about 25 ms release) on
 /// every call. Falls back to a fresh device when the first open failed.
-fn shared_device() -> Result<(Device, Queue)> {
+pub(crate) fn shared_device() -> Result<(Device, Queue)> {
     static SHARED: LazyLock<Option<(Device, Queue)>> = LazyLock::new(|| open_device().ok());
     if let Some((device, queue)) = SHARED.as_ref() {
         return Ok((device.clone(), queue.clone()));

@@ -8,7 +8,9 @@
 
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use lumen_core::program_status::{
+    BlockedKind, ProgramState, ProgramStatusEvent, ProgramStatusReport, ReportedState,
+};
 
 /// Prefix of every program status sequence.
 pub const PROGRAM_STATUS_OSC_PREFIX: &[u8] = b"\x1b]7501;";
@@ -30,130 +32,11 @@ const PROMPT_START_MARKER: &[u8] = b"\x1b]133;A";
 const FULL_RESET_MARKER: &[u8] = b"\x1bc";
 const MAX_PROMPT_START_OPTIONS_LENGTH: usize = 512;
 
-/// A program's self-reported state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProgramState {
-    Idle,
-    Working,
-    Done,
-    Blocked,
-    Error,
-}
-
-impl ProgramState {
-    pub const ALL: [Self; 5] = [
-        Self::Idle,
-        Self::Working,
-        Self::Done,
-        Self::Blocked,
-        Self::Error,
-    ];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Idle => "idle",
-            Self::Working => "working",
-            Self::Done => "done",
-            Self::Blocked => "blocked",
-            Self::Error => "error",
-        }
-    }
-
-    fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|state| state.as_str() == value)
-    }
-}
-
-/// Why a program is blocked. Approvals and questions belong to the running turn; a sign-in or
-/// unnamed block outlives it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BlockedKind {
-    Permission,
-    Question,
-    Auth,
-}
-
-impl BlockedKind {
-    pub const ALL: [Self; 3] = [Self::Permission, Self::Question, Self::Auth];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Permission => "permission",
-            Self::Question => "question",
-            Self::Auth => "auth",
-        }
-    }
-
-    fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
-    }
-
-    /// True for blocks scoped to the running turn (`permission`, `question`).
-    pub const fn is_turn_scoped(self) -> bool {
-        matches!(self, Self::Permission | Self::Question)
-    }
-}
-
-/// The state a report carries: one of the five states or `clear` (drop the record).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ReportedState {
-    State(ProgramState),
-    Clear,
-}
-
-/// One validated status report for the root record or a child id beneath it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProgramStatusReport {
-    /// `None` addresses the root record; children use `/`-separated id segments.
-    pub id: Option<String>,
-    pub state: ReportedState,
-    pub kind: Option<BlockedKind>,
-    pub progress: Option<u8>,
-    pub app: Option<String>,
-    pub title: Option<String>,
-    pub msg: Option<String>,
-}
-
-impl ProgramStatusReport {
-    /// True while this state may carry `progress`.
-    pub fn carries_progress(&self) -> bool {
-        matches!(
-            self.state,
-            ReportedState::State(ProgramState::Working | ProgramState::Blocked)
-        )
-    }
-}
-
 /// A decoded OSC 7501 body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProgramStatusMessage {
     Query,
     Report(ProgramStatusReport),
-}
-
-/// Everything in a PTY stream that touches OSC 7501 records or ends their lifetime.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ProgramStatusEvent {
-    Query,
-    Report(ProgramStatusReport),
-    /// A new shell prompt (`OSC 133 ; A`) ends the running program's records.
-    PromptStart,
-    /// A full terminal reset (`ESC c`) ends them too.
-    FullReset,
-}
-
-impl fmt::Display for ProgramState {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl fmt::Display for BlockedKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }
 
 fn is_valid_id(id: &str) -> bool {
@@ -187,30 +70,11 @@ fn is_app(value: &str) -> bool {
 }
 
 fn decode_base64(encoded: &str) -> Option<Vec<u8>> {
-    let unpadded = encoded.trim_end_matches('=');
-    if unpadded.len() % 4 == 1 {
+    // Padding is optional, but a lone trailing symbol carries no byte.
+    if encoded.trim_end_matches('=').len() % 4 == 1 {
         return None;
     }
-    let mut out = Vec::with_capacity(unpadded.len() * 3 / 4);
-    let mut buffer = 0u32;
-    let mut bits = 0u32;
-    for byte in unpadded.bytes() {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        buffer = (buffer << 6) | u32::from(value);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(u8::try_from((buffer >> bits) & 0xff).ok()?);
-        }
-    }
-    Some(out)
+    lumen_common::base64::decode_lenient(encoded.as_bytes()).ok()
 }
 
 /// Decoded single-line text, or `None` when the report must be discarded whole.

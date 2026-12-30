@@ -112,6 +112,7 @@ fn command_diagnostics_until(
     expired: &mut dyn FnMut() -> bool,
 ) -> String {
     let mut command = proc::command(program);
+    proc::withhold_lumen_secrets(&mut command);
     command
         .args(args)
         .current_dir(cwd)
@@ -193,5 +194,23 @@ mod tests {
             Duration::from_secs(1),
         );
         assert!(out.is_empty());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod env_secret_tests {
+    use super::*;
+    use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+
+    #[test]
+    fn a_diagnostics_command_gets_no_lumen_secret() {
+        if rerun_with_secrets(module_path!(), "a_diagnostics_command_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let program = env_dumper(&dir);
+        let program = program.to_string_lossy();
+        command_diagnostics(&program, &[], &dir, Duration::from_secs(30));
+        assert_clean(&dir);
     }
 }

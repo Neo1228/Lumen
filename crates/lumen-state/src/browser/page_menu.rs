@@ -4,9 +4,9 @@
 
 use lumen_integrations::browser::PageProbe;
 
-use super::input::primary_shortcut;
 use crate::State;
 use crate::menus::{MenuAction, MenuEntry};
+use lumen_integrations::browser::input::primary_shortcut;
 
 /// Context key of the page menu.
 pub(crate) const PAGE_MENU_KEY: &str = "browser.page";
@@ -49,14 +49,19 @@ impl State {
         if self.dialog_open() {
             return;
         }
-        self.browser_ui.page_menu = Some(probe);
+        self.preview.browser_ui.page_menu = Some(probe);
         self.open_context_menu_at(x, y, PAGE_MENU_KEY);
     }
 
     /// Rows of the page menu for the point that was probed.
     pub(crate) fn page_menu_entries(&self) -> Vec<MenuEntry> {
-        let probe = self.browser_ui.page_menu.clone().unwrap_or_default();
-        let page = &self.browser_ui.page;
+        let probe = self
+            .preview
+            .browser_ui
+            .page_menu
+            .clone()
+            .unwrap_or_default();
+        let page = &self.preview.browser_ui.page;
         let mut rows = Vec::new();
         if let Some(link) = &probe.link {
             rows.push(row(
@@ -131,7 +136,7 @@ impl State {
     }
 
     pub(crate) fn run_browser_menu_action(&mut self, action: BrowserMenuAction) {
-        self.browser_ui.page_menu = None;
+        self.preview.browser_ui.page_menu = None;
         match action {
             BrowserMenuAction::Back => self.browser_back(),
             BrowserMenuAction::Forward => self.browser_forward(),
@@ -152,18 +157,18 @@ impl State {
             BrowserMenuAction::OpenLinkExternal(url) => {
                 let opened = crate::os::open_in_browser(&url);
                 self.status = crate::status::StatusMessage::info(if opened {
-                    crate::i18n::tr("state.msg.browser_opened_external")
+                    lumen_i18n::tr("state.msg.browser_opened_external")
                 } else {
-                    crate::i18n::tr("state.msg.browser_open_external_failed")
+                    lumen_i18n::tr("state.msg.browser_open_external_failed")
                 });
             }
             BrowserMenuAction::CopyLink(url) => self.copy_text(&url, "link"),
             BrowserMenuAction::CopyImageAddress(url) => self.copy_text(&url, "image address"),
             BrowserMenuAction::CopyPageUrl => {
-                let url = self.browser_ui.page.url.clone();
+                let url = self.preview.browser_ui.page.url.clone();
                 self.copy_text(&url, "URL");
             }
         }
-        self.browser_ui.page_focused = true;
+        self.preview.browser_ui.page_focused = true;
     }
 }

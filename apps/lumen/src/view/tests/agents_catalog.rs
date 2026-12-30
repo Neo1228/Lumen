@@ -104,7 +104,7 @@ fn catalog_lists_installed_agents_install_hints_and_workspace_sessions() {
 #[cfg(unix)]
 fn fake_failing_cli(dir: &Path) -> String {
     let path = dir.join("fake-claude");
-    lumen_core::testutil::write_script(&path, "#!/bin/sh\necho boom >&2\nexit 3\n");
+    lumen_common::testutil::write_script(&path, "#!/bin/sh\necho boom >&2\nexit 3\n");
     path.to_string_lossy().into_owned()
 }
 

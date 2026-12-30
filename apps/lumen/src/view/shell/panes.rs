@@ -4,6 +4,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::{CenterTab, PickerKind};
 use crate::tabs::TabKind;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::approval::{approval_card_height, approval_row};
 use crate::view::chat::{transcript_column_for, transcript_row};
 use crate::view::composer::{composer_row, composer_row_height};
@@ -12,7 +13,7 @@ use crate::view::i18n::tr;
 use crate::view::mention_popup::mention_popup;
 use crate::view::pickers::{composer_popover, picker_is_dialog, picker_row, picker_total_height};
 use crate::view::prelude::*;
-use crate::view::queue_panel::{queue_panel, queue_panel_height, turn_line, turn_line_height};
+use crate::view::queue_panel::{queue_panel, trays, turn_line};
 use crate::view::shell::chat_lane_width;
 use crate::view::shell::dock::{dock_drop_overlay, dock_seam, place_dock_pane};
 use crate::view::shell::editor_pane::{diff_pane, file_pane};
@@ -25,7 +26,7 @@ use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_BODY, FS_CAPTION, canvas, center_surface, chat_canvas, dim, divider,
     frame_divider, header_surface, muted, over,
 };
-use crate::view::todo_panel::{todo_panel, todo_panel_height};
+use crate::view::todo_panel::todo_panel;
 use crate::view::widgets::{hairline, spacer};
 use crate::view::worker::worker_sheet_overlay;
 
@@ -214,9 +215,7 @@ pub(in crate::view) fn chat_bottom_reserve(state: &State, pane_w: f32, pane_h: f
     let lane_w = chat_lane_width(pane_w);
     approval_card_height(state, lane_w, pane_h)
         + composer_row_height(state, lane_w, pane_h)
-        + todo_panel_height(state)
-        + queue_panel_height(state)
-        + turn_line_height(state)
+        + trays(state, lane_w, pane_h).total()
 }
 
 pub(in crate::view) fn primary_pane_body(
@@ -345,7 +344,7 @@ pub(in crate::view) fn group_pane(
                 let inner_w = (pane_w - 16.0).max(120.0);
                 row()
                     .size(Size::Fixed(pane_w), Size::Fixed(body_h))
-                    .padding(Edges::xy(8.0, 8.0))
+                    .padding(Edges::xy(SPACE_MD, SPACE_MD))
                     .child(terminal_body_with(
                         state,
                         inner_w,
@@ -419,8 +418,8 @@ pub(in crate::view) fn group_session_body(
         .key(format!("chat.readonly.dock.{group_id}"))
         .size(Size::Grow(1.0), Size::Fixed(banner_h))
         .fill(fg_u8(ALPHA_ROW_HOVER))
-        .padding(Edges::xy(12.0, 0.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_XL, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::MessageSquare), ICON_SM, dim()))
         .child(
@@ -464,13 +463,12 @@ pub(in crate::view) fn chat_flow(
     pane_pos: (f32, f32),
 ) -> El {
     let composer_h = composer_row_height(state, chat_w, body_h);
-    let queue_h = queue_panel_height(state);
-    let todo_h = todo_panel_height(state) + queue_h;
-    let working_h = turn_line_height(state);
-    // A card waiting for an answer may take the transcript's room: the composer and its footer
-    // must stay inside a short window.
-    let transcript_min = if approval_h > 0.0 { 0.0 } else { 120.0 };
-    let transcript_h = (body_h - approval_h - composer_h - todo_h - working_h).max(transcript_min);
+    let trays = trays(state, chat_w, body_h);
+    // The tasks card and the queue, which popups over the composer also clear.
+    let todo_h = trays.todo_h + trays.queue_h;
+    // The composer and its footer stay inside a short window: the trays are sized to leave the
+    // transcript its floor where the pane allows, and it takes what is left.
+    let transcript_h = (body_h - approval_h - composer_h - trays.total()).max(0.0);
     let mut flow = col()
         .key("chat.flow")
         .role("group")
@@ -490,16 +488,16 @@ pub(in crate::view) fn chat_flow(
     if approval_h > 0.0 {
         flow = flow.child(approval_row(state, chat_w, approval_h, body_h));
     }
-    if todo_h > queue_h {
-        flow = flow.child(todo_panel(state, chat_w));
+    if trays.todo_h > 0.0 {
+        flow = flow.child(todo_panel(state, chat_w, &trays));
     }
-    if queue_h > 0.0 {
-        flow = flow.child(queue_panel(state, chat_w));
+    if trays.queue_h > 0.0 {
+        flow = flow.child(queue_panel(state, chat_w, &trays));
     }
-    if working_h > 0.0 {
+    if trays.turn_h > 0.0 {
         flow = flow.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(working_h))
+                .size(Size::Grow(1.0), Size::Fixed(trays.turn_h))
                 .justify(Justify::Center)
                 .child(turn_line(state, chat_w)),
         );

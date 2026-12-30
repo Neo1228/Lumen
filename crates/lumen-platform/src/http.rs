@@ -209,7 +209,7 @@ pub fn post_json(url: &str, body: &str, timeout: Duration) -> Result<u16> {
 
 /// The URL without its query string, for messages and logs (query strings can carry tokens).
 #[must_use]
-pub fn redact_url(url: &str) -> String {
+pub(crate) fn redact_url(url: &str) -> String {
     url.split(['?', '#']).next().unwrap_or("").to_owned()
 }
 

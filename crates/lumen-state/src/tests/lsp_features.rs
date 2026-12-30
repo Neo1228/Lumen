@@ -79,7 +79,7 @@ fn references_open_a_list_with_the_text_of_each_line_that_filters_and_jumps() {
     let line_start = "def target():\n    pass\n".len();
     assert_eq!(caret(&state), line_start + "call target and ".len());
     assert!(state.status.starts_with("Line 3"), "{}", state.status);
-    assert!(state.edit_mode, "still editing after the jump");
+    assert!(state.code.edit_mode, "still editing after the jump");
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn a_quick_fix_edits_the_buffer_and_other_actions_create_move_and_run_commands()
     state.save_editor(false);
     assert!(wait_until(|| {
         state.tick();
-        !state.editor.as_ref().is_some_and(|e| e.dirty)
+        !state.code.editor.as_ref().is_some_and(|e| e.dirty)
     }));
     assert!(state.handle_chord(alt('a')));
     let _ = wait_menu(&mut state);
@@ -184,6 +184,7 @@ fn a_quick_fix_edits_the_buffer_and_other_actions_create_move_and_run_commands()
         wait_until(|| {
             state.tick();
             state
+                .code
                 .editor
                 .as_ref()
                 .is_some_and(|e| e.path.ends_with("moved.txt"))
@@ -221,6 +222,7 @@ fn a_second_language_gets_its_own_server_and_the_first_is_parked_not_stopped() {
     assert!(wait_until(|| {
         state.tick();
         state
+            .preview
             .viewer
             .as_ref()
             .is_some_and(|v| v.path.ends_with("other.py"))
@@ -240,6 +242,7 @@ fn a_second_language_gets_its_own_server_and_the_first_is_parked_not_stopped() {
     assert!(wait_until(|| {
         state.tick();
         state
+            .preview
             .viewer
             .as_ref()
             .is_some_and(|v| v.path.ends_with("note.rs"))

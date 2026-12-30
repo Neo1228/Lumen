@@ -88,7 +88,7 @@ pub fn scrub_secrets(text: &str) -> String {
 
 /// Replace the home directory with `~` (both separators) so a report does not name the user.
 #[must_use]
-pub fn scrub_home(text: &str, home: Option<&Path>) -> String {
+pub(crate) fn scrub_home(text: &str, home: Option<&Path>) -> String {
     let Some(home) = home.map(|path| path.to_string_lossy().into_owned()) else {
         return scrub_user_paths(text);
     };

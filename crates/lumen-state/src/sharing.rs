@@ -11,8 +11,8 @@ use lumen_share::{
     destination_from_settings, import_from, install_preview, publish_and_record, read_skill_folder,
 };
 
+use crate::State;
 use crate::status::StatusMessage;
-use crate::{State, util};
 
 /// How many links the Sharing pane lists.
 pub const SHARE_LINKS_LISTED: usize = 20;
@@ -38,7 +38,7 @@ impl State {
     /// Settings from `<data dir>/sharing.json`, with the destination overridden by the pane picker.
     #[must_use]
     pub fn share_settings(&self) -> ShareSettings {
-        let mut settings = ShareSettings::load(&self.data_dir).unwrap_or_default();
+        let mut settings = ShareSettings::load(&self.host.data_dir).unwrap_or_default();
         settings.destination = self.share_destination_kind();
         settings
     }
@@ -51,7 +51,7 @@ impl State {
     /// Published links, newest first (local index; no network).
     #[must_use]
     pub fn share_links(&self) -> Vec<SharedLink> {
-        let mut links = ShareStore::new(&self.data_dir).load_or_empty();
+        let mut links = ShareStore::new(&self.host.data_dir).load_or_empty();
         links.sort_by(|a, b| {
             b.created_at
                 .cmp(&a.created_at)
@@ -62,7 +62,7 @@ impl State {
 
     /// Copy a published link or exported path to the clipboard.
     pub fn sharing_copy_link(&mut self, id: &str) -> bool {
-        let Some(link) = ShareStore::new(&self.data_dir)
+        let Some(link) = ShareStore::new(&self.host.data_dir)
             .load_or_empty()
             .into_iter()
             .find(|link| link.id == id)
@@ -72,17 +72,17 @@ impl State {
         let text = if link.destination == DestinationKind::FileExport {
             link.local_path.clone().unwrap_or_else(|| link.url.clone())
         } else {
-            link.url.clone()
+            link.url
         };
         self.copy_text(&text, "share link");
-        self.status = StatusMessage::success(crate::i18n::tr("state.msg.share_link_copied"));
+        self.status = StatusMessage::success(lumen_i18n::tr("state.msg.share_link_copied"));
         true
     }
 
     /// Revoke a link: removes local exports, deletes a companion copy, or calls the destination
     /// (gist/S3) with its configured credentials.
     pub fn sharing_revoke(&mut self, id: &str) -> bool {
-        let store = ShareStore::new(&self.data_dir);
+        let store = ShareStore::new(&self.host.data_dir);
         let Some(link) = store.find(id).ok().flatten() else {
             return false;
         };
@@ -97,7 +97,7 @@ impl State {
                 // destination happens to be selected in Settings right now.
                 settings.destination = link.destination;
                 let destination = destination_from_settings(
-                    &self.data_dir,
+                    &self.host.data_dir,
                     &settings,
                     self.companion_base().as_deref(),
                 );
@@ -112,7 +112,7 @@ impl State {
         match result {
             Ok(()) => {
                 self.status =
-                    StatusMessage::success(crate::i18n::tr("state.msg.share_link_revoked"));
+                    StatusMessage::success(lumen_i18n::tr("state.msg.share_link_revoked"));
                 true
             }
             Err(err) => {
@@ -123,7 +123,7 @@ impl State {
     }
 
     fn companion_base(&self) -> Option<String> {
-        self.settings_ui.mobile.share_base_url()
+        self.app.settings_ui.mobile.share_base_url()
     }
 
     /// A companion link to this computer only would look ready and open nowhere else: say so
@@ -139,15 +139,15 @@ impl State {
             !crate::settings::is_loopback_url(configured)
         };
         if !reachable {
-            self.status = StatusMessage::error(crate::i18n::tr("phone.share_unreachable"));
+            self.status = StatusMessage::error(lumen_i18n::tr("phone.share_unreachable"));
         }
         !reachable
     }
 
     fn share_error(&mut self, err: &ShareError) {
-        self.status = StatusMessage::error(crate::i18n::tr_args(
+        self.status = StatusMessage::error(lumen_i18n::tr_args(
             "state.msg.share_failed_err",
-            &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+            &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
         ));
     }
 
@@ -158,9 +158,9 @@ impl State {
             link.url.clone()
         };
         self.copy_text(&shown, "share link");
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.share_ready_shown",
-            &[("shown", crate::i18n::Arg::Str(&shown))],
+            &[("shown", lumen_i18n::Arg::Str(&shown))],
         ));
     }
 
@@ -181,7 +181,7 @@ impl State {
             return None;
         }
         let destination = match destination_from_settings(
-            &self.data_dir,
+            &self.host.data_dir,
             &settings,
             self.companion_base().as_deref(),
         ) {
@@ -191,7 +191,7 @@ impl State {
                 return None;
             }
         };
-        let store = ShareStore::new(&self.data_dir);
+        let store = ShareStore::new(&self.host.data_dir);
         match publish_and_record(destination.as_ref(), &store, &bundle, now) {
             Ok(link) => {
                 self.share_ready(&link);
@@ -224,7 +224,7 @@ impl State {
             creator: "lumen".to_owned(),
             created_at: lumen_core::timeutil::now_secs(),
         };
-        let home = util::home_dir();
+        let home = lumen_common::host::home_dir();
         let packed = lumen_share::session_bundle(&name, &out, Vec::new(), meta, home.as_deref());
         self.publish_bundle(packed)
     }
@@ -232,7 +232,7 @@ impl State {
     /// Share the selected artifact file as a bundle.
     pub fn share_active_artifact(&mut self) -> Option<SharedLink> {
         if !self.pane_prefs().share_publish_links {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.share.publish_off"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.share.publish_off"));
             return None;
         }
         let artifacts = self.artifacts();
@@ -240,7 +240,7 @@ impl State {
         let path = artifact.abs_path;
         let meta = fs::metadata(&path).ok()?;
         if meta.len() > lumen_share::bundle::MAX_FILE_BYTES as u64 {
-            self.share_error(&ShareError::TooLarge(crate::i18n::tr_with(
+            self.share_error(&ShareError::TooLarge(lumen_i18n::tr_with(
                 "korean.msg.is_larger_than_the_artifact_share_limit",
                 &[("path", &path.display())],
             )));
@@ -264,7 +264,7 @@ impl State {
             creator: "lumen".to_owned(),
             created_at: lumen_core::timeutil::now_secs(),
         };
-        let home = util::home_dir();
+        let home = lumen_common::host::home_dir();
         let packed = lumen_share::artifact_bundle(&name, &file_name, data, meta, home.as_deref());
         self.publish_bundle(packed)
     }
@@ -304,7 +304,7 @@ impl State {
             return None;
         }
         let destination = match destination_from_settings(
-            &self.data_dir,
+            &self.host.data_dir,
             &settings,
             self.companion_base().as_deref(),
         ) {
@@ -314,7 +314,7 @@ impl State {
                 return None;
             }
         };
-        let store = ShareStore::new(&self.data_dir);
+        let store = ShareStore::new(&self.host.data_dir);
         let link = match publish_and_record(destination.as_ref(), &store, &bundle, now) {
             Ok(link) => link,
             Err(err) => {
@@ -325,13 +325,13 @@ impl State {
         let shown = if link.destination == DestinationKind::FileExport {
             link.local_path.clone().unwrap_or_else(|| link.url.clone())
         } else {
-            link.url.clone()
+            link.url
         };
         self.copy_text(&shown, "skill share link");
         self.pages.skills.share_path = Some(shown.clone());
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.skill_share_ready_path",
-            &[("path", crate::i18n::Arg::Str(&shown))],
+            &[("path", lumen_i18n::Arg::Str(&shown))],
         ));
         Some(shown)
     }
@@ -373,7 +373,7 @@ impl State {
 
     fn skills_import_inputs(&self) -> (ImportSource, PathBuf, u64) {
         let source = ImportSource::parse(&self.skills_install_source());
-        let staging = self.data_dir.join("shares").join("staging");
+        let staging = self.host.data_dir.join("shares").join("staging");
         (source, staging, lumen_core::timeutil::now_secs())
     }
 
@@ -382,13 +382,13 @@ impl State {
             Ok(preview) => {
                 self.pages.skills.import_preview = Some(preview);
                 self.pages.skills.import_error = None;
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.skill_import_review"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.msg.skill_import_review"));
                 true
             }
             Err(err) => {
                 self.pages.skills.import_preview = None;
                 self.pages.skills.import_error =
-                    Some(crate::error_text::localize(&err.to_string()));
+                    Some(lumen_i18n::error_text::localize(&err.to_string()));
                 self.share_error(&err);
                 false
             }
@@ -400,8 +400,12 @@ impl State {
         let Some(preview) = self.pages.skills.import_preview.clone() else {
             return false;
         };
-        let dest_root = self.cwd.join(lumen_core::paths::LUMEN_DIR).join("skills");
-        let provenance = ProvenanceStore::new(&self.data_dir);
+        let dest_root = self
+            .ws
+            .cwd
+            .join(lumen_core::paths::LUMEN_DIR)
+            .join("skills");
+        let provenance = ProvenanceStore::new(&self.host.data_dir);
         let now = lumen_core::timeutil::now_secs();
         let kept = lumen_share::replaced_by(&preview, &dest_root);
         // Approve what is installed now (if never seen), so a replacement is compared with it.
@@ -418,7 +422,8 @@ impl State {
                 // A new install: an approval left by a skill removed from its folder does not
                 // apply. A replaced skill keeps its approval and is reviewed as a change.
                 for record in records.iter().filter(|record| !kept.contains(&record.name)) {
-                    let key = crate::content_pins::skill_key(Path::new(&record.install_path));
+                    let key =
+                        lumen_workspace::content_pins::skill_key(Path::new(&record.install_path));
                     let _ = self.content_pins().forget(&key);
                 }
                 let names = records
@@ -432,16 +437,16 @@ impl State {
                 self.skills_refresh();
                 let backups = lumen_share::backup_root(&dest_root).display().to_string();
                 self.status = StatusMessage::success(if kept.is_empty() {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.skill_imported_names",
-                        &[("names", crate::i18n::Arg::Str(&names))],
+                        &[("names", lumen_i18n::Arg::Str(&names))],
                     )
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.skill_imported_names_kept",
                         &[
-                            ("names", crate::i18n::Arg::Str(&names)),
-                            ("path", crate::i18n::Arg::Str(&backups)),
+                            ("names", lumen_i18n::Arg::Str(&names)),
+                            ("path", lumen_i18n::Arg::Str(&backups)),
                         ],
                     )
                 });
@@ -457,7 +462,11 @@ impl State {
     /// Names of previewed skills that replace one the workspace already has.
     #[must_use]
     pub fn skills_import_replaces(&self) -> Vec<String> {
-        let dest_root = self.cwd.join(lumen_core::paths::LUMEN_DIR).join("skills");
+        let dest_root = self
+            .ws
+            .cwd
+            .join(lumen_core::paths::LUMEN_DIR)
+            .join("skills");
         self.skills_import_preview()
             .map(|preview| lumen_share::replaced_by(preview, &dest_root))
             .unwrap_or_default()
@@ -468,13 +477,13 @@ impl State {
         self.pages.skills.import_preview = None;
         self.pages.skills.import_error = None;
         self.pages.skills.install_open = false;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.skill_import_cancelled"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.skill_import_cancelled"));
     }
 
     /// Installed-skill provenance records, sorted by name.
     #[must_use]
     pub fn sharing_provenance(&self) -> Vec<SkillProvenance> {
-        let mut records = ProvenanceStore::new(&self.data_dir).load_or_empty();
+        let mut records = ProvenanceStore::new(&self.host.data_dir).load_or_empty();
         records.sort_by(|a, b| a.name.cmp(&b.name));
         records
     }
@@ -501,8 +510,8 @@ mod tests {
     use lumen_share::BundleKind;
     use std::fs;
 
-    fn temp_state(label: &str) -> (State, lumen_core::testutil::TestDir) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-share-state", label);
+    fn temp_state(label: &str) -> (State, lumen_common::testutil::TestDir) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-share-state", label);
         let ws = dir.join("ws");
         let _ = fs::create_dir_all(&ws);
         let mut state = State::new_with_data_dir(dir.join("data"));
@@ -538,7 +547,7 @@ mod tests {
         let preview = state.skills_import_preview().expect("preview");
         assert!(preview.needs_attention());
         assert_eq!(preview.skills[0].name, "alpha");
-        let cwd = state.cwd.clone();
+        let cwd = state.ws.cwd.clone();
         assert!(!cwd.join(".lumen/skills/alpha").exists());
         assert!(state.skills_import_trust());
         assert!(cwd.join(".lumen/skills/alpha/SKILL.md").is_file());
@@ -568,7 +577,7 @@ mod tests {
         state.skills_import_open("");
         state.skills_install_set_source(&path.to_string_lossy());
         assert!(state.skills_import_preview_submit());
-        let cwd = state.cwd.clone();
+        let cwd = state.ws.cwd.clone();
         state.skills_import_cancel();
         assert!(!cwd.join(".lumen/skills/alpha").exists());
         assert!(state.skills_import_preview().is_none());
@@ -580,7 +589,7 @@ mod tests {
 mod import_tests {
     #[test]
     fn importing_over_a_skill_of_the_same_name_warns_and_keeps_it() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skill", "replace");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-skill", "replace");
         let (data, cwd, source) = (dir.join("d"), dir.join("w"), dir.join("src/review"));
         std::fs::create_dir_all(&data).expect("data");
         let mine = cwd.join(".lumen/skills/review");

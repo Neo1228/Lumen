@@ -15,6 +15,7 @@ categories = ["network-programming"]
 workspace = true
 
 [dependencies]
+lumen-common.workspace = true
 russh.workspace = true
 rand.workspace = true
 tokio.workspace = true

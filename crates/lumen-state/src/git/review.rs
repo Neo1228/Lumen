@@ -45,7 +45,7 @@ impl State {
                 }
             };
             if !s.task_workspace_is_current() {
-                s.push_system(crate::i18n::tr(
+                s.push_system(lumen_i18n::tr(
                     "korean.msg.git_diff_finished_after_the_workspace_ch",
                 ));
                 return;
@@ -56,7 +56,7 @@ impl State {
 
     pub(super) fn show_git_diff(&mut self, output: &str, staged: bool) {
         if output.trim().is_empty() {
-            self.push_system(crate::i18n::tr("korean.msg.no_diff_to_show"));
+            self.push_system(lumen_i18n::tr("korean.msg.no_diff_to_show"));
             return;
         }
         let path = if staged {
@@ -73,7 +73,7 @@ impl State {
             .collect();
         let size = output.len() as u64;
         self.drop_clean_editor();
-        self.viewer = Some(ViewerState {
+        self.preview.viewer = Some(ViewerState {
             rev: 0,
             path: path.to_owned(),
             is_binary: false,
@@ -89,13 +89,13 @@ impl State {
             selected_line: None,
         });
         self.reveal_inspector();
-        self.viewer_scroll = 0.0;
+        self.preview.viewer_scroll = 0.0;
         self.set_focus(FocusArea::Viewer);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.viewing_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(path)))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(path_label(path)))),
             )],
         ));
         self.save();
@@ -104,29 +104,29 @@ impl State {
     pub(crate) fn handle_review_note(&mut self, rest: &str) {
         let note = rest.trim();
         if note.is_empty() {
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.usage_note_text_select_a_line_in_the_vie",
             ));
             return;
         }
         if self.turn_is_here() {
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.stop_the_active_turn_before_sending_a_re",
             ));
             return;
         }
-        let Some(viewer) = self.viewer.as_ref() else {
-            self.push_system(crate::i18n::tr(
+        let Some(viewer) = self.preview.viewer.as_ref() else {
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.open_a_file_or_diff_and_select_a_line_to",
             ));
             return;
         };
         let line = viewer.selected_line.unwrap_or(0) + 1;
-        let message = crate::i18n::tr_with(
+        let message = lumen_i18n::tr_with(
             "korean.msg.review_note_on",
             &[("a1", &viewer.path), ("line", &line), ("note", &note)],
         );
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let index = self.active_index();

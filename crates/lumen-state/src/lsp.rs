@@ -46,11 +46,11 @@ pub(super) fn diagnostics_summary(diagnostics: &[Diagnostic]) -> String {
 
 impl State {
     pub(crate) fn editor_abs_path(&self) -> Option<PathBuf> {
-        let editor = self.editor.as_ref()?;
+        let editor = self.code.editor.as_ref()?;
         Some(if Path::new(&editor.path).is_absolute() {
             PathBuf::from(&editor.path)
         } else {
-            self.cwd.join(&editor.path)
+            self.ws.cwd.join(&editor.path)
         })
     }
 
@@ -65,23 +65,24 @@ impl State {
             return;
         };
         let language = lumen_editor::lsp::language_id(&path);
-        if self.tools.lsp_disabled {
+        if self.code.tools.lsp_disabled {
             if explicit {
-                self.tools.lsp_note = Some(crate::i18n::tr(
+                self.code.tools.lsp_note = Some(lumen_i18n::tr(
                     "state.msg.the_language_server_is_stopped_lsp_start",
                 ));
             }
             return;
         }
-        if !(explicit || self.tools.lsp_auto || self.tools.lsp_override.is_some()) {
+        if !(explicit || self.code.tools.lsp_auto || self.code.tools.lsp_override.is_some()) {
             return;
         }
         if self
+            .code
             .tools
             .lsp_plan
             .as_ref()
             .is_some_and(|plan| crate::editor::plan_serves(plan, language))
-            && self.tools.lsp.is_some()
+            && self.code.tools.lsp.is_some()
         {
             self.lsp_send_open(&path, language);
             return;
@@ -93,7 +94,7 @@ impl State {
             self.lsp_send_open(&path, language);
             return;
         }
-        if let Some(plan) = self.tools.lsp_override.clone() {
+        if let Some(plan) = self.code.tools.lsp_override.clone() {
             self.lsp_park_active();
             self.lsp_start(
                 LspPlan {
@@ -104,7 +105,7 @@ impl State {
             );
             return;
         }
-        match lumen_editor::lsp::detect(language, &self.cwd) {
+        match lumen_editor::lsp::detect(language, &self.ws.cwd) {
             Detection::Found { spec, path: binary } => {
                 let plan = LspPlan {
                     binary,
@@ -116,18 +117,19 @@ impl State {
                 self.lsp_start(plan, &path);
             }
             other => {
-                self.tools.lsp_note = other.message(language);
+                self.code.tools.lsp_note = other.message(language);
             }
         }
     }
 
     fn lsp_send_open(&mut self, path: &Path, language: &str) {
         let text = self
+            .code
             .editor
             .as_ref()
             .map(|e| e.text.clone())
             .unwrap_or_default();
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.did_open(path, language, &text);
         }
         self.lsp_schedule_decor(true);
@@ -136,28 +138,33 @@ impl State {
     /// Spawn the server for `plan` (replacing a running one) and open the editor's document.
     pub(crate) fn lsp_start(&mut self, plan: LspPlan, open: &Path) {
         self.lsp_stop_session();
-        match Session::spawn_with(&plan.binary, &plan.args, &self.cwd, self.remote_schemas) {
+        match Session::spawn_with(
+            &plan.binary,
+            &plan.args,
+            &self.ws.cwd,
+            self.code.remote_schemas,
+        ) {
             Ok(session) => {
-                self.tools.lsp = Some(session);
-                self.tools.lsp_command = Some(plan.label.clone());
-                self.tools.lsp_backoff.started(self.store.clock.now());
-                self.tools.lsp_note = None;
-                self.tools.lsp_job = Some(LspJob);
+                self.code.tools.lsp = Some(session);
+                self.code.tools.lsp_command = Some(plan.label.clone());
+                self.code.tools.lsp_backoff.started(self.store.clock.now());
+                self.code.tools.lsp_note = None;
+                self.code.tools.lsp_job = Some(LspJob);
                 let language = plan.language.clone();
-                self.tools.lsp_plan = Some(plan);
+                self.code.tools.lsp_plan = Some(plan);
                 self.lsp_send_open(open, &language);
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.starting_language_server_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                            &(self.tools.lsp_command.clone().unwrap_or_default()),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
+                            &(self.code.tools.lsp_command.clone().unwrap_or_default()),
                         )),
                     )],
                 ));
             }
             Err(message) => {
-                self.tools.lsp_note = Some(message.clone());
+                self.code.tools.lsp_note = Some(message.clone());
                 self.status = StatusMessage::from(message);
             }
         }
@@ -165,14 +172,14 @@ impl State {
 
     /// Drop the running session off the UI thread (shutdown waits for the process).
     pub(crate) fn lsp_stop_session(&mut self) {
-        if let Some(session) = self.tools.lsp.take() {
+        if let Some(session) = self.code.tools.lsp.take() {
             std::thread::spawn(move || drop(session));
         }
-        self.tools.lsp_job = None;
-        self.tools.lsp_load.reset();
+        self.code.tools.lsp_job = None;
+        self.code.tools.lsp_load.reset();
         self.clear_lsp_popups();
         self.lsp_clear_decor();
-        self.tools.lsp_format_wait = None;
+        self.code.tools.lsp_format_wait = None;
     }
 
     /// Close the editor's document on the server (the editor is going away).
@@ -180,7 +187,7 @@ impl State {
         let Some(path) = self.editor_abs_path() else {
             return;
         };
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.did_close(&path);
         }
         self.clear_lsp_popups();
@@ -189,15 +196,15 @@ impl State {
 
     /// The buffer changed: tell the server (incrementally when it wants that).
     pub(crate) fn notify_lsp_editor(&mut self, path: &str) {
-        let Some(session) = self.tools.lsp.as_mut() else {
+        let Some(session) = self.code.tools.lsp.as_mut() else {
             return;
         };
         let full = if Path::new(path).is_absolute() {
             PathBuf::from(path)
         } else {
-            self.cwd.join(path)
+            self.ws.cwd.join(path)
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         session.did_change(&full, &editor.text);
@@ -208,7 +215,7 @@ impl State {
         let Some(path) = self.editor_abs_path() else {
             return;
         };
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.did_save(&path);
         }
     }
@@ -216,22 +223,29 @@ impl State {
     /// Drain the session, restart a dead one when its backoff is due, keep the tick polling while
     /// anything is outstanding. Returns whether something visible changed.
     pub(super) fn poll_lsp_job(&mut self) -> bool {
+        let changed = self.poll_lsp_sessions();
+        self.poll_agent_lsp();
+        changed
+    }
+
+    fn poll_lsp_sessions(&mut self) -> bool {
         let now = self.store.clock.now();
         let mut changed = self.poll_parked_servers();
         changed |= self.poll_lsp_apply();
-        let applying = self.tools.lsp_x.apply.is_some();
-        if self.tools.lsp.is_none() && self.tools.lsp_backoff.take_due(now) {
+        let applying = self.code.tools.lsp_x.apply.is_some();
+        if self.code.tools.lsp.is_none() && self.code.tools.lsp_backoff.take_due(now) {
             changed |= self.lsp_restart();
         }
-        let decor_waiting = self.tools.lsp.is_some() && self.lsp_decor_pending();
-        let Some(session) = self.tools.lsp.as_mut() else {
-            self.tools.lsp_job =
-                (self.tools.lsp_backoff.waiting() || applying || decor_waiting).then_some(LspJob);
+        let decor_waiting = self.code.tools.lsp.is_some() && self.lsp_decor_pending();
+        let Some(session) = self.code.tools.lsp.as_mut() else {
+            self.code.tools.lsp_job =
+                (self.code.tools.lsp_backoff.waiting() || applying || decor_waiting)
+                    .then_some(LspJob);
             return changed || self.poll_lsp_format_deadline();
         };
         let events = session.poll();
         let busy = !session.is_ready() || session.pending_count() > 0 || applying || decor_waiting;
-        self.tools.lsp_job = (busy && !session.is_dead()).then_some(LspJob);
+        self.code.tools.lsp_job = (busy && !session.is_dead()).then_some(LspJob);
         for event in events {
             changed = true;
             self.lsp_event(event);
@@ -245,37 +259,42 @@ impl State {
     fn lsp_event(&mut self, event: Event) {
         match event {
             Event::Ready(caps) => {
-                self.tools.lsp_encoding = caps.encoding;
+                self.code.tools.lsp_encoding = caps.encoding;
                 let name = if caps.name.is_empty() {
-                    self.tools.lsp_command.clone().unwrap_or_default()
+                    self.code.tools.lsp_command.clone().unwrap_or_default()
                 } else {
                     caps.name.clone()
                 };
-                self.tools.lsp_caps = Some(caps);
-                self.tools.lsp_note = None;
-                let restarted = std::mem::take(&mut self.tools.lsp_x.restart_pending);
+                self.code.tools.lsp_caps = Some(caps);
+                self.code.tools.lsp_note = None;
+                let restarted = std::mem::take(&mut self.code.tools.lsp_x.restart_pending);
                 self.status = StatusMessage::info(if restarted {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.language_server_restarted_name",
                         &[(
                             "name",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                         )],
                     )
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.language_server_ready_name",
                         &[(
                             "name",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                         )],
                     )
                 });
                 self.lsp_schedule_decor(true);
             }
             Event::Diagnostics { path, items } => {
-                self.lsp_diagnostics.retain(|diag| diag.path != path);
-                self.lsp_diagnostics.extend(items);
+                self.code.lsp_diagnostics.retain(|diag| diag.path != path);
+                let tools = &mut self.code.tools;
+                if let Some((session, plan)) = tools.lsp.as_ref().zip(tools.lsp_plan.as_ref()) {
+                    let root = session.root();
+                    tools.agent_lsp.published(root, &plan.label, &path, &items);
+                }
+                self.code.lsp_diagnostics.extend(items);
             }
             Event::Response {
                 kind,
@@ -291,28 +310,29 @@ impl State {
 
     fn lsp_exited(&mut self, reason: &str) {
         let reopen = self
+            .code
             .tools
             .lsp
             .as_ref()
             .map(Session::open_documents)
             .unwrap_or_default();
         self.lsp_stop_session();
-        self.tools.lsp_caps = None;
-        self.tools.lsp_reopen = reopen;
-        self.tools.lsp_command = None;
-        match self.tools.lsp_backoff.crashed(self.store.clock.now()) {
+        self.code.tools.lsp_caps = None;
+        self.code.tools.lsp_reopen = reopen;
+        self.code.tools.lsp_command = None;
+        match self.code.tools.lsp_backoff.crashed(self.store.clock.now()) {
             Some(due) => {
                 let wait = due.saturating_duration_since(self.store.clock.now());
-                self.tools.lsp_note = Some(crate::i18n::tr_args(
+                self.code.tools.lsp_note = Some(lumen_i18n::tr_args(
                     "state.msg.language_server_stopped_reason_restarting_in_secs_s",
                     &[
                         (
                             "reason",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                         ),
                         (
                             "secs",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(wait.as_secs().max(1)),
                             )),
                         ),
@@ -320,23 +340,23 @@ impl State {
                 ));
             }
             None => {
-                self.tools.lsp_note = Some(crate::i18n::tr_args(
+                self.code.tools.lsp_note = Some(lumen_i18n::tr_args(
                     "state.msg.language_server_stopped_reason_gave_up_after_repeated_cr_5d3a361",
                     &[(
                         "reason",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                     )],
                 ));
             }
         }
-        self.status = StatusMessage::from(self.tools.lsp_note.clone().unwrap_or_default());
+        self.status = StatusMessage::from(self.code.tools.lsp_note.clone().unwrap_or_default());
     }
 
     fn lsp_restart(&mut self) -> bool {
-        let Some(plan) = self.tools.lsp_plan.clone() else {
+        let Some(plan) = self.code.tools.lsp_plan.clone() else {
             return false;
         };
-        let reopen = std::mem::take(&mut self.tools.lsp_reopen);
+        let reopen = std::mem::take(&mut self.code.tools.lsp_reopen);
         let Some(first) = self
             .editor_abs_path()
             .or_else(|| reopen.first().map(|(p, _, _)| p.clone()))
@@ -344,13 +364,13 @@ impl State {
             return false;
         };
         self.lsp_start(plan, &first);
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             for (path, language, text) in reopen {
-                if Some(&path) != self.editor.as_ref().map(|_| &first) {
+                if Some(&path) != self.code.editor.as_ref().map(|_| &first) {
                     session.did_open(&path, &language, &text);
                 }
             }
-            self.tools.lsp_x.restart_pending = true;
+            self.code.tools.lsp_x.restart_pending = true;
         }
         true
     }
@@ -381,14 +401,14 @@ impl State {
             "servers" => self.lsp_servers_status(),
             "rename" => self.lsp_rename_command(arg),
             "start" => {
-                self.tools.lsp_disabled = false;
-                self.tools.lsp_backoff.reset();
+                self.code.tools.lsp_disabled = false;
+                self.code.tools.lsp_backoff.reset();
                 self.lsp_open_editor_as(true);
-                if self.tools.lsp.is_none() {
+                if self.code.tools.lsp.is_none() {
                     self.status =
-                        StatusMessage::from(self.tools.lsp_note.clone().unwrap_or_else(|| {
-                            crate::i18n::tr("state.msg.open_a_file_in_the_editor_first")
-                        }));
+                        StatusMessage::from(self.code.tools.lsp_note.clone().unwrap_or_else(
+                            || lumen_i18n::tr("state.msg.open_a_file_in_the_editor_first"),
+                        ));
                 }
             }
             _ => self.lsp_start_custom(trimmed),
@@ -396,35 +416,39 @@ impl State {
     }
 
     fn lsp_status(&mut self) {
-        let diagnostics =
-            lumen_provider::count_noun(self.lsp_diagnostics.len(), "diagnostic", "diagnostics");
-        let state = match self.tools.lsp.as_ref() {
-            Some(session) if session.is_ready() => crate::i18n::tr_args(
+        let diagnostics = lumen_provider::count_noun(
+            self.code.lsp_diagnostics.len(),
+            "diagnostic",
+            "diagnostics",
+        );
+        let state = match self.code.tools.lsp.as_ref() {
+            Some(session) if session.is_ready() => lumen_i18n::tr_args(
                 "state.msg.lsp_connected_command",
                 &[(
                     "command",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                        &(self.tools.lsp_command.clone().unwrap_or_default()),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
+                        &(self.code.tools.lsp_command.clone().unwrap_or_default()),
                     )),
                 )],
             ),
-            Some(_) => crate::i18n::tr("state.msg.lsp_starting"),
+            Some(_) => lumen_i18n::tr("state.msg.lsp_starting"),
             None => self
+                .code
                 .tools
                 .lsp_note
                 .clone()
-                .unwrap_or_else(|| crate::i18n::tr("state.msg.lsp_not_started")),
+                .unwrap_or_else(|| lumen_i18n::tr("state.msg.lsp_not_started")),
         };
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.state_diagnostics",
             &[
                 (
                     "state",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&state)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&state)),
                 ),
                 (
                     "diagnostics",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&diagnostics)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&diagnostics)),
                 ),
             ],
         ));
@@ -433,13 +457,13 @@ impl State {
     fn lsp_servers_status(&mut self) {
         let names = self.lsp_server_names();
         self.status = StatusMessage::info(if names.is_empty() {
-            crate::i18n::tr("state.msg.no_language_server_is_running")
+            lumen_i18n::tr("state.msg.no_language_server_is_running")
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.language_servers_names",
                 &[(
                     "names",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(names.join(", ")))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(names.join(", ")))),
                 )],
             )
         });
@@ -448,37 +472,38 @@ impl State {
     fn lsp_stop(&mut self) {
         self.lsp_stop_parked();
         self.lsp_stop_session();
-        self.tools.lsp_disabled = true;
-        self.tools.lsp_backoff.reset();
-        self.tools.lsp_caps = None;
-        self.tools.lsp_command = None;
-        self.lsp_diagnostics.clear();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.lsp_stopped"));
+        self.code.tools.lsp_disabled = true;
+        self.code.tools.lsp_backoff.reset();
+        self.code.tools.lsp_caps = None;
+        self.code.tools.lsp_command = None;
+        self.code.lsp_diagnostics.clear();
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.lsp_stopped"));
     }
 
     fn lsp_manual_restart(&mut self) {
-        self.tools.lsp_disabled = false;
-        self.tools.lsp_backoff.reset();
-        let Some(plan) = self.tools.lsp_plan.clone() else {
+        self.code.tools.lsp_disabled = false;
+        self.code.tools.lsp_backoff.reset();
+        let Some(plan) = self.code.tools.lsp_plan.clone() else {
             self.lsp_open_editor();
             return;
         };
         let Some(path) = self.editor_abs_path() else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.open_a_file_in_the_editor_first"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.open_a_file_in_the_editor_first"));
             return;
         };
         self.lsp_start(plan, &path);
-        if self.tools.lsp.is_some() {
-            self.tools.lsp_x.restart_pending = true;
+        if self.code.tools.lsp.is_some() {
+            self.code.tools.lsp_x.restart_pending = true;
         }
     }
 
     fn lsp_show_diagnostics(&mut self) {
-        if self.lsp_diagnostics.is_empty() {
-            self.push_system(crate::i18n::tr("korean.msg.no_lsp_diagnostics"));
+        if self.code.lsp_diagnostics.is_empty() {
+            self.push_system(lumen_i18n::tr("korean.msg.no_lsp_diagnostics"));
         } else {
             let lines: Vec<String> = self
+                .code
                 .lsp_diagnostics
                 .iter()
                 .map(|diag| diag.summary())
@@ -498,14 +523,14 @@ impl State {
         let binary = if command.contains('/') {
             Some(PathBuf::from(command))
         } else {
-            lumen_editor::lsp::servers::find_executable(command, &search, &[], &self.cwd)
+            lumen_editor::lsp::servers::find_executable(command, &search, &[], &self.ws.cwd)
         };
         let Some(binary) = binary else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.lsp_start_failed_command_was_not_found_on_path",
                 &[(
                     "command",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&command)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&command)),
                 )],
             ));
             return;
@@ -520,8 +545,10 @@ impl State {
             language,
             label: command.to_owned(),
         };
-        self.tools.lsp_disabled = false;
-        let open = self.editor_abs_path().unwrap_or_else(|| self.cwd.clone());
+        self.code.tools.lsp_disabled = false;
+        let open = self
+            .editor_abs_path()
+            .unwrap_or_else(|| self.ws.cwd.clone());
         self.lsp_start(plan, &open);
     }
 
@@ -531,7 +558,8 @@ impl State {
             return Vec::new();
         }
         let suffix = format!("/{path}");
-        self.diagnostics
+        self.code
+            .diagnostics
             .iter()
             .filter(|diag| {
                 diag.path == path
@@ -542,20 +570,21 @@ impl State {
     }
 
     pub fn run_diagnostics(&mut self, print_when_done: bool) {
-        if self.diag.running {
+        if self.code.diag.running {
             if print_when_done {
-                self.diag.requested = true;
+                self.code.diag.requested = true;
             }
             return;
         }
+        // Unbounded: one result per run.
         let (tx, rx) = mpsc::channel();
-        self.diag.rx = Some(rx);
-        self.diag.running = true;
-        self.diag.requested = print_when_done;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.running_diagnostics"));
-        let cwd = self.cwd.clone();
-        let check = self.diag.check.unwrap_or(cargo_diagnostics);
-        std::thread::spawn(crate::i18n::inherit(move || {
+        self.code.diag.rx = Some(rx);
+        self.code.diag.running = true;
+        self.code.diag.requested = print_when_done;
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.running_diagnostics"));
+        let cwd = self.ws.cwd.clone();
+        let check = self.code.diag.check.unwrap_or(cargo_diagnostics);
+        std::thread::spawn(lumen_i18n::inherit(move || {
             let diagnostics = check(&cwd, DIAGNOSTICS_TIMEOUT);
             let _ = tx.send(diagnostics);
         }));
@@ -564,7 +593,7 @@ impl State {
     /// True once a diagnostics run has completed for this state, even when the
     /// run returned zero findings.
     pub fn diagnostics_has_run(&self) -> bool {
-        self.diag.completed
+        self.code.diag.completed
     }
 }
 

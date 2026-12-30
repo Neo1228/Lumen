@@ -5,16 +5,18 @@
 //! ease-in-out); reduced motion paints the plain bar.
 
 use crate::view::prelude::*;
-use crate::view::text::wrap_to_width;
+use crate::view::text::{fit_text, wrap_to_width};
+use crate::view::theme::ICON_LG;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XS, TextRole, dim, edges,
+    fg_text, muted,
 };
 
 /// Skeleton row height and gap.
 pub(in crate::view) const SKELETON_ROW_H: f32 = 12.0;
 pub(in crate::view) const SKELETON_GAP: f32 = 10.0;
 /// Loading mark size (`size-4`).
-const SPINNER_SIZE: f32 = 16.0;
+const SPINNER_SIZE: f32 = ICON_LG;
 
 /// The loading mark: a turning ring in the muted tone.
 fn spinner() -> El {
@@ -38,10 +40,71 @@ pub(in crate::view) fn loading_row(label: &str, width: f32, height: f32) -> El {
         )
 }
 
+/// The empty state inside a list or narrow panel: a muted title (at most two lines, then an
+/// ellipsis) and an optional quieter, wrapped hint, centred. A whole pane uses [`empty_state`].
+pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
+    let line = TextRole::Label.style();
+    let small = TextRole::Caption.style();
+    let hint_lines: Vec<String> = if hint.is_empty() {
+        Vec::new()
+    } else {
+        wrap_to_width(hint, small.size, (width - 2.0 * SPACE_MD).max(80.0), false)
+    };
+    let title_w = (width - 2.0 * SPACE_MD).max(80.0);
+    let mut title_lines = wrap_to_width(title, line.size, title_w, false);
+    if title_lines.len() > 2 {
+        let rest = title_lines.split_off(1).join(" ");
+        title_lines.push(fit_text(&rest, line.size, title_w, false));
+    }
+    let title_h = line.line * title_lines.len() as f32;
+    let hint_h = if hint_lines.is_empty() {
+        0.0
+    } else {
+        SPACE_XS + small.line * hint_lines.len() as f32
+    };
+    let mut body = col()
+        .key("empty.inline")
+        .enter(super::enter::state_swap(&format!("empty.inline:{title}")))
+        .size(
+            Size::Fixed(width),
+            Size::Fixed(2.0 * SPACE_MD + title_h + hint_h),
+        )
+        .padding(Edges::all(SPACE_MD))
+        .align(Align::Center)
+        .label(title);
+    let mut heading = col()
+        .align(Align::Center)
+        .size(Size::Fixed(width - 2.0 * SPACE_MD), Size::Fixed(title_h));
+    for text in title_lines {
+        heading = heading.child(
+            El::text(text, line.size, muted())
+                .fit_content()
+                .height(Size::Fixed(line.line)),
+        );
+    }
+    body = body.child(heading);
+    if !hint_lines.is_empty() {
+        let mut block = col().align(Align::Center).size(
+            Size::Fixed(width - 2.0 * SPACE_MD),
+            Size::Fixed(small.line * hint_lines.len() as f32),
+        );
+        for text in hint_lines {
+            block = block.child(
+                El::text(text, small.size, dim())
+                    .fit_content()
+                    .height(Size::Fixed(small.line)),
+            );
+        }
+        body = body.gap(SPACE_XS).child(block);
+    }
+    body
+}
+
 /// A centred loading state for a whole pane: spinner, label and, in tall panes, skeleton rows.
 pub(in crate::view) fn loading_pane(label: &str, width: f32, height: f32) -> El {
     let mut pane = col()
         .key("loading.pane")
+        .enter(super::enter::state_swap(&format!("loading.pane:{label}")))
         .access(lumen_framework::AccessInfo::default().with_live(lumen_framework::Live::Polite))
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(height))
@@ -55,7 +118,10 @@ pub(in crate::view) fn loading_pane(label: &str, width: f32, height: f32) -> El 
         );
     // Tall panes also show placeholder rows for the list that is coming.
     if height >= 140.0 {
-        pane = pane.child(skeleton_rows(3, (width - 48.0).clamp(80.0, 320.0)));
+        // The block is centred: leave an even remainder so it starts on a whole pixel.
+        let block = (width - 48.0).clamp(80.0, 320.0);
+        let side = ((width - block) / 2.0).ceil();
+        pane = pane.child(skeleton_rows(3, width - 2.0 * side));
     }
     pane
 }
@@ -75,7 +141,7 @@ fn skeleton_rows(count: usize, width: f32) -> El {
         block = block.child(
             row()
                 .size(
-                    Size::Fixed((inner * share).max(24.0)),
+                    Size::Fixed((inner * share).max(24.0).round()),
                     Size::Fixed(SKELETON_ROW_H),
                 )
                 .fill(crate::theme_tokens::fg_u8(18))
@@ -100,6 +166,7 @@ pub(in crate::view) fn empty_state(
 ) -> El {
     let mut body = col()
         .key("empty.state")
+        .enter(super::enter::state_swap(&format!("empty.state:{title}")))
         .size(Size::Fixed(width), Size::Fixed(height))
         .center()
         .gap(6.0);

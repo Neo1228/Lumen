@@ -51,3 +51,47 @@ fn replay_restores_the_alternate_screen_and_a_hidden_cursor() {
     copy.feed(b"\x1b[?1049l");
     assert!(!copy.modes().alt_screen);
 }
+
+/// A client that falls behind pauses the program; nothing is dropped, and the screen stays
+/// usable while the reader waits.
+#[cfg(unix)]
+#[test]
+fn a_full_tap_holds_the_program_back_and_loses_nothing() {
+    const LAST: u32 = 100_000;
+    let script = format!("sleep 0.3; seq 1 {LAST}");
+    let mut session = TerminalSession::spawn_with_env_config(
+        Path::new("/"),
+        "/bin/sh",
+        &["-c", &script],
+        &[],
+        24,
+        80,
+        TerminalConfig::default(),
+    )
+    .expect("a shell");
+    let (tap, output) = mpsc::sync_channel(4);
+    session.attach_tap(tap);
+    thread::sleep(Duration::from_secs(1));
+    // Far more than the queue and the kernel buffer hold, so `seq` is still writing.
+    session.poll();
+    assert!(session.exit_info().is_none(), "the program ran to its end");
+    session.resize(30, 100);
+    assert!(!session.lines().is_empty());
+
+    let mut bytes = Vec::new();
+    let last = format!("\n{LAST}\r\n");
+    while !bytes.ends_with(last.as_bytes()) {
+        let more = output
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the rest of the output");
+        bytes.extend(more);
+    }
+    let text = String::from_utf8(bytes).expect("digits");
+    // Words, not lines: a tty whose writer had to wait may repeat the carriage return it adds.
+    assert!(
+        text.split_whitespace()
+            .map(str::parse)
+            .eq((1..=LAST).map(Ok)),
+        "output was lost or reordered"
+    );
+}

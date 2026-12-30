@@ -11,8 +11,8 @@ use crate::renderer::icons::rotated_corners;
 use lumen_ui::{Color, IconPrimitive, Rect, Scene};
 use std::f32::consts::{FRAC_PI_2, PI};
 
-/// The left half of the 24 box filled.
-const LEFT_HALF: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="0" y="0" width="12" height="24" fill="currentColor"/></svg>"#;
+/// The left half of the 24 box filled; marked so that the paint leaves it off centre.
+const LEFT_HALF: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" data-optical=""><rect x="0" y="0" width="12" height="24" fill="currentColor"/></svg>"#;
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3

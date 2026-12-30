@@ -1,6 +1,8 @@
 //! Motion in the app: the idle window costs nothing, spinners turn on the shared clock, the
 //! switch thumb slides, and reduced motion holds everything still.
 
+mod reference;
+
 use super::*;
 use crate::view::widgets::{loading_pane, progress_fill, switch_control};
 use lumen_framework::Cx;

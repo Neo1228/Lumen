@@ -15,8 +15,8 @@ use lumen_workspace::task_group::{self, Member, MemberState, Removal, Status, Ta
 use super::FieldView;
 use super::dialog::{NavOverlay, edit_field, field};
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// Most tasks the sidebar lists.
 const SIDEBAR_TASKS: usize = 5;
@@ -134,18 +134,19 @@ impl TaskState {
 
 impl State {
     pub(crate) fn reload_task_groups(&mut self) {
-        self.nav.tasks.groups = task_group::load(&self.data_dir);
+        self.ws.nav.tasks.groups = task_group::load(&self.host.data_dir);
     }
 
     /// The saved tasks, newest last.
     #[must_use]
     pub fn task_groups(&self) -> &[TaskGroup] {
-        &self.nav.tasks.groups
+        &self.ws.nav.tasks.groups
     }
 
     #[must_use]
     pub fn task_rows(&self) -> Vec<TaskRowView> {
-        self.nav
+        self.ws
+            .nav
             .tasks
             .groups
             .iter()
@@ -153,7 +154,7 @@ impl State {
                 name: group.name.clone(),
                 repos: group.members.len(),
                 complete: group.complete(),
-                current: group.member_holding(&self.cwd).is_some(),
+                current: group.member_holding(&self.ws.cwd).is_some(),
             })
             .collect()
     }
@@ -176,7 +177,7 @@ impl State {
 
     /// The other repositories of the task a turn in `folder` works on.
     pub(crate) fn task_extra_roots(&self, folder: &Path) -> Vec<PathBuf> {
-        task_group::sibling_members(&self.nav.tasks.groups, folder)
+        task_group::sibling_members(&self.ws.nav.tasks.groups, folder)
             .into_iter()
             .map(|member| member.path.clone())
             .collect()
@@ -201,7 +202,8 @@ impl State {
         if !path.is_absolute() {
             return None;
         }
-        self.nav
+        self.ws
+            .nav
             .tasks
             .groups
             .iter()
@@ -216,11 +218,11 @@ impl State {
 
     /// The part of the system prompt that names a task's repositories; empty outside a task.
     pub(crate) fn task_prompt_section(&self, folder: &Path) -> String {
-        let others = task_group::sibling_members(&self.nav.tasks.groups, folder);
+        let others = task_group::sibling_members(&self.ws.nav.tasks.groups, folder);
         if others.is_empty() {
             return String::new();
         }
-        let Some((group, own)) = self.nav.tasks.groups.iter().find_map(|group| {
+        let Some((group, own)) = self.ws.nav.tasks.groups.iter().find_map(|group| {
             let canonical =
                 lumen_common::paths::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
             group
@@ -253,13 +255,20 @@ impl State {
     /// Show the grouped view of task `name`.
     pub fn open_task_group(&mut self, name: &str) {
         self.reload_task_groups();
-        if !self.nav.tasks.groups.iter().any(|group| group.name == name) {
+        if !self
+            .ws
+            .nav
+            .tasks
+            .groups
+            .iter()
+            .any(|group| group.name == name)
+        {
             return;
         }
-        if self.nav.tasks.open.as_deref() != Some(name) {
-            self.nav.tasks.statuses.clear();
-            self.nav.tasks.notes.clear();
-            let tasks = &mut self.nav.tasks;
+        if self.ws.nav.tasks.open.as_deref() != Some(name) {
+            self.ws.nav.tasks.statuses.clear();
+            self.ws.nav.tasks.notes.clear();
+            let tasks = &mut self.ws.nav.tasks;
             if let Some(previous) = tasks.open.take() {
                 let typed = tasks.message.text().to_owned();
                 tasks.drafts.insert(previous, typed);
@@ -267,16 +276,17 @@ impl State {
             let draft = tasks.drafts.remove(name).unwrap_or_default();
             tasks.message.set_text(&draft);
         }
-        self.nav.tasks.open = Some(name.to_owned());
-        self.nav.tasks.confirm = None;
-        self.nav.tasks.error = None;
-        self.nav.overlay = NavOverlay::TaskGroup;
+        self.ws.nav.tasks.open = Some(name.to_owned());
+        self.ws.nav.tasks.confirm = None;
+        self.ws.nav.tasks.error = None;
+        self.ws.nav.overlay = NavOverlay::TaskGroup;
         self.task_run(TaskAction::Refresh, None);
     }
 
     fn open_task(&self) -> Option<&TaskGroup> {
-        let name = self.nav.tasks.open.as_deref()?;
-        self.nav
+        let name = self.ws.nav.tasks.open.as_deref()?;
+        self.ws
+            .nav
             .tasks
             .groups
             .iter()
@@ -285,12 +295,12 @@ impl State {
 
     #[must_use]
     pub fn task_group_view(&self) -> Option<TaskGroupView> {
-        if self.nav.overlay != NavOverlay::TaskGroup {
+        if self.ws.nav.overlay != NavOverlay::TaskGroup {
             return None;
         }
         let group = self.open_task()?;
-        let tasks = &self.nav.tasks;
-        let home = crate::util::home_dir();
+        let tasks = &self.ws.nav.tasks;
+        let home = lumen_common::host::home_dir();
         let members = group
             .members
             .iter()
@@ -312,7 +322,7 @@ impl State {
                 TaskMemberView {
                     label: member.label.clone(),
                     branch: member.branch.clone(),
-                    path: crate::util::tilde_display(&member.path, home.as_deref()),
+                    path: lumen_common::paths::tilde_display(&member.path, home.as_deref()),
                     summary,
                     failed,
                     ready: member.ready() && status.is_none_or(|status| status.exists),
@@ -320,7 +330,7 @@ impl State {
                     files,
                     changes,
                     commits: status.map_or(0, |status| status.commits),
-                    current: self.cwd.starts_with(&member.path),
+                    current: self.ws.cwd.starts_with(&member.path),
                     note: tasks.notes.get(&member.label).cloned(),
                 }
             })
@@ -338,21 +348,21 @@ impl State {
 
     /// Run `action` on every repository of the open task, or on the one at `only`.
     pub fn task_run(&mut self, action: TaskAction, only: Option<usize>) {
-        if self.nav.tasks.job.is_some() {
+        if self.ws.nav.tasks.job.is_some() {
             return;
         }
         let Some(group) = self.open_task().cloned() else {
             return;
         };
-        let message = self.nav.tasks.message.text().trim().to_owned();
+        let message = self.ws.nav.tasks.message.text().trim().to_owned();
         if action == TaskAction::Commit && message.is_empty() {
-            self.nav.tasks.error = Some(tr("task.commit.need_message"));
+            self.ws.nav.tasks.error = Some(tr("task.commit.need_message"));
             return;
         }
-        self.nav.tasks.error = None;
-        self.nav.tasks.confirm = None;
+        self.ws.nav.tasks.error = None;
+        self.ws.nav.tasks.confirm = None;
         if action != TaskAction::Refresh {
-            self.nav.tasks.notes.clear();
+            self.ws.nav.tasks.notes.clear();
         }
         let label = tr(match action {
             TaskAction::Refresh => "task.busy.reading",
@@ -361,11 +371,11 @@ impl State {
             TaskAction::PullRequest => "task.busy.requesting",
             TaskAction::Resume => "task.busy.creating",
         });
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         let setup = action == TaskAction::Resume;
-        self.nav.tasks.job = Some((
+        self.ws.nav.tasks.job = Some((
             label,
-            Job::spawn(crate::i18n::inherit(move || {
+            Job::spawn(lumen_i18n::inherit(move || {
                 let mut outcome = Outcome::default();
                 let mut group = group;
                 if setup {
@@ -376,7 +386,7 @@ impl State {
                                 outcome.notes.insert(label, TaskNote { text, ok: false });
                             }
                         }
-                        Err(err) => outcome.error = Some(crate::error_text::localize(&err)),
+                        Err(err) => outcome.error = Some(lumen_i18n::error_text::localize(&err)),
                     }
                 } else if action != TaskAction::Refresh {
                     let names: Vec<String> = group
@@ -391,7 +401,7 @@ impl State {
                         let note = match act(action, &group.name, &names, member, &message) {
                             Ok(text) => TaskNote { text, ok: true },
                             Err(err) => TaskNote {
-                                text: crate::error_text::localize(&err),
+                                text: lumen_i18n::error_text::localize(&err),
                                 ok: false,
                             },
                         };
@@ -406,14 +416,14 @@ impl State {
 
     /// Ask to remove the open task: first find what would be lost, then confirm.
     pub fn task_remove(&mut self) {
-        if self.nav.tasks.job.is_some() {
+        if self.ws.nav.tasks.job.is_some() {
             return;
         }
         let Some(group) = self.open_task().cloned() else {
             return;
         };
-        self.nav.tasks.error = None;
-        self.nav.tasks.job = Some((
+        self.ws.nav.tasks.error = None;
+        self.ws.nav.tasks.job = Some((
             tr("task.busy.reading"),
             Job::spawn(move || Outcome {
                 check: Some(task_group::unsaved_work(&group)),
@@ -424,16 +434,16 @@ impl State {
     }
 
     pub fn task_cancel_remove(&mut self) {
-        self.nav.tasks.confirm = None;
+        self.ws.nav.tasks.confirm = None;
     }
 
     /// Remove the open task after the user confirmed what the view listed.
     pub fn task_confirm_remove(&mut self) {
-        if self.nav.tasks.job.is_some() {
+        if self.ws.nav.tasks.job.is_some() {
             return;
         }
         let (Some(agreed), Some(group)) =
-            (self.nav.tasks.confirm.clone(), self.open_task().cloned())
+            (self.ws.nav.tasks.confirm.clone(), self.open_task().cloned())
         else {
             return;
         };
@@ -443,27 +453,27 @@ impl State {
             .map(|member| member.path.to_string_lossy().into_owned())
             .collect();
         if self.refuse_removal_of_chat_work(&paths) {
-            self.nav.tasks.error = Some(self.status.to_string());
+            self.ws.nav.tasks.error = Some(self.status.to_string());
             return;
         }
         // The open workspace cannot be removed from under the app.
-        if group.member_holding(&self.cwd).is_some() {
+        if group.member_holding(&self.ws.cwd).is_some() {
             if let Some(member) = group.members.first() {
                 self.set_workspace(&member.repo);
             }
-            if group.member_holding(&self.cwd).is_some() {
-                self.nav.tasks.error = Some(tr("task.remove.switch_first"));
+            if group.member_holding(&self.ws.cwd).is_some() {
+                self.ws.nav.tasks.error = Some(tr("task.remove.switch_first"));
                 return;
             }
-            self.nav.overlay = NavOverlay::TaskGroup;
+            self.ws.nav.overlay = NavOverlay::TaskGroup;
         }
-        self.nav.tasks.error = None;
-        self.nav.tasks.confirm = None;
-        let data_dir = self.data_dir.clone();
+        self.ws.nav.tasks.error = None;
+        self.ws.nav.tasks.confirm = None;
+        let data_dir = self.host.data_dir.clone();
         let name = group.name.clone();
-        self.nav.tasks.job = Some((
+        self.ws.nav.tasks.job = Some((
             tr("task.busy.removing"),
-            Job::spawn(crate::i18n::inherit(move || {
+            Job::spawn(lumen_i18n::inherit(move || {
                 let mut outcome = Outcome::default();
                 // What the user agreed to lose; anything new since then asks again.
                 let now = task_group::unsaved_work(&group);
@@ -474,7 +484,8 @@ impl State {
                         Ok(removal) => outcome.removal = Some(removal),
                         Err(task_group::RemoveError::Unsaved(work)) => outcome.check = Some(work),
                         Err(task_group::RemoveError::Failed(err)) => {
-                            outcome.error = Some(crate::error_text::localize(&err.to_string()));
+                            outcome.error =
+                                Some(lumen_i18n::error_text::localize(&err.to_string()));
                         }
                     }
                 }
@@ -498,51 +509,51 @@ impl State {
         else {
             return;
         };
-        self.nav.overlay = NavOverlay::None;
-        if !self.cwd.starts_with(&path) {
+        self.ws.nav.overlay = NavOverlay::None;
+        if !self.ws.cwd.starts_with(&path) {
             self.set_workspace(&path);
         }
-        if review && self.cwd.starts_with(&path) {
+        if review && self.ws.cwd.starts_with(&path) {
             self.set_inspector_tab(crate::InspectorTab::SourceControl);
         }
     }
 
     pub(super) fn task_key(&mut self, key: &KeyInput) {
         match key {
-            KeyInput::Escape if self.nav.tasks.confirm.is_some() => self.task_cancel_remove(),
+            KeyInput::Escape if self.ws.nav.tasks.confirm.is_some() => self.task_cancel_remove(),
             KeyInput::Escape => self.close_nav_overlay(),
             KeyInput::Enter => self.task_run(TaskAction::Commit, None),
             _ => {
-                if edit_field(&mut self.nav.tasks.message, key) {
-                    self.nav.tasks.error = None;
+                if edit_field(&mut self.ws.nav.tasks.message, key) {
+                    self.ws.nav.tasks.error = None;
                 }
             }
         }
     }
 
     pub(super) fn poll_task_group(&mut self) -> bool {
-        let Some((label, job)) = self.nav.tasks.job.take() else {
+        let Some((label, job)) = self.ws.nav.tasks.job.take() else {
             return false;
         };
         let outcome = match job.poll() {
             JobPoll::Pending => {
-                self.nav.tasks.job = Some((label, job));
+                self.ws.nav.tasks.job = Some((label, job));
                 return false;
             }
             JobPoll::Lost => {
-                self.nav.tasks.error = Some(tr("task.failed"));
+                self.ws.nav.tasks.error = Some(tr("task.failed"));
                 return true;
             }
             JobPoll::Done(outcome) => outcome,
         };
         self.reload_task_groups();
         self.request_workspace_scan();
-        self.nav.tasks.statuses = outcome.statuses;
+        self.ws.nav.tasks.statuses = outcome.statuses;
         if !outcome.notes.is_empty() {
-            self.nav.tasks.notes = outcome.notes;
+            self.ws.nav.tasks.notes = outcome.notes;
         }
-        self.nav.tasks.error = outcome.error;
-        self.nav.tasks.confirm = outcome.check;
+        self.ws.nav.tasks.error = outcome.error;
+        self.ws.nav.tasks.confirm = outcome.check;
         if let Some(removal) = outcome.removal {
             self.finish_task_removal(removal);
         }
@@ -550,11 +561,12 @@ impl State {
     }
 
     fn finish_task_removal(&mut self, removal: Removal) {
-        let name = self.nav.tasks.open.clone().unwrap_or_default();
+        let name = self.ws.nav.tasks.open.clone().unwrap_or_default();
         if !removal.failed.is_empty() {
             for (label, reason) in removal.failed {
-                let text = crate::error_text::localize(&reason);
-                self.nav
+                let text = lumen_i18n::error_text::localize(&reason);
+                self.ws
+                    .nav
                     .tasks
                     .notes
                     .insert(label, TaskNote { text, ok: false });
@@ -574,14 +586,14 @@ impl State {
                 &[("list", Arg::Str(&kept.join(", ")))],
             ));
         }
-        self.nav.tasks.open = None;
-        self.nav.overlay = NavOverlay::None;
+        self.ws.nav.tasks.open = None;
+        self.ws.nav.overlay = NavOverlay::None;
         self.status = StatusMessage::success(message);
         self.save();
     }
 
     pub(super) fn task_group_pending(&self) -> bool {
-        self.nav.tasks.job.is_some()
+        self.ws.nav.tasks.job.is_some()
     }
 
     /// Scenes: a task over three repositories, without git.
@@ -599,7 +611,7 @@ impl State {
             code: code.to_owned(),
             path: path.to_owned(),
         };
-        self.nav.tasks.groups = vec![TaskGroup {
+        self.ws.nav.tasks.groups = vec![TaskGroup {
             name: "login-redirect".to_owned(),
             created: 0,
             members: vec![
@@ -611,7 +623,7 @@ impl State {
                 ),
             ],
         }];
-        self.nav.tasks.statuses = vec![
+        self.ws.nav.tasks.statuses = vec![
             Status {
                 exists: true,
                 commits: 2,
@@ -627,9 +639,9 @@ impl State {
             },
             Status::default(),
         ];
-        self.nav.tasks.open = Some("login-redirect".to_owned());
-        self.nav.tasks.job = None;
-        self.nav.overlay = NavOverlay::TaskGroup;
+        self.ws.nav.tasks.open = Some("login-redirect".to_owned());
+        self.ws.nav.tasks.job = None;
+        self.ws.nav.overlay = NavOverlay::TaskGroup;
     }
 }
 
@@ -638,7 +650,10 @@ fn member_summary(member: &Member, status: Option<&Status>) -> (String, bool) {
         MemberState::Failed(reason) => (
             tr_args(
                 "task.row.failed",
-                &[("reason", Arg::Str(&crate::error_text::localize(reason)))],
+                &[(
+                    "reason",
+                    Arg::Str(&lumen_i18n::error_text::localize(reason)),
+                )],
             ),
             true,
         ),

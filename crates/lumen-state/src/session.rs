@@ -1,8 +1,6 @@
 //! Session list operations: select, fork, compact, export, rewind.
 
 use std::collections::HashSet;
-use std::fs;
-use std::path::PathBuf;
 
 use lumen_core::dock::PRIMARY_GROUP;
 use lumen_core::tabs::TabKind;
@@ -17,69 +15,74 @@ use crate::types::{FocusArea, PickerKind};
 use crate::util::shorten;
 use lumen_core::session::fresh_session_id;
 
-/// Data-directory subfolder for exported transcripts.
-const EXPORTS_DIR: &str = "exports";
+mod export;
+mod search;
 
-/// `text` without secrets or home paths, as every export leaves this computer by default.
-pub(crate) fn shareable_text(text: &str) -> String {
-    lumen_share::redact_text(text, crate::util::home_dir().as_deref()).0
-}
+pub(crate) use export::shareable_text;
+pub(crate) use search::{ColdHits, Needle, SearchIndex};
 
 impl State {
     pub fn filtered_sessions(&self) -> Vec<usize> {
-        let query = self.search.trim().to_lowercase();
-        if query.is_empty() {
-            return (0..self.sessions.len()).collect();
+        let needle = Needle::new(&self.chats.search);
+        if needle.is_empty() {
+            return (0..self.chats.sessions.len()).collect();
         }
-        // Searching lowercases every message; reuse the answer until the query or transcript changes.
-        let fingerprint = lumen_core::session::sessions_shape(&self.sessions);
-        if let Some((cached_query, cached_fp, hits)) = self.search_cache.borrow().as_ref()
+        // Cold transcripts answer later; until then the list holds what memory has.
+        let cold = self.cold_hits(&needle);
+        // Reuse the answer until the query, a transcript or the cold answer changes.
+        let fingerprint = lumen_core::session::sessions_shape(&self.chats.sessions);
+        if let Some((query, cached_fp, answered, hits)) = self.chats.search_cache.borrow().as_ref()
             && *cached_fp == fingerprint
-            && *cached_query == query
+            && *answered == cold.is_some()
+            && query == needle.as_str()
         {
             return hits.clone();
         }
         let hits: Vec<usize> = self
+            .chats
             .sessions
             .iter()
             .enumerate()
             .filter(|(_, session)| {
-                session.title.to_lowercase().contains(&query)
-                    || self.transcript_contains(session, &query)
+                needle.matches(&session.title) || self.transcript_contains(session, &needle, &cold)
             })
             .map(|(index, _)| index)
             .collect();
-        *self.search_cache.borrow_mut() = Some((query, fingerprint, hits.clone()));
+        *self.chats.search_cache.borrow_mut() = Some((
+            needle.as_str().to_owned(),
+            fingerprint,
+            cold.is_some(),
+            hits.clone(),
+        ));
         hits
     }
 
     pub fn select_session(&mut self, index: usize) {
-        if index < self.sessions.len() {
+        if index < self.chats.sessions.len() {
             let from = self.place();
-            let entered = self.sessions[index].id.clone();
+            let entered = self.chats.sessions[index].id.clone();
             self.hydrate_session(&entered);
             self.drop_page();
             let left = self.draft_key();
-            self.active = index;
+            self.chats.active = index;
             self.follow_draft(&left);
             self.set_focused_group(PRIMARY_GROUP);
-            self.picker = PickerKind::None;
-            self.picker_query.clear();
-            self.scroll_up = 0.0;
-            self.chat_scroll_extra.set(0.0);
-            self.sidebar_scroll = 0;
+            self.palette.close();
+            self.transcript.jump_to_end();
+            self.layout.sidebar_scroll = 0;
             self.set_focus(FocusArea::Chat);
-            self.bench
+            self.layout
+                .bench
                 .show_in_primary(TabKind::Session(entered.clone()));
-            self.context_menu = None;
-            self.focused_seam = None;
-            self.preedit.clear();
-            self.code_wrap_blocks.clear();
+            self.frame.context_menu = None;
+            self.layout.focused_seam = None;
+            self.composer.preedit.clear();
+            self.transcript.code_wrap_blocks.clear();
             self.chat_find_session_changed();
-            let session_id = self.sessions[index].id.clone();
-            self.selection.current = None;
-            self.sessions[index].unread = false;
-            for entry in &mut self.inbox {
+            let session_id = self.chats.sessions[index].id.clone();
+            self.transcript.selection.current = None;
+            self.chats.sessions[index].unread = false;
+            for entry in &mut self.attention.inbox {
                 if entry.session_id == session_id {
                     entry.read = true;
                 }
@@ -91,18 +94,18 @@ impl State {
     }
 
     pub fn start_search(&mut self) {
-        self.searching = true;
-        self.search.clear();
-        self.search_preedit.clear();
-        self.picker = PickerKind::None;
+        self.chats.searching = true;
+        self.chats.search.clear();
+        self.chats.search_preedit.clear();
+        self.palette.picker = PickerKind::None;
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
     }
 
     /// Focus the session search without touching a query already typed (a press on the field).
     pub fn focus_search(&mut self) {
-        if self.searching {
-            self.picker = PickerKind::None;
+        if self.chats.searching {
+            self.palette.picker = PickerKind::None;
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
         } else {
@@ -112,29 +115,30 @@ impl State {
 
     /// Empty the search query and keep the field open for typing.
     pub fn clear_search(&mut self) {
-        self.search.clear();
-        self.search_preedit.clear();
-        self.searching = true;
-        self.search_cache.borrow_mut().take();
+        self.chats.search.clear();
+        self.chats.search_preedit.clear();
+        self.chats.searching = true;
+        self.chats.search_cache.borrow_mut().take();
+        self.chats.search_index.borrow_mut().release();
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
     }
 
     /// Insert a session at `index`.
     pub(crate) fn insert_session(&mut self, index: usize, session: Session) {
-        self.sessions.insert(index, session);
+        self.chats.sessions.insert(index, session);
     }
 
     /// Open an empty chat. A turn running elsewhere keeps running.
     pub fn new_session(&mut self) {
-        self.counter = self.counter.saturating_add(1);
-        let badge = (b'A' + ((self.counter % 26) as u8)) as char;
+        let serial = self.chats.next_serial();
+        let badge = (b'A' + ((serial % 26) as u8)) as char;
         let session = Session {
-            id: fresh_session_id(self.counter),
+            id: fresh_session_id(serial),
             parent_id: None,
             title: NEW_SESSION_TITLE.into(),
             badge: badge.to_string(),
-            badge_color: (self.counter % 5) as u8,
+            badge_color: (serial % 5) as u8,
             messages: Vec::new(),
             updated: now_secs(),
             unread: false,
@@ -144,24 +148,23 @@ impl State {
         self.drop_page();
         let left = self.draft_key();
         self.insert_session(0, session);
-        self.active = 0;
+        self.chats.active = 0;
         self.follow_draft(&left);
-        self.bench.show_in_primary(TabKind::Session(new_id.clone()));
+        self.layout.bench.show_in_primary(TabKind::Session(new_id));
         self.note_navigation(from);
         self.sync_open_tabs();
-        self.searching = false;
-        self.search.clear();
-        self.search_preedit.clear();
-        self.picker = PickerKind::None;
-        self.scroll_up = 0.0;
-        self.chat_scroll_extra.set(0.0);
+        self.chats.searching = false;
+        self.chats.search.clear();
+        self.chats.search_preedit.clear();
+        self.palette.picker = PickerKind::None;
+        self.transcript.jump_to_end();
         self.chat_find_session_changed();
         self.status = match self.turn_elsewhere() {
-            Some(title) => StatusMessage::info(crate::i18n::tr_args(
+            Some(title) => StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.other_chat_still_working",
                 &[(
                     "title",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&shorten(title, 42))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shorten(title, 42))),
                 )],
             )),
             None => StatusMessage::from(NEW_SESSION_TITLE),
@@ -172,20 +175,20 @@ impl State {
     /// A new session at the top of the list that the desktop does not switch to (a phone
     /// started it). Returns its index.
     pub(crate) fn new_background_session(&mut self) -> usize {
-        self.counter = self.counter.saturating_add(1);
-        let badge = (b'A' + ((self.counter % 26) as u8)) as char;
+        let serial = self.chats.next_serial();
+        let badge = (b'A' + ((serial % 26) as u8)) as char;
         let session = Session {
-            id: fresh_session_id(self.counter),
+            id: fresh_session_id(serial),
             parent_id: None,
             title: NEW_SESSION_TITLE.into(),
             badge: badge.to_string(),
-            badge_color: (self.counter % 5) as u8,
+            badge_color: (serial % 5) as u8,
             messages: Vec::new(),
             updated: now_secs(),
             unread: true,
         };
-        if !self.sessions.is_empty() {
-            self.active = self.active.saturating_add(1);
+        if !self.chats.sessions.is_empty() {
+            self.chats.active = self.chats.active.saturating_add(1);
         }
         self.insert_session(0, session);
         self.sync_open_tabs();
@@ -213,11 +216,11 @@ impl State {
         }
         // A compaction still running fills its placeholder in this chat only.
         crate::chat_compact::retire_pending(&mut source.messages);
-        self.counter = self.counter.saturating_add(1);
+        let serial = self.chats.next_serial();
         let new_title = title
             .map(|t| shorten(t, 64))
             .unwrap_or_else(|| format!("{} (fork)", shorten(&source.title, 48)));
-        let fork_id = fresh_session_id(self.counter);
+        let fork_id = fresh_session_id(serial);
         let fork = Session {
             id: fork_id.clone(),
             parent_id: Some(source.id.clone()),
@@ -235,17 +238,15 @@ impl State {
         self.drop_page();
         let left = self.draft_key();
         self.insert_session(0, fork);
-        self.active = 0;
+        self.chats.active = 0;
         self.follow_draft(&left);
-        self.bench
-            .show_in_primary(TabKind::Session(fork_id.clone()));
+        self.layout.bench.show_in_primary(TabKind::Session(fork_id));
         self.note_navigation(from);
         self.sync_open_tabs();
-        self.scroll_up = 0.0;
-        self.chat_scroll_extra.set(0.0);
+        self.transcript.jump_to_end();
         self.chat_find_session_changed();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::success(crate::i18n::tr_with(
+        self.status = StatusMessage::success(lumen_i18n::tr_with(
             "korean.msg.forked_session",
             &[("new_title", &new_title)],
         ));
@@ -270,11 +271,10 @@ impl State {
         session.messages.insert(cut, Msg::system(summary));
         session.updated = now_secs();
         let id = session.id.clone();
-        self.checkpoints.move_rows(&id, cut, true);
-        self.scroll_up = 0.0;
-        self.chat_scroll_extra.set(0.0);
+        self.chat.checkpoints.move_rows(&id, cut, true);
+        self.transcript.jump_to_end();
         self.status = StatusMessage::success("Compacted context");
-        self.context.invalidate();
+        self.chat.context.invalidate();
         self.save();
         true
     }
@@ -334,120 +334,21 @@ impl State {
             None,
             0,
             self.active_index(),
-            &self.sessions,
+            &self.chats.sessions,
             &mut seen,
             &mut out,
         );
         if out.is_empty() {
-            crate::i18n::tr("korean.msg.session_tree_is_empty")
+            lumen_i18n::tr("korean.msg.session_tree_is_empty")
         } else {
             out.join("\n")
         }
     }
 
-    /// Write the active transcript as markdown. Without `target` it goes to `<data dir>/exports/`
-    /// (never the workspace, which would pollute `git status`); an explicit path is honoured.
-    pub(super) fn export_markdown(&mut self, target: &str) {
-        // `/export --raw [path]` keeps secrets and home paths; every other export hides them.
-        let target = target.trim();
-        match target.strip_prefix("--raw") {
-            Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => {
-                self.export_transcript(rest.trim(), false);
-            }
-            _ => self.export_transcript(target, true),
-        }
-    }
-
-    /// [`Self::export_markdown`] with redaction chosen by the caller.
-    pub(super) fn export_transcript(&mut self, target: &str, redact: bool) {
-        let Some(session) = self.active_session() else {
-            return;
-        };
-        let mut out = format!("# {}\n\n", session.title);
-        for msg in &session.messages {
-            let who = match msg.role {
-                RoleKind::User => "User",
-                RoleKind::Assistant => "Assistant",
-                RoleKind::System => "System",
-            };
-            out.push_str(&format!("## {who}\n\n{}\n\n", msg.text));
-        }
-        let (out, title) = if redact {
-            (shareable_text(&out), shareable_text(&session.title))
-        } else {
-            (out, session.title.clone())
-        };
-        let slug: String = title
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() {
-                    c.to_ascii_lowercase()
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        let slug = slug.trim_matches('-');
-        let slug = if slug.is_empty() { "session" } else { slug };
-        let target = if target.trim().is_empty() {
-            String::new()
-        } else {
-            match crate::slash::words::one_path(target, "/export [path]") {
-                Ok(path) => path,
-                Err(message) => {
-                    self.push_system(message);
-                    return;
-                }
-            }
-        };
-        let target = target.as_str();
-        let unnamed = target.is_empty();
-        let path = if target.is_empty() {
-            self.data_dir
-                .join(EXPORTS_DIR)
-                .join(format!("{slug}-transcript.md"))
-        } else {
-            let given = PathBuf::from(target);
-            if given.is_absolute() {
-                given
-            } else {
-                self.cwd.join(given)
-            }
-        };
-        // The write (a long transcript, a slow disk) runs off the UI thread; the result is posted
-        // in the session that asked for it.
-        let shown = path.display().to_string();
-        self.spawn_task(
-            crate::i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
-            move || {
-                path.parent()
-                    .map_or(Ok(()), fs::create_dir_all)
-                    .and_then(|()| {
-                        // The default name comes from the title, which chats can share.
-                        let path = if unnamed {
-                            free_export_path(&path, &out)?
-                        } else {
-                            path.clone()
-                        };
-                        lumen_core::fsutil::write_atomic(&path, &out)?;
-                        Ok(path)
-                    })
-                    .map_err(|err| err.to_string())
-            },
-            move |s, written| {
-                match written {
-                    Ok(path) => s.push_system(format!("Exported {}", path.display())),
-                    Err(err) => s.push_system(format!("Export failed: {err}")),
-                }
-                s.status = StatusMessage::ready();
-            },
-        );
-    }
-
     /// `/clear` and the palette's clear: a running reply is not thrown away unasked.
     pub(super) fn clear_unless_running(&mut self) {
         if self.turn_is_here() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
         }
         let id = self.active_session_id();
@@ -459,7 +360,7 @@ impl State {
         self.clear_current();
         if !kept.is_empty() {
             self.keep_rewound(id, kept, true);
-            self.status = StatusMessage::success(crate::i18n::tr("fixup.depth.session.cleared"));
+            self.status = StatusMessage::success(lumen_i18n::tr("fixup.depth.session.cleared"));
         }
     }
 
@@ -470,15 +371,8 @@ impl State {
         }
         self.transcript_cut(0);
         self.status = StatusMessage::success("Cleared");
-        self.picker = PickerKind::None;
+        self.palette.picker = PickerKind::None;
         self.save();
-    }
-
-    /// Export the active transcript as markdown under `<data dir>/exports/` (composer button
-    /// and palette).
-    pub fn export_current(&mut self) {
-        self.picker = PickerKind::None;
-        self.export_markdown("");
     }
 
     pub(super) fn copy_last(&mut self) {
@@ -498,27 +392,28 @@ impl State {
         if let Some(text) = text {
             if self.clipboard_set(&text) {
                 self.status =
-                    StatusMessage::success(crate::i18n::tr("korean.msg.copied_last_answer"));
+                    StatusMessage::success(lumen_i18n::tr("korean.msg.copied_last_answer"));
             } else {
                 self.status = StatusMessage::error(crate::status::copy_failed());
             }
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_copy"));
+            self.status = StatusMessage::info(lumen_i18n::tr("korean.msg.nothing_to_copy"));
         }
     }
 
     /// Whether the code block `key` wraps long lines in the active session.
     pub fn code_wrap(&self, key: &str) -> bool {
         let active = self.active_session().map(|s| s.id.as_str()).unwrap_or("");
-        self.code_wrap_session == active && self.code_wrap_blocks.contains(key)
+        self.transcript.code_wrap_session == active
+            && self.transcript.code_wrap_blocks.contains(key)
     }
 
     /// Changes whenever a toggle or a session switch changes which blocks wrap (cache key for
     /// layouts that measure fenced blocks).
     pub fn code_wrap_signature(&self) -> usize {
         let active = self.active_session().map(|s| s.id.as_str()).unwrap_or("");
-        if self.code_wrap_session == active {
-            self.code_wrap_blocks.len() + 1
+        if self.transcript.code_wrap_session == active {
+            self.transcript.code_wrap_blocks.len() + 1
         } else {
             0
         }
@@ -530,12 +425,12 @@ impl State {
             .active_session()
             .map(|s| s.id.clone())
             .unwrap_or_default();
-        if self.code_wrap_session != active {
-            self.code_wrap_blocks.clear();
-            self.code_wrap_session = active;
+        if self.transcript.code_wrap_session != active {
+            self.transcript.code_wrap_blocks.clear();
+            self.transcript.code_wrap_session = active;
         }
-        if !self.code_wrap_blocks.remove(key) {
-            self.code_wrap_blocks.insert(key.to_owned());
+        if !self.transcript.code_wrap_blocks.remove(key) {
+            self.transcript.code_wrap_blocks.insert(key.to_owned());
         }
     }
 
@@ -568,11 +463,11 @@ impl State {
             })
             .collect();
         let mut text = format!("{head}\n{}\n\n", quoted.join("\n"));
-        text.push_str(&self.draft);
-        self.cursor = text.len() - self.draft.len();
-        self.draft = text;
+        text.push_str(&self.composer.draft);
+        self.composer.cursor = text.len() - self.composer.draft.len();
+        self.composer.draft = text;
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::info(crate::i18n::tr("korean.msg.replying_to_message"));
+        self.status = StatusMessage::info(lumen_i18n::tr("korean.msg.replying_to_message"));
         true
     }
 
@@ -602,10 +497,10 @@ impl State {
             text.insert_str(0, &format!("`{path}`\n"));
             self.show_chat_for_composer();
         }
-        text.push_str(&self.draft);
-        self.cursor = text.len() - self.draft.len();
-        self.draft = text;
-        self.draft_dirty = true;
+        text.push_str(&self.composer.draft);
+        self.composer.cursor = text.len() - self.composer.draft.len();
+        self.composer.draft = text;
+        self.composer.draft_dirty = true;
         self.clear_chat_selection();
         self.set_focus(FocusArea::Chat);
         true
@@ -632,20 +527,23 @@ impl State {
         let active_id = session_id.clone();
         self.keep_rewound(session_id, removed, false);
         self.transcript_cut(index);
-        self.draft = text;
-        self.cursor = self.draft.len();
-        self.picker = PickerKind::None;
-        let file_restore = self.checkpoints.request_message_rewind(&active_id, index);
+        self.composer.draft = text;
+        self.composer.caret_to_end();
+        self.palette.picker = PickerKind::None;
+        let file_restore = self
+            .chat
+            .checkpoints
+            .request_message_rewind(&active_id, index);
         match file_restore {
             Ok(count) => {
-                let text = crate::i18n::tr_with(
+                let text = lumen_i18n::tr_with(
                     "korean.msg.rewound_confirm_restoring_file_s_with_re",
                     &[("count", &count)],
                 );
                 self.status = StatusMessage::info(self.with_restore_warning(text));
             }
             Err(_) => {
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "korean.msg.rewound_rewind_restore_brings_it_back",
                 ));
             }
@@ -670,7 +568,7 @@ impl State {
         match target {
             Some(index) => self.rewind_to_message(index),
             None => {
-                self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_rewind"));
+                self.status = StatusMessage::info(lumen_i18n::tr("korean.msg.nothing_to_rewind"));
                 false
             }
         }
@@ -679,13 +577,13 @@ impl State {
     /// Keep messages cut from `session_id` so `/rewind restore` can put them back. `cleared`
     /// marks a whole transcript, which returns in front of anything written since.
     fn keep_rewound(&mut self, session_id: String, messages: Vec<Msg>, cleared: bool) {
-        self.rewind_backups.push(RewindBackup {
+        self.chats.rewind_backups.push(RewindBackup {
             session_id,
             messages,
             cleared,
         });
-        if self.rewind_backups.len() > REWIND_BACKUP_LIMIT {
-            self.rewind_backups.remove(0);
+        if self.chats.rewind_backups.len() > REWIND_BACKUP_LIMIT {
+            self.chats.rewind_backups.remove(0);
         }
     }
 
@@ -696,6 +594,7 @@ impl State {
             .map(|s| s.id.clone())
             .unwrap_or_default();
         let Some(position) = self
+            .chats
             .rewind_backups
             .iter()
             .rposition(|backup| backup.session_id == active)
@@ -703,13 +602,13 @@ impl State {
             self.status = StatusMessage::info("Nothing to restore");
             return false;
         };
-        let backup = self.rewind_backups.remove(position);
+        let backup = self.chats.rewind_backups.remove(position);
         // Only the rewound message the composer was handed back is dropped; typed text stays.
         let handed_back = !backup.cleared
             && backup
                 .messages
                 .first()
-                .is_some_and(|message| message.text == self.draft);
+                .is_some_and(|message| message.text == self.composer.draft);
         if let Some(session) = self.active_session_mut() {
             if backup.cleared {
                 session.messages.splice(0..0, backup.messages);
@@ -719,12 +618,12 @@ impl State {
             session.updated = now_secs();
         }
         if handed_back {
-            self.draft.clear();
-            self.cursor = 0;
+            self.composer.draft.clear();
+            self.composer.cursor = 0;
         }
         // Rows moved (a cleared chat comes back above) or came back.
         self.transcript_cut(0);
-        self.status = StatusMessage::info(crate::i18n::tr("korean.msg.rewind_restored"));
+        self.status = StatusMessage::info(lumen_i18n::tr("korean.msg.rewind_restored"));
         self.save();
         true
     }
@@ -741,10 +640,11 @@ impl State {
     pub(crate) fn delete_current_now(&mut self, batch: bool) {
         self.stop_turn_here();
         let index = self.active_index();
-        if self.sessions.len() <= 1 {
+        if self.chats.sessions.len() <= 1 {
             if let Some(kept) = self.active_session().cloned()
                 && (!kept.messages.is_empty()
                     || self
+                        .chat
                         .turn
                         .queue
                         .iter()
@@ -755,11 +655,13 @@ impl State {
             self.clear_current();
             return;
         }
-        if index < self.sessions.len() {
+        if index < self.chats.sessions.len() {
             let left = self.draft_key();
-            let removed = self.sessions.remove(index);
-            self.bench.close(&TabKind::Session(removed.id.clone()));
-            self.active = index.min(self.sessions.len().saturating_sub(1));
+            let removed = self.chats.sessions.remove(index);
+            self.layout
+                .bench
+                .close(&TabKind::Session(removed.id.clone()));
+            self.chats.active = index.min(self.chats.sessions.len().saturating_sub(1));
             self.follow_draft(&left);
             // A delete from a page (History) must not pull the user off it.
             if self.page().is_none() {
@@ -768,38 +670,9 @@ impl State {
                 self.sync_open_tabs();
             }
             self.keep_deleted(index, removed, batch);
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
-            self.picker = PickerKind::None;
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.session_deleted"));
+            self.palette.picker = PickerKind::None;
             self.save();
-        }
-    }
-}
-
-/// `path`, or its next `-2`, `-3`, … sibling that no other export holds. The returned file is
-/// reserved; a sibling already holding `text` is used again.
-fn free_export_path(path: &std::path::Path, text: &str) -> std::io::Result<PathBuf> {
-    let stem = path
-        .file_stem()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    let mut candidate = path.to_path_buf();
-    let mut number = 1u32;
-    loop {
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(_) => return Ok(candidate),
-            Err(err) if err.kind() != std::io::ErrorKind::AlreadyExists => return Err(err),
-            Err(_) if fs::read(&candidate).is_ok_and(|held| held == text.as_bytes()) => {
-                return Ok(candidate);
-            }
-            Err(_) => {
-                number = number.saturating_add(1);
-                candidate = path.with_file_name(format!("{stem}-{number}.md"));
-            }
         }
     }
 }

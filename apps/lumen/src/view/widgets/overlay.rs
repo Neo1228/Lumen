@@ -1,7 +1,9 @@
 //! Shared overlay chrome: the full-window root, the dim scrim and the dialog/popover surfaces.
 
 use crate::view::prelude::*;
-use crate::view::theme::{RADIUS_LG, floating_border, locate, over};
+use crate::view::theme::{
+    Elevation, Material, RADIUS_CARD, RADIUS_LG, floating_border, locate, over,
+};
 use lumen_framework::{Shadow, ShadowLayer};
 
 /// How far the root view raises each window-level overlay (see [`El::raise`]). Every layer is
@@ -63,18 +65,53 @@ pub(in crate::view) fn modal_overlay(width: f32, height: f32, scrim: El, panel: 
         .child(panel.modal())
 }
 
+/// Give an overlay panel its material: fill and matching hairline border. The one place the
+/// look of popovers and sheets is decided.
+pub(in crate::view) fn material_surface(el: El, material: Material) -> El {
+    let fill = material.fill();
+    let border = if material == Material::Popover {
+        t().menu_border
+    } else {
+        floating_border()
+    };
+    el.fill(fill).border(over(border, fill), 1.0)
+}
+
 /// Centred dialog panel surface: `rounded-lg border border-floating-border` on the
-/// dialog surface (96% background).
+/// opaque dialog surface.
 pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
     let key = key.into();
-    col()
-        .enter(super::enter::dialog(&key))
-        .key(key)
-        .fill(t().dialog_surface)
-        .border(over(floating_border(), t().dialog_surface), 1.0)
-        .radius(RADIUS_LG)
-        .shadow(Shadow::dialog(t().dark))
-        .clip_rounded()
+    material_surface(
+        col().enter(super::enter::dialog(&key)).key(key),
+        Material::Sheet,
+    )
+    .radius(RADIUS_LG)
+    .shadow(Elevation::Dialog.shadow())
+    .clip_rounded()
+}
+
+/// The drop layer of `level` under a panel at `(left, top)` of size `w x h`. Add the returned
+/// elements to the overlay root before the panel.
+pub(in crate::view) fn elevate(
+    level: Elevation,
+    left: f32,
+    top: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+) -> Vec<El> {
+    level.drop_layer().map_or_else(Vec::new, |layer| {
+        drop_shadow(
+            left,
+            top,
+            w,
+            h,
+            radius,
+            layer.dy,
+            layer.blur,
+            (layer.dark_alpha, layer.light_alpha),
+        )
+    })
 }
 
 /// Soft drop shadow behind a panel at `(left, top)` of size `w x h`: offset `dy`, blur `blur`
@@ -107,17 +144,22 @@ pub(in crate::view) fn drop_shadow(
     ]
 }
 
-/// Menu/popover panel surface: `rounded-[12px] border p-[6px]` (the 1px border folded into 7px).
+/// Menu/popover panel surface below its trigger: `rounded-[12px] border p-[6px]` (the 1px
+/// border folded into 7px).
 pub(in crate::view) fn popover_surface(key: impl Into<String>) -> El {
+    popover_surface_on(key, super::enter::Side::Bottom)
+}
+
+/// [`popover_surface`] opening on `side` of its trigger, so it slides out of the right edge.
+pub(in crate::view) fn popover_surface_on(key: impl Into<String>, side: super::enter::Side) -> El {
     let key = key.into();
-    col()
-        .enter(super::enter::popover(&key, super::enter::Side::Bottom))
-        .key(key)
-        .fill(t().popover)
-        .border(over(t().menu_border, t().popover), 1.0)
-        .radius(12.0)
-        .padding(Edges::all(8.0))
-        .gap(0.0)
+    material_surface(
+        col().enter(super::enter::popover(&key, side)).key(key),
+        Material::Popover,
+    )
+    .radius(RADIUS_CARD)
+    .padding(Edges::all(8.0))
+    .gap(0.0)
 }
 
 /// A ring layer of a flash overlay: `inset` px outside the box, `width` px border and alpha.
@@ -183,6 +225,27 @@ pub(in crate::view) fn workspace_reveal_glow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popovers_slide_out_of_the_side_they_open_on() {
+        use super::super::enter::Side;
+        let below = popover_surface("p.below");
+        let above = popover_surface_on("p.above", Side::Top);
+        assert_eq!(
+            below.style.enter.map(|enter| enter.slide),
+            Some((0.0, -8.0))
+        );
+        assert_eq!(above.style.enter.map(|enter| enter.slide), Some((0.0, 8.0)));
+    }
+
+    #[test]
+    fn elevation_drops_a_layer_only_for_floating_levels() {
+        assert_eq!(
+            elevate(Elevation::Popover, 0.0, 0.0, 10.0, 10.0, 4.0).len(),
+            1
+        );
+        assert!(elevate(Elevation::Card, 0.0, 0.0, 10.0, 10.0, 4.0).is_empty());
+    }
 
     #[test]
     fn modal_overlay_orders_scrim_then_panel() {

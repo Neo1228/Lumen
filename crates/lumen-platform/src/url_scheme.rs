@@ -40,6 +40,15 @@ pub trait Runner {
     fn run(&mut self, program: &str, args: &[String]) -> Result<Output, String>;
 }
 
+impl<F> Runner for F
+where
+    F: FnMut(&str, &[String]) -> Result<Output, String>,
+{
+    fn run(&mut self, program: &str, args: &[String]) -> Result<Output, String> {
+        self(program, args)
+    }
+}
+
 /// The system runner: spawns the program with no stdin and captured output.
 #[derive(Debug, Default)]
 pub struct SystemRunner;
@@ -61,13 +70,13 @@ impl Runner for SystemRunner {
 
 /// The `shell\open\command` value: the executable and the link as one argument.
 #[must_use]
-pub fn open_command(exe: &Path) -> String {
+pub(crate) fn open_command(exe: &Path) -> String {
     format!("\"{}\" \"%1\"", exe.display())
 }
 
 /// `reg query` arguments that read the registered open command.
 #[must_use]
-pub fn query_args() -> Vec<String> {
+pub(crate) fn query_args() -> Vec<String> {
     vec![
         "query".to_owned(),
         format!(r"{ROOT_KEY}\shell\open\command"),
@@ -77,7 +86,7 @@ pub fn query_args() -> Vec<String> {
 
 /// The `reg add` argument lists that register `exe` as the `lumen://` handler for the user.
 #[must_use]
-pub fn registration_commands(exe: &Path) -> Vec<Vec<String>> {
+pub(crate) fn registration_commands(exe: &Path) -> Vec<Vec<String>> {
     let add = |key: String, value: Option<&str>, data: String| {
         let mut args = vec!["add".to_owned(), key];
         match value {
@@ -108,7 +117,7 @@ pub fn registration_commands(exe: &Path) -> Vec<Vec<String>> {
 
 /// Whether `exe` looks like an installed build rather than one run from a cargo target folder.
 #[must_use]
-pub fn is_packaged_exe(exe: &Path) -> bool {
+pub(crate) fn is_packaged_exe(exe: &Path) -> bool {
     !exe.components().any(|part| {
         let part = part.as_os_str().to_string_lossy();
         part == "target" || part == "deps"
@@ -142,36 +151,23 @@ pub fn register(
     Registration::Registered
 }
 
-/// `reg delete` argument list removing the per-user `lumen://` handler.
-#[must_use]
-pub fn unregistration_commands() -> Vec<Vec<String>> {
-    vec![vec![
-        "delete".to_owned(),
-        ROOT_KEY.to_owned(),
-        "/f".to_owned(),
-    ]]
-}
-
 /// Remove the per-user `lumen://` handler on Windows (uninstall/cleanup). Other platforms
-/// register the scheme in their package manifest and return [`Registration::NotNeeded`].
+/// register the scheme in their package manifest and return [`Registration::NotNeeded`], as does
+/// Windows when no handler is registered.
 pub fn unregister(platform: &str, runner: &mut dyn Runner) -> Registration {
     if platform != "windows" {
         return Registration::NotNeeded;
     }
-    for args in unregistration_commands() {
-        match runner.run("reg", &args) {
-            Ok(output) if output.success => {}
-            // A missing key means it is already gone.
-            Ok(output) if output.stdout.is_empty() => {}
-            _ => return Registration::Failed,
-        }
+    match runner.run("reg", &["query".to_owned(), ROOT_KEY.to_owned()]) {
+        Ok(found) if found.success => {}
+        Ok(_) => return Registration::NotNeeded,
+        Err(_) => return Registration::Failed,
     }
-    Registration::Registered
-}
-
-/// [`unregister`] for this process with the system runner.
-pub fn unregister_current() -> Registration {
-    unregister(std::env::consts::OS, &mut SystemRunner)
+    let delete = ["delete".to_owned(), ROOT_KEY.to_owned(), "/f".to_owned()];
+    match runner.run("reg", &delete) {
+        Ok(output) if output.success => Registration::Registered,
+        _ => Registration::Failed,
+    }
 }
 
 /// [`register`] for this process: the current platform and executable, the system runner.
@@ -270,10 +266,27 @@ mod tests {
         let mut fake = Fake::default();
         assert_eq!(unregister("macos", &mut fake), Registration::NotNeeded);
         assert!(fake.calls.is_empty());
-        let mut fake = Fake::default();
+        let registered = || Fake {
+            registered: Some(ROOT_KEY.to_owned()),
+            ..Fake::default()
+        };
+        let mut fake = registered();
         assert_eq!(unregister("windows", &mut fake), Registration::Registered);
-        assert_eq!(fake.calls.len(), 1);
-        assert_eq!(fake.calls[0].0, "reg");
-        assert_eq!(fake.calls[0].1, vec!["delete", ROOT_KEY, "/f"]);
+        assert_eq!(fake.calls.len(), 2);
+        assert!(fake.calls.iter().all(|(program, _)| program == "reg"));
+        assert_eq!(fake.calls[1].1, vec!["delete", ROOT_KEY, "/f"]);
+    }
+
+    #[test]
+    fn unregister_tells_a_missing_key_from_a_refused_delete() {
+        let mut fake = Fake::default();
+        assert_eq!(unregister("windows", &mut fake), Registration::NotNeeded);
+        assert_eq!(fake.calls.len(), 1, "nothing to delete");
+        let mut fake = Fake {
+            registered: Some(ROOT_KEY.to_owned()),
+            fail_on: Some(1),
+            ..Fake::default()
+        };
+        assert_eq!(unregister("windows", &mut fake), Registration::Failed);
     }
 }

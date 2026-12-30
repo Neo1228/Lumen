@@ -11,8 +11,7 @@ use serde_json::{Value, json};
 use super::http::{FakeHttp, HttpRequest, HttpResponse};
 use super::ws::FakeWs;
 
-/// Snowflake timestamps count from 2015-01-01
-/// (<https://discord.com/developers/docs/reference#snowflakes>, accessed 2026-12-29).
+/// Snowflake timestamps count from 2015-01-01.
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
 /// A message the bot created through REST.

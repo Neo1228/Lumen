@@ -25,7 +25,7 @@ impl State {
         });
         checks.log_generation = checks.log_generation.wrapping_add(1);
         let generation = checks.log_generation;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge check log",
             move || -> Result<String, String> { forge_for_cwd(&cwd)?.check_log(&cwd, &url) },
@@ -43,7 +43,7 @@ impl State {
         log.loading = false;
         match result {
             Ok(text) => log.lines = text.lines().map(clean_line).collect(),
-            Err(err) => log.error = Some(crate::error_text::localize(&err)),
+            Err(err) => log.error = Some(lumen_i18n::error_text::localize(&err)),
         }
     }
 
@@ -75,7 +75,7 @@ mod tests {
 
     #[test]
     fn a_log_result_is_cleaned_scrolled_and_dropped_when_stale() {
-        let dir = lumen_core::testutil::temp_dir("check-log");
+        let dir = lumen_common::testutil::temp_dir("check-log");
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.forge.checks.log = Some(CheckLog {
             loading: true,

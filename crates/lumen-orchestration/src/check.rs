@@ -69,6 +69,7 @@ fn prepare(data_dir: &Path, cwd: &Path, program: &str, args: &[String]) -> Resul
         command
     };
     command.current_dir(cwd);
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
     Ok(command)
 }
 
@@ -141,4 +142,55 @@ pub(crate) fn run_check(
         }
     }
     (passed, truncate(text.trim(), 2_000))
+}
+
+#[cfg(all(test, unix))]
+#[expect(clippy::expect_used, reason = "a failed expect is a failed test")]
+mod env_secret_tests {
+    use super::*;
+
+    /// Runs `test` of this module again in a process that holds planted Lumen secrets, standing
+    /// in for Lumen; true in the process that only waits for it.
+    fn rerun_with_secrets(test: &str) -> bool {
+        const PROBE: &str = "LUMEN_ENV_PROBE";
+        if lumen_common::proc::login_env::var_os(PROBE).is_some() {
+            return false;
+        }
+        let module = module_path!()
+            .split_once("::")
+            .map_or("", |(_, module)| module);
+        let out = lumen_common::proc::command(std::env::current_exe().expect("test binary"))
+            .args([&format!("{module}::{test}"), "--exact"])
+            .env(PROBE, "1")
+            .env("LUMEN_ASKPASS", "planted")
+            .env("LUMEN_REMOTE_PASSWORD", "planted")
+            .output()
+            .expect("run the test binary");
+        let report = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && report.contains("1 passed"),
+            "{report}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        true
+    }
+
+    fn assert_clean(env: &str) {
+        assert!(env.contains("PATH="), "{env}");
+        assert!(
+            !env.contains("=planted"),
+            "a Lumen secret reached the child"
+        );
+    }
+
+    #[test]
+    fn a_check_command_gets_no_lumen_secret() {
+        if rerun_with_secrets("a_check_command_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "check");
+        let mut child = prepare(&dir, &dir, "/usr/bin/env", &[]).expect("prepare");
+        let out = child.output().expect("run env");
+        assert_clean(&String::from_utf8_lossy(&out.stdout));
+    }
 }

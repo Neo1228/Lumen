@@ -11,8 +11,8 @@ fn slash_run_executes_command_and_persists() {
     let dir = fresh_dir("slashrun");
     let _ = fs::remove_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.cwd = dir.to_path_buf();
-    state.draft = "/run echo lumen-ok".into();
+    state.ws.cwd = dir.to_path_buf();
+    state.composer.draft = "/run echo lumen-ok".into();
     state.submit();
     settle(&mut state);
     let last = state
@@ -77,7 +77,7 @@ fn automation_editor_saves_the_chosen_agent_and_a_missing_one_fails_the_run() {
     assert_eq!(rows.len(), 1, "{}", state.status());
     assert_eq!(rows[0].agent, "claude");
     // The agent survives a reload from disk.
-    let reloaded = lumen_workspace::automations::load(&state.data_dir);
+    let reloaded = lumen_workspace::automations::load(&state.host.data_dir);
     assert_eq!(
         reloaded.items.first().map(|a| a.agent.as_str()),
         Some("claude")
@@ -101,8 +101,8 @@ fn a_due_automation_for_another_folder_leaves_the_window_alone() {
     fs::create_dir_all(&other).expect("folder");
     state.new_session();
     let shown = state.active_session_id();
-    let cwd = state.cwd.clone();
-    state.draft = "half typed".to_owned();
+    let cwd = state.ws.cwd.clone();
+    state.composer.draft = "half typed".to_owned();
     state.automation_editor_open_create();
     if let Some(draft) = state.automation_editor_draft_mut() {
         draft.name.set_text("Nightly");
@@ -112,9 +112,9 @@ fn a_due_automation_for_another_folder_leaves_the_window_alone() {
     state.automation_editor_save();
     let id = state.automation_rows()[0].id.clone();
     let result = state.run_automation(&id);
-    assert_eq!(state.cwd, cwd, "{result:?}");
+    assert_eq!(state.ws.cwd, cwd, "{result:?}");
     assert_eq!(state.active_session_id(), shown);
-    assert_eq!(state.draft, "half typed");
+    assert_eq!(state.composer.draft, "half typed");
     // Whether or not a model can answer here, the outcome names the real reason.
     if let Err(reason) = result {
         assert!(!reason.contains("New session"), "{reason}");
@@ -149,7 +149,7 @@ fn unknown_command_suggests_unambiguous_prefix() {
 
 #[test]
 fn every_palette_entry_has_a_handler_and_vice_versa() {
-    let source = include_str!("../palette.rs");
+    let source = include_str!("../palette/commands.rs");
     let start = source.find("const PALETTE_COMMANDS").unwrap_or_default();
     let end = source[start..]
         .find("\n];")
@@ -218,7 +218,7 @@ fn plugin_trust_requires_a_discovered_plugin() {
         state.status
     );
     assert!(
-        !state.data_dir.join("plugin-state.json").exists(),
+        !state.host.data_dir.join("plugin-state.json").exists(),
         "trusting an unknown id must not pre-trust a future plugin"
     );
     state.handle_command("/plugins trust");
@@ -241,10 +241,14 @@ fn changed_plugin_manifest_reports_status_and_stays_untrusted() {
     state.refresh_plugins();
     state.handle_command("/plugins trust tools");
     settle(&mut state);
-    assert!(state.plugins.iter().all(|p| p.trusted), "{}", state.status);
+    assert!(
+        state.ext.plugins.iter().all(|p| p.trusted),
+        "{}",
+        state.status
+    );
     let _ = fs::write(&manifest, r#"{"name":"Tools","version":"2"}"#);
     state.refresh_plugins();
-    assert!(state.plugins.iter().all(|p| !p.trusted));
+    assert!(state.ext.plugins.iter().all(|p| !p.trusted));
     assert_eq!(
         state.status,
         "Plugin changed since it was trusted; review and trust again"

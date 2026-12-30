@@ -1,9 +1,10 @@
 //! Tab strip of the primary group: session, settings, inbox and terminal tabs with overflow and the new-tab button.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{INBOX_TAB, SETTINGS_TAB};
 use crate::tabs::TabKind;
+use crate::theme_tokens::SPACE_XS_PLUS;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::files::file_icon;
 use crate::view::prelude::*;
@@ -18,6 +19,7 @@ use crate::view::theme::{
     TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
 };
 use crate::view::widgets::is_hovered;
+use lumen_i18n::Arg;
 
 pub(in crate::view) fn primary_tab_meta(
     state: &State,
@@ -158,7 +160,7 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color, orig
             Size::Grow(1.0),
             Size::Fixed(crate::theme_tokens::APP_HEADER_H - 1.0),
         )
-        .padding(edges(0.0, 5.0, 0.0, 4.0))
+        .padding(edges(0.0, SPACE_XS_PLUS, 0.0, SPACE_XS))
         .gap(TAB_GAP_PX)
         .align(Align::Center);
     if hidden > 0 {
@@ -261,9 +263,9 @@ fn primary_tab_pill(
         .focusable(true)
         .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .on_press(move |s: &mut State| s.select_tab_kind(kind.clone()));
     if active {
         tab = tab.fill(tab_active_for(base));

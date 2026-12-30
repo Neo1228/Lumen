@@ -3,28 +3,30 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{NewTabAction, NewTabRow, NewTabRowKind};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XL};
 use crate::view::brand as rt;
 use crate::view::field::{FieldLook, single_line_body_eased};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::fit_text;
+use crate::view::theme::Elevation;
 use crate::view::theme::{
     FS_3XS, FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, dim, edges, fg_text, muted,
     over,
 };
+use crate::view::theme::{ICON_3XL, ICON_BUTTON_H, SPACE_XS};
 use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
 use crate::view::theme::{RADIUS_CARD, RADIUS_MD};
 use crate::view::widgets::menu::MenuItem;
 use crate::view::widgets::{
-    drop_shadow, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
+    elevate, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
 };
 
 const PANEL_W: f32 = 288.0;
 const PANEL_PAD: f32 = 4.0;
-const ICON_BTN_W: f32 = 36.0;
-const ICON_BTN_H: f32 = 28.0;
-const GEAR_W: f32 = 28.0;
+const ICON_BTN_W: f32 = ICON_3XL + SPACE_XS;
+const ICON_BTN_H: f32 = ICON_BUTTON_H;
 const ROW_H: f32 = 36.0;
 const ROW_GAP: f32 = 1.0;
 const SEPARATOR_ABOVE: f32 = 6.0;
@@ -96,7 +98,7 @@ fn icon_row(state: &State) -> El {
     ];
     let mut strip = row()
         .size(Size::Grow(1.0), Size::Fixed(ICON_BTN_H))
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .align(Align::Center);
     for (action, key, svg, label) in buttons {
         let hovered = is_hovered(state, key);
@@ -118,25 +120,7 @@ fn icon_row(state: &State) -> El {
                 )),
         );
     }
-    strip = strip.child(spacer());
-    let gear_hovered = is_hovered(state, "newtab.create.settings");
-    strip.child(
-        row()
-            .key("newtab.create.settings")
-            .role("button")
-            .label(tr("shell.newtab.create_settings"))
-            .focusable(true)
-            .size(Size::Fixed(GEAR_W), Size::Fixed(ICON_BTN_H))
-            .radius(RADIUS_MD)
-            .fill(row_fill(gear_hovered))
-            .center()
-            .on_press(|s: &mut State| s.new_tab_run(NewTabAction::Settings))
-            .child(El::icon(
-                icons::svg(AppIcon::Settings),
-                ICON_MD,
-                if gear_hovered { fg_text() } else { muted() },
-            )),
-    )
+    strip
 }
 
 /// Row leading glyph: the agent brand glyph, an action icon or a workspace/session icon.
@@ -144,7 +128,7 @@ fn row_glyph(row: &NewTabRow) -> El {
     let color = muted();
     match (&row.kind, &row.action) {
         (NewTabRowKind::Agent, Some(NewTabAction::LaunchAgent(id, _))) => {
-            agent_glyph(id, 14.0, color)
+            agent_glyph(id, ICON_MD, color)
         }
         (NewTabRowKind::Workspace, _) => El::icon(icons::svg(AppIcon::FolderGit), ICON_MD, color),
         (NewTabRowKind::Session, _) => El::icon(icons::svg(AppIcon::MessageSquare), ICON_MD, color),
@@ -199,7 +183,7 @@ fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El
         return row()
             .key(item.key.clone())
             .size(Size::Fixed(width), Size::Fixed(26.0))
-            .padding(Edges::xy(8.0, 0.0))
+            .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(fixed_label_medium(&item.label, FS_3XS, dim(), LINE_H_MICRO));
     }
@@ -250,8 +234,8 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
             .focusable(true)
             .size(Size::Fixed(inner_w), Size::Fixed(36.0))
             .radius(RADIUS_MD)
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .fill(row_fill(active || hovered))
             .on_press(move |s: &mut State| s.new_tab_click_sub(&key))
@@ -309,16 +293,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         0,
         |s: &mut State| s.close_new_tab_menu(),
     ));
-    for layer in drop_shadow(
-        left,
-        top,
-        PANEL_W,
-        panel_h,
-        CORNER,
-        16.0,
-        36.0,
-        (0.24, 0.10),
-    ) {
+    for layer in elevate(Elevation::Popover, left, top, PANEL_W, panel_h, CORNER) {
         root = root.child(layer);
     }
     let mut panel = col()
@@ -370,13 +345,13 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
     let input_el = row()
         .key("newtab.query")
         .role("textbox")
-        .label(placeholder.clone())
+        .label(placeholder)
         .focusable(true)
         .size(Size::Fixed(input_w), Size::Fixed(INPUT_H))
         .radius(RADIUS_SM)
         .fill(input_fill())
         .border(input_border(), 1.0)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
         .child(field_body);
     panel = panel.child(

@@ -208,23 +208,12 @@ fn stat(target: &Path) -> HostResult {
     Ok(json!({"kind": kind, "size": meta.len(), "modified": modified}))
 }
 
-fn decode_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-        .collect()
-}
-
 fn write_file(target: &Path, params: &Value) -> HostResult {
     let object = obj(params)?;
     let bytes = match (object.get("text"), object.get("hex")) {
         (Some(Value::String(text)), None) => text.clone().into_bytes(),
-        (None, Some(Value::String(hex))) => {
-            decode_hex(hex).ok_or_else(|| HostError::invalid("hex: not valid hexadecimal"))?
-        }
+        (None, Some(Value::String(hex))) => lumen_common::hash::hex_decode(hex)
+            .ok_or_else(|| HostError::invalid("hex: not valid hexadecimal"))?,
         _ => return Err(HostError::invalid("give exactly one of text or hex")),
     };
     if bytes.len() > MAX_WRITE {

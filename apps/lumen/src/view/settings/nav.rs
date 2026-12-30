@@ -2,17 +2,18 @@
 //! the page header with its breadcrumb.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{SettingsField, SettingsGroup, SettingsPane};
 use crate::theme_tokens::{fg_u8, mix};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::field_key;
-use crate::view::settings::glyphs;
 use crate::view::settings::i18n::tr;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT};
+use crate::view::theme::{
+    ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, Elevation, SPACE_2XL, SPACE_2XS, SPACE_5XL,
+    SPACE_LG_PLUS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS,
 };
@@ -24,6 +25,7 @@ use crate::view::widgets::icon_button;
 use crate::view::widgets::{
     ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, thumb_len,
 };
+use lumen_i18n::Arg;
 
 /// Width of the settings sidebar (`w-64`).
 pub(in crate::view) const SIDEBAR_W: f32 = 255.0;
@@ -36,12 +38,6 @@ pub(in crate::view) const NARROW_W: f32 = 816.0;
 pub(in crate::view) const SHEET_W: f32 = 288.0;
 const ITEM_H: f32 = 32.0;
 
-const SMARTPHONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>"#;
-const SHIELD_CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>"#;
-const INFO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>"#;
-const KEYBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg>"#;
-const PALETTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>"#;
-
 /// Room the window chrome takes from the settings window: the top of the sidebar on macOS (the
 /// traffic lights float there) and the right end of the page header elsewhere (the window
 /// buttons float there). Zero while the in-window menu bar owns that strip.
@@ -52,37 +48,6 @@ pub(in crate::view) fn chrome_inset(state: &State) -> (f32, f32) {
         (28.0, 0.0)
     } else {
         (0.0, 138.0)
-    }
-}
-
-/// lucide glyph for each pane.
-fn pane_icon(pane: SettingsPane) -> &'static str {
-    match pane {
-        SettingsPane::General => glyphs::HOUSE,
-        SettingsPane::Appearance => PALETTE,
-        SettingsPane::Notifications => icons::svg(AppIcon::Inbox),
-        SettingsPane::Shortcuts => KEYBOARD,
-        SettingsPane::Privacy => SHIELD_CHECK,
-        SettingsPane::Sharing => icons::svg(AppIcon::Share),
-        SettingsPane::Usage => icons::svg(AppIcon::History),
-        SettingsPane::Agent => icons::svg(AppIcon::Bot),
-        SettingsPane::Voice => crate::view::composer_chrome::MIC,
-        SettingsPane::Orchestration => icons::svg(AppIcon::Workflow),
-        SettingsPane::Accounts => icons::svg(AppIcon::UserRound),
-        SettingsPane::Bots => icons::svg(AppIcon::Sparkles),
-        SettingsPane::Projects => icons::svg(AppIcon::Folder),
-        SettingsPane::Repository => icons::svg(AppIcon::GitFork),
-        SettingsPane::Git => icons::svg(AppIcon::GitBranch),
-        SettingsPane::Editor => icons::svg(AppIcon::FileCode),
-        SettingsPane::Terminal => icons::svg(AppIcon::SquareTerminal),
-        SettingsPane::Integrations => icons::svg(AppIcon::Plug),
-        SettingsPane::Mcp => icons::svg(AppIcon::Server),
-        SettingsPane::Plugins => glyphs::BLOCKS,
-        SettingsPane::Browser => icons::svg(AppIcon::Globe),
-        SettingsPane::Remote => icons::svg(AppIcon::Workflow),
-        SettingsPane::Mobile => SMARTPHONE,
-        SettingsPane::Advanced => icons::svg(AppIcon::Wrench),
-        SettingsPane::About => INFO,
     }
 }
 
@@ -112,7 +77,7 @@ fn nav_item(
 ) -> (El, f32) {
     let key = format!("{key_prefix}settings.nav.{}", pane.slug());
     let hovered = is_hovered(state, &key);
-    let title = tr(pane.title()).to_string();
+    let title = tr(pane.title());
     let tone = if active { fg_text() } else { side_fg(80.0) };
     let fill = if active {
         t().worktree_sidebar_accent
@@ -140,11 +105,11 @@ fn nav_item(
             row()
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(El::icon(
-                    pane_icon(pane),
+                    crate::view::panes::settings_view(pane).icon,
                     ICON_LG,
                     if active { fg_text() } else { side_fg(65.0) },
                 ))
@@ -180,9 +145,9 @@ fn bot_nav_item(
             row()
                 .size(Size::Fixed(width), Size::Fixed(ITEM_H))
                 .radius(RADIUS_MD)
-                .padding(edges(28.0, 0.0, 12.0, 0.0))
+                .padding(edges(SPACE_5XL, 0.0, SPACE_XL, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(crate::view::bot_avatar::avatar_for_bot(
                     state, &bot.id, &bot.name, 20.0,
                 ))
@@ -212,11 +177,11 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         }
         first = false;
         // `px-3 text-xs font-medium` at 65% of the sidebar foreground, then `space-y-1`.
-        let label = tr(group.title()).to_string();
+        let label = tr(group.title());
         out.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(16.0))
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .child(fixed_label_medium(&label, 12.0, side_fg(65.0), 16.0)),
         );
         out.push(row().size(Size::Fixed(width), Size::Fixed(4.0)));
@@ -326,8 +291,8 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
     let selected = index == ui.result_index();
     let key = format!("{key_prefix}settings.result.{index}");
     let hovered = is_hovered(state, &key);
-    let title = tr(hit.entry.title).to_string();
-    let context = tr(hit.entry.pane.title()).to_string();
+    let title = tr(hit.entry.title);
+    let context = tr(hit.entry.pane.title());
     let keycap_w = if selected { 26.0 } else { 0.0 };
     let text_w = width - 24.0 - 16.0 - 8.0 - keycap_w - if selected { 8.0 } else { 0.0 };
     let fill = if selected {
@@ -374,15 +339,15 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
             row()
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(12.0, 6.0))
+                .padding(Edges::xy(SPACE_XL, SPACE_SM))
                 .align(Align::Start)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(
                     col()
                         .size(Size::Fixed(16.0), Size::Fixed(18.0))
-                        .padding(edges(0.0, 2.0, 0.0, 0.0))
+                        .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
                         .child(El::icon(
-                            pane_icon(hit.entry.pane),
+                            crate::view::panes::settings_view(hit.entry.pane).icon,
                             ICON_LG,
                             if selected { fg_text() } else { side_fg(80.0) },
                         )),
@@ -430,13 +395,13 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         out.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(message_h))
-                .padding(Edges::xy(12.0, 12.0))
+                .padding(Edges::xy(SPACE_XL, SPACE_XL))
                 .child(text),
         );
         out.push(
             crate::view::widgets::press::Pressable::new(
                 format!("{key_prefix}settings.search.reset"),
-                tr("settings.clear_search").to_string(),
+                tr("settings.clear_search"),
             )
             .build(
                 row()
@@ -480,7 +445,7 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         out.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(note_h))
-                .padding(edges(12.0, 8.0, 12.0, 4.0))
+                .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_XS))
                 .child(note),
         );
         height += note_h;
@@ -493,7 +458,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
     let field = SettingsField::Search;
     let focused = state.settings_ui().focus() == Some(field);
     let key = field_key(key_prefix, field);
-    let placeholder = tr("settings.search_settings").to_string();
+    let placeholder = tr("settings.search_settings");
     let inner = state.settings_ui().field(field);
     let has_text = inner.is_some_and(|f| !f.is_empty());
     let clear_w = if has_text { 28.0 } else { 0.0 };
@@ -550,10 +515,10 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
             1.0,
         )
         .radius(RADIUS_MD)
-        .shadow(lumen_framework::Shadow::xs())
-        .padding(Edges::xy(11.0, 0.0))
+        .shadow(Elevation::Card.shadow())
+        .padding(Edges::xy(SPACE_LG_PLUS, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .on_press(|s: &mut State| s.settings_focus_field(SettingsField::Search))
         .child(El::icon(
             icons::svg(AppIcon::Search),
@@ -570,7 +535,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
                 state,
                 IconButtonSpec::new(
                     &key,
-                    &tr("settings.clear_search").to_string(),
+                    &tr("settings.clear_search"),
                     icons::svg(AppIcon::Close),
                 )
                 .icon_size(ICON_SM)
@@ -604,42 +569,39 @@ pub(in crate::view) fn settings_sidebar(
     let back_hover = is_hovered(state, &back_key);
     let back = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H))
-        .padding(Edges::xy(12.0, 8.0))
+        .padding(Edges::xy(SPACE_XL, SPACE_MD))
         .child(
-            crate::view::widgets::press::Pressable::new(
-                back_key,
-                tr("settings.back_to_app").to_string(),
-            )
-            .rest(if back_hover {
-                fg_u8(ALPHA_TINT)
-            } else {
-                Color::TRANSPARENT
-            })
-            .build(
-                row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
-                    .radius(RADIUS_MD)
-                    .padding(Edges::xy(12.0, 0.0))
-                    .align(Align::Center)
-                    .gap(8.0)
-                    .child(El::icon(
-                        icons::svg(AppIcon::ArrowLeft),
-                        ICON_LG,
-                        if back_hover { fg_text() } else { side_fg(65.0) },
-                    ))
-                    .child(fixed_label_medium(
-                        &fit_text(&tr("settings.back_to_app"), 14.0, inner_w - 40.0, true),
-                        14.0,
-                        if back_hover { fg_text() } else { side_fg(65.0) },
-                        20.0,
-                    )),
-                |s: &mut State| s.settings_back(),
-            ),
+            crate::view::widgets::press::Pressable::new(back_key, tr("settings.back_to_app"))
+                .rest(if back_hover {
+                    fg_u8(ALPHA_TINT)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
+                        .radius(RADIUS_MD)
+                        .padding(Edges::xy(SPACE_XL, 0.0))
+                        .align(Align::Center)
+                        .gap(SPACE_MD)
+                        .child(El::icon(
+                            icons::svg(AppIcon::ArrowLeft),
+                            ICON_LG,
+                            if back_hover { fg_text() } else { side_fg(65.0) },
+                        ))
+                        .child(fixed_label_medium(
+                            &fit_text(&tr("settings.back_to_app"), 14.0, inner_w - 40.0, true),
+                            14.0,
+                            if back_hover { fg_text() } else { side_fg(65.0) },
+                            20.0,
+                        )),
+                    |s: &mut State| s.settings_back(),
+                ),
         );
     // `px-3 pt-1 pb-3` around the search box.
     let search = row()
         .size(Size::Fixed(width), Size::Fixed(ITEM_H + 16.0))
-        .padding(edges(12.0, 4.0, 12.0, 12.0))
+        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XL))
         .child(search_field(state, key_prefix, inner_w));
     let searching = !state.settings_ui().query().trim().is_empty();
     let (items, content_h) = if searching {
@@ -658,7 +620,7 @@ pub(in crate::view) fn settings_sidebar(
     let list = col()
         .key(format!("{key_prefix}settings.sidebar"))
         .size(Size::Fixed(inner_w), Size::Fixed(total_h))
-        .padding(edges(0.0, 12.0, 0.0, 16.0))
+        .padding(edges(0.0, SPACE_XL, 0.0, SPACE_2XL))
         .children(items)
         .absolute(12.0, -offset);
     let mut viewport = col()
@@ -716,18 +678,18 @@ pub(in crate::view) fn settings_header(
     scrolled: bool,
 ) -> El {
     let pane = state.settings_ui().pane();
-    let title = tr(pane.title()).to_string();
-    let root = tr("settings.settings").to_string();
+    let title = tr(pane.title());
+    let root = tr("settings.settings");
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))
         .padding(edges(
-            if narrow { 12.0 } else { 16.0 },
+            if narrow { SPACE_XL } else { SPACE_2XL },
             0.0,
-            (if narrow { 12.0 } else { 16.0 }) + chrome_inset(state).1,
+            (if narrow { SPACE_XL } else { SPACE_2XL }) + chrome_inset(state).1,
             0.0,
         ))
         .align(Align::Center)
-        .gap(8.0);
+        .gap(SPACE_MD);
     if narrow {
         bar = bar.child(
             icon_button(
@@ -735,7 +697,7 @@ pub(in crate::view) fn settings_header(
                 AppIcon::SidebarToggle,
                 &format!("{key_prefix}settings.nav.toggle"),
                 &tr("settings.show_settings_navigation"),
-                16.0,
+                ICON_LG,
                 muted(),
             )
             .on_press(|s: &mut State| s.settings_toggle_nav()),
@@ -746,7 +708,7 @@ pub(in crate::view) fn settings_header(
         .settings_ui()
         .sub()
         .filter(|_| pane == SettingsPane::General)
-        .map(|sub| tr(sub.title()).to_string());
+        .map(|sub| tr(sub.title()));
     let crumb_budget =
         (width - 32.0 - 24.0 - 40.0 - 56.0 - if narrow { 36.0 } else { 0.0 }).max(60.0);
     let root_w = text_width_px(&root, FS_BODY, false);

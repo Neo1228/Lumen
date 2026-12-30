@@ -2,7 +2,6 @@
 //! plugin adds, its settings (a declarative form drawn natively), activity, process state, update and
 //! remove. Plus the install row at the top of the pane.
 
-use crate::state::i18n::Arg;
 use crate::state::{
     DetailSettingKind, GalleryAction, GalleryRow, PluginDetail, SettingsField, State,
 };
@@ -16,10 +15,13 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_SOFT, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, dim, fg_text, muted, over,
+    ALPHA_SOFT, CONTROL_LG, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD,
+    SPACE_XL, SPACE_XS, dim, fg_text, muted, over,
 };
+use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::small_button;
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
+use lumen_i18n::Arg;
 
 fn button_w(label: &str) -> f32 {
     (text_width_px(label, 12.0, false) + 24.0).ceil().max(58.0)
@@ -197,12 +199,12 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
         .fill(t().card)
         .border(over(t().border, t().card), 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::xy(12.0, 8.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_XL, SPACE_MD))
+        .gap(SPACE_XS)
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(68.0))
-                .gap(10.0)
+                .gap(SPACE_LG)
                 .align(Align::Start)
                 .child(
                     row()
@@ -223,12 +225,12 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(28.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
                     row()
                         .role("note")
-                        .label(permissions.clone())
+                        .label(permissions)
                         .size(Size::Fixed(badge_w), Size::Fixed(20.0))
                         .align(Align::Center)
                         .child(
@@ -449,22 +451,24 @@ pub(in crate::view) fn detail_rows(
             ],
         ));
         let confirm = crate::state::Confirm::PluginRemove(remove_id.clone());
-        let remove = if state.settings_ui().confirm_armed(&confirm) {
-            tr("session.undo.confirm_again")
-        } else {
-            tr("plugins.detail.remove")
-        };
+        let armed = state.settings_ui().confirm_armed(&confirm);
         rows.push(settings_action_row(
             cols,
             "plugins.detail.remove",
             "plugins.detail.remove_desc",
             vec![
-                outline_button(state, &remove, &key(kp, &id, "remove"), outline_w(&remove))
-                    .on_press(move |s: &mut State| {
-                        if s.settings_confirm(confirm.clone()) {
-                            s.uninstall_plugin(&remove_id);
-                        }
-                    }),
+                ConfirmButton {
+                    key: &key(kp, &id, "remove"),
+                    label: &tr("plugins.detail.remove"),
+                    confirm: &tr("session.undo.confirm_again"),
+                    armed,
+                    height: CONTROL_LG,
+                }
+                .build(state, move |s: &mut State| {
+                    if s.settings_confirm(confirm.clone()) {
+                        s.uninstall_plugin(&remove_id);
+                    }
+                }),
             ],
         ));
     }

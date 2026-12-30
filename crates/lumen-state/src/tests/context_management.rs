@@ -26,8 +26,8 @@ fn capture_state(
         respond(request, emit);
     });
     assert!(ok, "fake model installed");
-    state.provider = "fake".into();
-    state.model = model.into();
+    state.models.provider = "fake".into();
+    state.models.model = model.into();
     (state, dir, seen)
 }
 
@@ -66,7 +66,7 @@ fn auto_compaction_summarizes_old_turns_with_the_active_model_and_pins_the_summa
             }
         }
     }
-    state.draft = "summarize the latest state".into();
+    state.composer.draft = "summarize the latest state".into();
     state.submit();
     wait_for(&mut state, |s| {
         !s.busy()
@@ -152,7 +152,7 @@ fn prior_tool_calls_and_bounded_results_are_replayed_to_the_model() {
         });
         session.messages.push(assistant);
     }
-    state.draft = "next step".into();
+    state.composer.draft = "next step".into();
     state.submit();
     wait_for(&mut state, |s| {
         !s.busy()
@@ -225,7 +225,7 @@ fn parent_memory_files_are_bounded_and_symlinks_are_ignored() {
     let displays: Vec<&str> = files.iter().map(|f| f.display.as_str()).collect();
     assert_eq!(displays, ["LUMEN.md", "a/CLAUDE.md", "a/b/AGENTS.md"]);
     let data = fresh_dir("ctx-memory-pins");
-    let pins = content_pins::ContentPins::new(data.to_path_buf());
+    let pins = lumen_workspace::content_pins::ContentPins::new(data.to_path_buf());
     let prompt = chat_context::compose_system_prompt("base", &nested, &pins);
     assert!(prompt.contains("ROOT-LUMEN"));
     assert!(prompt.contains("MID-CLAUDE"));

@@ -10,16 +10,16 @@ use serde_json::Value;
 
 pub const MAX_NODES: usize = 1000;
 pub const MAX_DEPTH: usize = 12;
-pub const MAX_TREE_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_TREE_BYTES: usize = 256 * 1024;
 pub const MAX_TEXT_CHARS: usize = 4096;
 pub const MAX_LABEL_CHARS: usize = 256;
-pub const MAX_LIST_ITEMS: usize = 500;
-pub const MAX_TABLE_COLUMNS: usize = 16;
+pub(crate) const MAX_LIST_ITEMS: usize = 500;
+pub(crate) const MAX_TABLE_COLUMNS: usize = 16;
 pub const MAX_TABLE_ROWS: usize = 500;
-pub const MAX_FORM_FIELDS: usize = 32;
+pub(crate) const MAX_FORM_FIELDS: usize = 32;
 pub const MAX_OPTIONS: usize = 100;
-pub const MAX_KEY_VALUES: usize = 100;
-pub const MAX_CODE_CHARS: usize = 16 * 1024;
+pub(crate) const MAX_KEY_VALUES: usize = 100;
+pub(crate) const MAX_CODE_CHARS: usize = 16 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Tone {

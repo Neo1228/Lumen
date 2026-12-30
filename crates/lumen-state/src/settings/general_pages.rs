@@ -29,23 +29,16 @@ pub enum SettingsSub {
     WorkspaceFolder,
     Worktrees,
     OpenIn,
-    EditorDiffs,
 }
 
 impl SettingsSub {
-    pub const ALL: [Self; 4] = [
-        Self::WorkspaceFolder,
-        Self::Worktrees,
-        Self::OpenIn,
-        Self::EditorDiffs,
-    ];
+    pub const ALL: [Self; 3] = [Self::WorkspaceFolder, Self::Worktrees, Self::OpenIn];
 
     pub const fn title(self) -> &'static str {
         match self {
             Self::WorkspaceFolder => "Workspace folder",
             Self::Worktrees => "Worktrees from other tools",
             Self::OpenIn => "Open in",
-            Self::EditorDiffs => "Editor and diffs",
         }
     }
 
@@ -54,7 +47,6 @@ impl SettingsSub {
             Self::WorkspaceFolder => "folder",
             Self::Worktrees => "worktrees",
             Self::OpenIn => "open-in",
-            Self::EditorDiffs => "editor",
         }
     }
 
@@ -65,7 +57,6 @@ impl SettingsSub {
             "workdir" | "workspace-folder" | "workspace-nesting" => Some(Self::WorkspaceFolder),
             "worktree-sources" | "external-worktrees" => Some(Self::Worktrees),
             "open-in" | "open-in-apps" => Some(Self::OpenIn),
-            "editor-link" | "editor-diffs" => Some(Self::EditorDiffs),
             _ => None,
         }
     }
@@ -236,7 +227,7 @@ pub(crate) struct GeneralPagesRuntime {
 
 /// The chooser command for this platform, or `None` when there is no native dialog to run.
 pub(crate) fn folder_chooser() -> Option<Command> {
-    crate::os_ui::folder_chooser_for(crate::os_ui::DesktopOs::current(), open_in::on_path)
+    lumen_platform::os_ui::folder_chooser_for(lumen_i18n::DesktopOs::current(), open_in::on_path)
 }
 
 pub(crate) fn run_folder_chooser(mut command: Command) -> Option<PathBuf> {
@@ -310,11 +301,11 @@ impl State {
     }
 
     fn save_general(&mut self) {
-        if let Err(err) = self.settings_ui.general_file.save(&self.data_dir) {
-            self.status = StatusMessage::error(crate::i18n::text_args(
+        if let Err(err) = self.app.settings_ui.general_file.save(&self.host.data_dir) {
+            self.status = StatusMessage::error(lumen_i18n::text_args(
                 self.lang(),
                 "state.prefs.save_failed",
-                &[("err", crate::i18n::Arg::Str(&err))],
+                &[("err", lumen_i18n::Arg::Str(&err))],
             ));
         }
     }
@@ -324,7 +315,7 @@ impl State {
     /// Where new worktrees go.
     #[must_use]
     pub fn workspace_placement(&self) -> Placement {
-        let file = &self.settings_ui.general_file;
+        let file = &self.app.settings_ui.general_file;
         Placement {
             dir: file.workspace_dir.clone(),
             per_project: file.nest_workspaces,
@@ -334,28 +325,28 @@ impl State {
     /// The workspace folder as typed (empty: next to the repository).
     #[must_use]
     pub fn workspace_dir(&self) -> &str {
-        &self.settings_ui.general_file.workspace_dir
+        &self.app.settings_ui.general_file.workspace_dir
     }
 
     #[must_use]
     pub fn nest_workspaces(&self) -> bool {
-        self.settings_ui.general_file.nest_workspaces
+        self.app.settings_ui.general_file.nest_workspaces
     }
 
     pub(crate) fn home_for_settings(&self) -> Option<PathBuf> {
-        crate::util::home_dir()
+        lumen_common::host::home_dir()
     }
 
     /// Save the workspace folder. Empty restores the default layout beside the repository.
     pub fn set_workspace_dir(&mut self, text: &str) {
         let Some(dir) = placement::normalize_dir(text) else {
-            self.settings_ui.general_pages.error = Some(crate::i18n::tr(
+            self.app.settings_ui.general_pages.error = Some(lumen_i18n::tr(
                 "korean.msg.the_folder_has_characters_a_path_cannot",
             ));
             return;
         };
-        self.settings_ui.general_pages.error = None;
-        if dir == self.settings_ui.general_file.workspace_dir {
+        self.app.settings_ui.general_pages.error = None;
+        if dir == self.app.settings_ui.general_file.workspace_dir {
             return;
         }
         let candidate = Placement {
@@ -367,34 +358,35 @@ impl State {
             && base.exists()
             && !base.is_dir()
         {
-            self.settings_ui.general_pages.error = Some(crate::i18n::tr(
+            self.app.settings_ui.general_pages.error = Some(lumen_i18n::tr(
                 "korean.msg.that_path_is_a_file_not_a_folder",
             ));
             return;
         }
-        self.settings_ui.general_file.workspace_dir = dir;
+        self.app.settings_ui.general_file.workspace_dir = dir;
         self.save_general();
     }
 
     pub fn set_nest_workspaces(&mut self, on: bool) {
-        self.settings_ui.general_file.nest_workspaces = on;
+        self.app.settings_ui.general_file.nest_workspaces = on;
         self.save_general();
     }
 
     /// Fill the folder field from the saved value.
     pub(crate) fn prefill_workspace_dir(&mut self) {
-        let dir = self.settings_ui.general_file.workspace_dir.clone();
+        let dir = self.app.settings_ui.general_file.workspace_dir.clone();
         self.settings_set_text(SettingsField::WorkspaceDir, &dir);
     }
 
     pub(crate) fn commit_workspace_dir(&mut self) {
         let text = self
+            .app
             .settings_ui
             .text(SettingsField::WorkspaceDir)
             .to_owned();
         self.set_workspace_dir(&text);
-        let saved = self.settings_ui.general_file.workspace_dir.clone();
-        if self.settings_ui.general_pages.error.is_none() {
+        let saved = self.app.settings_ui.general_file.workspace_dir.clone();
+        if self.app.settings_ui.general_pages.error.is_none() {
             self.settings_set_text(SettingsField::WorkspaceDir, &saved);
         }
     }
@@ -433,14 +425,17 @@ impl State {
 
     #[must_use]
     pub fn worktree_visibility(&self) -> Visibility {
-        self.settings_ui.general_file.visibility()
+        self.app.settings_ui.general_file.visibility()
     }
 
     fn edit_visibility(&mut self, edit: impl FnOnce(&mut Visibility)) {
-        let mut visibility = self.settings_ui.general_file.visibility();
+        let mut visibility = self.app.settings_ui.general_file.visibility();
         edit(&mut visibility);
         visibility.sanitize();
-        self.settings_ui.general_file.set_visibility(&visibility);
+        self.app
+            .settings_ui
+            .general_file
+            .set_visibility(&visibility);
         self.save_general();
         self.request_workspace_scan();
     }
@@ -464,6 +459,7 @@ impl State {
     /// Add the folder typed in the source field as a custom root (hidden until shown).
     pub fn add_worktree_source_from_field(&mut self) {
         let text = self
+            .app
             .settings_ui
             .text(SettingsField::WorktreeRoot)
             .to_owned();
@@ -473,24 +469,27 @@ impl State {
             .map_or(0, |elapsed| {
                 u64::try_from(elapsed.as_nanos() & 0xFFFF_FFFF_FFFF).unwrap_or(0)
             });
-        let mut visibility = self.settings_ui.general_file.visibility();
+        let mut visibility = self.app.settings_ui.general_file.visibility();
         let outcome = visibility.add_custom(&expanded, seed);
         if matches!(outcome, AddOutcome::Added(_)) {
             visibility.sanitize();
-            self.settings_ui.general_file.set_visibility(&visibility);
+            self.app
+                .settings_ui
+                .general_file
+                .set_visibility(&visibility);
             self.save_general();
             self.request_workspace_scan();
         }
-        self.settings_ui.general_pages.error = match outcome {
+        self.app.settings_ui.general_pages.error = match outcome {
             AddOutcome::Added(_) => {
                 self.settings_set_text(SettingsField::WorktreeRoot, "");
                 None
             }
             AddOutcome::Duplicate => {
-                Some(crate::i18n::tr("korean.msg.that_folder_is_already_listed"))
+                Some(lumen_i18n::tr("korean.msg.that_folder_is_already_listed"))
             }
-            AddOutcome::Invalid => Some(crate::i18n::tr("korean.msg.use_an_absolute_folder_path")),
-            AddOutcome::Limit => Some(crate::i18n::tr_with(
+            AddOutcome::Invalid => Some(lumen_i18n::tr("korean.msg.use_an_absolute_folder_path")),
+            AddOutcome::Limit => Some(lumen_i18n::tr_with(
                 "korean.msg.at_most_folders_can_be_added",
                 &[("a1", &worktree_sources::MAX_CUSTOM_SOURCES)],
             )),
@@ -554,13 +553,13 @@ impl State {
 
     #[must_use]
     pub fn open_in_apps(&self) -> Vec<OpenInApp> {
-        self.settings_ui.general_file.apps()
+        self.app.settings_ui.general_file.apps()
     }
 
     /// Presets this computer has (probed once per visit to the sub-page).
     #[must_use]
     pub fn open_in_detected(&self, id: &str) -> bool {
-        let runtime = &self.settings_ui.general_pages;
+        let runtime = &self.app.settings_ui.general_pages;
         let mut cache = runtime.detected.borrow_mut();
         let detected = cache.get_or_insert_with(|| {
             open_in::detect(self.home_for_settings().as_deref())
@@ -574,7 +573,7 @@ impl State {
     fn commit_apps(&mut self, apps: Vec<OpenInApp>) {
         let apps = open_in::normalize(apps);
         let ids: Vec<&str> = apps.iter().map(|app| app.id.as_str()).collect();
-        let file = &mut self.settings_ui.general_file;
+        let file = &mut self.app.settings_ui.general_file;
         if !ids.contains(&file.open_in_default.as_str()) {
             file.open_in_default.clear();
         }
@@ -594,7 +593,7 @@ impl State {
             return;
         }
         apps.push(open_in::from_preset(preset));
-        self.settings_ui.general_pages.add_menu = false;
+        self.app.settings_ui.general_pages.add_menu = false;
         self.commit_apps(apps);
     }
 
@@ -612,52 +611,54 @@ impl State {
             }
             n += 1;
         };
-        self.settings_ui.general_pages.add_menu = false;
-        self.settings_ui.general_pages.editing_app = Some(id.clone());
-        self.settings_ui.general_pages.error = None;
+        self.app.settings_ui.general_pages.add_menu = false;
+        self.app.settings_ui.general_pages.editing_app = Some(id.clone());
+        self.app.settings_ui.general_pages.error = None;
         self.settings_set_text(SettingsField::OpenInLabel, "");
         self.settings_set_text(SettingsField::OpenInCommand, "");
-        self.settings_ui.custom_draft = Some(id);
+        self.app.settings_ui.custom_draft = Some(id);
         self.settings_focus_field(SettingsField::OpenInLabel);
     }
 
     pub fn toggle_open_in_menu(&mut self) {
-        let pages = &mut self.settings_ui.general_pages;
+        let pages = &mut self.app.settings_ui.general_pages;
         pages.add_menu = !pages.add_menu;
     }
 
     /// Start editing the app `id`: fill the fields from it.
     pub fn edit_open_in(&mut self, id: &str) {
-        if self.settings_ui.general_pages.editing_app.as_deref() == Some(id) {
+        if self.app.settings_ui.general_pages.editing_app.as_deref() == Some(id) {
             self.finish_open_in_edit();
             return;
         }
         let Some(app) = self.open_in_apps().into_iter().find(|app| app.id == id) else {
             return;
         };
-        self.settings_ui.custom_draft = None;
-        self.settings_ui.general_pages.editing_app = Some(id.to_owned());
-        self.settings_ui.general_pages.error = None;
+        self.app.settings_ui.custom_draft = None;
+        self.app.settings_ui.general_pages.editing_app = Some(id.to_owned());
+        self.app.settings_ui.general_pages.error = None;
         self.settings_set_text(SettingsField::OpenInLabel, &app.label);
         self.settings_set_text(SettingsField::OpenInCommand, &app.command);
     }
 
     /// Save the edited app (or discard an incomplete new one) and close the editor.
     pub fn finish_open_in_edit(&mut self) {
-        let Some(id) = self.settings_ui.general_pages.editing_app.clone() else {
+        let Some(id) = self.app.settings_ui.general_pages.editing_app.clone() else {
             return;
         };
         let label = self
+            .app
             .settings_ui
             .text(SettingsField::OpenInLabel)
             .trim()
             .to_owned();
         let command = self
+            .app
             .settings_ui
             .text(SettingsField::OpenInCommand)
             .trim()
             .to_owned();
-        let draft = self.settings_ui.custom_draft.as_deref() == Some(id.as_str());
+        let draft = self.app.settings_ui.custom_draft.as_deref() == Some(id.as_str());
         let mut apps = self.open_in_apps();
         let edited = OpenInApp {
             id: id.clone(),
@@ -671,12 +672,12 @@ impl State {
         } else if draft && open_in::complete(&edited) && apps.len() < open_in::MAX_APPS {
             apps.push(edited);
         } else if draft {
-            self.settings_ui.general_pages.error = Some(crate::i18n::tr(
+            self.app.settings_ui.general_pages.error = Some(lumen_i18n::tr(
                 "korean.msg.an_app_needs_a_menu_label_and_a_terminal",
             ));
         }
-        self.settings_ui.general_pages.editing_app = None;
-        self.settings_ui.custom_draft = None;
+        self.app.settings_ui.general_pages.editing_app = None;
+        self.app.settings_ui.custom_draft = None;
         self.settings_blur();
         self.commit_apps(apps);
     }
@@ -684,9 +685,9 @@ impl State {
     pub fn remove_open_in(&mut self, id: &str) {
         let mut apps = self.open_in_apps();
         apps.retain(|app| app.id != id);
-        if self.settings_ui.general_pages.editing_app.as_deref() == Some(id) {
-            self.settings_ui.general_pages.editing_app = None;
-            self.settings_ui.custom_draft = None;
+        if self.app.settings_ui.general_pages.editing_app.as_deref() == Some(id) {
+            self.app.settings_ui.general_pages.editing_app = None;
+            self.app.settings_ui.custom_draft = None;
         }
         self.commit_apps(apps);
     }
@@ -709,7 +710,7 @@ impl State {
     #[must_use]
     pub fn open_in_default_for(&self, workspace: &str) -> Option<OpenInApp> {
         let apps = self.open_in_apps();
-        let file = &self.settings_ui.general_file;
+        let file = &self.app.settings_ui.general_file;
         let wanted = file
             .open_in_by_workspace
             .get(workspace)
@@ -727,7 +728,7 @@ impl State {
     /// Make `id` the default app of every workspace without a choice of its own.
     pub fn set_open_in_default(&mut self, id: &str) {
         if self.open_in_apps().iter().any(|app| app.id == id) {
-            self.settings_ui.general_file.open_in_default = id.to_owned();
+            self.app.settings_ui.general_file.open_in_default = id.to_owned();
             self.save_general();
         }
     }
@@ -737,7 +738,7 @@ impl State {
         if !self.open_in_apps().iter().any(|app| app.id == id) {
             return;
         }
-        let map = &mut self.settings_ui.general_file.open_in_by_workspace;
+        let map = &mut self.app.settings_ui.general_file.open_in_by_workspace;
         if map.len() >= MAX_WORKSPACE_DEFAULTS && !map.contains_key(workspace) {
             return;
         }
@@ -753,26 +754,26 @@ impl State {
         };
         match open_in::launch(&app, Path::new(&path), self.home_for_settings().as_deref()) {
             Ok(()) => {
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "state.msg.opened_path_in_arg0",
                     &[
                         (
                             "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                         ),
                         (
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&app.label)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&app.label)),
                         ),
                     ],
                 ));
             }
             Err(_) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_open_in_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&app.label)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&app.label)),
                     )],
                 ));
             }
@@ -787,33 +788,37 @@ impl State {
 
     /// Open the native file chooser; its answer fills `field` and applies it.
     pub fn pick_settings_file(&mut self, field: SettingsField) {
-        let os = crate::os_ui::DesktopOs::current();
-        self.pick_settings_path(field, crate::os_ui::file_chooser_for(os, open_in::on_path));
+        let os = lumen_i18n::DesktopOs::current();
+        self.pick_settings_path(
+            field,
+            lumen_platform::os_ui::file_chooser_for(os, open_in::on_path),
+        );
     }
 
     fn pick_settings_path(&mut self, field: SettingsField, command: Option<Command>) {
-        if self.settings_ui.general_pages.picker.is_some() {
+        if self.app.settings_ui.general_pages.picker.is_some() {
             return;
         }
         let Some(command) = command else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.attach_picker_unavailable"));
             return;
         };
+        // Unbounded: one folder-dialog answer.
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("lumen-folder-picker".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = tx.send(run_folder_chooser(command));
             }));
         if spawned.is_ok() {
-            self.settings_ui.general_pages.picker = Some((field, rx));
+            self.app.settings_ui.general_pages.picker = Some((field, rx));
         }
     }
 
     /// Land a finished folder chooser; true when it changed visible state.
     pub(crate) fn land_folder_picker(&mut self) -> bool {
-        let Some((field, rx)) = self.settings_ui.general_pages.picker.as_ref() else {
+        let Some((field, rx)) = self.app.settings_ui.general_pages.picker.as_ref() else {
             return false;
         };
         let field = *field;
@@ -822,7 +827,7 @@ impl State {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => None,
         };
-        self.settings_ui.general_pages.picker = None;
+        self.app.settings_ui.general_pages.picker = None;
         if let Some(path) = picked {
             self.settings_path_picked(field, &path);
         }
@@ -840,30 +845,31 @@ impl State {
             SettingsField::ColorSchemePath => {
                 self.import_color_scheme(&text);
             }
+            SettingsField::ProfileImportPath => self.preview_settings_import(),
             _ => {}
         }
     }
 
     /// Scenes: pretend this computer has every preset (the real probe depends on the machine).
     pub(crate) fn scene_detect_every_app(&mut self) {
-        *self.settings_ui.general_pages.detected.borrow_mut() =
+        *self.app.settings_ui.general_pages.detected.borrow_mut() =
             Some(open_in::PRESETS.iter().map(|preset| preset.id).collect());
     }
 
     /// Reset what the sub-pages remember (called when one opens).
     pub(crate) fn enter_general_sub(&mut self, sub: SettingsSub) {
-        self.settings_ui.general_pages.editing_app = None;
-        self.settings_ui.general_pages.add_menu = false;
-        self.settings_ui.general_pages.error = None;
-        self.settings_ui.custom_draft = None;
-        *self.settings_ui.general_pages.detected.borrow_mut() = None;
+        self.app.settings_ui.general_pages.editing_app = None;
+        self.app.settings_ui.general_pages.add_menu = false;
+        self.app.settings_ui.general_pages.error = None;
+        self.app.settings_ui.custom_draft = None;
+        *self.app.settings_ui.general_pages.detected.borrow_mut() = None;
         match sub {
             SettingsSub::WorkspaceFolder => self.prefill_workspace_dir(),
             SettingsSub::Worktrees => {
                 self.settings_set_text(SettingsField::WorktreeRoot, "");
                 self.request_workspace_scan();
             }
-            SettingsSub::OpenIn | SettingsSub::EditorDiffs => {}
+            SettingsSub::OpenIn => {}
         }
     }
 }

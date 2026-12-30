@@ -19,6 +19,7 @@ static WORKER_START_DELAY_MICROS: AtomicU64 = AtomicU64::new(0);
 /// Make every job started from now on begin `delay` late, as on a machine that is saturated.
 /// A tooling and test knob (the determinism tests render each scene with and without it); the
 /// app never sets it, so jobs start at once.
+#[cfg(any(test, feature = "test-support"))]
 pub fn set_worker_start_delay(delay: Duration) {
     let micros = u64::try_from(delay.as_micros()).unwrap_or(u64::MAX);
     WORKER_START_DELAY_MICROS.store(micros, Ordering::Relaxed);
@@ -131,8 +132,8 @@ mod tests {
             WOKEN.fetch_add(1, Ordering::SeqCst);
         });
         let job = Job::spawn(|| 3);
-        crate::testutil::wait_for("the result", || matches!(job.poll(), JobPoll::Done(3)));
-        crate::testutil::wait_for("the waker to run", || WOKEN.load(Ordering::SeqCst) > 0);
+        lumen_common::testutil::wait_for("the result", || matches!(job.poll(), JobPoll::Done(3)));
+        lumen_common::testutil::wait_for("the waker to run", || WOKEN.load(Ordering::SeqCst) > 0);
     }
 
     #[test]
@@ -171,7 +172,7 @@ mod tests {
     #[test]
     fn panicking_worker_reports_lost() {
         let job: Job<u8> = Job::spawn(|| std::panic::panic_any("boom"));
-        crate::testutil::wait_for("the job to be reported lost", || {
+        lumen_common::testutil::wait_for("the job to be reported lost", || {
             matches!(job.poll(), JobPoll::Lost)
         });
     }

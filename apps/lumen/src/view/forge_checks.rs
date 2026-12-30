@@ -2,15 +2,18 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::CheckLog;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::ICON_MD;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, edges, fg_text, green, muted, red, sidebar_surface,
+    FS_BODY, FS_SMALL, FS_TINY, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text,
+    green, muted, red, sidebar_surface,
 };
-use crate::view::widgets::{icon_button, loading_row, spacer};
+use crate::view::theme::{ICON_SM, ICON_SM_PLUS};
+use crate::view::widgets::surfaces::Banner;
+use crate::view::widgets::{icon_button, inline_empty, loading_row, spacer};
+use lumen_i18n::Arg;
 
 const CHECK_ROW_H: f32 = 46.0;
 
@@ -25,14 +28,14 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
     row()
         .size(Size::Grow(1.0), Size::Fixed(35.0))
         .fill(sidebar_surface())
-        .padding(edges(10.0, 0.0, 10.0 + controls_inset, 0.0))
-        .gap(6.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG + controls_inset, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(28.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(El::icon(icons::svg(AppIcon::ListChecks), ICON_MD, muted()))
                 .child(
                     El::text(
@@ -60,7 +63,7 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
                 AppIcon::Refresh,
                 "checks.refresh",
                 &tr("forge.checks.refresh"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| s.refresh_forge_checks()),
@@ -71,7 +74,7 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
                 AppIcon::Close,
                 "checks.close",
                 &tr("forge.checks.close"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| s.close_forge_checks()),
@@ -96,7 +99,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
         .role("list")
         .label(tr("forge.checks.checks"))
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(Edges::xy(10.0, 8.0))
+        .padding(Edges::xy(SPACE_LG, SPACE_MD))
         .gap(0.0)
         .clip();
     if let Some(log) = &checks.log {
@@ -107,35 +110,12 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
         return body;
     }
     if let Some(error) = &checks.error {
-        let mut err_col = col()
-            .key("checks.error")
-            .size(Size::Fixed(inner_w), Size::Fixed(64.0))
-            .gap(4.0);
-        err_col = err_col
-            .child(
-                El::text(tr("forge.checks.unavailable"), FS_SMALL, red())
-                    .medium()
-                    .fit_content()
-                    .height(Size::Fixed(16.0)),
-            )
-            .child(
-                El::text(fit_text(error, FS_TINY, inner_w, false), FS_TINY, muted())
-                    .fit_content()
-                    .height(Size::Fixed(15.0)),
-            );
-        return body.child(err_col);
+        let message = format!("{}: {error}", tr("forge.checks.unavailable"));
+        let (banner, _) = Banner::new("checks.error", &message, inner_w).plain();
+        return body.child(banner);
     }
     if checks.items.is_empty() {
-        body = body.child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(40.0))
-                .align(Align::Center)
-                .child(
-                    El::text(tr("forge.checks.none"), FS_SMALL, muted())
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                ),
-        );
+        body = body.child(inline_empty(&tr("forge.checks.none"), "", inner_w));
         return body;
     }
     for (index, check) in checks.items.iter().enumerate() {
@@ -149,25 +129,22 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                 "forge.checks.item_aria",
                 &[
                     ("name", Arg::Str(&check.name)),
-                    (
-                        "status",
-                        Arg::Str(&crate::state::i18n::tr_source(&check.status)),
-                    ),
+                    ("status", Arg::Str(&lumen_i18n::tr_source(&check.status))),
                     (
                         "conclusion",
-                        Arg::Str(&crate::state::i18n::tr_source(&check.conclusion)),
+                        Arg::Str(&lumen_i18n::tr_source(&check.conclusion)),
                     ),
                 ],
             ))
             .size(Size::Fixed(inner_w), Size::Fixed(row_h))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(El::icon(icons::svg(tone.icon()), ICON_MD, status_color))
             .child(
                 col()
                     .size(Size::Grow(1.0), Size::Fixed(38.0))
                     .justify(Justify::Center)
-                    .gap(2.0)
+                    .gap(SPACE_2XS)
                     .child(
                         El::text(
                             crate::view::inspector::fit_path::fit_middle(
@@ -198,7 +175,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                     AppIcon::Sparkles,
                     &format!("checks.fix.{index}"),
                     &tr("review_loop.check.fix"),
-                    13.0,
+                    ICON_SM_PLUS,
                     muted(),
                 )
                 .on_press(move |s: &mut State| s.ask_agent_about_check(index)),
@@ -233,10 +210,10 @@ fn log_view(state: &State, log: &CheckLog, width: f32, height: f32) -> El {
     let fit = (((height - LOG_HEAD_H) / LOG_LINE_H).floor().max(1.0)) as usize;
     let page = fit.saturating_sub(1).max(1) as isize;
     let button =
-        |icon, key: &str, label: &str| icon_button(state, icon, key, &tr(label), 12.0, muted());
+        |icon, key: &str, label: &str| icon_button(state, icon, key, &tr(label), ICON_SM, muted());
     let head = row()
         .size(Size::Fixed(width), Size::Fixed(LOG_HEAD_H))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             button(

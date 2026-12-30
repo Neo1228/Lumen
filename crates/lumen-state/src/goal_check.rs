@@ -79,20 +79,21 @@ impl State {
     /// Status of the standing goal, when one is set.
     #[must_use]
     pub fn goal_status(&self) -> Option<GoalStatus> {
-        self.goal().map(|_| self.chat_extras.goal_progress.status)
+        self.goal()
+            .map(|_| self.transcript.chat_extras.goal_progress.status)
     }
 
     /// The goal that rides on requests: set and not paused or met.
     #[must_use]
     pub(crate) fn goal_for_prompt(&self) -> Option<&str> {
         self.goal()
-            .filter(|_| self.chat_extras.goal_progress.status == GoalStatus::Active)
+            .filter(|_| self.transcript.chat_extras.goal_progress.status == GoalStatus::Active)
     }
 
     /// Seconds a turn has worked on the goal.
     #[must_use]
     pub fn goal_elapsed_secs(&self) -> u64 {
-        let progress = &self.chat_extras.goal_progress;
+        let progress = &self.transcript.chat_extras.goal_progress;
         let running = progress
             .last_tick
             .map_or(Duration::ZERO, |at| self.store.clock.since(at));
@@ -102,19 +103,23 @@ impl State {
     /// Goal checks recorded.
     #[must_use]
     pub fn goal_checks(&self) -> u32 {
-        self.chat_extras.goal_progress.checks
+        self.transcript.chat_extras.goal_progress.checks
     }
 
     /// Text of the last goal check.
     #[must_use]
     pub fn goal_last_check(&self) -> Option<&str> {
-        self.chat_extras.goal_progress.last_check.as_deref()
+        self.transcript
+            .chat_extras
+            .goal_progress
+            .last_check
+            .as_deref()
     }
 
     /// Whether the banner shows the full goal.
     #[must_use]
     pub fn goal_expanded(&self) -> bool {
-        self.chat_extras.goal_progress.expanded
+        self.transcript.chat_extras.goal_progress.expanded
     }
 
     /// A turn is running with the goal active (the banner says "Pursuing").
@@ -124,7 +129,7 @@ impl State {
     }
 
     pub fn toggle_goal_expanded(&mut self) {
-        let progress = &mut self.chat_extras.goal_progress;
+        let progress = &mut self.transcript.chat_extras.goal_progress;
         progress.expanded = !progress.expanded;
         self.mark_dirty();
     }
@@ -133,7 +138,7 @@ impl State {
     pub fn pause_goal(&mut self) {
         if self.goal_status() == Some(GoalStatus::Active) {
             self.goal_tick();
-            let progress = &mut self.chat_extras.goal_progress;
+            let progress = &mut self.transcript.chat_extras.goal_progress;
             progress.status = GoalStatus::Paused;
             progress.last_tick = None;
             self.mark_dirty();
@@ -146,14 +151,14 @@ impl State {
             self.goal_status(),
             Some(GoalStatus::Paused | GoalStatus::Met)
         ) {
-            self.chat_extras.goal_progress.status = GoalStatus::Active;
+            self.transcript.chat_extras.goal_progress.status = GoalStatus::Active;
             self.mark_dirty();
         }
     }
 
     /// A new goal starts from nothing.
     pub(crate) fn reset_goal_progress(&mut self) {
-        self.chat_extras.goal_progress = GoalProgress::default();
+        self.transcript.chat_extras.goal_progress = GoalProgress::default();
     }
 
     /// Count working time while a turn runs under an active goal. True when the shown seconds moved.
@@ -162,9 +167,10 @@ impl State {
             return false;
         }
         let before = self.goal_elapsed_secs();
-        let working = self.busy() && self.chat_extras.goal_progress.status == GoalStatus::Active;
+        let working =
+            self.busy() && self.transcript.chat_extras.goal_progress.status == GoalStatus::Active;
         let now = self.store.clock.now();
-        let progress = &mut self.chat_extras.goal_progress;
+        let progress = &mut self.transcript.chat_extras.goal_progress;
         if working {
             if let Some(last) = progress.last_tick {
                 progress.accrued += now.saturating_duration_since(last);
@@ -198,7 +204,7 @@ impl State {
                 )
             }
         };
-        let progress = &mut self.chat_extras.goal_progress;
+        let progress = &mut self.transcript.chat_extras.goal_progress;
         progress.checks += 1;
         if !text.is_empty() {
             progress.last_check = Some(text);
@@ -276,7 +282,7 @@ impl State {
     /// The localized status label of the banner.
     #[must_use]
     pub fn goal_label(&self) -> String {
-        crate::i18n::tr(match self.goal_status() {
+        lumen_i18n::tr(match self.goal_status() {
             Some(GoalStatus::Paused) => "chat.goal.paused",
             Some(GoalStatus::Met) => "chat.goal.met",
             _ if self.goal_pursuing() => "chat.goal.pursuing",
@@ -289,10 +295,10 @@ impl State {
     pub fn goal_checks_text(&self) -> String {
         match self.goal_checks() {
             0 => String::new(),
-            1 => crate::i18n::tr("chat.goal.check_one"),
-            n => crate::i18n::tr_args(
+            1 => lumen_i18n::tr("chat.goal.check_one"),
+            n => lumen_i18n::tr_args(
                 "a11y_i18n.plural.chat.goal.checks",
-                &[("n", crate::i18n::Arg::Usize(n as usize))],
+                &[("n", lumen_i18n::Arg::Usize(n as usize))],
             ),
         }
     }

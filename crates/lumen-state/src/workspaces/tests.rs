@@ -25,11 +25,11 @@ fn wait_for(state: &mut State, mut done: impl FnMut(&State) -> bool) {
     }
 }
 
-struct Scratch(lumen_core::testutil::TestDir);
+struct Scratch(lumen_common::testutil::TestDir);
 
 impl Scratch {
     fn new(tag: &str) -> Self {
-        Self(lumen_core::testutil::TestDir::with_prefix("lumen-nav", tag).canonical())
+        Self(lumen_common::testutil::TestDir::with_prefix("lumen-nav", tag).canonical())
     }
 
     fn path(&self) -> &Path {
@@ -39,7 +39,7 @@ impl Scratch {
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@host.invalid"];
-    lumen_core::testutil::git(dir, &[&identity[..], args].concat())
+    lumen_common::testutil::git(dir, &[&identity[..], args].concat())
 }
 
 /// A repository `<scratch>/repo` on `main` with one commit.
@@ -89,8 +89,8 @@ fn commit_and_merge(root: &Path, dest: &Path, name: &str) {
 
 fn live_state(scratch: &Scratch, cwd: &Path) -> State {
     let mut state = State::new_with_data_dir(scratch.path().join("data"));
-    state.provider = "missing-provider".into();
-    state.model = "missing-model".into();
+    state.models.provider = "missing-provider".into();
+    state.models.model = "missing-model".into();
     state.set_workspace(cwd);
     state.enable_nav_scans();
     state
@@ -182,13 +182,13 @@ fn a_long_project_list_scrolls_and_pages_instead_of_dropping_rows() {
     let end = state.workspace_section(900.0);
     assert!(end.is_some_and(|section| section.hidden == 0 && section.above > 0));
     state.page_workspaces();
-    assert_eq!(state.nav.list.scroll, 0);
+    assert_eq!(state.ws.nav.list.scroll, 0);
     let _ = state.workspace_section(900.0);
     // The wheel moves the same offset: negative deltas scroll down.
     state.scroll_workspaces(-34.0);
-    assert_eq!(state.nav.list.scroll, 1);
+    assert_eq!(state.ws.nav.list.scroll, 1);
     state.scroll_workspaces(500.0);
-    assert_eq!(state.nav.list.scroll, 0);
+    assert_eq!(state.ws.nav.list.scroll, 0);
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn sleep_and_delete_reach_the_nested_worktrees_children_first() {
     );
 
     state.sleep_workspace_with_nested(&key(&parent));
-    let prefs = &state.nav.list.prefs;
+    let prefs = &state.ws.nav.list.prefs;
     assert!(prefs.sleeping.contains(&key(&parent)));
     assert!(prefs.sleeping.contains(&key(&child)));
     assert!(prefs.sleeping.contains(&key(&grandchild)));
@@ -257,8 +257,8 @@ fn sleep_and_delete_reach_the_nested_worktrees_children_first() {
             .is_some_and(|group| group.rows.len() == 1)
     });
     assert!(!parent.exists() && !child.exists() && !grandchild.exists());
-    assert!(state.nav.list.prefs.parents.is_empty());
-    assert!(state.nav.list.prefs.sleeping.is_empty());
+    assert!(state.ws.nav.list.prefs.parents.is_empty());
+    assert!(state.ws.nav.list.prefs.sleeping.is_empty());
 }
 
 #[test]
@@ -286,9 +286,9 @@ fn dropping_a_card_on_its_body_nests_and_on_a_gutter_reorders_to_that_level() {
     };
     // A real press, move and release: the hovered zone key decides the drop.
     let (ib, ia) = (index_of(&state, &b), index_of(&state, &a));
-    state.hovered = Some(format!("ws.open.{ib}"));
+    state.frame.hovered = Some(format!("ws.open.{ib}"));
     state.handle_pointer_down(10.0, 10.0, Some(format!("ws.open.{ib}")));
-    state.hovered = Some(format!("ws.zone.nest.{ia}"));
+    state.frame.hovered = Some(format!("ws.zone.nest.{ia}"));
     state.handle_pointer_move(10.0, 60.0);
     assert_eq!(
         state.workspace_drag_zone(),
@@ -297,18 +297,18 @@ fn dropping_a_card_on_its_body_nests_and_on_a_gutter_reorders_to_that_level() {
     );
     state.handle_pointer_up(10.0, 60.0, Some(format!("ws.zone.nest.{ia}")));
     assert_eq!(
-        state.nav.list.prefs.parents.get(&key(&b)),
+        state.ws.nav.list.prefs.parents.get(&key(&b)),
         Some(&key(&a)),
         "dropping on the body nests under the target"
     );
     // The top gutter of an unnested card reorders b to that card's level again.
     let (ib, ic) = (index_of(&state, &b), index_of(&state, &c));
-    state.hovered = Some(format!("ws.open.{ib}"));
+    state.frame.hovered = Some(format!("ws.open.{ib}"));
     state.handle_pointer_down(10.0, 10.0, Some(format!("ws.open.{ib}")));
-    state.hovered = Some(format!("ws.zone.before.{ic}"));
+    state.frame.hovered = Some(format!("ws.zone.before.{ic}"));
     state.handle_pointer_move(10.0, 90.0);
     state.handle_pointer_up(10.0, 90.0, Some(format!("ws.zone.before.{ic}")));
-    assert!(!state.nav.list.prefs.parents.contains_key(&key(&b)));
+    assert!(!state.ws.nav.list.prefs.parents.contains_key(&key(&b)));
     let order: Vec<String> = state
         .workspace_list_view()
         .groups
@@ -323,7 +323,7 @@ fn dropping_a_card_on_its_body_nests_and_on_a_gutter_reorders_to_that_level() {
     // A parent never lands inside its own subtree.
     state.drop_workspace_row(&key(&c), &key(&a), crate::WorkspaceDropZone::Nest);
     state.drop_workspace_row(&key(&a), &key(&c), crate::WorkspaceDropZone::Nest);
-    assert!(!state.nav.list.prefs.parents.contains_key(&key(&a)));
+    assert!(!state.ws.nav.list.prefs.parents.contains_key(&key(&a)));
 }
 
 #[test]
@@ -339,6 +339,7 @@ fn dragging_a_project_header_reorders_the_projects() {
     let second = lumen_common::paths::canonicalize(&second).unwrap_or(second);
     let mut state = live_state(&scratch, &first);
     state
+        .ws
         .recent_workspaces
         .push(second.to_string_lossy().into_owned());
     wait_for(&mut state, |s| s.workspace_list_view().groups.len() == 2);
@@ -351,9 +352,9 @@ fn dragging_a_project_header_reorders_the_projects() {
     };
     let before = roots(&state);
     // Press the first header, carry it over the second one and release.
-    state.hovered = Some("workspaces.repo.0".to_owned());
+    state.frame.hovered = Some("workspaces.repo.0".to_owned());
     state.handle_pointer_down(10.0, 10.0, Some("workspaces.repo.0".to_owned()));
-    state.hovered = Some("workspaces.repo.1".to_owned());
+    state.frame.hovered = Some("workspaces.repo.1".to_owned());
     state.handle_pointer_move(10.0, 80.0);
     assert_eq!(
         state.project_drag().and_then(|(_, over)| over),
@@ -389,9 +390,9 @@ fn the_new_workspace_dialog_creates_a_worktree_with_includes_and_setup_hooks() {
         .is_ok()
     );
     let mut state = live_state(&scratch, &root);
-    if let Some(pending) = lumen_workspace::hooks::pending_trust(&state.data_dir, &root) {
+    if let Some(pending) = lumen_workspace::hooks::pending_trust(&state.host.data_dir, &root) {
         assert_eq!(
-            lumen_workspace::hooks::trust(&state.data_dir, &pending),
+            lumen_workspace::hooks::trust(&state.host.data_dir, &pending),
             Ok(())
         );
     }
@@ -427,7 +428,7 @@ fn the_new_workspace_dialog_creates_a_worktree_with_includes_and_setup_hooks() {
         .map(|p| p.join("repo-login-fix"))
         .unwrap_or_default();
     assert_eq!(
-        state.cwd,
+        state.ws.cwd,
         lumen_common::paths::canonicalize(&created).unwrap_or(created.clone())
     );
     assert_eq!(
@@ -605,7 +606,7 @@ fn blame_names_the_author_of_the_line_under_the_caret() {
     let mut state = live_state(&scratch, &root);
     state.store.clock.freeze();
     state.open_file("a.txt");
-    wait_for(&mut state, |s| s.viewer.is_some());
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
     state.enter_edit_mode();
     state.tick();
     state.store.clock.advance(Duration::from_millis(400));
@@ -717,7 +718,7 @@ fn a_folder_project_is_no_repository_and_can_be_removed_from_above_the_open_one(
     state.remove_project(&root);
     assert!(!state.is_folder_project(&outer));
     state.remember_folder_project(Path::new("/"));
-    assert!(!state.nav.list.prefs.folders.contains("/"));
+    assert!(!state.ws.nav.list.prefs.folders.contains("/"));
 }
 
 fn row_of(state: &State, name: &str) -> Option<WorkspaceRowView> {
@@ -826,9 +827,9 @@ fn a_linear_task_opens_its_page_and_seeds_a_linked_workspace() {
     }));
     state.submit_new_workspace();
     wait_for(&mut state, |s| {
-        s.cwd.to_string_lossy().contains("eng-7-fix-the-loop")
+        s.ws.cwd.to_string_lossy().contains("eng-7-fix-the-loop")
     });
-    let links = state.workspace_links(&state.cwd.to_string_lossy());
+    let links = state.workspace_links(&state.ws.cwd.to_string_lossy());
     assert!(links.iter().any(|link| link.number == "ENG-7"), "{links:?}");
 }
 
@@ -853,7 +854,7 @@ fn run_starts_the_trusted_script_and_stop_ends_it() {
     assert!(state.worktree_running(&path));
     let port = state.worktree_port(&path);
     wait_for(&mut state, |s| {
-        s.term.session.as_ref().is_some_and(|session| {
+        s.terms.term.session.as_ref().is_some_and(|session| {
             session
                 .lines()
                 .iter()
@@ -881,7 +882,7 @@ fn a_failed_fetch_still_creates_the_worktree_from_the_local_base() {
     text(&mut state, "offline");
     state.submit_new_workspace();
     wait_for(&mut state, |s| {
-        s.cwd.to_string_lossy().ends_with("repo-offline")
+        s.ws.cwd.to_string_lossy().ends_with("repo-offline")
     });
 }
 
@@ -902,7 +903,7 @@ fn cleanup_locks_a_worktree_a_queued_prompt_works_in_and_never_calls_a_new_one_s
     assert_eq!(view.safe, 0, "a branch with no commits is not safe");
     assert!(view.rows.iter().all(|row| row.blocked.is_none()));
     assert!(state.queue_prompt("work".into(), None, Vec::new()));
-    if let Some(pending) = state.turn.queue.back_mut() {
+    if let Some(pending) = state.chat.turn.queue.back_mut() {
         pending.workspace = Some(fresh.to_string_lossy().into_owned());
         pending.held = true;
     }
@@ -925,8 +926,8 @@ fn create_more_keeps_the_prompt_in_a_chat_of_the_new_worktree() {
     assert!(state.add_fake_model("fake", "fake-model", |_, emit| {
         emit(lumen_provider::ChatEvent::Done { text: "ok".into() });
     }));
-    state.provider = "fake".into();
-    state.model = "fake-model".into();
+    state.models.provider = "fake".into();
+    state.models.model = "fake-model".into();
     open_dialog_ready(&mut state);
     text(&mut state, "fan-out");
     state.new_workspace_pick_agent(WorkspaceAgent::Chat);
@@ -934,14 +935,14 @@ fn create_more_keeps_the_prompt_in_a_chat_of_the_new_worktree() {
     state.new_workspace_toggle_create_more();
     state.handle_key(KeyInput::Enter);
     wait_for(&mut state, |s| {
-        s.sessions.iter().any(|session| {
+        s.chats.sessions.iter().any(|session| {
             session
                 .messages
                 .iter()
                 .any(|message| message.text == "write the parser")
         }) && !s.busy()
     });
-    assert_eq!(state.cwd, root, "the view stayed");
+    assert_eq!(state.ws.cwd, root, "the view stayed");
     assert_eq!(state.nav_overlay(), NavOverlay::NewWorkspace);
 }
 
@@ -1021,7 +1022,8 @@ fn the_worktree_command_names_ignored_files_instead_of_removing() {
     let (root, dest) = ignoring_worktree(&scratch);
     let mut state = live_state(&scratch, &root);
     let said = |s: &State, needle: &str| {
-        s.sessions
+        s.chats
+            .sessions
             .iter()
             .flat_map(|session| &session.messages)
             .any(|message| message.text.contains(needle))

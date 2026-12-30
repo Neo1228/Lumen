@@ -1,6 +1,7 @@
 //! The app side of the daemon: connect (starting the daemon when none runs), spawn or attach
 //! a session, and the small management calls behind `lumen terminal-daemon`.
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 use std::process::Stdio;
@@ -115,6 +116,9 @@ fn start_daemon(data_dir: &Path, launch: &Launch) -> Result<(), String> {
         program
     };
     let mut command = lumen_core::proc::command(program);
+    // The daemon outlives the app and needs none of its credentials: each shell and agent it
+    // runs is sent its own environment.
+    lumen_core::proc::helper_environment(&mut command);
     command
         .args(&launch.args)
         .env("LUMEN_HOME", data_dir)
@@ -190,31 +194,67 @@ pub(crate) fn spawn_session(
     TerminalSession::from_parts(parts, run.rows, run.cols, config)
 }
 
+/// Variables of a new daemon shell: the Unicode ones, and the rest as the system holds them.
+type ShellVars = (Vec<(String, String)>, Vec<(OsString, OsString)>);
+
+/// The environment of a new daemon shell: the app's (not the daemon's, which has only what the
+/// daemon itself needs), plus what the caller adds. Lumen's own credentials stay behind, as in a
+/// local pane; what the caller adds comes after, so a session gets the hook token it was handed.
+pub(super) fn session_env(
+    app: impl Iterator<Item = (OsString, OsString)>,
+    added: &[(&str, &str)],
+) -> ShellVars {
+    let mut vars = Vec::new();
+    let mut raw = Vec::new();
+    for (key, value) in app {
+        // Windows keeps per-drive folders in variables that start with `=`.
+        if key.as_encoded_bytes().starts_with(b"=")
+            || lumen_core::proc::INJECTED_SECRET_VARS
+                .into_iter()
+                .chain(lumen_core::proc::APP_SECRET_VARS)
+                .any(|own| key == own)
+        {
+            continue;
+        }
+        match (key.to_str(), value.to_str()) {
+            (Some(key), Some(value)) => vars.push((key.to_owned(), value.to_owned())),
+            _ => raw.push((key, value)),
+        }
+    }
+    vars.extend(
+        added
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
+    );
+    (vars, raw)
+}
+
 /// [`spawn_session`] without assembling the session.
 pub(crate) fn spawn_parts(
     target: &PersistTarget,
     run: &Program<'_>,
     config: TerminalConfig,
 ) -> Result<Parts, String> {
+    let app = lumen_core::proc::login_env::vars_os();
+    spawn_parts_from(target, run, config, app)
+}
+
+/// [`spawn_parts`] with `app` as the app's environment.
+pub(super) fn spawn_parts_from(
+    target: &PersistTarget,
+    run: &Program<'_>,
+    config: TerminalConfig,
+    app: impl Iterator<Item = (OsString, OsString)>,
+) -> Result<Parts, String> {
     let mut connected = ensure(target)?;
-    // The shell gets the app's environment, not the daemon's (which is whatever the first
-    // launch had), plus what the caller adds.
-    let mut vars: Vec<(String, String)> = lumen_core::proc::login_env::vars_os()
-        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
-        // Windows keeps per-drive folders in variables that start with `=`.
-        .filter(|(key, _)| !key.starts_with('='))
-        .collect();
-    vars.extend(
-        run.env
-            .iter()
-            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
-    );
+    let (vars, raw_env) = session_env(app, run.env);
     let spec = SpawnSpec {
         key: target.key.clone(),
         cwd: run.cwd.to_string_lossy().into_owned(),
         program: run.program.to_owned(),
         args: run.args.iter().map(|arg| (*arg).to_owned()).collect(),
         env: vars,
+        raw_env,
         rows: run.rows,
         cols: run.cols,
         scrollback: config.scrollback,

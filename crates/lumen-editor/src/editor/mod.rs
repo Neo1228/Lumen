@@ -4,11 +4,11 @@
 //! working directory, tracks edits and disk conflicts, and saves atomically.
 //! Cursors are byte offsets that always rest on UTF-8 character boundaries.
 
-use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use lumen_core::fsutil::{Step, write_atomic_steps};
+use std::fs;
+use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -56,14 +56,10 @@ fn buffer_text(path: &str, text: String) -> (String, Option<String>) {
     (text, None)
 }
 
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
 /// FNV-1a 64-bit offset basis.
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 /// FNV-1a 64-bit prime.
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-/// Attempts to create a unique sibling temp file before giving up.
-const TEMP_FILE_ATTEMPTS: u32 = 16;
 /// How old an mtime must be before an equal one proves the content is unchanged.
 const MTIME_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -586,53 +582,16 @@ fn read_document(path: &Path, max_bytes: Option<usize>) -> Result<(Decoded, Stri
 }
 
 fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| "target has no parent directory".to_owned())?;
-    let pid = std::process::id();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let mut temp_path = PathBuf::new();
-    let mut file = None;
-    for _ in 0..TEMP_FILE_ATTEMPTS {
-        let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let candidate = parent.join(format!(".lumen-edit-{pid}-{nanos}-{counter}.tmp"));
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(opened) => {
-                temp_path = candidate;
-                file = Some(opened);
-                break;
-            }
-            Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(format!("could not create temp file: {err}")),
+    write_atomic_steps(target, bytes).map_err(|failed| {
+        let err = failed.error;
+        match failed.step {
+            Step::Create => format!("could not create temp file: {err}"),
+            Step::Write | Step::Flush => format!("could not write temp file: {err}"),
+            Step::Rename => format!("could not replace file: {err}"),
         }
-    }
-    let Some(mut file) = file else {
-        return Err("could not create unique temp file".to_owned());
-    };
-    if let Err(err) = file.write_all(bytes).and_then(|()| file.sync_all()) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("could not write temp file: {err}"));
-    }
-    drop(file);
-    if let Ok(meta) = fs::metadata(target) {
-        let _ = fs::set_permissions(&temp_path, meta.permissions());
-    }
+    })?;
     // The user's own save: a tool call running meanwhile did not write it.
     lumen_core::guarded::wrote(target);
-    if let Err(err) = fs::rename(&temp_path, target) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("could not replace file: {err}"));
-    }
-    // Make the rename itself durable (best effort: some filesystems cannot sync a directory).
-    if let Ok(dir) = fs::File::open(parent) {
-        let _ = dir.sync_all();
-    }
     Ok(())
 }
 

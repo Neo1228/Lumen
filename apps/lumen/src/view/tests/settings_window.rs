@@ -73,8 +73,16 @@ fn general_rows_change_the_real_preferences() {
         runtime.state().settings_ui().prefs().tab_order,
         TabOrder::Position
     );
+    runtime
+        .state_mut()
+        .show_settings_pane(crate::state::SettingsPane::Editor);
+    runtime.frame(0.0);
     click(&mut runtime, "settings.auto_save");
     assert!(runtime.state().settings_ui().prefs().auto_save);
+    runtime
+        .state_mut()
+        .show_settings_pane(crate::state::SettingsPane::General);
+    runtime.frame(0.0);
     click(&mut runtime, "settings.confirm.close_running");
     assert!(!runtime.state().settings_ui().prefs().confirm_close_running);
     click(&mut runtime, "settings.confirm.delete_workspace");

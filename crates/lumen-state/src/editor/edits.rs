@@ -30,18 +30,18 @@ fn default_indent(language: &str) -> IndentStyle {
 impl State {
     /// Language id of the open file (`plaintext` when unknown).
     pub(crate) fn editor_language(&self) -> &'static str {
-        self.editor.as_ref().map_or("plaintext", |editor| {
+        self.code.editor.as_ref().map_or("plaintext", |editor| {
             language_id_for_path(Path::new(&editor.path))
         })
     }
 
     /// Detect the file's indentation and tell both editing modes about it.
     pub(super) fn configure_editor_style(&mut self) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let language = language_id_for_path(Path::new(&editor.path));
-        let fallback = match self.settings_ui.prefs.indent_width {
+        let fallback = match self.app.settings_ui.prefs.indent_width {
             0 => default_indent(language),
             width => match default_indent(language) {
                 IndentStyle::Tabs => IndentStyle::Tabs,
@@ -49,39 +49,39 @@ impl State {
             },
         };
         let style = IndentStyle::detect(&editor.text, fallback);
-        let options = self.tools.vim.options_mut();
+        let options = self.code.tools.vim.options_mut();
         options.expandtab = style != IndentStyle::Tabs;
         options.shiftwidth = style.width(options.tabstop);
         if let IndentStyle::Spaces(width) = style {
             options.tabstop = width.max(2);
         }
-        self.tools.indent = style;
+        self.code.tools.indent = style;
     }
 
     /// Note an edit: after a pause the next typing starts a new undo step.
     pub(super) fn note_edit_time(&mut self) {
         let now = self.store.clock.now();
-        if let Some(last) = self.tools.last_edit
+        if let Some(last) = self.code.tools.last_edit
             && now.saturating_duration_since(last) > UNDO_PAUSE
-            && let Some(editor) = self.editor.as_mut()
+            && let Some(editor) = self.code.editor.as_mut()
         {
             editor.history.break_run();
         }
-        self.tools.last_edit = Some(now);
+        self.code.tools.last_edit = Some(now);
     }
 
     /// Cmd+/: comment or uncomment the selected lines (the caret's line without a selection).
     pub(crate) fn toggle_comment(&mut self) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let language = language_id_for_path(Path::new(&editor.path));
         let Some(leader) = indent::line_comment(language) else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_line_comment_syntax_for_language_files",
                 &[(
                     "language",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&language)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&language)),
                 )],
             ));
             return;
@@ -109,8 +109,8 @@ impl State {
         let delta = new.len() as isize - block.len() as isize;
         self.replace_range(start..end, &new);
         let new_len = new.len();
-        if self.vim_mode {
-            if let Some(editor) = self.editor.as_mut() {
+        if self.code.vim_mode {
+            if let Some(editor) = self.code.editor.as_mut() {
                 editor.cursor = (caret as isize + delta)
                     .clamp(start as isize, (start + new_len) as isize)
                     as usize;
@@ -127,9 +127,9 @@ impl State {
             });
         }
         self.status = StatusMessage::from(if new.contains(&format!("{leader} ")) {
-            crate::i18n::tr("state.msg.commented_lines")
+            lumen_i18n::tr("state.msg.commented_lines")
         } else {
-            crate::i18n::tr("state.msg.uncommented_lines")
+            lumen_i18n::tr("state.msg.uncommented_lines")
         });
     }
 
@@ -137,24 +137,25 @@ impl State {
     /// a dirty one asks before anything can be overwritten.
     pub(crate) fn poll_editor_disk(&mut self) -> bool {
         let now = self.store.clock.now();
-        if self.editor.is_none() && self.viewer.is_none() {
+        if self.code.editor.is_none() && self.preview.viewer.is_none() {
             return false;
         }
         if self
+            .code
             .tools
             .disk_checked
             .is_some_and(|last| now.saturating_duration_since(last) < DISK_POLL)
         {
             return false;
         }
-        self.tools.disk_checked = Some(now);
-        if self.tools.prompt.is_some() {
+        self.code.tools.disk_checked = Some(now);
+        if self.code.tools.prompt.is_some() {
             return false;
         }
-        if self.editor.is_none() {
+        if self.code.editor.is_none() {
             return self.sync_viewer_disk();
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return false;
         };
         // A dirty buffer whose conflict was already shown (and kept) stays quiet until a save,
@@ -162,32 +163,36 @@ impl State {
         if editor.dirty && editor.conflict {
             return false;
         }
-        if !editor.changed_on_disk(&self.cwd) {
+        if !editor.changed_on_disk(&self.ws.cwd) {
             return false;
         }
         if editor.dirty {
-            if let Some(editor) = self.editor.as_mut() {
+            if let Some(editor) = self.code.editor.as_mut() {
                 editor.conflict = true;
             }
-            let Some(editor) = self.editor.as_ref() else {
+            let Some(editor) = self.code.editor.as_ref() else {
                 return false;
             };
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_changed_on_disk_overwrite_or_reload",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(editor.path))),
                 )],
             ));
-            self.tools.prompt = Some(EditPrompt::Conflict);
+            self.code.tools.prompt = Some(EditPrompt::Conflict);
         } else {
             self.reload_editor();
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_changed_on_disk_reloaded",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                        &(self.editor.as_ref().map_or("file", |e| e.path.as_str())),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
+                        &(self
+                            .code
+                            .editor
+                            .as_ref()
+                            .map_or("file", |e| e.path.as_str())),
                     )),
                 )],
             ));
@@ -200,8 +205,8 @@ impl State {
         if self.viewer_pdf_active() || self.viewer_media_active() {
             return false;
         }
-        let Some(viewer) = self.viewer.as_ref() else {
-            self.tools.viewer_disk = None;
+        let Some(viewer) = self.preview.viewer.as_ref() else {
+            self.code.tools.viewer_disk = None;
             return false;
         };
         let path = viewer.path.clone();
@@ -209,13 +214,13 @@ impl State {
         let full = if Path::new(&path).is_absolute() {
             PathBuf::from(&path)
         } else {
-            self.cwd.join(&path)
+            self.ws.cwd.join(&path)
         };
         let Ok(meta) = fs::metadata(&full) else {
             return false;
         };
         let mtime = meta.modified().ok();
-        let first = match &self.tools.viewer_disk {
+        let first = match &self.code.tools.viewer_disk {
             Some(prev) if prev.0 == path => {
                 if prev.1 == meta.len() && prev.2 == mtime {
                     return false;
@@ -224,18 +229,18 @@ impl State {
             }
             _ => true,
         };
-        self.tools.viewer_disk = Some((path.clone(), meta.len(), mtime));
+        self.code.tools.viewer_disk = Some((path.clone(), meta.len(), mtime));
         if first && meta.len() == size {
             return false;
         }
-        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) else {
             return false;
         };
         let result = crate::files::read_file_job(root, full, path.clone(), 0);
         if result.error.is_some() {
             return false;
         }
-        let Some(viewer) = self.viewer.as_mut() else {
+        let Some(viewer) = self.preview.viewer.as_mut() else {
             return false;
         };
         viewer.rev = viewer.rev.wrapping_add(1);
@@ -249,11 +254,11 @@ impl State {
         viewer.search.clear();
         viewer.search_matches.clear();
         viewer.search_index = 0;
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.arg0_changed_on_disk_reloaded",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
             )],
         ));
         true

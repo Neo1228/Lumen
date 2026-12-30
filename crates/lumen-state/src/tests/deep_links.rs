@@ -4,6 +4,7 @@
 use lumen_companion::cli_queue::CliRequest;
 
 use super::support::*;
+use crate::status::StatusMessage;
 use crate::*;
 
 #[test]
@@ -45,4 +46,21 @@ fn malformed_links_leave_a_message_and_the_queue_routes_valid_ones() {
             )
             .is_err()
     );
+}
+
+#[test]
+fn share_and_token_links_only_open_the_page_that_finishes_them() {
+    let (mut state, _dir) = fresh_state("deep-token");
+    state.open_deep_link("lumen://github/link?t=abc123");
+    assert_eq!(state.settings_ui().pane(), SettingsPane::Integrations);
+    assert!(state.status.text().contains("GitHub"));
+    for url in [
+        "lumen://skills/share/abc",
+        "lumen://bots/share/abc",
+        "lumen://bot/access-request?t=abc123",
+    ] {
+        state.status = StatusMessage::info("");
+        state.open_deep_link(url);
+        assert!(!state.status.text().is_empty(), "{url}");
+    }
 }

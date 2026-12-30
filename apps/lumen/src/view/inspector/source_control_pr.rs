@@ -7,19 +7,21 @@ use super::source_control_field::{
 };
 use super::source_control_widgets::{PILL_H, PillTone, divider, pill};
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{PrField, ScmField};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
+use crate::view::theme::ICON_SM_PLUS;
 use crate::view::theme::ICON_XS;
 use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, inspector_surface, muted, over,
+    FS_SMALL, FS_TINY, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, dim, edges,
+    fg_text, inspector_surface, muted, over,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{icon_button, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 const FIELD_H: f32 = 28.0;
 
@@ -61,7 +63,7 @@ fn inactive_field(
                     1.0,
                 )
                 .radius(RADIUS_MD)
-                .padding(edges(8.0, 4.0, 8.0, 4.0))
+                .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
                 .align(Align::Center)
                 .child(
                     El::text(
@@ -94,9 +96,9 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(36.0))
-                .padding(edges(12.0, 0.0, 8.0, 0.0))
+                .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .child(
                     El::text(
                         fit_text(&tr("git.pr.title"), FS_SMALL, inner - 32.0, true),
@@ -112,7 +114,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                         AppIcon::Close,
                         "scm.pr.close",
                         &tr("git.pr.close"),
-                        13.0,
+                        ICON_SM_PLUS,
                         muted(),
                     )
                     .on_press(|s: &mut State| s.scm_pr_cancel()),
@@ -122,8 +124,8 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     let mut y = 37.0_f32;
     let mut body = col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(edges(12.0, 8.0, 12.0, 8.0))
-        .gap(4.0);
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .gap(SPACE_XS);
     y += 8.0;
     // Branch line: pressing it lists the base branches.
     let route = format!("{branch} → {}", dialog.base);
@@ -134,7 +136,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                 row()
                     .size(Size::Fixed(inner), Size::Fixed(24.0))
                     .align(Align::Center)
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .child(El::mono(shown.clone(), FS_TINY, muted()).size(
                         Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
                         Size::Fixed(16.0),
@@ -162,7 +164,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                             .checked(name == dialog.base)
                             .size(Size::Fixed(inner), Size::Fixed(24.0))
                             .radius(RADIUS_MD)
-                            .padding(edges(4.0, 0.0, 4.0, 0.0))
+                            .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                             .align(Align::Center)
                             .child(El::mono(shown.clone(), FS_TINY, fg_text()).size(
                                 Size::Fixed(mono_width(&shown, FS_TINY).ceil() + 1.0),
@@ -288,8 +290,8 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                     .checked(dialog.draft)
                     .size(Size::Fixed(inner), Size::Fixed(26.0))
                     .radius(RADIUS_MD)
-                    .padding(edges(4.0, 0.0, 4.0, 0.0))
-                    .gap(8.0)
+                    .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(check)
                     .child(
@@ -366,7 +368,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
             .fill(mix_alpha(tone, 8.0, 255))
             .border(mix_alpha(tone, 40.0, 255), 1.0)
             .radius(RADIUS_MD)
-            .padding(edges(10.0, 8.0, 10.0, 8.0));
+            .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD));
         for line in lines {
             card = card.child(
                 El::text(line, FS_TINY, tone).size(Size::Fixed(inner - 20.0), Size::Fixed(15.0)),
@@ -387,7 +389,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                 .fill(mix_alpha(t().primary, 10.0, 255))
                 .border(mix_alpha(t().primary, 40.0, 255), 1.0)
                 .radius(RADIUS_MD)
-                .padding(edges(10.0, 8.0, 10.0, 8.0))
+                .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
                 .child(
                     El::text(tr("git.pr.done"), FS_TINY, fg_text())
                         .semibold()
@@ -399,7 +401,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                 .child(
                     row()
                         .size(Size::Fixed(url_w), Size::Fixed(PILL_H))
-                        .gap(6.0)
+                        .gap(SPACE_SM)
                         .align(Align::Center)
                         .child(spacer())
                         .child(pill(
@@ -433,7 +435,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     body = body.child(
         row()
             .size(Size::Fixed(inner), Size::Fixed(PILL_H + 6.0))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center)
             .child(pill(
                 state,

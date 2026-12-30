@@ -9,12 +9,11 @@ use lumen_editor::lsp::results::{CompletionItem, TextEdit};
 use lumen_editor::lsp::{Kind, position_to_offset};
 
 use super::super::*;
-use super::helpers::{is_subsequence, line_col_of, word_start_before};
 use super::model::{
-    COMPLETION_ROWS, Candidate, CompletionRow, CompletionState, CompletionView, is_word_char,
-    kind_letter,
+    COMPLETION_ROWS, Candidate, CompletionRow, CompletionState, CompletionView, kind_letter,
 };
 use crate::State;
+use lumen_editor::intel::{is_subsequence, is_word_char, line_col_of, word_start_before};
 
 impl State {
     // ---- completion ----------------------------------------------------------------------------
@@ -24,14 +23,14 @@ impl State {
             return;
         };
         let (offset, token) = (
-            self.editor.as_ref().map_or(0, |e| e.cursor),
+            self.code.editor.as_ref().map_or(0, |e| e.cursor),
             self.rev_token(),
         );
         let context = match trigger {
             Some(ch) => json!({"triggerKind": 2, "triggerCharacter": ch.to_string()}),
             None => json!({"triggerKind": 1}),
         };
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(Kind::Completion, &path, offset, context, token);
         }
     }
@@ -46,7 +45,7 @@ impl State {
         {
             return;
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let caret = editor.cursor;
@@ -60,15 +59,15 @@ impl State {
         match ch {
             Some(ch) if triggers.contains(&ch) => self.lsp_complete(Some(ch)),
             Some(ch) if is_word_char(ch) => {
-                if self.tools.completion.is_some() {
+                if self.code.tools.completion.is_some() {
                     self.refilter_completion();
                 } else if typed_len >= 2 {
                     self.lsp_complete(None);
                 }
             }
-            Some(_) => self.tools.completion = None,
+            Some(_) => self.code.tools.completion = None,
             None => {
-                if self.tools.completion.is_some() {
+                if self.code.tools.completion.is_some() {
                     self.refilter_completion();
                 }
             }
@@ -76,8 +75,8 @@ impl State {
     }
 
     fn make_candidates(&self, items: Vec<CompletionItem>) -> Vec<Candidate> {
-        let enc = self.tools.lsp_encoding;
-        let Some(editor) = self.editor.as_ref() else {
+        let enc = self.code.tools.lsp_encoding;
+        let Some(editor) = self.code.editor.as_ref() else {
             return Vec::new();
         };
         let text = &editor.text;
@@ -114,7 +113,7 @@ impl State {
 
     pub(super) fn show_completion(&mut self, items: Vec<CompletionItem>) {
         let candidates = self.make_candidates(items);
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let caret = editor.cursor;
@@ -123,7 +122,7 @@ impl State {
             .find_map(|c| c.start)
             .unwrap_or_else(|| word_start_before(&editor.text, caret));
         let (line, col) = line_col_of(&editor.text, word_start);
-        self.tools.completion = Some(CompletionState {
+        self.code.tools.completion = Some(CompletionState {
             items: candidates,
             visible: Vec::new(),
             selected: 0,
@@ -135,19 +134,21 @@ impl State {
     }
 
     fn refilter_completion(&mut self) {
-        let (Some(editor), Some(state)) = (self.editor.as_ref(), self.tools.completion.as_mut())
-        else {
+        let (Some(editor), Some(state)) = (
+            self.code.editor.as_ref(),
+            self.code.tools.completion.as_mut(),
+        ) else {
             return;
         };
         if editor.cursor < state.word_start
             || editor.text.get(state.word_start..editor.cursor).is_none()
         {
-            self.tools.completion = None;
+            self.code.tools.completion = None;
             return;
         }
         let typed = editor.text[state.word_start..editor.cursor].to_lowercase();
         if typed.contains(char::is_whitespace) {
-            self.tools.completion = None;
+            self.code.tools.completion = None;
             return;
         }
         let mut scored: Vec<(u8, &str, usize)> = state
@@ -172,7 +173,7 @@ impl State {
         state.visible = scored.into_iter().map(|(_, _, i)| i).collect();
         state.selected = state.selected.min(state.visible.len().saturating_sub(1));
         if state.visible.is_empty() {
-            self.tools.completion = None;
+            self.code.tools.completion = None;
             return;
         }
         self.resolve_selected();
@@ -184,7 +185,7 @@ impl State {
             .lsp_caps()
             .and_then(|c| c.completion.as_ref())
             .is_some_and(|c| c.resolve);
-        let Some(state) = self.tools.completion.as_ref() else {
+        let Some(state) = self.code.tools.completion.as_ref() else {
             return;
         };
         let Some(&index) = state.visible.get(state.selected) else {
@@ -199,13 +200,13 @@ impl State {
             return;
         };
         let token = index as u64;
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(Kind::CompletionResolve, &path, 0, raw, token);
         }
     }
 
     pub fn editor_completion(&self) -> Option<CompletionView> {
-        let state = self.tools.completion.as_ref()?;
+        let state = self.code.tools.completion.as_ref()?;
         let first = state
             .selected
             .saturating_sub(COMPLETION_ROWS - 1)
@@ -238,7 +239,7 @@ impl State {
 
     /// Keys while the popup is open. Returns whether the key was consumed.
     pub(crate) fn completion_key(&mut self, key: &KeyInput) -> bool {
-        let Some(state) = self.tools.completion.as_mut() else {
+        let Some(state) = self.code.tools.completion.as_mut() else {
             return false;
         };
         let last = state.visible.len().saturating_sub(1);
@@ -268,12 +269,12 @@ impl State {
                 self.resolve_selected();
             }
             KeyInput::Tab | KeyInput::Enter => self.accept_completion(),
-            KeyInput::Escape => self.tools.completion = None,
+            KeyInput::Escape => self.code.tools.completion = None,
             KeyInput::Text(_) | KeyInput::Backspace | KeyInput::Delete | KeyInput::Preedit(_) => {
                 return false;
             }
             _ => {
-                self.tools.completion = None;
+                self.code.tools.completion = None;
                 return false;
             }
         }
@@ -281,14 +282,14 @@ impl State {
     }
 
     fn accept_completion(&mut self) {
-        let Some(state) = self.tools.completion.take() else {
+        let Some(state) = self.code.tools.completion.take() else {
             return;
         };
         let Some(&index) = state.visible.get(state.selected) else {
             return;
         };
         let item = state.items[index].clone();
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let end = editor.cursor;
@@ -341,14 +342,14 @@ impl State {
             }
         }
         if select_len > 0 {
-            let at = self.editor.as_ref().map_or(0, |e| e.cursor);
+            let at = self.code.editor.as_ref().map_or(0, |e| e.cursor);
             self.select_range(at, at + select_len);
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.inserted_label",
             &[(
                 "label",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&label)),
             )],
         ));
     }

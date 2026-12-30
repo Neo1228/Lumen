@@ -1,5 +1,5 @@
 //! Context menus: content per element key (`entries`), the shared keyboard model
-//! (`crate::menu_nav`) and the actions a row runs (`run_menu_action`). The view renders
+//! (`lumen_keymap::menu_nav`) and the actions a row runs (`run_menu_action`). The view renders
 //! [`MenuEntry`] rows from here and calls [`State::run_menu_action`]; it owns no menu content.
 //!
 //! Row order is fixed per surface (the tab and message menus, the explorer and workspace
@@ -21,13 +21,13 @@ use lumen_core::tabs::TabKind;
 use lumen_input::KeyInput;
 
 use crate::State;
-use crate::menu_nav::NavItem;
 use crate::terminal::TerminalAction;
 use crate::types::FocusArea;
+use lumen_keymap::menu_nav::NavItem;
 
 use crate::status::StatusMessage;
 
-/// What a menu row does. Session indices are `State::sessions` positions at the time the menu
+/// What a menu row does. Session indices are `State::chats.sessions` positions at the time the menu
 /// opened; message and inbox indices are positions in the active transcript and the inbox.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuAction {
@@ -83,7 +83,7 @@ pub enum MenuAction {
     ViewFile(String),
     /// An action on a Source Control row (`scm_menu`).
     ScmRow {
-        area: crate::git::ScmArea,
+        area: lumen_git::scm::ScmArea,
         path: String,
         op: ScmRowOp,
     },
@@ -203,6 +203,12 @@ pub enum MenuAction {
     NewWorkspace,
     OpenTasks,
     OpenAgentCatalog,
+    /// Hand the workspace at `path` to a bot; without one, open the Bots pane to make one.
+    HandToBot {
+        bot: Option<String>,
+        path: String,
+        name: String,
+    },
     ToggleSidebar,
     ToggleInspector,
     /// A tab of the inspector's activity bar that did not fit in it.
@@ -328,7 +334,7 @@ impl State {
             EditorMenuAction::Cut => self.handle_key(KeyInput::Cut),
             EditorMenuAction::Copy => self.handle_key(KeyInput::Copy),
             EditorMenuAction::Paste => {
-                if let Some(text) = self.clipboard.text() {
+                if let Some(text) = self.host.clipboard.text() {
                     self.handle_key(KeyInput::Text(text));
                 } else {
                     self.paste_clipboard_image();
@@ -369,11 +375,11 @@ impl State {
             MenuAction::TextField(action) => self.queue_text_edit(action),
             MenuAction::OpenSession(index) => self.select_session(index),
             MenuAction::CopySessionPath(_) => {
-                let path = self.cwd.display().to_string();
+                let path = self.ws.cwd.display().to_string();
                 self.copy_text(&path, "path");
             }
             MenuAction::CopySessionTitle(index) => {
-                if let Some(title) = self.sessions.get(index).map(|s| s.title.clone()) {
+                if let Some(title) = self.chats.sessions.get(index).map(|s| s.title.clone()) {
                     self.copy_text(&title, "title");
                 }
             }
@@ -385,6 +391,7 @@ impl State {
             MenuAction::RenameSession(index) => {
                 self.select_session(index);
                 let title = self
+                    .chats
                     .sessions
                     .get(index)
                     .map(|s| s.title.clone())
@@ -412,6 +419,16 @@ impl State {
             MenuAction::NewWorkspace => self.open_new_workspace(),
             MenuAction::OpenTasks => self.open_tasks(),
             MenuAction::OpenAgentCatalog => self.open_agent_catalog(),
+            MenuAction::HandToBot {
+                bot: Some(bot),
+                path,
+                name,
+            } => {
+                if self.bots_take_over_workspace(&bot, &name, &path) {
+                    self.bots_open(Some(&bot));
+                }
+            }
+            MenuAction::HandToBot { bot: None, .. } => self.bots_open(None),
             MenuAction::ToggleSidebar => self.toggle_sidebar(),
             MenuAction::ToggleInspector => self.toggle_inspector(),
             MenuAction::ShowInspectorTab(tab) => self.set_inspector_tab(tab),
@@ -472,7 +489,7 @@ impl State {
                 }
             }
             MenuAction::AddSelectionToChat { line } => {
-                if let (Some(line), Some(viewer)) = (line, self.viewer.as_mut()) {
+                if let (Some(line), Some(viewer)) = (line, self.preview.viewer.as_mut()) {
                     viewer.selected_line = Some(line);
                 }
                 self.editor_add_selection_to_chat();
@@ -537,23 +554,23 @@ impl State {
 
     /// Serial of the last composer glow, when text was handed to the composer.
     pub const fn composer_glow(&self) -> Option<u64> {
-        self.composer_glow
+        self.frame.composer_glow
     }
 
     /// Put `text` in the composer (cursor at the end) and focus it.
     pub(super) fn prefill_composer(&mut self, text: &str) {
-        self.draft = text.to_owned();
-        self.cursor = self.draft.len();
-        self.composer_glow = Some(self.composer_glow.unwrap_or(0).wrapping_add(1));
+        self.composer.draft = text.to_owned();
+        self.composer.caret_to_end();
+        self.frame.composer_glow = Some(self.frame.composer_glow.unwrap_or(0).wrapping_add(1));
         self.focus_composer();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.edit_the_command_then_press_enter",
         ));
     }
 
     fn toggle_session_read(&mut self, index: usize) {
-        if let Some(session) = self.sessions.get_mut(index) {
+        if let Some(session) = self.chats.sessions.get_mut(index) {
             session.unread = !session.unread;
             self.save();
         }
@@ -563,9 +580,10 @@ impl State {
     /// A session that is still answering asks first; every delete can be undone.
     pub fn delete_session_at(&mut self, index: usize) {
         if self
+            .chats
             .sessions
             .get(index)
-            .is_some_and(|session| self.turn.busy_in(&session.id))
+            .is_some_and(|session| self.chat.turn.busy_in(&session.id))
         {
             self.open_confirm_delete_session(index);
             return;

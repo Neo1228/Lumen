@@ -69,6 +69,8 @@ pub(super) fn run_bounded(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     clean_env(&mut command);
+    // `git`, and the forge CLIs that call it, run the repository's hooks.
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
     if let Some(dir) = cwd {
         command.current_dir(dir);
     }

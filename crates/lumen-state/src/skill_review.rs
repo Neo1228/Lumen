@@ -1,4 +1,4 @@
-//! What the user sees and decides about pinned content ([`crate::content_pins`]): each skill's,
+//! What the user sees and decides about pinned content ([`lumen_workspace::content_pins`]): each skill's,
 //! command's and instruction file's load mode, token cost and static warnings on the Skills page,
 //! the difference behind a held item, its approval, and the note a turn leaves when something is
 //! held back.
@@ -10,10 +10,10 @@ use lumen_share::content_scan::{self, FileFinding};
 
 use crate::State;
 use crate::chat_context::{self, InstructionFile};
-use crate::content_pins::{self, ContentPins, FileSnap, Snapshot, Verdict};
 use crate::model::Msg;
-use crate::skills::{ContentReview, LoadMode, SkillEntry, SkillKind, SkillScope};
 use crate::status::StatusMessage;
+use lumen_workspace::content_pins::{self, ContentPins, FileSnap, Snapshot, Verdict};
+use lumen_workspace::skills::{ContentReview, LoadMode, SkillEntry, SkillKind, SkillScope};
 
 /// Most difference lines kept for one review.
 const REVIEW_LINES: usize = 2000;
@@ -78,7 +78,7 @@ fn difference(approved: &[FileSnap], now: &[FileSnap]) -> (Vec<ReviewLine>, usiz
         let text = |file: Option<FileSnap>| file.map_or(Some(String::new()), |file| file.text);
         let patch = text(find(approved, &name))
             .zip(text(find(now, &name)))
-            .map(|(old, new)| crate::git::unified_diff(&name, &old, &new, 3));
+            .map(|(old, new)| lumen_git::diff::unified_diff(&name, &old, &new, 3));
         match patch {
             Some(patch) if !patch.is_empty() => {
                 lines.push(ReviewLine {
@@ -129,12 +129,12 @@ fn item_of(entry: &SkillEntry, instructions: &[InstructionFile]) -> Option<(Snap
 
 impl State {
     pub(crate) fn content_pins(&self) -> ContentPins {
-        ContentPins::new(&self.data_dir)
+        ContentPins::new(&self.host.data_dir)
     }
 
     /// The instruction files of the workspace as entries of the Skills page.
     pub(crate) fn instruction_entries(&self) -> Vec<SkillEntry> {
-        chat_context::instruction_files(&self.cwd)
+        chat_context::instruction_files(&self.ws.cwd)
             .into_iter()
             .map(|file| SkillEntry {
                 name: file.name.to_owned(),
@@ -157,7 +157,7 @@ impl State {
                 display: file.display,
                 path: file.path,
                 enabled: true,
-                freshness: crate::skills::SkillFreshness::Local,
+                freshness: lumen_workspace::skills::SkillFreshness::Local,
                 review: ContentReview::default(),
             })
             .collect()
@@ -166,7 +166,7 @@ impl State {
     /// Fill in load mode, token cost, warnings and the held state of `entries`, approving items
     /// seen for the first time.
     pub(crate) fn inspect_entries(&self, entries: &mut [SkillEntry]) {
-        let instructions = chat_context::instruction_files(&self.cwd);
+        let instructions = chat_context::instruction_files(&self.ws.cwd);
         let mut items = Vec::new();
         let mut at = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
@@ -176,8 +176,9 @@ impl State {
             }
         }
         let verdicts = self.content_pins().check_all(&items);
-        let tokens =
-            |text: &str| lumen_provider::estimate_tokens(&self.provider, &self.model, text);
+        let tokens = |text: &str| {
+            lumen_provider::estimate_tokens(&self.models.provider, &self.models.model, text)
+        };
         for ((index, (_, snapshot, _)), verdict) in at.into_iter().zip(&items).zip(verdicts) {
             let Some(entry) = entries.get_mut(index) else {
                 continue;
@@ -195,7 +196,7 @@ impl State {
             let indexed = entry.kind == SkillKind::Skill
                 && entry.enabled
                 && !held
-                && chat_context::in_skills_index(&self.cwd, &entry.path);
+                && chat_context::in_skills_index(&self.ws.cwd, &entry.path);
             entry.review = ContentReview {
                 load: if always {
                     LoadMode::Always
@@ -208,7 +209,7 @@ impl State {
                     tokens(main)
                 },
                 index_tokens: if indexed {
-                    let path = entry.path.strip_prefix(&self.cwd).unwrap_or(&entry.path);
+                    let path = entry.path.strip_prefix(&self.ws.cwd).unwrap_or(&entry.path);
                     tokens(&chat_context::skill_index_line(
                         &entry.name,
                         &entry.description,
@@ -243,7 +244,7 @@ impl State {
             .skills_listed()
             .iter()
             .find(|entry| entry.path.to_string_lossy() == path)?;
-        let instructions = chat_context::instruction_files(&self.cwd);
+        let instructions = chat_context::instruction_files(&self.ws.cwd);
         let (snapshot, at) = item_of(entry, &instructions)?;
         let mut review = SkillReview {
             path: entry.path.clone(),
@@ -267,7 +268,7 @@ impl State {
                 (review.lines, review.omitted) = difference(&pin.files, &snapshot.files);
             }
             Verdict::Unreadable(error) => {
-                review.error = Some(crate::error_text::localize(&error));
+                review.error = Some(lumen_i18n::error_text::localize(&error));
             }
         }
         Some(review)
@@ -299,23 +300,23 @@ impl State {
         else {
             return false;
         };
-        let instructions = chat_context::instruction_files(&self.cwd);
+        let instructions = chat_context::instruction_files(&self.ws.cwd);
         let current =
             item_of(&entry, &instructions).filter(|(snapshot, _)| snapshot.hash() == review.hash);
         let Some((snapshot, at)) = current else {
             self.pages.skills.review = self.build_review(&path);
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.pins.changed_again"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.pins.changed_again"));
             return false;
         };
         if let Err(err) = self.content_pins().approve(&entry.pin_key, &snapshot, &at) {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "sidebar_home.pins.approve_failed",
-                &[("err", &crate::error_text::localize(&err))],
+                &[("err", &lumen_i18n::error_text::localize(&err))],
             ));
             return false;
         }
         self.content_changed();
-        self.status = StatusMessage::success(crate::i18n::tr_with(
+        self.status = StatusMessage::success(lumen_i18n::tr_with(
             "sidebar_home.pins.approved",
             &[("name", &entry.name)],
         ));
@@ -324,7 +325,7 @@ impl State {
 
     /// Re-read everything derived from pinned content.
     fn content_changed(&mut self) {
-        self.context.invalidate();
+        self.chat.context.invalidate();
         self.pages.skills.announced_held = None;
         let selected = self.pages.skills.selected;
         self.skills_refresh();
@@ -333,7 +334,7 @@ impl State {
 
     /// Whether the entry must not be used until the user reviews it, judged on disk now.
     pub(crate) fn entry_held(&self, entry: &SkillEntry) -> bool {
-        let instructions = chat_context::instruction_files(&self.cwd);
+        let instructions = chat_context::instruction_files(&self.ws.cwd);
         item_of(entry, &instructions).is_none_or(|(snapshot, at)| {
             self.content_pins()
                 .check(entry.pin_key.clone(), snapshot, &at)
@@ -344,7 +345,7 @@ impl State {
     /// Whether the custom command `command` (with or without `/`) changed since it was approved.
     pub(crate) fn command_is_held(&self, command: &str) -> bool {
         let name = command.trim().trim_start_matches('/').to_ascii_lowercase();
-        chat_context::load_custom_commands(&self.cwd)
+        chat_context::load_custom_commands(&self.ws.cwd)
             .iter()
             .find(|entry| entry.name == name)
             .is_some_and(|entry| {
@@ -365,7 +366,7 @@ impl State {
         } else {
             return None;
         };
-        Some(crate::i18n::tr_with(id, &[("command", &command)]))
+        Some(lumen_i18n::tr_with(id, &[("command", &command)]))
     }
 
     /// Say in the chat, once per set, which instruction files and skills a turn in `cwd` holds
@@ -388,8 +389,8 @@ impl State {
         }
         let names = reveal(&held.join(", ")).into_owned();
         self.pages.skills.announced_held = Some(held);
-        let note = crate::i18n::tr_with("sidebar_home.pins.held_note", &[("names", &names)]);
-        let Some(session) = self.sessions.get_mut(session_index) else {
+        let note = lumen_i18n::tr_with("sidebar_home.pins.held_note", &[("names", &names)]);
+        let Some(session) = self.chats.sessions.get_mut(session_index) else {
             return reply;
         };
         // Before this turn's prompt and reply.
@@ -402,12 +403,12 @@ impl State {
     /// The user saved `path` in the editor over contents `before`: an edit of approved content
     /// stays approved.
     pub(crate) fn content_saved_in_editor(&mut self, path: &str, before: &str) {
-        let full = self.cwd.join(path);
+        let full = self.ws.cwd.join(path);
         if self.skill_draft_saved(&full) {
             return;
         }
         let pins = self.content_pins();
-        let instructions = chat_context::instruction_files(&self.cwd);
+        let instructions = chat_context::instruction_files(&self.ws.cwd);
         let canonical = lumen_common::paths::canonicalize(&full).unwrap_or_else(|_| full.clone());
         if let Some(file) = instructions.iter().find(|file| file.path == canonical) {
             pins.accept_edit(
@@ -441,7 +442,7 @@ impl State {
         } else {
             return;
         }
-        self.context.invalidate();
+        self.chat.context.invalidate();
         self.skills_invalidate();
     }
 }
@@ -481,8 +482,8 @@ mod tests {
 
     const HEAD: &str = "---\nname: deploy\ndescription: Ship the build\n---\n";
 
-    fn workspace(tag: &str) -> (lumen_core::testutil::TestDir, State, PathBuf) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-review", tag).canonical();
+    fn workspace(tag: &str) -> (lumen_common::testutil::TestDir, State, PathBuf) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-review", tag).canonical();
         let ws = dir.join("ws");
         fs::create_dir_all(&ws).unwrap();
         let mut state = State::new_with_data_dir(dir.join("data"));

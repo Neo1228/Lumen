@@ -4,7 +4,7 @@
 //! `stty -echo` it never does, which is what a hidden password prompt looks like.
 
 use super::*;
-use crate::testutil::{temp_dir, wait_for};
+use lumen_common::testutil::{temp_dir, wait_for};
 
 fn spawn_in(dir: &Path) -> TerminalSession {
     TerminalSession::spawn_with_env(

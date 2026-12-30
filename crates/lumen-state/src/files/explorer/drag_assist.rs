@@ -28,17 +28,17 @@ pub(crate) struct DragAssist {
 impl State {
     /// Whether a row drag is running and wants ticks.
     pub fn file_drag_active(&self) -> bool {
-        self.tree.explorer.drag.is_some()
+        self.files.tree.explorer.drag.is_some()
     }
 
     /// One tick of the drag helpers. `true` when the tree or its scroll changed.
     pub(crate) fn poll_file_drag(&mut self) -> bool {
-        if self.tree.explorer.drag.is_none() {
-            self.tree.explorer.assist = DragAssist::default();
+        if self.files.tree.explorer.drag.is_none() {
+            self.files.tree.explorer.assist = DragAssist::default();
             return false;
         }
         let now = self.store.clock.now();
-        let hovered = self.hovered.clone();
+        let hovered = self.frame.hovered.clone();
         let mut changed = self.drag_expand_tick(hovered.as_deref(), now);
         changed |= self.drag_edge_tick(hovered.as_deref(), now);
         changed
@@ -50,27 +50,28 @@ impl State {
             .map(|dir| dir.trim_matches('/').to_owned())
             .filter(|dir| !self.expanded_dirs_contains(dir))
             .filter(|dir| {
-                self.tree
+                self.files
+                    .tree
                     .explorer
                     .drag
                     .as_ref()
                     .is_some_and(|drag| drag.paths.iter().all(|path| path != dir))
             });
         let Some(folder) = folder else {
-            self.tree.explorer.assist.hover = None;
+            self.files.tree.explorer.assist.hover = None;
             return false;
         };
-        match self.tree.explorer.assist.hover.as_ref() {
+        match self.files.tree.explorer.assist.hover.as_ref() {
             Some((known, since)) if *known == folder => {
                 if now.saturating_duration_since(*since) < EXPAND_AFTER {
                     return false;
                 }
-                self.tree.explorer.assist.hover = None;
+                self.files.tree.explorer.assist.hover = None;
                 self.toggle_dir(&folder);
                 true
             }
             _ => {
-                self.tree.explorer.assist.hover = Some((folder, now));
+                self.files.tree.explorer.assist.hover = Some((folder, now));
                 false
             }
         }
@@ -78,7 +79,7 @@ impl State {
 
     fn drag_edge_tick(&mut self, hovered: Option<&str>, now: Instant) -> bool {
         let Some(key) = hovered.filter(|key| drop_dir_from_key(key).is_some()) else {
-            self.tree.explorer.assist.edge = None;
+            self.files.tree.explorer.assist.edge = None;
             return false;
         };
         let rows = self.file_rows();
@@ -87,11 +88,11 @@ impl State {
                 .or_else(|| key.strip_prefix("file."))
                 .is_some_and(|path| path.trim_matches('/') == entry.path)
         }) else {
-            self.tree.explorer.assist.edge = None;
+            self.files.tree.explorer.assist.edge = None;
             return false;
         };
         let max = self.max_files_scroll();
-        let top = self.files_scroll.min(max);
+        let top = self.layout.files_scroll.min(max);
         let visible = self.files_visible_rows();
         let slot = index.saturating_sub(top);
         // Depth into the zone, 0.0 at its inner edge to 1.0 at the list edge.
@@ -103,15 +104,15 @@ impl State {
                 (slot + EDGE_ROWS + 1 - visible).min(EDGE_ROWS) as f32 / EDGE_ROWS as f32,
             )
         } else {
-            self.tree.explorer.assist.edge = None;
+            self.files.tree.explorer.assist.edge = None;
             return false;
         };
-        let (last, carry) = self.tree.explorer.assist.edge.unwrap_or((now, 0.0));
+        let (last, carry) = self.files.tree.explorer.assist.edge.unwrap_or((now, 0.0));
         let dt = now.saturating_duration_since(last).min(MAX_TICK);
         let speed = SLOWEST_ROWS_PER_S + strength * (FASTEST_ROWS_PER_S - SLOWEST_ROWS_PER_S);
         let owed = carry + speed * dt.as_secs_f32();
         let whole = owed.floor();
-        self.tree.explorer.assist.edge = Some((now, owed - whole));
+        self.files.tree.explorer.assist.edge = Some((now, owed - whole));
         let steps = whole as usize;
         if steps == 0 {
             return false;
@@ -121,10 +122,10 @@ impl State {
         } else {
             (top + steps).min(max)
         };
-        if next == self.files_scroll {
+        if next == self.layout.files_scroll {
             return false;
         }
-        self.files_scroll = next;
+        self.layout.files_scroll = next;
         true
     }
 

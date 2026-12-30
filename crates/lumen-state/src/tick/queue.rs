@@ -12,9 +12,10 @@ impl State {
     pub(super) fn poll_cli_queue(&mut self) -> bool {
         // A phone's Stop is for the process that runs that chat; the others leave it queued.
         let requests =
-            lumen_companion::cli_queue::take_where(&self.data_dir, |request| match request {
+            lumen_companion::cli_queue::take_where(&self.host.data_dir, |request| match request {
                 CliRequest::StopTurn { session } => {
-                    self.turn.busy_in(session) || (self.session_on_screen(session) && self.busy())
+                    self.chat.turn.busy_in(session)
+                        || (self.session_on_screen(session) && self.busy())
                 }
                 _ => true,
             });
@@ -58,23 +59,28 @@ impl State {
                 workspace,
             } => self.queue_remote_prompt(request, text, session, workspace),
             CliRequest::OpenSession { id } => {
-                if let Some(index) = self.sessions.iter().position(|session| session.id == id) {
+                if let Some(index) = self
+                    .chats
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == id)
+                {
                     self.select_session(index);
-                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
                         "state.msg.opened_session_id",
-                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                        &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
                     ));
                 } else {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.session_not_found_id",
-                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                        &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
                     ));
                 }
             }
             CliRequest::StopTurn { session } => {
                 if self.session_on_screen(&session) {
                     self.stop_turn_here();
-                } else if self.turn.busy_in(&session) {
+                } else if self.chat.turn.busy_in(&session) {
                     self.stop_chat_turn(&session);
                     self.save();
                 }
@@ -85,11 +91,11 @@ impl State {
                 if path.is_dir() {
                     self.set_workspace(&path);
                 } else {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.workspace_not_found_arg0",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path.display()))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(path.display()))),
                         )],
                     ));
                 }
@@ -107,13 +113,13 @@ impl State {
             return;
         }
         let label = match &session {
-            Some(id) => crate::i18n::tr_args(
+            Some(id) => lumen_i18n::tr_args(
                 "state.msg.queued_prompt_for_session_id",
-                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
             ),
-            None => crate::i18n::tr("state.msg.queued_prompt"),
+            None => lumen_i18n::tr("state.msg.queued_prompt"),
         };
-        self.turn.queue.push_back(PendingPrompt {
+        self.chat.turn.queue.push_back(PendingPrompt {
             text,
             workspace,
             session,
@@ -124,17 +130,17 @@ impl State {
             model: None,
         });
         self.status = StatusMessage::from(label);
-        if self.turn.queue.len() > MAX_PENDING_PROMPTS {
-            if let Some(dropped) = self.turn.queue.pop_front()
+        if self.chat.turn.queue.len() > MAX_PENDING_PROMPTS {
+            if let Some(dropped) = self.chat.turn.queue.pop_front()
                 && let Some(request) = dropped.remote
             {
                 self.refuse_dropped_remote(&request);
             }
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.queued_prompt_limit_reached_max_pending_prompts_dropped_e70cdc2",
                 &[(
                     "MAX_PENDING_PROMPTS",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&MAX_PENDING_PROMPTS)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&MAX_PENDING_PROMPTS)),
                 )],
             ));
         }

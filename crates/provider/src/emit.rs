@@ -40,16 +40,11 @@ pub(crate) fn cancelled_message() -> String {
     CANCELLED_MESSAGE.to_string()
 }
 
-/// External agent CLIs (Claude Code, Codex) run their own tools inside their own process: Lumen cannot
-/// put an approval prompt in front of each call. A request that carries an approval hook (approvals set
-/// to Ask or Deny) would silently run unprompted, so it is refused. No hook (approvals Auto) or Plan
-/// mode (read-only) is fine.
-pub(crate) fn refuse_unapprovable(request: &ChatRequest, who: &str) -> Result<(), ProviderError> {
-    if request.approval.is_some() && request.mode != crate::types::HarnessMode::Plan {
-        return Err(ProviderError::Other(format!(
-            "{who} runs its own tools and cannot ask for approval per call. \
-             Set approvals to auto, switch to Plan mode, or use Lumen Native"
-        )));
-    }
-    Ok(())
+/// The refusal of a one-shot agent CLI turn that nobody can answer. The app translates it
+/// (`err.provider.own_tools`).
+pub(crate) fn unapprovable(who: &str) -> ProviderError {
+    ProviderError::Other(format!(
+        "{who} runs its own tools and cannot ask for approval per call. \
+         Set approvals to auto, switch to Plan mode, or use Lumen Native"
+    ))
 }

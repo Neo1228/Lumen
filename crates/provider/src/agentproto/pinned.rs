@@ -74,7 +74,7 @@ mod tests {
 
     #[test]
     fn a_changed_agent_starts_only_after_a_person_allows_it() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-agent-pinned", "ask");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-agent-pinned", "ask");
         let program = dir.join("agent");
         std::fs::write(&program, "one").expect("write");
         let asked: Arc<Mutex<Vec<ApprovalRequest>>> = Arc::default();

@@ -527,11 +527,11 @@ mod tests {
     use super::*;
     use crate::lsp::results::TextEdit;
 
-    struct Dir(lumen_core::testutil::TestDir);
+    struct Dir(lumen_common::testutil::TestDir);
 
     impl Dir {
         fn new(tag: &str) -> Self {
-            Self(lumen_core::testutil::TestDir::new(tag).canonical())
+            Self(lumen_common::testutil::TestDir::new(tag).canonical())
         }
 
         fn file(&self, name: &str, text: &str) -> PathBuf {

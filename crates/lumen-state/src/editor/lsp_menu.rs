@@ -8,10 +8,10 @@ use lumen_editor::lsp::actions::CodeAction;
 use lumen_editor::lsp::signature::SignatureHelp;
 use lumen_input::KeyInput;
 
-use super::intel::line_col_of;
 use super::lsp_edit::ApplyJob;
 use super::lsp_servers::ParkedServer;
 use crate::State;
+use lumen_editor::intel::{is_subsequence, line_col_of};
 
 /// Rows the menu shows at once.
 pub const MENU_ROWS: usize = 10;
@@ -192,11 +192,6 @@ impl SignaturePopup {
     }
 }
 
-fn is_subsequence(needle: &str, haystack: &str) -> bool {
-    let mut chars = haystack.chars();
-    needle.chars().all(|n| chars.any(|h| h == n))
-}
-
 /// Everything the editor keeps about the extra language-server features.
 #[derive(Default)]
 pub(crate) struct LspExtras {
@@ -208,14 +203,14 @@ pub(crate) struct LspExtras {
     /// A code action waiting for the server to resolve its edit.
     pub(crate) resolving: Option<usize>,
     /// Inlay hints and semantic tokens of the open buffer.
-    pub(crate) decor: super::lsp_more::DecorState,
+    pub(crate) decor: super::inlay_hints::DecorState,
     /// Set when a restarted server finishes initialize: the ready status says "restarted".
     pub(crate) restart_pending: bool,
 }
 
 impl State {
     pub fn editor_lsp_menu(&self) -> Option<LspMenuView> {
-        let menu = self.tools.lsp_x.menu.as_ref()?;
+        let menu = self.code.tools.lsp_x.menu.as_ref()?;
         let first = menu
             .selected
             .saturating_sub(MENU_ROWS - 1)
@@ -249,25 +244,26 @@ impl State {
     }
 
     pub fn editor_signature(&self) -> Option<&SignaturePopup> {
-        self.tools.lsp_x.signature.as_ref()
+        self.code.tools.lsp_x.signature.as_ref()
     }
 
     pub(crate) fn lsp_open_menu(&mut self, menu: LspMenu) {
-        self.tools.completion = None;
-        self.tools.hover = None;
-        self.tools.lsp_x.signature = None;
-        self.tools.lsp_x.menu = Some(menu);
+        self.code.tools.completion = None;
+        self.code.tools.hover = None;
+        self.code.tools.lsp_x.signature = None;
+        self.code.tools.lsp_x.menu = Some(menu);
     }
 
     pub(crate) fn caret_line_col(&self) -> (usize, usize) {
-        self.editor
+        self.code
+            .editor
             .as_ref()
             .map_or((0, 0), |e| line_col_of(&e.text, e.cursor))
     }
 
     /// Keys while the menu is open. Returns whether the key was consumed.
     pub(super) fn lsp_menu_key(&mut self, key: &KeyInput) -> bool {
-        let Some(menu) = self.tools.lsp_x.menu.as_mut() else {
+        let Some(menu) = self.code.tools.lsp_x.menu.as_mut() else {
             return false;
         };
         let last = menu.visible.len().saturating_sub(1);
@@ -321,29 +317,29 @@ impl State {
     pub(super) fn lsp_signature_key(&mut self, key: &KeyInput) -> bool {
         match key {
             KeyInput::Escape => {
-                self.tools.lsp_x.signature = None;
+                self.code.tools.lsp_x.signature = None;
                 true
             }
             KeyInput::Text(_) | KeyInput::Backspace | KeyInput::Delete | KeyInput::Preedit(_) => {
                 false
             }
             _ => {
-                self.tools.lsp_x.signature = None;
+                self.code.tools.lsp_x.signature = None;
                 false
             }
         }
     }
 
     pub(crate) fn close_lsp_menu(&mut self) {
-        self.tools.lsp_x.menu = None;
-        self.tools.lsp_x.resolving = None;
-        if let Some(session) = self.tools.lsp.as_mut() {
+        self.code.tools.lsp_x.menu = None;
+        self.code.tools.lsp_x.resolving = None;
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.cancel_kind(Kind::WorkspaceSymbol);
         }
     }
 
     fn lsp_menu_accept(&mut self) {
-        let Some(menu) = self.tools.lsp_x.menu.as_ref() else {
+        let Some(menu) = self.code.tools.lsp_x.menu.as_ref() else {
             return;
         };
         let Some(item) = menu.selected_item().cloned() else {
@@ -364,7 +360,7 @@ impl State {
 
     /// The typed text of a workspace symbol search changed: ask the server again.
     fn lsp_menu_query_changed(&mut self) {
-        let Some(menu) = self.tools.lsp_x.menu.as_ref() else {
+        let Some(menu) = self.code.tools.lsp_x.menu.as_ref() else {
             return;
         };
         if menu.kind != MenuKind::Symbols {

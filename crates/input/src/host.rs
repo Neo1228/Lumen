@@ -73,9 +73,10 @@ struct MeasureKey {
     theme: u64,
 }
 
-/// Cheap mixing hasher for the already-hashed key (SipHash is wasted on it).
-#[derive(Default)]
-struct KeyHasher(u64);
+/// Cheap mixing hasher for cache keys made of small integers and already-hashed content
+/// (SipHash is wasted on them). Not for keys an attacker can choose freely.
+#[derive(Debug, Default)]
+pub struct KeyHasher(u64);
 
 impl Hasher for KeyHasher {
     fn finish(&self) -> u64 {

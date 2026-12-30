@@ -254,9 +254,8 @@ impl<B: Backend> Server<B> {
                         use std::io::Read as _;
                         (&mut input).take(MAX_LINE as u64 + 1).read_line(&mut line)
                     };
-                    let read = match read {
-                        Ok(read) => read,
-                        Err(_) => return,
+                    let Ok(read) = read else {
+                        return;
                     };
                     if read == 0 {
                         return;
@@ -323,14 +322,11 @@ impl<B: Backend> Server<B> {
                 if trimmed.is_empty() {
                     continue;
                 }
-                let message = match serde_json::from_str::<Value>(trimmed) {
-                    Ok(message) => message,
-                    Err(_) => {
-                        let reply = error(&Value::Null, -32700, "parse error");
-                        writeln!(output, "{reply}")?;
-                        output.flush()?;
-                        continue;
-                    }
+                let Ok(message) = serde_json::from_str::<Value>(trimmed) else {
+                    let reply = error(&Value::Null, -32700, "parse error");
+                    writeln!(output, "{reply}")?;
+                    output.flush()?;
+                    continue;
                 };
                 let reply = match message {
                     Value::Array(batch) => {

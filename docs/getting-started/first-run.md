@@ -76,7 +76,7 @@ The Folder step sets the session working directory (`cwd`) and adds the folder a
 
 1. Type a request in the composer.
 2. Send it with `Enter` or `Cmd/Ctrl+Enter`.
-3. When a tool call requests approval, choose **Deny** or **Approve** in the approval card.
+3. When a tool call requests approval, choose **Deny** or **Allow** in the approval card.
 4. Stop the turn with `Cmd/Ctrl+.` or `/stop`.
 
 ## Next steps

@@ -1,13 +1,11 @@
 //! What was last handled in each Discord channel, so that messages sent while Lumen was away
 //! are fetched after it reconnects.
 //!
-//! A successful Resume replays the missed events
-//! (<https://discord.com/developers/docs/events/gateway#resuming>); a new session (`READY`) does
-//! not, so the channels seen before are read through REST
-//! (<https://discord.com/developers/docs/resources/message#get-channel-messages>). Message ids
-//! are snowflakes: they grow with time and hold the creation time
-//! (<https://discord.com/developers/docs/reference#snowflakes>). All accessed 2026-12-29.
+//! A successful Resume replays the missed events; a new session (`READY`) does not, so the
+//! channels seen before are read through REST. Message ids are snowflakes: they grow with time
+//! and hold the creation time.
 
+use super::resume;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -116,13 +114,8 @@ impl Positions {
     }
 
     fn save(&mut self, channels: Channels) {
-        if let Some(path) = &self.path {
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if let Ok(text) = serde_json::to_string(&channels) {
-                let _ = lumen_core::fsutil::write_atomic(path, text);
-            }
+        if let Ok(text) = serde_json::to_string(&channels) {
+            resume::save(self.path.clone(), &text);
         }
         self.memory = channels;
     }

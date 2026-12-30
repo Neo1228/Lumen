@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use lumen_core::testutil::{TestDir, git, init_repo};
+use lumen_common::testutil::{TestDir, git, init_repo};
 use lumen_workspace::task_group;
 
 use super::run_with_data_dir;

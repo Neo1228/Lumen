@@ -12,7 +12,7 @@ use crate::model::{Bot, ConnectorKind};
 /// File in the bots directory.
 pub const ROOMS_FILE: &str = "rooms.json";
 /// Most rooms kept.
-pub const ROOMS_CAP: usize = 64;
+pub(crate) const ROOMS_CAP: usize = 64;
 /// Most bots one room holds.
 pub const ROOM_MEMBERS_CAP: usize = 32;
 
@@ -169,7 +169,7 @@ mod tests {
     use super::*;
     use crate::model::ConnectorConfig;
 
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn bot(id: &str, folder: &str) -> Bot {
         Bot {

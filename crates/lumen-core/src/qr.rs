@@ -448,7 +448,7 @@ fn penalty(modules: &[Vec<bool>]) -> u32 {
     }
     let dark = modules.iter().flatten().filter(|&&b| b).count() as u32;
     let total = (size * size) as u32;
-    let percent = dark as f64 * 100.0 / f64::from(total);
+    let percent = f64::from(dark) * 100.0 / f64::from(total);
     score += ((percent - 50.0).abs() / 5.0).floor() as u32 * 10;
     score
 }

@@ -294,6 +294,7 @@ fn run_formatter_command(
     timeout: Duration,
 ) -> Result<String, String> {
     let mut cmd = lumen_core::proc::command(command);
+    lumen_common::proc::withhold_lumen_secrets(&mut cmd);
     cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -347,13 +348,10 @@ fn run_formatter_command(
     // the helpers see EOF, then join them with a bounded poll (no extra waiter thread).
     kill_descendants(pid);
 
-    let stdin_result = match join_helper(stdin_thread, JOIN_GRACE) {
-        Some(result) => result,
-        None => {
-            return Err(format!(
-                "formatter `{command}` stdin writer failed or timed out"
-            ));
-        }
+    let Some(stdin_result) = join_helper(stdin_thread, JOIN_GRACE) else {
+        return Err(format!(
+            "formatter `{command}` stdin writer failed or timed out"
+        ));
     };
     let (stdout_bytes, stdout_exceeded) = join_helper(stdout_thread, JOIN_GRACE)
         .ok_or_else(|| format!("formatter `{command}` stdout reader timed out"))?;
@@ -456,7 +454,7 @@ mod tests {
 
     #[test]
     fn rustfmt_edition_follows_the_package_not_a_hard_coded_2024() {
-        let scratch = lumen_core::testutil::TestDir::new("edition");
+        let scratch = lumen_common::testutil::TestDir::new("edition");
         let pkg = scratch.join("pkg");
         assert!(std::fs::create_dir_all(pkg.join("src")).is_ok());
         assert!(
@@ -503,7 +501,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn formatter_kills_a_background_child_holding_its_pipe_and_joins_helpers() {
-        let scratch = lumen_core::testutil::TestDir::new("bg");
+        let scratch = lumen_common::testutil::TestDir::new("bg");
         let pidfile = scratch.join("bg.pid");
         let script = format!("sleep 600 & echo $! > '{}'; echo done", pidfile.display());
         let out = run_formatter_command(
@@ -546,5 +544,23 @@ mod tests {
             );
         }
         assert_eq!(active_helpers(), 0, "formatter helper threads leaked");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod env_secret_tests {
+    use super::*;
+    use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+
+    #[test]
+    fn a_formatter_gets_no_lumen_secret() {
+        if rerun_with_secrets(module_path!(), "a_formatter_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let program = env_dumper(&dir);
+        let program = program.to_string_lossy();
+        let _ = run_formatter_command(&program, &[], "", Some(&dir), Duration::from_secs(30));
+        assert_clean(&dir);
     }
 }

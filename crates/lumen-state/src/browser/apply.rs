@@ -1,10 +1,11 @@
 //! Landing browser worker results into the panel state and the status line.
 
+use lumen_integrations::browser::ops::{BrowserFailure, BrowserResult, DeviceChange};
 use lumen_integrations::browser::{
     BrowserProfile, BrowserStatus, LiveSnapshot, PagePromptKind, PageTarget, find_device_preset,
 };
 
-use super::model::{BrowserFailure, BrowserResult, BrowserUi, DeviceChange};
+use super::model::BrowserUi;
 use crate::State;
 use crate::common;
 use crate::os::open_in_browser;
@@ -45,56 +46,56 @@ pub(super) fn append_frozen(ui: &mut BrowserUi) {
 }
 
 pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: bool) {
-    state.browser_profile = Some(BrowserProfile { port: result.port });
-    state.browser_ui.status = result.status;
-    state.browser_ui.tabs = result.tabs;
-    append_frozen(&mut state.browser_ui);
+    state.preview.browser_profile = Some(BrowserProfile { port: result.port });
+    state.preview.browser_ui.status = result.status;
+    state.preview.browser_ui.tabs = result.tabs;
+    append_frozen(&mut state.preview.browser_ui);
     if result.fell_back {
-        state.browser_ui.active_tab = None;
-        state.browser_ui.notice = Some(crate::i18n::tr(
+        state.preview.browser_ui.active_tab = None;
+        state.preview.browser_ui.notice = Some(lumen_i18n::tr(
             "state.msg.selected_page_closed_attached_to_another_page",
         ));
     }
-    state.browser_ui.active_tab = valid_active_tab(&state.browser_ui);
+    state.preview.browser_ui.active_tab = valid_active_tab(&state.preview.browser_ui);
     if let Some(page) = result.page {
         if !page.url.is_empty() {
-            state.browser_ui.address = page.url.clone();
+            state.preview.browser_ui.address = page.url.clone();
         }
-        state.browser_ui.page = page;
+        state.preview.browser_ui.page = page;
     } else {
-        state.browser_ui.page.loading = false;
+        state.preview.browser_ui.page.loading = false;
     }
     if let Some((console, network)) = result.logs {
-        state.browser_ui.console = console;
-        state.browser_ui.network = network;
+        state.preview.browser_ui.console = console;
+        state.preview.browser_ui.network = network;
     }
     if let Some(find) = result.find {
-        state.browser_ui.find_result = find;
+        state.preview.browser_ui.find_result = find;
     }
     if let Some(change) = result.device {
-        state.browser_ui.device = match change {
+        state.preview.browser_ui.device = match change {
             DeviceChange::Off => None,
             DeviceChange::Preset(id) => Some(id),
         };
     }
     if let Some((png, path)) = result.screenshot {
-        state.browser_ui.screenshot_png = Some(png);
-        state.browser_ui.screenshot_path = Some(path);
+        state.preview.browser_ui.screenshot_png = Some(png);
+        state.preview.browser_ui.screenshot_path = Some(path);
     }
     if let Some(message) = result.message {
-        state.browser_ui.notice = Some(crate::error_text::localize(&message));
-        state.status = common::subject_status(&crate::i18n::tr("state.msg.browser"), &message);
+        state.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&message));
+        state.status = common::subject_status(&lumen_i18n::tr("state.msg.browser"), &message);
     } else {
         state.status = common::subject_status(
-            &crate::i18n::tr("state.msg.browser"),
-            super::status_text(&state.browser_ui.status),
+            &lumen_i18n::tr("state.msg.browser"),
+            super::status_text(&state.preview.browser_ui.status),
         );
     }
     if announce {
-        let mut lines = vec![super::status_text(&state.browser_ui.status)];
-        let page = &state.browser_ui.page;
+        let mut lines = vec![super::status_text(&state.preview.browser_ui.status)];
+        let page = &state.preview.browser_ui.page;
         if !page.url.is_empty() || !page.title.is_empty() {
-            lines.push(crate::i18n::tr_with(
+            lines.push(lumen_i18n::tr_with(
                 "korean.msg.page_tab_s_back_forward",
                 &[
                     (
@@ -113,12 +114,12 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
                             format!(" · {}", page.url)
                         }),
                     ),
-                    ("a3", &state.browser_ui.tabs.len()),
+                    ("a3", &state.preview.browser_ui.tabs.len()),
                     ("a4", &page.can_back),
                     ("a5", &page.can_forward),
                     (
                         "a6",
-                        &(if result_loading(&state.browser_ui) {
+                        &(if result_loading(&state.preview.browser_ui) {
                             "loading"
                         } else {
                             "idle"
@@ -127,7 +128,7 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
                 ],
             ));
         }
-        if let Some(notice) = &state.browser_ui.notice {
+        if let Some(notice) = &state.preview.browser_ui.notice {
             lines.push(notice.clone());
         }
         state.push_system(lines.join("\n"));
@@ -145,24 +146,29 @@ pub(super) fn result_loading(ui: &BrowserUi) -> bool {
     reason = "applies every live snapshot field in one place"
 )]
 pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> bool {
-    if snapshot.revision == state.browser_ui.live_revision {
+    if snapshot.revision == state.preview.browser_ui.live_revision {
         return false;
     }
-    let editing_address = state.fields.kb_focus.as_deref() == Some("browser.address");
-    let previous_url = state.browser_ui.page.url.clone();
-    let ui = &mut state.browser_ui;
+    let editing_address = state.composer.fields.kb_focus.as_deref() == Some("browser.address");
+    let previous_url = state.preview.browser_ui.page.url.clone();
+    let ui = &mut state.preview.browser_ui;
     ui.live_revision = snapshot.revision;
     let status_changed = ui.status != snapshot.status;
     if status_changed {
         ui.status = snapshot.status.clone();
         if ui.status.is_connected()
             && let Some(port) = ui.status.port()
-            && state.browser_profile.as_ref().map(|profile| profile.port) != Some(port)
+            && state
+                .preview
+                .browser_profile
+                .as_ref()
+                .map(|profile| profile.port)
+                != Some(port)
         {
-            state.browser_profile = Some(BrowserProfile { port });
+            state.preview.browser_profile = Some(BrowserProfile { port });
         }
         state.status = common::subject_status(
-            &crate::i18n::tr("state.msg.browser"),
+            &lumen_i18n::tr("state.msg.browser"),
             super::status_text(&ui.status),
         );
         if matches!(
@@ -232,7 +238,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
             .map(|prompt| prompt.default_text.clone())
             .unwrap_or_default();
         ui.prompt_pass.clear();
-        state.pending_focus_key = incoming_focus;
+        state.layout.pending_focus_key = incoming_focus;
         ui.file_chooser = State::has_file_chooser();
         ui.prompt = snapshot_prompt;
     }
@@ -261,7 +267,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     }
     if snapshot.fell_back {
         ui.active_tab = snapshot.active_tab.clone();
-        ui.notice = Some(crate::i18n::tr(
+        ui.notice = Some(lumen_i18n::tr(
             "state.msg.selected_page_closed_attached_to_another_page",
         ));
     } else if ui.active_tab.is_none()
@@ -290,9 +296,13 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     let visited = snapshot.url.starts_with("http") && snapshot.url != previous_url;
     let visit = visited.then(|| (snapshot.url.clone(), snapshot.title.clone()));
     if let Some((url, title)) = visit {
-        let _ =
-            lumen_integrations::browser::append_visit(&state.cwd, &state.data_dir, &url, &title);
-        if state.browser_ui.overlay == super::model::BrowserOverlay::History {
+        let _ = lumen_integrations::browser::append_visit(
+            &state.ws.cwd,
+            &state.host.data_dir,
+            &url,
+            &title,
+        );
+        if state.preview.browser_ui.overlay == super::model::BrowserOverlay::History {
             state.browser_history_reload();
         }
     }
@@ -310,8 +320,12 @@ pub(super) fn apply_failure(
 ) {
     match failure {
         BrowserFailure::Connect { reason } => {
-            let previous_port = state.browser_profile.as_ref().map(|profile| profile.port);
-            state.browser_ui.status = match previous_port {
+            let previous_port = state
+                .preview
+                .browser_profile
+                .as_ref()
+                .map(|profile| profile.port);
+            state.preview.browser_ui.status = match previous_port {
                 Some(port) => BrowserStatus::Disconnected {
                     port: Some(port),
                     reason: reason.clone(),
@@ -320,27 +334,27 @@ pub(super) fn apply_failure(
                     reason: reason.clone(),
                 },
             };
-            state.browser_ui.notice = Some(crate::error_text::localize(&reason));
-            state.browser_ui.page.loading = false;
+            state.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&reason));
+            state.preview.browser_ui.page.loading = false;
             if let Some(url) = fallback_url
                 && open_in_browser(&url)
             {
-                state.browser_ui.notice = Some(crate::i18n::tr_args(
+                state.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
                     "state.msg.opened_system_browser_workspace_cdp_unavailable_reason",
                     &[(
                         "reason",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                             &(crate::util::shorten(&reason, super::model::REASON_SHOWN_CHARS)),
                         )),
                     )],
                 ));
             }
             state.status = common::subject_status(
-                &crate::i18n::tr("state.msg.browser"),
-                super::status_text(&state.browser_ui.status),
+                &lumen_i18n::tr("state.msg.browser"),
+                super::status_text(&state.preview.browser_ui.status),
             );
             if announce {
-                state.push_system(crate::i18n::tr_with(
+                state.push_system(lumen_i18n::tr_with(
                     "korean.msg.browser_error",
                     &[("reason", &reason)],
                 ));
@@ -353,23 +367,23 @@ pub(super) fn apply_failure(
             tabs,
             reason,
         } => {
-            state.browser_profile = Some(BrowserProfile { port });
-            state.browser_ui.status = status;
-            state.browser_ui.tabs = tabs;
-            append_frozen(&mut state.browser_ui);
+            state.preview.browser_profile = Some(BrowserProfile { port });
+            state.preview.browser_ui.status = status;
+            state.preview.browser_ui.tabs = tabs;
+            append_frozen(&mut state.preview.browser_ui);
             if fell_back {
-                state.browser_ui.active_tab = None;
+                state.preview.browser_ui.active_tab = None;
             }
-            state.browser_ui.active_tab = valid_active_tab(&state.browser_ui);
-            state.browser_ui.page.loading = false;
-            state.browser_ui.notice = Some(crate::error_text::localize(&reason));
+            state.preview.browser_ui.active_tab = valid_active_tab(&state.preview.browser_ui);
+            state.preview.browser_ui.page.loading = false;
+            state.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&reason));
             state.status = common::short_subject_status(
-                &crate::i18n::tr("state.msg.browser"),
+                &lumen_i18n::tr("state.msg.browser"),
                 &reason,
                 super::model::REASON_SHOWN_CHARS,
             );
             if announce {
-                state.push_system(crate::i18n::tr_with(
+                state.push_system(lumen_i18n::tr_with(
                     "korean.msg.browser_error",
                     &[("reason", &reason)],
                 ));

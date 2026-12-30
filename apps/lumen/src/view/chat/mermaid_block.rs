@@ -2,6 +2,7 @@
 //! already produced is drawn here; a fence still rendering, or one the tool is missing for or
 //! failed on, keeps its ordinary code block.
 
+use crate::theme_tokens::SPACE_XL;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -24,7 +25,7 @@ use crate::view::widgets::{
 /// Tallest a diagram is drawn.
 const MAX_H: f32 = 440.0;
 /// Padding around the picture.
-const PAD: f32 = 12.0;
+const PAD: f32 = SPACE_XL;
 /// The PNG is rendered at twice its logical size.
 const RENDER_SCALE: f32 = 2.0;
 

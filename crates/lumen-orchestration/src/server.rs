@@ -16,6 +16,8 @@
 //! - `POST /runs/<id>/cancel` `{task?}`
 //! - `POST /runs` `{goal,repo?,base?,plan?}` — start a run from a plan object
 
+use lumen_common::percent::decode_lossy;
+use lumen_common::secrets::constant_time_eq;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -300,40 +302,11 @@ fn split_target(target: &str) -> (String, Vec<(String, String)>) {
         .split('&')
         .filter(|pair| !pair.is_empty())
         .map(|pair| match pair.split_once('=') {
-            Some((key, value)) => (decode(key), decode(value)),
-            None => (decode(pair), String::new()),
+            Some((key, value)) => (decode_lossy(key, true), decode_lossy(value, true)),
+            None => (decode_lossy(pair, true), String::new()),
         })
         .collect();
-    (decode(path), pairs)
-}
-
-fn decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        match bytes[index] {
-            b'%' if index + 2 < bytes.len() => {
-                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok();
-                if let Some(value) = hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
-                    out.push(value);
-                    index += 3;
-                    continue;
-                }
-                out.push(bytes[index]);
-                index += 1;
-            }
-            b'+' => {
-                out.push(b' ');
-                index += 1;
-            }
-            byte => {
-                out.push(byte);
-                index += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    (decode_lossy(path, true), pairs)
 }
 
 fn authorize(request: &Request, token: &str) -> Result<(), Response> {
@@ -352,17 +325,6 @@ fn authorize(request: &Request, token: &str) -> Result<(), Response> {
     } else {
         Err(Response::err(401, "missing or invalid bearer token"))
     }
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0_u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }
 
 /// The HTTP status that goes with an engine error.

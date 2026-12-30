@@ -229,13 +229,13 @@ impl QuickState {
 impl State {
     /// The saved commands, in menu order.
     pub fn quick_commands(&self) -> &[QuickCommand] {
-        &self.nav.quick.commands
+        &self.ws.nav.quick.commands
     }
 
     /// Canonical path of the workspace the app shows; workspace-scoped commands compare to it.
     fn quick_workspace_key(&self) -> String {
-        lumen_common::paths::canonicalize(&self.cwd)
-            .unwrap_or_else(|_| self.cwd.clone())
+        lumen_common::paths::canonicalize(&self.ws.cwd)
+            .unwrap_or_else(|_| self.ws.cwd.clone())
             .to_string_lossy()
             .into_owned()
     }
@@ -243,7 +243,8 @@ impl State {
     /// Saved commands offered in the current workspace, with their index in the full list.
     pub fn visible_quick_commands(&self) -> Vec<(usize, &QuickCommand)> {
         let workspace = self.quick_workspace_key();
-        self.nav
+        self.ws
+            .nav
             .quick
             .commands
             .iter()
@@ -258,21 +259,21 @@ impl State {
 
     /// The highlighted row of the menu.
     pub fn quick_menu_cursor(&self) -> usize {
-        self.nav.quick.cursor
+        self.ws.nav.quick.cursor
     }
 
     /// Open the menu that types a saved command (or the manage dialog while none is saved).
     pub fn open_quick_menu(&mut self) {
-        if self.nav.quick.commands.is_empty() {
+        if self.ws.nav.quick.commands.is_empty() {
             self.open_quick_manage();
             return;
         }
-        self.nav.quick.cursor = 0;
-        self.nav.overlay = NavOverlay::QuickMenu;
+        self.ws.nav.quick.cursor = 0;
+        self.ws.nav.overlay = NavOverlay::QuickMenu;
     }
 
     pub fn open_quick_manage(&mut self) {
-        let quick = &mut self.nav.quick;
+        let quick = &mut self.ws.nav.quick;
         quick.label = field("");
         quick.command = field("");
         quick.enter = true;
@@ -283,14 +284,14 @@ impl State {
         quick.new_tab = false;
         quick.cursor = 0;
         quick.error = None;
-        self.nav.overlay = NavOverlay::QuickManage;
+        self.ws.nav.overlay = NavOverlay::QuickManage;
     }
 
     pub fn quick_manage_view(&self) -> Option<QuickManageView> {
-        if self.nav.overlay != NavOverlay::QuickManage {
+        if self.ws.nav.overlay != NavOverlay::QuickManage {
             return None;
         }
-        let quick = &self.nav.quick;
+        let quick = &self.ws.nav.quick;
         Some(QuickManageView {
             commands: quick.commands.clone(),
             cursor: quick.cursor.min(quick.commands.len().saturating_sub(1)),
@@ -307,31 +308,31 @@ impl State {
     }
 
     pub fn quick_manage_focus(&mut self, focus: QuickField) {
-        self.nav.quick.focus = focus;
+        self.ws.nav.quick.focus = focus;
     }
 
     pub fn quick_manage_toggle_enter(&mut self) {
-        self.nav.quick.enter = !self.nav.quick.enter;
+        self.ws.nav.quick.enter = !self.ws.nav.quick.enter;
     }
 
     /// Switch the next saved command between global and workspace scope.
     pub fn quick_manage_toggle_scope(&mut self) {
-        self.nav.quick.scope = self.nav.quick.scope.toggled();
+        self.ws.nav.quick.scope = self.ws.nav.quick.scope.toggled();
     }
 
     /// Switch the next saved command between a shell command and an agent prompt.
     pub fn quick_manage_toggle_action(&mut self) {
-        self.nav.quick.action = self.nav.quick.action.toggled();
+        self.ws.nav.quick.action = self.ws.nav.quick.action.toggled();
     }
 
     /// Switch the next saved command between the active terminal and a new tab.
     pub fn quick_manage_toggle_new_tab(&mut self) {
-        self.nav.quick.new_tab = !self.nav.quick.new_tab;
+        self.ws.nav.quick.new_tab = !self.ws.nav.quick.new_tab;
     }
 
     /// Choose the agent for an agent-prompt command; empty means the default (`claude`).
     pub fn quick_manage_set_agent(&mut self, agent: &str) {
-        self.nav.quick.agent = if agent.trim().eq_ignore_ascii_case("default") {
+        self.ws.nav.quick.agent = if agent.trim().eq_ignore_ascii_case("default") {
             String::new()
         } else {
             agent.trim().to_owned()
@@ -341,22 +342,19 @@ impl State {
     /// Save the form as a new command.
     pub fn add_quick_command(&mut self) {
         let workspace_key = self.quick_workspace_key();
-        let quick = &mut self.nav.quick;
+        let quick = &mut self.ws.nav.quick;
         let command = quick.command.text().trim_end().to_owned();
         if command.trim().is_empty() {
-            quick.error = Some(
-                if quick.action == QuickAction::AgentPrompt {
-                    crate::i18n::tr("korean.msg.prompt_is_required")
-                } else {
-                    crate::i18n::tr("korean.msg.command_is_required")
-                }
-                .to_owned(),
-            );
+            quick.error = Some(if quick.action == QuickAction::AgentPrompt {
+                lumen_i18n::tr("korean.msg.prompt_is_required")
+            } else {
+                lumen_i18n::tr("korean.msg.command_is_required")
+            });
             quick.focus = QuickField::Command;
             return;
         }
         if quick.commands.len() >= MAX_QUICK_COMMANDS {
-            quick.error = Some(crate::i18n::tr_with(
+            quick.error = Some(lumen_i18n::tr_with(
                 "korean.msg.at_most_quick_commands",
                 &[("MAX_QUICK_COMMANDS", &MAX_QUICK_COMMANDS)],
             ));
@@ -398,7 +396,7 @@ impl State {
     }
 
     pub fn remove_quick_command(&mut self, index: usize) {
-        let quick = &mut self.nav.quick;
+        let quick = &mut self.ws.nav.quick;
         if index < quick.commands.len() {
             quick.commands.remove(index);
             quick.cursor = quick.cursor.min(quick.commands.len().saturating_sub(1));
@@ -407,14 +405,11 @@ impl State {
     }
 
     fn save_quick_commands(&mut self) {
-        if let Err(err) = self.nav.quick.save() {
-            self.nav.quick.error = Some(format!("Could not save: {err}"));
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+        if let Err(err) = self.ws.nav.quick.save() {
+            self.ws.nav.quick.error = Some(format!("Could not save: {err}"));
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_quick_commands_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
         }
     }
@@ -422,7 +417,7 @@ impl State {
     /// Run saved command `index`: type it into the active shell or start a new tab, and for an
     /// agent prompt launch the chosen agent with the prompt.
     pub fn run_quick_command(&mut self, index: usize) {
-        let Some(saved) = self.nav.quick.commands.get(index).cloned() else {
+        let Some(saved) = self.ws.nav.quick.commands.get(index).cloned() else {
             return;
         };
         self.close_nav_overlay();
@@ -439,12 +434,12 @@ impl State {
                 self.terminal_new_tab();
             }
             if self.launch_agent_preset(agent, &saved.model, saved.permission, &saved.command) {
-                self.term.title = Some(saved.label.clone());
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.terms.term.title = Some(saved.label.clone());
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.ran_quick_command_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&saved.label)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&saved.label)),
                     )],
                 ));
             }
@@ -454,8 +449,9 @@ impl State {
         // Saved commands belong to this computer's workspace, never to a remote tab.
         if saved.new_tab || self.terminal_remote().is_some() {
             self.terminal_new_tab();
-            self.term.title = Some(saved.label.clone());
+            self.terms.term.title = Some(saved.label.clone());
         } else if self
+            .terms
             .term
             .session
             .as_ref()
@@ -463,20 +459,20 @@ impl State {
         {
             self.terminal_restart();
         }
-        if self.term.session.is_none() {
+        if self.terms.term.session.is_none() {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.no_terminal_to_type_into"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.no_terminal_to_type_into"));
             return;
         }
         self.terminal_text(&saved.command);
         if saved.enter {
             self.terminal_send(b"\r");
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.ran_quick_command_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(saved.label))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(saved.label))),
             )],
         ));
     }
@@ -488,15 +484,15 @@ impl State {
         match key {
             KeyInput::Escape => self.close_nav_overlay(),
             KeyInput::Up => {
-                self.nav.quick.cursor = (self.nav.quick.cursor + rows - 1) % rows;
+                self.ws.nav.quick.cursor = (self.ws.nav.quick.cursor + rows - 1) % rows;
             }
             KeyInput::Down | KeyInput::Tab => {
-                self.nav.quick.cursor = (self.nav.quick.cursor + 1) % rows;
+                self.ws.nav.quick.cursor = (self.ws.nav.quick.cursor + 1) % rows;
             }
-            KeyInput::Home => self.nav.quick.cursor = 0,
-            KeyInput::End => self.nav.quick.cursor = rows - 1,
+            KeyInput::Home => self.ws.nav.quick.cursor = 0,
+            KeyInput::End => self.ws.nav.quick.cursor = rows - 1,
             KeyInput::Enter => {
-                let cursor = self.nav.quick.cursor;
+                let cursor = self.ws.nav.quick.cursor;
                 if cursor < count {
                     let index = self
                         .visible_quick_commands()
@@ -513,7 +509,7 @@ impl State {
     }
 
     fn quick_manage_key(&mut self, key: &KeyInput) {
-        let quick = &mut self.nav.quick;
+        let quick = &mut self.ws.nav.quick;
         match key {
             KeyInput::Escape => self.close_nav_overlay(),
             KeyInput::Tab => quick.focus = quick.focus.next(),
@@ -547,7 +543,7 @@ impl State {
 
     /// Keys while the quick menu or dialog is open.
     pub(super) fn quick_key(&mut self, key: &KeyInput) {
-        if self.nav.overlay == NavOverlay::QuickMenu {
+        if self.ws.nav.overlay == NavOverlay::QuickMenu {
             self.quick_menu_key(key);
         } else {
             self.quick_manage_key(key);
@@ -602,7 +598,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_file_is_kept_aside_before_the_default_replaces_it() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-quick", "corrupt");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-quick", "corrupt");
         let path = dir.join(FILE);
         let _ = std::fs::write(&path, "not json");
         assert!(QuickState::load(&dir).commands.is_empty());

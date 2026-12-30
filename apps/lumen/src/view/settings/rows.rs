@@ -4,14 +4,16 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
-    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
+    CARD_PAD_X_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, LABEL_H_COMFORTABLE_PX, LABEL_H_COMPACT_PX,
     ROW_H_COMFORTABLE_PX, ROW_H_COMPACT_PX, ROW_MIN_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
 use crate::view::settings::select::{self, FS_TITLE};
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
-use crate::view::theme::ICON_LG;
-use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted};
+use crate::view::theme::{
+    ALPHA_SOFT, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text, muted,
+};
+use crate::view::theme::{HAIRLINE, ICON_LG};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group_height, segment_group_locked,
     segment_group_natural_width, switch_control, switch_control_disabled,
@@ -148,7 +150,7 @@ pub(in crate::view) fn label_block(
             Size::Fixed(height),
         )
         .justify(Justify::Center)
-        .gap(4.0);
+        .gap(SPACE_XS);
     let mut title_col = col().size(
         Size::Fixed(width),
         Size::Fixed(TITLE_LINE_H_PX * title_lines.len().max(1) as f32),
@@ -213,7 +215,7 @@ pub(in crate::view) fn settings_control_row(
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Start)
             .justify(Justify::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(label.size(Size::Fixed(content_w), Size::Fixed(label_height)))
             .child(control);
     }
@@ -261,23 +263,23 @@ pub(in crate::view) fn list_entry_row(
         return row()
             .size(Size::Grow(1.0), Size::Fixed(row_h))
             .align(Align::Center)
-            .gap(6.0)
-            .padding(Edges::xy(20.0, 0.0))
+            .gap(SPACE_SM)
+            .padding(Edges::xy(SPACE_3XL, 0.0))
             .child(text(side))
             .children(trailing);
     }
     col()
         .size(Size::Grow(1.0), Size::Fixed(text_h + 6.0 + 28.0 + 16.0))
         .justify(Justify::Center)
-        .gap(6.0)
-        .padding(Edges::xy(20.0, 0.0))
+        .gap(SPACE_SM)
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .child(text(inner))
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(28.0))
                 .align(Align::Center)
                 .justify(Justify::End)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .children(trailing),
         )
 }
@@ -548,7 +550,7 @@ pub(in crate::view) fn settings_switch_row_ex(
         let title_row = row()
             .size(Size::Fixed(width), Size::Fixed(title_h.max(20.0)))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(icon_el)
             .child(title_col);
         let mut block = col()
@@ -561,7 +563,7 @@ pub(in crate::view) fn settings_switch_row_ex(
                 Size::Fixed(height.max(20.0)),
             )
             .justify(Justify::Center)
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(title_row);
         if !lines.is_empty() {
             let mut desc_col = col().size(
@@ -587,7 +589,7 @@ pub(in crate::view) fn settings_switch_row_ex(
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Start)
             .justify(Justify::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(label.size(Size::Fixed(content_w), Size::Fixed(label_height)))
             .child(control);
     }
@@ -613,13 +615,13 @@ pub(in crate::view) fn settings_label_col(
         .justify(Justify::Center)
         .gap(gap)
         .child(
-            El::text(tr(title).to_string(), TITLE_FS_PX, fg_text())
+            El::text(tr(title), TITLE_FS_PX, fg_text())
                 .medium()
                 .fit_content()
                 .height(Size::Fixed(TITLE_LINE_H_PX)),
         )
         .child(
-            El::text(tr(&description).to_string(), DESC_FS_PX, muted())
+            El::text(tr(&description), DESC_FS_PX, muted())
                 .fit_content()
                 .height(Size::Fixed(DESC_LINE_H_PX)),
         )
@@ -648,7 +650,7 @@ pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El
 pub(in crate::view) const SETTINGS_GROUP_MARKER: &str = "__settings_group:";
 
 pub(in crate::view) fn settings_group_marker(title: &str) -> El {
-    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let source = lumen_i18n::lookup(title).map_or(title, |message| message.source);
     row()
         .key(format!("{SETTINGS_GROUP_MARKER}{source}")) // i18n-ignore
         .size(Size::Grow(1.0), Size::Fixed(0.0))
@@ -657,7 +659,7 @@ pub(in crate::view) fn settings_group_marker(title: &str) -> El {
 /// [`settings_group_marker`] with a one-line description under the heading (`text-settings-detail`
 /// `text-muted-foreground`, `space-y-1` below the heading).
 pub(in crate::view) fn settings_group_marker_desc(title: &str, description: &str) -> El {
-    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let source = lumen_i18n::lookup(title).map_or(title, |message| message.source);
     let key = format!("{SETTINGS_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
     row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
 }
@@ -669,14 +671,14 @@ pub(in crate::view) const SETTINGS_BARE_GROUP_MARKER: &str = "__settings_bare_gr
 /// Like [`settings_group_marker_desc`], but the rows that follow sit directly under the heading
 /// and its description, 12px below (`space-y-3`), without a group card.
 pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description: &str) -> El {
-    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let source = lumen_i18n::lookup(title).map_or(title, |message| message.source);
     let key = format!("{SETTINGS_BARE_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
     row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
 }
 
 /// Wrap each run of settings rows under a marker in a group card: a `text-settings-heading font-semibold` title (15px on a 21px line), `space-y-3`
 /// (12px), then a `rounded-xl border border-border bg-card px-5` card whose rows are split by
-/// `border-t border-border`. `shadow-xs` is drawn behind the card by `card_shadow::with_shadow`. Groups sit
+/// `border-t border-border`. `shadow-xs` is drawn behind the card by `widgets::shadow_card`. Groups sit
 /// 40px apart (`SettingsSection.tsx:163` `gap-10`).
 pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_prefix: &str) -> El {
     let children = std::mem::take(&mut page.children);
@@ -717,7 +719,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             outer_w,
             0.0,
         )
-        .padding(Edges::xy(CARD_PAD_X_PX, 1.0));
+        .padding(Edges::xy(CARD_PAD_X_PX, HAIRLINE));
         let mut card_h = 2.0;
         for (index, row_el) in rows.into_iter().enumerate() {
             if index > 0 {
@@ -778,12 +780,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             }
             out.push(blank(GROUP_GAP_PX));
         }
-        out.push(crate::view::widgets::shadow_card(
-            card,
-            outer_w,
-            card_h,
-            CARD_RADIUS_PX,
-        ));
+        out.push(crate::view::widgets::shadow_card(card));
         out.push(blank(GROUP_SPACING_PX));
     };
     for child in children {
@@ -918,7 +915,7 @@ pub(in crate::view) fn settings_action_row(
         })
         .fold(24.0, f32::max);
     let group = row()
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .size(Size::Fixed(controls_w), Size::Fixed(controls_h))
         .children(controls);
@@ -943,7 +940,7 @@ pub(in crate::view) fn disclosure_row(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(36.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .then_if(hovered, |el| {
                     el.fill(fg_u8(crate::view::theme::ALPHA_ROW_HOVER))
                 })
@@ -955,7 +952,7 @@ pub(in crate::view) fn disclosure_row(
                 .child(crate::view::widgets::disclosure_chevron(
                     format!("{key}.chevron"),
                     open,
-                    16.0,
+                    ICON_LG,
                     muted(),
                 )),
             move |s: &mut State| s.settings_toggle_disclosure(id),

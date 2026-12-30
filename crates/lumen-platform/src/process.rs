@@ -1,6 +1,7 @@
 //! Bounded helper commands for background workers.
 
-use std::process::Stdio;
+pub use lumen_common::proc::find_program;
+use std::process::{Command, Stdio};
 
 /// Run `program` with no input and no error output, returning what it wrote to stdout. Blocks until
 /// the child exits: call only from a worker thread. `None` when the program cannot be started.
@@ -13,4 +14,52 @@ pub fn stdout_of(program: &str, args: &[&str]) -> Option<String> {
         .output()
         .ok()?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Spawn a short-lived launcher process and reap it off the UI thread (a dropped `Child`
+/// stays a zombie on Unix until the editor exits).
+pub fn spawn_reaped(mut command: Command) -> Option<u32> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let pid = child.id();
+    let _ = std::thread::Builder::new()
+        .name("reap-launcher".to_owned())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    Some(pid)
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    use super::*;
+
+    /// A dropped `Child` stays a zombie after it exits; `spawn_reaped` must collect it.
+    #[cfg(unix)]
+    #[test]
+    fn launcher_children_are_reaped_not_left_zombies() {
+        let pid = spawn_reaped(lumen_common::proc::command("true")).expect("spawn true");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let output = lumen_common::proc::command("ps")
+                .args(["-o", "stat=", "-p", &pid.to_string()])
+                .output();
+            let stat = output
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+                .unwrap_or_default();
+            if stat.is_empty() {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "child {pid} was not reaped: {stat}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
 }

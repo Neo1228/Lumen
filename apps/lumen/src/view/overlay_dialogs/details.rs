@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::state::{LinkTab, WorkspaceLink};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
-use crate::view::theme::RADIUS_MD;
 use crate::view::theme::control_border;
 use crate::view::theme::{FS_LG, FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG};
+use crate::view::theme::{RADIUS_MD, SPACE_XL_PLUS};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::is_hovered;
@@ -189,7 +190,7 @@ fn name_field(state: &State, confirm: &ConfirmState, inner_w: f32) -> El {
         .radius(RADIUS_MD)
         .fill(wash())
         .border(box_border(focused), 1.0)
-        .padding(edges(12.0, 0.0, 4.0, 0.0))
+        .padding(edges(SPACE_XL, 0.0, SPACE_XS, 0.0))
         .gap(0.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Input))
@@ -249,8 +250,8 @@ fn source_tab(
 fn source_tabs(state: &State, tab: LinkTab) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(27.0))
-        .padding(edges(4.0, 0.0, 0.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XS, 0.0, 0.0, 0.0))
+        .gap(SPACE_XS)
         .child(source_tab(
             state,
             "details.tab.smart",
@@ -320,8 +321,8 @@ fn search_field(
         .radius(RADIUS_MD)
         .fill(wash())
         .border(box_border(focused), 1.0)
-        .padding(edges(14.0, 0.0, 14.0, 0.0))
-        .gap(10.0)
+        .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_XL_PLUS, 0.0))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Link))
         .child(El::icon(SEARCH, ICON_LG, muted()))
@@ -373,7 +374,7 @@ fn link_row(
     let label_w = text_width_px(&label, FS_SMALL, true) + 2.0;
     let mut line = row()
         .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(El::icon(icon, ICON_MD, muted()))
         .child(
@@ -458,7 +459,7 @@ fn linked_groups(
 fn empty_hint(inner_w: f32) -> El {
     row()
         .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(LINK, ICON_LG, muted()))
         .child(
@@ -504,8 +505,8 @@ fn query_result(
                     .size(Size::Fixed(inner_w), Size::Fixed(32.0))
                     .radius(RADIUS_MD)
                     .fill(fg_u8(ALPHA_HOVER))
-                    .padding(edges(10.0, 0.0, 10.0, 0.0))
-                    .gap(8.0)
+                    .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .on_press(|s: &mut State| s.confirm_link_add())
                     .hover_wash(state)
@@ -587,7 +588,7 @@ fn notes_field(
         .radius(RADIUS_MD)
         .fill(wash())
         .border(box_border(focused), 1.0)
-        .padding(edges(12.0, 8.0, 12.0, 8.0))
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Notes))
         .child(body);
     if focused {
@@ -646,7 +647,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
     let swatches = {
         let mut s = row()
             .size(Size::Fixed(w - 16.0), Size::Fixed(20.0))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center);
         for (index, hex) in crate::state::WORKSPACE_COLORS.iter().enumerate() {
             let rgb = |a: usize| u8::from_str_radix(&hex[a..a + 2], 16).unwrap_or(0);
@@ -696,7 +697,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
         .fill(t().popover)
         .border(over(control_border(), t().dialog_surface), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 8.0, 8.0, 8.0))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .gap(0.0)
         .child(fixed_label_medium(
             &tr("overlay.details.emoji"),
@@ -737,7 +738,7 @@ pub(super) fn workspace_details_overlay(
             .child(title_line(&confirm.title, inner_w - 28.0).absolute(0.0, -2.5)),
         19.0,
     );
-    flow.gap(12.5);
+    flow.gap(SPACE_XL);
     let (desc_el, desc_h) = wrapped_lines(&confirm.body, 14.0, muted(), inner_w, 20.0);
     flow.add(desc_el, desc_h);
     // Every later row sits at its offset from the first desc line; a longer description pushes it.
@@ -812,7 +813,7 @@ pub(super) fn workspace_details_overlay(
         flow.add(result, h);
         dynamic = h;
         if !details.links.is_empty() {
-            flow.gap(12.0);
+            flow.gap(SPACE_XL);
             let (groups, h) = linked_groups(state, &details.links, inner_w, confirm.focus);
             flow.add(groups, h);
             dynamic += 12.0 + h;
@@ -885,7 +886,7 @@ pub(super) fn workspace_details_overlay(
     flow.add(
         row()
             .size(Size::Fixed(inner_w), Size::Fixed(BUTTON_H))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 col()
                     .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))

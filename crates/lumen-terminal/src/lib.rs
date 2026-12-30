@@ -15,9 +15,6 @@
 )]
 
 pub mod daemon;
+pub mod scheme;
 pub mod terminal;
 pub mod terminal_store;
-
-#[cfg(unix)]
-#[cfg(test)]
-mod testutil;

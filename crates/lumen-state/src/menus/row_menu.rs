@@ -10,10 +10,11 @@ use std::path::Path;
 use crate::State;
 use crate::cli_accounts::CliKind;
 use crate::history::HistoryRange;
-use crate::i18n::{Arg, tr, tr_args, tr_source};
 use crate::overlay_dialogs::{ConfirmFocus, ConfirmKind, ConfirmState};
 use crate::pane_prefs::AgentPermission;
-use crate::skills::{SkillFilter, SkillKind, SkillScope};
+use crate::skills::SkillFilter;
+use lumen_i18n::{Arg, tr, tr_args, tr_source};
+use lumen_workspace::skills::{SkillKind, SkillScope};
 
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 
@@ -137,7 +138,7 @@ impl State {
     /// Open the menu of the row element `key` under the pointer, as its ⋯ button does. A key
     /// press on the button has put the pointer on the button first.
     pub fn open_row_menu(&mut self, key: &str) {
-        let (x, y) = self.pointer;
+        let (x, y) = self.frame.pointer;
         self.open_context_menu_at(x, y + 12.0, key);
     }
 
@@ -218,7 +219,7 @@ impl State {
     }
 
     fn history_row_menu(&self, id: &str) -> Vec<MenuEntry> {
-        if self.session_position(id).is_none() {
+        if self.chats.session_position(id).is_none() {
             return Vec::new();
         }
         let target = RowTarget::History(id.to_owned());
@@ -657,12 +658,12 @@ impl State {
             }
             RowOp::Remove => self.history_delete(id),
             RowOp::Rename => {
-                if let Some(index) = self.session_position(id) {
+                if let Some(index) = self.chats.session_position(id) {
                     self.open_confirm_rename_session(index);
                 }
             }
             RowOp::CopyTitle => {
-                if let Some(index) = self.session_position(id) {
+                if let Some(index) = self.chats.session_position(id) {
                     self.run_menu_action(MenuAction::CopySessionTitle(index));
                 }
             }

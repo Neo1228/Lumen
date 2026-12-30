@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 
 use lumen_common::secrets::SecretStore;
-use lumen_core::testutil::http::{self, Fake, Resp};
+use lumen_common::testutil::http::{self, Fake, Resp};
 use lumen_integrations::accounts::{AccountBook, Provider, secret_account};
 use lumen_integrations::oauth::CodeFlow;
 
@@ -61,7 +61,7 @@ impl Stub {
 fn pane() -> (State, super::support::TestDir) {
     let (mut state, dir) = fresh_state("integrations");
     let store = Arc::new(SecretStore::file_only(&dir.join("data")));
-    let ui = &mut state.settings_ui.integrations;
+    let ui = &mut state.app.settings_ui.integrations;
     ui.loaded = true;
     ui.store = Some(store);
     state.show_settings_pane(SettingsPane::Integrations);
@@ -269,7 +269,7 @@ fn linear_browser_sign_in_exchanges_the_code_and_keeps_the_refresh_token() {
 #[test]
 fn privacy_moves_plaintext_provider_keys_only_after_a_second_press() {
     let (mut state, dir) = fresh_state("privacy-migrate");
-    state.settings_ui.integrations.store =
+    state.app.settings_ui.integrations.store =
         Some(Arc::new(SecretStore::file_only(&dir.join("data"))));
     let config = state.accounts_path();
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
@@ -281,7 +281,7 @@ fn privacy_moves_plaintext_provider_keys_only_after_a_second_press() {
     // Startup jobs must not finish between the two presses: a slow drain there would outlast the
     // wall-clock confirm window and the second press would only arm the button again.
     settle(&mut state);
-    state.settings_ui.privacy.plaintext_keys = 2;
+    state.app.settings_ui.privacy.plaintext_keys = 2;
     state.privacy_migrate_keys();
     settle(&mut state);
     assert!(

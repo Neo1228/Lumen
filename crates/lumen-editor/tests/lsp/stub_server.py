@@ -8,7 +8,7 @@ Options: `--encoding utf-8|utf-16|utf-32` (position encoding it offers; default 
 sends: hover "content modified" (-32801), definition and completion `null`).
 
 It logs every message it receives (one JSON object per line) to LOG_FILE and implements:
-diagnostics for the word TODO, hover (`hover:<word>`), definition (the `def <word>` line),
+diagnostics for the word TODO (warning) and BROKEN (error), hover (`hover:<word>`), definition (the `def <word>` line),
 completion (`.` offers push/len; otherwise words with the typed prefix), resolve, rename of a word
 and formatting (strip trailing blanks). Text `CRASH` in a document kills the server.
 
@@ -80,6 +80,10 @@ def diagnostics(uri):
             out.append({"range": {"start": {"line": n, "character": units(line[:m.start()])},
                                   "end": {"line": n, "character": units(line[:m.end()])}},
                         "severity": 2, "source": "stub", "code": "T1", "message": "todo left"})
+        for m in re.finditer("BROKEN", line):
+            out.append({"range": {"start": {"line": n, "character": units(line[:m.start()])},
+                                  "end": {"line": n, "character": units(line[:m.end()])}},
+                        "severity": 1, "source": "stub", "code": "E1", "message": "broken here"})
     send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": out}})
 
 def location(uri, line, start, end):
