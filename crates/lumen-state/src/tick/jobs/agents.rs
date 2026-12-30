@@ -83,7 +83,7 @@ pub(super) const ORCHESTRATION_RUNS: JobSlot = slot(
 pub(super) const AGENT_STATUS: JobSlot = slot(
     "agent_status",
     &["AgentStatusTracker.presence_job"],
-    &[],
+    &["poll_screen"],
     None,
     agent_status_tick,
     false,
