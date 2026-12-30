@@ -307,7 +307,7 @@ Headless reports live in `report.rs` (`status_json`, `status_line`, `ask_result_
 
 | Crate | Feature | Default | Effect |
 | --- | --- | --- | --- |
-| `lumen-cli` | `ssh` | on | Enables `lumen remote` and the `lumen-remote` dependency (russh, aws-lc-sys) |
+| `lumen-cli` | `ssh` | on | Enables `lumen remote` and the `lumen-remote` dependency (russh) |
 | `lumen` | `ssh` | on | Forwards `lumen-cli/ssh`. `--no-default-features` speeds up cold builds |
 | `lumen-state` | `test-support` | off | View golden-test hooks |
 

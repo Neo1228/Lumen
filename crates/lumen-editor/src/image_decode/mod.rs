@@ -1,20 +1,25 @@
-//! In-tree decoders for JPEG (baseline and progressive), GIF (all frames, LZW), WebP (lossy,
-//! lossless, alpha and animation), PNG/APNG, BMP and ICO, producing straight-alpha RGBA8 pixels for the
-//! viewer preview. Standard library only.
+//! JPEG, GIF, WebP, PNG/APNG, BMP and ICO decoded by the `image` crate into straight-alpha RGBA8
+//! pixels for the viewer preview, under the caps below, with EXIF orientation and ICC applied.
 
 pub mod anim;
-mod bmp;
-mod exif;
+#[cfg(test)]
+mod bmp_tests;
 #[cfg(test)]
 mod fixtures;
-mod gif;
-pub mod icc;
-mod jpeg;
-mod png;
+mod icc;
 
 pub use anim::{AnimFrame, Animation, LoopCount};
 
 use std::fmt;
+use std::io::Cursor;
+
+use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits};
+
+/// What one decode may allocate: a 16-bit RGBA image at the pixel cap, twice.
+const MAX_DECODE_ALLOC: u64 = MAX_IMAGE_PIXELS * 16;
+/// Directory entry size of an ICO file.
+const ICO_ENTRY: usize = 16;
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Largest side of an image the viewer decodes; larger headers are rejected before allocation.
 pub const MAX_IMAGE_SIDE: u32 = 8192;
@@ -68,86 +73,198 @@ pub(crate) fn checked_dimensions(width: u32, height: u32) -> Result<(usize, usiz
     Ok((width as usize, height as usize))
 }
 
-/// Decode a JPEG (baseline, extended sequential or progressive) to straight-alpha RGBA8, applying
-/// its embedded ICC profile and EXIF orientation.
-pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
-    let mut image = jpeg::decode(bytes)?;
-    anim::finish_still(bytes, &mut image)?;
-    Ok(image)
-}
-
-/// Decode the first frame of a GIF87a / GIF89a image (LZW, palette, transparency) to RGBA8.
-pub fn decode_gif(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
-    gif::decode(bytes)
-}
-
-/// Decode a WebP file (lossy, lossless, alpha, first frame of an animation) to RGBA8, applying
-/// its embedded ICC profile and EXIF orientation.
-pub fn decode_webp(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
-    let mut image = crate::webp::decode(bytes)?;
-    anim::finish_still(bytes, &mut image)?;
-    Ok(image)
-}
-
-/// Decode a PNG (all colour types and bit depths including 16-bit, interlacing, `tRNS`, `iCCP`
-/// colour conversion and `eXIf` orientation) to straight-alpha RGBA8.
-pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
-    let parsed = png::decode(bytes)?;
-    let mut image = parsed.image;
-    let orientation = parsed
-        .exif
-        .as_deref()
-        .map_or_else(|| exif::orientation(bytes), exif::orientation_from_tiff);
-    exif::apply_orientation(&mut image, orientation)?;
-    if let Some(transform) = parsed
-        .icc
-        .as_deref()
-        .and_then(icc::IccTransform::from_profile)
-    {
-        transform.map_rgba(&mut image.rgba);
+impl From<ImageError> for DecodeError {
+    fn from(error: ImageError) -> Self {
+        match error {
+            ImageError::Limits(_) => Self::Dimensions,
+            ImageError::Unsupported(_) => Self::Unsupported("image feature"),
+            ImageError::IoError(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                Self::Truncated
+            }
+            _ => Self::Malformed("image data"),
+        }
     }
-    Ok(image)
 }
 
-/// Decode a Windows bitmap (1-32 bit, bitfields, RLE) to RGBA8.
+fn limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    limits
+}
+
+/// The frame size of a JPEG is read here, so that a hostile one is refused as out of range even
+/// when the rest of its header is cut off.
+fn check_jpeg_frame(bytes: &[u8]) -> Result<(), DecodeError> {
+    let mut at = 2usize;
+    while let Some(&[0xFF, marker]) = bytes.get(at..at + 2) {
+        match marker {
+            // Fill byte.
+            0xFF => at += 1,
+            // Markers without a length.
+            0x01 | 0xD0..=0xD8 => at += 2,
+            // Start of scan or end of image: no frame header came first.
+            0xD9 | 0xDA => break,
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
+                if let Some(&[h1, h0, w1, w0]) = bytes.get(at + 5..at + 9) {
+                    let side = |high, low| u32::from(u16::from_be_bytes([high, low]));
+                    checked_dimensions(side(w1, w0), side(h1, h0))?;
+                }
+                break;
+            }
+            _ => {
+                let Some(&[high, low]) = bytes.get(at + 2..at + 4) else {
+                    break;
+                };
+                at += 2 + usize::from(u16::from_be_bytes([high, low]));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// An oversized canvas is refused as out of range whatever follows it, and a lone lossy bitstream
+/// that is not a key frame has no picture of its own.
+fn check_webp_header(bytes: &[u8]) -> Result<(), DecodeError> {
+    if !is_webp(bytes) {
+        return Ok(());
+    }
+    match (bytes.get(12..16), bytes.get(20..30)) {
+        (Some(b"VP8X"), Some(&[_, _, _, _, w0, w1, w2, h0, h1, h2])) => {
+            let side = |a, b, c| u32::from_le_bytes([a, b, c, 0]) + 1;
+            checked_dimensions(side(w0, w1, w2), side(h0, h1, h2))?;
+        }
+        (Some(b"VP8 "), Some(&[tag, ..])) if tag & 1 != 0 => {
+            return Err(DecodeError::Unsupported("WebP inter frame"));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Decode one still image; the header is checked against the caps before pixels are allocated.
+fn still(bytes: &[u8], format: ImageFormat) -> Result<DecodedImage, DecodeError> {
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(limits());
+    let mut decoder = reader.into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    checked_dimensions(width, height)?;
+    // Broken metadata does not hide a readable picture.
+    let orientation = decoder.orientation().ok();
+    let profile = decoder.icc_profile().ok().flatten();
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    if let Some(orientation) = orientation {
+        image.apply_orientation(orientation);
+    }
+    let image = image.into_rgba8();
+    let (width, height) = image.dimensions();
+    let mut rgba = image.into_raw();
+    if let Some(transform) = profile.as_deref().and_then(icc::IccTransform::from_profile) {
+        transform.map_rgba(&mut rgba);
+    }
+    Ok(DecodedImage {
+        width,
+        height,
+        rgba,
+    })
+}
+
+/// Decode a JPEG (baseline, extended sequential or progressive).
+pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    check_jpeg_frame(bytes)?;
+    still(bytes, ImageFormat::Jpeg)
+}
+
+/// Decode the first frame of a GIF87a / GIF89a image.
+pub fn decode_gif(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    still(bytes, ImageFormat::Gif)
+}
+
+/// Decode a WebP file (lossy, lossless, alpha, first frame of an animation).
+pub fn decode_webp(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    check_webp_header(bytes)?;
+    still(bytes, ImageFormat::WebP)
+}
+
+/// Decode a PNG (the default image of an APNG).
+pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    still(bytes, ImageFormat::Png)
+}
+
+/// Decode a Windows bitmap.
 pub fn decode_bmp(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
-    bmp::decode_bmp(bytes)
+    still(bytes, ImageFormat::Bmp)
 }
 
-/// Decode the largest entry of an ICO / CUR file (PNG or DIB with an AND mask) to RGBA8.
+/// Decode the largest entry of an ICO / CUR file (PNG or DIB with an AND mask).
 pub fn decode_ico(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
-    bmp::decode_ico(bytes)
+    let word = |at: usize| {
+        let part = bytes.get(at..at + 2).ok_or(DecodeError::Truncated)?;
+        Ok::<_, DecodeError>(u16::from_le_bytes([part[0], part[1]]))
+    };
+    if word(0)? != 0 || !matches!(word(2)?, 1 | 2) {
+        return Err(DecodeError::Malformed("ICO header"));
+    }
+    let mut best: Option<(u64, &[u8])> = None;
+    for index in 0..usize::from(word(4)?) {
+        let at = 6 + index * ICO_ENTRY;
+        let entry = bytes
+            .get(at..at + ICO_ENTRY)
+            .ok_or(DecodeError::Truncated)?;
+        let side = |byte: u8| if byte == 0 { 256_u64 } else { u64::from(byte) };
+        let score = side(entry[0]) * side(entry[1]) * 1000 + u64::from(word(at + 6)?);
+        if best.is_none_or(|(top, _)| score > top) {
+            best = Some((score, entry));
+        }
+    }
+    let (_, entry) = best.ok_or(DecodeError::Malformed("empty ICO"))?;
+    let le32 = |at: usize| {
+        u32::from_le_bytes([entry[at], entry[at + 1], entry[at + 2], entry[at + 3]]) as usize
+    };
+    let (size, offset) = (le32(8), le32(12));
+    let data = offset
+        .checked_add(size)
+        .and_then(|end| bytes.get(offset..end))
+        .ok_or(DecodeError::Truncated)?;
+    // `image` takes only RGBA PNG entries and picks by bit depth first, so it gets our choice
+    // alone, and a PNG entry goes to the PNG decoder.
+    if data.starts_with(PNG_SIGNATURE) {
+        return decode_png(data);
+    }
+    let mut single = vec![0, 0, 1, 0, 1, 0];
+    single.extend_from_slice(&entry[..12]);
+    single.extend_from_slice(&22_u32.to_le_bytes());
+    single.extend_from_slice(data);
+    still(&single, ImageFormat::Ico)
 }
 
 /// Encode straight-alpha RGBA8 pixels as a lossless PNG (for copying the viewed image).
 pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
-    png::encode_rgba(width, height, rgba)
+    use image::ImageEncoder as _;
+    let len = u64::from(width) * u64::from(height) * 4;
+    if len == 0 || len != rgba.len() as u64 {
+        return None;
+    }
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)
+        .ok()?;
+    Some(out)
 }
 
 /// Decode an animated GIF, WebP or APNG into composited frames with delays and loop count.
 /// Returns `Ok(None)` for still images and JPEG.
 pub fn decode_animation(bytes: &[u8]) -> Result<Option<Animation>, DecodeError> {
-    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        return gif::decode_animation(bytes).map(Some);
-    }
-    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return crate::webp::decode_animation(bytes);
-    }
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let parsed = png::decode(bytes)?;
-        if let Some(animation) = parsed.animation {
-            let finished = anim::finish(
-                bytes,
-                animation.width,
-                animation.height,
-                animation.frames,
-                animation.loop_count,
-                animation.truncated,
-            )?;
-            return Ok(Some(finished));
-        }
-    }
-    Ok(None)
+    anim::decode(bytes)
+}
+
+fn is_gif(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
+}
+
+fn is_webp(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP"
 }
 
 /// Decode JPEG, GIF, WebP or PNG bytes by their magic; `Ok(None)` for other formats.
@@ -155,13 +272,13 @@ pub fn decode_image(bytes: &[u8]) -> Result<Option<DecodedImage>, DecodeError> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
         return decode_jpeg(bytes).map(Some);
     }
-    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+    if is_gif(bytes) {
         return decode_gif(bytes).map(Some);
     }
-    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+    if is_webp(bytes) {
         return decode_webp(bytes).map(Some);
     }
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+    if bytes.starts_with(PNG_SIGNATURE) {
         return decode_png(bytes).map(Some);
     }
     if bytes.starts_with(b"BM") && bytes.len() > 26 {
@@ -212,5 +329,35 @@ mod tests {
         ];
         wide.extend([0x01, 0x01, 0x11, 0x00]);
         assert!(matches!(decode_jpeg(&wide), Err(DecodeError::Dimensions)));
+    }
+
+    #[test]
+    fn exif_orientation_turns_the_decoded_picture() {
+        let rgba: Vec<u8> = (0..4u8)
+            .flat_map(|i| [i * 60, 255 - i * 40, i * 20, if i == 3 { 128 } else { 255 }])
+            .collect();
+        let png = encode_png(4, 1, &rgba).expect("encodes");
+        let plain = decode_png(&png).expect("decodes");
+        assert_eq!((plain.width, plain.height, &plain.rgba), (4, 1, &rgba));
+        assert!(encode_png(0, 1, &[]).is_none());
+        assert!(encode_png(1, 1, &[1, 2, 3]).is_none());
+        // Orientation 6 (turn right) in an `eXIf` chunk after `IHDR`.
+        let tiff = b"II\x2A\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
+        let mut crc = u32::MAX;
+        for &byte in b"eXIf".iter().chain(tiff) {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 * (crc & 1));
+            }
+        }
+        let mut turned = png[..33].to_vec();
+        turned.extend((tiff.len() as u32).to_be_bytes());
+        turned.extend(b"eXIf");
+        turned.extend(tiff);
+        turned.extend((!crc).to_be_bytes());
+        turned.extend(&png[33..]);
+        let image = decode_png(&turned).expect("decodes");
+        assert_eq!((image.width, image.height), (1, 4));
+        assert_eq!(image.rgba, rgba);
     }
 }

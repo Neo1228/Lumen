@@ -1,9 +1,17 @@
-//! Animated image model shared by the GIF, WebP and APNG decoders: frame delays, loop count and
+//! Animated GIF, WebP and APNG: composited frames, delays, loop count and
 //! the memory budget that caps how many composited frames are kept in memory.
 
-use super::DecodeError;
-use super::exif;
-use super::icc;
+use std::borrow::Cow;
+use std::io::Cursor;
+
+use image::codecs::gif::GifDecoder;
+use image::codecs::png::PngDecoder;
+use image::codecs::webp::WebPDecoder;
+use image::metadata::Orientation;
+use image::{AnimationDecoder, DynamicImage, ImageDecoder};
+
+use super::icc::IccTransform;
+use super::{DecodeError, checked_dimensions};
 
 /// Memory budget for stored composited frames (RGBA8). When the next frame would pass it (or the
 /// frame count cap is reached) decoding stops and marks the animation truncated; the frames
@@ -82,68 +90,151 @@ pub fn rotate_rgba(rgba: &[u8], width: u32, height: u32, rotation: u8) -> (u32, 
     (out_w as u32, out_h as u32, out)
 }
 
-/// Apply embedded EXIF orientation and ICC colour conversion to every decoded frame and return
-/// the finished animation. Dimensions swap for the 90/270-degree orientations.
-pub(crate) fn finish(
-    bytes: &[u8],
-    width: u32,
-    height: u32,
-    frames: Vec<AnimFrame>,
-    loop_count: LoopCount,
-    truncated: bool,
-) -> Result<Animation, DecodeError> {
-    let transform =
-        icc::icc_profile(bytes).and_then(|profile| icc::IccTransform::from_profile(&profile));
-    let orientation = exif::orientation(bytes);
-    let mut out_frames = Vec::with_capacity(frames.len());
-    for frame in frames {
-        let mut image = super::DecodedImage {
-            width,
-            height,
-            rgba: frame.rgba,
-        };
-        exif::apply_orientation(&mut image, orientation)?;
-        if let Some(transform) = &transform {
-            transform.map_rgba(&mut image.rgba);
-        }
-        out_frames.push(AnimFrame {
-            rgba: image.rgba,
-            delay_ms: frame.delay_ms,
-        });
+/// The frames of an animated GIF, WebP or APNG; `None` for anything else.
+pub(super) fn decode(bytes: &[u8]) -> Result<Option<Animation>, DecodeError> {
+    let cursor = Cursor::new(bytes);
+    if super::is_gif(bytes) {
+        let mut decoder = GifDecoder::new(cursor)?;
+        decoder.set_limits(super::limits())?;
+        let size = decoder.dimensions();
+        // `image` reads a GIF without the loop extension as endless; it plays once.
+        let loops = bytes
+            .windows(11)
+            .any(|at| at == b"NETSCAPE2.0" || at == b"ANIMEXTS1.0")
+            .then(|| decoder.loop_count());
+        let loops = loops.map_or(LoopCount::Times(1), loop_of);
+        return finish(decoder, size, loops, Meta::default()).map(Some);
     }
-    let (width, height) = if (5..=8).contains(&orientation) {
-        (height, width)
-    } else {
-        (width, height)
-    };
-    Ok(Animation {
-        width,
-        height,
-        frames: out_frames,
-        loop_count,
-        truncated,
-    })
+    if super::is_webp(bytes) {
+        // Without an `ANIM` chunk the animation is endless; `image-webp` wants the chunk.
+        let patched = with_anim_chunk(bytes);
+        let mut decoder = WebPDecoder::new(Cursor::new(patched.as_ref()))?;
+        if !decoder.has_animation() {
+            return Ok(None);
+        }
+        decoder.set_limits(super::limits())?;
+        let size = decoder.dimensions();
+        let meta = Meta::read(&mut decoder);
+        let loops = loop_of(decoder.loop_count());
+        return finish(decoder, size, loops, meta).map(Some);
+    }
+    if bytes.starts_with(super::PNG_SIGNATURE) {
+        let mut decoder = PngDecoder::with_limits(cursor, super::limits())?;
+        if !decoder.is_apng()? {
+            return Ok(None);
+        }
+        let size = decoder.dimensions();
+        checked_dimensions(size.0, size.1)?;
+        let meta = Meta::read(&mut decoder);
+        let decoder = decoder.apng()?;
+        let loops = loop_of(decoder.loop_count());
+        // A broken animation still has its default image.
+        return Ok(finish(decoder, size, loops, meta).ok());
+    }
+    Ok(None)
 }
 
-/// Apply embedded ICC colour conversion and EXIF orientation to one still image.
-pub(crate) fn finish_still(
-    bytes: &[u8],
-    image: &mut super::DecodedImage,
-) -> Result<(), DecodeError> {
-    let orientation = exif::orientation(bytes);
-    exif::apply_orientation(image, orientation)?;
-    if let Some(profile) = icc::icc_profile(bytes)
-        && let Some(transform) = icc::IccTransform::from_profile(&profile)
-    {
-        transform.map_rgba(&mut image.rgba);
+fn loop_of(count: image::metadata::LoopCount) -> LoopCount {
+    match count {
+        image::metadata::LoopCount::Infinite => LoopCount::Infinite,
+        image::metadata::LoopCount::Finite(times) => LoopCount::Times(times.get()),
     }
-    Ok(())
+}
+
+/// `bytes` with an endless, transparent `ANIM` chunk after `VP8X` when it has none.
+fn with_anim_chunk(bytes: &[u8]) -> Cow<'_, [u8]> {
+    // The `VP8X` chunk is fixed: 8 bytes of header and 10 of payload after the RIFF header.
+    const AFTER_VP8X: usize = 30;
+    if bytes.get(12..16) != Some(b"VP8X") || bytes.len() < AFTER_VP8X {
+        return Cow::Borrowed(bytes);
+    }
+    let mut at = 12usize;
+    while let Some(header) = bytes.get(at..at.saturating_add(8)) {
+        if &header[..4] == b"ANIM" {
+            return Cow::Borrowed(bytes);
+        }
+        let size = u32::from_le_bytes([header[4], header[5], header[6], header[7]]) as usize;
+        at = at
+            .saturating_add(8)
+            .saturating_add(size)
+            .saturating_add(size & 1);
+    }
+    let mut out = Vec::with_capacity(bytes.len() + 14);
+    out.extend_from_slice(&bytes[..AFTER_VP8X]);
+    out.extend_from_slice(b"ANIM\x06\0\0\0\0\0\0\0\0\0");
+    out.extend_from_slice(&bytes[AFTER_VP8X..]);
+    let riff = u32::try_from(out.len() - 8).unwrap_or(u32::MAX);
+    out[4..8].copy_from_slice(&riff.to_le_bytes());
+    Cow::Owned(out)
+}
+
+/// What the file says to do to every frame.
+#[derive(Default)]
+struct Meta {
+    orientation: Option<Orientation>,
+    profile: Option<Vec<u8>>,
+}
+
+impl Meta {
+    fn read(decoder: &mut impl ImageDecoder) -> Self {
+        Self {
+            orientation: decoder.orientation().ok(),
+            profile: decoder.icc_profile().ok().flatten(),
+        }
+    }
+}
+
+/// Collect the composited frames within the budget, oriented and in sRGB.
+fn finish<'a>(
+    decoder: impl AnimationDecoder<'a>,
+    (width, height): (u32, u32),
+    loop_count: LoopCount,
+    meta: Meta,
+) -> Result<Animation, DecodeError> {
+    checked_dimensions(width, height)?;
+    let transform = meta.profile.as_deref().and_then(IccTransform::from_profile);
+    let mut animation = Animation {
+        width,
+        height,
+        frames: Vec::new(),
+        loop_count,
+        truncated: false,
+    };
+    let mut budget = 0usize;
+    for frame in decoder.into_frames() {
+        let frame = frame?;
+        let bytes = frame.buffer().as_raw().len();
+        if animation.frames.len() >= MAX_ANIM_FRAMES || budget + bytes > MAX_ANIM_BYTES {
+            animation.truncated = true;
+            break;
+        }
+        budget += bytes;
+        let (numer, denom) = frame.delay().numer_denom_ms();
+        let mut image = DynamicImage::ImageRgba8(frame.into_buffer());
+        if let Some(orientation) = meta.orientation {
+            image.apply_orientation(orientation);
+        }
+        let image = image.into_rgba8();
+        (animation.width, animation.height) = image.dimensions();
+        let mut rgba = image.into_raw();
+        if let Some(transform) = &transform {
+            transform.map_rgba(&mut rgba);
+        }
+        animation.frames.push(AnimFrame {
+            rgba,
+            delay_ms: numer / denom.max(1),
+        });
+    }
+    if animation.frames.is_empty() {
+        return Err(DecodeError::Malformed("animation without frames"));
+    }
+    Ok(animation)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image_decode::icc::synthetic_srgb_profile;
+    use crate::image_decode::icc::{self, synthetic_srgb_profile};
     use crate::image_decode::{decode_animation, decode_gif, decode_image, decode_png};
 
     fn crc32(parts: &[&[u8]]) -> u32 {

@@ -33,7 +33,7 @@ fn root() -> Option<PathBuf> {
 /// The content address of `text`.
 #[must_use]
 pub fn id_of(text: &str) -> String {
-    let mut id = crate::tokens::sha256::hex_digest(text.as_bytes());
+    let mut id = lumen_common::hash::sha256_hex(text.as_bytes());
     id.truncate(ID_CHARS);
     id
 }

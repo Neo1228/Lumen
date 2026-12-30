@@ -7,7 +7,8 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
-use super::{TokenEncoding, base64};
+use super::TokenEncoding;
+use lumen_common::base64;
 
 /// A parsed mergeable-rank table.
 #[derive(Debug)]
@@ -25,7 +26,8 @@ impl BpeVocab {
                 continue;
             }
             let (token, rank) = line.split_once(' ').ok_or("vocab line has no rank")?;
-            let bytes = base64::decode(token.trim())?;
+            let bytes = base64::decode_checked(token.trim())
+                .map_err(|_error| "vocab token is not base64")?;
             let rank: u32 = rank
                 .trim()
                 .parse()
@@ -541,30 +543,6 @@ fn scan_o200k_whitespace(text: &str, start: usize) -> usize {
 mod tests {
     use super::*;
 
-    fn b64_encode(bytes: &[u8]) -> String {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let a = chunk[0];
-            let b = *chunk.get(1).unwrap_or(&0);
-            let c = *chunk.get(2).unwrap_or(&0);
-            out.push(ALPHABET[(a >> 2) as usize] as char);
-            out.push(ALPHABET[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
-            if chunk.len() > 1 {
-                out.push(ALPHABET[(((b & 0x0f) << 2) | (c >> 6)) as usize] as char);
-            } else {
-                out.push('=');
-            }
-            if chunk.len() > 2 {
-                out.push(ALPHABET[(c & 0x3f) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-        out
-    }
-
     /// A hand-made vocabulary with all 256 byte tokens plus a few merges. The merge ranks are
     /// ordered so `he -> hel -> hell -> hello` and ` hello` form one token.
     fn fixture_text() -> String {
@@ -591,7 +569,7 @@ mod tests {
         entries.dedup_by(|a, b| a.0 == b.0);
         let mut out = String::new();
         for (bytes, rank) in entries {
-            out.push_str(&b64_encode(&bytes));
+            out.push_str(&base64::encode(&bytes));
             out.push(' ');
             out.push_str(&rank.to_string());
             out.push('\n');
@@ -636,13 +614,13 @@ mod tests {
         // concatenation is rank 258, so the piece ends as one token `abc`.
         let mut text = String::new();
         for b in 0..=255u16 {
-            text.push_str(&b64_encode(&[b as u8]));
+            text.push_str(&base64::encode(&[b as u8]));
             text.push(' ');
             text.push_str(&b.to_string());
             text.push('\n');
         }
         for (token, rank) in [("bc", 256u32), ("ab", 257), ("abc", 258)] {
-            text.push_str(&b64_encode(token.as_bytes()));
+            text.push_str(&base64::encode(token.as_bytes()));
             text.push(' ');
             text.push_str(&rank.to_string());
             text.push('\n');
@@ -652,13 +630,13 @@ mod tests {
         // Without the `abc` rank the two merges cannot recombine.
         let mut without_abc = String::new();
         for b in 0..=255u16 {
-            without_abc.push_str(&b64_encode(&[b as u8]));
+            without_abc.push_str(&base64::encode(&[b as u8]));
             without_abc.push(' ');
             without_abc.push_str(&b.to_string());
             without_abc.push('\n');
         }
         for (token, rank) in [("bc", 256u32), ("ab", 257)] {
-            without_abc.push_str(&b64_encode(token.as_bytes()));
+            without_abc.push_str(&base64::encode(token.as_bytes()));
             without_abc.push(' ');
             without_abc.push_str(&rank.to_string());
             without_abc.push('\n');

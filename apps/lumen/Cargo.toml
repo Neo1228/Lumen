@@ -15,7 +15,7 @@ categories = ["gui", "development-tools"]
 workspace = true
 
 [features]
-# `ssh` enables `lumen remote` (russh + aws-lc: ~30 s of the cold build).
+# `ssh` enables `lumen remote` (russh on ring).
 default = ["ssh"]
 ssh = ["lumen-cli/ssh"]
 

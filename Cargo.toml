@@ -103,6 +103,11 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 # glyphon 0.12.0 (crates.io) pins wgpu 30; this is its "Upgrade wgpu to 31" commit (main, 2026-12-07). Return to the registry release once 0.13 ships.
 glyphon = { git = "https://github.com/grovesNL/glyphon", rev = "8c1c2abdac42b08a4d835022809cd0be13d7fe06" }
 png = "0.18.1"
+# Image decoding for the viewers: only the formats they open, no rayon. `moxcms` maps embedded ICC profiles.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+moxcms = "0.8"
+# SIMD fuzzy match behind Quick Open.
+frizbee = "0.13"
 pollster = "1.0.3"
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 roxmltree = "0.21.3"
@@ -148,7 +153,8 @@ accesskit = "0.25.2"
 accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06"] }
 rand = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util"] }
-russh = "0.67.1"
+# `ring` as the one crypto library (rustls and rcgen already build it); the rest are russh's defaults.
+russh = { version = "0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1"] }
 toml_edit = "0.25.22"
 
 # Dependencies (wgpu, cosmic-text, png, ...) dominate debug runtime; optimise them while keeping
