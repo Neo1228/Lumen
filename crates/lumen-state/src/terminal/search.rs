@@ -416,20 +416,26 @@ impl State {
         search.all_hits = all_hits;
         search.all_current = chosen_all;
         if jump || select_all.is_some() {
-            if let Some(hit) = chosen_hit {
-                if let Some(session) = self.terms.term.session.as_mut() {
-                    session.reveal_line(hit.hit.line);
-                    let total = session.history_len() + usize::from(session.rows());
-                    search.from_bottom = total.saturating_sub(hit.hit.line);
-                }
-            } else if let Some(index) = local_current
-                && let Some(line) = search.matches.get(index).map(|hit| hit.line)
-                && let Some(session) = self.terms.term.session.as_mut()
-            {
-                session.reveal_line(line);
+            self.reveal_search_hit(chosen_hit, local_current);
+        }
+    }
+
+    /// Scroll to the chosen hit and remember how far it is from the bottom.
+    fn reveal_search_hit(&mut self, chosen_hit: Option<SearchHit>, local_current: Option<usize>) {
+        let search = &mut self.terms.term.search;
+        if let Some(hit) = chosen_hit {
+            if let Some(session) = self.terms.term.session.as_mut() {
+                session.reveal_line(hit.hit.line);
                 let total = session.history_len() + usize::from(session.rows());
-                search.from_bottom = total.saturating_sub(line);
+                search.from_bottom = total.saturating_sub(hit.hit.line);
             }
+        } else if let Some(index) = local_current
+            && let Some(line) = search.matches.get(index).map(|hit| hit.line)
+            && let Some(session) = self.terms.term.session.as_mut()
+        {
+            session.reveal_line(line);
+            let total = session.history_len() + usize::from(session.rows());
+            search.from_bottom = total.saturating_sub(line);
         }
     }
 
