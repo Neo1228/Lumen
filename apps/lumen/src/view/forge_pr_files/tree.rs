@@ -394,7 +394,7 @@ fn tree_filter_row(state: &State, (width, filter_h): (f32, f32), key_prefix: &st
         )
         .border(divider(), 1.0)
     });
-    
+
     row()
         .size(Size::Fixed(width), Size::Fixed(filter_h))
         .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))

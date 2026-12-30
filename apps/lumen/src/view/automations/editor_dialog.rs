@@ -276,7 +276,6 @@ fn editor_footer(state: &State, dialog_w: f32, footer_h: f32) -> El {
         note_w,
         17.0,
     );
-    
 
     row()
         .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))

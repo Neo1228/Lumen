@@ -101,7 +101,12 @@ pub(super) fn pairing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     rows
 }
 
-pub(super) fn push_paired_device_rows(rows: &mut Vec<El>, state: &State, cols: SettingsCols, kp: &str) {
+pub(super) fn push_paired_device_rows(
+    rows: &mut Vec<El>,
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+) {
     let mobile = state.settings_ui().mobile();
     rows.push(settings_group_marker(""));
     let device_count = mobile.devices().len();
