@@ -159,7 +159,7 @@ pub use crate::forge_pages::{
 pub use crate::git::{
     ChangeScope, InspectorTab, NoticeKind, PrimaryKind, ROW_H, ReviewNotes, SECTION_H, ScmAction,
     ScmBusy, ScmConfirm, ScmField, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow,
-    ScmState, ScopeFiles,
+    ScmState, ScopeFiles, SecretStop, StopKind,
 };
 pub use crate::git::{OperationKind, OperationStep, ScmDepth};
 pub use crate::history::{HistoryRange, HistoryRow};

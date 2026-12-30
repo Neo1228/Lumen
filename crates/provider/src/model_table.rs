@@ -13,6 +13,9 @@ pub const MIN_OUTPUT_RESERVE: usize = 1_024;
 /// Largest output reserve, in tokens.
 pub const MAX_OUTPUT_RESERVE: usize = 8_192;
 
+use lumen_core::pricing::{self, names_model as names};
+pub use lumen_core::pricing::{ModelPricing, PRICES_CHECKED};
+
 use crate::types::ProviderError;
 
 /// Tokenizer family used by the in-tree estimator.
@@ -37,118 +40,6 @@ impl ModelFamily {
     }
 }
 
-/// The day the prices below were last read from the vendors' pages (`YYYY-MM-DD`).
-pub const PRICES_CHECKED: &str = "2026-12-28";
-
-/// Prices in USD per million tokens.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ModelPricing {
-    pub input_per_mtok: f64,
-    pub cached_input_per_mtok: f64,
-    pub output_per_mtok: f64,
-    /// Price of writing the prompt cache; zero means writes cost the input rate.
-    pub cache_write_per_mtok: f64,
-    /// A higher rate for every token of a request whose prompt is longer than a threshold.
-    pub long_context: Option<LongContext>,
-}
-
-/// Every rate of a request is multiplied once its prompt (input plus cache reads and writes) is
-/// longer than `above_tokens`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LongContext {
-    pub above_tokens: u64,
-    pub multiplier: f64,
-}
-
-impl ModelPricing {
-    pub const fn new(
-        input_per_mtok: f64,
-        cached_input_per_mtok: f64,
-        output_per_mtok: f64,
-    ) -> Self {
-        Self {
-            input_per_mtok,
-            cached_input_per_mtok,
-            output_per_mtok,
-            cache_write_per_mtok: 0.0,
-            long_context: None,
-        }
-    }
-
-    /// The same prices, multiplied for a prompt longer than `above_tokens`.
-    #[must_use]
-    pub(crate) const fn with_long_context(self, above_tokens: u64, multiplier: f64) -> Self {
-        Self {
-            long_context: Some(LongContext {
-                above_tokens,
-                multiplier,
-            }),
-            ..self
-        }
-    }
-
-    /// The rates that apply to a request with `prompt_tokens` of prompt.
-    fn for_prompt(&self, prompt_tokens: u64) -> Self {
-        match self.long_context {
-            Some(long) if prompt_tokens > long.above_tokens => Self {
-                input_per_mtok: self.input_per_mtok * long.multiplier,
-                cached_input_per_mtok: self.cached_input_per_mtok * long.multiplier,
-                output_per_mtok: self.output_per_mtok * long.multiplier,
-                cache_write_per_mtok: self.cache_write_per_mtok * long.multiplier,
-                long_context: None,
-            },
-            _ => *self,
-        }
-    }
-
-    /// The same prices with a surcharge for cache writes.
-    #[must_use]
-    pub(crate) const fn with_cache_write(self, cache_write_per_mtok: f64) -> Self {
-        Self {
-            cache_write_per_mtok,
-            ..self
-        }
-    }
-
-    /// True when the table has a price for this model.
-    pub fn is_priced(&self) -> bool {
-        self.input_per_mtok > 0.0 || self.cached_input_per_mtok > 0.0 || self.output_per_mtok > 0.0
-    }
-
-    /// [`Self::cost_usd`] for a report that also says how many of the input tokens were written
-    /// to the prompt cache.
-    pub(crate) fn cost_usd_with_cache_write(
-        &self,
-        input_tokens: u64,
-        cached_input_tokens: u64,
-        cache_write_tokens: u64,
-        output_tokens: u64,
-    ) -> f64 {
-        let rates = self.for_prompt(input_tokens);
-        let cached = cached_input_tokens.min(input_tokens);
-        let written = cache_write_tokens.min(input_tokens - cached);
-        let premium = if rates.cache_write_per_mtok > 0.0 {
-            rates.cache_write_per_mtok - rates.input_per_mtok
-        } else {
-            0.0
-        };
-        rates.cost_usd(input_tokens, cached_input_tokens, output_tokens)
-            + written as f64 * premium / 1_000_000.0
-    }
-
-    /// Cost of one usage report. `input_tokens` is the total prompt tokens including `cached`;
-    /// cached reads are billed at the cached rate and the remainder at the input rate.
-    pub fn cost_usd(&self, input_tokens: u64, cached_input_tokens: u64, output_tokens: u64) -> f64 {
-        let rates = self.for_prompt(input_tokens);
-        let cached = cached_input_tokens.min(input_tokens);
-        let uncached = input_tokens.saturating_sub(cached);
-        let per_million = |tokens: u64, price: f64| tokens as f64 * price / 1_000_000.0;
-        per_million(uncached, rates.input_per_mtok)
-            + per_million(cached, rates.cached_input_per_mtok)
-            + per_million(output_tokens, rates.output_per_mtok)
-    }
-}
-
 /// One model's table facts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelInfo {
@@ -157,41 +48,7 @@ pub struct ModelInfo {
     pub pricing: ModelPricing,
 }
 
-const DEEPSEEK_PRICING: ModelPricing = ModelPricing::new(0.28, 0.028, 0.42);
-const ERGO_PRICING: ModelPricing = ModelPricing::new(0.35, 0.035, 0.90);
 const UNPRICED: ModelPricing = ModelPricing::new(0.0, 0.0, 0.0);
-
-/// OpenAI list prices (standard tier, short context) of the models that bill cache writes.
-/// GPT-5.5 and earlier have no write charge and are not listed.
-const GPT_MODELS: [(&str, ModelPricing); 11] = [
-    ("gpt-6-3-astra", gpt(8.0, 0.40, 40.0)),
-    ("gpt-6-2-astra", gpt(8.0, 0.40, 40.0)),
-    ("gpt-6-2-sol", gpt(2.0, 0.10, 10.0)),
-    ("gpt-6-1-sol", gpt(2.0, 0.10, 10.0)),
-    ("gpt-6-1-terra", gpt(1.0, 0.05, 5.0)),
-    ("gpt-6-astra", gpt(10.0, 1.0, 50.0)),
-    ("gpt-6-sol", gpt(2.0, 0.20, 10.0)),
-    ("gpt-6-luna", gpt(0.10, 0.01, 0.50)),
-    ("gpt-5-6-sol", gpt(5.0, 0.50, 30.0)),
-    ("gpt-5-6-terra", gpt(2.0, 0.20, 12.0)),
-    ("gpt-5-6-luna", gpt(0.20, 0.02, 1.20)),
-];
-
-/// Gemini list prices (standard tier, paid); 3.8 Flash at the rate that starts
-/// 2027-01-01. The two 2.5 names route to Gemini 3 models at those rates since 2026-12-01.
-/// The API reports no cache writes.
-const GEMINI_MODELS: [(&str, ModelPricing); 9] = [
-    ("gemini-4-carbon", ModelPricing::new(4.0, 0.20, 20.0)),
-    ("gemini-4-neon", ModelPricing::new(3.0, 0.15, 15.0)),
-    ("gemini-4-hydrogen", ModelPricing::new(1.50, 0.075, 7.50)),
-    ("gemini-helium", ModelPricing::new(1.50, 0.075, 7.50)),
-    ("gemini-3-8-flash", ModelPricing::new(1.50, 0.15, 7.50)),
-    ("gemini-3-5-flash-lite", ModelPricing::new(0.30, 0.03, 2.50)),
-    ("gemini-2-5-pro", ModelPricing::new(1.50, 0.15, 7.50)),
-    // Still served under its own name; its price is not in this table.
-    ("gemini-2-5-flash-lite", UNPRICED),
-    ("gemini-2-5-flash", ModelPricing::new(0.30, 0.03, 2.50)),
-];
 
 /// Claude models Anthropic's own API no longer serves: `(id, retired on, replacement)`. Other
 /// platforms set their own dates.
@@ -257,11 +114,6 @@ pub(crate) fn model_error(error: ProviderError, provider: &str, model: &str) -> 
     }
 }
 
-/// Both vendors bill a cache write at 1.25 times the input rate.
-const fn gpt(input: f64, cached: f64, output: f64) -> ModelPricing {
-    ModelPricing::new(input, cached, output).with_cache_write(input * 1.25)
-}
-
 /// How a Claude model takes thinking and effort on the Messages API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClaudeThinking {
@@ -279,7 +131,6 @@ pub(crate) enum ClaudeThinking {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ClaudeModel {
     id: &'static str,
-    pricing: ModelPricing,
     /// Context window in tokens on Anthropic's API.
     window: usize,
     pub(crate) thinking: ClaudeThinking,
@@ -289,13 +140,11 @@ pub(crate) struct ClaudeModel {
 
 const fn claude(
     id: &'static str,
-    (input, cached, output): (f64, f64, f64),
     thinking: ClaudeThinking,
     preserved_thinking: bool,
 ) -> ClaudeModel {
     ClaudeModel {
         id,
-        pricing: gpt(input, cached, output),
         window: CLAUDE_FULL_WINDOW,
         thinking,
         preserved_thinking,
@@ -311,66 +160,36 @@ impl ClaudeModel {
     const fn window(self, window: usize) -> Self {
         Self { window, ..self }
     }
-
-    const fn long_context(self, above_tokens: u64, multiplier: f64) -> Self {
-        Self {
-            pricing: self.pricing.with_long_context(above_tokens, multiplier),
-            ..self
-        }
-    }
 }
 
-/// Haiku 5.5 is priced at its rate for prompts up to 100,000 tokens, 5x above that.
 /// Models retired on Anthropic's own API stay for the platforms that still serve them.
 const CLAUDE_MODELS: [ClaudeModel; 22] = {
     use ClaudeThinking::{Adaptive, AdaptiveNoXhigh, Budget, BudgetAndEffort};
     [
-        claude("claude-fable-5-2", (8.0, 0.20, 40.0), Adaptive, true),
-        claude("claude-mythos-5-2", (8.0, 0.20, 40.0), Adaptive, true),
-        claude("claude-fable-5-1", (10.0, 0.25, 50.0), Adaptive, true),
-        claude("claude-mythos-5-1", (10.0, 0.25, 50.0), Adaptive, true),
-        claude("claude-fable-5", (10.0, 1.0, 50.0), Adaptive, false).window(500_000),
-        claude("claude-mythos-5", (10.0, 1.0, 50.0), Adaptive, false).window(500_000),
-        claude("claude-opus-5-6", (4.0, 0.20, 20.0), Adaptive, true),
-        claude("claude-opus-5-5", (4.0, 0.20, 20.0), Adaptive, true),
-        claude("claude-opus-5", (5.0, 0.50, 25.0), Adaptive, false),
-        claude("claude-sonnet-5-6", (2.0, 0.10, 10.0), Adaptive, true),
-        claude("claude-sonnet-5-5", (2.0, 0.10, 10.0), Adaptive, true),
-        claude("claude-sonnet-5", (2.0, 0.20, 10.0), Adaptive, false),
-        claude("claude-haiku-5-5", (0.10, 0.01, 0.50), Adaptive, true).long_context(100_000, 5.0),
-        claude("claude-opus-4-8", (5.0, 0.50, 25.0), Adaptive, false),
-        claude("claude-opus-4-7", (5.0, 0.50, 25.0), Adaptive, false),
-        claude("claude-opus-4-6", (5.0, 0.50, 25.0), AdaptiveNoXhigh, false),
-        claude(
-            "claude-sonnet-4-6",
-            (3.0, 0.30, 15.0),
-            AdaptiveNoXhigh,
-            false,
-        ),
-        claude("claude-opus-4-5", (5.0, 0.50, 25.0), BudgetAndEffort, false)
-            .window(CLAUDE_OLD_WINDOW),
-        claude("claude-haiku-4-5", (1.0, 0.10, 5.0), Budget, false).window(CLAUDE_OLD_WINDOW),
-        claude("claude-opus-4-1", (15.0, 1.50, 75.0), Budget, false).window(CLAUDE_OLD_WINDOW),
-        claude("claude-sonnet-4-5", (3.0, 0.30, 15.0), Budget, false).window(CLAUDE_OLD_WINDOW),
-        claude("claude-sonnet-4", (3.0, 0.30, 15.0), Budget, false).window(CLAUDE_OLD_WINDOW),
+        claude("claude-fable-5-2", Adaptive, true),
+        claude("claude-mythos-5-2", Adaptive, true),
+        claude("claude-fable-5-1", Adaptive, true),
+        claude("claude-mythos-5-1", Adaptive, true),
+        claude("claude-fable-5", Adaptive, false).window(500_000),
+        claude("claude-mythos-5", Adaptive, false).window(500_000),
+        claude("claude-opus-5-6", Adaptive, true),
+        claude("claude-opus-5-5", Adaptive, true),
+        claude("claude-opus-5", Adaptive, false),
+        claude("claude-sonnet-5-6", Adaptive, true),
+        claude("claude-sonnet-5-5", Adaptive, true),
+        claude("claude-sonnet-5", Adaptive, false),
+        claude("claude-haiku-5-5", Adaptive, true),
+        claude("claude-opus-4-8", Adaptive, false),
+        claude("claude-opus-4-7", Adaptive, false),
+        claude("claude-opus-4-6", AdaptiveNoXhigh, false),
+        claude("claude-sonnet-4-6", AdaptiveNoXhigh, false),
+        claude("claude-opus-4-5", BudgetAndEffort, false).window(CLAUDE_OLD_WINDOW),
+        claude("claude-haiku-4-5", Budget, false).window(CLAUDE_OLD_WINDOW),
+        claude("claude-opus-4-1", Budget, false).window(CLAUDE_OLD_WINDOW),
+        claude("claude-sonnet-4-5", Budget, false).window(CLAUDE_OLD_WINDOW),
+        claude("claude-sonnet-4", Budget, false).window(CLAUDE_OLD_WINDOW),
     ]
 };
-
-/// Whether `id` (lower case, dots as dashes) names the model `name`, not a later one whose name
-/// starts the same way.
-fn names(id: &str, name: &str) -> bool {
-    id.match_indices(name).any(|(at, _)| {
-        let rest = &id[at + name.len()..];
-        match rest.strip_prefix('-') {
-            // A release date names the same model; a further version number does not.
-            Some(more) => {
-                let digits = more.bytes().take_while(u8::is_ascii_digit).count();
-                digits == 0 || digits >= 8
-            }
-            None => !rest.starts_with(|next: char| next.is_ascii_alphanumeric()),
-        }
-    })
-}
 
 fn normalized(id: &str) -> String {
     id.to_ascii_lowercase().replace('.', "-")
@@ -380,11 +199,6 @@ fn normalized(id: &str) -> String {
 pub(crate) fn claude_model(id: &str) -> Option<&'static ClaudeModel> {
     let id = normalized(id);
     CLAUDE_MODELS.iter().find(|model| names(&id, model.id))
-}
-
-/// The price of a Claude id: its own row, else the newest model of its line.
-fn claude_pricing(id: &str) -> ModelPricing {
-    claude_row(id).map_or(UNPRICED, |model| model.pricing)
 }
 
 /// The row of a Claude id: its own, else the newest model of its line.
@@ -439,16 +253,18 @@ pub fn family_for(provider: &str, id: &str) -> ModelFamily {
 pub fn model_info(provider: &str, id: &str) -> ModelInfo {
     let lower = id.to_ascii_lowercase();
     let family = family_for(provider, id);
+    let is_claude =
+        matches!(lower.as_str(), "opus" | "sonnet" | "fable") || lower.contains("claude");
+    // A Claude id the table lacks costs what the newest model of its line does.
+    let price = pricing::price(&lower)
+        .or_else(|| pricing::price(claude_row(&lower).filter(|_| is_claude)?.id))
+        .unwrap_or_default();
     let (context_window, pricing) = if lower.contains("deepseek") {
-        (128_000, DEEPSEEK_PRICING)
+        (128_000, price)
     } else if lower.contains("ergo") {
-        (200_000, ERGO_PRICING)
+        (200_000, price)
     } else if lower.contains("gpt-6") || lower.contains("gpt-5.6") {
         let normalized = normalized(&lower);
-        let pricing = GPT_MODELS
-            .iter()
-            .find(|(name, _)| names(&normalized, name))
-            .map_or(UNPRICED, |(_, pricing)| *pricing);
         let window = if normalized.contains("astra") {
             400_000
         } else if normalized.contains("gpt-6") {
@@ -456,17 +272,22 @@ pub fn model_info(provider: &str, id: &str) -> ModelInfo {
         } else {
             DEFAULT_CONTEXT_WINDOW
         };
-        (window, pricing)
-    } else if matches!(lower.as_str(), "opus" | "sonnet" | "fable") || lower.contains("claude") {
+        (window, price)
+    } else if is_claude {
         let window = claude_row(&lower).map_or(CLAUDE_OLD_WINDOW, |model| model.window);
-        (window, claude_pricing(&lower))
+        // A long-prompt tier that starts where the window ends is for the wider window other
+        // agents may ask for; a request of ours never reaches it.
+        let fits = price
+            .long_context
+            .is_some_and(|long| long.above_tokens >= window as u64);
+        let price = if fits {
+            price.without_long_context()
+        } else {
+            price
+        };
+        (window, price)
     } else if lower.contains("gemini") {
-        let normalized = normalized(&lower);
-        let pricing = GEMINI_MODELS
-            .iter()
-            .find(|(name, _)| names(&normalized, name))
-            .map_or(UNPRICED, |(_, pricing)| *pricing);
-        (DEFAULT_CONTEXT_WINDOW, pricing)
+        (DEFAULT_CONTEXT_WINDOW, price)
     } else if crate::registry::table::lookup(provider).is_some_and(|row| row.local) {
         (LOCAL_DEFAULT_CONTEXT_WINDOW, UNPRICED)
     } else if lower.contains("llama") || lower.contains("qwen") || lower.contains("mistral") {
@@ -501,6 +322,8 @@ pub fn input_budget(window_tokens: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use lumen_core::pricing::{DEEPSEEK as DEEPSEEK_PRICING, price as table_price};
+
     use super::*;
 
     #[test]
@@ -687,6 +510,21 @@ mod tests {
         assert!(unknown.contains("gemini-3.8-flash"), "{unknown}");
         assert!(retired_claude("claude-sonnet-4-6").is_none());
         assert!(retired_claude("claude-sonnet-4-20250514").is_some());
+    }
+
+    #[test]
+    fn every_model_chat_prices_is_priced_for_external_usage_too() {
+        for model in CLAUDE_MODELS {
+            let chat = model_info("anthropic", model.id).pricing;
+            assert!(chat.is_priced(), "{}", model.id);
+            // External agents keep the long-prompt tier of the 200k window models.
+            assert_eq!(
+                table_price(model.id).map(ModelPricing::without_long_context),
+                Some(chat.without_long_context()),
+                "{}",
+                model.id
+            );
+        }
     }
 
     #[test]

@@ -36,7 +36,7 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 | Default shell | `$SHELL` → account shell (`dscl`) → `/bin/zsh` → `/bin/bash` → `/bin/sh`. Starts as a login shell (`-l`) | `$SHELL` → account shell (`/etc/passwd`) → `/bin/bash` → `/bin/sh` | `%COMSPEC%`, else `powershell.exe` |
 | Foreground-busy tab close | PTY process group leader | PTY process group leader | not detected (never busy) |
 | Process tree kill | `ps` snapshot + process-group `kill` | same | `taskkill /T /F` |
-| Trash | `~/.Trash` | XDG `Trash/files` | none |
+| Trash | `~/.Trash` | XDG `Trash/files` | Recycle Bin |
 | Font scan cache | used | scan only | scan only |
 | Dock/taskbar badge | AppKit `dockTile` label | Unity `LauncherEntry` signal over `gdbus` or `dbus-send`; only docks that implement it show a count | not available (needs shell overlay API) |
 | Rounded borderless window | used (transparent surface + shape pass) | not implemented | not implemented |
@@ -81,7 +81,7 @@ Windows and Linux keep the in-window bar (and the command palette); no native me
 - `lumen serve` holds an exclusive advisory lock on `<data dir>/serve.lock` for its lifetime. A second daemon exits with an error.
 - `lumen companion` has no extra lock; the port bind guards it.
 - The desktop app holds an advisory OS lock on `desktop.lock` for its lifetime. A later launch with targets queues them in `cli-queue.json` and exits; a later bare launch exits. Concurrent session writers still take `sessions.lock` and merge sessions on save.
-- No signal handler (`unsafe` forbidden, no signal crate). SIGINT/SIGTERM terminate immediately and can lose the last change in the 400 ms debounce window; atomic replace never tears the store. Normal exit flushes on `Drop`.
+- SIGINT, SIGTERM and (on Unix) SIGHUP set a flag (`lumen_core::shutdown`, through `signal-hook`): the desktop app closes its window the usual way and the servers leave their loops, so pending saves are written. A second signal exits at once with status 130, which can lose the last change in the 400 ms debounce window; atomic replace never tears the store.
 
 ## Crash-safe writes
 

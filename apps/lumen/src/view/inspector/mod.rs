@@ -22,6 +22,7 @@ pub(super) mod source_control_menus;
 pub(super) mod source_control_pr;
 pub(super) mod source_control_refs;
 pub(super) mod source_control_scope;
+mod source_control_secrets;
 pub(super) mod source_control_widgets;
 pub(super) mod viewer;
 pub(super) mod viewer_editor;

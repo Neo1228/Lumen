@@ -12,19 +12,13 @@ impl Prefs {
     /// aside so the user's text is not lost to the next save).
     pub(in super::super) fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
-        match crate::persist::read_capped_at(&path, MAX_BYTES) {
-            Ok(text) => match serde_json::from_str::<Self>(&text) {
-                Ok(mut prefs) => {
-                    super::super::window_chrome::apply_legacy_menu_bar(&text, &mut prefs);
-                    prefs
-                }
-                Err(_) => {
+        let mut prefs = match crate::persist::read_capped_at(&path, MAX_BYTES) {
+            Ok(text) => {
+                if serde_json::from_str::<Self>(&text).is_err() {
                     lumen_core::fsutil::preserve_corrupt(&path);
-                    let mut prefs = Self::from_json_keeping_valid_fields(&text);
-                    super::super::window_chrome::apply_legacy_menu_bar(&text, &mut prefs);
-                    prefs
                 }
-            },
+                Self::parse(&text).unwrap_or_default()
+            }
             Err(_) => {
                 // Oversized or unreadable: keep it aside too, a default must not overwrite it.
                 if path.exists() {
@@ -32,7 +26,16 @@ impl Prefs {
                 }
                 Self::default()
             }
-        }
+        };
+        prefs.file = lumen_core::fsutil::SharedFile::read(&path, &prefs);
+        prefs
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let mut prefs = serde_json::from_str::<Self>(text)
+            .unwrap_or_else(|_| Self::from_json_keeping_valid_fields(text));
+        super::super::window_chrome::apply_legacy_menu_bar(text, &mut prefs);
+        Some(prefs)
     }
 
     /// Rebuild the preferences from a file that does not parse as a whole: every field that is
@@ -60,10 +63,20 @@ impl Prefs {
         serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default()
     }
 
-    pub(in super::super) fn save(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-        lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
+    /// Write the settings, keeping what other windows changed since they were last read.
+    pub(in super::super) fn save(&mut self, dir: &Path) -> Result<(), String> {
+        let mut file = std::mem::take(&mut self.file);
+        let saved = file.save(&dir.join(FILE), MAX_BYTES, self, Self::parse);
+        self.file = file;
+        saved.map_err(|err| err.to_string())
+    }
+
+    /// Take over what another window saved; true when something changed.
+    pub(in super::super) fn refresh(&mut self, dir: &Path) -> bool {
+        let mut file = std::mem::take(&mut self.file);
+        let changed = file.refresh(&dir.join(FILE), MAX_BYTES, self, Self::parse);
+        self.file = file;
+        changed
     }
 
     #[must_use]

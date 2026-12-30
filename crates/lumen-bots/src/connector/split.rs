@@ -1,9 +1,13 @@
 //! Cutting replies to a service's message limit, and streaming agent output as it grows.
 
+use lumen_common::secrets::scan::redact_certain;
+
 /// Split `text` into pieces of at most `limit` characters, cutting at a blank line, a line end
 /// or a space when one is near the end of the piece. Never splits inside a character.
 #[must_use]
 pub fn split_message(text: &str, limit: usize) -> Vec<String> {
+    // Every reply leaves through here: keys and webhook addresses never do.
+    let text = &*redact_certain(text, "[redacted]");
     let limit = limit.max(1);
     let mut pieces = Vec::new();
     let mut rest = text.trim_end();
@@ -94,6 +98,13 @@ impl Streamer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reply_never_carries_a_key() {
+        let key = format!("glpat-{}", "Ab3Cd5Ef7Gh9Jk2Lm4Np6");
+        let sent = split_message(&format!("use {key} here"), 100).join("");
+        assert_eq!(sent, "use [redacted] here");
+    }
 
     #[test]
     fn short_text_is_one_piece() {

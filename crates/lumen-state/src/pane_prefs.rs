@@ -89,10 +89,29 @@ impl PanePrefs {
         lumen_integrations::browser::set_shared_profile(self.browser_profile_new_tabs == 0);
     }
 
-    fn save(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-        lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
+    /// Hand the settings that live outside this record to their owners.
+    pub(crate) fn apply_runtime(&self, dir: &Path) {
+        lumen_provider::set_shared_processes(self.mcp_share_process);
+        lumen_provider::set_deferred_mcp_tools(self.mcp_defer_tools);
+        self.apply_browser_runtime();
+        self.apply_http_proxy();
+        self.sync_emulator_settings(dir);
+    }
+
+    /// Write the settings, keeping what other windows changed since they were last read.
+    pub(crate) fn save(&mut self, dir: &Path) -> Result<(), String> {
+        let mut file = std::mem::take(&mut self.file);
+        let saved = file.save(&dir.join(FILE), MAX_BYTES, self, Self::parse);
+        self.file = file;
+        saved.map_err(|err| err.to_string())
+    }
+
+    /// Take over what another window saved; true when something changed.
+    pub(crate) fn refresh(&mut self, dir: &Path) -> bool {
+        let mut file = std::mem::take(&mut self.file);
+        let changed = file.refresh(&dir.join(FILE), MAX_BYTES, self, Self::parse);
+        self.file = file;
+        changed
     }
 
     /// The permission `agent` launches with.

@@ -13,7 +13,7 @@ use crate::status::StatusMessage;
 use crate::types::PickerKind;
 use crate::util::truncate_output;
 
-pub(super) const RECENT_WORKSPACES_MAX: usize = 12;
+pub(crate) const RECENT_WORKSPACES_MAX: usize = 12;
 
 /// Bound for `/run` and `!cmd` shell commands.
 const LOCAL_COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
@@ -21,6 +21,7 @@ const LOCAL_COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 impl State {
     pub(crate) fn remember_workspace(&mut self, path: &Path) {
         let text = path.to_string_lossy().into_owned();
+        self.store.session_sync.adopted_recent.remove(&text);
         self.ws.recent_workspaces.retain(|entry| entry != &text);
         self.ws.recent_workspaces.insert(0, text);
         self.ws.recent_workspaces.truncate(RECENT_WORKSPACES_MAX);

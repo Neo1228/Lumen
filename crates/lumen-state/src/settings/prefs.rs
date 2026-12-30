@@ -18,6 +18,7 @@ use lumen_i18n::Arg;
 pub use lumen_platform::NotifySound;
 
 mod model;
+mod shared;
 mod state_setters;
 mod store;
 mod types;

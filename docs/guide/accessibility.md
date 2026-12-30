@@ -31,7 +31,7 @@ Text that a control already names (the "Send" painted on the Send button, a row'
 | Increment, Decrement | Steps sliders and counters |
 | Scroll Left, Scroll Right, Set Scroll Offset | Scrolls horizontal strips |
 
-Vertical scroll requests from assistive technology are not carried out yet; move with the keyboard or the scroll wheel.
+Vertical scroll requests from assistive technology page the chat only; elsewhere move with the keyboard or the scroll wheel.
 
 ## Dialogs and focus
 

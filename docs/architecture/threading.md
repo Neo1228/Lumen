@@ -115,6 +115,6 @@ Caret blink is a runtime timer independent of state polling. With no timers, the
 ## Shutdown and contention
 
 - Normal exit (`Drop`) flushes pending session saves.
-- No signal handler is installed (`unsafe` forbidden, no signal crate). SIGINT/SIGTERM terminate immediately, so the last change in the 400 ms desktop debounce window can be lost. Atomic replace keeps the store consistent.
+- SIGINT, SIGTERM and SIGHUP set a flag that the tick and server loops poll, so they exit normally and flush. A second signal ends the process at once and can lose the last change in the 400 ms desktop debounce window; atomic replace keeps the store consistent.
 - `lumen serve` holds one advisory lock on `<data dir>/serve.lock` for its lifetime; a second daemon exits with a clear error.
 - The desktop app allows multiple processes. Concurrent writers take `sessions.lock` and merge sessions on save, so they do not overwrite each other's turns.

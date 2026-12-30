@@ -150,6 +150,12 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Editor,
+        "save-before-turn",
+        "Save files before sending",
+        "unsaved dirty buffers agent turn",
+    ),
+    entry(
+        P::Editor,
         "trim-trailing",
         "Trim trailing whitespace",
         "spaces tabs save",

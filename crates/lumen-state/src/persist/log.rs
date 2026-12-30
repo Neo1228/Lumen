@@ -138,6 +138,7 @@ pub(super) fn apply_delta(base: &mut Persisted, delta: Delta) -> bool {
     base.split_ratio = rest.split_ratio;
     base.dock = rest.dock;
     base.split_diff = rest.split_diff;
+    base.split_editor = rest.split_editor;
     base.approval = rest.approval;
     base.focus = rest.focus;
     base.viewer_path = rest.viewer_path;

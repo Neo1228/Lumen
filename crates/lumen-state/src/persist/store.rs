@@ -157,6 +157,9 @@ pub(crate) struct Store<'a, S> {
     /// The diff a split pane shows, so the pane comes back with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) split_diff: Option<crate::panes::SplitDiff>,
+    /// The editor's split pane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) split_editor: Option<crate::editor::SplitRecord>,
     #[serde(default)]
     pub(crate) approval: Cow<'a, str>,
     #[serde(default)]

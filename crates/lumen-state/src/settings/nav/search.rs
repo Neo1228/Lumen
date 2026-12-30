@@ -89,6 +89,19 @@ pub(super) fn rank_in(text: &str, term: &str) -> Option<u32> {
     None
 }
 
+/// The better rank of `term` against a text in English and as the screen shows it.
+fn rank_either(texts: &[String; 2], term: &str) -> Option<u32> {
+    texts.iter().filter_map(|text| rank_in(text, term)).min()
+}
+
+/// `text` in English and in the current language, lowercased.
+fn both(text: &str) -> [String; 2] {
+    [
+        text.to_lowercase(),
+        lumen_i18n::tr_source(text).to_lowercase(),
+    ]
+}
+
 /// Whether the pane draws the row of `anchor`: sound rows need a sound player, the unread badge
 /// does not exist on Windows, and the permission row needs a system page to open.
 pub(super) fn row_shown(anchor: &str, sound_ok: bool, os: lumen_i18n::DesktopOs) -> bool {
@@ -110,12 +123,41 @@ pub fn settings_row_shown(anchor: &str) -> bool {
     )
 }
 
+/// The score and best tier of `entry` when it matches every one of `terms`.
+fn match_entry(entry: &SettingsEntry, terms: &[String]) -> Option<(u32, SettingsMatch)> {
+    let title = both(entry.title);
+    let section = both(entry.pane.title());
+    let description = both(entry.pane.description().unwrap_or(""));
+    let keywords = entry.keywords.to_lowercase();
+    let mut score = 0;
+    let mut best = SettingsMatch::Keyword;
+    for term in terms {
+        let (rank, tier) = rank_either(&title, term)
+            .map(|r| (r, SettingsMatch::Title))
+            .or_else(|| rank_either(&section, term).map(|r| (10 + r, SettingsMatch::Section)))
+            .or_else(|| {
+                (term.chars().count() >= 3)
+                    .then(|| rank_either(&description, term))
+                    .flatten()
+                    .map(|r| (20 + r, SettingsMatch::Description))
+            })
+            .or_else(|| rank_in(&keywords, term).map(|r| (30 + r, SettingsMatch::Keyword)))?;
+        score += rank;
+        best = best.min(tier);
+    }
+    Some((score, best))
+}
+
+fn terms_of(query: &str) -> Vec<String> {
+    query.split_whitespace().map(str::to_lowercase).collect()
+}
+
 /// Entries matching every word of `query`, best first. Tiers: title, then section (the pane
 /// name), then the pane description, then keywords; inside a tier an exact word beats a prefix,
 /// a prefix beats a substring, and a small typo ranks last. Hits are grouped by pane, the pane
 /// holding the best hit first.
 pub fn search_settings(query: &str, shortcuts_available: bool) -> Vec<SettingsHit> {
-    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let terms = terms_of(query);
     if terms.is_empty() {
         return Vec::new();
     }
@@ -129,32 +171,7 @@ pub fn search_settings(query: &str, shortcuts_available: bool) -> Vec<SettingsHi
         if !row_shown(entry.anchor, sound_ok, lumen_i18n::DesktopOs::current()) {
             continue;
         }
-        let title = entry.title.to_lowercase();
-        let section = entry.pane.title().to_lowercase();
-        let description = entry.pane.description().unwrap_or("").to_lowercase();
-        let keywords = entry.keywords.to_lowercase();
-        let mut score = 0;
-        let mut best = SettingsMatch::Keyword;
-        let mut all = true;
-        for term in &terms {
-            let hit = rank_in(&title, term)
-                .map(|r| (r, SettingsMatch::Title))
-                .or_else(|| rank_in(&section, term).map(|r| (10 + r, SettingsMatch::Section)))
-                .or_else(|| {
-                    (term.chars().count() >= 3)
-                        .then(|| rank_in(&description, term))
-                        .flatten()
-                        .map(|r| (20 + r, SettingsMatch::Description))
-                })
-                .or_else(|| rank_in(&keywords, term).map(|r| (30 + r, SettingsMatch::Keyword)));
-            let Some((rank, tier)) = hit else {
-                all = false;
-                break;
-            };
-            score += rank;
-            best = best.min(tier);
-        }
-        if all {
+        if let Some((score, best)) = match_entry(entry, &terms) {
             scored.push((score, index, best, entry));
         }
     }
@@ -179,4 +196,40 @@ pub fn search_settings(query: &str, shortcuts_available: bool) -> Vec<SettingsHi
         .into_iter()
         .map(|(_, _, matched, entry)| SettingsHit { entry, matched })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_entry_is_found_by_the_title_its_language_shows() {
+        let before = lumen_i18n::current();
+        for language in lumen_i18n::Language::ALL {
+            lumen_i18n::set_current(language);
+            for entry in SETTINGS_ENTRIES.iter() {
+                for shown in [entry.title, entry.pane.title()] {
+                    let query = lumen_i18n::tr_source(shown);
+                    assert!(
+                        match_entry(entry, &terms_of(&query)).is_some(),
+                        "{}: {query:?} does not find {}",
+                        language.code(),
+                        entry.title
+                    );
+                }
+            }
+        }
+        // And the search itself lists such a row.
+        lumen_i18n::set_current(lumen_i18n::Language::Ja);
+        let entry = &SETTINGS_ENTRIES[0];
+        let shown = lumen_i18n::tr_source(entry.title);
+        assert_ne!(shown, entry.title, "the title is translated");
+        assert!(
+            search_settings(&shown, true)
+                .iter()
+                .any(|hit| hit.entry.anchor == entry.anchor),
+            "{shown}"
+        );
+        lumen_i18n::set_current(before);
+    }
 }

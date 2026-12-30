@@ -6,19 +6,24 @@ impl PanePrefs {
     pub(crate) fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
         let mut prefs: Self = match crate::persist::read_capped_at(&path, MAX_BYTES) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
-                lumen_core::fsutil::preserve_corrupt(&path);
-                Self::from_json_keeping_valid_fields(&text)
-            }),
+            Ok(text) => {
+                if serde_json::from_str::<Self>(&text).is_err() {
+                    lumen_core::fsutil::preserve_corrupt(&path);
+                }
+                Self::parse(&text).unwrap_or_default()
+            }
             Err(_) => Self::default(),
         };
-        prefs.migrate_agent_ids();
-        lumen_provider::set_shared_processes(prefs.mcp_share_process);
-        lumen_provider::set_deferred_mcp_tools(prefs.mcp_defer_tools);
-        prefs.apply_browser_runtime();
-        prefs.apply_http_proxy();
-        prefs.sync_emulator_settings(dir);
+        prefs.file = lumen_core::fsutil::SharedFile::read(&path, &prefs);
+        prefs.apply_runtime(dir);
         prefs
+    }
+
+    pub(super) fn parse(text: &str) -> Option<Self> {
+        let mut prefs: Self = serde_json::from_str(text)
+            .unwrap_or_else(|_| Self::from_json_keeping_valid_fields(text));
+        prefs.migrate_agent_ids();
+        Some(prefs)
     }
 
     /// Rebuild the prefs from a file that does not parse as a whole: every field that is valid on

@@ -108,7 +108,7 @@ mod slash_paths;
 mod split_panes;
 mod state_ops_off_thread;
 mod status_lint;
-mod support;
+pub(crate) mod support;
 mod tab_invariants;
 mod terminal_panes;
 mod terminal_park;

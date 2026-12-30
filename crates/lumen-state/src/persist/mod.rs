@@ -18,12 +18,13 @@ mod journal;
 mod log;
 mod read;
 mod save;
+mod shared;
 mod store;
 mod writer;
 mod ws_state;
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -101,6 +102,12 @@ pub(super) struct SessionSync {
     pub(super) read: Option<ExternalRead>,
     /// What `read` runs (replaced by tests with a gated reader).
     pub(super) reader: fn(&Path) -> Option<Persisted>,
+    /// The fields windows share, as the store last held them.
+    shared: shared::SharedFields,
+    /// Those of the write in flight.
+    writing_shared: Option<shared::SharedFields>,
+    /// Recent folders only another window has opened; that window offers them to phones.
+    pub(crate) adopted_recent: HashSet<String>,
 }
 
 impl Default for SessionSync {
@@ -111,6 +118,9 @@ impl Default for SessionSync {
             last_poll: None,
             read: None,
             reader: read_persisted,
+            shared: shared::SharedFields::default(),
+            writing_shared: None,
+            adopted_recent: HashSet::new(),
         }
     }
 }
@@ -473,6 +483,8 @@ impl State {
             let buffers = persisted.open_buffers;
             self.seed_restore_buffers(buffers, cursor);
         }
+        self.restore_split_editor(persisted.split_editor);
+        self.store.session_sync.shared = shared::SharedFields::of(self);
         // v0 -> v1 migration: assign stable ids + parent links when missing.
         self.chats.assign_missing_ids();
         true

@@ -7,7 +7,9 @@ pub use lumen_common::fs_atomic::{
     write_private_with_parents,
 };
 pub use lumen_common::proc::is_executable;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+
+use serde_json::Value;
 
 /// Path of the copy kept for an unreadable store (`automations.json` -> `automations.json.corrupt`).
 pub fn corrupt_copy_path(path: &Path) -> PathBuf {
@@ -106,6 +108,148 @@ pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     }
     #[cfg(not(unix))]
     std::fs::create_dir_all(dir)
+}
+
+/// Three-way merge of two JSON objects by top-level key: `mine` where it differs from `base`
+/// (a removed key counts), otherwise `disk`.
+#[must_use]
+pub fn merge_keys(base: &Value, mine: &Value, disk: Value) -> Value {
+    let (Value::Object(mine), Value::Object(mut merged)) = (mine, disk) else {
+        return mine.clone();
+    };
+    let base = base.as_object();
+    let removed = base.into_iter().flat_map(|base| base.keys());
+    for key in mine.keys().chain(removed) {
+        let value = mine.get(key);
+        if value == base.and_then(|base| base.get(key)) {
+            continue;
+        }
+        match value {
+            Some(value) => merged.insert(key.clone(), value.clone()),
+            None => merged.remove(key),
+        };
+    }
+    Value::Object(merged)
+}
+
+/// How long a save waits for another window to finish writing the same file.
+const SHARED_LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// What one window remembers of a settings file that other windows write too, so that a save
+/// keeps their changes. Kept inside the settings value; it never takes part in comparisons.
+#[derive(Clone, Debug, Default)]
+pub struct SharedFile {
+    /// The settings as this window last read or wrote them.
+    base: Value,
+    /// Modification time and length of the file then.
+    stamp: Option<(SystemTime, u64)>,
+}
+
+impl PartialEq for SharedFile {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for SharedFile {}
+
+fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+/// The object stored at `path`; `None` when there is none to merge with.
+fn stored_object(path: &Path, cap: u64) -> Option<Value> {
+    let parse = |bytes: &[u8]| {
+        serde_json::from_slice::<Value>(bytes)
+            .ok()
+            .filter(Value::is_object)
+    };
+    match load_store(path, cap, parse) {
+        Loaded::Ok(value) => Some(value),
+        // A damaged file was copied aside by the read.
+        Loaded::Missing | Loaded::Corrupt => None,
+    }
+}
+
+impl SharedFile {
+    /// Remember `value`, just read from `path`.
+    #[must_use]
+    pub fn read<T: serde::Serialize>(path: &Path, value: &T) -> Self {
+        Self {
+            base: serde_json::to_value(value).unwrap_or_default(),
+            stamp: file_stamp(path),
+        }
+    }
+
+    /// Write `mine` to `path` under its lock, merged with what other windows wrote since the
+    /// last read. `mine` becomes the merged settings, parsed by `parse` from their JSON.
+    ///
+    /// # Errors
+    /// The folder, the lock or the file cannot be written.
+    pub fn save<T: serde::Serialize>(
+        &mut self,
+        path: &Path,
+        cap: u64,
+        mine: &mut T,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut lock_path = path.as_os_str().to_owned();
+        lock_path.push(".lock");
+        let _lock = FileLock::acquire(Path::new(&lock_path), SHARED_LOCK_WAIT)
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::WouldBlock))?;
+        if let Some(disk) = stored_object(path, cap) {
+            self.adopt(mine, disk, parse)?;
+        }
+        write_atomic(path, serde_json::to_string_pretty(mine)?)?;
+        *self = Self::read(path, mine);
+        Ok(())
+    }
+
+    /// Take over what another window wrote since the last read. True when `mine` changed.
+    pub fn refresh<T: serde::Serialize>(
+        &mut self,
+        path: &Path,
+        cap: u64,
+        mine: &mut T,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> bool {
+        let stamp = file_stamp(path);
+        if stamp == self.stamp {
+            return false;
+        }
+        self.stamp = stamp;
+        let Some(disk) = stored_object(path, cap) else {
+            return false;
+        };
+        self.adopt(mine, disk, parse).unwrap_or(false)
+    }
+
+    /// Merge `disk` into `mine`; the disk version becomes the new base, so an unwritten change
+    /// stays one.
+    fn adopt<T: serde::Serialize>(
+        &mut self,
+        mine: &mut T,
+        disk: Value,
+        parse: impl FnOnce(&str) -> Option<T>,
+    ) -> std::io::Result<bool> {
+        let current = serde_json::to_value(&*mine)?;
+        let merged = merge_keys(&self.base, &current, disk.clone());
+        self.base = disk;
+        if merged == current {
+            return Ok(false);
+        }
+        match parse(&merged.to_string()) {
+            Some(value) => {
+                *mine = value;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
 }
 
 /// Exclusive cross-process lock: an OS file lock on `path`. The operating system releases it when
@@ -234,6 +378,38 @@ mod tests {
             .unwrap();
         assert!(FileLock::acquire(&path, Duration::from_millis(40)).is_none());
         drop(held);
+    }
+
+    #[test]
+    fn a_save_keeps_what_another_window_changed() {
+        use std::collections::BTreeMap;
+        type Settings = BTreeMap<String, u32>;
+        let dir = temp("shared");
+        let path = dir.join("s.json");
+        let parse = |text: &str| serde_json::from_str::<Settings>(text).ok();
+        let start: Settings = [("a", 1), ("b", 1), ("c", 1)]
+            .map(|(key, value)| (key.to_owned(), value))
+            .into();
+        write_atomic(&path, serde_json::to_string(&start).unwrap()).unwrap();
+        let (mut first, mut second) = (start.clone(), start);
+        let mut first_file = SharedFile::read(&path, &first);
+        let mut second_file = SharedFile::read(&path, &second);
+        first.insert("a".to_owned(), 2);
+        first.remove("c");
+        first_file.save(&path, 1024, &mut first, parse).unwrap();
+        second.insert("b".to_owned(), 3);
+        second_file.save(&path, 1024, &mut second, parse).unwrap();
+        let both: Settings = [("a".to_owned(), 2), ("b".to_owned(), 3)].into();
+        assert_eq!(second, both);
+        assert!(first_file.refresh(&path, 1024, &mut first, parse));
+        assert_eq!(first, both);
+        assert!(!first_file.refresh(&path, 1024, &mut first, parse));
+        // The same key: the last writer wins.
+        first.insert("a".to_owned(), 7);
+        first_file.save(&path, 1024, &mut first, parse).unwrap();
+        second.insert("a".to_owned(), 9);
+        second_file.save(&path, 1024, &mut second, parse).unwrap();
+        assert_eq!(second.get("a"), Some(&9));
     }
 
     #[test]

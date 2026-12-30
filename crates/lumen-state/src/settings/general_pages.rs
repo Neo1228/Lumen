@@ -17,6 +17,8 @@ use super::{SettingsField, SettingsUi};
 use crate::State;
 use crate::status::StatusMessage;
 
+mod file;
+
 const FILE: &str = "general.json";
 /// Larger than any real file; anything bigger is treated as damaged.
 const MAX_BYTES: u64 = 256 * 1024;
@@ -89,6 +91,9 @@ pub(crate) struct GeneralFile {
     open_in: Option<Vec<AppEntry>>,
     open_in_default: String,
     open_in_by_workspace: BTreeMap<String, String>,
+    /// The file as this window last saw it; other windows write it too.
+    #[serde(skip)]
+    pub(crate) file: lumen_core::fsutil::SharedFile,
 }
 
 impl Default for GeneralFile {
@@ -102,33 +107,12 @@ impl Default for GeneralFile {
             open_in: None,
             open_in_default: String::new(),
             open_in_by_workspace: BTreeMap::new(),
+            file: Default::default(),
         }
     }
 }
 
 impl GeneralFile {
-    pub(crate) fn load(dir: &Path) -> Self {
-        let path = dir.join(FILE);
-        let mut file: Self = match crate::persist::read_capped_at(&path, MAX_BYTES) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
-                lumen_core::fsutil::preserve_corrupt(&path);
-                Self::default()
-            }),
-            Err(_) => Self::default(),
-        };
-        file.workspace_dir = placement::normalize_dir(&file.workspace_dir).unwrap_or_default();
-        let mut visibility = file.visibility();
-        visibility.sanitize();
-        file.set_visibility(&visibility);
-        file
-    }
-
-    fn save(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-        lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
-    }
-
     /// Git settings once had a second worktree location. Its "app data" choice becomes the
     /// workspace folder, so both ways of creating a worktree use one place.
     pub(crate) fn adopt_worktree_location(

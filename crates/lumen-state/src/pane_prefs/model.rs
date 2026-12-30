@@ -201,6 +201,11 @@ pub struct PanePrefs {
     pub final_newline: bool,
     /// Strip spaces and tabs at line ends on save.
     pub trim_trailing_whitespace: bool,
+    /// Write unsaved buffers when a message is sent, so the agent reads what is on screen.
+    pub save_before_turn: bool,
+    /// The file as this window last saw it; other windows write it too.
+    #[serde(skip)]
+    pub(crate) file: lumen_core::fsutil::SharedFile,
 }
 
 impl Default for PanePrefs {
@@ -307,6 +312,8 @@ impl Default for PanePrefs {
             remove_fillers: true,
             final_newline: false,
             trim_trailing_whitespace: false,
+            save_before_turn: true,
+            file: Default::default(),
         }
     }
 }

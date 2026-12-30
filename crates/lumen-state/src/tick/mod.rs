@@ -151,6 +151,7 @@ impl State {
             self.host.external.last_queue_poll = Some(self.store.clock.now());
             changed |= self.poll_cli_queue();
             changed |= self.windows_tick();
+            changed |= self.poll_shared_settings();
         }
         if !self.chat.context.compacting
             && !self.chat.turn.queue.is_empty()

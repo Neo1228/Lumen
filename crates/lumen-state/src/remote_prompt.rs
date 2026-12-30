@@ -95,7 +95,7 @@ impl State {
     pub(crate) fn phone_workspaces(&self) -> Vec<serde_json::Value> {
         let mut seen: Vec<String> = vec![self.ws.cwd.to_string_lossy().into_owned()];
         for recent in &self.ws.recent_workspaces {
-            if !seen.contains(recent) {
+            if !seen.contains(recent) && !self.store.session_sync.adopted_recent.contains(recent) {
                 seen.push(recent.clone());
             }
         }

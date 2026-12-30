@@ -158,6 +158,9 @@ pub struct WorkflowPrefs {
     pub pr_auto_refresh: String,
     /// Repository roots hidden from the sidebar.
     pub hidden_repositories: Vec<String>,
+    /// The file as this window last saw it; other windows write it too.
+    #[serde(skip)]
+    pub(crate) file: lumen_core::fsutil::SharedFile,
 }
 
 /// Background fetch intervals offered in Settings, in minutes (0 is off).
@@ -201,6 +204,7 @@ impl Default for WorkflowPrefs {
             archive_merged_workspaces: false,
             pr_auto_refresh: "default".to_owned(),
             hidden_repositories: Vec::new(),
+            file: Default::default(),
         }
     }
 }
@@ -241,19 +245,35 @@ fn method_id(method: MergeMethod) -> &'static str {
 impl WorkflowPrefs {
     fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
-        match crate::persist::read_capped_at(&path, MAX_BYTES) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
+        let mut prefs: Self = match crate::persist::read_capped_at(&path, MAX_BYTES) {
+            Ok(text) => Self::parse(&text).unwrap_or_else(|| {
                 lumen_core::fsutil::preserve_corrupt(&path);
                 Self::default()
             }),
             Err(_) => Self::default(),
-        }
+        };
+        prefs.file = lumen_core::fsutil::SharedFile::read(&path, &prefs);
+        prefs
     }
 
-    pub(super) fn save(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-        lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
+    fn parse(text: &str) -> Option<Self> {
+        serde_json::from_str(text).ok()
+    }
+
+    /// Write the settings, keeping what other windows changed since they were last read.
+    pub(super) fn save(&mut self, dir: &Path) -> Result<(), String> {
+        let mut file = std::mem::take(&mut self.file);
+        let saved = file.save(&dir.join(FILE), MAX_BYTES, self, Self::parse);
+        self.file = file;
+        saved.map_err(|err| err.to_string())
+    }
+
+    /// Take over what another window saved; true when something changed.
+    pub(super) fn refresh(&mut self, dir: &Path) -> bool {
+        let mut file = std::mem::take(&mut self.file);
+        let changed = file.refresh(&dir.join(FILE), MAX_BYTES, self, Self::parse);
+        self.file = file;
+        changed
     }
 
     /// Task source the Tasks page starts on.

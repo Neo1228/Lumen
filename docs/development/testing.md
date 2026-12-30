@@ -131,7 +131,7 @@ Deterministic seeded loops and adversarial inputs, with no external property-tes
 | Streams | CRLF, multiline data, UTF-8 split across writes, invalid UTF-8 line, mid-stream reset, missing `[DONE]` |
 | Render and UI | 100k-node scene, 100k-deep chain layout and drop, NaN/negative sizes and radii, 10k emoji/CJK/ZWJ clusters, oversized snapshot |
 | Storage | Corrupt store recovery, external process merge, missing cold spill, large stream parse |
-| Files and paths | Symlink, parent traversal, outside-workspace rejection; `authorized_keys` newline and duplicate boundaries |
+| Files and paths | Symlink, parent traversal, outside-workspace rejection; `authorized_keys` permissions and unsupported options |
 | Time zones and words | TZif overflow, UAX #29 word and grapheme movement |
 
 ## Opt-in real-tool tests

@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::hub::{EventKind, Hub};
 use crate::runner::{HISTORY_TURNS, Turn};
 
 const TURN_MAX_CHARS: usize = 8000;
@@ -42,10 +43,45 @@ pub(crate) fn load(path: &Path) -> Vec<Turn> {
     turns
 }
 
+/// [`append`], saying in the bot's activity log when the history could not be saved.
+pub(crate) fn record(hub: &Hub, bot: &str, path: &Path, user: &str, assistant: &str, now: u64) {
+    if let Err(err) = append(path, user, assistant, now) {
+        let path = path.display();
+        hub.note(
+            bot,
+            EventKind::Error,
+            format!("chat history not saved, {path} is left as it is: {err}"),
+        );
+    }
+}
+
+/// [`record`] an answer given now.
+pub(crate) fn record_reply(hub: &Hub, bot: &str, path: &Path, user: &str, assistant: &str) {
+    let now = lumen_core::timeutil::now_secs();
+    record(hub, bot, path, user, assistant, now);
+}
+
+/// The log as it is now; only a missing one is empty. A log that cannot be read whole is an
+/// error, so that nothing is written over it.
+fn existing(path: &Path) -> std::io::Result<String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(err),
+    };
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        serde_json::from_str::<Line>(line)?;
+    }
+    Ok(text)
+}
+
 /// Append one exchange to the log, trimming old lines.
-pub(crate) fn append(path: &Path, user: &str, assistant: &str, now: u64) {
+///
+/// # Errors
+/// The log could not be read or written; it is left as it was.
+pub(crate) fn append(path: &Path, user: &str, assistant: &str, now: u64) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent)?;
     }
     let lines: Vec<String> = [("user", user), ("assistant", assistant)]
         .iter()
@@ -59,13 +95,13 @@ pub(crate) fn append(path: &Path, user: &str, assistant: &str, now: u64) {
             .ok()
         })
         .collect();
-    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let existing = existing(path)?;
     let mut all: Vec<&str> = existing.lines().collect();
     all.extend(lines.iter().map(String::as_str));
     let skip = all.len().saturating_sub(FILE_MAX_LINES);
     let mut out = all[skip..].join("\n");
     out.push('\n');
-    let _ = lumen_core::fsutil::write_atomic(path, out);
+    lumen_core::fsutil::write_atomic(path, out)
 }
 
 /// What a conversation log says at a glance.
@@ -129,8 +165,8 @@ mod tests {
         let dir = TestDir::new("chatlog");
         let path = dir.join("chats/c.jsonl");
         assert!(load(&path).is_empty());
-        append(&path, "hi", "hello", 1);
-        append(&path, "again", "yes", 2);
+        append(&path, "hi", "hello", 1).expect("log");
+        append(&path, "again", "yes", 2).expect("log");
         let turns = load(&path);
         assert_eq!(turns.len(), 4);
         assert!(!turns[0].assistant && turns[1].assistant);
@@ -143,7 +179,7 @@ mod tests {
         let dir = TestDir::new("chatlog-cap");
         let path = dir.join("c.jsonl");
         for n in 0..30 {
-            append(&path, &format!("q{n}"), &format!("a{n}"), n);
+            append(&path, &format!("q{n}"), &format!("a{n}"), n).expect("log");
         }
         let turns = load(&path);
         assert!(turns.len() <= HISTORY_TURNS);
@@ -156,7 +192,7 @@ mod tests {
         let dir = TestDir::new("chatlog-summary");
         let path = dir.join("c.jsonl");
         assert_eq!(summary(&path), None);
-        append(&path, "Flaky login test", "\n## Retried twice\nmore", 7);
+        append(&path, "Flaky login test", "\n## Retried twice\nmore", 7).expect("log");
         let found = summary(&path).unwrap_or_default();
         assert_eq!(found.title, "Flaky login test");
         assert_eq!(found.preview, "Retried twice");
@@ -164,10 +200,21 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_log_is_never_written_over() {
+        let dir = TestDir::new("chatlog-damaged");
+        let path = dir.join("c.jsonl");
+        for damaged in [&b"\xff\n"[..], b"{\"role\":\"us"] {
+            std::fs::write(&path, damaged).expect("damaged");
+            assert!(append(&path, "hi", "hello", 1).is_err());
+            assert_eq!(std::fs::read(&path).expect("kept"), damaged);
+        }
+    }
+
+    #[test]
     fn an_empty_reply_is_not_logged() {
         let dir = TestDir::new("chatlog-empty");
         let path = dir.join("c.jsonl");
-        append(&path, "hi", "  ", 1);
+        append(&path, "hi", "  ", 1).expect("log");
         assert_eq!(load(&path).len(), 1);
     }
 
@@ -175,11 +222,11 @@ mod tests {
     fn a_log_is_replaced_whole_and_never_rewritten_in_place() {
         let dir = TestDir::new("chatlog-atomic");
         let path = dir.join("c.jsonl");
-        append(&path, "one", "two", 1);
+        append(&path, "one", "two", 1).expect("log");
         let before = std::fs::read_to_string(&path).expect("log");
         let witness = dir.join("witness");
         std::fs::hard_link(&path, &witness).expect("link");
-        append(&path, "three", "four", 2);
+        append(&path, "three", "four", 2).expect("log");
         assert_eq!(std::fs::read_to_string(&witness).expect("old"), before);
         assert_eq!(load(&path).len(), 4);
     }

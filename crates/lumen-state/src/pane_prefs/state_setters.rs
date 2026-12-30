@@ -17,15 +17,8 @@ impl State {
 
     pub(crate) fn edit_pane_prefs(&mut self, edit: impl FnOnce(&mut PanePrefs)) {
         edit(&mut self.fleet.agent_launch.prefs);
-        lumen_provider::set_shared_processes(self.fleet.agent_launch.prefs.mcp_share_process);
-        lumen_provider::set_deferred_mcp_tools(self.fleet.agent_launch.prefs.mcp_defer_tools);
-        self.fleet.agent_launch.prefs.apply_http_proxy();
         let data_dir = self.fleet.agent_launch.data_dir.clone();
-        self.fleet
-            .agent_launch
-            .prefs
-            .sync_emulator_settings(&data_dir);
-        self.fleet.agent_launch.prefs.apply_browser_runtime();
+        self.fleet.agent_launch.prefs.apply_runtime(&data_dir);
         self.save_pane_prefs();
     }
 
