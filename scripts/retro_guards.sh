@@ -93,6 +93,9 @@ for error in errors:
 sys.exit(1 if errors else 0)
 PY
 
+# 4. The release workflow keeps signing secrets step-scoped and cannot publish past the gate.
+ruby scripts/ci/release_workflow_check.rb || FAIL=1
+
 if [ "$REMOTE" = 1 ]; then
   git fetch --quiet origin main || fail "cannot fetch origin/main"
   branch="$(git rev-parse --abbrev-ref HEAD)"

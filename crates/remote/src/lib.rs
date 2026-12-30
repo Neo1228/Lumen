@@ -27,7 +27,7 @@ use std::sync::mpsc as std_mpsc;
 use thiserror::Error;
 use tokio::sync::mpsc as tokio_mpsc;
 
-pub use files::{add_authorized_key, ensure_host_key, ensure_password_file, load_authorized_keys};
+pub use files::{ensure_host_key, ensure_password_file, load_authorized_keys};
 pub use server::serve_blocking;
 
 /// The exec command of a desktop workspace connection.

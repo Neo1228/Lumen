@@ -15,7 +15,7 @@ use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::auth::AuthData;
-use crate::server::{Limits, accept_loop};
+use crate::server::{Limits, MAX_CHANNELS, accept_loop, server_config};
 use crate::{PtySize, RemoteChannel};
 
 fn block_on(future: impl Future<Output = ()>) {
@@ -52,18 +52,25 @@ async fn start(limits: Limits, password: &str) -> SocketAddr {
     start_with_seen(limits, password).await.0
 }
 
-async fn start_with_seen(limits: Limits, password: &str) -> (SocketAddr, Arc<Mutex<SeenSession>>) {
+/// Start the server on a loopback port with `on_session` as the application.
+async fn serve(
+    limits: Limits,
+    password: &str,
+    on_session: crate::server::SessionFactory,
+) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let host_key =
         russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
-    let config = Arc::new(russh::server::Config {
-        keys: vec![host_key],
-        auth_rejection_time: Duration::from_millis(10),
-        auth_rejection_time_initial: Some(Duration::from_millis(0)),
-        ..Default::default()
-    });
+    let mut config = server_config(host_key);
+    config.auth_rejection_time = Duration::from_millis(10);
+    let config = Arc::new(config);
     let auth = AuthData::new(Vec::new(), Some(password.to_string()));
+    tokio::spawn(accept_loop(listener, config, auth, on_session, limits));
+    addr
+}
+
+async fn start_with_seen(limits: Limits, password: &str) -> (SocketAddr, Arc<Mutex<SeenSession>>) {
     let seen = Arc::new(Mutex::new(SeenSession::default()));
     let seen_by_session = Arc::clone(&seen);
     let on_session: crate::server::SessionFactory = Arc::new(move |channel: RemoteChannel| {
@@ -85,8 +92,7 @@ async fn start_with_seen(limits: Limits, password: &str) -> (SocketAddr, Arc<Mut
             }
         });
     });
-    tokio::spawn(accept_loop(listener, config, auth, on_session, limits));
-    (addr, seen)
+    (serve(limits, password, on_session).await, seen)
 }
 
 async fn connect(addr: SocketAddr) -> client::Handle<AcceptAll> {
@@ -220,6 +226,86 @@ async fn a_client_that_never_authenticates_is_dropped_after_the_pre_auth_timeout
         session.channel_open_session().await.is_ok(),
         "the pre-auth timer killed an authenticated session"
     );
+}
+
+#[test]
+fn input_past_the_receive_window_keeps_flowing() {
+    block_on(input_past_the_receive_window_keeps_flowing_body());
+}
+
+/// The SSH receive window is 2 MiB: more than 4 MiB arrives only if the server keeps refilling it.
+///
+/// The application answers each mebibyte with one byte and the client waits for it. An echo of
+/// everything would have both ends writing in bulk at once: a `russh` client does not read while
+/// its own write is blocked, unlike the `ssh` program.
+async fn input_past_the_receive_window_keeps_flowing_body() {
+    const STEP: usize = 1024 * 1024;
+    const STEPS: usize = 5;
+    let on_session: crate::server::SessionFactory = Arc::new(|channel: RemoteChannel| {
+        std::thread::spawn(move || {
+            let (mut received, mut answered) = (0, 0);
+            while let Ok(bytes) = channel.input.recv() {
+                received += bytes.len();
+                while received >= (answered + 1) * STEP {
+                    answered += 1;
+                    if channel.output.blocking_send(b".".to_vec()).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+    });
+    let addr = serve(Limits::default(), "pw", on_session).await;
+    let mut session = connect(addr).await;
+    assert!(
+        session
+            .authenticate_password("me", "pw")
+            .await
+            .unwrap()
+            .success()
+    );
+    let mut channel = session.channel_open_session().await.unwrap();
+    channel.request_shell(true).await.unwrap();
+    let chunk = vec![b'a'; 32 * 1024];
+    let mut answered = 0;
+    let _ = tokio::time::timeout(Duration::from_secs(60), async {
+        for step in 1..=STEPS {
+            for _ in 0..STEP / chunk.len() {
+                channel.data(&chunk[..]).await.unwrap();
+            }
+            while answered < step {
+                match channel.wait().await {
+                    Some(ChannelMsg::Data { data }) => answered += data.len(),
+                    Some(_) => {}
+                    None => return,
+                }
+            }
+        }
+    })
+    .await;
+    assert_eq!(answered, STEPS, "input stalled");
+}
+
+#[test]
+fn one_connection_cannot_open_channels_without_limit() {
+    block_on(one_connection_cannot_open_channels_without_limit_body());
+}
+
+async fn one_connection_cannot_open_channels_without_limit_body() {
+    let addr = start(Limits::default(), "pw").await;
+    let mut session = connect(addr).await;
+    assert!(
+        session
+            .authenticate_password("me", "pw")
+            .await
+            .unwrap()
+            .success()
+    );
+    let mut open = Vec::new();
+    for _ in 0..MAX_CHANNELS {
+        open.push(session.channel_open_session().await.unwrap());
+    }
+    assert!(session.channel_open_session().await.is_err());
 }
 
 #[test]

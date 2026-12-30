@@ -4,6 +4,7 @@
     reason = "a failed unwrap is a failed test"
 )]
 
+use lumen_common::fs_atomic::write_private;
 use lumen_common::testutil::TestDir;
 use std::fs;
 
@@ -11,7 +12,7 @@ use russh::keys::{Algorithm, PrivateKey};
 
 use crate::auth::AuthData;
 use crate::server::{InputFate, forward_input};
-use crate::{add_authorized_key, ensure_host_key, ensure_password_file, load_authorized_keys};
+use crate::{ensure_host_key, ensure_password_file, load_authorized_keys};
 use lumen_common::secrets::constant_time_eq;
 
 fn random_key() -> PrivateKey {
@@ -65,9 +66,6 @@ fn private_files_are_0600_even_over_a_stale_loose_temp_file() {
     let pw_path = dir.join("remote_password");
     ensure_password_file(&pw_path).unwrap();
     assert_eq!(mode(&pw_path), 0o600);
-    let auth_path = dir.join("authorized_keys");
-    add_authorized_key(&auth_path, random_key().public_key()).unwrap();
-    assert_eq!(mode(&auth_path), 0o600);
 }
 
 #[test]
@@ -75,7 +73,9 @@ fn authorized_keys_roundtrip_and_constant_time_compare() {
     let dir = TestDir::new("authorized");
     let key = random_key();
     let auth_path = dir.join("authorized_keys");
-    add_authorized_key(&auth_path, key.public_key()).unwrap();
+    assert!(load_authorized_keys(&auth_path).unwrap().is_empty());
+    let line = key.public_key().to_openssh().unwrap();
+    write_private(&auth_path, format!("# laptop\n\n{line}").as_bytes()).unwrap();
     let keys = load_authorized_keys(&auth_path).unwrap();
     assert_eq!(keys.len(), 1);
     assert_eq!(keys[0].key_data(), key.public_key().key_data());
@@ -148,11 +148,35 @@ fn keys_with_restrictions_the_server_cannot_enforce_are_not_loaded() {
         "principals=\"alice\"",
         "expiry-time=\"20300101\"",
     ] {
-        fs::write(&path, format!("{options} {line}\n")).unwrap();
+        write_private(&path, format!("{options} {line}\n").as_bytes()).unwrap();
         assert!(
             load_authorized_keys(&path).unwrap().is_empty(),
             "a key with `{options}` would run with more power than its owner allowed"
         );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_authorized_keys_file_others_can_write_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TestDir::new("writable keys");
+    let path = dir.join("authorized_keys");
+    let line = random_key().public_key().to_openssh().unwrap();
+    fs::write(&path, format!("{line}\n")).unwrap();
+    let chmod = |mode| fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+    for loose in [0o620, 0o602, 0o666] {
+        chmod(loose);
+        let err = load_authorized_keys(&path).unwrap_err().to_string();
+        assert!(
+            err.contains("written by other users") && err.contains("run: chmod 600 "),
+            "{err}"
+        );
+    }
+    // Readable by others is fine: public keys are not secrets.
+    for usable in [0o644, 0o600] {
+        chmod(usable);
+        assert_eq!(load_authorized_keys(&path).unwrap().len(), 1);
     }
 }
 
