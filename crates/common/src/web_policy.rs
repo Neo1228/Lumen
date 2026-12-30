@@ -619,6 +619,32 @@ fn squeeze_lines(text: &str) -> String {
     lines.join("\n")
 }
 
+/// Resolver that answers every name with already validated addresses, so a second DNS answer
+/// cannot redirect the connection.
+#[derive(Debug)]
+pub struct PinnedResolver {
+    /// The addresses the URL validation accepted.
+    pub addrs: Vec<SocketAddr>,
+}
+
+impl ureq::unversioned::resolver::Resolver for PinnedResolver {
+    fn resolve(
+        &self,
+        _uri: &ureq::http::Uri,
+        _config: &ureq::config::Config,
+        _timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let mut out = self.empty();
+        for addr in self.addrs.iter().take(16) {
+            out.push(*addr);
+        }
+        if out.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
