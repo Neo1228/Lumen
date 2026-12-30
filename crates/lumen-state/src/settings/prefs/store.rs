@@ -1,6 +1,7 @@
 //! Loading, saving and reading the preferences record.
 
 use super::*;
+use crate::persist::SharedSettings;
 
 pub(super) const FILE: &str = lumen_core::paths::PREFERENCES_FILE;
 
@@ -31,31 +32,8 @@ impl Prefs {
         prefs
     }
 
-    fn parse(text: &str) -> Option<Self> {
-        let mut prefs = serde_json::from_str::<Self>(text)
-            .unwrap_or_else(|_| Self::from_json_keeping_valid_fields(text));
-        super::super::window_chrome::apply_legacy_menu_bar(text, &mut prefs);
-        Some(prefs)
-    }
-
     pub(super) fn from_json_keeping_valid_fields(text: &str) -> Self {
         crate::util::from_json_keeping_valid_fields(text)
-    }
-
-    /// Write the settings, keeping what other windows changed since they were last read.
-    pub(in super::super) fn save(&mut self, dir: &Path) -> Result<(), String> {
-        let mut file = std::mem::take(&mut self.file);
-        let saved = file.save(&dir.join(FILE), MAX_BYTES, self, Self::parse);
-        self.file = file;
-        saved.map_err(|err| err.to_string())
-    }
-
-    /// Take over what another window saved; true when something changed.
-    pub(in super::super) fn refresh(&mut self, dir: &Path) -> bool {
-        let mut file = std::mem::take(&mut self.file);
-        let changed = file.refresh(&dir.join(FILE), MAX_BYTES, self, Self::parse);
-        self.file = file;
-        changed
     }
 
     #[must_use]
@@ -219,5 +197,21 @@ impl Prefs {
             "agent" => self.sound_agent,
             _ => self.sound_turn,
         }
+    }
+}
+
+impl SharedSettings for Prefs {
+    const FILE: &'static str = FILE;
+    const MAX_BYTES: u64 = MAX_BYTES;
+
+    fn shared_file(&mut self) -> &mut lumen_core::fsutil::SharedFile {
+        &mut self.file
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let mut prefs = serde_json::from_str::<Self>(text)
+            .unwrap_or_else(|_| Self::from_json_keeping_valid_fields(text));
+        super::super::window_chrome::apply_legacy_menu_bar(text, &mut prefs);
+        Some(prefs)
     }
 }

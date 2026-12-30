@@ -2,6 +2,7 @@
 //! launches with, which CLI is the default, folder trust, chat resume, account switching and the
 //! pull request defaults. They live in `pane_prefs.json` beside `preferences.json`.
 
+use crate::persist::SharedSettings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -98,22 +99,6 @@ impl PanePrefs {
         self.sync_emulator_settings(dir);
     }
 
-    /// Write the settings, keeping what other windows changed since they were last read.
-    pub(crate) fn save(&mut self, dir: &Path) -> Result<(), String> {
-        let mut file = std::mem::take(&mut self.file);
-        let saved = file.save(&dir.join(FILE), MAX_BYTES, self, Self::parse);
-        self.file = file;
-        saved.map_err(|err| err.to_string())
-    }
-
-    /// Take over what another window saved; true when something changed.
-    pub(crate) fn refresh(&mut self, dir: &Path) -> bool {
-        let mut file = std::mem::take(&mut self.file);
-        let changed = file.refresh(&dir.join(FILE), MAX_BYTES, self, Self::parse);
-        self.file = file;
-        changed
-    }
-
     /// The permission `agent` launches with.
     #[must_use]
     pub fn permission_for(&self, agent: &str) -> AgentPermission {
@@ -159,6 +144,19 @@ pub fn valid_branch_template(text: &str) -> bool {
             && text.chars().all(|c| {
                 c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '{' | '}')
             }))
+}
+
+impl SharedSettings for PanePrefs {
+    const FILE: &'static str = FILE;
+    const MAX_BYTES: u64 = MAX_BYTES;
+
+    fn shared_file(&mut self) -> &mut lumen_core::fsutil::SharedFile {
+        &mut self.file
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        Self::parse(text)
+    }
 }
 
 #[cfg(test)]

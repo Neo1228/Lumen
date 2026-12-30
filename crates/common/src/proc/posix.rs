@@ -118,6 +118,8 @@ fn run_user_shell(
         cmd.process_group(0);
     }
     super::withhold_lumen_secrets(&mut cmd);
+    // These scripts run git on `root`, whatever repository Lumen was started from.
+    super::clear_location_env(&mut cmd);
     super::apply_cwd_env(&mut cmd);
     let child = cmd
         .spawn()
@@ -332,6 +334,7 @@ mod windows {
             .env("MSYS_NO_PATHCONV", "1")
             .env("MSYS2_ARG_CONV_EXCL", "*");
         proc::withhold_lumen_secrets(&mut command);
+        proc::clear_location_env(&mut command);
         let mut child = command
             .spawn()
             .map_err(|err| format!("could not start sh: {err}"))?;

@@ -4,6 +4,7 @@
 mod emulator;
 mod experimental;
 mod general_pages;
+use crate::persist::SharedSettings;
 pub(crate) use general_pages::{folder_chooser, run_folder_chooser};
 mod general_prefs;
 mod integrations;

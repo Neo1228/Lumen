@@ -3,6 +3,7 @@
 //! what it has spent and can be stopped by itself, also while the turn's run is folded.
 
 use crate::theme_tokens::SPACE_MD;
+use lumen_core::pricing::format_usd;
 use std::borrow::Cow;
 
 use lumen_provider::{SUBAGENT_MESSAGE, SUBAGENT_USAGE};
@@ -80,11 +81,7 @@ fn usage_label(tools: &[ToolNote], call: &str) -> Option<String> {
     let output: u64 = parts.next()?.parse().ok()?;
     let cost: f64 = parts.next()?.parse().ok()?;
     let tokens = format_tokens(input.saturating_add(output));
-    let cost = if cost < 0.01 {
-        format!("${cost:.4}") // i18n-ignore
-    } else {
-        format!("${cost:.2}") // i18n-ignore
-    };
+    let cost = format_usd(cost);
     Some(tr_args(
         "chat_agents.subagent.usage",
         &[("tokens", Arg::Str(&tokens)), ("cost", Arg::Str(&cost))],

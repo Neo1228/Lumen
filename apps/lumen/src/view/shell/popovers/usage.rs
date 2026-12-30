@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XL};
+use lumen_core::pricing::format_usd;
 
 // ---- usage ------------------------------------------------------------------------------------
 
@@ -158,7 +159,7 @@ fn spent_lines(state: &State, lines: &mut Vec<UsageLine>) {
             }
             lines.push(UsageLine::Row(
                 tr("shell.popovers.cost"),
-                format!("${:.2}", summary.session_cost),
+                format_usd(summary.session_cost),
                 "usage.session.cost",
             ));
             if !chat.breaks.is_empty() {
@@ -193,7 +194,7 @@ fn spent_lines(state: &State, lines: &mut Vec<UsageLine>) {
             ));
             lines.push(UsageLine::Row(
                 tr("shell.popovers.cost"),
-                format!("${total_cost:.2}"),
+                format_usd(total_cost),
                 "usage.app.cost",
             ));
         }
@@ -359,12 +360,7 @@ fn usage_header(state: &State, total_cost: f64) -> El {
             16.0,
         ))
         .child(spacer())
-        .child(fixed_label(
-            &format!("${total_cost:.2}"), // i18n-ignore
-            FS_TINY,
-            dim(),
-            16.0,
-        ))
+        .child(fixed_label(&format_usd(total_cost), FS_TINY, dim(), 16.0))
         .child(crate::view::widgets::controls::icon_button(
             state,
             IconButtonSpec::new(

@@ -1,7 +1,6 @@
 //! Running git for worktrees, with a deadline and capped output.
 
 use std::cell::RefCell;
-use std::time::Instant;
 
 use super::*;
 
@@ -94,41 +93,23 @@ fn run_git(
     args: &[&str],
     input: Stdio,
 ) -> Result<(Option<i32>, String, String), WorkspaceError> {
-    command
-        .arg("-C")
-        .arg(path)
-        .args(args)
-        .stdin(input)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child =
-        proc::spawn_group(&mut command).map_err(|error| format!("could not run git: {error}"))?;
+    command.arg("-C").arg(path).args(args);
     let limit = if takes_long(args) {
         WRITE_TIMEOUT
     } else {
         GIT_TIMEOUT
     };
-    let (group, long) = (child.id(), limit == WRITE_TIMEOUT);
-    let deadline = Instant::now() + limit;
-    let mut expired = || {
-        let cancelled = long && CANCEL.with_borrow(|cancel| cancel.as_ref().is_some_and(|c| c()));
-        if !cancelled && Instant::now() < deadline {
-            return false;
-        }
-        // Asked to end first: git removes its lock files and half-made folders itself.
-        let _ = proc::end_group(group, None, proc::TERM_GRACE);
-        true
+    let long = limit == WRITE_TIMEOUT;
+    let limits = CaptureLimits {
+        timeout: limit,
+        max_bytes: MAX_GIT_BYTES,
+        grace: GIT_GRACE,
+        timeout_grace: GIT_GRACE,
     };
-    let captured = proc::capture_until(
-        &mut child,
-        CaptureLimits {
-            timeout: limit,
-            max_bytes: MAX_GIT_BYTES,
-            grace: GIT_GRACE,
-            timeout_grace: GIT_GRACE,
-        },
-        &mut expired,
-    );
+    let captured = proc::run_git_bounded(&mut command, input, limits, || {
+        long && CANCEL.with_borrow(|cancel| cancel.as_ref().is_some_and(|c| c()))
+    })
+    .map_err(|error| format!("could not run git: {error}"))?;
     match captured.outcome {
         WaitOutcome::Exited(status) => Ok((
             status.code(),
@@ -200,4 +181,50 @@ pub(super) fn all_or_nothing(
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumen_common::testutil::{TestDir, git as run, rerun_with_env};
+
+    #[test]
+    fn an_ambient_git_dir_does_not_move_the_command_to_another_repository() {
+        let dir = TestDir::with_prefix("lumen-git-dir", "ambient");
+        let (here, other) = (dir.join("here"), dir.join("other"));
+        for repo in [&here, &other] {
+            fs::create_dir_all(repo).expect("folder");
+            run(repo, &["init", "-q"]);
+            run(
+                repo,
+                &[
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@host.invalid",
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "-m",
+                    "one",
+                ],
+            );
+        }
+        fs::write(here.join("only-here"), "x").expect("file");
+        let ambient = other.join(".git");
+        if rerun_with_env(
+            module_path!(),
+            "an_ambient_git_dir_does_not_move_the_command_to_another_repository",
+            &[
+                ("GIT_DIR", ambient.as_os_str()),
+                ("GIT_WORK_TREE", other.as_os_str()),
+                ("LUMEN_TEST_HERE", here.as_os_str()),
+            ],
+        ) {
+            return;
+        }
+        let here = PathBuf::from(proc::login_env::var_os("LUMEN_TEST_HERE").expect("folder"));
+        let (_, out, _) = git(&here, &["status", "--porcelain"]).expect("git");
+        assert_eq!(out, "?? only-here\n");
+    }
 }

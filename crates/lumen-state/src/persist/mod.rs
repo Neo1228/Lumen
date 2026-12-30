@@ -25,6 +25,7 @@ mod store;
 mod writer;
 mod ws_state;
 
+use lumen_core::fsutil::SharedFile;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -684,5 +685,33 @@ impl PersistState {
             save_backoff: Duration::ZERO,
             lock_timeout: STORE_LOCK_TIMEOUT,
         }
+    }
+}
+
+/// A settings file that other windows write too, kept in step through its [`SharedFile`].
+pub(crate) trait SharedSettings: serde::Serialize + Sized {
+    /// The file's name inside the data directory.
+    const FILE: &'static str;
+    /// The largest file that is read.
+    const MAX_BYTES: u64;
+
+    fn shared_file(&mut self) -> &mut SharedFile;
+
+    fn parse(text: &str) -> Option<Self>;
+
+    /// Write the settings, keeping what other windows changed since they were last read.
+    fn save(&mut self, dir: &Path) -> Result<(), String> {
+        let mut file = std::mem::take(self.shared_file());
+        let saved = file.save(&dir.join(Self::FILE), Self::MAX_BYTES, self, Self::parse);
+        *self.shared_file() = file;
+        saved.map_err(|err| err.to_string())
+    }
+
+    /// Take over what another window saved; true when something changed.
+    fn refresh(&mut self, dir: &Path) -> bool {
+        let mut file = std::mem::take(self.shared_file());
+        let changed = file.refresh(&dir.join(Self::FILE), Self::MAX_BYTES, self, Self::parse);
+        *self.shared_file() = file;
+        changed
     }
 }
