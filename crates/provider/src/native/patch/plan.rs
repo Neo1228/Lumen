@@ -223,89 +223,7 @@ pub(super) fn plan_patch(
         }
         // The content the change starts from is the source's; for a rename it lands elsewhere.
         let current = current_content.get(&key).cloned().flatten();
-        let display = &op.path;
-        let next: Option<String> = match &op.kind {
-            OpKind::Unified {
-                hunks,
-                create,
-                delete,
-            } => {
-                if *create {
-                    if current.is_some() {
-                        return Err(unified_error(
-                            display,
-                            "new-file diff targets a file that already exists",
-                        ));
-                    }
-                    let mut out = String::new();
-                    for hunk in hunks {
-                        for line in &hunk.lines {
-                            if line.kind != ChangeKindLine::Removed {
-                                out.push_str(&line.text);
-                                out.push('\n');
-                            }
-                        }
-                    }
-                    Some(out)
-                } else if *delete {
-                    let Some(existing) = current.as_deref() else {
-                        return Err(unified_error(
-                            display,
-                            "delete diff targets a file that does not exist",
-                        ));
-                    };
-                    if hunks.is_empty() {
-                        None
-                    } else {
-                        let remaining = apply_unified_hunks(existing, hunks, display)?;
-                        if remaining.trim().is_empty() {
-                            None
-                        } else {
-                            return Err(unified_error(
-                                display,
-                                "delete hunk does not remove the whole file; regenerate the diff",
-                            ));
-                        }
-                    }
-                } else {
-                    let Some(existing) = current.as_deref() else {
-                        return Err(unified_error(
-                            display,
-                            "file does not exist; use `--- /dev/null` or `*** Add File:` to create it",
-                        ));
-                    };
-                    Some(apply_unified_hunks(existing, hunks, display)?)
-                }
-            }
-            OpKind::Blocks { path, blocks } => {
-                let Some(existing) = current.as_deref() else {
-                    return Err(unified_error(
-                        path,
-                        "file does not exist; use `*** Add File:` or a unified new-file diff to create it",
-                    ));
-                };
-                Some(apply_search_blocks(existing, blocks, path)?)
-            }
-            OpKind::Create { path, content } => {
-                if current.is_some() {
-                    return Err(unified_error(
-                        path,
-                        "file already exists; use an update instead of create",
-                    ));
-                }
-                let mut content = content.clone();
-                if !content.is_empty() && !content.ends_with('\n') {
-                    content.push('\n');
-                }
-                Some(content)
-            }
-            OpKind::Delete { path } => {
-                if current.is_none() {
-                    return Err(unified_error(path, "file does not exist"));
-                }
-                None
-            }
-        };
+        let next = next_content(op, current)?;
         if renames {
             current_content.insert(key, None);
             // A file renamed twice still comes from the one on disk.
@@ -318,11 +236,138 @@ pub(super) fn plan_patch(
         current_content.insert(dest_key, next);
     }
 
+    let (files, preview_files, truncated) = planned_files(&order, states, current_content);
+    if files.is_empty() {
+        return Err("apply_patch: patch makes no changes".into());
+    }
+    // Kept only for a cut preview: the whole change is built from these when someone reads it.
+    let full = if truncated {
+        full_diff(
+            files
+                .iter()
+                .map(|file| Side {
+                    unseen: None,
+                    path: file.state.requested.clone(),
+                    kind: file.state.kind,
+                    before: file.state.original.clone(),
+                    after: file.after.clone(),
+                    before_bytes: file.state.before_bytes.clone(),
+                })
+                .collect(),
+        )
+    } else {
+        FullDiff::default()
+    };
+    Ok(PatchPlan {
+        root: root.to_path_buf(),
+        moves,
+        files,
+        preview: ApprovalPreview {
+            files: preview_files,
+            truncated,
+            full,
+        },
+    })
+}
+
+/// What a file holds after one operation; `None` when it is gone.
+fn next_content(op: &FileOp, current: Option<String>) -> Result<Option<String>, ToolError> {
+    let display = &op.path;
+    Ok(match &op.kind {
+        OpKind::Unified {
+            hunks,
+            create,
+            delete,
+        } => {
+            if *create {
+                if current.is_some() {
+                    return Err(unified_error(
+                        display,
+                        "new-file diff targets a file that already exists",
+                    ));
+                }
+                let mut out = String::new();
+                for hunk in hunks {
+                    for line in &hunk.lines {
+                        if line.kind != ChangeKindLine::Removed {
+                            out.push_str(&line.text);
+                            out.push('\n');
+                        }
+                    }
+                }
+                Some(out)
+            } else if *delete {
+                let Some(existing) = current.as_deref() else {
+                    return Err(unified_error(
+                        display,
+                        "delete diff targets a file that does not exist",
+                    ));
+                };
+                if hunks.is_empty() {
+                    None
+                } else {
+                    let remaining = apply_unified_hunks(existing, hunks, display)?;
+                    if remaining.trim().is_empty() {
+                        None
+                    } else {
+                        return Err(unified_error(
+                            display,
+                            "delete hunk does not remove the whole file; regenerate the diff",
+                        ));
+                    }
+                }
+            } else {
+                let Some(existing) = current.as_deref() else {
+                    return Err(unified_error(
+                        display,
+                        "file does not exist; use `--- /dev/null` or `*** Add File:` to create it",
+                    ));
+                };
+                Some(apply_unified_hunks(existing, hunks, display)?)
+            }
+        }
+        OpKind::Blocks { path, blocks } => {
+            let Some(existing) = current.as_deref() else {
+                return Err(unified_error(
+                    path,
+                    "file does not exist; use `*** Add File:` or a unified new-file diff to create it",
+                ));
+            };
+            Some(apply_search_blocks(existing, blocks, path)?)
+        }
+        OpKind::Create { path, content } => {
+            if current.is_some() {
+                return Err(unified_error(
+                    path,
+                    "file already exists; use an update instead of create",
+                ));
+            }
+            let mut content = content.clone();
+            if !content.is_empty() && !content.ends_with('\n') {
+                content.push('\n');
+            }
+            Some(content)
+        }
+        OpKind::Delete { path } => {
+            if current.is_none() {
+                return Err(unified_error(path, "file does not exist"));
+            }
+            None
+        }
+    })
+}
+
+/// The files that change, with a preview cut to what a card can hold.
+fn planned_files(
+    order: &[String],
+    mut states: HashMap<String, FileState>,
+    mut current_content: HashMap<String, Option<String>>,
+) -> (Vec<PlannedFile>, Vec<PreviewFile>, bool) {
     let mut files = Vec::with_capacity(order.len());
     let mut preview_files = Vec::with_capacity(order.len());
     let mut truncated = false;
     let mut preview_lines = 0usize;
-    for key in &order {
+    for key in order {
         let Some(mut state) = states.remove(key) else {
             continue;
         };
@@ -385,37 +430,7 @@ pub(super) fn plan_patch(
         }
         files.push(entry);
     }
-    if files.is_empty() {
-        return Err("apply_patch: patch makes no changes".into());
-    }
-    // Kept only for a cut preview: the whole change is built from these when someone reads it.
-    let full = if truncated {
-        full_diff(
-            files
-                .iter()
-                .map(|file| Side {
-                    unseen: None,
-                    path: file.state.requested.clone(),
-                    kind: file.state.kind,
-                    before: file.state.original.clone(),
-                    after: file.after.clone(),
-                    before_bytes: file.state.before_bytes.clone(),
-                })
-                .collect(),
-        )
-    } else {
-        FullDiff::default()
-    };
-    Ok(PatchPlan {
-        root: root.to_path_buf(),
-        moves,
-        files,
-        preview: ApprovalPreview {
-            files: preview_files,
-            truncated,
-            full,
-        },
-    })
+    (files, preview_files, truncated)
 }
 
 /// Apply only the selected preview hunks of one file to its original content.

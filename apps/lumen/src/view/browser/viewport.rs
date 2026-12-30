@@ -14,10 +14,74 @@ pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_labe
             .fill(canvas())
             .clip();
     }
+    let content = viewport_content(state, width, height, page_label);
+    let cursor_role = ui.cursor.role();
+    let mut view = col()
+        .key("browser.viewport")
+        .role(cursor_role)
+        .label(tr("browser.browser_page"))
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(canvas())
+        .clip();
+    // One status line at the foot. While a page loads, "Loading <address>" only repeats the
+    // address bar, the progress line and the centred percentage.
+    let note = ui
+        .notice
+        .as_deref()
+        .filter(|note| !note.trim().is_empty())
+        .filter(|note| {
+            !(ui.page.loading && !ui.address.is_empty() && note.contains(ui.address.as_str()))
+        });
+    // The download banner floats over the bottom edge: page text must end above it, since
+    // text of one layer paints over every fill of that layer.
+    view = if ui.download_notice().is_some() {
+        let reserve = if note.is_some() { 64.0 } else { 36.0 };
+        view.child(
+            col()
+                .size(
+                    Size::Fixed(width),
+                    Size::Fixed((height - reserve).max(10.0)),
+                )
+                .clip()
+                .child(content),
+        )
+    } else {
+        view.child(content)
+    };
+    if ui.page.loading {
+        let progress = ui.load_progress.clamp(0.0, 1.0);
+        let filled = (width * progress).max(2.0).min(width);
+        view = view.child(
+            row()
+                .key("browser.progress")
+                .size(Size::Fixed(width), Size::Fixed(2.0))
+                .absolute(0.0, 0.0)
+                .fill(divider())
+                .child(
+                    row()
+                        .size(Size::Fixed(filled), Size::Fixed(2.0))
+                        .fill(accent()),
+                ),
+        );
+    }
+    view = foot_notes(state, view, (width, height), note);
+    if let Some(cursor) = &ui.agent_cursor {
+        view = view.children(agent_cursor_marks(cursor, width, height));
+    }
+    if let Some(prompt) = &ui.prompt {
+        view = view.child(browser_prompt_layer(state, prompt, width, height));
+    }
+    view
+}
+
+/// The page itself, or what stands in for it while there is none.
+fn viewport_content(state: &State, width: f32, height: f32, page_label: &str) -> El {
+    let ui = state.browser();
     let image = decoded_live_frame(ui)
         .or_else(|| ui.screenshot_png.as_deref().and_then(decoded_screenshot));
     let failed = !ui.page.loading && !ui.status.is_connected() && !ui.page.url.trim().is_empty();
-    let content = if ui.prompt.is_some() && image.is_none() {
+    if ui.prompt.is_some() && image.is_none() {
         // Placeholder text would paint through the prompt card.
         col()
             .key("browser.parked")
@@ -134,57 +198,12 @@ pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_labe
                 .fit_content()
                 .height(Size::Fixed(16.0)),
             )
-    };
-    let cursor_role = ui.cursor.role();
-    let mut view = col()
-        .key("browser.viewport")
-        .role(cursor_role)
-        .label(tr("browser.browser_page"))
-        .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(canvas())
-        .clip();
-    // One status line at the foot. While a page loads, "Loading <address>" only repeats the
-    // address bar, the progress line and the centred percentage.
-    let note = ui
-        .notice
-        .as_deref()
-        .filter(|note| !note.trim().is_empty())
-        .filter(|note| {
-            !(ui.page.loading && !ui.address.is_empty() && note.contains(ui.address.as_str()))
-        });
-    // The download banner floats over the bottom edge: page text must end above it, since
-    // text of one layer paints over every fill of that layer.
-    view = if ui.download_notice().is_some() {
-        let reserve = if note.is_some() { 64.0 } else { 36.0 };
-        view.child(
-            col()
-                .size(
-                    Size::Fixed(width),
-                    Size::Fixed((height - reserve).max(10.0)),
-                )
-                .clip()
-                .child(content),
-        )
-    } else {
-        view.child(content)
-    };
-    if ui.page.loading {
-        let progress = ui.load_progress.clamp(0.0, 1.0);
-        let filled = (width * progress).max(2.0).min(width);
-        view = view.child(
-            row()
-                .key("browser.progress")
-                .size(Size::Fixed(width), Size::Fixed(2.0))
-                .absolute(0.0, 0.0)
-                .fill(divider())
-                .child(
-                    row()
-                        .size(Size::Fixed(filled), Size::Fixed(2.0))
-                        .fill(accent()),
-                ),
-        );
     }
+}
+
+/// Composition text, a finished download and the page's notice, stacked at the foot.
+fn foot_notes(state: &State, mut view: El, (width, height): (f32, f32), note: Option<&str>) -> El {
+    let ui = state.browser();
     // One width and one quiet outline for the notes that stack at the page's foot.
     let banner_w = (width - 20.0).clamp(80.0, 440.0);
     if !ui.preedit.is_empty() {
@@ -259,64 +278,69 @@ pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_labe
                 .child(El::text(shown, FS_TINY, muted())),
         );
     }
-    if let Some(cursor) = &ui.agent_cursor {
-        let cx = cursor.x.clamp(0.0, (width - 16.0).max(0.0));
-        let cy = cursor.y.clamp(0.0, (height - 20.0).max(0.0));
-        view = view.child(
-            row()
-                .key("browser.agent_cursor_glow")
-                .size(Size::Fixed(22.0), Size::Fixed(28.0))
-                .absolute((cx - 4.0).max(0.0), (cy - 4.0).max(0.0))
-                .border(accent(), 1.0)
-                .radius(RADIUS_SM)
-                .flash(crate::view::widgets::enter::browser_agent_glow()),
-        );
-        view = view.child(
-            row()
-                .key("browser.agent_cursor")
-                .size(Size::Fixed(14.0), Size::Fixed(20.0))
-                .absolute(cx, cy)
-                .fill(accent())
-                .border(over(crate::view::brand::white(235), accent()), 2.0)
-                .radius(RADIUS_CHIP),
-        );
-        let label_w = (text_width_px(&cursor.label, FS_TINY, false) + 12.0).clamp(36.0, 140.0);
-        let lx = (cx + 16.0).min((width - label_w).max(0.0));
-        let ly = (cy + 14.0).min((height - 20.0).max(0.0));
-        view = view.child(
-            row()
-                .key("browser.agent_cursor_label")
-                .size(Size::Fixed(label_w), Size::Fixed(18.0))
-                .absolute(lx, ly)
-                .fill(t().sidebar)
-                .border(accent(), 1.0)
-                .radius(RADIUS_SM)
-                .align(Align::Center)
-                .justify(Justify::Center)
-                .child(El::text(
-                    fit_text(&cursor.label, FS_TINY, label_w - 8.0, false),
-                    FS_TINY,
-                    fg_text(),
-                )),
-        );
-        if cursor.pulse > 0 {
-            let ring = 22.0;
-            let rx = (cx - ring / 2.0 + 6.0).max(0.0);
-            let ry = (cy - ring / 2.0 + 8.0).max(0.0);
-            view = view.child(
-                row()
-                    .key("browser.agent_cursor_ripple")
-                    .size(Size::Fixed(ring), Size::Fixed(ring))
-                    .absolute(rx, ry)
-                    .border(accent(), 2.0)
-                    .radius(ring / 2.0),
-            );
-        }
-    }
-    if let Some(prompt) = &ui.prompt {
-        view = view.child(browser_prompt_layer(state, prompt, width, height));
-    }
     view
+}
+
+/// Where the agent is pointing and clicking.
+fn agent_cursor_marks(
+    cursor: &lumen_integrations::browser::AgentCursor,
+    width: f32,
+    height: f32,
+) -> Vec<El> {
+    let mut marks = Vec::new();
+    let cx = cursor.x.clamp(0.0, (width - 16.0).max(0.0));
+    let cy = cursor.y.clamp(0.0, (height - 20.0).max(0.0));
+    marks.push(
+        row()
+            .key("browser.agent_cursor_glow")
+            .size(Size::Fixed(22.0), Size::Fixed(28.0))
+            .absolute((cx - 4.0).max(0.0), (cy - 4.0).max(0.0))
+            .border(accent(), 1.0)
+            .radius(RADIUS_SM)
+            .flash(crate::view::widgets::enter::browser_agent_glow()),
+    );
+    marks.push(
+        row()
+            .key("browser.agent_cursor")
+            .size(Size::Fixed(14.0), Size::Fixed(20.0))
+            .absolute(cx, cy)
+            .fill(accent())
+            .border(over(crate::view::brand::white(235), accent()), 2.0)
+            .radius(RADIUS_CHIP),
+    );
+    let label_w = (text_width_px(&cursor.label, FS_TINY, false) + 12.0).clamp(36.0, 140.0);
+    let lx = (cx + 16.0).min((width - label_w).max(0.0));
+    let ly = (cy + 14.0).min((height - 20.0).max(0.0));
+    marks.push(
+        row()
+            .key("browser.agent_cursor_label")
+            .size(Size::Fixed(label_w), Size::Fixed(18.0))
+            .absolute(lx, ly)
+            .fill(t().sidebar)
+            .border(accent(), 1.0)
+            .radius(RADIUS_SM)
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .child(El::text(
+                fit_text(&cursor.label, FS_TINY, label_w - 8.0, false),
+                FS_TINY,
+                fg_text(),
+            )),
+    );
+    if cursor.pulse > 0 {
+        let ring = 22.0;
+        let rx = (cx - ring / 2.0 + 6.0).max(0.0);
+        let ry = (cy - ring / 2.0 + 8.0).max(0.0);
+        marks.push(
+            row()
+                .key("browser.agent_cursor_ripple")
+                .size(Size::Fixed(ring), Size::Fixed(ring))
+                .absolute(rx, ry)
+                .border(accent(), 2.0)
+                .radius(ring / 2.0),
+        );
+    }
+    marks
 }
 
 /// Host part of `url` for messages (no scheme, credentials, port or path).

@@ -186,6 +186,7 @@ Agents	apps/lumen/src/view/skills*
 Agents	apps/lumen/src/view/agents_*
 Agents	apps/lumen/src/view/automations*
 Agents	apps/lumen/src/view/agent_cards.rs
+Agents	apps/lumen/src/view/agent_cards/*
 Agents	apps/lumen/src/view/orchestration.rs
 Agents	apps/lumen/src/view/orchestration/*
 Agents	apps/lumen/src/view/pickers/*

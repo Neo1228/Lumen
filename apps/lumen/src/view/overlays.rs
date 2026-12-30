@@ -36,7 +36,20 @@ fn history_tooltip(state: &State, back: bool) -> String {
 }
 
 pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<String> {
-    match key {
+    chrome_label(state, key)
+        .or_else(|| status_label(state, key))
+        .or_else(|| viewer_label(state, key))
+        .or_else(|| chat_label(state, key))
+        .or_else(|| surface_label(state, key))
+        .unwrap_or_else(|| {
+            crate::view::chat::tooltip::label(state, key)
+                .or_else(|| crate::view::shell::tooltip::label(state, key))
+        })
+}
+
+/// The rail, the sidebar and the tab menus.
+fn chrome_label(state: &State, key: &str) -> Option<Option<String>> {
+    Some(match key {
         // Explorer rows cut long names: the hover shows the whole path.
         key if key.starts_with("file.") || key.starts_with("dir.") => {
             key.split_once('.').map(|(_, path)| path.to_owned())
@@ -45,11 +58,11 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         key if key.ends_with("settings.row.workdir") => {
             Some(state.cwd().to_string_lossy().into_owned())
         }
-        key if key.starts_with("onboarding.step.") => {
+        key if key.starts_with("onboarding.step.") => (|| {
             let index = key.rsplit('.').next()?.parse::<usize>().ok()?;
             let step = *crate::state::OnboardingStep::ALL.get(index)?;
             Some(crate::view::onboarding::step_name(step))
-        }
+        })(),
         key if key.starts_with("provider.") => state
             .model_providers()
             .into_iter()
@@ -71,14 +84,14 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "nav.history.forward" => Some(history_tooltip(state, false)),
         "workspaces.board" => Some(tr("shell.workspaces.board")),
         "sessions.more" => Some(tr("shell.sidebar.sessions")),
-        key if key.starts_with("workspaces.repo.new.") => {
+        key if key.starts_with("workspaces.repo.new.") => (|| {
             let index = key.rsplit('.').next()?.parse::<usize>().ok()?;
             let group = state.workspace_list_view().groups.into_iter().nth(index)?;
             Some(tr_args(
                 "sidebar_home.tip.create_workspace_for",
                 &[("name", Arg::Str(&group.name))],
             ))
-        }
+        })(),
         "sidebar.checklist.open" => Some(tr("setup.title")),
         "sidebar.checklist.hide" => Some(tr("shell.sidebar.checklist_hide")),
         "usage.close" => Some(tr("shell.popovers.close_menu")),
@@ -95,6 +108,13 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "newtab.create.browser" => Some(tr("shell.newtab.create_browser")),
         "newtab.create.file" => Some(tr("shell.newtab.create_file")),
         "newtab.create.chat" => Some(tr("shell.newtab.create_chat")),
+        _ => return None,
+    })
+}
+
+/// Status bar segments, ports, sections and inspector buttons.
+fn status_label(state: &State, key: &str) -> Option<Option<String>> {
+    Some(match key {
         "status.files" => Some(tr_args(
             "shell.status.cwd",
             &[("cwd", Arg::Str(&state.cwd_display()))],
@@ -144,24 +164,26 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             || key.starts_with("ports.kill.")
             || key.starts_with("ports.openbtn.") =>
         {
-            let index = key
-                .rsplit('.')
-                .next()
-                .and_then(|p| p.parse::<usize>().ok())?;
-            let port = state.ports_view().get(index).map(|row| row.port)?;
-            if key.starts_with("ports.kill.") {
-                Some(tr_args(
-                    "shell.popovers.stop_port",
-                    &[("port", Arg::Str(&port.to_string()))],
-                ))
-            } else {
-                Some(tr_args(
-                    "shell.popovers.open_port",
-                    &[("port", Arg::Str(&port.to_string()))],
-                ))
-            }
+            (|| {
+                let index = key
+                    .rsplit('.')
+                    .next()
+                    .and_then(|p| p.parse::<usize>().ok())?;
+                let port = state.ports_view().get(index).map(|row| row.port)?;
+                if key.starts_with("ports.kill.") {
+                    Some(tr_args(
+                        "shell.popovers.stop_port",
+                        &[("port", Arg::Str(&port.to_string()))],
+                    ))
+                } else {
+                    Some(tr_args(
+                        "shell.popovers.open_port",
+                        &[("port", Arg::Str(&port.to_string()))],
+                    ))
+                }
+            })()
         }
-        key if key.starts_with("section.") && key.ends_with(".toggle") => {
+        key if key.starts_with("section.") && key.ends_with(".toggle") => (|| {
             let slug = key
                 .strip_prefix("section.")
                 .and_then(|rest| rest.strip_suffix(".toggle"));
@@ -190,7 +212,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
                     )
                 },
             )
-        }
+        })(),
         "nav.settings" => Some(tr("overlays.settings")),
         "nav.search" => Some(if state.input().search.is_empty() {
             tr("shell.rail.search_placeholder")
@@ -225,6 +247,13 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             )],
         )),
         key if key.ends_with("terminal.quick") => Some(tr("overlays.quick_commands")),
+        _ => return None,
+    })
+}
+
+/// The file viewer, the inspector and the terminal buttons.
+fn viewer_label(state: &State, key: &str) -> Option<Option<String>> {
+    Some(match key {
         "viewer.back" => Some(tr("overlays.back_to_files")),
         "viewer.notebook.run_cell" => Some(tr("editor_files.notebook.run_cell")),
         "viewer.reload" => Some(tr("overlays.reload_file")),
@@ -251,6 +280,13 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "terminal.copy" => Some(tr("overlays.copy_terminal")),
         "terminal.restart" => Some(tr("overlays.restart_terminal")),
         "resize.left" | "resize.right" => Some(tr("overlays.drag_resize")),
+        _ => return None,
+    })
+}
+
+/// Chat, composer, subagent and dock controls.
+fn chat_label(state: &State, key: &str) -> Option<Option<String>> {
+    Some(match key {
         "chat.find.close" => Some(tr("overlays.close_find")),
         "chat.find.next" => Some(tr("overlays.next_match")),
         "chat.find.prev" => Some(tr("overlays.previous_match")),
@@ -308,6 +344,13 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             Some(tr("overlays.close_tab"))
         }
         key if key.starts_with("tab.close.") => Some(tr("overlays.close_tab")),
+        _ => return None,
+    })
+}
+
+/// Terminal, browser and editor chrome: full text for what can be shortened.
+fn surface_label(state: &State, key: &str) -> Option<Option<String>> {
+    Some(match key {
         // Terminal, browser and editor chrome: full text for anything that can be shortened.
         key if key.ends_with("terminal.title") => {
             Some(crate::view::terminal::terminal_title_tooltip(state))
@@ -327,7 +370,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             .terminal_view()
             .and_then(|view| view.search.as_ref().map(|bar| bar.summary.clone()))
             .filter(|summary| !summary.is_empty()),
-        key if key.contains("terminal.tab.") => {
+        key if key.contains("terminal.tab.") => (|| {
             let index: usize = key.rsplit_once("terminal.tab.")?.1.parse().ok()?;
             let tab = state.terminal_tab_info().into_iter().nth(index)?;
             Some(if tab.exited {
@@ -335,13 +378,13 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             } else {
                 tab.title
             })
-        }
+        })(),
         "browser.address" => {
             let address = state.browser().address.clone();
             (!address.is_empty()).then_some(address)
         }
         "browser.header.status" => Some(crate::state::browser_status_text(&state.browser().status)),
-        key if key.starts_with("browser.tab.") => {
+        key if key.starts_with("browser.tab.") => (|| {
             let index: usize = key.strip_prefix("browser.tab.")?.parse().ok()?;
             let target = state.browser().tabs.get(index)?.clone();
             Some(if target.title.trim().is_empty() {
@@ -349,7 +392,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             } else {
                 format!("{} — {}", target.title, target.url)
             })
-        }
+        })(),
         "browser.preedit" => {
             let preedit = state.browser().preedit.clone();
             (!preedit.is_empty())
@@ -376,7 +419,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             "browser.network_count",
             &[("n", Arg::Usize(state.browser().network.len()))],
         )),
-        key if key.starts_with("editor.tab.") => {
+        key if key.starts_with("editor.tab.") => (|| {
             let index: usize = key.strip_prefix("editor.tab.")?.parse().ok()?;
             let tab = state
                 .editor_tabs()
@@ -388,11 +431,11 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
                 label.push_str(&tr("inspector.tabs.unsaved"));
             }
             Some(label)
-        }
-        key if key.starts_with("viewer.breadcrumb.") => {
+        })(),
+        key if key.starts_with("viewer.breadcrumb.") => (|| {
             let index: usize = key.strip_prefix("viewer.breadcrumb.")?.parse().ok()?;
             state.breadcrumbs().into_iter().nth(index)
-        }
+        })(),
         "viewer.path.prefix" | "viewer.path.name" => state
             .inspector()
             .viewer
@@ -401,20 +444,19 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "viewer.meta" => Some(crate::view::inspector::viewer_header::viewer_meta_note(
             state,
         )),
-        key if key.starts_with("symbol.row.") => {
+        key if key.starts_with("symbol.row.") => (|| {
             let index: usize = key.strip_prefix("symbol.row.")?.parse().ok()?;
             let picker = state.symbol_picker()?;
             let row = picker.rows.get(index)?;
             Some(format!("{} · {}", row.label, row.detail))
-        }
+        })(),
         "bar.query" => state.editor_bar().map(|view| view.bar.query),
         "bar.replacement" => state.editor_bar().map(|view| view.bar.replacement),
         "bar.goto" => state.editor_bar().map(|view| view.bar.goto),
         "bar.rename" => state.editor_bar().map(|view| view.bar.query),
         key if key.starts_with("viewer.breadcrumb") => None,
-        _ => crate::view::chat::tooltip::label(state, key)
-            .or_else(|| crate::view::shell::tooltip::label(state, key)),
-    }
+        _ => return None,
+    })
 }
 
 /// Rich notice-card tooltip content: a heading and a supporting line for truncated rows.

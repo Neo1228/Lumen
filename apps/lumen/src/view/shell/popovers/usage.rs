@@ -48,12 +48,67 @@ pub(super) enum UsageLine {
 /// The usage popover, anchored above the status bar's usage segment: this session's tokens,
 /// cached tokens and spend, then the app totals and the active provider and model.
 pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
+    let total_cost = state.total_cost();
+    let mut lines: Vec<UsageLine> = Vec::new();
+    spent_lines(state, &mut lines);
+    quota_lines(state, &mut lines);
+    external_lines(state, &mut lines);
+    let panel_w = USAGE_W.min(width - 16.0);
+    let inner = panel_w - 2.0 * (PAD + 1.0);
+    // The offer's explanation is read whole, on as many lines as the language needs.
+    let note = wrap_to_width(
+        &tr("sidebar_home.usage_limits.offer_desc"),
+        FS_TINY,
+        inner - 16.0,
+        false,
+    );
+    let note_h = 16.0 * note.len().max(1) as f32;
+    // Padding, the gap and the 24px button under the note.
+    let offer_h = note_h + 36.0;
+    let body_h: f32 = lines
+        .iter()
+        .map(|line| match line {
+            UsageLine::Section(_) => USAGE_GROUP_H,
+            UsageLine::Row(..) => ROW_H,
+            UsageLine::Bar(_) => 14.0,
+            UsageLine::OfferLimits => offer_h,
+        })
+        .sum();
+    let panel_h = 2.0 * (PAD + 1.0) + 30.0 + body_h + 2.0;
+    let mut menu = menu_surface("usage.panel")
+        .role("dialog")
+        .label(tr("shell.popovers.usage"))
+        .child(usage_header(state, total_cost));
+    for line in &lines {
+        menu = menu.child(match line {
+            UsageLine::Section(title) => section_line(title),
+            UsageLine::OfferLimits => offer_line(state, &note, inner),
+            UsageLine::Bar(pct) => bar_line(*pct, inner),
+            UsageLine::Row(label, value, id) => value_line(label, value, id, inner),
+        });
+    }
+    let Fitted {
+        panel: menu,
+        panel_h,
+        ..
+    } = fit_panel(state, "usage", menu, panel_w, panel_h, height, (1, 0));
+    let left = 42.0_f32.min((width - panel_w - 8.0).max(8.0)).round();
+    let top = (height - STATUS_H - panel_h - 8.0).max(8.0).round();
+    dialog_menu_frame(
+        "usage.scrim",
+        menu,
+        (left, top, panel_w, panel_h),
+        (width, height),
+    )
+}
+
+/// What this session and the app have spent.
+fn spent_lines(state: &State, lines: &mut Vec<UsageLine>) {
     let summary = state.context_summary();
     let total_tokens = state.total_tokens();
     let total_cost = state.total_cost();
     let has_session = summary.session_tokens > 0 || summary.session_cost > 0.0;
     let has_app = total_tokens > 0 || total_cost > 0.0;
-    let mut lines: Vec<UsageLine> = Vec::new();
     if !has_session && !has_app {
         lines.push(UsageLine::Row(
             tr("shell.popovers.usage_empty"),
@@ -143,6 +198,10 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
             ));
         }
     }
+}
+
+/// Provider rate limit and quota readings, and the offer to poll for them.
+fn quota_lines(state: &State, lines: &mut Vec<UsageLine>) {
     // Provider rate-limit / quota readings from the last response headers or limit notice.
     lines.push(UsageLine::Section(tr("shell.status.usage_quota")));
     let mut quota_bar: Option<u8> = None;
@@ -236,6 +295,10 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
     if !state.agent_history_prefs().rate_limit_polling {
         lines.push(UsageLine::OfferLimits);
     }
+}
+
+/// Limits read from the histories of other agents.
+fn external_lines(state: &State, lines: &mut Vec<UsageLine>) {
     let external_limits = state.agent_history_limits();
     if !external_limits.is_empty() {
         lines.push(UsageLine::Section(tr("shell.popovers.external_usage")));
@@ -281,175 +344,134 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
             }
         }
     }
-    let panel_w = USAGE_W.min(width - 16.0);
-    let inner = panel_w - 2.0 * (PAD + 1.0);
-    // The offer's explanation is read whole, on as many lines as the language needs.
-    let note = wrap_to_width(
-        &tr("sidebar_home.usage_limits.offer_desc"),
-        FS_TINY,
-        inner - 16.0,
-        false,
-    );
+}
+
+fn usage_header(state: &State, total_cost: f64) -> El {
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(30.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .child(fixed_label_semibold(
+            &tr("shell.popovers.usage"),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ))
+        .child(spacer())
+        .child(fixed_label(
+            &format!("${total_cost:.2}"), // i18n-ignore
+            FS_TINY,
+            dim(),
+            16.0,
+        ))
+        .child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                "usage.close",
+                &tr("shell.popovers.close_menu"),
+                icons::svg(AppIcon::Close),
+            )
+            .icon_size(ICON_SM)
+            .ink(muted())
+            .radius(RADIUS_SM),
+            |s: &mut State| s.close_nav_overlay(),
+        ))
+}
+
+fn section_line(title: &str) -> El {
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(USAGE_GROUP_H))
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .align(Align::Center)
+        .child(fixed_label_medium(title, FS_TINY, dim(), 15.0))
+}
+
+/// Why limits are not shown, with the button that turns polling on.
+fn offer_line(state: &State, note: &[String], inner: f32) -> El {
     let note_h = 16.0 * note.len().max(1) as f32;
-    // Padding, the gap and the 24px button under the note.
     let offer_h = note_h + 36.0;
-    let body_h: f32 = lines
-        .iter()
-        .map(|line| match line {
-            UsageLine::Section(_) => USAGE_GROUP_H,
-            UsageLine::Row(..) => ROW_H,
-            UsageLine::Bar(_) => 14.0,
-            UsageLine::OfferLimits => offer_h,
-        })
-        .sum();
-    let panel_h = 2.0 * (PAD + 1.0) + 30.0 + body_h + 2.0;
-    let mut menu = menu_surface("usage.panel")
-        .role("dialog")
-        .label(tr("shell.popovers.usage"))
+
+    let label = tr("sidebar_home.usage_limits.show");
+    let mut note_col = col().size(Size::Grow(1.0), Size::Fixed(note_h)).gap(0.0);
+    for line in note {
+        note_col = note_col.child(fixed_label(line, FS_TINY, muted(), 16.0));
+    }
+    col()
+        .key("usage.offer_limits")
+        .size(Size::Grow(1.0), Size::Fixed(offer_h))
+        .padding(Edges::xy(SPACE_MD, SPACE_2XS))
+        .gap(SPACE_MD)
+        .child(note_col)
+        .child(
+            Button::new(
+                ButtonSpec::new("usage.show_limits", &label)
+                    .variant(ButtonVariant::Outline)
+                    .size(ButtonSize::Md32)
+                    .height(24.0)
+                    .width((inner - 16.0).max(80.0))
+                    .font(FS_TINY)
+                    .radius(RADIUS_SM),
+            )
+            .on_press(|s: &mut State| s.set_agent_history_rate_polling(true))
+            .build(state),
+        )
+}
+
+fn bar_line(pct: u8, inner: f32) -> El {
+    let bar_w = inner - 16.0;
+    let fill_w = (bar_w * f32::from(pct) / 100.0).round().max(2.0);
+    row()
+        .key("usage.quota.bar")
+        .size(Size::Grow(1.0), Size::Fixed(14.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .align(Align::Center)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(30.0))
-                .padding(Edges::xy(SPACE_MD, 0.0))
-                .gap(SPACE_MD)
-                .align(Align::Center)
-                .child(fixed_label_semibold(
-                    &tr("shell.popovers.usage"),
-                    FS_SMALL,
-                    muted(),
-                    16.0,
-                ))
-                .child(spacer())
-                .child(fixed_label(
-                    &format!("${total_cost:.2}"), // i18n-ignore
-                    FS_TINY,
-                    dim(),
-                    16.0,
-                ))
-                .child(crate::view::widgets::controls::icon_button(
-                    state,
-                    IconButtonSpec::new(
-                        "usage.close",
-                        &tr("shell.popovers.close_menu"),
-                        icons::svg(AppIcon::Close),
-                    )
-                    .icon_size(ICON_SM)
-                    .ink(muted())
-                    .radius(RADIUS_SM),
-                    |s: &mut State| s.close_nav_overlay(),
-                )),
-        );
-    for line in &lines {
-        match line {
-            UsageLine::Section(title) => {
-                menu = menu.child(
+                .size(Size::Fixed(bar_w), Size::Fixed(6.0))
+                .radius(RADIUS_CHIP)
+                .fill(fg_u8(ALPHA_TINT))
+                .child(
                     row()
-                        .size(Size::Grow(1.0), Size::Fixed(USAGE_GROUP_H))
-                        .padding(Edges::xy(SPACE_MD, 0.0))
-                        .align(Align::Center)
-                        .child(fixed_label_medium(title, FS_TINY, dim(), 15.0)),
-                );
-            }
-            UsageLine::OfferLimits => {
-                let label = tr("sidebar_home.usage_limits.show");
-                let mut note_col = col().size(Size::Grow(1.0), Size::Fixed(note_h)).gap(0.0);
-                for line in &note {
-                    note_col = note_col.child(fixed_label(line, FS_TINY, muted(), 16.0));
-                }
-                menu = menu.child(
-                    col()
-                        .key("usage.offer_limits")
-                        .size(Size::Grow(1.0), Size::Fixed(offer_h))
-                        .padding(Edges::xy(SPACE_MD, SPACE_2XS))
-                        .gap(SPACE_MD)
-                        .child(note_col)
-                        .child(
-                            Button::new(
-                                ButtonSpec::new("usage.show_limits", &label)
-                                    .variant(ButtonVariant::Outline)
-                                    .size(ButtonSize::Md32)
-                                    .height(24.0)
-                                    .width((inner - 16.0).max(80.0))
-                                    .font(FS_TINY)
-                                    .radius(RADIUS_SM),
-                            )
-                            .on_press(|s: &mut State| s.set_agent_history_rate_polling(true))
-                            .build(state),
-                        ),
-                );
-            }
-            UsageLine::Bar(pct) => {
-                let bar_w = inner - 16.0;
-                let fill_w = (bar_w * f32::from(*pct) / 100.0).round().max(2.0);
-                menu = menu.child(
-                    row()
-                        .key("usage.quota.bar")
-                        .size(Size::Grow(1.0), Size::Fixed(14.0))
-                        .padding(Edges::xy(SPACE_MD, 0.0))
-                        .align(Align::Center)
-                        .child(
-                            row()
-                                .size(Size::Fixed(bar_w), Size::Fixed(6.0))
-                                .radius(RADIUS_CHIP)
-                                .fill(fg_u8(ALPHA_TINT))
-                                .child(
-                                    row()
-                                        .size(Size::Fixed(fill_w), Size::Fixed(6.0))
-                                        .radius(RADIUS_CHIP)
-                                        .fill(t().primary),
-                                ),
-                        ),
-                );
-            }
-            UsageLine::Row(label, value, id) => {
-                let line_key = format!("usage.row.{id}");
-                let value_w = if value.is_empty() {
-                    0.0
-                } else {
-                    text_width_px(value, FS_CAPTION, true) + 1.0
-                };
-                let label_w = (inner - 16.0 - value_w - 12.0).max(40.0);
-                let label = if value.is_empty() {
-                    fit_text(label, FS_BODY, inner - 16.0, false)
-                } else {
-                    fit_text(label, FS_CAPTION, label_w, false)
-                };
-                menu = menu.child(
-                    row()
-                        .key(line_key)
-                        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                        .radius(RADIUS_MD)
-                        .padding(Edges::xy(SPACE_MD, 0.0))
-                        .gap(SPACE_XL)
-                        .align(Align::Center)
-                        .child(fixed_label(
-                            &label,
-                            if value.is_empty() {
-                                FS_BODY
-                            } else {
-                                FS_CAPTION
-                            },
-                            muted(),
-                            if value.is_empty() { 18.0 } else { 16.0 },
-                        ))
-                        .child(spacer())
-                        .then_if(!value.is_empty(), |row_el| {
-                            row_el.child(fixed_label(value, FS_CAPTION, fg_text(), 16.0))
-                        }),
-                );
-            }
-        }
-    }
-    let Fitted {
-        panel: menu,
-        panel_h,
-        ..
-    } = fit_panel(state, "usage", menu, panel_w, panel_h, height, (1, 0));
-    let left = 42.0_f32.min((width - panel_w - 8.0).max(8.0)).round();
-    let top = (height - STATUS_H - panel_h - 8.0).max(8.0).round();
-    dialog_menu_frame(
-        "usage.scrim",
-        menu,
-        (left, top, panel_w, panel_h),
-        (width, height),
-    )
+                        .size(Size::Fixed(fill_w), Size::Fixed(6.0))
+                        .radius(RADIUS_CHIP)
+                        .fill(t().primary),
+                ),
+        )
+}
+
+fn value_line(label: &str, value: &str, id: &str, inner: f32) -> El {
+    let line_key = format!("usage.row.{id}");
+    let value_w = if value.is_empty() {
+        0.0
+    } else {
+        text_width_px(value, FS_CAPTION, true) + 1.0
+    };
+    let label_w = (inner - 16.0 - value_w - 12.0).max(40.0);
+    let label = if value.is_empty() {
+        fit_text(label, FS_BODY, inner - 16.0, false)
+    } else {
+        fit_text(label, FS_CAPTION, label_w, false)
+    };
+    row()
+        .key(line_key)
+        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_XL)
+        .align(Align::Center)
+        .child(fixed_label(
+            &label,
+            if value.is_empty() {
+                FS_BODY
+            } else {
+                FS_CAPTION
+            },
+            muted(),
+            if value.is_empty() { 18.0 } else { 16.0 },
+        ))
+        .child(spacer())
+        .then_if(!value.is_empty(), |row_el| {
+            row_el.child(fixed_label(value, FS_CAPTION, fg_text(), 16.0))
+        })
 }

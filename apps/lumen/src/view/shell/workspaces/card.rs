@@ -253,6 +253,117 @@ pub(super) fn workspace_card(
     let two_line = crate::state::row_two_line(row_view);
     let card_h = crate::state::card_height(row_view);
     let dim_row = row_view.sleeping || row_view.archived;
+    let (cluster, cluster_w) = title_cluster(row_view, inner, dim_row);
+    let title_budget = (inner - 20.0 - cluster_w - 8.0).max(0.0);
+    let bold = row_view.unread;
+    let title = fit_text(&row_view.name, FS_BODY, title_budget, bold);
+    let title_color = if dim_row {
+        sleeping_title_ink()
+    } else {
+        fg_text()
+    };
+    let row1 = row()
+        .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H))
+        .padding(edges(0.0, 0.0, CLUSTER_PAD, 0.0))
+        .align(Align::Center)
+        .gap(SPACE_XS)
+        .child(sized_label(
+            title,
+            FS_BODY,
+            title_color,
+            TITLE_ROW_H - 1.0,
+            if bold {
+                FontWeight::SemiBold
+            } else {
+                FontWeight::Regular
+            },
+            bold,
+        ))
+        .child(spacer())
+        .children(cluster);
+    let row2_h = if row_view.pr.is_some() { 24.0 } else { 16.0 };
+    let body_h = if two_line {
+        TITLE_ROW_H + 6.0 + row2_h
+    } else {
+        TITLE_ROW_H
+    };
+    let mut body = col()
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .gap(SPACE_SM)
+        .child(row1);
+    if two_line {
+        body = body.child(status_row(row_view, index, row2_h));
+    }
+    let path = row_view.path.clone();
+    let label = card_label(row_view);
+    let pad_y = if two_line { 7.0 } else { 9.0 };
+    let main = crate::view::widgets::press::Pressable::new(open_key, label)
+        .rest(if dragging {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            card_fill(
+                row_view.active || state.workspace_selected(&row_view.path),
+                hovered,
+            )
+        })
+        .build(
+            row()
+                .role("listitem")
+                .selected(row_view.active || state.workspace_selected(&row_view.path))
+                .size(Size::Grow(1.0), Size::Fixed(card_h))
+                .radius(RADIUS_LG)
+                .padding(edges(SPACE_LG_PLUS, pad_y, SPACE_MD_PLUS, pad_y))
+                .align(Align::Center)
+                .child(body),
+            move |s: &mut State| s.press_workspace_row(&path),
+        );
+    let mut card = row()
+        .key(format!("ws.card.{index}"))
+        .size(Size::Grow(1.0), Size::Fixed(card_h + WORKSPACE_CARD_GAP))
+        .padding(edges(indent, 0.0, 0.0, WORKSPACE_CARD_GAP))
+        .child(main);
+    if let Some(serial) = state.workspace_reveal_serial(&row_view.path) {
+        card = card.child(workspace_reveal_glow(
+            format!("ws.reveal.{serial}"),
+            inner,
+            card_h,
+            RADIUS_LG,
+            lumen_framework::Flash::workspace_reveal(),
+        ));
+    }
+    if row_view.runnable {
+        let path = row_view.path.clone();
+        let (icon, text, tint) = if row_view.running {
+            (AppIcon::Stop, tr("review_loop.run.stop"), red())
+        } else {
+            (AppIcon::Play, tr("review_loop.run.start"), muted())
+        };
+        card = card.child(
+            crate::view::widgets::press::Pressable::new(format!("ws.run.{index}"), text)
+                .build(
+                    row()
+                        .size(Size::Fixed(RUN_BUTTON_W), Size::Fixed(RUN_BUTTON_W))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(El::icon(icons::svg(icon), ICON_SM, tint)),
+                    move |s: &mut State| s.toggle_worktree_run(&path),
+                )
+                .absolute(inner - 9.0 - CLUSTER_PAD - RUN_BUTTON_W, pad_y),
+        );
+    }
+    card = drop_targets(
+        state,
+        card,
+        (index, card_h),
+        (inner, full_inner),
+        (dragging, drop_target),
+    );
+    card
+}
+
+/// The right cluster of the title row, measured for the title's budget.
+fn title_cluster(row_view: &WorkspaceRowView, inner: f32, dim_row: bool) -> (Vec<El>, f32) {
+    let two_line = crate::state::row_two_line(row_view);
     let working = row_view
         .marks
         .iter()
@@ -263,9 +374,7 @@ pub(super) fn workspace_card(
             .marks
             .iter()
             .any(|mark| mark.state == AgentMarkState::Waiting);
-    let pr_label = row_view.pr.as_ref().map(crate::state::WorkspacePr::label);
     let time = elapsed_label(row_view.activity);
-    let overlap = row_view.overlap.as_ref().map(overlap_text);
     // The right cluster of the title row, measured for the title's budget.
     let mut cluster_w = CLUSTER_PAD;
     let mut cluster: Vec<El> = Vec::new();
@@ -324,74 +433,45 @@ pub(super) fn workspace_card(
         cluster_w += RUN_BUTTON_W + 4.0;
         cluster.push(row().size(Size::Fixed(RUN_BUTTON_W), Size::Fixed(RUN_BUTTON_W)));
     }
-    let title_budget = (inner - 20.0 - cluster_w - 8.0).max(0.0);
-    let bold = row_view.unread;
-    let title = fit_text(&row_view.name, FS_BODY, title_budget, bold);
-    let title_color = if dim_row {
-        sleeping_title_ink()
-    } else {
-        fg_text()
-    };
-    let row1 = row()
-        .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H))
+    (cluster, cluster_w)
+}
+
+/// The second line: agent marks and the pull request.
+fn status_row(row_view: &WorkspaceRowView, index: usize, row2_h: f32) -> El {
+    let mut row2 = row()
+        .size(Size::Grow(1.0), Size::Fixed(row2_h))
         .padding(edges(0.0, 0.0, CLUSTER_PAD, 0.0))
         .align(Align::Center)
-        .gap(SPACE_XS)
-        .child(sized_label(
-            title,
-            FS_BODY,
-            title_color,
-            TITLE_ROW_H - 1.0,
-            if bold {
-                FontWeight::SemiBold
-            } else {
-                FontWeight::Regular
-            },
-            bold,
-        ))
-        .child(spacer())
-        .children(cluster);
-    let row2_h = if row_view.pr.is_some() { 24.0 } else { 16.0 };
-    let body_h = if two_line {
-        TITLE_ROW_H + 6.0 + row2_h
-    } else {
-        TITLE_ROW_H
-    };
-    let mut body = col()
-        .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .gap(SPACE_SM)
-        .child(row1);
-    if two_line {
-        let mut row2 = row()
-            .size(Size::Grow(1.0), Size::Fixed(row2_h))
-            .padding(edges(0.0, 0.0, CLUSTER_PAD, 0.0))
-            .align(Align::Center)
-            .gap(SPACE_2XS);
-        let shown: Vec<&AgentMark> = row_view.marks.iter().take(4).collect();
-        for (mark_index, mark) in shown.iter().enumerate() {
-            row2 = row2.child(agent_mark(mark, mark_index, index));
-        }
-        if row_view.marks.len() > shown.len() {
-            row2 = row2.child(
-                row()
-                    .size(Size::Fixed(14.0), Size::Fixed(14.0))
-                    .center()
-                    .child(El::icon(nav_icons::ELLIPSIS, ICON_SM, muted())),
-            );
-        }
-        row2 = row2.child(spacer());
-        if let Some(pr) = &row_view.pr {
-            row2 = row2.child(
-                row()
-                    .key(format!("ws.pr.{index}"))
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                    .center()
-                    .child(El::icon(pr_view_glyph(pr), ICON_MD, pr_view_color(pr))),
-            );
-        }
-        body = body.child(row2);
+        .gap(SPACE_2XS);
+    let shown: Vec<&AgentMark> = row_view.marks.iter().take(4).collect();
+    for (mark_index, mark) in shown.iter().enumerate() {
+        row2 = row2.child(agent_mark(mark, mark_index, index));
     }
-    let path = row_view.path.clone();
+    if row_view.marks.len() > shown.len() {
+        row2 = row2.child(
+            row()
+                .size(Size::Fixed(14.0), Size::Fixed(14.0))
+                .center()
+                .child(El::icon(nav_icons::ELLIPSIS, ICON_SM, muted())),
+        );
+    }
+    row2 = row2.child(spacer());
+    if let Some(pr) = &row_view.pr {
+        row2 = row2.child(
+            row()
+                .key(format!("ws.pr.{index}"))
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .center()
+                .child(El::icon(pr_view_glyph(pr), ICON_MD, pr_view_color(pr))),
+        );
+    }
+    row2
+}
+
+/// What assistive technology hears for the card.
+fn card_label(row_view: &WorkspaceRowView) -> String {
+    let pr_label = row_view.pr.as_ref().map(crate::state::WorkspacePr::label);
+    let overlap = row_view.overlap.as_ref().map(overlap_text);
     let pr_aria = row_view
         .pr
         .as_ref()
@@ -443,61 +523,17 @@ pub(super) fn workspace_card(
     if let Some(text) = &overlap {
         label.push_str(&format!(" · {text}")); // i18n-ignore
     }
-    let pad_y = if two_line { 7.0 } else { 9.0 };
-    let main = crate::view::widgets::press::Pressable::new(open_key, label)
-        .rest(if dragging {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            card_fill(
-                row_view.active || state.workspace_selected(&row_view.path),
-                hovered,
-            )
-        })
-        .build(
-            row()
-                .role("listitem")
-                .selected(row_view.active || state.workspace_selected(&row_view.path))
-                .size(Size::Grow(1.0), Size::Fixed(card_h))
-                .radius(RADIUS_LG)
-                .padding(edges(SPACE_LG_PLUS, pad_y, SPACE_MD_PLUS, pad_y))
-                .align(Align::Center)
-                .child(body),
-            move |s: &mut State| s.press_workspace_row(&path),
-        );
-    let mut card = row()
-        .key(format!("ws.card.{index}"))
-        .size(Size::Grow(1.0), Size::Fixed(card_h + WORKSPACE_CARD_GAP))
-        .padding(edges(indent, 0.0, 0.0, WORKSPACE_CARD_GAP))
-        .child(main);
-    if let Some(serial) = state.workspace_reveal_serial(&row_view.path) {
-        card = card.child(workspace_reveal_glow(
-            format!("ws.reveal.{serial}"),
-            inner,
-            card_h,
-            RADIUS_LG,
-            lumen_framework::Flash::workspace_reveal(),
-        ));
-    }
-    if row_view.runnable {
-        let path = row_view.path.clone();
-        let (icon, text, tint) = if row_view.running {
-            (AppIcon::Stop, tr("review_loop.run.stop"), red())
-        } else {
-            (AppIcon::Play, tr("review_loop.run.start"), muted())
-        };
-        card = card.child(
-            crate::view::widgets::press::Pressable::new(format!("ws.run.{index}"), text)
-                .build(
-                    row()
-                        .size(Size::Fixed(RUN_BUTTON_W), Size::Fixed(RUN_BUTTON_W))
-                        .radius(RADIUS_SM)
-                        .center()
-                        .child(El::icon(icons::svg(icon), ICON_SM, tint)),
-                    move |s: &mut State| s.toggle_worktree_run(&path),
-                )
-                .absolute(inner - 9.0 - CLUSTER_PAD - RUN_BUTTON_W, pad_y),
-        );
-    }
+    label
+}
+
+/// While a card is carried, the three hit zones over this one and where it would land.
+fn drop_targets(
+    state: &State,
+    mut card: El,
+    (index, card_h): (usize, f32),
+    (inner, full_inner): (f32, f32),
+    (dragging, drop_target): (bool, bool),
+) -> El {
     // While a card is carried, three hit zones cover this one: the gutters above and below
     // reorder, the body nests. They are real buttons so they win the hover over the card.
     if state.workspace_drag_paths().0.is_some() && !dragging {

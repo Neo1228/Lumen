@@ -190,7 +190,14 @@ pub(super) fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
 }
 
 pub(in crate::view) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let panels = state.panels();
+    let mut rows = interface_rows(state, cols, kp);
+    rows.extend(terminal_rows(state, cols, kp));
+    rows.extend(window_rows(state, cols, kp));
+    rows
+}
+
+/// Theme, language, fonts, zoom, motion and translucency.
+fn interface_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols
@@ -285,6 +292,19 @@ pub(in crate::view) fn appearance_rows(state: &State, cols: SettingsCols, kp: &s
                 State::set_app_font_family_index,
             ),
         ),
+    ];
+    rows.extend(display_rows(state, cols, kp));
+    rows
+}
+
+/// Status bar, zoom, motion and translucency.
+fn display_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let pane_prefs = state.pane_prefs();
+    vec![
         anchored(
             state,
             kp,
@@ -397,6 +417,12 @@ pub(in crate::view) fn appearance_rows(state: &State, cols: SettingsCols, kp: &s
             "appearance-advanced",
             advanced_row(state, cols, kp),
         ),
+    ]
+}
+
+/// The terminal palette and the configs it can be imported from.
+fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    vec![
         settings_group_marker("settings.terminal"),
         anchored(
             state,
@@ -450,6 +476,17 @@ pub(in crate::view) fn appearance_rows(state: &State, cols: SettingsCols, kp: &s
                 ],
             ),
         ),
+    ]
+}
+
+/// Sidebar, inspector and title bar, with the advanced switches.
+fn window_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let panels = state.panels();
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let mut rows = vec![
         settings_group_marker("settings.window_sidebar"),
         anchored(
             state,
