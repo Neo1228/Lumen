@@ -4,6 +4,8 @@
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::run::engine_output;
 use crate::error::WorkspaceError;
@@ -19,6 +21,33 @@ const IDENTITY: [(&str, &str); 4] = [
     ("GIT_COMMITTER_NAME", "Lumen"),
     ("GIT_COMMITTER_EMAIL", "orchestrate@lumen.invalid"),
 ];
+
+/// The git folder `repo` keeps for `worktree`, while the worktree's own `.git` still leads
+/// there. An agent can rewrite that file to point at a repository of its own, whose settings
+/// run programs outside its sandbox, so it is compared without running git in the worktree.
+#[must_use]
+pub fn own_git_dir(repo: &Path, worktree: &Path) -> Option<PathBuf> {
+    let real = |path: &Path| lumen_common::paths::canonicalize(path).ok();
+    let common = line(
+        repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .ok()?;
+    let folder = real(worktree)?;
+    let kept = fs::read_dir(Path::new(&common).join("worktrees"))
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|entry| {
+            fs::read_to_string(entry.join("gitdir")).is_ok_and(|text| {
+                let dot_git = entry.join(text.trim());
+                dot_git.parent().and_then(real).as_ref() == Some(&folder)
+            })
+        })?;
+    let link = fs::read_to_string(folder.join(".git")).ok()?;
+    let target = real(&folder.join(link.trim().strip_prefix("gitdir: ")?))?;
+    (Some(target) == real(&kept)).then_some(kept)
+}
 
 /// Why there is no snapshot.
 #[derive(Debug, PartialEq, Eq)]
@@ -60,6 +89,8 @@ pub struct Snapshot {
 /// What to take a snapshot of.
 #[derive(Clone, Copy, Debug)]
 pub struct SnapshotRequest<'a> {
+    /// The repository the worktree belongs to.
+    pub repo: &'a Path,
     pub worktree: &'a Path,
     /// The commit the agent started from.
     pub start: &'a str,
@@ -82,9 +113,41 @@ fn is_private_file(path: &str) -> bool {
         .any(|extension| name.ends_with(extension))
 }
 
+/// A file name in the git folder no other snapshot uses.
+fn scratch_name(git_dir: &Path, what: &str) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    git_dir.join(format!("lumen-{what}-{}-{number}", std::process::id()))
+}
+
 /// Standard output of a git command that has to succeed.
 fn output(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Result<String, WorkspaceError> {
-    let (code, out, err) = engine_output(dir, env, args)?;
+    checked(args, engine_output(dir, env, args, Stdio::null())?)
+}
+
+/// The paths git is to read from its standard input, one ended by NUL each.
+fn path_list<'a>(
+    git_dir: &Path,
+    paths: impl IntoIterator<Item = &'a str>,
+) -> Result<Stdio, WorkspaceError> {
+    let list = scratch_name(git_dir, "paths");
+    let mut text = String::new();
+    for path in paths {
+        text.push_str(path);
+        text.push('\0');
+    }
+    let opened = fs::write(&list, text).and_then(|()| File::open(&list));
+    // An open file stays readable without its name.
+    let _ = fs::remove_file(&list);
+    opened
+        .map(Stdio::from)
+        .map_err(|error| WorkspaceError::Message(format!("path list: {error}")))
+}
+
+fn checked(
+    args: &[&str],
+    (code, out, err): (Option<i32>, String, String),
+) -> Result<String, WorkspaceError> {
     if code == Some(0) {
         return Ok(out);
     }
@@ -108,8 +171,13 @@ pub fn resolve_commit(dir: &Path, revision: &str) -> Result<String, WorkspaceErr
 /// Whether `ancestor` is part of the history of `of`.
 #[must_use]
 pub fn is_ancestor(dir: &Path, ancestor: &str, of: &str) -> bool {
-    engine_output(dir, &[], &["merge-base", "--is-ancestor", ancestor, of])
-        .is_ok_and(|(code, _, _)| code == Some(0))
+    engine_output(
+        dir,
+        &[],
+        &["merge-base", "--is-ancestor", ancestor, of],
+        Stdio::null(),
+    )
+    .is_ok_and(|(code, _, _)| code == Some(0))
 }
 
 /// The branch checked out in `dir`.
@@ -151,9 +219,63 @@ pub fn changes(dir: &Path, from: &str, to: &str) -> Result<Vec<ChangedPath>, Wor
     Ok(changed)
 }
 
+/// The paths of the index that are repositories of their own.
+fn gitlinks(staged: &str) -> impl Iterator<Item = &str> {
+    listed(staged)
+        .filter_map(|entry| entry.strip_prefix("160000 ")?.split_once('\t'))
+        .map(|(_, path)| path)
+}
+
+fn has_files(folder: &Path) -> bool {
+    fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some())
+}
+
+/// Take the commit a submodule stands at into the index `env` names, and say why what is in
+/// it may be lost. git is never run with the settings its folder names: only with those the
+/// repository keeps for it, outside the agent's reach.
+fn keep_submodule(
+    worktree: &Path,
+    git_dir: &Path,
+    path: &str,
+    env: &[(&str, &str)],
+) -> Result<Option<String>, WorkspaceError> {
+    let folder = worktree.join(path);
+    // Not checked out, so there is nothing in it.
+    if !has_files(&folder) {
+        return Ok(None);
+    }
+    let kept = git_dir.join("modules").join(path);
+    if !kept.is_dir() {
+        return Ok(Some(format!(
+            "what is inside {path} is not kept: it is a repository of its own"
+        )));
+    }
+    let (kept, work) = (kept.to_string_lossy(), folder.to_string_lossy());
+    let inside = [("GIT_DIR", &*kept), ("GIT_WORK_TREE", &*work)];
+    let head = output(&folder, &inside, &["rev-parse", "--verify", "HEAD"])?;
+    let entry = format!("160000,{},{path}", head.trim());
+    output(worktree, env, &["update-index", "--cacheinfo", &entry])?;
+    let args = ["status", "--porcelain", "--ignore-submodules=all", "-z"];
+    let dirty = !output(&folder, &inside, &args)?.is_empty();
+    Ok(dirty.then(|| format!("changes inside the submodule {path} are not kept")))
+}
+
+/// Whether the worktree's index names a repository of its own that has files in it, or cannot
+/// be read. git commands that look for changes run inside such a folder, with its settings.
+#[must_use]
+pub fn holds_repositories(repo: &Path, worktree: &Path) -> bool {
+    let Some(git_dir) = own_git_dir(repo, worktree) else {
+        return true;
+    };
+    let (dir, tree) = (git_dir.to_string_lossy(), worktree.to_string_lossy());
+    let env = [("GIT_DIR", &*dir), ("GIT_WORK_TREE", &*tree)];
+    output(worktree, &env, &["ls-files", "--stage", "-z"]).map_or(true, |staged| {
+        gitlinks(&staged).any(|path| has_files(&worktree.join(path)))
+    })
+}
+
 /// Refuse a worktree that is in the middle of something a commit would hide.
-fn check_settled(worktree: &Path) -> Result<PathBuf, SnapshotError> {
-    let git_dir = PathBuf::from(line(worktree, &["rev-parse", "--absolute-git-dir"])?);
+fn check_settled(git_dir: &Path, unmerged: &str) -> Result<(), SnapshotError> {
     for (mark, what) in [
         ("MERGE_HEAD", "a merge"),
         ("CHERRY_PICK_HEAD", "a cherry-pick"),
@@ -167,43 +289,61 @@ fn check_settled(worktree: &Path) -> Result<PathBuf, SnapshotError> {
             )));
         }
     }
-    if !output(worktree, &[], &["ls-files", "-u", "-z"])?.is_empty() {
+    if !unmerged.is_empty() {
         return Err(SnapshotError::Work(
             "the worktree has unmerged files: resolve them".to_owned(),
         ));
     }
-    Ok(git_dir)
+    Ok(())
 }
 
-/// The copy of the worktree's index, removed when dropped.
-struct IndexCopy(PathBuf);
+/// The copy of the worktree's index, removed when dropped unless it was installed.
+struct IndexCopy {
+    copy: PathBuf,
+    index: PathBuf,
+}
 
 impl Drop for IndexCopy {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = fs::remove_file(&self.copy);
     }
 }
 
 impl IndexCopy {
     /// With the modification time kept: git compares it with the files' to find edits made in
     /// the same instant.
-    fn of(worktree: &Path, git_dir: &Path) -> Result<Self, SnapshotError> {
-        let index = PathBuf::from(line(
-            worktree,
-            &["rev-parse", "--path-format=absolute", "--git-path", "index"],
-        )?);
-        let copy = Self(git_dir.join(format!("lumen-snapshot-{}", std::process::id())));
+    fn of(worktree: &Path, git_dir: &Path, env: &[(&str, &str)]) -> Result<Self, SnapshotError> {
+        let at = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+        let index = PathBuf::from(output(worktree, env, &at)?.trim());
+        let copy = Self {
+            copy: scratch_name(git_dir, "snapshot"),
+            index,
+        };
         let failed = |error: std::io::Error| SnapshotError::Other(format!("index copy: {error}"));
-        if index.is_file() {
-            fs::copy(&index, &copy.0).map_err(failed)?;
-            let written = fs::metadata(&index).and_then(|meta| meta.modified());
+        if copy.index.is_file() {
+            fs::copy(&copy.index, &copy.copy).map_err(failed)?;
+            let written = fs::metadata(&copy.index).and_then(|meta| meta.modified());
             File::options()
                 .write(true)
-                .open(&copy.0)
+                .open(&copy.copy)
                 .and_then(|file| file.set_modified(written?))
                 .map_err(failed)?;
         }
         Ok(copy)
+    }
+
+    /// Make the copy the worktree's index: it holds the commit already, and unlike `read-tree`
+    /// it keeps what a sparse checkout leaves out.
+    fn install(&self) -> Result<(), SnapshotError> {
+        let failed = |error: std::io::Error| SnapshotError::Other(format!("index: {error}"));
+        let mut lock = self.index.clone().into_os_string();
+        lock.push(".lock");
+        let lock = PathBuf::from(lock);
+        // Git's own lock: nothing else writes the index while it is replaced.
+        File::create_new(&lock).map_err(failed)?;
+        let replaced = fs::rename(&self.copy, &self.index);
+        let _ = fs::remove_file(&lock);
+        replaced.map_err(failed)
     }
 }
 
@@ -211,21 +351,36 @@ impl IndexCopy {
 /// ref and, when the worktree still is on the task's branch, move the branch to it.
 pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError> {
     let SnapshotRequest {
+        repo,
         worktree,
         start,
         branch,
         name,
         message,
     } = *request;
-    let git_dir = check_settled(worktree)?;
-    let head = resolve_commit(worktree, "HEAD")?;
-    if !start.is_empty() && !is_ancestor(worktree, start, &head) {
+    let Some(git_dir) = own_git_dir(repo, worktree) else {
+        return Err(SnapshotError::Work(
+            "the worktree's .git no longer leads to the repository".to_owned(),
+        ));
+    };
+    // Named outright for every command: what the worktree's `.git` says later does not count.
+    let (dir, tree) = (
+        git_dir.to_string_lossy().into_owned(),
+        worktree.to_string_lossy().into_owned(),
+    );
+    let home: [(&str, &str); 2] = [("GIT_DIR", &dir), ("GIT_WORK_TREE", &tree)];
+    let here = |args: &[&str]| output(worktree, &home, args);
+    check_settled(&git_dir, &here(&["ls-files", "-u", "-z"])?)?;
+    let head = here(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?
+        .trim()
+        .to_owned();
+    if !start.is_empty() && !is_ancestor(repo, start, &head) {
         return Err(SnapshotError::Work(format!(
             "branch {branch} no longer holds the commit the task started from"
         )));
     }
     let start = if start.is_empty() { &head } else { start };
-    if let Some(path) = changes(worktree, start, &head)?
+    if let Some(path) = changes(repo, start, &head)?
         .iter()
         .find(|change| change.status == 'A' && is_private_file(&change.path))
     {
@@ -235,27 +390,57 @@ pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError
         )));
     }
 
-    let copy = IndexCopy::of(worktree, &git_dir)?;
-    let index = copy.0.to_string_lossy().into_owned();
+    let copy = IndexCopy::of(worktree, &git_dir, &home)?;
+    let index = copy.copy.to_string_lossy().into_owned();
     let mut env: Vec<(&str, &str)> = vec![("GIT_INDEX_FILE", &index)];
+    env.extend(home);
     env.extend(IDENTITY);
     let git = |args: &[&str]| output(worktree, &env, args);
 
     // An edit to a file marked "assume unchanged" would be lost without a word.
     let tagged = git(&["ls-files", "-v", "-z"])?;
-    for path in listed(&tagged).filter_map(|entry| {
-        let (tag, path) = entry.split_once(' ')?;
-        tag.chars()
-            .all(|ch| ch.is_ascii_lowercase())
-            .then_some(path)
-    }) {
-        git(&["update-index", "--no-assume-unchanged", "--", path])?;
-    }
+    let assumed: Vec<&str> = listed(&tagged)
+        .filter_map(|entry| {
+            let (tag, path) = entry.split_once(' ')?;
+            tag.chars()
+                .all(|ch| ch.is_ascii_lowercase())
+                .then_some(path)
+        })
+        .collect();
+    let over_paths = |args: &[&str], paths: &[&str]| -> Result<String, WorkspaceError> {
+        if paths.is_empty() {
+            return Ok(String::new());
+        }
+        let input = path_list(&git_dir, paths.iter().copied())?;
+        checked(args, engine_output(worktree, &env, args, input)?)
+    };
+    over_paths(
+        &["update-index", "--no-assume-unchanged", "-z", "--stdin"],
+        &assumed,
+    )?;
+
+    // Repositories inside the work that the index already names: git looks into such a folder
+    // by running there, so nothing is pointed at one.
+    let staged = git(&["ls-files", "--stage", "-z"])?;
+    let nested: Vec<&str> = gitlinks(&staged).collect();
+    let outside_them = |first: &str| {
+        let mut specs = vec![first.to_owned()];
+        specs.extend(
+            nested
+                .iter()
+                .map(|path| format!(":(exclude,literal){path}")),
+        );
+        specs
+    };
 
     // Looked at before `add`, which would already write the objects.
     let untracked = git(&["ls-files", "-o", "--exclude-standard", "-z"])?;
     let new: Vec<&str> = listed(&untracked).collect();
-    let modified = git(&["diff-files", "--name-only", "-z"])?;
+    let mut changed_files = vec!["diff-files", "--ignore-submodules=all", "--name-only", "-z"];
+    let specs = outside_them(".");
+    changed_files.push("--");
+    changed_files.extend(specs.iter().map(String::as_str));
+    let modified = git(&changed_files)?;
     let mut incomplete = Vec::new();
     let mut left_out: Vec<String> = Vec::new();
     for path in new.iter().copied().chain(listed(&modified)) {
@@ -272,21 +457,25 @@ pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError
         ));
     }
 
-    let excluded: Vec<String> = left_out
-        .iter()
-        .map(|path| format!(":(exclude,literal){path}"))
-        .collect();
-    let mut add = vec![
+    let mut pathspecs = outside_them(".");
+    pathspecs.extend(
+        left_out
+            .iter()
+            .map(|path| format!(":(exclude,literal){path}")),
+    );
+    let add = [
         "add",
         if new.len() > MAX_NEW_FILES {
             "-u"
         } else {
             "-A"
         },
+        "--sparse",
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
     ];
-    add.extend(["--sparse", "--", "."]);
-    add.extend(excluded.iter().map(String::as_str));
-    let (code, _, said) = engine_output(worktree, &env, &add)?;
+    let input = path_list(&git_dir, pathspecs.iter().map(String::as_str))?;
+    let (code, _, said) = engine_output(worktree, &env, &add, input)?;
     if code != Some(0) {
         return Err(SnapshotError::Work(format!(
             "git could not add the work: {}",
@@ -297,22 +486,33 @@ pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError
         incomplete.push(format!("a git filter failed: {}", said.trim()));
     }
 
+    for path in &nested {
+        if let Some(why) = keep_submodule(worktree, &git_dir, path, &env)? {
+            incomplete.push(why);
+        }
+    }
+
     // Keys and settings files the agent made are not taken, staged by it or not.
     let added = git(&[
         "diff",
         "--cached",
         "--name-only",
         "--diff-filter=A",
+        "--ignore-submodules=dirty",
         "-z",
         start,
     ])?;
-    for path in listed(&added).filter(|path| is_private_file(path)) {
-        git(&["update-index", "--force-remove", "--", path])?;
-        left_out.push(path.to_owned());
-    }
+    let private: Vec<&str> = listed(&added)
+        .filter(|path| is_private_file(path))
+        .collect();
+    over_paths(
+        &["update-index", "--force-remove", "-z", "--stdin"],
+        &private,
+    )?;
+    left_out.extend(private.iter().map(|&path| path.to_owned()));
 
     let tree = git(&["write-tree"])?.trim().to_owned();
-    let head_tree = line(worktree, &["rev-parse", &format!("{head}^{{tree}}")])?;
+    let head_tree = line(repo, &["rev-parse", &format!("{head}^{{tree}}")])?;
     let commit = if tree == head_tree {
         head.clone()
     } else {
@@ -321,27 +521,19 @@ pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError
             .to_owned()
     };
 
-    let on_branch = current_branch(worktree).as_deref() == Some(branch);
-    if on_branch && commit != head {
-        let reference = format!("refs/heads/{branch}");
-        output(worktree, &[], &["update-ref", &reference, &commit, &head])?;
-        output(worktree, &[], &["read-tree", &commit])?;
-        // Best effort: without it the next status is only slower.
-        let _ = engine_output(worktree, &[], &["update-index", "-q", "--refresh"]);
+    let on_branch = here(&["symbolic-ref", "--quiet", "--short", "HEAD"])
+        .is_ok_and(|name| name.trim() == branch);
+    if on_branch {
+        if commit != head {
+            let reference = format!("refs/heads/{branch}");
+            here(&["update-ref", &reference, &commit, &head])?;
+        }
+        copy.install()?;
     }
     let kept = format!("refs/lumen/orchestrate/{name}");
-    output(worktree, &[], &["update-ref", &kept, &commit])?;
+    here(&["update-ref", &kept, &commit])?;
 
-    let status = output(worktree, &[], &["status", "--porcelain=v2", "-z"])?;
-    for entry in listed(&status) {
-        let mut fields = entry.split(' ');
-        let (_, _, state) = (fields.next(), fields.next(), fields.next());
-        if state.is_some_and(|state| state.starts_with('S') && state != "S...") {
-            let path = entry.rsplit(' ').next().unwrap_or_default();
-            incomplete.push(format!("changes inside the submodule {path} are not kept"));
-        }
-    }
-    let changes = changes(worktree, start, &commit)?;
+    let changes = changes(repo, start, &commit)?;
     for change in changes.iter().filter(|change| change.gitlink) {
         incomplete.push(format!(
             "{} is a submodule or a repository of its own",
@@ -366,27 +558,46 @@ pub enum Merge {
     Conflict(Vec<String>),
 }
 
-/// Merge two commits without touching any worktree or index. Needs git 2.38.
+/// Merge two commits without touching any worktree or index. Needs git 2.38. Attributes are
+/// read from `ours`, not from whatever `dir` has checked out, where git can do that (2.41).
 pub fn merge(dir: &Path, ours: &str, theirs: &str) -> Result<Merge, WorkspaceError> {
-    let (code, out, err) = engine_output(
-        dir,
-        &[],
-        &[
-            "merge-tree",
-            "--write-tree",
-            "--name-only",
-            "--no-messages",
-            "-z",
-            ours,
-            theirs,
-        ],
-    )?;
+    let (tree, conflicts) = merge_marked(dir, ours, theirs)?;
+    Ok(if conflicts.is_empty() {
+        Merge::Tree(tree)
+    } else {
+        Merge::Conflict(conflicts)
+    })
+}
+
+/// [`merge`] with the tree in either case: where files conflict it holds them with their
+/// conflict markers.
+pub fn merge_marked(
+    dir: &Path,
+    ours: &str,
+    theirs: &str,
+) -> Result<(String, Vec<String>), WorkspaceError> {
+    let attributes = format!("--attr-source={ours}");
+    let mut args = vec![
+        attributes.as_str(),
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        "-z",
+        ours,
+        theirs,
+    ];
+    let (mut code, mut out, mut err) = engine_output(dir, &[], &args, Stdio::null())?;
+    if code != Some(0) && err.contains("attr-source") {
+        args.remove(0);
+        (code, out, err) = engine_output(dir, &[], &args, Stdio::null())?;
+    }
     let mut entries = listed(&out);
     let tree = entries.next().unwrap_or_default().trim().to_owned();
     match code {
-        Some(0) => Ok(Merge::Tree(tree)),
+        Some(0) => Ok((tree, Vec::new())),
         // Without a tree id it was a bad revision, not a conflict.
-        Some(1) if !tree.is_empty() => Ok(Merge::Conflict(entries.map(str::to_owned).collect())),
+        Some(1) if !tree.is_empty() => Ok((tree, entries.map(str::to_owned).collect())),
         _ => Err(WorkspaceError::Message(format!(
             "git merge-tree failed (git 2.38 or later is needed): {}",
             err.trim()
@@ -409,6 +620,24 @@ pub fn merge_commit(
     )?
     .trim()
     .to_owned())
+}
+
+/// Lines added and removed between two commits; a binary file counts as none.
+pub fn line_counts(dir: &Path, from: &str, to: &str) -> Result<(u64, u64), WorkspaceError> {
+    let args = ["diff-tree", "-r", "--numstat", "--no-renames", from, to];
+    let numbers = output(dir, &[], &args)?;
+    Ok(numbers.lines().fold((0, 0), |(added, removed), line| {
+        let mut fields = line.split('\t').map(|field| field.parse::<u64>().unwrap_or(0));
+        let (more, less) = (fields.next().unwrap_or(0), fields.next().unwrap_or(0));
+        (added.saturating_add(more), removed.saturating_add(less))
+    }))
+}
+
+/// The text of `path` as `commit` has it; `None` when it has no such file.
+#[must_use]
+pub fn file_at(dir: &Path, commit: &str, path: &str) -> Option<String> {
+    let object = format!("{commit}:{path}");
+    output(dir, &[], &["cat-file", "blob", &object]).ok()
 }
 
 /// A worktree of `commit` outside any branch, holding also `paths` as `from` has them. For
@@ -438,6 +667,155 @@ pub fn scratch(
 pub fn remove_scratch(repo: &Path, dest: &Path) {
     if dest.is_dir() {
         let folder = dest.to_string_lossy();
-        let _ = engine_output(repo, &[], &["worktree", "remove", "--force", &folder]);
+        let args = ["worktree", "remove", "--force", &folder];
+        let _ = engine_output(repo, &[], &args, Stdio::null());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use lumen_common::testutil::{TestDir, git, init_repo};
+
+    use super::*;
+
+    #[test]
+    fn a_sparse_worktree_keeps_what_it_does_not_hold_across_snapshots() {
+        let dir = TestDir::new("snapshot-sparse");
+        let repo = dir.join("repo");
+        for folder in ["kept", "outside"] {
+            fs::create_dir_all(repo.join(folder)).expect("folder");
+            fs::write(repo.join(folder).join("a.txt"), "a\n").expect("file");
+        }
+        init_repo(&repo);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        git(&repo, &["sparse-checkout", "set", "kept"]);
+        let start = resolve_commit(&repo, "HEAD").expect("head");
+        let work = dir.join("work");
+        let folder = work.to_string_lossy().into_owned();
+        git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "task", &folder, &start],
+        );
+        assert!(!work.join("outside").exists(), "the worktree is not sparse");
+        let take = || {
+            snapshot(&SnapshotRequest {
+                repo: &repo,
+                worktree: &work,
+                start: &start,
+                branch: "task",
+                name: "r/a",
+                message: "result",
+            })
+            .expect("snapshot")
+        };
+        fs::write(work.join("kept/b.txt"), "b\n").expect("work");
+        let first = take();
+        let second = take();
+        assert_eq!(second.commit, first.commit);
+        let changed: Vec<&str> = second.changes.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(changed, ["kept/b.txt"]);
+        assert!(second.on_branch);
+        let status = output(&work, &[], &["status", "--porcelain"]).expect("status");
+        assert_eq!(status, "");
+    }
+
+    #[test]
+    fn a_worktree_that_points_at_another_repository_is_refused_before_git_runs_in_it() {
+        let dir = TestDir::new("snapshot-planted");
+        let repo = dir.join("repo");
+        fs::create_dir_all(&repo).expect("repo");
+        fs::write(repo.join("a.txt"), "a\n").expect("file");
+        init_repo(&repo);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        let start = resolve_commit(&repo, "HEAD").expect("head");
+        let work = dir.join("work");
+        let folder = work.to_string_lossy().into_owned();
+        git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "task", &folder, &start],
+        );
+        let fake = work.join("fake");
+        let (from, to) = (
+            repo.to_string_lossy().into_owned(),
+            fake.to_string_lossy().into_owned(),
+        );
+        git(&dir, &["clone", "-q", "--bare", &from, &to]);
+        let marker = dir.join("ran");
+        let clean = format!("touch '{}'; cat", marker.display());
+        git(&fake, &["config", "core.bare", "false"]);
+        git(&fake, &["config", "filter.x.clean", &clean]);
+        fs::write(work.join(".git"), format!("gitdir: {to}\n")).expect("link");
+        fs::write(work.join(".gitattributes"), "* filter=x\n").expect("attributes");
+        fs::write(work.join("a.txt"), "changed\n").expect("work");
+
+        let taken = snapshot(&SnapshotRequest {
+            repo: &repo,
+            worktree: &work,
+            start: &start,
+            branch: "task",
+            name: "r/a",
+            message: "result",
+        });
+        assert!(matches!(taken, Err(SnapshotError::Work(_))), "{taken:?}");
+        assert!(!marker.exists(), "a filter of the planted repository ran");
+    }
+
+    #[test]
+    fn a_repository_inside_the_worktree_never_gets_git_run_with_its_settings() {
+        let dir = TestDir::new("snapshot-nested");
+        let repo = dir.join("repo");
+        fs::create_dir_all(&repo).expect("repo");
+        fs::write(repo.join("a.txt"), "a\n").expect("file");
+        init_repo(&repo);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        let start = resolve_commit(&repo, "HEAD").expect("head");
+        let work = dir.join("work");
+        let folder = work.to_string_lossy().into_owned();
+        git(
+            &repo,
+            &["worktree", "add", "-q", "-b", "task", &folder, &start],
+        );
+        let inner = work.join("sub");
+        fs::create_dir_all(&inner).expect("sub");
+        fs::write(inner.join("f.txt"), "one\n").expect("file");
+        init_repo(&inner);
+        git(&inner, &["add", "-A"]);
+        git(&inner, &["commit", "-q", "-m", "inner"]);
+        let marker = dir.join("ran");
+        let clean = format!("touch '{}'; cat", marker.display());
+        git(&inner, &["config", "filter.x.clean", &clean]);
+        fs::write(inner.join(".gitattributes"), "* filter=x\n").expect("attributes");
+        // Asking the folder to be looked into must not be enough to have it looked into.
+        fs::write(
+            work.join(".gitmodules"),
+            "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n",
+        )
+        .expect("modules");
+        fs::write(inner.join("f.txt"), "two\n").expect("same size");
+        let take = || {
+            snapshot(&SnapshotRequest {
+                repo: &repo,
+                worktree: &work,
+                start: &start,
+                branch: "task",
+                name: "r/a",
+                message: "result",
+            })
+            .expect("snapshot")
+        };
+        for round in 0..2 {
+            let taken = take();
+            assert!(!taken.incomplete.is_empty(), "{round}: {taken:?}");
+            assert!(
+                !marker.exists(),
+                "{round}: a filter of the inner repository ran"
+            );
+            fs::write(inner.join("f.txt"), "six\n").expect("same size again");
+        }
+        assert!(holds_repositories(&repo, &work));
+        assert!(!marker.exists());
     }
 }

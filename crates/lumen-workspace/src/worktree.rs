@@ -109,6 +109,13 @@ pub fn copy_includes(root: &Path, dest: &Path) {
     }
 }
 
+/// Fill a new worktree: the files the repository lists for it, then the build cache.
+pub(crate) fn prepare(root: &Path, dest: &Path, include_globs: &[String]) {
+    copy_includes(root, dest);
+    copy_globs(root, dest, include_globs);
+    crate::build_cache::share(root, dest);
+}
+
 /// Copy repository files matched by the include globs of `.lumen/repo.json` into `dest`.
 /// Symlinks, `.git`, `target` and `node_modules` are skipped, existing files are never
 /// overwritten, and at most 500 files are copied.

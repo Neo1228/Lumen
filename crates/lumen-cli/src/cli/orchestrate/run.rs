@@ -115,6 +115,7 @@ pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result
         "recover" => cmd_recover(rest, &dir),
         "wait" => cmd_wait(rest, &dir),
         "config" => cmd_config(rest, &dir),
+        "budget" => cmd_budget(rest, &dir),
         "trust" => cmd_trust(rest, &dir),
         "serve" => cmd_serve(rest, &dir),
         "api" => cmd_api(rest, &dir),

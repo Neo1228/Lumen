@@ -28,6 +28,7 @@ mod permission;
 mod result;
 mod run;
 mod task;
+mod usage;
 
 pub use agent::{AgentConfig, AgentKind, AgentRole};
 pub use config::OrchestrationConfig;
@@ -39,6 +40,7 @@ pub use gate::{
 };
 pub use message::{Message, MessageKind};
 pub use permission::{Decider, PermissionRequest, PermissionStatus};
-pub use result::{MAX_RESULT_FILES, TaskResult};
+pub use result::{Combined, MAX_RESULT_FILES, TaskResult};
 pub use run::{RUN_FORMAT, Run, RunMeta, RunState};
-pub use task::{Blocked, Plan, Task, TaskSpec, TaskState, task_name};
+pub use task::{BUDGET_REACHED, Blocked, Plan, Task, TaskSpec, TaskState, task_name};
+pub use usage::{SessionRef, Spend, Usage};

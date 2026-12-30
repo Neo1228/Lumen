@@ -28,6 +28,27 @@ pub fn decompose_with_agent(
     run_id: &str,
 ) -> Result<Vec<TaskSpec>, String> {
     let prompt = coordinator_prompt(config, goal);
+    let answer = ask_coordinator(config, &prompt, cwd, run_id)?;
+    match parse_plan(&answer, config) {
+        Ok(tasks) => Ok(tasks),
+        // Once more, told what was wrong with the answer.
+        Err(refusal) => {
+            let again = format!(
+                "{prompt}\n\nYour last answer was refused: {refusal}\nAnswer with the whole \
+                 corrected plan."
+            );
+            parse_plan(&ask_coordinator(config, &again, cwd, run_id)?, config)
+        }
+    }
+}
+
+/// What the coordinator agent prints for `prompt`.
+fn ask_coordinator(
+    config: &OrchestrationConfig,
+    prompt: &str,
+    cwd: Option<&Path>,
+    run_id: &str,
+) -> Result<String, String> {
     let timeout = if config.timeout_secs == 0 {
         None
     } else {
@@ -36,8 +57,8 @@ pub fn decompose_with_agent(
     let env = AgentEnv::default()
         .set("LUMEN_ORCHESTRATION_ROLE", "coordinator")
         .set("LUMEN_ORCHESTRATION_RUN_ID", run_id)
-        .set("LUMEN_PROMPT", prompt.clone());
-    let output = run_agent(&config.coordinator_agent, &prompt, cwd, &env, timeout)?;
+        .set("LUMEN_PROMPT", prompt);
+    let output = run_agent(&config.coordinator_agent, prompt, cwd, &env, timeout)?;
     if output.timed_out {
         return Err("coordinator agent timed out".to_owned());
     }
@@ -56,7 +77,7 @@ pub fn decompose_with_agent(
             crate::model::truncate(detail, 300)
         ));
     }
-    parse_plan(&output.stdout, config)
+    Ok(output.stdout)
 }
 
 /// Parse a plan from coordinator output or a plan file.

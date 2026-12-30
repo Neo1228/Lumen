@@ -1,5 +1,7 @@
 //! Reading what workers, reviewers and verifiers answered.
 
+use super::mail::quoted;
+use super::verdict_schema;
 use super::*;
 
 pub(super) fn unknown_task(task_id: &str) -> OrchestrationError {
@@ -75,7 +77,7 @@ pub(super) fn verifier_prompt(run: &Run, task: &Task, spec: &AcceptanceSpec) -> 
         run.meta.id,
         criteria_lines(spec),
         task.prompt,
-        task.summary.as_deref().unwrap_or("(none)"),
+        quoted(&task.id, task.summary.as_deref().unwrap_or("(none)")),
         asked.join(", ")
     )
 }
@@ -87,9 +89,8 @@ pub(super) fn parse_verification(
     asked: &[u32],
 ) -> Option<Vec<CriterionResult>> {
     let answer = (!output.timed_out && output.ok())
-        .then(|| crate::agent::extract_json(&output.stdout))
-        .flatten()
-        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok());
+        .then(|| verdict_schema::answer(&output.stdout))
+        .flatten();
     let entries = answer
         .as_ref()
         .and_then(|value| value.get("criteria"))
@@ -237,42 +238,30 @@ pub(super) fn worker_report(
     }
 }
 
+/// What a reviewer has to print.
+const REVIEW_SHAPE: &str = r#"{"approved": true|false, "summary": "..."}"#;
+
 /// Parse a reviewer's decision: `{"approved": true|false, "summary": "..."}`. `None` when it
 /// gave none, with what it said instead.
 pub(super) fn parse_reviewer_result(output: &AgentOutput) -> (Option<bool>, String) {
     if output.timed_out {
         return (None, "reviewer timed out".to_owned());
     }
-    if let Some(json) = crate::agent::extract_json(&output.stdout)
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(json)
+    // Only the schema's boolean decides: a word such as "ok" approves nothing.
+    if let Some(value) = verdict_schema::answer(&output.stdout)
+        && let Some(approved) = value.get("approved").and_then(serde_json::Value::as_bool)
     {
-        let approved = value
-            .get("approved")
-            .and_then(serde_json::Value::as_bool)
-            .or_else(|| {
-                value
-                    .get("status")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|status| {
-                        matches!(
-                            status.trim().to_ascii_lowercase().as_str(),
-                            "approved" | "ok" | "passed" | "success"
-                        )
-                    })
-            });
-        if let Some(approved) = approved {
-            let summary = value
-                .get("summary")
-                .or_else(|| value.get("notes"))
-                .or_else(|| value.get("feedback"))
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            return (
-                Some(approved),
-                clip(&summary, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS),
-            );
-        }
+        let summary = value
+            .get("summary")
+            .or_else(|| value.get("notes"))
+            .or_else(|| value.get("feedback"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        return (
+            Some(approved),
+            clip(&summary, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS),
+        );
     }
     let text = if output.stderr.trim().is_empty() {
         output.stdout.trim()
@@ -281,6 +270,12 @@ pub(super) fn parse_reviewer_result(output: &AgentOutput) -> (Option<bool>, Stri
     };
     (
         None,
-        truncate(&format!("reviewer gave no decision: {text}"), 500),
+        truncate(
+            &format!(
+                "reviewer gave no decision: it must print {REVIEW_SHAPE} with a boolean \
+                 `approved` (a `status` word does not approve). It printed: {text}"
+            ),
+            500,
+        ),
     )
 }

@@ -189,5 +189,6 @@ pub(crate) fn clear_holds(task: &mut Task) {
     task.not_before = None;
     task.infra_failures = 0;
     task.interruptions = 0;
+    task.cap_stops = 0;
     task.gate_run = None;
 }

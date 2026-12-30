@@ -76,7 +76,7 @@ readable only by your account, and removed after 30 days or, oldest first, past 
 
 ## Gates, retries and timeouts
 
-A task may have gates in order: `tests` runs a command argv in the worktree (exit 0 passes) and `review` launches the reviewer agent, which must answer `{"approved":true|false,"summary":"..."}`. A review gate can also be resolved with `lumen orchestrate gate --task ID --approve|--reject`. A failed tests command runs once more on the same work (`gate_rerun`); a pass then counts and marks the task flaky.
+A task may have gates in order: `tests` runs a command argv in the worktree (exit 0 passes) and `review` launches the reviewer agent, which must answer `{"approved":true|false,"summary":"..."}`. Only a boolean `approved` counts. A `claude -p` or `codex exec` reviewer is also handed this shape as a JSON schema (`--json-schema`, `--output-schema`). A review gate can also be resolved with `lumen orchestrate gate --task ID --approve|--reject`. A failed tests command runs once more on the same work (`gate_rerun`); a pass then counts and marks the task flaky.
 
 Failed work (a reported failure, a rejected gate) retries at once up to `max_retries` after the first attempt, and the next prompt carries the start and the end of the failing output; a worker exceeding `timeout_secs` is ended and counts as a failed attempt. An agent that could not start, a reviewer without a decision or a provider error costs no attempt: it is tried again after 5 seconds, doubling to 5 minutes, and after eight in a row the task waits for you.
 
@@ -117,9 +117,23 @@ Each judgement is recorded in the run's [evidence ledger](evidence-and-costs.md)
 
 When a worker reports success, what it left in its worktree becomes one commit on the task's branch (also kept at `refs/lumen/orchestrate/<run>/<task>`), so the worktree is clean and your own checkout is not touched. New key and `.env` files and files over 20 MB stay out of the commit. A task starts from its dependency's commit, or from a merge of several; a conflict blocks it.
 
-Its dependents wait for you when a task changed or removed existing tests or a file that decides what a check runs, left files out, or the commit may be incomplete. Accept with `lumen orchestrate gate --task ID --approve`. `status` also says when added tests pass without the change, and which results conflict. Nothing is merged for you: take a result with `git merge --squash <branch>`.
+Its dependents wait for you when a task changed or removed existing tests or a file that decides what a check runs, left files out, or the commit may be incomplete. Accept with **Accept** on its card under **Needs you**, or `lumen orchestrate gate --task ID --approve`; **Cancel waiting tasks** keeps the work out of the rest of the run. `status` also says when added tests pass without the change, and which results conflict. Nothing is merged for you: take a result with `git merge --squash <branch>`. Once a run has ended, **Apply to my files** puts the finished tasks' changes into your checkout with a plain `git apply` after `git apply --check`, so nothing is staged or committed and a mismatch changes nothing. **Undo apply** takes them back, and refuses when one of those files was edited since.
 
 Only one task works in a folder at a time, across runs; without a repository that makes tasks take turns. A run started by an agent in its task's folder works under that task's hold.
+
+## Cost and capacity
+
+Each dispatch records what its agent reported. For an agent that reports no cost, or was stopped before it could, the money set aside for it counts against the budget and is shown as assumed. `status` shows the run's total as an estimate at API list price; agents that report nothing (command agents) are "not measured", never zero.
+
+A retry or an answered question goes on in the earlier session where the backend keeps one. Claude Code is handed its share as a cap (`--max-budget-usd`); for other backends Lumen stops only after the turn's usage arrives.
+
+`lumen orchestrate config --budget 5` limits what a run, with the runs nested under it, may cost (0: no limit). Each dispatch sets part of what is left aside; below $0.50 nothing more starts and ready tasks say so. `lumen orchestrate budget --add 2` raises one run's budget, typed at a terminal. An agent stopped at its share is started once more, then the task waits for you.
+
+A usage limit or a sign-in problem holds every task of that agent until the time the provider names, or until you retry; Claude Code is not left waiting out a limit by itself.
+
+At most `max_agents` agents run at once on this computer, over all runs (4, or 2 with 8 GB of memory or less). Runs queue for a free slot in order of arrival, reviewers first. A nested run borrows its parent's slot for one agent.
+
+A new installation runs workers and reviewers through the provider backends; set `--worker-kind command` to launch the program itself.
 
 ## Who may do what
 
@@ -138,9 +152,15 @@ A run an agent starts nests under its task: it is one level deeper (`--max-depth
 
 Every run has a mailbox stored in the run log. Agents read `lumen orchestrate inbox --agent <task>` and send with `lumen orchestrate send --from <task> --to <task|coordinator|*> --subject ... --body ...`. The human can read the same log in the task graph page or through `status --json`.
 
+A task's agent writes to the coordinator and to the tasks it depends on or that depend on it. A message holds at most 16 KiB, an agent sends at most 20, and nothing more is added for a recipient with 50 unread. The same message again within ten minutes is kept and delivered to nobody. `--key` makes a repeated send add nothing, and `--reply-to ID` answers a message; `status` lists the questions to the coordinator that have no reply under "needs you".
+
+What an agent wrote reaches another agent marked with its sender and as information, not as your instruction. A task is started again for mail that arrived while it ran at most three times.
+
+`config --coordinator-prompt`, `--worker-prompt` and `--reviewer-prompt` add instructions per role. The coordinator prompt once reached workers and reviewers too and no longer does: if yours was meant for them, set theirs (`status` says so once). A plan the coordinator returns that cannot be used is asked for once more, with what was wrong.
+
 ## Settings and dashboard
 
-Settings → Orchestration edits `<data>/orchestration/config.json`: maximum parallel tasks, retries, timeout, nesting limit, default coordinator/worker/reviewer agents, default tests/review gates, worktree auto-release and the coordinator prompt. The Orchestration page (`/orchestration` command or Settings → Orchestration → Open task graph) shows the task graph with states, waiting gates, messages and stored runs. What waits for you (permission requests and tasks to review) is listed first, under **Needs you**; an answered request says who answered it, or that it timed out. Requests of workers and of bots also appear above the chat composer, with **Allow** and **Deny**. When one is answered somewhere else (a paired phone, another window) or times out, it stays there briefly as resolved, with no buttons. The page steps through stored runs, cancels a running one (press twice) and approves or rejects a task that waits for review. Launch `lumen orchestrate serve` for the bearer-token loopback API (`api.json`) or `lumen orchestrate mcp` for the standalone MCP tools.
+Settings → Orchestration edits `<data>/orchestration/config.json`: maximum parallel tasks, retries, timeout, nesting limit, default coordinator/worker/reviewer agents, default tests/review gates, worktree auto-release and the coordinator prompt. The Orchestration page (`/orchestration` command or Settings → Orchestration → Open task graph) shows the task graph with states, waiting gates, messages and stored runs. What waits for you (permission requests and tasks to review) is listed first, under **Needs you**, and the other tasks follow grouped as Problem, Working, Waiting and Done; an answered request says who answered it, or that it timed out. Requests of workers and of bots also appear above the chat composer, with **Allow** and **Deny**. When one is answered somewhere else (a paired phone, another window) or times out, it stays there briefly as resolved, with no buttons. The page steps through stored runs, cancels a running one (press twice) and approves or rejects a task that waits for review. Launch `lumen orchestrate serve` for the bearer-token loopback API (`api.json`) or `lumen orchestrate mcp` for the standalone MCP tools.
 
 `start` and `run` work on `--repo`, else on the Git checkout around the shell's folder. When the desktop app is running, every `lumen orchestrate` verb goes through its control endpoint (`orchestration.*` methods) so the app owns the engine and its dashboard stays current; the app also exposes the same operations as `lumen_orchestration_*` MCP tools when `lumen mcp serve --caps orchestrate` (plus `lumen ipc issue --caps orchestrate` for a scoped token) grants that capability. Read-only `lumen_orchestration_list|status|config` need only `read`. Without the app, the CLI uses the JSONL store directly as before.
 

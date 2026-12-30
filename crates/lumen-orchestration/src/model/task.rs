@@ -66,6 +66,9 @@ pub struct Blocked {
     pub program_wide: bool,
 }
 
+/// Said on a task the budget holds.
+pub const BUDGET_REACHED: &str = "the budget is reached: add to it for the run to go on";
+
 /// The name of a task's branch and folder: its id made safe for both, and a short hash of the
 /// exact id, so that ids which clean to the same text or differ only in case stay apart.
 #[must_use]
@@ -158,6 +161,18 @@ pub struct Task {
     /// What the latest work of the task came to in git.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result: Option<TaskResult>,
+    /// Files in which the results this task builds on conflict.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<String>,
+    /// A person asked for the task's agent to resolve those conflicts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resolve_conflicts: bool,
+    /// Times the task was started again for mail that arrived while it ran.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mail_relaunches: u32,
+    /// Times an agent of the task was stopped at its share of the budget.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cap_stops: u32,
 }
 
 fn default_task_retries() -> u32 {
@@ -180,6 +195,16 @@ impl Task {
             Some(GateSpec::Spec(spec)) => Some(spec),
             _ => None,
         }
+    }
+
+    /// Whether the run's budget holds the task, before or after an agent was started for it.
+    #[must_use]
+    pub fn waits_for_budget(&self) -> bool {
+        self.error.as_deref() == Some(BUDGET_REACHED)
+            || self
+                .blocked
+                .as_ref()
+                .is_some_and(|blocked| blocked.reason == BUDGET_REACHED)
     }
 
     /// The task waits for a person alone: no process works on it, so it takes no slot, cannot

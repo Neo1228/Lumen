@@ -5,7 +5,7 @@
 //! the run's permission queue and are denied when nobody answers.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use lumen_common::proc::turn_env::TurnEnv;
 
 use crate::agent::{AgentOutput, Watch};
-use crate::model::{AgentConfig, Decider, PermissionStatus};
+use crate::model::{AgentConfig, Decider, PermissionStatus, SessionRef};
 use crate::runtime::Orchestrator;
 
 /// The longest a provider agent's tool call waits for an answer before it is denied. The
@@ -50,6 +50,12 @@ pub struct ProviderTask {
     pub approve: Approve,
     /// What tells the processes of this turn which dispatch they work for.
     pub env: TurnEnv,
+    /// Most the turn may cost, for a backend that takes a cap; 0 is none.
+    pub cost_cap_microusd: u64,
+    /// The session of an earlier dispatch of the task, to go on in.
+    pub session: Option<SessionRef>,
+    /// The host stores the time, in Unix seconds, of every sign of life of the turn.
+    pub heard: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for ProviderTask {
@@ -67,6 +73,11 @@ impl std::fmt::Debug for ProviderTask {
 pub trait ProviderHost: Send + Sync {
     /// Run one turn to its end. `stdout` is the agent's answer; a failure has no zero code.
     fn run(&self, task: &ProviderTask) -> AgentOutput;
+
+    /// Whether the backend of `provider` stops a turn at its cost cap by itself.
+    fn takes_cost_cap(&self, _provider: &str) -> bool {
+        false
+    }
 
     /// Append already redacted record lines to the ledger at `path`.
     ///
@@ -231,6 +242,9 @@ pub(crate) fn run_provider(
         stdout: String::new(),
         stderr: "the agent turn stopped unexpectedly".to_owned(),
         timed_out: false,
+        usage: None,
+        session: None,
+        blocked: None,
     });
     if timed_out {
         output.timed_out = true;
@@ -288,6 +302,9 @@ mod tests {
                 stdout: "built".to_owned(),
                 stderr: String::new(),
                 timed_out: false,
+                usage: None,
+                session: None,
+                blocked: None,
             }
         }
 

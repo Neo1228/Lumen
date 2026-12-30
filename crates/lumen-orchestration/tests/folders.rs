@@ -15,7 +15,7 @@ use lumen_orchestration::actor::{Actor, Caller, identify};
 use lumen_orchestration::model::{
     AgentConfig, GateSpec, OrchestrationConfig, Run, TaskSpec, TaskState,
 };
-use lumen_orchestration::{Orchestrator, Store};
+use lumen_orchestration::{Orchestrator, Store, combined_preview};
 
 /// Notes an overlap when another agent is inside the same folder.
 const ALONE: &str = "mkdir busy 2>/dev/null || echo overlap >> overlaps; sleep 0.2; \
@@ -193,6 +193,7 @@ fn the_result_is_a_commit_on_the_tasks_branch_and_the_users_checkout_is_untouche
     let result = task.result.as_ref().expect("result");
     assert_eq!(result.files, ["README.md", "new.txt"]);
     assert_eq!(result.left_out, [".env"]);
+    assert_eq!((result.lines_added, result.lines_removed), (2, 1));
     let branch = output(&repo, &["rev-parse", &task.branch]);
     assert_eq!(branch.trim(), result.commit);
     let kept = output(&repo, &["for-each-ref", "refs/lumen/orchestrate"]);
@@ -246,4 +247,78 @@ fn added_tests_that_pass_without_the_change_are_said_to_prove_nothing() {
     let run = orch.drive(&run.meta.id, 60, 20, false).expect("drive");
     let result = run.tasks[0].result.as_ref().expect("result");
     assert!(result.tests_prove_nothing, "{:?}", run.tasks[0]);
+}
+
+#[test]
+fn a_merge_git_cannot_try_is_not_reported_as_no_conflict() {
+    let dir = TestDir::new("unknown-conflicts");
+    let repo = repo(&dir);
+    let mut orch = Orchestrator::open(&dir.join("data"));
+    orch.save_config(config("echo work > new.txt"))
+        .expect("config");
+    let id = orch
+        .start_with_specs(
+            "goal",
+            Some(&repo),
+            None,
+            vec![spec("a", &[])],
+            repo.clone(),
+        )
+        .expect("run")
+        .meta
+        .id;
+    // The base branch is gone by the time the result is compared with it.
+    git(&repo, &["branch", "-m", "elsewhere"]);
+    let run = orch.drive(&id, 60, 20, false).expect("drive");
+    let result = run.tasks[0].result.as_ref().expect("result");
+    assert!(result.conflicts_with_base.is_empty());
+    assert_eq!(result.conflicts_unknown.len(), 1, "{result:?}");
+}
+
+#[test]
+fn a_dependency_conflict_blocks_until_a_retry_hands_it_to_the_tasks_agent() {
+    let dir = TestDir::new("resolve");
+    let worker = "case $LUMEN_ORCHESTRATION_TASK_ID in \
+        a) echo from-a > README.md;; b) echo from-b > README.md;; \
+        c) printf 'both\\n' > README.md;; esac";
+    let tasks = vec![spec("a", &[]), spec("b", &[]), spec("c", &["a", "b"])];
+    let (mut orch, run, _repo) = drive(worker, tasks, &dir);
+    let id = run.meta.id;
+    wait_for("the block", || {
+        orch.tick(&id)
+            .expect("tick")
+            .run
+            .task("c")
+            .is_some_and(|c| c.blocked.is_some())
+    });
+    let run = orch.run(&id).expect("load");
+    assert_eq!(run.task("c").expect("c").conflicts, ["README.md"]);
+    let all = combined_preview(&run).expect("preview").expect("results");
+    assert_eq!(all.commit, None);
+    assert!(!all.tested);
+    orch.retry(&id, "c").expect("retry");
+    let run = orch.drive(&id, 60, 20, false).expect("drive");
+    let task = run.task("c").expect("c");
+    assert_eq!(task.state, TaskState::Passed, "{task:?}");
+    let all = combined_preview(&run).expect("preview").expect("results");
+    assert_eq!(all.tasks, ["c"]);
+    assert!(all.tested && all.commit.is_some());
+}
+
+#[test]
+fn what_waits_for_a_person_is_listed_without_loading_the_runs_again() {
+    let dir = TestDir::new("waits");
+    let worker = "[ \"$LUMEN_ORCHESTRATION_TASK_ID\" = a ] && rm tests/old.sh; true";
+    let (mut orch, run, _repo) = drive(worker, vec![spec("a", &[]), spec("b", &["a"])], &dir);
+    let store = Store::new(&dir.join("data"));
+    let waits = store.person_waits();
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    assert_eq!(
+        (waits[0].tasks.as_slice(), waits[0].budget),
+        (&["a".to_owned()][..], false)
+    );
+    assert_eq!(store.person_waits(), waits);
+    orch.gate_decision(&run.meta.id, "a", true, None)
+        .expect("accept");
+    assert!(store.person_waits().is_empty());
 }

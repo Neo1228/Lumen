@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::actor::{Action, Actor, Caller, Surface};
 use crate::decompose::parse_plan;
 use crate::model::{MessageKind, OrchestrationConfig, TaskSpec};
-use crate::runtime::Orchestrator;
+use crate::runtime::{Orchestrator, Outgoing};
 use crate::store::Store;
 use lumen_common::mcp_server;
 
@@ -81,7 +81,9 @@ pub fn tool_definitions() -> Vec<Value> {
                     "kind": {"type": "string"},
                     "subject": {"type": "string"},
                     "body": {"type": "string"},
-                    "task": {"type": "string"}
+                    "task": {"type": "string"},
+                    "reply_to": {"type": "string"},
+                    "key": {"type": "string"}
                 },
                 "required": ["run", "from", "to"]
             }
@@ -433,14 +435,21 @@ fn call_tool(
         "orchestrate_send" => {
             let id = resolve(orchestrator)?;
             let kind = MessageKind::parse(&string_arg(args, "kind"));
-            let message = orchestrator.send(
+            let text = |name| args.get(name).and_then(Value::as_str);
+            let (from, to) = (string_arg(args, "from"), string_arg(args, "to"));
+            let (subject, body) = (string_arg(args, "subject"), string_arg(args, "body"));
+            let message = orchestrator.post(
                 &id,
-                &string_arg(args, "from"),
-                &string_arg(args, "to"),
-                kind,
-                &string_arg(args, "subject"),
-                &string_arg(args, "body"),
-                args.get("task").and_then(Value::as_str),
+                Outgoing {
+                    from: &from,
+                    to: &to,
+                    kind,
+                    subject: &subject,
+                    body: &body,
+                    task_id: text("task"),
+                    reply_to: text("reply_to"),
+                    key: text("key"),
+                },
             )?;
             Ok(json!(message))
         }

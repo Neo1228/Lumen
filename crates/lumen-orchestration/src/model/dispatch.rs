@@ -1,5 +1,6 @@
 //! One agent launch for a task.
 
+use super::{SessionRef, Usage};
 use lumen_common::proc::ProcessStart;
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +67,34 @@ pub struct Dispatch {
     pub host: String,
     #[serde(default)]
     pub result: Option<String>,
+    /// What the agent reported it consumed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+    /// Part of the budget set aside while the dispatch runs, in millionths of a dollar.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reserved_microusd: u64,
+    /// The messages put in its prompt: read once it ends with a result.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mail: Vec<String>,
+    /// The backend's session of this dispatch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionRef>,
+    /// The run has a budget and this agent's backend takes no cap: Lumen stops only after
+    /// the turn's usage arrives.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncapped: bool,
+    /// When the agent was last heard from, in Unix seconds, written at most once a minute;
+    /// `None` before it said anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard_at: Option<u64>,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(amount: &u64) -> bool {
+    *amount == 0
 }
 
 /// The process of a gate command that is running, kept so that it can be ended when the driver

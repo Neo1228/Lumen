@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use crate::error::WorkspaceError;
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
-
 mod run;
 pub mod snapshot;
 use self::run::{git, quiet_git_ok};
@@ -745,8 +744,7 @@ fn create_with(root: &Path, spec: &CreateSpec, run: GitOk) -> Result<PathBuf, Wo
         exclude_folder(root, spec.placement.dir.trim());
     }
     apply_sparse(&dest, &spec.sparse, run)?;
-    crate::worktree::copy_includes(root, &dest);
-    crate::worktree::copy_globs(root, &dest, &spec.include_globs);
+    crate::worktree::prepare(root, &dest, &spec.include_globs);
     Ok(lumen_common::paths::canonicalize(&dest).unwrap_or(dest))
 }
 

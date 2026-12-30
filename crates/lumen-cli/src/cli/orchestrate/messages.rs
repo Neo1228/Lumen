@@ -1,5 +1,7 @@
 //! `send`, `inbox` and `done`.
 
+use lumen_orchestration::Outgoing;
+
 use super::*;
 
 pub(crate) fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
@@ -11,6 +13,8 @@ pub(crate) fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "--body",
         "--kind",
         "--task",
+        "--reply-to",
+        "--key",
     ];
     let args = Args::parse(rest, &valued, &["--json"])?;
     let from = args.value("--from").unwrap_or("coordinator").to_owned();
@@ -30,6 +34,12 @@ pub(crate) fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     if let Some(task) = args.value("--task") {
         live_params["task"] = json!(task);
     }
+    if let Some(id) = args.value("--reply-to") {
+        live_params["reply_to"] = json!(id);
+    }
+    if let Some(key) = args.value("--key") {
+        live_params["key"] = json!(key);
+    }
     if let Some(value) = live(dir, "orchestration.send", live_params)? {
         let message: lumen_orchestration::Message =
             serde_json::from_value(value).map_err(|err| runtime(err.to_string()))?;
@@ -46,17 +56,17 @@ pub(crate) fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let mut orchestrator = Orchestrator::open(dir);
     let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let kind = MessageKind::parse(args.value("--kind").unwrap_or("status"));
-    let message = orchestrator
-        .send(
-            &run_id,
-            &from,
-            &to,
-            kind,
-            args.value("--subject").unwrap_or(""),
-            args.value("--body").unwrap_or(""),
-            args.value("--task"),
-        )
-        .map_err(runtime)?;
+    let mail = Outgoing {
+        from: &from,
+        to: &to,
+        kind,
+        subject: args.value("--subject").unwrap_or(""),
+        body: args.value("--body").unwrap_or(""),
+        task_id: args.value("--task"),
+        reply_to: args.value("--reply-to"),
+        key: args.value("--key"),
+    };
+    let message = orchestrator.post(&run_id, mail).map_err(runtime)?;
     if args.json() {
         print_json(&json!(message))?;
     } else {

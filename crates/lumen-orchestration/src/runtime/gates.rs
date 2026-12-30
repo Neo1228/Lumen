@@ -86,9 +86,13 @@ enum Plan {
 
 /// The tests the task added, to be run on the code from before it.
 struct Baseline {
-    check: Result<Check, CheckResult>,
+    command: Vec<String>,
+    data_dir: PathBuf,
     repo: PathBuf,
     folder: PathBuf,
+    start: String,
+    commit: String,
+    tests: Vec<String>,
 }
 
 /// What the gate thread needs to note the process it starts.
@@ -239,8 +243,8 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// A worktree of the task's start holding only its new tests, when it added tests and
-    /// changed something else too. Best effort: without it there is no warning.
+    /// What to try on the code from before the task, when it added tests and changed
+    /// something else too.
     fn baseline(&self, run: &Run, task: &Task, command: &[String]) -> Option<Baseline> {
         let result = task.result.as_ref()?;
         let repo = PathBuf::from(run.meta.repo.as_deref()?);
@@ -248,23 +252,19 @@ impl Orchestrator {
         if added == 0 || result.file_count <= added || result.start.is_empty() {
             return None;
         }
-        let folder = self
-            .store
-            .data_dir()
-            .join("orchestration/scratch")
-            .join(format!("{}-{}", run.meta.id, task_name(&task.id)));
-        snapshot::scratch(
-            &repo,
-            &folder,
-            &result.start,
-            &result.commit,
-            &result.new_tests,
-        )
-        .ok()?;
+        let name = format!("{}-{}", run.meta.id, task_name(&task.id));
         Some(Baseline {
-            check: Check::prepare(self.store.data_dir(), command, &folder),
+            command: command.to_vec(),
+            data_dir: self.store.data_dir().to_path_buf(),
             repo,
-            folder,
+            folder: self
+                .store
+                .data_dir()
+                .join("orchestration/scratch")
+                .join(name),
+            start: result.start.clone(),
+            commit: result.commit.clone(),
+            tests: result.new_tests.clone(),
         })
     }
 
@@ -397,10 +397,21 @@ fn prove(note: &Note, mut judged: Judgement, baseline: Baseline, timeout_secs: u
         ..
     } = &mut judged
     {
-        let before = note.finish(note.start(baseline.check), timeout_secs);
-        if before.passed && !before.unstarted {
-            *proves_nothing = true;
-            output.push_str("\nwarning: the new tests also pass without the change");
+        // A worktree of the start holding only the new tests; without it there is no warning.
+        let ready = snapshot::scratch(
+            &baseline.repo,
+            &baseline.folder,
+            &baseline.start,
+            &baseline.commit,
+            &baseline.tests,
+        );
+        if ready.is_ok() {
+            let check = Check::prepare(&baseline.data_dir, &baseline.command, &baseline.folder);
+            let before = note.finish(note.start(check), timeout_secs);
+            if before.passed && !before.unstarted {
+                *proves_nothing = true;
+                output.push_str("\nwarning: the new tests also pass without the change");
+            }
         }
     }
     snapshot::remove_scratch(&baseline.repo, &baseline.folder);

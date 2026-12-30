@@ -2,9 +2,11 @@
 
 use lumen_common::proc::turn_env::TurnEnv;
 
+use std::sync::atomic::AtomicU64;
+
 use super::*;
 use crate::agent::Watch;
-use crate::store::{DriverLock, secure_token};
+use crate::store::{DriverLock, Slot, secure_token};
 
 impl Orchestrator {
     /// The environment an agent of this dispatch gets.
@@ -69,8 +71,7 @@ impl Orchestrator {
         request: SpawnRequest,
         env: TurnEnv,
         report: Finished,
-        lock: Arc<DriverLock>,
-        watch: impl FnMut() -> Watch + Send + 'static,
+        (lock, slot): (Arc<DriverLock>, Option<Slot>),
     ) {
         let Some(host) = self.host.clone() else {
             let why = "this process cannot run provider agents; set the agent kind to command";
@@ -83,6 +84,13 @@ impl Orchestrator {
         let timeout =
             (request.timeout_secs != 0).then(|| Duration::from_secs(request.timeout_secs));
         let tx = self.tx.clone();
+        let limits = self.turn_limits(&request.run_id, &request.task_id, &request.dispatch_id);
+        // Without them the turn runs uncapped in a new session.
+        let (cost_cap_microusd, session) = limits.unwrap_or_default();
+        let heard = Arc::new(AtomicU64::new(0));
+        let watch = self.watch(&request, Arc::clone(&heard));
+        let kind = request.kind;
+        let store = Store::new(self.store.data_dir());
         let folder = self.folder_hold(&request.run_id, &request.task_id);
         let data_dir = self.store.data_dir().to_path_buf();
         let permission_wait = self.permission_wait;
@@ -112,6 +120,9 @@ impl Orchestrator {
                 ),
                 cancel,
                 env: env.clone(),
+                cost_cap_microusd,
+                session,
+                heard,
             };
             let stuck = || {
                 let (store, run_id, task_id) = stuck_at;
@@ -121,8 +132,11 @@ impl Orchestrator {
             let mut output = run_provider(host.as_ref(), &task, timeout, grace, watch, stuck);
             output.stdout = env.redact(&output.stdout);
             output.stderr = env.redact(&output.stderr);
-            drop((lock, folder));
-            let _ = tx.send(Report::Agent(Finished { output, ..report }));
+            let mut report = Finished { output, ..report };
+            // The snapshot of the work, while the folder still is the task's.
+            report.taken = results::take_if_done(&store, &report, kind);
+            drop((lock, folder, slot));
+            let _ = tx.send(Report::Agent(report));
         });
     }
 
@@ -136,6 +150,15 @@ impl Orchestrator {
             return Err("only the driver of a run starts its agents"
                 .to_owned()
                 .into());
+        };
+        // A relaunch for mail has none yet. Its agent just left one, so it goes on without
+        // rather than leave the task half done when another run was quicker.
+        let slot = match request.slot.take() {
+            Some(slot) => Some(slot),
+            None => {
+                let run = self.store.load_run(&request.run_id)?;
+                self.claim_slot(&run, request.role == "reviewer")?
+            }
         };
         // A new key for every process; the log keeps only its hash.
         let proof = secure_token();
@@ -156,6 +179,7 @@ impl Orchestrator {
             dispatch_id: request.dispatch_id.clone(),
             task_id: request.task_id.clone(),
             output: failed_output(String::new()),
+            taken: results::Taken::Nothing,
         };
         let fail = |report: Finished, why: String| {
             let _ = self.tx.send(Report::Agent(Finished {
@@ -173,7 +197,6 @@ impl Orchestrator {
         }
         let timeout =
             (request.timeout_secs != 0).then(|| Duration::from_secs(request.timeout_secs));
-        let watch = self.watch(&request);
         let env = self.agent_env(&request).set(PROOF_VAR, proof.clone());
         match request.kind {
             AgentKind::Command => {
@@ -198,13 +221,19 @@ impl Orchestrator {
                 }
                 self.step(DispatchStep::PidRecorded);
                 let folder = self.folder_hold(&request.run_id, &request.task_id);
+                let kind = request.kind;
+                let store = Store::new(self.store.data_dir());
+                let watch = self.watch(&request, launched.heard());
                 thread::spawn(move || {
                     let mut output = launched.wait(timeout, watch);
                     // What the agent printed is kept and shown: its key is not.
                     output.stdout = output.stdout.replace(&proof, "[dispatch key]");
                     output.stderr = output.stderr.replace(&proof, "[dispatch key]");
-                    drop((lock, folder));
-                    let _ = tx.send(Report::Agent(Finished { output, ..report }));
+                    let mut report = Finished { output, ..report };
+                    // The snapshot of the work, while the folder still is the task's.
+                    report.taken = results::take_if_done(&store, &report, kind);
+                    drop((lock, folder, slot));
+                    let _ = tx.send(Report::Agent(report));
                 });
             }
             AgentKind::Provider => {
@@ -214,7 +243,7 @@ impl Orchestrator {
                     .filter(|(name, _)| name != "LUMEN_PROMPT")
                     .collect();
                 let env = TurnEnv::new(vars, &[PROOF_VAR]);
-                self.spawn_provider(request, env, report, lock, watch);
+                self.spawn_provider(request, env, report, (lock, slot));
             }
         }
         self.step(DispatchStep::HandedOver);
@@ -240,5 +269,8 @@ fn failed_output(why: String) -> AgentOutput {
         stdout: String::new(),
         stderr: why,
         timed_out: false,
+        usage: None,
+        session: None,
+        blocked: None,
     }
 }

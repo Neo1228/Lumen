@@ -1,5 +1,10 @@
 //! Spawn requests and worktrees for workers and reviewers.
 
+use std::fmt::Write as _;
+
+use super::capacity::Share;
+use super::mail::quoted;
+use super::verdict_schema;
 use super::*;
 
 impl Orchestrator {
@@ -57,6 +62,9 @@ impl Orchestrator {
         if !self.claim_folder(&run, task_id, &cwd)? {
             return Ok(());
         }
+        let Some(slot) = self.claim_slot(&run, true)? else {
+            return Ok(());
+        };
         let gate = task.gates.get(index).cloned();
         let agent = self.config.reviewer_agent.program.clone();
         let in_process = self.config.reviewer_kind == AgentKind::Provider;
@@ -66,6 +74,10 @@ impl Orchestrator {
             if !waiting(&run) {
                 return Ok(false);
             }
+            let capped = self.takes_cost_cap(self.config.reviewer_kind, &agent);
+            let Share::Reserve(reserved) = self.share(&run, &agent, capped)? else {
+                return Ok(false);
+            };
             let worktree = run
                 .task(task_id)
                 .map(|task| task.worktree.clone())
@@ -81,6 +93,7 @@ impl Orchestrator {
                 now_secs(),
             );
             graph::set_in_process(&mut run, task_id, &dispatch_id, in_process);
+            graph::set_reserved(&mut run, task_id, &dispatch_id, reserved, !capped);
             Self::persist_outcome(store, run_id, &mut run, task_id)?;
             Ok(true)
         })?;
@@ -88,11 +101,21 @@ impl Orchestrator {
             return Ok(());
         }
         self.step(DispatchStep::Recorded);
-        let request = self.reviewer_request(run_id, task_id, |engine, run, task| match &gate {
-            Some(GateSpec::Spec(spec)) => verifier_prompt(run, task, spec),
-            Some(GateSpec::Review { prompt }) => engine.reviewer_prompt(run, task, prompt),
-            _ => engine.reviewer_prompt(run, task, ""),
-        })?;
+        let mut request =
+            self.reviewer_request(run_id, task_id, |engine, run, task| match &gate {
+                Some(GateSpec::Spec(spec)) => verifier_prompt(run, task, spec),
+                Some(GateSpec::Review { prompt }) => engine.reviewer_prompt(run, task, prompt),
+                _ => engine.reviewer_prompt(run, task, ""),
+            })?;
+        if request.kind == AgentKind::Command {
+            let schema = match &gate {
+                Some(GateSpec::Spec(_)) => verdict_schema::criteria_schema(),
+                _ => verdict_schema::review_schema(),
+            };
+            let folder = self.store.run_dir(run_id)?;
+            verdict_schema::require(&mut request.config, &schema, &folder);
+        }
+        request.slot = Some(slot);
         self.spawn_request(request)
     }
 
@@ -118,6 +141,7 @@ impl Orchestrator {
         let reviewer = self.reviewer_agent(task);
         let prompt = prompt(self, &run, task) + &answered(&run, task);
         Ok(SpawnRequest {
+            slot: None,
             run_id: run_id.to_owned(),
             dispatch_id: dispatch.id,
             task_id: task.id.clone(),
@@ -149,31 +173,25 @@ impl Orchestrator {
             .unwrap_or_default();
         format!(
             "{}\n\nYou are the reviewer for task '{}' of run {}.\nGoal: {}\nWorker summary: {}\n{changes}{}\nInspect the worktree and answer with one JSON object: {{\"approved\":true|false,\"summary\":\"...\"}}.",
-            self.config.coordinator_prompt.trim(),
+            self.config.reviewer_prompt.trim(),
             task.id,
             run.meta.id,
             run.meta.goal,
-            task.summary.as_deref().unwrap_or("(none)"),
+            quoted(&task.id, task.summary.as_deref().unwrap_or("(none)")),
             extra.trim()
         )
     }
 
     pub(super) fn worker_prompt(&self, run: &Run, task: &Task) -> String {
-        let deps: String = task
-            .deps
-            .iter()
-            .filter_map(|dep| {
-                run.task(dep).map(|done| {
-                    format!(
-                        "- {}: {}",
-                        done.id,
-                        done.summary.as_deref().unwrap_or("done")
-                    )
-                })
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        let results = Self::dependency_results(run, task);
+        let deps = dependency_brief(run, task);
+        let mut results = String::new();
+        if task.resolve_conflicts && !task.conflicts.is_empty() {
+            results.push_str(&format!(
+                "\nThe results you build on conflict. Resolve the conflict markers in these \
+                 files before anything else: {}\n",
+                task.conflicts.join(", ")
+            ));
+        }
         let lumen = running_binary();
         let inbox = format!(
             "{lumen} orchestrate inbox --run {} --agent {}",
@@ -190,21 +208,20 @@ impl Orchestrator {
         let feedback = task
             .feedback
             .as_ref()
-            .map(|text| format!("The previous attempt failed:\n{text}\n"))
+            .map(|text| {
+                // It holds output of code an agent wrote.
+                let text = quoted("the last attempt", text);
+                format!("The previous attempt failed:\n{text}\n")
+            })
             .unwrap_or_default();
         format!(
-            "{}\n\nGoal: {}\n\nTask {}: {}\n{}\n{}{feedback}\nDependencies:\n{}\n{results}\nYou work in {}. When finished, report with: {done}\nRead messages with: {inbox}\nSend messages with: {send}\n",
-            self.config.coordinator_prompt.trim(),
+            "{}\n\nGoal: {}\n\nTask {}: {}\n{}\n{}{feedback}\nDependencies:\n{deps}\n{results}\nYou work in {}. When finished, report with: {done}\nRead messages with: {inbox}\nSend messages with: {send}\n",
+            self.config.worker_prompt.trim(),
             run.meta.goal,
             task.id,
             task.title,
             task.prompt,
             acceptance_brief(task),
-            if deps.is_empty() {
-                "(none)"
-            } else {
-                deps.as_str()
-            },
             if task.worktree.is_empty() {
                 "(workspace)"
             } else {
@@ -236,6 +253,7 @@ impl Orchestrator {
             prompt.push_str(mail);
         }
         SpawnRequest {
+            slot: None,
             run_id: run.meta.id.clone(),
             dispatch_id,
             task_id: task.id.clone(),
@@ -274,7 +292,8 @@ impl Orchestrator {
                 continue;
             }
             let path = Path::new(&task.worktree);
-            if !path.is_dir() {
+            // A folder an agent pointed elsewhere is left for a person, and no git runs in it.
+            if !path.is_dir() || snapshot::holds_repositories(Path::new(repo), path) {
                 continue;
             }
             // A worktree holding ignored files of its own waits for a person to remove it.
@@ -283,6 +302,39 @@ impl Orchestrator {
             }
             let _ = worktree_scan::remove_for_run(Path::new(repo), path);
         }
+    }
+}
+
+/// What the task's dependencies came to, as its worker is told.
+fn dependency_brief(run: &Run, task: &Task) -> String {
+    let mut text = String::new();
+    for dependency in task.deps.iter().filter_map(|id| run.task(id)) {
+        let summary = dependency.summary.as_deref().unwrap_or("done");
+        let _ = writeln!(text, "{}", quoted(&dependency.id, summary));
+        let Some(result) = &dependency.result else {
+            continue;
+        };
+        let shown: Vec<&str> = result.files.iter().take(30).map(String::as_str).collect();
+        let _ = writeln!(
+            text,
+            "Its branch: {} ({} files changed: {})",
+            dependency.branch,
+            result.file_count,
+            shown.join(", "),
+        );
+        if !result.ignored.is_empty() {
+            let _ = writeln!(
+                text,
+                "Ignored files it left in {}, which your folder does not have: {}",
+                dependency.worktree,
+                result.ignored.join(", ")
+            );
+        }
+    }
+    if text.is_empty() {
+        "(none)".to_owned()
+    } else {
+        text.trim_end().to_owned()
     }
 }
 

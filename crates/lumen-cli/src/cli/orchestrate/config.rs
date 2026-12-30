@@ -16,11 +16,15 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "--worker-kind",
         "--reviewer-kind",
         "--coordinator-prompt",
+        "--worker-prompt",
+        "--reviewer-prompt",
         "--prompt-file",
         "--tests-gate",
         "--review-gate",
         "--test-command",
         "--max-depth",
+        "--max-agents",
+        "--budget",
         "--auto-release",
         "--coordinator-approvals",
         "--terminal-approvals",
@@ -56,6 +60,14 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         config.max_worker_depth = raw
             .parse::<u32>()
             .map_err(|_| invalid("--max-depth needs a number"))?;
+    }
+    if let Some(raw) = args.value("--max-agents") {
+        config.max_agents = raw
+            .parse::<u32>()
+            .map_err(|_| invalid("--max-agents needs a number"))?;
+    }
+    if let Some(raw) = args.value("--budget") {
+        config.budget_microusd = dollars(raw)?;
     }
     if let Some(raw) = args.value("--tests-gate") {
         config.default_tests_gate = parse_on_off(raw, "--tests-gate")?;
@@ -103,6 +115,12 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     if let Some(prompt) = args.value("--coordinator-prompt") {
         config.coordinator_prompt = prompt.to_owned();
     }
+    if let Some(prompt) = args.value("--worker-prompt") {
+        config.worker_prompt = prompt.to_owned();
+    }
+    if let Some(prompt) = args.value("--reviewer-prompt") {
+        config.reviewer_prompt = prompt.to_owned();
+    }
     let changed = !args.values.is_empty() || args.switch("--reset");
     if changed {
         // Turning an approval on, or back to its default, lets someone new approve.
@@ -135,6 +153,17 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         println!("retries: {}", config.max_retries);
         println!("timeout: {}s", config.timeout_secs);
         println!("worker depth: {}", config.max_worker_depth);
+        println!("agents at once on this computer: {}", config.max_agents);
+        println!(
+            "budget per run: {}",
+            match config.budget_microusd {
+                0 => "off".to_owned(),
+                amount => format!(
+                    "${:.2} (running agents can pass it)",
+                    amount as f64 / 1_000_000.0
+                ),
+            }
+        );
         println!(
             "tests gate: {} ({})",
             if config.default_tests_gate {
@@ -276,5 +305,33 @@ pub(crate) fn cmd_mcp(dir: &Path) -> Result<i32, CliError> {
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
     mcp::serve(dir, stdin.lock(), &mut out).map_err(|err| runtime(format!("mcp: {err}")))?;
+    Ok(0)
+}
+
+/// An amount in dollars as millionths.
+fn dollars(raw: &str) -> Result<u64, CliError> {
+    let wrong = || invalid("an amount in dollars, such as 5 or 2.50");
+    let (whole, part) = raw.split_once('.').unwrap_or((raw, ""));
+    if part.len() > 6 || !part.chars().all(|ch| ch.is_ascii_digit()) {
+        return Err(wrong());
+    }
+    let whole: u64 = whole.parse().map_err(|_| wrong())?;
+    let part: u64 = format!("{part:0<6}").parse().map_err(|_| wrong())?;
+    whole
+        .checked_mul(1_000_000)
+        .and_then(|micro| micro.checked_add(part))
+        .ok_or_else(wrong)
+}
+
+/// `lumen orchestrate budget --add <dollars>`: a person lets a held run cost more.
+pub(crate) fn cmd_budget(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &["--run", "--add"], &[])?;
+    let amount = dollars(args.required("--add")?)?;
+    let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
+    permit_approval(dir, Some(&run_id), Action::Configure { grants: true }, true)?;
+    Store::new(dir)
+        .add_budget(&run_id, amount)
+        .map_err(runtime)?;
+    println!("added to the budget of {run_id}");
     Ok(0)
 }

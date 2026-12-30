@@ -36,7 +36,7 @@ mod run;
 mod trust;
 use self::actor::{from_terminal, permit, permit_approval};
 use self::args::{Args, data_dir_of, invalid, runtime};
-use self::config::{cmd_api, cmd_config, cmd_mcp, cmd_serve};
+use self::config::{cmd_api, cmd_budget, cmd_config, cmd_mcp, cmd_serve};
 use self::gate::{cmd_gate, cmd_permission};
 use self::messages::{cmd_done, cmd_inbox, cmd_send};
 use self::recover::{cmd_cancel, cmd_recover, cmd_retry, cmd_wait};
@@ -44,7 +44,7 @@ pub(crate) use self::run::run_orchestrate;
 use self::run::{drive_live, live, live_run, parse_u64, print_json, wait_live};
 use self::trust::cmd_trust;
 
-const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|retry|recover|wait|config|trust|serve|api|mcp> [options]";
+const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|retry|recover|wait|config|budget|trust|serve|api|mcp> [options]";
 
 /// The repository a new run works in: `--repo` (relative to this shell), else the Git checkout
 /// around the shell's folder. `None` outside a repository.
@@ -156,6 +156,7 @@ fn print_run_details(run: &lumen_orchestration::Run, as_json: bool) -> Result<()
             for (what, list) in [
                 ("conflicts with the base in", &result.conflicts_with_base),
                 ("conflicts with the result of", &result.conflicts_with),
+                ("conflicts not known for", &result.conflicts_unknown),
             ] {
                 if !list.is_empty() {
                     println!("  warning: {what} {}", list.join(", "));
@@ -179,6 +180,42 @@ fn print_run_details(run: &lumen_orchestration::Run, as_json: bool) -> Result<()
             );
         }
     }
+    if run.state != RunState::Running
+        && let Some(all) =
+            lumen_orchestration::combined_preview(run).map_err(|err| runtime(err.to_string()))?
+        && all.tasks.len() > 1
+    {
+        let tasks = all.tasks.join(", ");
+        match (&all.commit, &all.conflict) {
+            (Some(commit), _) => println!(
+                "  all results of {tasks}, not tested together: git merge --squash {commit}"
+            ),
+            (None, Some((task, files))) => println!(
+                "  the result of {task} conflicts with the others in: {}",
+                files.join(", ")
+            ),
+            (None, None) => {}
+        }
+    }
+    let spend = run.spend();
+    if spend.measured + spend.not_measured > 0 {
+        println!("  cost: {}", spend.words());
+    }
+    if run.tasks.iter().any(|task| {
+        task.dispatches
+            .iter()
+            .any(|dispatch| dispatch.uncapped && dispatch.finished_at.is_none())
+    }) {
+        println!("  budget: an agent running now takes no cap; Lumen stops after its turn");
+    }
+    for question in lumen_orchestration::open_questions(run) {
+        println!(
+            "  needs you: {} asks ({}): {}",
+            question.from,
+            question.id,
+            one_line(&question.subject, 120)
+        );
+    }
     let unread = run.messages.iter().filter(|message| !message.read).count();
     if !run.messages.is_empty() {
         println!("  messages: {} ({} unread)", run.messages.len(), unread);
@@ -188,6 +225,11 @@ fn print_run_details(run: &lumen_orchestration::Run, as_json: bool) -> Result<()
 
 fn cmd_status(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &["--run"], &["--json"])?;
+    if !args.json()
+        && let Some(notice) = Store::new(dir).prompt_notice_once()
+    {
+        println!("note: {notice}");
+    }
     let live_params = match args.value("--run") {
         Some(id) => json!({ "run": id }),
         None => json!({}),

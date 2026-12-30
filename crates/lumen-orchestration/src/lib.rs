@@ -33,14 +33,19 @@ pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
 pub use error::OrchestrationError;
 pub use graph::{Outcome, validate_specs};
 pub use model::{
-    AcceptanceSpec, AgentConfig, AgentKind, AgentRole, Criterion, CriterionJudge, CriterionResult,
-    Decider, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind,
-    OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run, RunMeta, RunState,
-    SpecVerifier, Task, TaskSpec, TaskState, task_name,
+    AcceptanceSpec, AgentConfig, AgentKind, AgentRole, BUDGET_REACHED, Combined, Criterion,
+    CriterionJudge, CriterionResult, Decider, Dispatch, DispatchKind, DispatchStatus, Event,
+    GateSpec, Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan,
+    Run, RunMeta, RunState, SessionRef, SpecVerifier, Spend, Task, TaskSpec, TaskState, Usage,
+    task_name,
 };
 pub use provider::{
     Approve, PERMISSION_WAIT, ProviderHost, ProviderTask, Verdict, set_provider_host,
 };
-pub use runtime::{Continuation, DispatchStep, Orchestrator};
+pub use runtime::{
+    Continuation, DispatchStep, Orchestrator, Outgoing, combined_preview, open_questions,
+};
 pub use server::{ServerHandle, start_server};
-pub use store::{ApiEndpoint, PermissionWaiter, RunSummary, Store, fresh_id, now_secs, summarize};
+pub use store::{
+    ApiEndpoint, PermissionWaiter, PersonWait, RunSummary, Store, fresh_id, now_secs, summarize,
+};

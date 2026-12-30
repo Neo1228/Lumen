@@ -16,14 +16,23 @@ pub(super) struct FolderLock {
     _file: File,
 }
 
-/// The holds of a driver, by run and task, each with its lock name.
-pub(super) type FolderHolds = HashMap<(String, String), (String, Arc<FolderLock>)>;
+/// How long guests seen in a folder are believed to still be there: looking loads every run.
+const GUESTS_LOOK: Duration = Duration::from_secs(1);
+
+/// What a driver knows of the working folders.
+#[derive(Debug, Default)]
+pub(super) struct FolderHolds {
+    /// Its holds, by run and task, each with the folder it is on.
+    held: HashMap<(String, String), (PathBuf, Arc<FolderLock>)>,
+    /// Free folders in which guests were last seen then.
+    guests: HashMap<PathBuf, Instant>,
+}
 
 impl Orchestrator {
     /// The lock name of `folder` for a task of `run`. A nested run working in the folder of a
     /// task above it borrows that task's hold: its own tasks exclude each other under another
     /// name, or it would wait for the task that waits for it.
-    fn folder_key(&self, run: &Run, folder: &Path) -> String {
+    fn folder_key(&self, run: &Run, folder: &Path) -> (String, bool) {
         let real = |path: &Path| lumen_common::paths::canonicalize(path).unwrap_or(path.into());
         let folder = real(folder);
         let mut lender = String::new();
@@ -50,7 +59,62 @@ impl Orchestrator {
             above = parent_run.meta.parent;
         }
         let name = format!("{}\0{lender}", folder.display());
-        lumen_common::hash::sha256_hex(name.as_bytes())
+        (
+            lumen_common::hash::sha256_hex(name.as_bytes()),
+            !lender.is_empty(),
+        )
+    }
+
+    /// Whether a run nested under an earlier holder of `folder` still has tasks working in it:
+    /// its borrowed hold has no lender any more, so it has to be looked for.
+    fn guests_in(&self, run: &Run, folder: &Path) -> Result<bool, OrchestrationError> {
+        let real = |path: &Path| lumen_common::paths::canonicalize(path).unwrap_or(path.into());
+        let folder = real(folder);
+        let mine = format!("{}/", run.meta.id);
+        for id in self.store.list_run_ids()? {
+            if id == run.meta.id || !self.store.driver_held(&id) {
+                continue;
+            }
+            let Ok(other) = self.store.load_run(&id) else {
+                continue;
+            };
+            // A run of this run's own tasks borrows from it: that is not a stranger.
+            let parent = other.meta.parent.as_deref();
+            if parent.is_none_or(|parent| parent.starts_with(&mine)) {
+                continue;
+            }
+            if other
+                .tasks
+                .iter()
+                .any(|task| task.state.is_active() && real(&self.task_cwd(&other, task)) == folder)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// [`Self::guests_in`], looked at no more than once in [`GUESTS_LOOK`].
+    fn guests_still_in(
+        &self,
+        folders: &mut FolderHolds,
+        run: &Run,
+        folder: &Path,
+    ) -> Result<bool, OrchestrationError> {
+        if folders
+            .guests
+            .get(folder)
+            .is_some_and(|seen| seen.elapsed() < GUESTS_LOOK)
+        {
+            return Ok(true);
+        }
+        let there = self.guests_in(run, folder)?;
+        if there {
+            folders.guests.insert(folder.to_path_buf(), Instant::now());
+        } else {
+            folders.guests.remove(folder);
+        }
+        Ok(there)
     }
 
     /// Take `folder` for the task, without waiting: `false` when another task works in it.
@@ -61,19 +125,26 @@ impl Orchestrator {
         folder: &Path,
     ) -> Result<bool, OrchestrationError> {
         let holder = (run.meta.id.clone(), task_id.to_owned());
-        let key = self.folder_key(run, folder);
-        let mut held = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
-        if held.get(&holder).is_some_and(|(name, _)| *name == key) {
+        let mut folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
+        // Asked on every tick: nothing is read or hashed for a hold the task already has.
+        if folders
+            .held
+            .get(&holder)
+            .is_some_and(|(at, _)| at == folder)
+        {
             return Ok(true);
         }
+        let (key, borrowed) = self.folder_key(run, folder);
         let path = self
             .store
             .data_dir()
             .join("orchestration/folders")
             .join(format!("{key}.lock"));
-        match lumen_common::fslock::lock_file(&path, Duration::ZERO) {
+        match crate::store::lock_named(&path, Duration::ZERO) {
+            Ok(_) if !borrowed && self.guests_still_in(&mut folders, run, folder)? => Ok(false),
             Ok(file) => {
-                held.insert(holder, (key, Arc::new(FolderLock { _file: file })));
+                let lock = Arc::new(FolderLock { _file: file });
+                folders.held.insert(holder, (folder.to_path_buf(), lock));
                 Ok(true)
             }
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
@@ -84,7 +155,8 @@ impl Orchestrator {
     /// The task's hold, for a thread that works in its folder.
     pub(super) fn folder_hold(&self, run_id: &str, task_id: &str) -> Option<Arc<FolderLock>> {
         let held = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
-        held.get(&(run_id.to_owned(), task_id.to_owned()))
+        held.held
+            .get(&(run_id.to_owned(), task_id.to_owned()))
             .map(|(_, lock)| Arc::clone(lock))
     }
 
@@ -95,6 +167,7 @@ impl Orchestrator {
         self.folders
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .held
             .retain(|(run_id, task_id), _| *run_id != run.meta.id || working(task_id));
         if !self.locks.contains_key(&run.meta.id) {
             return;
@@ -105,22 +178,12 @@ impl Orchestrator {
         }
     }
 
-    /// Say why a ready task does not start.
+    /// Say on a ready task that its folder is taken.
     pub(super) fn wait_for_folder(
         &self,
         run_id: &str,
         task_id: &str,
     ) -> Result<(), OrchestrationError> {
-        self.store.with_lock(|store| {
-            let mut run = store.load_run(run_id)?;
-            let Some(task) = run.task_mut(task_id) else {
-                return Ok(());
-            };
-            if task.state != TaskState::Ready || task.error.as_deref() == Some(FOLDER_BUSY) {
-                return Ok(());
-            }
-            task.error = Some(FOLDER_BUSY.to_owned());
-            store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })
-        })
+        self.note_waiting(run_id, task_id, FOLDER_BUSY)
     }
 }

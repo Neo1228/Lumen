@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use crate::actor::{Action, Actor, Caller};
 use crate::error::OrchestrationError;
 use crate::model::{MessageKind, OrchestrationConfig, Plan};
-use crate::runtime::Orchestrator;
+use crate::runtime::{Orchestrator, Outgoing};
 use crate::store::{ApiEndpoint, Store, secure_token};
 
 const MAX_REQUEST_BYTES: usize = 512 * 1024;
@@ -427,7 +427,19 @@ fn route(request: &Request, state: &ServerState) -> Response {
             let task = body.get("task").and_then(Value::as_str).map(str::to_owned);
             with_orchestrator(state, |orch| {
                 let message = orch
-                    .send(id, &from, &to, kind, &subject, &text, task.as_deref())
+                    .post(
+                        id,
+                        Outgoing {
+                            from: &from,
+                            to: &to,
+                            kind,
+                            subject: &subject,
+                            body: &text,
+                            task_id: task.as_deref(),
+                            reply_to: body.get("reply_to").and_then(Value::as_str),
+                            key: body.get("key").and_then(Value::as_str),
+                        },
+                    )
                     .map_err(http_status)?;
                 Ok(json!(message))
             })

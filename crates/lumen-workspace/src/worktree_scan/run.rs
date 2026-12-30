@@ -6,13 +6,13 @@ pub(super) fn git(
     path: &Path,
     args: &[&str],
 ) -> Result<(Option<i32>, String, String), WorkspaceError> {
-    run_git(proc::git_command(), path, args)
+    run_git(proc::git_command(), path, args, Stdio::null())
 }
 
 /// [`git`] without hooks, for what changes worktrees and branches: creating and removing them
 /// runs nothing the repository brought.
 pub(super) fn quiet_git_ok(path: &Path, args: &[&str]) -> Result<String, WorkspaceError> {
-    let (code, out, err) = run_git(proc::engine_git(), path, args)?;
+    let (code, out, err) = run_git(proc::engine_git(), path, args, Stdio::null())?;
     if code == Some(0) {
         return Ok(out);
     }
@@ -24,6 +24,7 @@ pub(super) fn engine_output(
     path: &Path,
     env: &[(&str, &str)],
     args: &[&str],
+    input: Stdio,
 ) -> Result<(Option<i32>, String, String), WorkspaceError> {
     let mut command = proc::engine_git();
     command
@@ -32,21 +33,29 @@ pub(super) fn engine_output(
             "core.splitIndex=false",
             "-c",
             "core.untrackedCache=false",
+            // git looks for changes inside a submodule by running there, with whatever
+            // settings that folder carries. A `.gitmodules` can say otherwise, so no
+            // command is let at a gitlink's folder either.
+            "-c",
+            "diff.ignoreSubmodules=dirty",
+            "-c",
+            "submodule.recurse=false",
         ])
         .envs(env.iter().copied());
-    run_git(command, path, args)
+    run_git(command, path, args, input)
 }
 
 fn run_git(
     mut command: std::process::Command,
     path: &Path,
     args: &[&str],
+    input: Stdio,
 ) -> Result<(Option<i32>, String, String), WorkspaceError> {
     command
         .arg("-C")
         .arg(path)
         .args(args)
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child =

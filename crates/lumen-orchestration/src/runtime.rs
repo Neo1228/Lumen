@@ -32,15 +32,23 @@ use crate::provider::{
 };
 use crate::store::{DriverLock, PermissionWaiter, Store, fresh_id, now_secs};
 
+mod capacity;
+mod checks;
 mod folder;
 mod gates;
+mod mail;
 mod messages;
+pub use mail::{Outgoing, open_questions};
 mod owed;
 mod ownership;
 mod parse_results;
 mod permissions;
+mod preview;
+pub use preview::combined_preview;
 mod results;
 mod spawn;
+mod start;
+mod verdict_schema;
 mod verify;
 mod watch;
 mod worker;
@@ -65,21 +73,6 @@ const DONE_GRACE: Duration = Duration::from_secs(30);
 
 type StepHook = Box<dyn Fn(DispatchStep) + Send>;
 
-/// Lower each limit of `config` to that of the run it nests under. A budget or timeout of 0 is
-/// none, so the smallest other value wins.
-fn lower_to(config: &mut OrchestrationConfig, above: &OrchestrationConfig) {
-    config.max_concurrent = config.max_concurrent.min(above.max_concurrent);
-    config.max_retries = config.max_retries.min(above.max_retries);
-    config.max_worker_depth = config.max_worker_depth.min(above.max_worker_depth);
-    config.coordinator_approvals &= above.coordinator_approvals;
-    config.terminal_approvals &= above.terminal_approvals;
-    if above.timeout_secs != 0
-        && (config.timeout_secs == 0 || above.timeout_secs < config.timeout_secs)
-    {
-        config.timeout_secs = above.timeout_secs;
-    }
-}
-
 /// Result of one driver tick.
 #[derive(Clone, Debug)]
 pub struct TickReport {
@@ -93,6 +86,8 @@ struct Finished {
     dispatch_id: String,
     task_id: String,
     output: AgentOutput,
+    /// What the work came to in git, kept by the thread that waited.
+    taken: results::Taken,
 }
 
 /// What a thread waiting for a process sends back.
@@ -102,6 +97,8 @@ enum Report {
 }
 
 struct SpawnRequest {
+    /// The place among this computer's agents, taken before the dispatch was recorded.
+    slot: Option<crate::store::Slot>,
     run_id: String,
     dispatch_id: String,
     task_id: String,
@@ -154,6 +151,8 @@ pub struct Orchestrator {
     locks: HashMap<String, Arc<DriverLock>>,
     /// The working folders this driver's tasks hold, by run and task, each with its lock name.
     folders: std::sync::Mutex<folder::FolderHolds>,
+    /// The places this driver's runs keep in the queue for an agent slot.
+    queue: std::sync::Mutex<capacity::Queue>,
     done_grace: Duration,
     step_hook: Option<StepHook>,
     /// Results and gates not yet applied, oldest first.
@@ -190,6 +189,7 @@ impl Orchestrator {
             live: HashMap::new(),
             locks: HashMap::new(),
             folders: std::sync::Mutex::default(),
+            queue: std::sync::Mutex::default(),
             done_grace: DONE_GRACE,
             step_hook: None,
             backlog: VecDeque::new(),
@@ -280,147 +280,6 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// Create a run for `goal`. Uses `plan` when given, otherwise asks the coordinator agent.
-    pub fn start(
-        &mut self,
-        goal: &str,
-        repo: Option<&Path>,
-        base_branch: Option<&str>,
-        plan_file: Option<&Path>,
-        depth: u32,
-    ) -> Result<Run, OrchestrationError> {
-        self.start_in(goal, repo, None, base_branch, plan_file, depth)
-    }
-
-    /// [`Self::start`] for a caller in another process: without a repository the tasks run in
-    /// `folder`, not in this process's own directory.
-    pub fn start_in(
-        &mut self,
-        goal: &str,
-        repo: Option<&Path>,
-        folder: Option<&Path>,
-        base_branch: Option<&str>,
-        plan_file: Option<&Path>,
-        depth: u32,
-    ) -> Result<Run, OrchestrationError> {
-        self.check_depth(depth)?;
-        let goal = goal.trim();
-        if goal.is_empty() {
-            return Err("a goal is required".to_owned().into());
-        }
-        let workspace = match repo {
-            Some(path) => lumen_common::paths::canonicalize(path)
-                .map_err(|err| format!("repo {}: {err}", path.display()))?,
-            None => match folder {
-                Some(folder) => folder.to_path_buf(),
-                None => std::env::current_dir().map_err(|err| format!("cwd: {err}"))?,
-            },
-        };
-        // Before the coordinator agent runs there.
-        self.check_trust(&workspace, &workspace)?;
-        let run_id = fresh_id("r");
-        let specs: Vec<TaskSpec> = match plan_file {
-            Some(path) => load_plan_file(path, &self.config)?,
-            None => decompose_with_agent(&self.config, goal, Some(&workspace), &run_id)?,
-        };
-        self.start_planned(goal, repo, base_branch, specs, workspace, depth)
-    }
-
-    /// A run at `depth` dispatches workers one deeper, so it cannot start at the limit.
-    fn check_depth(&self, depth: u32) -> Result<(), OrchestrationError> {
-        let mut limit = self.config.max_worker_depth;
-        let depth = match &self.nested {
-            Some(agent) => {
-                let above = self.store.load_run(&agent.run_id)?.meta;
-                limit = limit.min(above.config.max_worker_depth);
-                above.depth.saturating_add(1)
-            }
-            None => depth,
-        };
-        if depth >= limit {
-            return Err(format!(
-                "worker nesting depth {} exceeds the limit {limit}",
-                depth.saturating_add(1)
-            )
-            .into());
-        }
-        Ok(())
-    }
-
-    /// Create a run from an explicit task plan without asking a coordinator agent.
-    pub fn start_with_specs(
-        &mut self,
-        goal: &str,
-        repo: Option<&Path>,
-        base_branch: Option<&str>,
-        specs: Vec<TaskSpec>,
-        workspace: PathBuf,
-    ) -> Result<Run, OrchestrationError> {
-        self.start_planned(goal, repo, base_branch, specs, workspace, 0)
-    }
-
-    /// [`Self::start_with_specs`] for a caller nested `depth` agents deep.
-    pub fn start_planned(
-        &mut self,
-        goal: &str,
-        repo: Option<&Path>,
-        base_branch: Option<&str>,
-        specs: Vec<TaskSpec>,
-        workspace: PathBuf,
-        depth: u32,
-    ) -> Result<Run, OrchestrationError> {
-        self.check_depth(depth)?;
-        let goal = goal.trim();
-        if goal.is_empty() {
-            return Err("a goal is required".to_owned().into());
-        }
-        graph::validate_specs(&specs)?;
-        let run_id = fresh_id("r");
-        let workspace = lumen_common::paths::canonicalize(&workspace).unwrap_or(workspace);
-        self.check_trust(&workspace, &workspace)?;
-        let mut config = self.config.clone();
-        let mut depth = depth;
-        let mut parent = None;
-        if let Some(agent) = &self.nested {
-            let above = self.store.load_run(&agent.run_id)?.meta;
-            lower_to(&mut config, &above.config);
-            depth = above.depth.saturating_add(1);
-            parent = Some(format!(
-                "{}/{}/{}",
-                agent.run_id, agent.task_id, agent.dispatch_id
-            ));
-        }
-        let meta = RunMeta {
-            id: run_id.clone(),
-            goal: goal.to_owned(),
-            repo: repo.map(|_| workspace.to_string_lossy().into_owned()),
-            base_commit: repo.and_then(|repo| {
-                snapshot::resolve_commit(repo, base_branch.unwrap_or("HEAD")).ok()
-            }),
-            base_branch: base_branch
-                .map(str::to_owned)
-                .or_else(|| repo.and_then(snapshot::current_branch)),
-            workspace: workspace.to_string_lossy().into_owned(),
-            created_at: now_secs(),
-            depth,
-            config: config.clone(),
-            format: RUN_FORMAT,
-            parent,
-        };
-        self.store.create_run(&meta)?;
-        let tasks: Vec<Event> = specs
-            .iter()
-            .zip(0u64..)
-            .map(|(spec, index)| Event::TaskAdded {
-                task: graph::task_from_spec(spec, index, config.max_retries, config.timeout_secs),
-            })
-            .collect();
-        self.store
-            .with_lock(|store| store.append_events(&run_id, &tasks))?;
-        self.refresh_and_persist(&run_id)?;
-        self.store.load_run(&run_id)
-    }
-
     /// Drain finished agent results and refresh task states without dispatching new workers.
     pub fn poll(&mut self, run_id: &str) -> Result<Run, OrchestrationError> {
         self.drain_finished()?;
@@ -489,82 +348,35 @@ impl Orchestrator {
 
     /// Add one task manually to a running run.
     pub fn add_task(&mut self, run_id: &str, spec: TaskSpec) -> Result<Task, OrchestrationError> {
-        let spec_title = spec.title.clone();
-        let task_id = spec.id.clone();
-        let mut specs = self.existing_specs(run_id)?;
-        specs.push(spec);
-        graph::validate_specs(&specs)?;
-        let run = self.store.load_run(run_id)?;
-        let order = run.tasks.len() as u64;
-        let task = graph::task_from_spec(
-            specs.last().map_or(
-                &TaskSpec {
-                    id: task_id.clone(),
-                    title: spec_title,
-                    prompt: String::new(),
-                    deps: Vec::new(),
-                    agent: String::new(),
-                    gates: Vec::new(),
-                    max_retries: None,
-                    timeout_secs: None,
-                },
-                |value| value,
-            ),
-            order,
-            self.config.max_retries,
-            self.config.timeout_secs,
-        );
-        let task = Task {
-            id: task_id,
-            ..task
-        };
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
-            if run.task(&task.id).is_some() {
-                return Err(format!("task '{}' already exists", task.id).into());
+            let mut specs = specs_of(&run);
+            specs.push(spec.clone());
+            graph::validate_specs(&specs)?;
+            if run.task(&spec.id).is_some() {
+                return Err(format!("task '{}' already exists", spec.id).into());
             }
+            let order = u64::try_from(run.tasks.len()).unwrap_or(u64::MAX);
+            let task = graph::task_from_spec(
+                &spec,
+                order,
+                self.config.max_retries,
+                self.config.timeout_secs,
+            );
             store.append_event(run_id, &Event::TaskAdded { task: task.clone() })?;
-            let changed = graph::refresh_ready(&mut run);
-            let _ = changed;
-            for id in &changed {
-                if let Some(updated) = run.task(id) {
-                    store.append_event(
-                        run_id,
-                        &Event::TaskUpdated {
-                            task: updated.clone(),
-                        },
-                    )?;
+            run.tasks.push(task);
+            for id in graph::refresh_ready(&mut run) {
+                if let Some(task) = run.task(&id) {
+                    store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
                 }
             }
             Ok(())
         })?;
-        self.refresh_and_persist(run_id)?;
-        self.store
-            .load_run(run_id)?
-            .task(&task.id)
-            .cloned()
-            .ok_or_else(|| {
-                OrchestrationError::Corrupt(format!("task '{}' missing after add", task.id))
-            })
-    }
-
-    /// Task specs of an existing run, for graph validation when adding tasks.
-    fn existing_specs(&self, run_id: &str) -> Result<Vec<TaskSpec>, OrchestrationError> {
-        let run = self.store.load_run(run_id)?;
-        Ok(run
-            .tasks
-            .iter()
-            .map(|task| TaskSpec {
-                id: task.id.clone(),
-                title: task.title.clone(),
-                prompt: task.prompt.clone(),
-                deps: task.deps.clone(),
-                agent: task.agent.clone(),
-                gates: task.gates.clone(),
-                max_retries: Some(task.max_retries),
-                timeout_secs: Some(task.timeout_secs),
-            })
-            .collect())
+        let mut run = self.refresh_and_persist(run_id)?;
+        let at = run.tasks.iter().position(|task| task.id == spec.id);
+        at.map(|at| run.tasks.swap_remove(at)).ok_or_else(|| {
+            OrchestrationError::Corrupt(format!("task '{}' missing after add", spec.id))
+        })
     }
 
     /// Load a run as stored (no mutation).
@@ -750,206 +562,22 @@ impl Orchestrator {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::expect_used, reason = "test assertions")]
-
-    use super::*;
-
-    fn one_task(tag: &str) -> (PathBuf, Orchestrator, String) {
-        let dir = std::env::temp_dir().join(format!("lumen-orch-{tag}-{}", fresh_id("t")));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let mut orch = Orchestrator::open(&dir);
-        let spec = TaskSpec {
-            id: "a".to_owned(),
-            title: "a".to_owned(),
-            prompt: "a".to_owned(),
-            deps: Vec::new(),
-            agent: String::new(),
-            gates: Vec::new(),
-            max_retries: Some(1),
-            timeout_secs: None,
-        };
-        let run = orch
-            .start_with_specs("goal", None, None, vec![spec], dir.clone())
-            .expect("run");
-        (dir, orch, run.meta.id)
-    }
-
-    #[test]
-    fn an_exit_after_done_does_not_overrule_the_report() {
-        let (dir, mut orch, run_id) = one_task("late-exit");
-        let mut run = orch.run(&run_id).expect("run");
-        graph::start_dispatch(&mut run, "a", DispatchKind::Worker, "", "", "w", "d-1", 1);
-        let task = run.task("a").expect("task").clone();
-        orch.store
-            .append_event(&run_id, &Event::TaskUpdated { task })
-            .expect("append");
-        orch.mark_done(&run_id, "a", false, Some("no"))
-            .expect("done");
-        orch.handle_finished(&Finished {
-            run_id: run_id.clone(),
-            dispatch_id: "d-1".to_owned(),
-            task_id: "a".to_owned(),
-            output: AgentOutput {
-                code: Some(0),
-                stdout: String::new(),
-                stderr: String::new(),
-                timed_out: false,
-            },
+/// The tasks of a run as a plan names them, for validating one more.
+fn specs_of(run: &Run) -> Vec<TaskSpec> {
+    run.tasks
+        .iter()
+        .map(|task| TaskSpec {
+            id: task.id.clone(),
+            title: task.title.clone(),
+            prompt: task.prompt.clone(),
+            deps: task.deps.clone(),
+            agent: task.agent.clone(),
+            gates: task.gates.clone(),
+            max_retries: Some(task.max_retries),
+            timeout_secs: Some(task.timeout_secs),
         })
-        .expect("finished");
-        let run = orch.run(&run_id).expect("run");
-        assert_eq!(run.task("a").map(|task| task.state), Some(TaskState::Ready));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn an_idle_run_does_not_grow_its_log_and_survives_a_torn_line() {
-        let (dir, mut orch, run_id) = one_task("log");
-        let path = orch.store.events_path(&run_id).expect("path");
-        let size = || std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-        let before = size();
-        orch.poll(&run_id).expect("poll");
-        assert_eq!(size(), before);
-        let mut log = std::fs::read(&path).expect("log");
-        log.extend_from_slice(b"{\"half");
-        std::fs::write(&path, log).expect("tear");
-        orch.cancel(&run_id, None).expect("cancel");
-        assert_eq!(
-            orch.run(&run_id).expect("run").task("a").map(|t| t.state),
-            Some(TaskState::Cancelled)
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_result_that_meets_a_locked_store_is_applied_on_the_next_step() {
-        let (dir, mut orch, run_id) = one_task("busy");
-        let mut run = orch.run(&run_id).expect("run");
-        graph::start_dispatch(&mut run, "a", DispatchKind::Worker, "", "", "w", "d-1", 1);
-        let task = run.task("a").expect("task").clone();
-        orch.store
-            .append_event(&run_id, &Event::TaskUpdated { task })
-            .expect("append");
-        orch.tx
-            .send(Report::Agent(Finished {
-                run_id: run_id.clone(),
-                dispatch_id: "d-1".to_owned(),
-                task_id: "a".to_owned(),
-                output: AgentOutput {
-                    code: Some(0),
-                    stdout: r#"{"status":"ok","summary":"built"}"#.to_owned(),
-                    stderr: String::new(),
-                    timed_out: false,
-                },
-            }))
-            .expect("queue");
-        let lock = dir.join("orchestration").join(".lock");
-        let held = lumen_common::fslock::lock_file(&lock, Duration::from_secs(1)).expect("lock");
-        let err = orch.poll(&run_id).expect_err("locked");
-        assert!(err.is_transient(), "{err}");
-        assert!(!orch.idle(&run_id), "the result is still owed");
-        drop(held);
-        let run = orch.poll(&run_id).expect("retried");
-        assert_eq!(
-            run.task("a").map(|task| task.state),
-            Some(TaskState::Passed)
-        );
-        assert!(orch.idle(&run_id));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_log_past_its_cap_is_compacted_and_stays_readable_and_cancellable() {
-        let (dir, mut orch, run_id) = one_task("cap");
-        let path = orch.store.events_path(&run_id).expect("path");
-        let mut task = orch.run(&run_id).expect("run").tasks[0].clone();
-        for round in 0..30 {
-            task.prompt = format!("{round}:{}", "p".repeat(400_000));
-            let task = task.clone();
-            orch.store
-                .with_lock(|store| store.append_event(&run_id, &Event::TaskUpdated { task }))
-                .expect("append");
-            let run = orch.run(&run_id).expect("read back");
-            assert!(run.tasks[0].prompt.starts_with(&format!("{round}:")));
-        }
-        assert!(std::fs::metadata(&path).expect("log").len() <= 8 * 1024 * 1024);
-        orch.cancel(&run_id, None).expect("cancel");
-        assert!(orch.store.cancel_requested(&run_id, "a"));
-        // The mark stands without a replayable log: a live agent can still be stopped.
-        std::fs::write(&path, b"garbage\n").expect("damage");
-        assert!(orch.run(&run_id).is_err());
-        assert!(orch.store.cancel_requested(&run_id, "a"));
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn recording_a_report_runs_no_gate_until_it_is_resumed() {
-        let dir = std::env::temp_dir().join(format!("lumen-orch-gate-{}", fresh_id("t")));
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let mut orch = Orchestrator::open(&dir);
-        let spec = TaskSpec {
-            id: "a".to_owned(),
-            title: "a".to_owned(),
-            prompt: "a".to_owned(),
-            deps: Vec::new(),
-            agent: String::new(),
-            gates: vec![GateSpec::Tests {
-                command: ["git", "init", "-q", "gate-ran"]
-                    .map(str::to_owned)
-                    .to_vec(),
-            }],
-            max_retries: Some(0),
-            timeout_secs: None,
-        };
-        let run = orch
-            .start_with_specs("goal", None, None, vec![spec], dir.clone())
-            .expect("run");
-        let (run, next) = orch
-            .record_done(&run.meta.id, "a", true, None)
-            .expect("record");
-        let marker = dir.join("gate-ran");
-        assert!(!marker.exists(), "recording must not run the command");
-        assert_eq!(
-            run.task("a").map(|task| task.state),
-            Some(TaskState::Verifying)
-        );
-        let run = orch.resume(next.expect("a gate is owed")).expect("resume");
-        assert!(marker.exists());
-        assert_eq!(
-            run.task("a").map(|task| task.state),
-            Some(TaskState::Passed)
-        );
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn errors_say_what_went_wrong_by_type_not_by_wording() {
-        let (dir, mut orch, run_id) = one_task("typed");
-        let bad = TaskSpec {
-            id: "b".to_owned(),
-            title: String::new(),
-            prompt: String::new(),
-            deps: vec!["unknown-task".to_owned()],
-            agent: String::new(),
-            gates: Vec::new(),
-            max_retries: None,
-            timeout_secs: None,
-        };
-        assert!(matches!(
-            orch.add_task(&run_id, bad),
-            Err(OrchestrationError::Invalid(_))
-        ));
-        assert!(matches!(
-            orch.run("r-none"),
-            Err(OrchestrationError::NotFound(_))
-        ));
-        let config = dir.join("orchestration").join("config.json");
-        std::fs::write(&config, "{broken").expect("damage");
-        orch.reload_config();
-        let kept = lumen_core::fsutil::corrupt_copy_path(&config);
-        assert_eq!(std::fs::read_to_string(kept).expect("kept"), "{broken");
-        let _ = std::fs::remove_dir_all(dir);
-    }
+        .collect()
 }
+
+#[cfg(test)]
+mod tests;

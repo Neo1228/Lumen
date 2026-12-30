@@ -1,5 +1,6 @@
 //! The tick: finished agents, verification and dispatch.
 
+use super::capacity::Share;
 use super::*;
 
 impl Orchestrator {
@@ -45,6 +46,7 @@ impl Orchestrator {
                 Err(err) => return Err(err),
             }
         }
+        self.leave_queue(run_id);
         // With agents still running, the driver stays to collect them.
         if let Some(err) = held
             && self.idle(run_id)
@@ -61,7 +63,7 @@ impl Orchestrator {
     }
 
     /// How many tasks of `run` may work at once: a nested run never more than its own limit.
-    fn concurrency(&self, run: &Run) -> u32 {
+    pub(super) fn concurrency(&self, run: &Run) -> u32 {
         match run.meta.parent {
             Some(_) => self
                 .config
@@ -98,6 +100,8 @@ impl Orchestrator {
         finished: &Finished,
     ) -> Result<Option<Continuation>, OrchestrationError> {
         let run_id = finished.run_id.as_str();
+        // Also of an attempt that no longer counts: what it used is used.
+        self.keep_report(finished)?;
         let run = self.store.load_run(run_id)?;
         let Some(task) = run.task(&finished.task_id) else {
             return Ok(None);
@@ -109,6 +113,10 @@ impl Orchestrator {
         {
             return Ok(None);
         }
+        if finished.output.usage.is_some_and(|usage| usage.capped) {
+            self.stopped_at_cap(finished)?;
+            return Ok(None);
+        }
         let dispatch = task
             .dispatches
             .iter()
@@ -117,6 +125,12 @@ impl Orchestrator {
             return self.park(finished, asked).map(|()| None);
         }
         let kind = dispatch.map_or(DispatchKind::Worker, |dispatch| dispatch.kind);
+        // A limit or a sign-in is neither the work's fault nor a passing fault of the machinery.
+        if let Some(limit) = finished.output.blocked
+            && !finished.output.ok()
+        {
+            return self.hold_for_limit(finished, limit.until);
+        }
         if kind == DispatchKind::Reviewer {
             return self.handle_review(finished, task.current_spec());
         }
@@ -130,38 +144,17 @@ impl Orchestrator {
             && self
                 .check_trust(Path::new(&run.meta.workspace), &self.task_cwd(&run, task))
                 .is_ok();
-        if ok && task.state == TaskState::Running && may_relaunch {
+        // Whatever it answered, the agent had what its prompt held.
+        self.mail_was_read(run_id, &task.id, &finished.dispatch_id)?;
+        if ok
+            && task.state == TaskState::Running
+            && may_relaunch
+            && task.mail_relaunches < mail::MAX_MAIL_RELAUNCHES
+        {
             let task = task.clone();
-            let mail = self.take_mail(run_id, &task.id)?;
-            if !mail.is_empty() {
-                // The task stays running until the mail is handled. Every process is its own
-                // dispatch.
-                let next = fresh_id("d");
-                let in_process = self.config.worker_kind == AgentKind::Provider;
-                let relaunched = self.store.with_lock(|store| {
-                    let mut run = store.load_run(run_id)?;
-                    if !is_active(&run, &task.id, &finished.dispatch_id)
-                        || !graph::relaunch_dispatch(&mut run, &task.id, &next, now_secs())
-                    {
-                        return Ok(false);
-                    }
-                    graph::finish_dispatch(
-                        &mut run,
-                        &finished.dispatch_id,
-                        DispatchStatus::Exited,
-                        finished.output.code,
-                        Some(summary.clone()),
-                        now_secs(),
-                    );
-                    graph::set_in_process(&mut run, &task.id, &next, in_process);
-                    Self::persist_outcome(store, run_id, &mut run, &task.id)?;
-                    Ok(true)
-                })?;
-                if relaunched {
-                    self.step(DispatchStep::Recorded);
-                    let request = self.worker_request(&run, &task, next, &mail);
-                    self.spawn_request(request)?;
-                }
+            if self.has_mail(run_id, &task.id)?
+                && self.relaunch_for_mail(finished, &task, &summary)?
+            {
                 return Ok(None);
             }
         }
@@ -172,15 +165,61 @@ impl Orchestrator {
         } else {
             DispatchStatus::Failed
         };
-        let taken = if ok {
-            self.take_result(run_id, &finished.task_id)?
-        } else {
-            results::Taken::Nothing
-        };
+        let taken = finished.taken.clone();
         let outcome = self.close_dispatch(finished, status, Some(&summary), |run| {
             results::report(run, &finished.task_id, ok, Some(summary.clone()), taken)
         })?;
         Ok(continuation(run_id, &finished.task_id, outcome))
+    }
+
+    /// Start the task again for the mail that arrived while its agent ran. The task stays
+    /// running until the mail is handled, and every process is its own dispatch. `false` when
+    /// it cannot be: the report is then applied as it is.
+    fn relaunch_for_mail(
+        &mut self,
+        finished: &Finished,
+        task: &Task,
+        summary: &str,
+    ) -> Result<bool, OrchestrationError> {
+        let run_id = finished.run_id.as_str();
+        let next = fresh_id("d");
+        let in_process = self.config.worker_kind == AgentKind::Provider;
+        let program = self.worker_agent(task).program;
+        let capped = self.takes_cost_cap(self.config.worker_kind, &program);
+        let relaunched = self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            if !is_active(&run, &task.id, &finished.dispatch_id)
+                || !graph::relaunch_dispatch(&mut run, &task.id, &next, now_secs())
+            {
+                return Ok(false);
+            }
+            graph::finish_dispatch(
+                &mut run,
+                &finished.dispatch_id,
+                DispatchStatus::Exited,
+                finished.output.code,
+                Some(summary.to_owned()),
+                now_secs(),
+            );
+            graph::set_in_process(&mut run, &task.id, &next, in_process);
+            let Share::Reserve(reserved) = self.share(&run, &program, capped)? else {
+                return Ok(false);
+            };
+            graph::set_reserved(&mut run, &task.id, &next, reserved, !capped);
+            if let Some(task) = run.task_mut(&task.id) {
+                task.mail_relaunches = task.mail_relaunches.saturating_add(1);
+            }
+            Self::persist_outcome(store, run_id, &mut run, &task.id)?;
+            Ok(true)
+        })?;
+        if relaunched {
+            self.step(DispatchStep::Recorded);
+            let mail = self.carry_mail(run_id, &task.id, &next)?;
+            let run = self.store.load_run(run_id)?;
+            let request = self.worker_request(&run, task, next, &mail);
+            self.spawn_request(request)?;
+        }
+        Ok(relaunched)
     }
 
     /// The process was ended to wait for an answer: not a result, and not a failure.
@@ -227,6 +266,24 @@ impl Orchestrator {
             Self::persist_outcome(store, run_id, &mut run, &finished.task_id)?;
             Ok(outcome)
         })
+    }
+
+    /// Every task of the agent program waits for the limit's time, or for a person.
+    fn hold_for_limit(
+        &self,
+        finished: &Finished,
+        until: Option<u64>,
+    ) -> Result<Option<Continuation>, OrchestrationError> {
+        let why = finished.output.stderr.trim().to_owned();
+        self.close_dispatch(finished, DispatchStatus::Failed, Some(&why), |run| {
+            let failure = Failure::Blocked {
+                until,
+                program_wide: true,
+            };
+            graph::fail_task(run, &finished.task_id, &failure, &why, now_secs());
+            Outcome::Idle
+        })?;
+        Ok(None)
     }
 
     /// An agent that gave no answer: infrastructure, so the step is tried again later.
@@ -365,18 +422,24 @@ impl Orchestrator {
         if self.live_task(run_id, task_id) || !self.clear_to_start(run_id, &task)? {
             return Ok(false);
         }
-        let (worktree, branch, start) = match self.ensure_worktree(&run, &task) {
+        let results::Start {
+            dir: worktree,
+            branch,
+            commit: start,
+            conflicts,
+        } = match self.ensure_worktree(&run, &task) {
             Ok(made) => made,
             Err(problem) => {
-                let (failure, err) = match problem {
-                    results::StartProblem::Conflict(why) => (
+                let (failure, err, conflicted) = match problem {
+                    results::StartProblem::Conflict { why, files } => (
                         Failure::Blocked {
                             until: None,
                             program_wide: false,
                         },
                         why,
+                        files,
                     ),
-                    results::StartProblem::Other(why) => (Failure::Infrastructure, why),
+                    results::StartProblem::Other(why) => (Failure::Infrastructure, why, Vec::new()),
                 };
                 self.store.with_lock(|store| {
                     let mut run = store.load_run(run_id)?;
@@ -387,6 +450,9 @@ impl Orchestrator {
                         return Ok(());
                     }
                     let now = now_secs();
+                    if let Some(task) = run.task_mut(task_id) {
+                        task.conflicts = conflicted;
+                    }
                     graph::fail_task(&mut run, task_id, &failure, &err, now);
                     Self::persist_outcome(store, run_id, &mut run, task_id)
                 })?;
@@ -409,55 +475,109 @@ impl Orchestrator {
             self.wait_for_folder(run_id, task_id)?;
             return Ok(false);
         }
-        let agent = self.worker_agent(&task);
-        let dispatch_id = fresh_id("d");
-        let limit = self.concurrency(&run);
-        let in_process = self.config.worker_kind == AgentKind::Provider;
-        let dispatch = self.store.with_lock(|store| {
-            let mut run = store.load_run(run_id)?;
-            if run.cancelled
-                || graph::free_slots(&run, limit) == 0
-                || run.task(task_id).is_none_or(|task| {
-                    task.state != TaskState::Ready || !graph::may_start(&run, task, now_secs())
-                })
-            {
-                return Ok(None);
-            }
-            let dispatch = graph::start_dispatch(
-                &mut run,
-                task_id,
-                DispatchKind::Worker,
-                &worktree.to_string_lossy(),
-                &branch,
-                &agent.program,
-                &dispatch_id,
-                now_secs(),
-            );
-            graph::set_in_process(&mut run, task_id, &dispatch_id, in_process);
-            if let Some(task) = run.task_mut(task_id) {
-                task.start_commit.clone_from(&start);
-                // The last attempt's result says nothing about this one.
-                task.result = None;
-                task.error = None;
-                store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
-            }
-            Ok(dispatch)
-        })?;
-        if dispatch.is_none() {
-            self.keep_folders(&self.store.load_run(run_id)?);
+        let Some(slot) = self.claim_slot(&run, false)? else {
+            self.wait_for_slot(run_id, task_id)?;
+            self.keep_folders(&run);
             return Ok(false);
+        };
+        let dispatch_id = fresh_id("d");
+        let launch = WorkerLaunch {
+            dispatch_id: &dispatch_id,
+            agent: self.worker_agent(&task).program,
+            worktree: &worktree,
+            branch: &branch,
+            start,
+            conflicts,
+        };
+        match self.record_worker(run_id, task_id, launch)? {
+            Recorded::Yes => {}
+            refused => {
+                if refused == Recorded::OverBudget {
+                    self.wait_for_budget(run_id, task_id)?;
+                }
+                self.keep_folders(&self.store.load_run(run_id)?);
+                return Ok(false);
+            }
         }
         self.step(DispatchStep::Recorded);
-        let mail = self.take_mail(run_id, task_id)?;
+        let mail = self.carry_mail(run_id, task_id, &dispatch_id)?;
         // Reload: the dispatch above recorded the worktree the prompt names.
         let run = self.store.load_run(run_id)?;
         let Some(task) = run.task(task_id) else {
             return Ok(false);
         };
-        let request = self.worker_request(&run, task, dispatch_id, &mail);
+        let mut request = self.worker_request(&run, task, dispatch_id, &mail);
+        request.slot = Some(slot);
         self.spawn_request(request)?;
         Ok(true)
     }
+
+    /// Record the dispatch of a worker, if the task still may start and the budget allows.
+    fn record_worker(
+        &self,
+        run_id: &str,
+        task_id: &str,
+        launch: WorkerLaunch<'_>,
+    ) -> Result<Recorded, OrchestrationError> {
+        let in_process = self.config.worker_kind == AgentKind::Provider;
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            if run.cancelled
+                || graph::free_slots(&run, self.concurrency(&run)) == 0
+                || run.task(task_id).is_none_or(|task| {
+                    task.state != TaskState::Ready || !graph::may_start(&run, task, now_secs())
+                })
+            {
+                return Ok(Recorded::No);
+            }
+            let capped = self.takes_cost_cap(self.config.worker_kind, &launch.agent);
+            let Share::Reserve(reserved) = self.share(&run, &launch.agent, capped)? else {
+                return Ok(Recorded::OverBudget);
+            };
+            let started = graph::start_dispatch(
+                &mut run,
+                task_id,
+                DispatchKind::Worker,
+                &launch.worktree.to_string_lossy(),
+                launch.branch,
+                &launch.agent,
+                launch.dispatch_id,
+                now_secs(),
+            );
+            graph::set_in_process(&mut run, task_id, launch.dispatch_id, in_process);
+            graph::set_reserved(&mut run, task_id, launch.dispatch_id, reserved, !capped);
+            if let Some(task) = run.task_mut(task_id) {
+                task.start_commit = launch.start;
+                task.conflicts = launch.conflicts;
+                // The last attempt's result says nothing about this one.
+                task.result = None;
+                task.error = None;
+                store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
+            }
+            Ok(if started.is_some() {
+                Recorded::Yes
+            } else {
+                Recorded::No
+            })
+        })
+    }
+}
+
+/// What a worker dispatch is recorded with.
+struct WorkerLaunch<'a> {
+    dispatch_id: &'a str,
+    agent: String,
+    worktree: &'a Path,
+    branch: &'a str,
+    start: Option<String>,
+    conflicts: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Recorded {
+    Yes,
+    No,
+    OverBudget,
 }
 
 /// Whether the dispatch is the task's running one.

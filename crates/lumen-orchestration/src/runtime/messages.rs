@@ -1,4 +1,4 @@
-//! Messages, completion reports and persistence of a run.
+//! Completion reports and persistence of a run.
 
 use super::*;
 
@@ -40,154 +40,6 @@ impl Orchestrator {
             }
             Ok(run)
         })
-    }
-
-    /// Send a mailbox message. `to` may be a task id, `coordinator`, or `*` (everyone).
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "a message carries sender, recipient, kind, subject, body and optional task"
-    )]
-    pub fn send(
-        &mut self,
-        run_id: &str,
-        from: &str,
-        to: &str,
-        kind: MessageKind,
-        subject: &str,
-        body: &str,
-        task_id: Option<&str>,
-    ) -> Result<Message, OrchestrationError> {
-        let from = from.trim();
-        let to = to.trim();
-        if from.is_empty() || to.is_empty() {
-            return Err("message needs --from and --to".to_owned().into());
-        }
-        self.store.with_lock(|store| {
-            let run = store.load_run(run_id)?;
-            let broadcast = matches!(to, "*" | "all");
-            let recipient = if broadcast || to == "coordinator" {
-                None
-            } else {
-                Some(run.task(to).ok_or_else(|| {
-                    OrchestrationError::NotFound(format!(
-                        "unknown recipient '{to}' (no task or coordinator)"
-                    ))
-                })?)
-            };
-            if let Some(task) = task_id
-                && !broadcast
-                && to != task
-                && run.task(task).is_none()
-            {
-                return Err(unknown_task(task));
-            }
-            let held = recipient.is_some_and(|task| {
-                matches!(
-                    task.state,
-                    TaskState::Passed | TaskState::Failed | TaskState::Cancelled
-                )
-            });
-            let message = Message {
-                id: run.next_message_id(),
-                run_id: run_id.to_owned(),
-                from: from.to_owned(),
-                to: to.to_owned(),
-                kind,
-                subject: truncate(subject.trim(), 200),
-                body: truncate(body, crate::model::MAX_TEXT_CHARS),
-                task_id: task_id.map(str::to_owned),
-                created_at: now_secs(),
-                read: false,
-                delivered: !held,
-                held,
-            };
-            store.append_event(
-                run_id,
-                &Event::MessageAdded {
-                    message: message.clone(),
-                },
-            )?;
-            Ok(message)
-        })
-    }
-
-    /// Unread messages for `agent` (or every message with `peek`). Marks returned messages read
-    /// unless `peek`.
-    pub fn inbox(
-        &mut self,
-        run_id: &str,
-        agent: &str,
-        peek: bool,
-    ) -> Result<Vec<Message>, OrchestrationError> {
-        let agent = agent.trim();
-        if agent.is_empty() {
-            return Err("inbox needs --agent".to_owned().into());
-        }
-        self.store.with_lock(|store| {
-            let run = store.load_run(run_id)?;
-            let broadcast_reads = run.mailbox_reads.get(agent);
-            let is_read = |message: &Message| {
-                if message.to == "*" || message.to == "all" {
-                    broadcast_reads.is_some_and(|ids| ids.iter().any(|id| id == &message.id))
-                } else {
-                    message.read
-                }
-            };
-            let found: Vec<Message> = run
-                .messages
-                .iter()
-                .filter(|message| {
-                    (message.to == agent || message.to == "*" || message.to == "all")
-                        && (peek || !is_read(message))
-                })
-                .cloned()
-                .collect();
-            if !peek && !found.is_empty() {
-                let broadcast: Vec<String> = found
-                    .iter()
-                    .filter(|message| message.to == "*" || message.to == "all")
-                    .map(|message| message.id.clone())
-                    .collect();
-                let direct: Vec<String> = found
-                    .iter()
-                    .filter(|message| message.to != "*" && message.to != "all")
-                    .map(|message| message.id.clone())
-                    .collect();
-                if !direct.is_empty() {
-                    store.append_event(run_id, &Event::MessagesRead { ids: direct })?;
-                }
-                if !broadcast.is_empty() {
-                    store.append_event(
-                        run_id,
-                        &Event::MessagesReadBy {
-                            agent: agent.to_owned(),
-                            ids: broadcast,
-                        },
-                    )?;
-                }
-            }
-            Ok(found)
-        })
-    }
-
-    /// Unread mail for `task_id` that someone else sent, marked read. This is how mail reaches
-    /// a worker: it is headless, so the text goes into its prompt or into the answer to `done`.
-    pub(super) fn take_mail(
-        &mut self,
-        run_id: &str,
-        task_id: &str,
-    ) -> Result<String, OrchestrationError> {
-        Ok(self
-            .inbox(run_id, task_id, false)?
-            .iter()
-            .filter(|message| message.from != task_id)
-            .map(|message| {
-                format!(
-                    "- from {}: {}\n  {}\n",
-                    message.from, message.subject, message.body
-                )
-            })
-            .collect())
     }
 
     /// Record a worker result by task id (`lumen orchestrate done`). Applies the result and
@@ -261,7 +113,7 @@ impl Orchestrator {
             }
         }
         let taken = if ok {
-            self.take_result(run_id, task_id)?
+            results::take_result(&self.store, run_id, task_id)?
         } else {
             results::Taken::Nothing
         };

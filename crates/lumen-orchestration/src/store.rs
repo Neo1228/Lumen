@@ -28,15 +28,22 @@ use crate::model::{
     RunState, TaskState,
 };
 
+mod locks;
 mod log;
 mod marks;
 mod replay;
+mod slots;
+mod spend;
+mod waits;
+pub use waits::PersonWait;
 
+pub(crate) use self::locks::lock_named;
 pub(crate) use self::log::ends_mid_line;
 pub(crate) use self::marks::DriverLock;
 #[cfg(test)]
 use self::replay::FULL_REPLAYS;
 use self::replay::{CACHE, Replay, Stamp};
+pub(crate) use self::slots::{Slot, Waiter};
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Largest log still replayed, so one written before the cap was enforced can be compacted.
@@ -274,6 +281,8 @@ impl Store {
         run_id: &str,
         read: impl FnOnce(&Run) -> T,
     ) -> Result<T, OrchestrationError> {
+        #[cfg(test)]
+        LOOKS.with(|looks| looks.set(looks.get() + 1));
         let path = self.events_path(run_id)?;
         let meta = fs::metadata(&path).map_err(|err| {
             if err.kind() == std::io::ErrorKind::NotFound {
@@ -410,6 +419,15 @@ impl Store {
     /// Load settings from `config.json`, falling back to defaults. A damaged file is preserved
     /// before the next save replaces it.
     pub fn load_config(&self) -> OrchestrationConfig {
+        // Only a new installation gets the settings for one: someone who has runs but never
+        // saved settings keeps what those runs were made with. Written down at once, so that
+        // the first run does not turn it into an old installation.
+        if !self.config_path().exists() && self.list_run_ids().is_ok_and(|ids| ids.is_empty()) {
+            let fresh = OrchestrationConfig::fresh();
+            // Best effort: unwritten, the next look finds the same new installation.
+            let _ = self.save_config(&fresh);
+            return fresh;
+        }
         let mut config: OrchestrationConfig =
             lumen_core::fsutil::load_store(&self.config_path(), MAX_CONFIG_BYTES, |bytes| {
                 serde_json::from_slice(bytes).ok()
@@ -417,6 +435,21 @@ impl Store {
             .or_default();
         config.sanitize();
         config
+    }
+
+    /// Say once per data folder that the coordinator prompt no longer reaches workers and
+    /// reviewers, where that is so for these settings.
+    pub fn prompt_notice_once(&self) -> Option<&'static str> {
+        let said = self.data_dir().join("orchestration/prompt-notice-said");
+        if said.exists() || !self.load_config().coordinator_prompt_went_elsewhere() {
+            return None;
+        }
+        // Best effort: unrecorded, it is said again.
+        let _ = write_private(&said, "");
+        Some(
+            "your coordinator prompt now reaches only the coordinator; give workers and \
+             reviewers theirs with `config --worker-prompt` and `--reviewer-prompt`",
+        )
     }
 
     /// Save settings atomically with mode 0600.
@@ -532,6 +565,12 @@ pub fn write_private(path: &Path, text: &str) -> Result<(), OrchestrationError> 
 /// Each run log, as last seen, and what it then said was waiting. A poll replays no unchanged
 /// log, however many runs there are.
 type Pending = HashMap<PathBuf, (Stamp, Vec<PermissionRequest>)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs read on this thread, for a test of what a question costs.
+    pub(crate) static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 

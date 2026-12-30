@@ -266,6 +266,48 @@ fn a_coordinator_neither_forges_a_sender_nor_judges_for_a_person() {
     assert!(fixture.may(&Actor::Person, Action::Judge { task: "a" }));
 }
 
+/// A process that dropped its key, its mark and its parent is taken for the coordinator. It
+/// still answers nothing that is a person's.
+#[test]
+fn a_detached_process_approves_nothing_a_person_decides() {
+    let mut judged = spec("a");
+    judged.gates = vec![GateSpec::Spec(AcceptanceSpec {
+        criteria: vec![Criterion {
+            text: "reads well".to_owned(),
+            check: Vec::new(),
+        }],
+        verify: SpecVerifier::Person,
+        ..AcceptanceSpec::default()
+    })];
+    let fixture = Fixture::new("detached", config("true"), vec![judged]);
+    let detached = Caller {
+        surface: Surface::Cli { confirmed: false },
+        processes: vec![std::process::id()],
+        ..Caller::api(None)
+    };
+    let actor = identify(&fixture.store(), &detached).expect("caller");
+    assert_eq!(actor, Actor::Coordinator);
+    for refused in [
+        Action::Judge { task: "a" },
+        Action::Configure { grants: true },
+        Action::ReviewFolder,
+    ] {
+        assert!(!fixture.may(&actor, refused), "{refused:?}");
+    }
+    let mut orch = fixture.engine();
+    let request = orch
+        .request_permission(&fixture.run, "a", "rm -rf build", "clean")
+        .expect("request");
+    let answered = orch.decide_permission(
+        &fixture.run,
+        &request.id,
+        true,
+        Decider::Coordinator,
+        "fine",
+    );
+    assert!(answered.is_err(), "coordinators approve nothing by default");
+}
+
 #[test]
 fn a_nested_run_takes_its_place_from_its_parent_and_only_lowers_limits() {
     let mut settings = config(KEEPS_KEY);
@@ -378,6 +420,9 @@ impl ProviderHost for Deaf {
             stdout: String::new(),
             stderr: String::new(),
             timed_out: false,
+            usage: None,
+            session: None,
+            blocked: None,
         }
     }
 
@@ -437,7 +482,10 @@ fn post(
 
 #[test]
 fn a_forged_sender_is_refused_over_http_and_mcp() {
-    let fixture = Fixture::new("surfaces", config(KEEPS_KEY), vec![spec("a"), spec("b")]);
+    // A task writes to its neighbours in the graph, so `b` builds on `a`.
+    let mut after = spec("b");
+    after.deps = vec!["a".to_owned()];
+    let fixture = Fixture::new("surfaces", config(KEEPS_KEY), vec![spec("a"), after]);
     let mut orch = fixture.engine();
     orch.tick(&fixture.run).expect("tick");
     let key = fixture.key();
@@ -487,6 +535,9 @@ impl ProviderHost for Keyed {
             stdout: format!("done with {key}"),
             stderr: String::new(),
             timed_out: false,
+            usage: None,
+            session: None,
+            blocked: None,
         }
     }
 

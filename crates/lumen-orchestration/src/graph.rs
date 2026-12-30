@@ -10,7 +10,9 @@ use crate::model::{
     TaskSpec, TaskState, clip,
 };
 
+mod marks;
 mod owed;
+pub(crate) use self::marks::{set_in_process, set_reserved};
 pub use self::owed::{
     FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS, MAX_DELAY_SECS, MAX_INFRA_FAILURES,
     MAX_INTERRUPTIONS, WAITING_FOR_ANSWER, fail_task, hold_task, interrupt_task, may_start,
@@ -197,6 +199,10 @@ pub fn task_from_spec(
         flaky: false,
         start_commit: None,
         result: None,
+        conflicts: Vec::new(),
+        resolve_conflicts: false,
+        mail_relaunches: 0,
+        cap_stops: 0,
         feedback: None,
         not_before: None,
         infra_failures: 0,
@@ -333,6 +339,12 @@ pub fn start_dispatch(
         in_process: false,
         asked: None,
         quit: false,
+        usage: None,
+        reserved_microusd: 0,
+        mail: Vec::new(),
+        session: None,
+        uncapped: false,
+        heard_at: None,
         driver: None,
         host: lumen_common::proc::machine_id().to_owned(),
         result: None,
@@ -365,18 +377,6 @@ pub(crate) fn relaunch_dispatch(run: &mut Run, task_id: &str, next_id: &str, now
     lumen_common::proc::machine_id().clone_into(&mut next.host);
     task.dispatches.push(next);
     true
-}
-
-/// Note that the dispatch's agent runs inside the driver's process, which has no pid.
-pub(crate) fn set_in_process(run: &mut Run, task_id: &str, dispatch_id: &str, in_process: bool) {
-    if let Some(dispatch) = run.task_mut(task_id).and_then(|task| {
-        task.dispatches
-            .iter_mut()
-            .find(|dispatch| dispatch.id == dispatch_id)
-    }) {
-        dispatch.in_process = in_process;
-        dispatch.driver = in_process.then(std::process::id);
-    }
 }
 
 /// Record that a dispatch finished with an exit outcome (called by the driver before the task
@@ -607,7 +607,9 @@ pub fn retry_task(run: &mut Run, task_id: &str) -> Result<Vec<String>, String> {
         && !ended(task.state)
         && (task.blocked.is_some() || task.not_before.is_some())
     {
-        // A person lifts what held it; what is done stays.
+        // A person lifts what held it; what is done stays. Asking again for a task whose
+        // dependencies conflict asks its agent to resolve them.
+        task.resolve_conflicts |= !task.conflicts.is_empty();
         clear_holds(task);
         return Ok(vec![task_id.to_owned()]);
     }
@@ -674,6 +676,7 @@ fn reopen(task: &mut Task) {
     task.summary = None;
     task.gate_output = None;
     task.criteria.clear();
+    task.mail_relaunches = 0;
     clear_holds(task);
 }
 

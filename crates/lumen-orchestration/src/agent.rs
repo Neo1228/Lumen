@@ -7,6 +7,8 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -17,6 +19,9 @@ const OUTPUT_LIMIT: usize = 1024 * 1024;
 /// How often the wait loop checks for exit/timeout.
 const POLL: Duration = Duration::from_millis(15);
 
+/// Claude Code's variable for retrying without end.
+pub(crate) const RETRY_WATCHDOG: &str = "CLAUDE_CODE_RETRY_WATCHDOG";
+
 /// Result of one agent launch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentOutput {
@@ -24,6 +29,19 @@ pub struct AgentOutput {
     pub stdout: String,
     pub stderr: String,
     pub timed_out: bool,
+    /// What the backend reported; `None` for a command agent, which is not measured.
+    pub usage: Option<crate::model::Usage>,
+    /// The backend's session, where it keeps one.
+    pub session: Option<crate::model::SessionRef>,
+    /// The turn ended on a limit or a sign-in, which waits for its time or for a person.
+    pub blocked: Option<AgentBlock>,
+}
+
+/// What a limit says about when it lifts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentBlock {
+    /// Unix seconds; `None` when only a person can tell.
+    pub until: Option<u64>,
 }
 
 /// How often a running agent asks whether its task was cancelled.
@@ -102,6 +120,9 @@ pub(crate) fn launch_agent(
     for (key, value) in &env.vars {
         command.env(key, value);
     }
+    // With it Claude Code waits out a usage limit for as long as it takes, and the dispatch
+    // hangs; without it the limit comes back and the task waits, holding nothing.
+    command.env_remove(RETRY_WATCHDOG);
     Launched::spawn(command, config.program.trim())
 }
 
@@ -120,6 +141,8 @@ pub(crate) struct Launched {
     child: Child,
     stdout: JoinHandle<String>,
     stderr: JoinHandle<String>,
+    /// When it last wrote anything, in Unix seconds.
+    heard: Arc<AtomicU64>,
     /// Ends the process and what it started when the driver dies.
     #[cfg(windows)]
     _job: Option<lumen_common::proc::Containment>,
@@ -139,13 +162,21 @@ impl Launched {
         let job = lumen_common::proc::contain(&child);
         let stdout_pipe = child.stdout.take();
         let stderr_pipe = child.stderr.take();
+        let heard = Arc::new(AtomicU64::new(0));
+        let (out, err) = (Arc::clone(&heard), Arc::clone(&heard));
         Ok(Self {
             child,
-            stdout: thread::spawn(move || capture(stdout_pipe)),
-            stderr: thread::spawn(move || capture(stderr_pipe)),
+            stdout: thread::spawn(move || capture(stdout_pipe, &out)),
+            stderr: thread::spawn(move || capture(stderr_pipe, &err)),
+            heard,
             #[cfg(windows)]
             _job: job,
         })
+    }
+
+    /// When the process last wrote anything; 0 before it has.
+    pub(crate) fn heard(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.heard)
     }
 
     /// The process id, which is also its process group on Unix.
@@ -201,13 +232,16 @@ impl Launched {
             stdout: self.stdout.join().unwrap_or_default(),
             stderr: self.stderr.join().unwrap_or_default(),
             timed_out,
+            usage: None,
+            session: None,
+            blocked: None,
         }
     }
 }
 
 /// Drain a pipe, keeping the start and the end of what passes [`OUTPUT_LIMIT`] bytes: a log
 /// says why it failed at its end.
-fn capture(pipe: Option<impl Read>) -> String {
+fn capture(pipe: Option<impl Read>, heard: &AtomicU64) -> String {
     let Some(mut pipe) = pipe else {
         return String::new();
     };
@@ -216,7 +250,10 @@ fn capture(pipe: Option<impl Read>) -> String {
     loop {
         match pipe.read(&mut buffer) {
             Ok(0) => break,
-            Ok(read) => kept.push(&buffer[..read]),
+            Ok(read) => {
+                kept.push(&buffer[..read]);
+                heard.store(crate::store::now_secs(), Ordering::Relaxed);
+            }
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
