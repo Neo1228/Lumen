@@ -159,8 +159,8 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
             match config.budget_microusd {
                 0 => "off".to_owned(),
                 amount => format!(
-                    "${:.2} (running agents can pass it)",
-                    amount as f64 / 1_000_000.0
+                    "{} (running agents can pass it)",
+                    lumen_orchestration::model::usd(amount)
                 ),
             }
         );
