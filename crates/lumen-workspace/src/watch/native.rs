@@ -265,8 +265,33 @@ fn on_network_drive(root: &Path) -> bool {
         .is_some_and(|(_, kind)| REMOTE.contains(&kind))
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
 fn on_network_drive(root: &Path) -> bool {
-    // UNC paths: `\\server\share`.
-    root.as_os_str().as_encoded_bytes().starts_with(br"\\")
+    use std::path::{Component, Prefix};
+
+    // Only the share forms: a canonicalized local path also starts with `\\`
+    // (`\\?\C:\...`).
+    matches!(
+        root.components().next(),
+        Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..))
+    )
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn on_network_drive(_root: &Path) -> bool {
+    false
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn a_canonical_local_folder_is_not_a_network_drive() {
+        assert!(!on_network_drive(Path::new(r"\\?\C:\work")));
+        assert!(!on_network_drive(Path::new(r"C:\work")));
+        assert!(on_network_drive(Path::new(r"\\server\share\work")));
+        assert!(on_network_drive(Path::new(r"\\?\UNC\server\share")));
+    }
 }
