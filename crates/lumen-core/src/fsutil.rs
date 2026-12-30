@@ -193,8 +193,8 @@ impl SharedFile {
         }
         let mut lock_path = path.as_os_str().to_owned();
         lock_path.push(".lock");
-        let _lock = FileLock::acquire(Path::new(&lock_path), SHARED_LOCK_WAIT)
-            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::WouldBlock))?;
+        // Not `FileLock::acquire`: a folder that cannot be written must say so, not "busy".
+        let _lock = lumen_common::fslock::lock_file(Path::new(&lock_path), SHARED_LOCK_WAIT)?;
         if let Some(disk) = stored_object(path, cap) {
             self.adopt(mine, disk, parse)?;
         }
@@ -267,6 +267,22 @@ impl FileLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shared_file_in_a_read_only_folder_says_why() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-shared", "readonly");
+        let mode = |bits| std::fs::set_permissions(&*dir, std::fs::Permissions::from_mode(bits));
+        assert!(mode(0o500).is_ok());
+        let mut value = serde_json::json!({});
+        let saved = SharedFile::default().save(&dir.join("x.json"), 64, &mut value, |_| None);
+        assert!(mode(0o700).is_ok());
+        assert_eq!(
+            saved.err().map(|err| err.kind()),
+            Some(std::io::ErrorKind::PermissionDenied)
+        );
+    }
 
     fn temp(tag: &str) -> lumen_common::testutil::TestDir {
         lumen_common::testutil::TestDir::with_prefix("lumen-fsutil", tag)

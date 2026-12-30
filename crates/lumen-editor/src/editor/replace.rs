@@ -20,7 +20,9 @@ pub(super) fn is_read_only(target: &Path) -> bool {
 /// Replace the content of `target` with `bytes`.
 pub(super) fn write(target: &Path, bytes: &[u8]) -> Result<(), String> {
     #[cfg(unix)]
-    if target.is_file() {
+    // Not `is_file`: the target was resolved, so a link here appeared since and must not be
+    // written through. The rename below replaces the link itself.
+    if std::fs::symlink_metadata(target).is_ok_and(|meta| meta.is_file()) {
         in_place(target, bytes)?;
         lumen_core::guarded::wrote(target);
         return Ok(());
@@ -78,7 +80,8 @@ fn in_place(target: &Path, bytes: &[u8]) -> Result<(), String> {
             use std::io::Seek as _;
             file.seek(std::io::SeekFrom::End(0))?;
             let held = file.metadata()?.len();
-            let grown = file.write_all(&content[held as usize..]);
+            // Another process may have grown the file since the length was read.
+            let grown = file.write_all(content.get(held as usize..).unwrap_or_default());
             if let Err(err) = grown.and_then(|()| file.sync_data()) {
                 file.set_len(held)?;
                 return Err(err);

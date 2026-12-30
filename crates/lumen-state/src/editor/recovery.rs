@@ -545,7 +545,10 @@ impl State {
             .code
             .editor
             .as_mut()
+            // Unsaved text already there (typed, or another window's copy of this file) wins; this
+            // copy stays for the next launch.
             .filter(|editor| shown && editor.path == path)
+            .filter(|editor| !editor.dirty || editor.text == found.copy.text)
         else {
             // The file is gone or cannot be edited: the copy stays where it is.
             self.status = StatusMessage::error(tr_args(

@@ -98,3 +98,32 @@ impl SaveRequest {
         })
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_that_took_the_files_place_is_not_written_through() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-save", "link");
+        let outside = dir.join("outside");
+        let target = dir.join("target");
+        assert!(std::fs::write(&outside, "keep").is_ok());
+        assert!(std::os::unix::fs::symlink(&outside, &target).is_ok());
+        let request = SaveRequest {
+            target: target.clone(),
+            bytes: b"typed".to_vec(),
+            snapshot: "typed".to_owned(),
+            expect_hash: None,
+        };
+        assert!(request.run().is_ok());
+        assert_eq!(
+            std::fs::read_to_string(&outside).ok().as_deref(),
+            Some("keep")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&target).ok().as_deref(),
+            Some("typed")
+        );
+    }
+}
