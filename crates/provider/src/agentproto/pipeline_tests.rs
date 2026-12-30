@@ -20,7 +20,6 @@ use serde_json::{Value, json};
 use super::acp;
 use super::testkit::{FakeAgent, collect, connect, recording_hook, request};
 use super::{claude, codex};
-#[cfg(unix)]
 use crate::mcp::TEST_STORE;
 use crate::native::gate::{self, Gates};
 #[cfg(unix)]

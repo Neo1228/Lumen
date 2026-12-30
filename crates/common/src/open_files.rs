@@ -2,6 +2,7 @@
 //! macOS, which a few terminals, agents and language servers use up.
 
 /// What the soft limit is raised to, when the hard limit allows it.
+#[cfg(unix)]
 const WANTED: u64 = 10_240;
 
 /// Raise the soft limit on open files to `min(hard, 10240)`; never lowers it.

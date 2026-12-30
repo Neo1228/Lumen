@@ -38,7 +38,7 @@ pub fn simplified(path: &Path) -> &Path {
 /// itself. `dunce` still decides, one component at a time, whether a name is safe without it.
 #[cfg(windows)]
 fn without_verbatim_disk(path: &Path) -> Option<&Path> {
-    use std::path::{Component, Prefix};
+    use std::path::Prefix;
 
     let mut components = path.components();
     let Some(Component::Prefix(prefix)) = components.next() else {

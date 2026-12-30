@@ -1,9 +1,12 @@
 //! Planning from the app: what was typed survives a failure and a cancel.
 
-use lumen_common::testutil::{TestDir, wait_for};
+use lumen_common::testutil::TestDir;
+#[cfg(unix)]
+use lumen_common::testutil::wait_for;
 
 use crate::State;
 
+#[cfg(unix)]
 fn planned(state: &mut State) {
     wait_for("planning to end", || {
         state.orchestration_finish_start();

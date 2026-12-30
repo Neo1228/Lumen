@@ -81,17 +81,25 @@ mod tests {
     use super::*;
     use lumen_common::testutil::{TestDir, git as run};
 
-    #[cfg(unix)]
     #[test]
     fn untracked_names_survive_quotes_line_breaks_and_hangul() {
         let dir = TestDir::with_prefix("lumen-git", "untracked-names");
         run(&dir, &["init", "-q"]);
         run(&dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
-        for name in ["회의록.md", "a \"b\".md", "two\nlines"] {
+        // Windows allows neither quotes nor line breaks in a file name.
+        #[cfg(unix)]
+        let names = ["회의록.md", "a \"b\".md", "two\nlines"];
+        #[cfg(not(unix))]
+        let names = ["회의록.md"];
+        for name in names {
             std::fs::write(dir.join(name), "x").expect("writable");
         }
         let (_, text) = uncommitted(&dir, 4096).expect("read");
-        for shown in ["\n회의록.md\n", "\na \"b\".md\n", "\n\"two\\nlines\"\n"] {
+        #[cfg(unix)]
+        let listed = ["\n회의록.md\n", "\na \"b\".md\n", "\n\"two\\nlines\"\n"];
+        #[cfg(not(unix))]
+        let listed = ["\n회의록.md\n"];
+        for shown in listed {
             assert!(text.contains(shown), "{shown:?} in {text:?}");
         }
     }

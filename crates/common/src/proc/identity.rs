@@ -6,7 +6,9 @@
 
 use std::process::Child;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
@@ -181,8 +183,19 @@ pub fn live_groups() -> Option<std::collections::HashSet<u32>> {
 /// only `pid` itself.
 #[must_use]
 pub fn ancestry(pid: u32) -> Vec<u32> {
-    let mut found = vec![pid];
     #[cfg(unix)]
+    {
+        with_ancestors(pid)
+    }
+    #[cfg(not(unix))]
+    {
+        vec![pid]
+    }
+}
+
+#[cfg(unix)]
+fn with_ancestors(pid: u32) -> Vec<u32> {
+    let mut found = vec![pid];
     if let Some(table) =
         output(crate::proc::login_env::system_command("ps").args(["-A", "-o", "pid=,ppid=,pgid="]))
     {
@@ -305,6 +318,9 @@ fn has_members(pgid: u32) -> bool {
 /// apart.
 #[must_use]
 pub fn end_group(pgid: u32, leader_start: Option<&ProcessStart>, grace: Duration) -> GroupState {
+    // There are no groups to signal: a job already ends with its owner.
+    #[cfg(not(unix))]
+    let _ = grace;
     let state = group_state(pgid, leader_start);
     if state != GroupState::Running || own_group() == Some(pgid) {
         return state;
