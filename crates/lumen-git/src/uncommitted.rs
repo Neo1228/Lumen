@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use lumen_common::proc::{CaptureLimits, WaitOutcome, capture, engine_git, spawn_group};
+use lumen_common::proc::{CaptureLimits, WaitOutcome, engine_git, run_git_bounded};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -16,20 +16,15 @@ fn git(dir: &Path, args: &[&str], max_bytes: usize) -> Result<(String, bool), St
         .args(args)
         // No index write, so no `post-index-change` hook and no lock in the user's way.
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = spawn_group(&mut command).map_err(|err| err.to_string())?;
-    let out = capture(
-        &mut child,
-        CaptureLimits {
-            timeout: TIMEOUT,
-            max_bytes,
-            grace: Duration::from_secs(2),
-            timeout_grace: Duration::from_secs(1),
-        },
-    );
+        .current_dir(dir);
+    let limits = CaptureLimits {
+        timeout: TIMEOUT,
+        max_bytes,
+        grace: Duration::from_secs(2),
+        timeout_grace: Duration::from_secs(1),
+    };
+    let out = run_git_bounded(&mut command, Stdio::null(), limits, || false)
+        .map_err(|err| err.to_string())?;
     if !matches!(out.outcome, WaitOutcome::Exited(status) if status.success()) {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
@@ -78,8 +73,9 @@ pub fn uncommitted(cwd: &Path, max_bytes: usize) -> Result<(PathBuf, String), St
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
-    use lumen_common::testutil::{TestDir, git as run};
+    use lumen_common::testutil::{TestDir, git as run, rerun_with_env};
 
     #[cfg(unix)]
     #[test]
@@ -94,5 +90,51 @@ mod tests {
         for shown in ["\n회의록.md\n", "\na \"b\".md\n", "\n\"two\\nlines\"\n"] {
             assert!(text.contains(shown), "{shown:?} in {text:?}");
         }
+    }
+
+    #[test]
+    fn an_ambient_git_dir_does_not_move_the_command_to_another_repository() {
+        let dir = TestDir::with_prefix("lumen-git-dir", "ambient");
+        let (here, other) = (dir.join("here"), dir.join("other"));
+        for repo in [&here, &other] {
+            std::fs::create_dir_all(repo).expect("folder");
+            run(repo, &["init", "-q"]);
+            run(
+                repo,
+                &[
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@host.invalid",
+                    "commit",
+                    "-q",
+                    "--allow-empty",
+                    "-m",
+                    "one",
+                ],
+            );
+        }
+        std::fs::write(here.join("only-here"), "x").expect("file");
+        let ambient = other.join(".git");
+        if rerun_with_env(
+            module_path!(),
+            "an_ambient_git_dir_does_not_move_the_command_to_another_repository",
+            &[
+                ("GIT_DIR", ambient.as_os_str()),
+                ("GIT_WORK_TREE", other.as_os_str()),
+                ("LUMEN_TEST_HERE", here.as_os_str()),
+            ],
+        ) {
+            return;
+        }
+        let here = PathBuf::from(
+            lumen_common::proc::login_env::var_os("LUMEN_TEST_HERE").expect("folder"),
+        );
+        let (root, diff) = uncommitted(&here, 4096).expect("read");
+        assert_eq!(
+            lumen_common::paths::canonicalize(root).expect("root"),
+            lumen_common::paths::canonicalize(&here).expect("here"),
+        );
+        assert!(diff.contains("only-here"), "{diff}");
     }
 }
