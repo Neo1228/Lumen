@@ -68,7 +68,6 @@
 176 apps/lumen/src/view/overlay_dialogs/notifications.rs notifications_overlay
 290 apps/lumen/src/view/overlay_dialogs/shortcuts.rs shortcuts_overlay
 296 apps/lumen/src/view/overlay_dialogs/updates.rs update_overlay
-381 apps/lumen/src/view/overlays.rs tooltip_static_label
 293 apps/lumen/src/view/queue_panel.rs queue_panel
 151 apps/lumen/src/view/settings/accounts.rs form_rows
 245 apps/lumen/src/view/settings/agent/chat_defaults.rs chat_defaults_rows
