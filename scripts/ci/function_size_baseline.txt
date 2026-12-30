@@ -7,7 +7,6 @@
 165 apps/lumen/src/view/automations/list.rs automation_row
 249 apps/lumen/src/view/automations/list.rs automations_body
 156 apps/lumen/src/view/automations/list.rs run_row
-397 apps/lumen/src/view/automations/sidebar.rs editor_sidebar
 166 apps/lumen/src/view/bots_templates/detail.rs detail_pane
 164 apps/lumen/src/view/bots_templates/dialog.rs bots_import_overlay
 180 apps/lumen/src/view/bots_templates/dialog.rs bots_share_overlay
@@ -91,7 +90,7 @@
 364 apps/lumen/src/view/settings/browser.rs browser_rows
 333 apps/lumen/src/view/settings/extensions.rs plugins_rows
 212 apps/lumen/src/view/settings/general.rs general_rows
-389 apps/lumen/src/view/settings/general/appearance.rs appearance_rows
+209 apps/lumen/src/view/settings/general/appearance.rs interface_rows
 224 apps/lumen/src/view/settings/general_sub/open_in.rs app_row
 189 apps/lumen/src/view/settings/general_sub/open_in.rs open_in_rows
 207 apps/lumen/src/view/settings/general_sub/worktrees.rs worktree_rows
@@ -106,7 +105,7 @@
 207 apps/lumen/src/view/settings/plugin_detail.rs detail_rows
 171 apps/lumen/src/view/settings/remote.rs session_rows
 166 apps/lumen/src/view/settings/remote_panel.rs controls
-446 apps/lumen/src/view/settings/repo.rs repository_rows
+160 apps/lumen/src/view/settings/repo.rs project_rows
 167 apps/lumen/src/view/settings/sharing.rs sharing_rows
 244 apps/lumen/src/view/settings/shortcuts/list.rs shortcut_row
 166 apps/lumen/src/view/settings/surface_tiles.rs chat_preview
@@ -119,8 +118,6 @@
 182 apps/lumen/src/view/shell/dialogs_task.rs member_card
 183 apps/lumen/src/view/shell/dialogs_task.rs task_group_dialog
 156 apps/lumen/src/view/shell/pet.rs pet_overlay
-389 apps/lumen/src/view/shell/popovers/ports.rs ports_panel
-406 apps/lumen/src/view/shell/popovers/usage.rs usage_panel
 227 apps/lumen/src/view/shell/quick_menu.rs menu
 229 apps/lumen/src/view/shell/rail.rs rail
 254 apps/lumen/src/view/shell/status.rs status_row
