@@ -34,7 +34,10 @@ pub fn path_with(path: &OsStr, dir: &Path) -> Option<OsString> {
 #[must_use]
 pub fn spelled_out(text: &str, binary: &Path) -> String {
     let path = binary.to_string_lossy();
-    let quoted = if cfg!(windows) {
+    let quoted = if cfg!(windows) && !path.contains([' ', '&', '(', ')']) {
+        // Runs in cmd.exe and PowerShell alike.
+        path.into_owned()
+    } else if cfg!(windows) {
         format!("\"{path}\"")
     } else {
         format!("'{}'", path.replace('\'', r"'\''"))
@@ -61,6 +64,10 @@ pub fn runnable(text: &str) -> String {
 /// below `home`.
 #[must_use]
 pub fn link_place(path: &OsStr, home: &Path) -> Option<PathBuf> {
+    // [`link`] needs a symlink, which Windows gives only to administrators.
+    if !cfg!(unix) {
+        return None;
+    }
     std::env::split_paths(path)
         .find(|dir| {
             dir.starts_with(home)
@@ -90,6 +97,23 @@ pub fn link(binary: &Path, link: &Path) -> std::io::Result<()> {
     {
         let _ = (binary, link);
         Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_quoted_only_when_it_has_to_be() {
+        let bare = spelled_out("lumen status", Path::new(r"C:\Apps\lumen.exe"));
+        assert_eq!(bare, r"C:\Apps\lumen.exe status");
+        let spaced = spelled_out("lumen status", Path::new(r"C:\A b\lumen.exe"));
+        assert_eq!(spaced, r#""C:\A b\lumen.exe" status"#);
+        assert_eq!(
+            link_place(OsStr::new(r"C:\Users\a\bin"), Path::new(r"C:\Users\a")),
+            None
+        );
     }
 }
 
