@@ -1,6 +1,7 @@
 //! What an agent consumed. Money is an estimate at API list price, kept in millionths of a
 //! dollar; what was not measured is never counted as nothing.
 
+use lumen_core::pricing::usd;
 use serde::{Deserialize, Serialize};
 
 use super::{Dispatch, DispatchStatus, Run};
@@ -113,11 +114,4 @@ impl Run {
         }
         spend
     }
-}
-
-/// `microusd` as dollars and cents, rounded half up.
-#[must_use]
-pub fn usd(microusd: u64) -> String {
-    let cents = microusd.saturating_add(5_000) / 10_000;
-    format!("${}.{:02}", cents / 100, cents % 100)
 }

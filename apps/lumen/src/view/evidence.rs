@@ -2,6 +2,7 @@
 //! back up, and the page listing what each turn ran, changed and spent.
 
 use crate::theme_tokens::{SPACE_LG, SPACE_XL};
+use lumen_core::pricing::format_usd;
 use lumen_core::visible::reveal;
 
 use crate::icons::{self, AppIcon};
@@ -100,14 +101,6 @@ pub(in crate::view) fn claim_items(
 
 fn clock(ts: u64) -> String {
     format!("{:02}:{:02} UTC", ts / 3_600 % 24, ts / 60 % 60)
-}
-
-fn cost(usd: f64) -> String {
-    if usd > 0.0 && usd < 0.01 {
-        format!("${usd:.4}") // i18n-ignore
-    } else {
-        format!("${usd:.2}") // i18n-ignore
-    }
 }
 
 fn purpose_text(purpose: &str) -> String {
@@ -311,7 +304,7 @@ fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
                     ("purpose", Arg::Str(&purpose_text(purpose))),
                     ("input", Arg::Str(&format_tokens(*input_tokens))),
                     ("output", Arg::Str(&format_tokens(*output_tokens))),
-                    ("cost", Arg::Str(&cost(*cost_usd))),
+                    ("cost", Arg::Str(&format_usd(*cost_usd))),
                 ],
             );
             out.push(Line::new(text, muted()));
@@ -451,7 +444,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
         &[
             ("commands", Arg::Usize(commands)),
             ("files", Arg::Usize(files)),
-            ("cost", Arg::Str(&cost(spent))),
+            ("cost", Arg::Str(&format_usd(spent))),
         ],
     );
     let claims: Vec<&Claim> = records

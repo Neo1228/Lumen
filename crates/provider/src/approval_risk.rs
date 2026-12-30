@@ -497,27 +497,54 @@ fn command_risk(command: &Command, words: &[String], depth: usize) -> Option<App
     {
         return Some(ApprovalRisk::Delete);
     }
-    let fetched = || {
-        command
-            .substitutions
-            .iter()
-            .any(|inner| downloads(inner))
-            .then_some(ApprovalRisk::PipeToShell)
-    };
-    match verb(first).as_str() {
+    let name = verb(first);
+    match name.as_str() {
         "sudo" | "doas" | "su" | "pkexec" => Some(ApprovalRisk::Elevated),
-        "rm" | "rmdir" | "unlink" | "shred" | "srm" | "del" | "erase" | "rd" | "deltree"
-        | "remove-item" | "ri" | "format-volume" | "clear-disk" => Some(ApprovalRisk::Delete),
-        // A drive or a switch: other programs named `format` take neither.
-        "format"
-            if rest
-                .iter()
-                .any(|w| w.starts_with('/') || (w.len() <= 3 && w.get(1..2) == Some(":"))) =>
-        {
-            Some(ApprovalRisk::Delete)
+        "cmd" | "powershell" | "pwsh" | "iex" | "invoke-expression" | "%" | "?" | "foreach"
+        | "foreach-object" | "where-object" | "invoke-command" | "icm" => {
+            windows_risk(command, &name, rest, depth)
         }
-        name if name.ends_with("]::delete") => Some(ApprovalRisk::Delete),
-        name if name.starts_with("mkfs") => Some(ApprovalRisk::Delete),
+        "call" | "if" | "command" | "builtin" | "nohup" | "setsid" | "time" | "exec" | "then"
+        | "do" | "else" | "elif" | "while" | "until" | "!" | "{" | "nice" | "stdbuf"
+        | "timeout" | "env" | "xargs" => wrapped_risk(command, &name, rest, depth),
+        "find" => find_risk(command, rest, depth),
+        "git" => git_risk(skip_options(
+            rest,
+            &["-C", "-c", "--git-dir", "--work-tree"],
+        )),
+        "eval" | "source" | "." | "ssh" => evaluated_risk(command, &name, rest, depth),
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" => shell_risk(command, rest, depth),
+        "python" | "python3" | "perl" | "ruby" | "node" => (command.piped
+            && rest.iter().all(|w| w == "-"))
+        .then_some(ApprovalRisk::PipeToShell)
+        .or_else(|| fetched_risk(command)),
+        _ => delete_risk(&name, rest),
+    }
+}
+
+/// Removing files, or formatting what holds them.
+fn delete_risk(name: &str, rest: &[String]) -> Option<ApprovalRisk> {
+    let deletes = match name {
+        "rm" | "rmdir" | "unlink" | "shred" | "srm" | "del" | "erase" | "rd" | "deltree"
+        | "remove-item" | "ri" | "format-volume" | "clear-disk" => true,
+        // A drive or a switch: other programs named `format` take neither.
+        "format" => rest
+            .iter()
+            .any(|w| w.starts_with('/') || (w.len() <= 3 && w.get(1..2) == Some(":"))),
+        "dd" => rest.iter().any(|w| w.starts_with("of=")),
+        name => name.ends_with("]::delete") || name.starts_with("mkfs"),
+    };
+    deletes.then_some(ApprovalRisk::Delete)
+}
+
+/// `cmd`, PowerShell and the script blocks PowerShell runs.
+fn windows_risk(
+    command: &Command,
+    name: &str,
+    rest: &[String],
+    depth: usize,
+) -> Option<ApprovalRisk> {
+    match name {
         "cmd" => {
             let (at, glued) = rest.iter().enumerate().find_map(|(at, w)| {
                 let switch = w.trim_start_matches('/');
@@ -540,26 +567,33 @@ fn command_risk(command: &Command, words: &[String], depth: usize) -> Option<App
             }
         }
         // PowerShell runs the script block it is handed.
-        "%" | "?" | "foreach" | "foreach-object" | "where-object" | "invoke-command" | "icm" => {
+        _ => {
             let at = rest.iter().position(|w| w.starts_with('{'))?;
-            again(&rest[at..])
+            command_risk(command, &rest[at..], depth)
         }
+    }
+}
+
+/// A word that only runs the command behind it, after its own options.
+fn wrapped_risk(
+    command: &Command,
+    name: &str,
+    rest: &[String],
+    depth: usize,
+) -> Option<ApprovalRisk> {
+    let again = |words: &[String]| command_risk(command, words, depth);
+    let first_is = |is: fn(&str) -> bool| rest.first().is_some_and(|w| is(w));
+    match name {
         "call" => again(rest),
         // cmd's `if [not] exist <path> <command>`.
-        "if" if rest
-            .first()
-            .is_some_and(|w| w.eq_ignore_ascii_case("exist")) =>
-        {
+        "if" if first_is(|w| w.eq_ignore_ascii_case("exist")) => {
             again(rest.get(2..).unwrap_or_default())
         }
         "if" if rest.get(1).is_some_and(|w| w.eq_ignore_ascii_case("exist")) => {
             again(rest.get(3..).unwrap_or_default())
         }
         // `command -v name` only looks the name up.
-        "command" if rest.first().is_some_and(|w| w == "-v" || w == "-V") => None,
-        "dd" if rest.iter().any(|w| w.starts_with("of=")) => Some(ApprovalRisk::Delete),
-        "command" | "builtin" | "nohup" | "setsid" | "time" | "exec" | "then" | "do" | "else"
-        | "elif" | "if" | "while" | "until" | "!" | "{" => again(skip_options(rest, &["-a"])),
+        "command" if first_is(|w| w == "-v" || w == "-V") => None,
         "nice" => again(skip_options(rest, &["-n"])),
         "stdbuf" => again(skip_options(rest, &["-i", "-o", "-e"])),
         "timeout" => again(
@@ -577,46 +611,61 @@ fn command_risk(command: &Command, words: &[String], depth: usize) -> Option<App
             rest,
             &["-n", "-I", "-P", "-L", "-d", "-s", "-E"],
         )),
-        "find" => {
-            if rest.iter().any(|w| w == "-delete") {
-                return Some(ApprovalRisk::Delete);
-            }
-            rest.iter()
-                .enumerate()
-                .filter(|(_, w)| matches!(w.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
-                .find_map(|(at, _)| again(&rest[at + 1..]))
-        }
-        "git" => git_risk(skip_options(
-            rest,
-            &["-C", "-c", "--git-dir", "--work-tree"],
-        )),
-        "eval" => fetched().or_else(|| script_risk(&rest.join(" "), depth + 1)),
-        "source" | "." => fetched(),
+        _ => again(skip_options(rest, &["-a"])),
+    }
+}
+
+/// `find` deletes by itself or through what it executes.
+fn find_risk(command: &Command, rest: &[String], depth: usize) -> Option<ApprovalRisk> {
+    if rest.iter().any(|w| w == "-delete") {
+        return Some(ApprovalRisk::Delete);
+    }
+    rest.iter()
+        .enumerate()
+        .filter(|(_, w)| matches!(w.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
+        .find_map(|(at, _)| command_risk(command, &rest[at + 1..], depth))
+}
+
+/// A substitution that downloads what is about to run.
+fn fetched_risk(command: &Command) -> Option<ApprovalRisk> {
+    command
+        .substitutions
+        .iter()
+        .any(|inner| downloads(inner))
+        .then_some(ApprovalRisk::PipeToShell)
+}
+
+/// Text handed to a shell to read: `eval`, a sourced file, a command sent over `ssh`.
+fn evaluated_risk(
+    command: &Command,
+    name: &str,
+    rest: &[String],
+    depth: usize,
+) -> Option<ApprovalRisk> {
+    match name {
+        "eval" => fetched_risk(command).or_else(|| script_risk(&rest.join(" "), depth + 1)),
         "ssh" => {
             let target = skip_options(rest, &["-i", "-p", "-o", "-l", "-L", "-R", "-J", "-F"]);
             let remote = target.get(1..).unwrap_or_default().join(" ");
             script_risk(&remote, depth + 1)
         }
-        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" => {
-            let inline = rest
-                .iter()
-                .position(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('c'));
-            if let Some(at) = inline {
-                let script = skip_options(&rest[at + 1..], &[]).first();
-                return fetched().or_else(|| script_risk(script?, depth + 1));
-            }
-            let from_stdin =
-                rest.iter().all(|w| w.starts_with('-')) || rest.iter().any(|w| w == "-s");
-            (command.piped && from_stdin)
-                .then_some(ApprovalRisk::PipeToShell)
-                .or_else(fetched)
-        }
-        "python" | "python3" | "perl" | "ruby" | "node" => (command.piped
-            && rest.iter().all(|w| w == "-"))
-        .then_some(ApprovalRisk::PipeToShell)
-        .or_else(fetched),
-        _ => None,
+        _ => fetched_risk(command),
     }
+}
+
+/// A POSIX shell: its `-c` script, or what it reads from a pipe.
+fn shell_risk(command: &Command, rest: &[String], depth: usize) -> Option<ApprovalRisk> {
+    let inline = rest
+        .iter()
+        .position(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('c'));
+    if let Some(at) = inline {
+        let script = skip_options(&rest[at + 1..], &[]).first();
+        return fetched_risk(command).or_else(|| script_risk(script?, depth + 1));
+    }
+    let from_stdin = rest.iter().all(|w| w.starts_with('-')) || rest.iter().any(|w| w == "-s");
+    (command.piped && from_stdin)
+        .then_some(ApprovalRisk::PipeToShell)
+        .or_else(|| fetched_risk(command))
 }
 
 fn git_risk(args: &[String]) -> Option<ApprovalRisk> {

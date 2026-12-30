@@ -263,7 +263,7 @@ fn print_status(run: &lumen_orchestration::Run, dir: &Path, as_json: bool) -> Re
 fn limits_line(config: &OrchestrationConfig, added: u64) -> String {
     let budget = match config.budget_microusd.saturating_add(added) {
         0 => "off".to_owned(),
-        amount => format!("${:.2}", amount as f64 / 1_000_000.0),
+        amount => lumen_orchestration::model::usd(amount),
     };
     format!(
         "limits: {} tasks at once, {} agents on this computer, budget {budget}",

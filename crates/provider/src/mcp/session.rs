@@ -4,6 +4,7 @@
 //! and one branch in [`connect`]; the manager only sees `Box<dyn McpSession>`. The trait is private
 //! to the MCP module, so nothing outside implements it.
 
+use super::catalog::Catalog;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -100,20 +101,20 @@ macro_rules! sessions {
                 <$client>::call_tool(self, tool_name, arguments, interaction)
             }
             fn redacted(&self, text: &str) -> String {
-                <$client>::redacted(self, text)
+                Catalog::redacted(self, text)
             }
             fn list_resources(&mut self) -> Result<Vec<McpResource>, McpError> {
-                <$client>::list_resources(self)
+                Catalog::list_resources(self)
             }
             fn read_resource(
                 &mut self,
                 uri: &str,
                 interaction: &mut Interaction<'_>,
             ) -> Result<String, McpError> {
-                <$client>::read_resource(self, uri, interaction)
+                Catalog::read_resource(self, uri, interaction)
             }
             fn list_prompts(&mut self) -> Result<Vec<McpPrompt>, McpError> {
-                <$client>::list_prompts(self)
+                Catalog::list_prompts(self)
             }
             fn get_prompt(
                 &mut self,
@@ -121,7 +122,7 @@ macro_rules! sessions {
                 arguments: &BTreeMap<String, String>,
                 interaction: &mut Interaction<'_>,
             ) -> Result<String, McpError> {
-                <$client>::get_prompt(self, name, arguments, interaction)
+                Catalog::get_prompt(self, name, arguments, interaction)
             }
         }
     )+};

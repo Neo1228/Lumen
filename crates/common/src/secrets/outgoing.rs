@@ -7,7 +7,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use super::scan::{Leak, scan_patch, scan_text};
-use crate::proc::{CaptureLimits, WaitOutcome, capture, git_command, spawn_group};
+use crate::proc::{CaptureLimits, WaitOutcome, git_command, run_git_bounded};
 
 /// Most patch bytes one scan reads.
 const MAX_PATCH_BYTES: usize = 16 * 1024 * 1024;
@@ -302,33 +302,19 @@ fn git(cwd: &Path, args: &[&str]) -> Result<(String, bool), String> {
 
 fn git_bytes(cwd: &Path, args: &[&str]) -> Result<(Vec<u8>, bool), String> {
     let mut command = git_command();
-    for name in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-    ] {
-        command.env_remove(name);
-    }
     command
         .args(CONFIG)
         .args(args)
         .current_dir(cwd)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = spawn_group(&mut command).map_err(|e| e.to_string())?;
-    let done = capture(
-        &mut child,
-        CaptureLimits {
-            timeout: TIMEOUT,
-            max_bytes: MAX_PATCH_BYTES,
-            grace: Duration::from_secs(5),
-            timeout_grace: Duration::from_secs(1),
-        },
-    );
+        .env("GIT_OPTIONAL_LOCKS", "0");
+    let limits = CaptureLimits {
+        timeout: TIMEOUT,
+        max_bytes: MAX_PATCH_BYTES,
+        grace: Duration::from_secs(5),
+        timeout_grace: Duration::from_secs(1),
+    };
+    let done = run_git_bounded(&mut command, Stdio::null(), limits, || false)
+        .map_err(|e| e.to_string())?;
     match done.outcome {
         WaitOutcome::Exited(status) if status.success() && !done.incomplete => {
             Ok((done.stdout, done.stdout_truncated))

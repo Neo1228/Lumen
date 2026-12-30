@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, command, git_command, login_env, run_posix_bounded,
 };
-use crate::testutil::{TestDir, git};
+use crate::testutil::{TestDir, git, rerun_with_env};
 
 const PROBE: &str = "LUMEN_GIT_ENV_PROBE";
 
@@ -25,6 +25,42 @@ fn assert_clean(env: &str) {
     for secret in INJECTED_SECRET_VARS.into_iter().chain(APP_SECRET_VARS) {
         assert!(!env.contains(secret), "{secret} reached the hook");
     }
+}
+
+/// Started from a git hook, or with `GIT_DIR` set, Lumen must act on the folder it names.
+#[test]
+fn ambient_location_variables_do_not_move_git_to_another_repository() {
+    let dir = TestDir::with_prefix("lumen-git-env", "location");
+    let (here, other) = (dir.join("here"), dir.join("other"));
+    for repo in [&here, &other] {
+        std::fs::create_dir_all(repo).expect("folder");
+        git(repo, &["init", "-q"]);
+    }
+    let (ambient, index) = (other.join(".git"), other.join(".git/index"));
+    if rerun_with_env(
+        module_path!(),
+        "ambient_location_variables_do_not_move_git_to_another_repository",
+        &[
+            ("LUMEN_TEST_HERE", here.as_os_str()),
+            ("GIT_DIR", ambient.as_os_str()),
+            ("GIT_WORK_TREE", other.as_os_str()),
+            ("GIT_INDEX_FILE", index.as_os_str()),
+        ],
+    ) {
+        return;
+    }
+    let here = std::path::PathBuf::from(login_env::var_os("LUMEN_TEST_HERE").expect("folder"));
+    let out = git_command()
+        .arg("-C")
+        .arg(&here)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("git");
+    let top = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        crate::paths::canonicalize(top.trim()).expect("top"),
+        crate::paths::canonicalize(&here).expect("here"),
+    );
 }
 
 /// Runs itself again in a process holding planted secrets, standing in for Lumen.

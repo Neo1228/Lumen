@@ -34,7 +34,10 @@ pub fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
     reason = "most callers run git for its effect"
 )]
 pub fn git(dir: &Path, args: &[&str]) -> String {
-    let output = crate::proc::command("git")
+    let mut command = crate::proc::command("git");
+    // A suite run from a git hook must not reach the repository the hook is for.
+    crate::proc::clear_location_env(&mut command);
+    let output = command
         .arg("-C")
         .arg(dir)
         .args([
@@ -239,4 +242,33 @@ fn is_whole_http_request(request: &[u8]) -> bool {
         .and_then(|(_, value)| value.trim().parse::<usize>().ok())
         .unwrap_or(0);
     request.len() >= end + 4 + length
+}
+
+/// For a test that needs variables in the process environment: runs `test` of `module` (pass
+/// `module_path!()`) again with `env` added. True in the parent, once that child passed; false in
+/// the child, which then does the work.
+///
+/// # Panics
+/// The child cannot be run, or its test fails.
+#[must_use]
+#[allow(clippy::expect_used, reason = "a failed expect is a failed test")]
+pub fn rerun_with_env(module: &str, test: &str, env: &[(&str, &std::ffi::OsStr)]) -> bool {
+    const RERUN: &str = "LUMEN_TEST_RERUN";
+    if crate::proc::login_env::var_os(RERUN).is_some() {
+        return false;
+    }
+    let module = module.split_once("::").map_or("", |(_, module)| module);
+    let mut child = crate::proc::command(std::env::current_exe().expect("test binary"));
+    child
+        .args([&format!("{module}::{test}"), "--exact"])
+        .env(RERUN, "1")
+        .envs(env.iter().copied());
+    let out = child.output().expect("run the test binary");
+    let report = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && report.contains("1 passed"),
+        "{report}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    true
 }

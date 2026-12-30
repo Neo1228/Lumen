@@ -2,6 +2,7 @@
 //! terminal commands. They live in `workflow.json` beside `preferences.json`, so the byte-for-byte
 //! preferences schema stays as it is.
 
+use crate::persist::SharedSettings;
 use std::path::Path;
 
 use lumen_integrations::forge::MergeMethod;
@@ -258,26 +259,6 @@ impl WorkflowPrefs {
         };
         prefs.file = lumen_core::fsutil::SharedFile::read(&path, &prefs);
         prefs
-    }
-
-    fn parse(text: &str) -> Option<Self> {
-        serde_json::from_str(text).ok()
-    }
-
-    /// Write the settings, keeping what other windows changed since they were last read.
-    pub(super) fn save(&mut self, dir: &Path) -> Result<(), String> {
-        let mut file = std::mem::take(&mut self.file);
-        let saved = file.save(&dir.join(FILE), MAX_BYTES, self, Self::parse);
-        self.file = file;
-        saved.map_err(|err| err.to_string())
-    }
-
-    /// Take over what another window saved; true when something changed.
-    pub(super) fn refresh(&mut self, dir: &Path) -> bool {
-        let mut file = std::mem::take(&mut self.file);
-        let changed = file.refresh(&dir.join(FILE), MAX_BYTES, self, Self::parse);
-        self.file = file;
-        changed
     }
 
     /// Task source the Tasks page starts on.
@@ -757,5 +738,18 @@ impl State {
             }
             Some(_) => false,
         }
+    }
+}
+
+impl SharedSettings for WorkflowPrefs {
+    const FILE: &'static str = FILE;
+    const MAX_BYTES: u64 = MAX_BYTES;
+
+    fn shared_file(&mut self) -> &mut lumen_core::fsutil::SharedFile {
+        &mut self.file
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        serde_json::from_str(text).ok()
     }
 }

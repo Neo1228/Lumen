@@ -1,5 +1,6 @@
 //! Reading and writing `general.json`.
 
+use crate::persist::SharedSettings;
 use std::path::Path;
 
 use lumen_workspace::placement;
@@ -19,6 +20,15 @@ impl GeneralFile {
         file.file = lumen_core::fsutil::SharedFile::read(&path, &file);
         file
     }
+}
+
+impl SharedSettings for GeneralFile {
+    const FILE: &'static str = FILE;
+    const MAX_BYTES: u64 = MAX_BYTES;
+
+    fn shared_file(&mut self) -> &mut lumen_core::fsutil::SharedFile {
+        &mut self.file
+    }
 
     fn parse(text: &str) -> Option<Self> {
         let mut file: Self = serde_json::from_str(text).ok()?;
@@ -27,21 +37,5 @@ impl GeneralFile {
         visibility.sanitize();
         file.set_visibility(&visibility);
         Some(file)
-    }
-
-    /// Write the settings, keeping what other windows changed since they were last read.
-    pub(in super::super) fn save(&mut self, dir: &Path) -> Result<(), String> {
-        let mut file = std::mem::take(&mut self.file);
-        let saved = file.save(&dir.join(FILE), MAX_BYTES, self, Self::parse);
-        self.file = file;
-        saved.map_err(|err| err.to_string())
-    }
-
-    /// Take over what another window saved; true when something changed.
-    pub(in super::super) fn refresh(&mut self, dir: &Path) -> bool {
-        let mut file = std::mem::take(&mut self.file);
-        let changed = file.refresh(&dir.join(FILE), MAX_BYTES, self, Self::parse);
-        self.file = file;
-        changed
     }
 }

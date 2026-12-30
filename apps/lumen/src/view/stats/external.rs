@@ -1,6 +1,7 @@
 //! The card with the usage of other agents' history.
 
 use super::*;
+use lumen_core::pricing::format_usd;
 
 pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
     let inner_w = width - CARD_PAD * 2.0;
@@ -89,10 +90,7 @@ fn usage_lines(usage: &lumen_agent_history::UsageReport) -> Vec<(String, Color)>
                     "tokens",
                     Arg::Str(format_tokens(usage.totals.total()).as_str()),
                 ),
-                (
-                    "cost",
-                    Arg::Str(format!("${}", format_cost(usage.cost_usd)).as_str()),
-                ),
+                ("cost", Arg::Str(format_usd(usage.cost_usd).as_str())),
             ],
         ),
         fg_text(),
@@ -132,10 +130,7 @@ fn usage_lines(usage: &lumen_agent_history::UsageReport) -> Vec<(String, Color)>
                             "tokens",
                             Arg::Str(format_tokens(provider.tokens.total()).as_str()),
                         ),
-                        (
-                            "cost",
-                            Arg::Str(format!("${}", format_cost(provider.cost_usd)).as_str())
-                        ),
+                        ("cost", Arg::Str(format_usd(provider.cost_usd).as_str())),
                         ("events", Arg::Str(&provider.events.to_string())),
                     ],
                 )

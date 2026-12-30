@@ -41,9 +41,10 @@ pub use failure::{Failure, clip};
 pub use gate::{
     AcceptanceSpec, Criterion, CriterionJudge, CriterionResult, GateSpec, SpecVerifier,
 };
+pub use lumen_core::pricing::usd;
 pub use message::{Message, MessageKind};
 pub use permission::{Decider, PermissionRequest, PermissionStatus};
 pub use result::{Combined, MAX_RESULT_FILES, TaskResult};
 pub use run::{RUN_FORMAT, Run, RunMeta, RunState};
 pub use task::{BUDGET_REACHED, Blocked, Plan, Task, TaskSpec, TaskState, task_name};
-pub use usage::{SessionRef, Spend, Usage, usd};
+pub use usage::{SessionRef, Spend, Usage};

@@ -432,6 +432,46 @@ pub fn normalize_codex_model(model: &str) -> Option<String> {
     Some(lower)
 }
 
+/// `microusd` as dollars and cents, rounded half up.
+#[must_use]
+pub fn usd(microusd: u64) -> String {
+    let cents = microusd.saturating_add(5_000) / 10_000;
+    format!("${}.{:02}", cents / 100, cents % 100)
+}
+
+/// A price in dollars as the app shows it: [`usd`], with four places below a cent.
+#[must_use]
+pub fn format_usd(dollars: f64) -> String {
+    if dollars > 0.0 && dollars < 0.01 {
+        format!("${dollars:.4}")
+    } else {
+        // The cast saturates, so a negative or unreadable price shows as nothing spent.
+        usd((dollars * 1_000_000.0).round() as u64)
+    }
+}
+
+#[cfg(test)]
+mod money_tests {
+    use super::{format_usd, usd};
+
+    #[test]
+    fn money_is_shown_one_way() {
+        assert_eq!(usd(1_500_000), "$1.50");
+        assert_eq!(usd(u64::MAX), "$18446744073709.55");
+        for (dollars, shown) in [
+            (0.0, "$0.00"),
+            (0.0043, "$0.0043"),
+            (0.01, "$0.01"),
+            (1.5, "$1.50"),
+            (1234.567, "$1234.57"),
+            (-1.0, "$0.00"),
+            (f64::NAN, "$0.00"),
+        ] {
+            assert_eq!(format_usd(dollars), shown, "{dollars}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
