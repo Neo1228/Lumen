@@ -27,6 +27,7 @@
 
 mod api;
 mod auth;
+mod catalog;
 mod client;
 mod config;
 mod content;
