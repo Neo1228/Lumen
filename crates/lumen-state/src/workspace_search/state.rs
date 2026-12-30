@@ -1,6 +1,7 @@
 //! Panel commands: fields, options, navigation and scrolling.
 
 use super::*;
+use crate::workspace_search::SearchPanel;
 
 impl State {
     /// The panel's state for the view.
@@ -12,21 +13,7 @@ impl State {
     /// Text of a panel field.
     #[must_use]
     pub fn search_field(&self, field: SearchField) -> &TextField {
-        match field {
-            SearchField::Query => &self.files.search_panel.query,
-            SearchField::Include => &self.files.search_panel.include,
-            SearchField::Exclude => &self.files.search_panel.exclude,
-            SearchField::Replace => &self.files.search_panel.replacement,
-        }
-    }
-
-    pub(super) fn search_field_mut(&mut self, field: SearchField) -> &mut TextField {
-        match field {
-            SearchField::Query => &mut self.files.search_panel.query,
-            SearchField::Include => &mut self.files.search_panel.include,
-            SearchField::Exclude => &mut self.files.search_panel.exclude,
-            SearchField::Replace => &mut self.files.search_panel.replacement,
-        }
+        self.files.search_panel.search_field(field)
     }
 
     /// The field that has keyboard focus, when the panel shows it.
@@ -138,22 +125,6 @@ impl State {
         true
     }
 
-    /// The options the panel's current fields describe.
-    pub fn search_options(&self) -> SearchOptions {
-        let mut options = SearchOptions::new(self.files.search_panel.query.text().trim());
-        options.case_sensitive = self.files.search_panel.case_sensitive;
-        options.whole_word = self.files.search_panel.whole_word;
-        options.use_regex = self.files.search_panel.use_regex;
-        options.include_pattern = self.files.search_panel.include.text().to_owned();
-        options.exclude_pattern = self.files.search_panel.exclude.text().to_owned();
-        options.max_results = DEFAULT_MAX_RESULTS;
-        options.structural = self.files.search_panel.structural;
-        if options.structural && self.files.search_panel.replace_open {
-            options.rewrite = Some(self.files.search_panel.replacement.text().to_owned());
-        }
-        options
-    }
-
     /// Switch between text search and structural (code pattern) search. The rewrite of a
     /// pattern is always shown before it can be applied, so preview comes on with it.
     pub fn search_toggle_structural(&mut self) {
@@ -167,8 +138,7 @@ impl State {
     /// True when an include or exclude glob is set.
     #[must_use]
     pub fn search_has_filters(&self) -> bool {
-        !self.files.search_panel.include.text().trim().is_empty()
-            || !self.files.search_panel.exclude.text().trim().is_empty()
+        self.files.search_panel.search_has_filters()
     }
 
     /// Toggle one search option (`case`, `word`, `regex`) and re-run when a query exists.
@@ -206,8 +176,7 @@ impl State {
     }
 
     pub fn search_toggle_preview(&mut self) {
-        self.files.search_panel.preview = !self.files.search_panel.preview;
-        self.files.search_panel.bump_layout();
+        self.files.search_panel.search_toggle_preview()
     }
 
     /// Show or fold the include/exclude glob fields.
@@ -227,7 +196,7 @@ impl State {
     /// checkpoint and a replace run in flight, so a running write is never orphaned.
     pub fn search_clear(&mut self) {
         self.files.search_panel.scheduled = None;
-        self.cancel_search_job();
+        self.files.search_panel.cancel_search_job();
         let previous = std::mem::take(&mut self.files.search_panel);
         self.files.search_panel = SearchPanel {
             include: previous.include,
@@ -248,43 +217,17 @@ impl State {
 
     /// The visible rows of the result list: file headers with their matches.
     pub fn search_rows(&self) -> Vec<SearchRow<'_>> {
-        let mut rows = Vec::new();
-        for file in &self.files.search_panel.results {
-            let collapsed = self.files.search_panel.collapsed.contains(&file.path);
-            rows.push(SearchRow::File {
-                path: &file.path,
-                count: file.matches.len(),
-                collapsed,
-            });
-            if !collapsed {
-                for m in &file.matches {
-                    rows.push(SearchRow::Match {
-                        path: &file.path,
-                        m,
-                    });
-                }
-            }
-        }
-        rows
+        self.files.search_panel.search_rows()
     }
 
     /// Collapse or expand one file group.
     pub fn search_toggle_file(&mut self, path: &str) {
-        if !self.files.search_panel.collapsed.remove(path) {
-            self.files.search_panel.collapsed.insert(path.to_owned());
-        }
-        self.files.search_panel.bump_layout();
+        self.files.search_panel.search_toggle_file(path)
     }
 
     /// Whether a match is the highlighted row.
     pub fn search_is_active(&self, path: &str, line: u32, column: u32) -> bool {
-        self.files
-            .search_panel
-            .active
-            .as_ref()
-            .is_some_and(|active| {
-                active.path == path && active.line == line && active.column == column
-            })
+        self.files.search_panel.search_is_active(path, line, column)
     }
 
     /// Highlight a match and open its file at the line.
@@ -313,57 +256,6 @@ impl State {
         }
     }
 
-    /// Move the highlight by `delta` matches in list order (clamped, no wrap past the ends).
-    pub fn search_move_active(&mut self, delta: isize) {
-        let flat: Vec<ActiveMatch> = self
-            .files
-            .search_panel
-            .results
-            .iter()
-            .flat_map(|file| {
-                file.matches.iter().map(|m| ActiveMatch {
-                    path: file.path.clone(),
-                    line: m.line,
-                    column: m.column,
-                })
-            })
-            .collect();
-        if flat.is_empty() {
-            return;
-        }
-        let current = self.files.search_panel.active.as_ref().and_then(|active| {
-            flat.iter().position(|item| {
-                item.path == active.path && item.line == active.line && item.column == active.column
-            })
-        });
-        let next = match current {
-            Some(index) => {
-                let index = index as isize + delta;
-                index.clamp(0, flat.len() as isize - 1) as usize
-            }
-            None if delta < 0 => flat.len() - 1,
-            None => 0,
-        };
-        let active = flat[next].clone();
-        let line_offset = self
-            .files
-            .search_panel
-            .results
-            .iter()
-            .take_while(|file| file.path != active.path)
-            .map(|file| {
-                let collapsed = self.files.search_panel.collapsed.contains(&file.path);
-                26.0 + if collapsed {
-                    0.0
-                } else {
-                    file.matches.len() as f32 * 22.0
-                }
-            })
-            .sum::<f32>();
-        self.files.search_panel.scroll = (line_offset - 60.0).max(0.0);
-        self.files.search_panel.active = Some(active);
-    }
-
     /// Scroll the panel list by a wheel delta.
     pub(crate) fn search_wheel(&mut self, delta: f32) -> bool {
         if !self.layout.inspector_open
@@ -380,8 +272,155 @@ impl State {
 
     /// The content and viewport height the panel list reported, for tests and scrolling.
     pub fn report_search_extent(&self, content_h: f32, view_h: f32) {
+        self.files
+            .search_panel
+            .report_search_extent(content_h, view_h)
+    }
+
+    /// Total height of the result rows, cached per layout revision so the view does not walk
+    /// every match and re-run the replacement preview check on each frame.
+    #[must_use]
+    pub fn search_content_height(&self) -> f32 {
+        self.files.search_panel.search_content_height()
+    }
+}
+
+impl SearchPanel {
+    /// Text of a panel field.
+    #[must_use]
+    pub fn search_field(&self, field: SearchField) -> &TextField {
+        match field {
+            SearchField::Query => &self.query,
+            SearchField::Include => &self.include,
+            SearchField::Exclude => &self.exclude,
+            SearchField::Replace => &self.replacement,
+        }
+    }
+
+    pub(super) fn search_field_mut(&mut self, field: SearchField) -> &mut TextField {
+        match field {
+            SearchField::Query => &mut self.query,
+            SearchField::Include => &mut self.include,
+            SearchField::Exclude => &mut self.exclude,
+            SearchField::Replace => &mut self.replacement,
+        }
+    }
+
+    /// The options the panel's current fields describe.
+    pub fn search_options(&self) -> SearchOptions {
+        let mut options = SearchOptions::new(self.query.text().trim());
+        options.case_sensitive = self.case_sensitive;
+        options.whole_word = self.whole_word;
+        options.use_regex = self.use_regex;
+        options.include_pattern = self.include.text().to_owned();
+        options.exclude_pattern = self.exclude.text().to_owned();
+        options.max_results = DEFAULT_MAX_RESULTS;
+        options.structural = self.structural;
+        if options.structural && self.replace_open {
+            options.rewrite = Some(self.replacement.text().to_owned());
+        }
+        options
+    }
+
+    /// True when an include or exclude glob is set.
+    #[must_use]
+    pub fn search_has_filters(&self) -> bool {
+        !self.include.text().trim().is_empty() || !self.exclude.text().trim().is_empty()
+    }
+
+    pub fn search_toggle_preview(&mut self) {
+        self.preview = !self.preview;
+        self.bump_layout();
+    }
+
+    /// The visible rows of the result list: file headers with their matches.
+    pub fn search_rows(&self) -> Vec<SearchRow<'_>> {
+        let mut rows = Vec::new();
+        for file in &self.results {
+            let collapsed = self.collapsed.contains(&file.path);
+            rows.push(SearchRow::File {
+                path: &file.path,
+                count: file.matches.len(),
+                collapsed,
+            });
+            if !collapsed {
+                for m in &file.matches {
+                    rows.push(SearchRow::Match {
+                        path: &file.path,
+                        m,
+                    });
+                }
+            }
+        }
+        rows
+    }
+
+    /// Collapse or expand one file group.
+    pub fn search_toggle_file(&mut self, path: &str) {
+        if !self.collapsed.remove(path) {
+            self.collapsed.insert(path.to_owned());
+        }
+        self.bump_layout();
+    }
+
+    /// Whether a match is the highlighted row.
+    pub fn search_is_active(&self, path: &str, line: u32, column: u32) -> bool {
+        self.active.as_ref().is_some_and(|active| {
+            active.path == path && active.line == line && active.column == column
+        })
+    }
+
+    /// Move the highlight by `delta` matches in list order (clamped, no wrap past the ends).
+    pub fn search_move_active(&mut self, delta: isize) {
+        let flat: Vec<ActiveMatch> = self
+            .results
+            .iter()
+            .flat_map(|file| {
+                file.matches.iter().map(|m| ActiveMatch {
+                    path: file.path.clone(),
+                    line: m.line,
+                    column: m.column,
+                })
+            })
+            .collect();
+        if flat.is_empty() {
+            return;
+        }
+        let current = self.active.as_ref().and_then(|active| {
+            flat.iter().position(|item| {
+                item.path == active.path && item.line == active.line && item.column == active.column
+            })
+        });
+        let next = match current {
+            Some(index) => {
+                let index = index as isize + delta;
+                index.clamp(0, flat.len() as isize - 1) as usize
+            }
+            None if delta < 0 => flat.len() - 1,
+            None => 0,
+        };
+        let active = flat[next].clone();
+        let line_offset = self
+            .results
+            .iter()
+            .take_while(|file| file.path != active.path)
+            .map(|file| {
+                let collapsed = self.collapsed.contains(&file.path);
+                26.0 + if collapsed {
+                    0.0
+                } else {
+                    file.matches.len() as f32 * 22.0
+                }
+            })
+            .sum::<f32>();
+        self.scroll = (line_offset - 60.0).max(0.0);
+        self.active = Some(active);
+    }
+
+    /// The content and viewport height the panel list reported, for tests and scrolling.
+    pub fn report_search_extent(&self, content_h: f32, view_h: f32) {
         if content_h.is_finite() && view_h.is_finite() && view_h > 0.0 {
-            self.files.search_panel.extent.set((content_h, view_h));
+            self.extent.set((content_h, view_h));
         }
     }
 
@@ -389,7 +428,7 @@ impl State {
     /// every match and re-run the replacement preview check on each frame.
     #[must_use]
     pub fn search_content_height(&self) -> f32 {
-        let panel = &self.files.search_panel;
+        let panel = &self;
         let rev = panel.layout_rev.get();
         if let Some((cached_rev, height)) = *panel.height_cache.borrow()
             && cached_rev == rev
