@@ -5,7 +5,7 @@ use super::*;
 /// Consent to the capabilities a plugin asks for.
 pub(super) fn trust_plugin(parsed: &spec::Parsed, data: &Path) -> Result<i32, CliError> {
     let id = one(parsed, "trust", "<id>")?;
-    let found = plugins::discover(&cwd()?, &data);
+    let found = plugins::discover(&cwd()?, data);
     let plugin = find(&found, &id)?;
     match &plugin.v2 {
         Some(v2) => {
@@ -15,9 +15,9 @@ pub(super) fn trust_plugin(parsed: &spec::Parsed, data: &Path) -> Result<i32, Cl
                     "this plugin asks for the capabilities listed above; run again with --yes to consent",
                 ));
             }
-            consent::grant(&data, &v2.manifest, &plugin.manifest_hash, None).map_err(io_err)?;
+            consent::grant(data, &v2.manifest, &plugin.manifest_hash, None).map_err(io_err)?;
         }
-        None => plugins::set_trusted(&data, &id, true, &plugin.manifest_hash).map_err(io_err)?,
+        None => plugins::set_trusted(data, &id, true, &plugin.manifest_hash).map_err(io_err)?,
     }
     println!("trusted {id}");
     Ok(0)
@@ -31,7 +31,7 @@ pub(super) fn set_plugin_enabled(
 ) -> Result<i32, CliError> {
     let id = one(parsed, sub, "<id>")?;
     if sub == "enable" {
-        let found = plugins::discover(&cwd()?, &data);
+        let found = plugins::discover(&cwd()?, data);
         if let Some(plugin) = found.iter().find(|plugin| plugin.id == id)
             && plugin.v2.is_some()
             && !plugin.trusted
@@ -54,10 +54,10 @@ pub(super) fn set_plugin_enabled(
                     ),
                 ));
             }
-            plugins::set_trusted(&data, &id, true, &plugin.manifest_hash).map_err(io_err)?;
+            plugins::set_trusted(data, &id, true, &plugin.manifest_hash).map_err(io_err)?;
         }
     }
-    plugins::set_enabled(&data, &id, sub == "enable").map_err(io_err)?;
+    plugins::set_enabled(data, &id, sub == "enable").map_err(io_err)?;
     println!("{sub}d {id}");
     Ok(0)
 }

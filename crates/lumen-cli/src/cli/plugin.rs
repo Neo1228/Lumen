@@ -304,7 +304,7 @@ fn install_plugin(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<
     let mut installed_from_catalog = None;
     // With no catalog added, what ships with Lumen stands in; a folder or URL the user
     // typed is never mistaken for one of its ids.
-    let added = plugins::v2::catalog::load_sources(&data);
+    let added = plugins::v2::catalog::load_sources(data);
     let seed = (added.is_empty()
         && parsed.value("--catalog").is_none()
         && !Path::new(&requested).exists())
@@ -342,7 +342,7 @@ fn install_plugin(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<
             ));
         }
         let done = plugins::v2::catalog::install_entry(
-            &data,
+            data,
             &lumen_state::PluginNet,
             &SystemGit,
             &lumen_version(),
@@ -383,7 +383,7 @@ fn install_plugin(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<
             _ => source_text,
         };
         let source = Source::parse(&source_text).map_err(io_err)?;
-        install::install(&data, &source, &SystemGit, &lumen_version()).map_err(io_err)?
+        install::install(data, &source, &SystemGit, &lumen_version()).map_err(io_err)?
     };
     if json_out {
         println!(

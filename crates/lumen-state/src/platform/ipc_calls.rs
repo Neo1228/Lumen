@@ -148,10 +148,75 @@ impl State {
                 }
                 self.ipc_add_note(text)
             }
+            "diagnostics.memory" => self.memory_facts().reply(),
+            _ if method.starts_with("fs.") => self.ipc_files(method, params),
+            _ if method.starts_with("settings.") => self.ipc_settings(method, params),
+            _ if method.starts_with("automations.")
+                || method.starts_with("bots.")
+                || method.starts_with("plugins.") =>
+            {
+                self.ipc_extensions(method, params)
+            }
+            _ if method.starts_with("open.") || method.starts_with("prompt.") => {
+                self.ipc_open(method, params)
+            }
+            _ if method.starts_with("terminal.") => self.ipc_terminal(method, params),
+            _ if method.starts_with("browser.") => self.ipc_browser(method, params),
+            _ if method.starts_with("telemetry.")
+                || method.starts_with("update.")
+                || method.starts_with("notifications.") =>
+            {
+                self.ipc_service(method, params)
+            }
+            _ if method.starts_with("window.") || method.starts_with("app.") => {
+                self.ipc_window(method, params)
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// Files inside the workspace.
+    fn ipc_files(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
             "fs.read" => self.ipc_fs_read(params),
             "fs.list" => self.ipc_fs_list(params),
             "fs.write" => self.ipc_fs_write(params),
             "fs.search" => self.ipc_fs_search(params),
+            "fs.watch" => {
+                let path = self.confined_path(params, "path", true)?;
+                let meta = std::fs::metadata(&path);
+                match meta {
+                    Err(_) => Ok(json!({
+                        "path": path.display().to_string(),
+                        "exists": false,
+                    })),
+                    Ok(meta) => {
+                        let bytes = read_head(&path, MAX_READ_BYTES).unwrap_or_default();
+                        let cap = bytes.len().min(MAX_READ_BYTES);
+                        let digest = lumen_core::hash::fnv1a64(&bytes[..cap]);
+                        let modified = meta
+                            .modified()
+                            .ok()
+                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map_or(0, |elapsed| elapsed.as_secs());
+                        Ok(json!({
+                            "path": path.display().to_string(),
+                            "exists": meta.is_file(),
+                            "dir": meta.is_dir(),
+                            "size": meta.len(),
+                            "modified": modified,
+                            "digest": format!("{digest:016x}"),
+                        }))
+                    }
+                }
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// Read the settings, and change the few a script may.
+    fn ipc_settings(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
             "settings.get" => {
                 let settings = self.settings();
                 Ok(json!({
@@ -167,7 +232,36 @@ impl State {
                     "pet_enabled": settings.pet_enabled,
                 }))
             }
-            "diagnostics.memory" => self.memory_facts().reply(),
+            "settings.set" => {
+                let key = str_param(params, "key")?;
+                let value = params
+                    .get("value")
+                    .ok_or_else(|| RpcError::invalid("value is required"))?;
+                let bool_value = value
+                    .as_bool()
+                    .ok_or_else(|| RpcError::invalid("value must be a boolean for this key"))?;
+                match key {
+                    "theme_dark" => self.app.theme_dark = bool_value,
+                    "vim_mode" => self.code.vim_mode = bool_value,
+                    "format_on_save" => self.code.format_on_save = bool_value,
+                    "notifications" => self.attention.notifications = bool_value,
+                    "pet_enabled" => self.set_pet_enabled(bool_value),
+                    _ => {
+                        return Err(RpcError::invalid(format!(
+                            "unknown setting {key:?}; writable: theme_dark, vim_mode, format_on_save, notifications, pet_enabled"
+                        )));
+                    }
+                }
+                self.save_now();
+                Ok(json!({ "key": key, "value": bool_value }))
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// Automations, bots and plugins.
+    fn ipc_extensions(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
             "automations.list" => {
                 let rows: Vec<Value> = self
                     .automation
@@ -205,57 +299,6 @@ impl State {
                     .collect();
                 Ok(json!({ "bots": rows }))
             }
-            "settings.set" => {
-                let key = str_param(params, "key")?;
-                let value = params
-                    .get("value")
-                    .ok_or_else(|| RpcError::invalid("value is required"))?;
-                let bool_value = value
-                    .as_bool()
-                    .ok_or_else(|| RpcError::invalid("value must be a boolean for this key"))?;
-                match key {
-                    "theme_dark" => self.app.theme_dark = bool_value,
-                    "vim_mode" => self.code.vim_mode = bool_value,
-                    "format_on_save" => self.code.format_on_save = bool_value,
-                    "notifications" => self.attention.notifications = bool_value,
-                    "pet_enabled" => self.set_pet_enabled(bool_value),
-                    _ => {
-                        return Err(RpcError::invalid(format!(
-                            "unknown setting {key:?}; writable: theme_dark, vim_mode, format_on_save, notifications, pet_enabled"
-                        )));
-                    }
-                }
-                self.save_now();
-                Ok(json!({ "key": key, "value": bool_value }))
-            }
-            "fs.watch" => {
-                let path = self.confined_path(params, "path", true)?;
-                let meta = std::fs::metadata(&path);
-                match meta {
-                    Err(_) => Ok(json!({
-                        "path": path.display().to_string(),
-                        "exists": false,
-                    })),
-                    Ok(meta) => {
-                        let bytes = read_head(&path, MAX_READ_BYTES).unwrap_or_default();
-                        let cap = bytes.len().min(MAX_READ_BYTES);
-                        let digest = lumen_core::hash::fnv1a64(&bytes[..cap]);
-                        let modified = meta
-                            .modified()
-                            .ok()
-                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                            .map_or(0, |elapsed| elapsed.as_secs());
-                        Ok(json!({
-                            "path": path.display().to_string(),
-                            "exists": meta.is_file(),
-                            "dir": meta.is_dir(),
-                            "size": meta.len(),
-                            "modified": modified,
-                            "digest": format!("{digest:016x}"),
-                        }))
-                    }
-                }
-            }
             "plugins.list" => {
                 let rows: Vec<Value> = self
                     .ext
@@ -274,20 +317,6 @@ impl State {
                     })
                     .collect();
                 Ok(json!({ "plugins": rows }))
-            }
-            _ if method.starts_with("open.") || method.starts_with("prompt.") => {
-                self.ipc_open(method, params)
-            }
-            _ if method.starts_with("terminal.") => self.ipc_terminal(method, params),
-            _ if method.starts_with("browser.") => self.ipc_browser(method, params),
-            _ if method.starts_with("telemetry.")
-                || method.starts_with("update.")
-                || method.starts_with("notifications.") =>
-            {
-                self.ipc_service(method, params)
-            }
-            _ if method.starts_with("window.") || method.starts_with("app.") => {
-                self.ipc_window(method, params)
             }
             other => Err(unavailable(other)),
         }
@@ -421,6 +450,21 @@ impl State {
                 self.terminal_select_tab(index);
                 Ok(json!({ "selected": index, "tabs": self.terminal_tab_count() }))
             }
+            "terminal.rename" => {
+                let title = params.get("title").and_then(Value::as_str).unwrap_or("");
+                self.terminal_set_title(title);
+                Ok(json!({ "title": title }))
+            }
+            _ if method.ends_with("iewport") || method == "terminal.resize" => {
+                self.ipc_viewport(method, params)
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// The viewport a phone may lease from the desktop.
+    fn ipc_viewport(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
             "terminal.resize" => {
                 let cols = params
                     .get("cols")
@@ -468,11 +512,6 @@ impl State {
                     "held": held,
                     "restoring": restoring.is_some(),
                 }))
-            }
-            "terminal.rename" => {
-                let title = params.get("title").and_then(Value::as_str).unwrap_or("");
-                self.terminal_set_title(title);
-                Ok(json!({ "title": title }))
             }
             other => Err(unavailable(other)),
         }

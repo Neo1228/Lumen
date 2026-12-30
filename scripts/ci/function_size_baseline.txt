@@ -162,7 +162,6 @@
 176 crates/lumen-state/src/menus/mod.rs run_menu_action
 195 crates/lumen-state/src/orchestration/state.rs scene_orchestration_fixture
 219 crates/lumen-state/src/palette_sources.rs build_jump_entries
-201 crates/lumen-state/src/platform/ipc_calls.rs ipc_dispatch
 151 crates/lumen-state/src/settings/nav/state.rs settings_field_enter
 205 crates/lumen-state/src/terminal/actions.rs terminal_context_entries
 207 crates/lumen-state/src/terminal/search.rs refresh_terminal_search_select
