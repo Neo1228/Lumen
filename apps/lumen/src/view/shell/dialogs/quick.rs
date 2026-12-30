@@ -24,32 +24,7 @@ pub(super) fn quick_manage_dialog(
         &tr("quick.description"),
         inner,
     ));
-    let first = view.cursor.saturating_sub(QUICK_VISIBLE - 1);
-    let shown: Vec<(usize, &crate::state::QuickCommand)> = view
-        .commands
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(QUICK_VISIBLE)
-        .collect();
-    let list_h = QUICK_ROW_H * shown.len().max(1) as f32;
-    let mut list = col()
-        .key("quick.list")
-        .role("list")
-        .label(tr("quick.saved_list"))
-        .size(Size::Grow(1.0), Size::Fixed(list_h))
-        .gap(0.0);
-    if shown.is_empty() {
-        list = list.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(QUICK_ROW_H))
-                .child(inline_empty(&tr("quick.empty"), "", inner)),
-        );
-    }
-    for &(index, saved) in &shown {
-        list = list.child(quick_row(state, view, index, saved, inner));
-    }
-    blocks.push((list, list_h));
+    blocks.push(saved_command_list(state, view, inner));
     let label_focus = view.focus == QuickField::Label;
     let label_label = tr("quick.label");
     blocks.push(labelled_field(
@@ -104,64 +79,9 @@ pub(super) fn quick_manage_dialog(
                 16.0,
             ))
     };
-    use crate::state::{QuickAction, QuickScope};
-    let workspace = view.scope != QuickScope::Global;
-    let agent = view.action == QuickAction::AgentPrompt;
+    use crate::state::QuickAction;
+    blocks.push(scope_and_kind_row(state, view, inner));
     let half = (inner - 6.0) / 2.0;
-    let scope_global = tr("quick.scope_global");
-    let scope_workspace = tr("quick.scope_workspace");
-    let kind_command = tr("quick.action_command");
-    let kind_agent = tr("quick.action_agent");
-    let scopes = [
-        (scope_global.as_str(), "global", !workspace, false),
-        (scope_workspace.as_str(), "workspace", workspace, true),
-    ];
-    let kinds = [
-        (kind_command.as_str(), "command", !agent, false),
-        (kind_agent.as_str(), "agent", agent, true),
-    ];
-    let segments_h = crate::view::widgets::segment_group_height(&scopes, half, true).max(
-        crate::view::widgets::segment_group_height(&kinds, half, true),
-    );
-    blocks.push((
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(segments_h))
-            .gap(SPACE_SM)
-            .align(Align::Center)
-            .child(crate::view::widgets::segment_group(
-                state,
-                &tr("ui_polish.quick_scope"),
-                &scopes,
-                half,
-                "quick.scope.",
-                true,
-                |s: &mut State, workspace| {
-                    let now = s
-                        .quick_manage_view()
-                        .is_some_and(|v| v.scope != QuickScope::Global);
-                    if now != workspace {
-                        s.quick_manage_toggle_scope();
-                    }
-                },
-            ))
-            .child(crate::view::widgets::segment_group(
-                state,
-                &tr("ui_polish.quick_type"),
-                &kinds,
-                half,
-                "quick.action.",
-                true,
-                |s: &mut State, agent| {
-                    let now = s
-                        .quick_manage_view()
-                        .is_some_and(|v| v.action == QuickAction::AgentPrompt);
-                    if now != agent {
-                        s.quick_manage_toggle_action();
-                    }
-                },
-            )),
-        segments_h,
-    ));
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(26.0))
@@ -297,6 +217,98 @@ pub(super) fn quick_manage_dialog(
         panel_h,
         width,
         height,
+    )
+}
+
+/// The saved commands around the cursor, with the block height.
+fn saved_command_list(state: &State, view: &QuickManageView, inner: f32) -> (El, f32) {
+    let first = view.cursor.saturating_sub(QUICK_VISIBLE - 1);
+    let shown: Vec<(usize, &crate::state::QuickCommand)> = view
+        .commands
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(QUICK_VISIBLE)
+        .collect();
+    let list_h = QUICK_ROW_H * shown.len().max(1) as f32;
+    let mut list = col()
+        .key("quick.list")
+        .role("list")
+        .label(tr("quick.saved_list"))
+        .size(Size::Grow(1.0), Size::Fixed(list_h))
+        .gap(0.0);
+    if shown.is_empty() {
+        list = list.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(QUICK_ROW_H))
+                .child(inline_empty(&tr("quick.empty"), "", inner)),
+        );
+    }
+    for &(index, saved) in &shown {
+        list = list.child(quick_row(state, view, index, saved, inner));
+    }
+    (list, list_h)
+}
+
+/// The two segmented controls: where the command is saved and what it runs.
+fn scope_and_kind_row(state: &State, view: &QuickManageView, inner: f32) -> (El, f32) {
+    use crate::state::{QuickAction, QuickScope};
+    let workspace = view.scope != QuickScope::Global;
+    let agent = view.action == QuickAction::AgentPrompt;
+    let half = (inner - 6.0) / 2.0;
+    let scope_global = tr("quick.scope_global");
+    let scope_workspace = tr("quick.scope_workspace");
+    let kind_command = tr("quick.action_command");
+    let kind_agent = tr("quick.action_agent");
+    let scopes = [
+        (scope_global.as_str(), "global", !workspace, false),
+        (scope_workspace.as_str(), "workspace", workspace, true),
+    ];
+    let kinds = [
+        (kind_command.as_str(), "command", !agent, false),
+        (kind_agent.as_str(), "agent", agent, true),
+    ];
+    let segments_h = crate::view::widgets::segment_group_height(&scopes, half, true).max(
+        crate::view::widgets::segment_group_height(&kinds, half, true),
+    );
+    (
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(segments_h))
+            .gap(SPACE_SM)
+            .align(Align::Center)
+            .child(crate::view::widgets::segment_group(
+                state,
+                &tr("ui_polish.quick_scope"),
+                &scopes,
+                half,
+                "quick.scope.",
+                true,
+                |s: &mut State, workspace| {
+                    let now = s
+                        .quick_manage_view()
+                        .is_some_and(|v| v.scope != QuickScope::Global);
+                    if now != workspace {
+                        s.quick_manage_toggle_scope();
+                    }
+                },
+            ))
+            .child(crate::view::widgets::segment_group(
+                state,
+                &tr("ui_polish.quick_type"),
+                &kinds,
+                half,
+                "quick.action.",
+                true,
+                |s: &mut State, agent| {
+                    let now = s
+                        .quick_manage_view()
+                        .is_some_and(|v| v.action == QuickAction::AgentPrompt);
+                    if now != agent {
+                        s.quick_manage_toggle_action();
+                    }
+                },
+            )),
+        segments_h,
     )
 }
 
