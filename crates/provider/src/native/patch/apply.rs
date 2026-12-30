@@ -2,7 +2,7 @@ use super::*;
 
 mod commit;
 
-use commit::{Target, check_renames, write_targets};
+use commit::{check_selection, selected_targets, write_targets};
 
 pub(super) fn normalize_blocks(raw: &str) -> Vec<String> {
     raw.lines().map(|line| strip_cr(line).to_owned()).collect()
@@ -624,107 +624,17 @@ pub(in crate::native) fn apply_patch(
         }
     };
     let complete = selection.and_then(|_| plan.preview.complete());
-    if let Some(ids) = selection {
-        let Some(complete) = complete else {
-            return PatchResult {
-                outcome: ToolOutcome::Error(
-                    "apply_patch preview was truncated; approve or deny the whole patch".to_owned(),
-                ),
-                changes: Vec::new(),
-            };
-        };
-        let known: Vec<&str> = complete
-            .files
-            .iter()
-            .flat_map(|file| file.hunks.iter().map(|hunk| hunk.id.as_str()))
-            .collect();
-        if let Some(unknown) = ids.iter().find(|id| !known.contains(&id.as_str())) {
-            return PatchResult {
-                outcome: ToolOutcome::Error(format!(
-                    "apply_patch approval references unknown hunk `{unknown}`; re-run the edit"
-                )),
-                changes: Vec::new(),
-            };
-        }
-    }
-    if let (Some(ids), Some(complete)) = (selection, complete)
-        && let Err(message) = check_renames(&plan, complete, ids)
+    let mut targets = match check_selection(&plan, selection, complete)
+        .and_then(|()| selected_targets(&plan, selection, complete))
     {
-        return PatchResult {
-            outcome: ToolOutcome::Error(message),
-            changes: Vec::new(),
-        };
-    }
-    // Compute the final bytes for each file (all files or selected preview hunks).
-    let mut targets: Vec<Target<'_>> = Vec::new();
-    for (index, planned) in plan.files.iter().enumerate() {
-        let display = &planned.state.requested;
-        if let Some(ids) = selection {
-            let shown = complete.and_then(|complete| complete.files.get(index));
-            // The preview was built for the content approved; reject a concurrent edit.
-            if let Some(preview) = shown
-                && let Some(base) = preview.base_hash.as_deref()
-            {
-                let current_hash =
-                    planned.state.original.as_deref().map(|text| {
-                        content_hash(&text_encoding::encode(text, planned.state.encoding))
-                    });
-                if current_hash.as_deref() != Some(base) {
-                    return PatchResult {
-                        outcome: ToolOutcome::Error(format!(
-                            "apply_patch {display}: file changed after the approval preview; re-run the edit"
-                        )),
-                        changes: Vec::new(),
-                    };
-                }
-            }
-            // Verify selected ids belong to this file or another file in the plan.
-            match apply_selected_preview(planned, shown, ids) {
-                Ok(Some(next)) => {
-                    if next == planned.state.original {
-                        continue;
-                    }
-                    let after_bytes = next
-                        .as_ref()
-                        .map(|text| text_encoding::encode_over(text, planned.state.encoding));
-                    let before_bytes = planned.state.before_bytes.clone();
-                    if after_bytes == before_bytes {
-                        continue;
-                    }
-                    targets.push((
-                        planned.state.resolved.clone(),
-                        next,
-                        before_bytes,
-                        after_bytes,
-                        planned,
-                    ));
-                }
-                Ok(None) => continue,
-                Err(err) => {
-                    return PatchResult {
-                        outcome: ToolOutcome::Error(err.to_string()),
-                        changes: Vec::new(),
-                    };
-                }
-            }
-        } else {
-            let after_bytes = planned
-                .after
-                .as_ref()
-                .map(|text| text_encoding::encode_over(text, planned.state.encoding));
-            let before_bytes = planned.state.before_bytes.clone();
-            if after_bytes == before_bytes {
-                continue;
-            }
-            targets.push((
-                planned.state.resolved.clone(),
-                planned.after.clone(),
-                before_bytes,
-                after_bytes,
-                planned,
-            ));
+        Ok(targets) => targets,
+        Err(message) => {
+            return PatchResult {
+                outcome: ToolOutcome::Error(message),
+                changes: Vec::new(),
+            };
         }
-    }
+    };
     if targets.is_empty() {
         return PatchResult {
             outcome: ToolOutcome::Done("apply_patch made no selected changes".to_owned()),

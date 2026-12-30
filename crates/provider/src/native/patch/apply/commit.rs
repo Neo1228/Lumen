@@ -62,7 +62,7 @@ pub(super) fn write_targets(
 }
 
 /// A rename is approved whole: half of it would copy a file or lose one.
-pub(super) fn check_renames(
+fn check_renames(
     plan: &PatchPlan,
     complete: &ApprovalPreview,
     ids: &[String],
@@ -84,4 +84,104 @@ pub(super) fn check_renames(
         return Err("apply_patch: approve every hunk of a rename, or none of them".to_owned());
     }
     Ok(())
+}
+
+/// A selection must name shown hunks, and a rename whole.
+pub(super) fn check_selection(
+    plan: &PatchPlan,
+    selection: Option<&[String]>,
+    complete: Option<&ApprovalPreview>,
+) -> Result<(), String> {
+    let Some(ids) = selection else {
+        return Ok(());
+    };
+    let Some(complete) = complete else {
+        return Err(
+            "apply_patch preview was truncated; approve or deny the whole patch".to_owned(),
+        );
+    };
+    let known: Vec<&str> = complete
+        .files
+        .iter()
+        .flat_map(|file| file.hunks.iter().map(|hunk| hunk.id.as_str()))
+        .collect();
+    if let Some(unknown) = ids.iter().find(|id| !known.contains(&id.as_str())) {
+        return Err(format!(
+            "apply_patch approval references unknown hunk `{unknown}`; re-run the edit"
+        ));
+    }
+    check_renames(plan, complete, ids)
+}
+
+/// The files that change, with their bytes before and after.
+pub(super) fn selected_targets<'a>(
+    plan: &'a PatchPlan,
+    selection: Option<&[String]>,
+    complete: Option<&ApprovalPreview>,
+) -> Result<Vec<Target<'a>>, String> {
+    // Compute the final bytes for each file (all files or selected preview hunks).
+    let mut targets: Vec<Target<'a>> = Vec::new();
+    for (index, planned) in plan.files.iter().enumerate() {
+        let display = &planned.state.requested;
+        if let Some(ids) = selection {
+            let shown = complete.and_then(|complete| complete.files.get(index));
+            // The preview was built for the content approved; reject a concurrent edit.
+            if let Some(preview) = shown
+                && let Some(base) = preview.base_hash.as_deref()
+            {
+                let current_hash =
+                    planned.state.original.as_deref().map(|text| {
+                        content_hash(&text_encoding::encode(text, planned.state.encoding))
+                    });
+                if current_hash.as_deref() != Some(base) {
+                    return Err(format!(
+                        "apply_patch {display}: file changed after the approval preview; re-run the edit"
+                    ));
+                }
+            }
+            // Verify selected ids belong to this file or another file in the plan.
+            match apply_selected_preview(planned, shown, ids) {
+                Ok(Some(next)) => {
+                    if next == planned.state.original {
+                        continue;
+                    }
+                    let after_bytes = next
+                        .as_ref()
+                        .map(|text| text_encoding::encode_over(text, planned.state.encoding));
+                    let before_bytes = planned.state.before_bytes.clone();
+                    if after_bytes == before_bytes {
+                        continue;
+                    }
+                    targets.push((
+                        planned.state.resolved.clone(),
+                        next,
+                        before_bytes,
+                        after_bytes,
+                        planned,
+                    ));
+                }
+                Ok(None) => continue,
+                Err(err) => {
+                    return Err(err.to_string());
+                }
+            }
+        } else {
+            let after_bytes = planned
+                .after
+                .as_ref()
+                .map(|text| text_encoding::encode_over(text, planned.state.encoding));
+            let before_bytes = planned.state.before_bytes.clone();
+            if after_bytes == before_bytes {
+                continue;
+            }
+            targets.push((
+                planned.state.resolved.clone(),
+                planned.after.clone(),
+                before_bytes,
+                after_bytes,
+                planned,
+            ));
+        }
+    }
+    Ok(targets)
 }

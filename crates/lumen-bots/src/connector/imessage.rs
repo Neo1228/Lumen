@@ -518,25 +518,8 @@ fn run(
             {
                 continue;
             }
-            if !row.guid.is_empty() {
-                if seen.contains(&row.guid) {
-                    continue;
-                }
-                seen.remember(row.guid.clone());
-            }
-            if echoes.take(&text) {
+            if is_repeat(&row, &text, &mut seen, &mut recent) || echoes.take(&text) {
                 continue;
-            }
-            // A message typed on another device can appear twice (sent and received copy).
-            if recent
-                .iter()
-                .any(|(known, at)| known == &text && (row.created_ms - at).abs() < 5000)
-            {
-                continue;
-            }
-            recent.push_back((text.clone(), row.created_ms));
-            if recent.len() > 32 {
-                recent.pop_front();
             }
             let typed = entries
                 .iter()
@@ -577,6 +560,33 @@ fn run(
             return;
         }
     }
+}
+
+/// Whether this message was already taken, by its id or as a second copy from another device.
+fn is_repeat(
+    row: &Row,
+    text: &str,
+    seen: &mut RecentIds,
+    recent: &mut VecDeque<(String, i64)>,
+) -> bool {
+    if !row.guid.is_empty() {
+        if seen.contains(&row.guid) {
+            return true;
+        }
+        seen.remember(row.guid.clone());
+    }
+    // A message typed on another device can appear twice (sent and received copy).
+    if recent
+        .iter()
+        .any(|(known, at)| known == text && (row.created_ms - at).abs() < 5000)
+    {
+        return true;
+    }
+    recent.push_back((text.to_owned(), row.created_ms));
+    if recent.len() > 32 {
+        recent.pop_front();
+    }
+    false
 }
 
 #[cfg(test)]

@@ -143,143 +143,8 @@ pub fn parse_table(format: TableFormat, text: &str) -> Result<Table, String> {
 fn parse_json_table(text: &str) -> Result<Table, String> {
     let value: Value = serde_json::from_str(text).map_err(|err| format!("Invalid JSON: {err}"))?;
     match value {
-        Value::Array(items) => {
-            if items.is_empty() {
-                return Ok(Table {
-                    columns: Vec::new(),
-                    rows: Vec::new(),
-                    truncated: false,
-                });
-            }
-            let all_objects = items.iter().all(Value::is_object);
-            let mut truncated = false;
-            if all_objects {
-                let mut columns: Vec<String> = Vec::new();
-                let mut rows: Vec<Vec<String>> = Vec::new();
-                for item in &items {
-                    if rows.len() >= MAX_TABLE_ROWS {
-                        truncated = true;
-                        break;
-                    }
-                    let Some(object) = item.as_object() else {
-                        continue;
-                    };
-                    for key in object.keys() {
-                        if !columns.iter().any(|column| column == key) {
-                            columns.push(key.clone());
-                        }
-                    }
-                    let mut row = vec![String::new(); columns.len()];
-                    for (key, value) in object {
-                        if let Some(index) = columns.iter().position(|column| column == key) {
-                            row[index] = cell_from_value(value);
-                        }
-                    }
-                    rows.push(row);
-                }
-                // Rows were built before later objects could add columns: pad earlier rows.
-                for row in &mut rows {
-                    row.resize(columns.len(), String::new());
-                }
-                Ok(Table {
-                    columns,
-                    rows,
-                    truncated,
-                })
-            } else {
-                let width = items
-                    .iter()
-                    .map(|item| match item {
-                        Value::Array(cells) => cells.len(),
-                        _ => 1,
-                    })
-                    .max()
-                    .unwrap_or(1);
-                let columns: Vec<String> = (1..=width).map(|i| format!("{i}")).collect();
-                let mut rows = Vec::new();
-                for item in &items {
-                    if rows.len() >= MAX_TABLE_ROWS {
-                        truncated = true;
-                        break;
-                    }
-                    let mut row = vec![String::new(); width];
-                    match item {
-                        Value::Array(cells) => {
-                            for (index, cell) in cells.iter().enumerate() {
-                                row[index] = cell_from_value(cell);
-                            }
-                        }
-                        other => row[0] = cell_from_value(other),
-                    }
-                    rows.push(row);
-                }
-                Ok(Table {
-                    columns,
-                    rows,
-                    truncated,
-                })
-            }
-        }
-        Value::Object(object) => {
-            // A single object reads as key/value pairs; nested objects and arrays get one row
-            // each of their own fields when every value is itself an object.
-            if !object.is_empty() && object.values().all(Value::is_object) {
-                let mut columns: Vec<String> = vec!["key".to_owned()];
-                let mut rows: Vec<Vec<String>> = Vec::new();
-                let mut names: Vec<&String> = object.keys().collect();
-                names.sort();
-                for key in names {
-                    if rows.len() >= MAX_TABLE_ROWS {
-                        return Ok(Table {
-                            columns,
-                            rows,
-                            truncated: true,
-                        });
-                    }
-                    let Some(inner) = object.get(key).and_then(Value::as_object) else {
-                        continue;
-                    };
-                    let mut inner_keys: Vec<&String> = inner.keys().collect();
-                    inner_keys.sort();
-                    for field in inner_keys {
-                        if !columns.iter().any(|column| column == field) {
-                            columns.push(field.clone());
-                        }
-                    }
-                    let mut row = vec![String::new(); columns.len()];
-                    row[0] = short_cell(key);
-                    for (field, value) in inner {
-                        if let Some(index) = columns.iter().position(|column| column == field) {
-                            row[index] = cell_from_value(value);
-                        }
-                    }
-                    rows.push(row);
-                }
-                for row in &mut rows {
-                    row.resize(columns.len(), String::new());
-                }
-                Ok(Table {
-                    columns,
-                    rows,
-                    truncated: false,
-                })
-            } else {
-                let mut rows: Vec<Vec<String>> = Vec::new();
-                let mut truncated = false;
-                for (key, value) in &object {
-                    if rows.len() >= MAX_TABLE_ROWS {
-                        truncated = true;
-                        break;
-                    }
-                    rows.push(vec![short_cell(key), cell_from_value(value)]);
-                }
-                Ok(Table {
-                    columns: vec!["key".to_owned(), "value".to_owned()],
-                    rows,
-                    truncated,
-                })
-            }
-        }
+        Value::Array(items) => Ok(table_of_array(&items)),
+        Value::Object(object) => Ok(table_of_object(&object)),
         Value::Null => Ok(Table {
             columns: Vec::new(),
             rows: Vec::new(),
@@ -290,6 +155,156 @@ fn parse_json_table(text: &str) -> Result<Table, String> {
             rows: vec![vec![cell_from_value(&other)]],
             truncated: false,
         }),
+    }
+}
+
+/// An array of objects reads by key, anything else by position.
+fn table_of_array(items: &[Value]) -> Table {
+    if items.is_empty() {
+        return Table {
+            columns: Vec::new(),
+            rows: Vec::new(),
+            truncated: false,
+        };
+    }
+    let all_objects = items.iter().all(Value::is_object);
+    if all_objects {
+        table_of_objects(items)
+    } else {
+        table_of_rows(items)
+    }
+}
+
+fn table_of_objects(items: &[Value]) -> Table {
+    let mut truncated = false;
+    let mut columns: Vec<String> = Vec::new();
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for item in items {
+        if rows.len() >= MAX_TABLE_ROWS {
+            truncated = true;
+            break;
+        }
+        let Some(object) = item.as_object() else {
+            continue;
+        };
+        for key in object.keys() {
+            if !columns.iter().any(|column| column == key) {
+                columns.push(key.clone());
+            }
+        }
+        let mut row = vec![String::new(); columns.len()];
+        for (key, value) in object {
+            if let Some(index) = columns.iter().position(|column| column == key) {
+                row[index] = cell_from_value(value);
+            }
+        }
+        rows.push(row);
+    }
+    // Rows were built before later objects could add columns: pad earlier rows.
+    for row in &mut rows {
+        row.resize(columns.len(), String::new());
+    }
+    Table {
+        columns,
+        rows,
+        truncated,
+    }
+}
+
+fn table_of_rows(items: &[Value]) -> Table {
+    let mut truncated = false;
+    let width = items
+        .iter()
+        .map(|item| match item {
+            Value::Array(cells) => cells.len(),
+            _ => 1,
+        })
+        .max()
+        .unwrap_or(1);
+    let columns: Vec<String> = (1..=width).map(|i| format!("{i}")).collect();
+    let mut rows = Vec::new();
+    for item in items {
+        if rows.len() >= MAX_TABLE_ROWS {
+            truncated = true;
+            break;
+        }
+        let mut row = vec![String::new(); width];
+        match item {
+            Value::Array(cells) => {
+                for (index, cell) in cells.iter().enumerate() {
+                    row[index] = cell_from_value(cell);
+                }
+            }
+            other => row[0] = cell_from_value(other),
+        }
+        rows.push(row);
+    }
+    Table {
+        columns,
+        rows,
+        truncated,
+    }
+}
+
+/// One object: a row per member when they are all objects, else key and value pairs.
+fn table_of_object(object: &serde_json::Map<String, Value>) -> Table {
+    // A single object reads as key/value pairs; nested objects and arrays get one row
+    // each of their own fields when every value is itself an object.
+    if !object.is_empty() && object.values().all(Value::is_object) {
+        let mut columns: Vec<String> = vec!["key".to_owned()];
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let mut names: Vec<&String> = object.keys().collect();
+        names.sort();
+        for key in names {
+            if rows.len() >= MAX_TABLE_ROWS {
+                return Table {
+                    columns,
+                    rows,
+                    truncated: true,
+                };
+            }
+            let Some(inner) = object.get(key).and_then(Value::as_object) else {
+                continue;
+            };
+            let mut inner_keys: Vec<&String> = inner.keys().collect();
+            inner_keys.sort();
+            for field in inner_keys {
+                if !columns.iter().any(|column| column == field) {
+                    columns.push(field.clone());
+                }
+            }
+            let mut row = vec![String::new(); columns.len()];
+            row[0] = short_cell(key);
+            for (field, value) in inner {
+                if let Some(index) = columns.iter().position(|column| column == field) {
+                    row[index] = cell_from_value(value);
+                }
+            }
+            rows.push(row);
+        }
+        for row in &mut rows {
+            row.resize(columns.len(), String::new());
+        }
+        Table {
+            columns,
+            rows,
+            truncated: false,
+        }
+    } else {
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let mut truncated = false;
+        for (key, value) in object {
+            if rows.len() >= MAX_TABLE_ROWS {
+                truncated = true;
+                break;
+            }
+            rows.push(vec![short_cell(key), cell_from_value(value)]);
+        }
+        Table {
+            columns: vec!["key".to_owned(), "value".to_owned()],
+            rows,
+            truncated,
+        }
     }
 }
 

@@ -54,7 +54,6 @@ pub(super) fn browser_menu_item(
 
 /// Toolbar overflow menu anchored under the ellipsis button.
 pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f32) -> El {
-    let ui = state.browser();
     let menu_w = 236.0_f32.min((panel_w - 24.0).max(180.0));
     let row_h = 26.0_f32;
     let mut menu = col()
@@ -93,82 +92,7 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
             s.browser_find_open();
         },
     );
-    // Zoom row: minus, percent, plus, reset.
-    let zoom_key = "browser.menu.zoom";
-    menu = menu.child(
-        row()
-            .key("browser.menu.zoomrow")
-            .size(Size::Fixed(menu_w - 12.0), Size::Fixed(row_h))
-            .padding(Edges::xy(SPACE_MD, 0.0))
-            .gap(SPACE_XS)
-            .align(Align::Center)
-            .child(El::text(tr("browser.menu.zoom"), FS_SMALL, fg_text()).size(
-                Size::Fixed((menu_w - 12.0 - 140.0).max(40.0)),
-                Size::Fixed(16.0),
-            ))
-            .child(
-                crate::view::widgets::press::Pressable::new(
-                    "browser.menu.zoom.out",
-                    tr("settings.zoom_out"),
-                )
-                .rest(if is_hovered(state, "browser.menu.zoom.out") {
-                    fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .build(
-                    row()
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .radius(RADIUS_SM)
-                        .center()
-                        .child(El::text("−", FS_SMALL, muted())),
-                    |s: &mut State| s.browser_zoom_step(-10),
-                ),
-            )
-            .child(
-                El::text(format!("{}%", ui.zoom), FS_SMALL, fg_text())
-                    .key("browser.menu.zoom.value")
-                    .size(Size::Fixed(44.0), Size::Fixed(16.0)),
-            )
-            .child(
-                crate::view::widgets::press::Pressable::new(
-                    "browser.menu.zoom.in",
-                    tr("settings.zoom_in"),
-                )
-                .rest(if is_hovered(state, "browser.menu.zoom.in") {
-                    fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .build(
-                    row()
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .radius(RADIUS_SM)
-                        .center()
-                        .child(El::text("+", FS_SMALL, muted())),
-                    |s: &mut State| s.browser_zoom_step(10),
-                ),
-            )
-            .child(
-                crate::view::widgets::press::Pressable::new(
-                    "browser.menu.zoom.reset",
-                    tr("browser.menu.zoom_reset"),
-                )
-                .rest(if is_hovered(state, zoom_key) {
-                    fg_u8(ALPHA_ROW_HOVER)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .build(
-                    row()
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .radius(RADIUS_SM)
-                        .center()
-                        .child(El::text("↺", FS_SMALL, muted())),
-                    |s: &mut State| s.browser_zoom_step(0),
-                ),
-            ),
-    );
+    menu = menu.child(zoom_row(state, menu_w, row_h));
     browser_menu_item(
         state,
         &mut menu,
@@ -257,39 +181,7 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
             s.browser_screenshot_clipboard();
         },
     );
-    browser_menu_item(
-        state,
-        &mut menu,
-        menu_w,
-        "browser.clear.cookies",
-        &tr("browser.clear_cookies"),
-        "",
-        |s| {
-            s.browser_ask_clear(BrowserClearKind::Cookies);
-        },
-    );
-    browser_menu_item(
-        state,
-        &mut menu,
-        menu_w,
-        "browser.clear.storage",
-        &tr("browser.clear_storage"),
-        "",
-        |s| {
-            s.browser_ask_clear(BrowserClearKind::Storage);
-        },
-    );
-    browser_menu_item(
-        state,
-        &mut menu,
-        menu_w,
-        "browser.clear.cache",
-        &tr("browser.clear_cache"),
-        "",
-        |s| {
-            s.browser_ask_clear(BrowserClearKind::Cache);
-        },
-    );
+    push_clear_items(state, &mut menu, menu_w);
     menu = menu.child(hairline(divider(), 1.0));
     browser_menu_item(
         state,
@@ -311,4 +203,121 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
         |s| s.browser_open_settings(),
     );
     menu
+}
+
+/// Minus, percent, plus and reset.
+fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
+    let ui = state.browser();
+    // Zoom row: minus, percent, plus, reset.
+    let zoom_key = "browser.menu.zoom";
+
+    row()
+        .key("browser.menu.zoomrow")
+        .size(Size::Fixed(menu_w - 12.0), Size::Fixed(row_h))
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_XS)
+        .align(Align::Center)
+        .child(El::text(tr("browser.menu.zoom"), FS_SMALL, fg_text()).size(
+            Size::Fixed((menu_w - 12.0 - 140.0).max(40.0)),
+            Size::Fixed(16.0),
+        ))
+        .child(
+            crate::view::widgets::press::Pressable::new(
+                "browser.menu.zoom.out",
+                tr("settings.zoom_out"),
+            )
+            .rest(if is_hovered(state, "browser.menu.zoom.out") {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(El::text("−", FS_SMALL, muted())),
+                |s: &mut State| s.browser_zoom_step(-10),
+            ),
+        )
+        .child(
+            El::text(format!("{}%", ui.zoom), FS_SMALL, fg_text())
+                .key("browser.menu.zoom.value")
+                .size(Size::Fixed(44.0), Size::Fixed(16.0)),
+        )
+        .child(
+            crate::view::widgets::press::Pressable::new(
+                "browser.menu.zoom.in",
+                tr("settings.zoom_in"),
+            )
+            .rest(if is_hovered(state, "browser.menu.zoom.in") {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(El::text("+", FS_SMALL, muted())),
+                |s: &mut State| s.browser_zoom_step(10),
+            ),
+        )
+        .child(
+            crate::view::widgets::press::Pressable::new(
+                "browser.menu.zoom.reset",
+                tr("browser.menu.zoom_reset"),
+            )
+            .rest(if is_hovered(state, zoom_key) {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(El::text("↺", FS_SMALL, muted())),
+                |s: &mut State| s.browser_zoom_step(0),
+            ),
+        )
+}
+
+/// Forget cookies, storage or cache, each after a question.
+fn push_clear_items(state: &State, menu: &mut El, menu_w: f32) {
+    browser_menu_item(
+        state,
+        menu,
+        menu_w,
+        "browser.clear.cookies",
+        &tr("browser.clear_cookies"),
+        "",
+        |s| {
+            s.browser_ask_clear(BrowserClearKind::Cookies);
+        },
+    );
+    browser_menu_item(
+        state,
+        menu,
+        menu_w,
+        "browser.clear.storage",
+        &tr("browser.clear_storage"),
+        "",
+        |s| {
+            s.browser_ask_clear(BrowserClearKind::Storage);
+        },
+    );
+    browser_menu_item(
+        state,
+        menu,
+        menu_w,
+        "browser.clear.cache",
+        &tr("browser.clear_cache"),
+        "",
+        |s| {
+            s.browser_ask_clear(BrowserClearKind::Cache);
+        },
+    );
 }

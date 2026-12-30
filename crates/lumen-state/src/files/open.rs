@@ -43,64 +43,10 @@ pub(crate) fn read_file_job(
         truncated: false,
         error: Some(lumen_i18n::error_text::localize(&error)),
     };
-    let Ok(path) = lumen_common::paths::canonicalize(&requested) else {
-        return fail(lumen_i18n::tr_args(
-            "state.msg.file_not_found_path",
-            &[(
-                "path",
-                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
-            )],
-        ));
+    let (path, meta) = match readable_file(&root, &requested, &cleaned) {
+        Ok(found) => found,
+        Err(error) => return fail(error),
     };
-    if !path.starts_with(&root) && !lumen_editor::editor::in_external_root(&path) {
-        return fail(lumen_i18n::tr_args(
-            "state.msg.blocked_outside_workspace_path",
-            &[(
-                "path",
-                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
-            )],
-        ));
-    }
-    let relative_path = path.strip_prefix(&root).unwrap_or(&path);
-    if path
-        .file_name()
-        .is_some_and(|name| is_secret_component(&name.to_string_lossy()))
-    {
-        return fail(lumen_i18n::tr_args(
-            "state.msg.blocked_secret_file_path",
-            &[(
-                "path",
-                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
-            )],
-        ));
-    }
-    if is_secret_path(relative_path) {
-        return fail(lumen_i18n::tr_args(
-            "state.msg.blocked_secret_path_path",
-            &[(
-                "path",
-                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
-            )],
-        ));
-    }
-    let Ok(meta) = fs::metadata(&path) else {
-        return fail(lumen_i18n::tr_args(
-            "state.msg.cannot_inspect_path",
-            &[(
-                "path",
-                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
-            )],
-        ));
-    };
-    if !meta.is_file() {
-        return fail(lumen_i18n::tr_args(
-            "state.msg.not_a_file_path",
-            &[(
-                "path",
-                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
-            )],
-        ));
-    }
     let mut bytes = Vec::new();
     match fs::File::open(&path)
         .and_then(|file| file.take(MAX_VIEW_BYTES + 1).read_to_end(&mut bytes))
@@ -185,6 +131,73 @@ pub(crate) fn read_file_job(
     }
 }
 
+/// The canonical path and metadata of a file the viewer may read, else why not.
+fn readable_file(
+    root: &Path,
+    requested: &Path,
+    cleaned: &str,
+) -> Result<(PathBuf, fs::Metadata), String> {
+    let Ok(path) = lumen_common::paths::canonicalize(requested) else {
+        return Err(lumen_i18n::tr_args(
+            "state.msg.file_not_found_path",
+            &[(
+                "path",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
+            )],
+        ));
+    };
+    if !path.starts_with(root) && !lumen_editor::editor::in_external_root(&path) {
+        return Err(lumen_i18n::tr_args(
+            "state.msg.blocked_outside_workspace_path",
+            &[(
+                "path",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
+            )],
+        ));
+    }
+    let relative_path = path.strip_prefix(root).unwrap_or(&path);
+    if path
+        .file_name()
+        .is_some_and(|name| is_secret_component(&name.to_string_lossy()))
+    {
+        return Err(lumen_i18n::tr_args(
+            "state.msg.blocked_secret_file_path",
+            &[(
+                "path",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
+            )],
+        ));
+    }
+    if is_secret_path(relative_path) {
+        return Err(lumen_i18n::tr_args(
+            "state.msg.blocked_secret_path_path",
+            &[(
+                "path",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
+            )],
+        ));
+    }
+    let Ok(meta) = fs::metadata(&path) else {
+        return Err(lumen_i18n::tr_args(
+            "state.msg.cannot_inspect_path",
+            &[(
+                "path",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
+            )],
+        ));
+    };
+    if !meta.is_file() {
+        return Err(lumen_i18n::tr_args(
+            "state.msg.not_a_file_path",
+            &[(
+                "path",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cleaned)),
+            )],
+        ));
+    }
+    Ok((path, meta))
+}
+
 /// Decode text with BOM/UTF-16 support (the editor's decoder). A truncated file may split a
 /// UTF-8 sequence or UTF-16 code unit at the byte cap: drop the incomplete tail first.
 fn decode_viewer_text(bytes: &[u8], truncated: bool) -> Option<lumen_editor::editor::Decoded> {
@@ -210,6 +223,54 @@ fn decode_viewer_text(bytes: &[u8], truncated: bool) -> Option<lumen_editor::edi
         return Some(decoded);
     }
     None
+}
+
+/// Strip `#L12` or `:12:3` from a link, returning the line it names.
+fn split_line_suffix(mut base: String) -> (String, Option<usize>) {
+    let mut hash_line_hint = None;
+    if let Some((prefix, suffix)) = base.rsplit_once("#L")
+        && !prefix.is_empty()
+    {
+        let first = suffix.split('-').next().unwrap_or(suffix);
+        if let Ok(line) = first.parse::<usize>()
+            && line > 0
+        {
+            hash_line_hint = Some(line);
+            base = prefix.to_owned();
+        }
+    }
+    let mut trailing_numbers: Vec<usize> = Vec::new();
+    for _ in 0..2 {
+        let Some((prefix, suffix)) = base.rsplit_once(':') else {
+            break;
+        };
+        if suffix.is_empty() || !suffix.chars().all(|ch| ch.is_ascii_digit()) {
+            break;
+        }
+        let Ok(number) = suffix.parse::<usize>() else {
+            break;
+        };
+        if number == 0 {
+            break;
+        }
+        trailing_numbers.push(number);
+        base = prefix.to_owned();
+        if base.is_empty() {
+            break;
+        }
+    }
+    let line_hint = hash_line_hint.or(match trailing_numbers.as_slice() {
+        [column] => Some(*column),
+        [column, line] => {
+            if *column > 0 && *line > 0 {
+                Some(*line)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    });
+    (base, line_hint)
 }
 
 impl State {
@@ -258,7 +319,7 @@ impl State {
     pub fn open_file(&mut self, raw_path: &str) {
         let preview_intent = std::mem::take(&mut self.code.tools.tabs.open_preview)
             && self.app.settings_ui.prefs.preview_tabs;
-        let mut base = raw_path
+        let base = raw_path
             .trim()
             .trim_matches(['"', '\'', '(', ')', '`'])
             .trim_start_matches("./")
@@ -268,49 +329,7 @@ impl State {
             return;
         }
         self.note_feature("editor");
-        let mut hash_line_hint = None;
-        if let Some((prefix, suffix)) = base.rsplit_once("#L")
-            && !prefix.is_empty()
-        {
-            let first = suffix.split('-').next().unwrap_or(suffix);
-            if let Ok(line) = first.parse::<usize>()
-                && line > 0
-            {
-                hash_line_hint = Some(line);
-                base = prefix.to_owned();
-            }
-        }
-        let mut trailing_numbers: Vec<usize> = Vec::new();
-        for _ in 0..2 {
-            let Some((prefix, suffix)) = base.rsplit_once(':') else {
-                break;
-            };
-            if suffix.is_empty() || !suffix.chars().all(|ch| ch.is_ascii_digit()) {
-                break;
-            }
-            let Ok(number) = suffix.parse::<usize>() else {
-                break;
-            };
-            if number == 0 {
-                break;
-            }
-            trailing_numbers.push(number);
-            base = prefix.to_owned();
-            if base.is_empty() {
-                break;
-            }
-        }
-        let line_hint = hash_line_hint.or(match trailing_numbers.as_slice() {
-            [column] => Some(*column),
-            [column, line] => {
-                if *column > 0 && *line > 0 {
-                    Some(*line)
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        });
+        let (base, line_hint) = split_line_suffix(base);
         let cleaned = base.as_str();
         if cleaned.is_empty() {
             self.status = StatusMessage::info(lumen_i18n::tr("state.msg.empty_file_path"));
@@ -386,6 +405,16 @@ impl State {
         } else {
             root.join(cleaned)
         };
+        self.start_file_read((root, requested), cleaned, preview_intent);
+    }
+
+    /// Read the file off the main thread; the result arrives on the open channel.
+    fn start_file_read(
+        &mut self,
+        (root, requested): (PathBuf, PathBuf),
+        cleaned: &str,
+        preview_intent: bool,
+    ) {
         if self.files.tree.open_tx.is_none() || self.files.tree.open_rx.is_none() {
             // Unbounded: one result per file the user opens.
             let (tx, rx) = mpsc::channel();

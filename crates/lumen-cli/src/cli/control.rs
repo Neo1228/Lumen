@@ -417,155 +417,168 @@ mod mcp_backend {
 
 /// `lumen update check|keygen|sign|verify`
 pub(super) fn run_update(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
-    use lumen_platform::updater::{self, verify};
     let sub = args.first().map(String::as_str).unwrap_or("");
     match sub {
-        "check" => {
-            let parsed = spec::parse(find(&["update", "check"])?, &args[1..])?;
-            let dir = data_dir(dir);
-            let state = lumen_state::State::headless_with_data_dir(dir);
-            let channel = match parsed.value("--channel") {
-                Some(name) => updater::Channel::parse(name)
-                    .ok_or_else(|| invalid_argument("--channel expects stable or beta"))?,
-                None => state.update_settings().channel,
-            };
-            let url = parsed
-                .value("--url")
-                .map_or_else(|| state.feed_url(), str::to_owned);
-            let key =
-                updater::trust_key(&state.update_settings().public_key).map_err(runtime_error)?;
-            let current = lumen_platform::version::Version::parse(env!("CARGO_PKG_VERSION"))
-                .map_err(runtime_error)?;
-            let outcome =
-                updater::check(&url, channel, &current, key.as_ref()).map_err(runtime_error)?;
-            let doc = match &outcome {
-                updater::CheckOutcome::UpToDate { latest } => {
-                    json!({ "update": false, "latest": latest.to_string() })
-                }
-                updater::CheckOutcome::Available(release) => json!({
-                    "update": true, "latest": release.version.to_string(), "assurance": format!("{:?}", release.assurance),
-                    "installable": updater::require_trusted(release, state.update_settings().allow_unsigned).is_ok(),
-                    "notes_url": release.page_url, "notes": release.notes,
-                }),
-            };
-            if parsed.has("--json") {
-                print_json(&doc)?;
-            } else if doc["update"] == json!(true) && doc["installable"] == json!(false) {
-                println!(
-                    "Lumen {} is available but not signed with a trusted key. Download it from the release page: {}",
-                    doc["latest"].as_str().unwrap_or(""),
-                    doc["notes_url"].as_str().unwrap_or("")
-                );
-            } else if doc["update"] == json!(true) {
-                println!(
-                    "Lumen {} is available ({}). Install it from the app: the update pill appears in the sidebar.",
-                    doc["latest"].as_str().unwrap_or(""),
-                    doc["assurance"].as_str().unwrap_or("")
-                );
-            } else {
-                println!("Lumen {} is up to date", env!("CARGO_PKG_VERSION"));
-            }
-            Ok(0)
-        }
-        "keygen" => {
-            let parsed = spec::parse(find(&["update", "keygen"])?, &args[1..])?;
-            let out = PathBuf::from(
-                parsed
-                    .value("--out")
-                    .ok_or_else(|| invalid_argument("--out DIR is required"))?,
-            );
-            lumen_core::fsutil::ensure_private_dir(&out).map_err(runtime_error)?;
-            let secret_path = out.join("lumen-update.key");
-            if secret_path.exists() {
-                return Err(CliError::coded(
-                    "already_exists",
-                    format!(
-                        "{} exists; refusing to overwrite a signing key",
-                        secret_path.display()
-                    ),
-                ));
-            }
-            let (secret, seed) = verify::SecretKey::generate();
-            lumen_core::fsutil::write_private(&secret_path, lumen_core::hash::hex_encode(&seed))
-                .map_err(runtime_error)?;
-            let public = secret.public().to_minisign();
-            std::fs::write(out.join("lumen-update.pub"), &public).map_err(runtime_error)?;
-            println!(
-                "wrote {} (keep private) and {}\npublic key:\n{public}",
-                secret_path.display(),
-                out.join("lumen-update.pub").display()
-            );
-            Ok(0)
-        }
-        "sign" => {
-            let parsed = spec::parse(find(&["update", "sign"])?, &args[1..])?;
-            let [file] = parsed.positionals.as_slice() else {
-                return Err(invalid_argument(
-                    "usage: lumen update sign --key FILE <file>",
-                ));
-            };
-            let key_path = parsed
-                .value("--key")
-                .ok_or_else(|| invalid_argument("--key FILE is required"))?;
-            let seed_hex = std::fs::read_to_string(key_path).map_err(runtime_error)?;
-            let seed = (0..64)
-                .step_by(2)
-                .map(|at| u8::from_str_radix(seed_hex.trim().get(at..at + 2).unwrap_or("zz"), 16))
-                .collect::<Result<Vec<u8>, _>>()
-                .ok()
-                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-                .ok_or_else(|| invalid_argument("the key file is not a Lumen update key"))?;
-            let data = std::fs::read(file).map_err(runtime_error)?;
-            let comment = parsed.value("--comment").map_or_else(
-                || {
-                    format!(
-                        "file:{}",
-                        Path::new(file)
-                            .file_name()
-                            .map_or("", |n| n.to_str().unwrap_or(""))
-                    )
-                },
-                str::to_owned,
-            );
-            let signature = verify::SecretKey::from_seed(seed).sign(&data, &comment);
-            let out = format!("{file}.minisig");
-            std::fs::write(&out, signature).map_err(runtime_error)?;
-            println!("wrote {out}");
-            Ok(0)
-        }
-        "verify" => {
-            let parsed = spec::parse(find(&["update", "verify"])?, &args[1..])?;
-            let [file] = parsed.positionals.as_slice() else {
-                return Err(invalid_argument(
-                    "usage: lumen update verify --pub FILE --sig FILE <file>",
-                ));
-            };
-            let key = verify::PublicKey::parse(
-                &std::fs::read_to_string(
-                    parsed
-                        .value("--pub")
-                        .ok_or_else(|| invalid_argument("--pub FILE is required"))?,
-                )
-                .map_err(runtime_error)?,
-            )
-            .map_err(runtime_error)?;
-            let sig_path = parsed
-                .value("--sig")
-                .map_or_else(|| format!("{file}.minisig"), str::to_owned);
-            let signature = std::fs::read_to_string(sig_path).map_err(runtime_error)?;
-            verify::verify_detached(
-                &key,
-                &std::fs::read(file).map_err(runtime_error)?,
-                &signature,
-            )
-            .map_err(runtime_error)?;
-            println!("signature is valid");
-            Ok(0)
-        }
+        "check" => update_check(args, dir),
+        "keygen" => update_keygen(args),
+        "sign" => update_sign(args),
+        "verify" => update_verify(args),
         other => Err(invalid_argument(format!(
             "unknown update subcommand '{other}'. Try: lumen help"
         ))),
     }
+}
+
+/// Ask the feed whether a newer release exists.
+fn update_check(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    use lumen_platform::updater;
+    let parsed = spec::parse(find(&["update", "check"])?, &args[1..])?;
+    let dir = data_dir(dir);
+    let state = lumen_state::State::headless_with_data_dir(dir);
+    let channel = match parsed.value("--channel") {
+        Some(name) => updater::Channel::parse(name)
+            .ok_or_else(|| invalid_argument("--channel expects stable or beta"))?,
+        None => state.update_settings().channel,
+    };
+    let url = parsed
+        .value("--url")
+        .map_or_else(|| state.feed_url(), str::to_owned);
+    let key = updater::trust_key(&state.update_settings().public_key).map_err(runtime_error)?;
+    let current = lumen_platform::version::Version::parse(env!("CARGO_PKG_VERSION"))
+        .map_err(runtime_error)?;
+    let outcome = updater::check(&url, channel, &current, key.as_ref()).map_err(runtime_error)?;
+    let doc = match &outcome {
+        updater::CheckOutcome::UpToDate { latest } => {
+            json!({ "update": false, "latest": latest.to_string() })
+        }
+        updater::CheckOutcome::Available(release) => json!({
+            "update": true, "latest": release.version.to_string(), "assurance": format!("{:?}", release.assurance),
+            "installable": updater::require_trusted(release, state.update_settings().allow_unsigned).is_ok(),
+            "notes_url": release.page_url, "notes": release.notes,
+        }),
+    };
+    if parsed.has("--json") {
+        print_json(&doc)?;
+    } else if doc["update"] == json!(true) && doc["installable"] == json!(false) {
+        println!(
+            "Lumen {} is available but not signed with a trusted key. Download it from the release page: {}",
+            doc["latest"].as_str().unwrap_or(""),
+            doc["notes_url"].as_str().unwrap_or("")
+        );
+    } else if doc["update"] == json!(true) {
+        println!(
+            "Lumen {} is available ({}). Install it from the app: the update pill appears in the sidebar.",
+            doc["latest"].as_str().unwrap_or(""),
+            doc["assurance"].as_str().unwrap_or("")
+        );
+    } else {
+        println!("Lumen {} is up to date", env!("CARGO_PKG_VERSION"));
+    }
+    Ok(0)
+}
+
+/// Write a new release signing key pair.
+fn update_keygen(args: &[String]) -> Result<i32, CliError> {
+    use lumen_platform::updater::verify;
+    let parsed = spec::parse(find(&["update", "keygen"])?, &args[1..])?;
+    let out = PathBuf::from(
+        parsed
+            .value("--out")
+            .ok_or_else(|| invalid_argument("--out DIR is required"))?,
+    );
+    lumen_core::fsutil::ensure_private_dir(&out).map_err(runtime_error)?;
+    let secret_path = out.join("lumen-update.key");
+    if secret_path.exists() {
+        return Err(CliError::coded(
+            "already_exists",
+            format!(
+                "{} exists; refusing to overwrite a signing key",
+                secret_path.display()
+            ),
+        ));
+    }
+    let (secret, seed) = verify::SecretKey::generate();
+    lumen_core::fsutil::write_private(&secret_path, lumen_core::hash::hex_encode(&seed))
+        .map_err(runtime_error)?;
+    let public = secret.public().to_minisign();
+    std::fs::write(out.join("lumen-update.pub"), &public).map_err(runtime_error)?;
+    println!(
+        "wrote {} (keep private) and {}\npublic key:\n{public}",
+        secret_path.display(),
+        out.join("lumen-update.pub").display()
+    );
+    Ok(0)
+}
+
+/// Sign a release file.
+fn update_sign(args: &[String]) -> Result<i32, CliError> {
+    use lumen_platform::updater::verify;
+    let parsed = spec::parse(find(&["update", "sign"])?, &args[1..])?;
+    let [file] = parsed.positionals.as_slice() else {
+        return Err(invalid_argument(
+            "usage: lumen update sign --key FILE <file>",
+        ));
+    };
+    let key_path = parsed
+        .value("--key")
+        .ok_or_else(|| invalid_argument("--key FILE is required"))?;
+    let seed_hex = std::fs::read_to_string(key_path).map_err(runtime_error)?;
+    let seed = (0..64)
+        .step_by(2)
+        .map(|at| u8::from_str_radix(seed_hex.trim().get(at..at + 2).unwrap_or("zz"), 16))
+        .collect::<Result<Vec<u8>, _>>()
+        .ok()
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .ok_or_else(|| invalid_argument("the key file is not a Lumen update key"))?;
+    let data = std::fs::read(file).map_err(runtime_error)?;
+    let comment = parsed.value("--comment").map_or_else(
+        || {
+            format!(
+                "file:{}",
+                Path::new(file)
+                    .file_name()
+                    .map_or("", |n| n.to_str().unwrap_or(""))
+            )
+        },
+        str::to_owned,
+    );
+    let signature = verify::SecretKey::from_seed(seed).sign(&data, &comment);
+    let out = format!("{file}.minisig");
+    std::fs::write(&out, signature).map_err(runtime_error)?;
+    println!("wrote {out}");
+    Ok(0)
+}
+
+/// Check a release file against its signature.
+fn update_verify(args: &[String]) -> Result<i32, CliError> {
+    use lumen_platform::updater::verify;
+    let parsed = spec::parse(find(&["update", "verify"])?, &args[1..])?;
+    let [file] = parsed.positionals.as_slice() else {
+        return Err(invalid_argument(
+            "usage: lumen update verify --pub FILE --sig FILE <file>",
+        ));
+    };
+    let key = verify::PublicKey::parse(
+        &std::fs::read_to_string(
+            parsed
+                .value("--pub")
+                .ok_or_else(|| invalid_argument("--pub FILE is required"))?,
+        )
+        .map_err(runtime_error)?,
+    )
+    .map_err(runtime_error)?;
+    let sig_path = parsed
+        .value("--sig")
+        .map_or_else(|| format!("{file}.minisig"), str::to_owned);
+    let signature = std::fs::read_to_string(sig_path).map_err(runtime_error)?;
+    verify::verify_detached(
+        &key,
+        &std::fs::read(file).map_err(runtime_error)?,
+        &signature,
+    )
+    .map_err(runtime_error)?;
+    println!("signature is valid");
+    Ok(0)
 }
 
 /// `lumen telemetry status|log|preview|delete`: the local view of what telemetry holds.

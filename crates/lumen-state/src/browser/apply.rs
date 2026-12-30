@@ -2,7 +2,8 @@
 
 use lumen_integrations::browser::ops::{BrowserFailure, BrowserResult, DeviceChange};
 use lumen_integrations::browser::{
-    BrowserProfile, BrowserStatus, LiveSnapshot, PagePromptKind, PageTarget, find_device_preset,
+    BrowserProfile, BrowserStatus, LiveSnapshot, PagePrompt, PagePromptKind, PageTarget,
+    find_device_preset,
 };
 
 use super::model::BrowserUi;
@@ -218,30 +219,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
             page_menu = Some((x, y, probe.clone()));
         }
     }
-    // A prompt already answered stays hidden until the worker publishes the next one.
-    let incoming = snapshot
-        .prompt
-        .filter(|prompt| Some(prompt.id) != ui.prompt_answered);
-    if ui.prompt.as_ref().map(|prompt| prompt.id) != incoming.as_ref().map(|prompt| prompt.id) {
-        let snapshot_prompt = incoming;
-        let incoming_focus = snapshot_prompt
-            .as_ref()
-            .and_then(|prompt| match prompt.kind {
-                PagePromptKind::Prompt | PagePromptKind::FileChooser { .. } => {
-                    Some("browser.prompt.text".to_owned())
-                }
-                PagePromptKind::HttpAuth { .. } => Some("browser.prompt.user".to_owned()),
-                _ => None,
-            });
-        ui.prompt_input = snapshot_prompt
-            .as_ref()
-            .map(|prompt| prompt.default_text.clone())
-            .unwrap_or_default();
-        ui.prompt_pass.clear();
-        state.layout.pending_focus_key = incoming_focus;
-        ui.file_chooser = State::has_file_chooser();
-        ui.prompt = snapshot_prompt;
-    }
+    apply_prompt(ui, &mut state.layout.pending_focus_key, snapshot.prompt);
     ui.load_failure = snapshot.load_failure;
     ui.dropped_frames = snapshot.dropped_frames;
     if ui.preedit != snapshot.preedit {
@@ -261,24 +239,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         }
         ui.tab_open_follow = false;
     }
-    if !snapshot.tabs.is_empty() {
-        ui.tabs = snapshot.tabs;
-        append_frozen(ui);
-    }
-    if snapshot.fell_back {
-        ui.active_tab = snapshot.active_tab.clone();
-        ui.notice = Some(lumen_i18n::tr(
-            "state.msg.selected_page_closed_attached_to_another_page",
-        ));
-    } else if ui.active_tab.is_none()
-        || !ui
-            .tabs
-            .iter()
-            .any(|target| ui.active_tab.as_deref() == Some(target.id.as_str()))
-    {
-        ui.active_tab = snapshot.active_tab.clone();
-    }
-    ui.active_tab = valid_active_tab(ui);
+    apply_tabs(ui, snapshot.tabs, (snapshot.active_tab, snapshot.fell_back));
     let device = snapshot
         .device
         .as_deref()
@@ -310,6 +271,58 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         state.browser_open_page_menu(x, y, probe);
     }
     true
+}
+
+/// Show the page's next dialog, login or file request, with the focus on its field.
+fn apply_prompt(ui: &mut BrowserUi, focus: &mut Option<String>, incoming: Option<PagePrompt>) {
+    // A prompt already answered stays hidden until the worker publishes the next one.
+    let incoming = incoming.filter(|prompt| Some(prompt.id) != ui.prompt_answered);
+    if ui.prompt.as_ref().map(|prompt| prompt.id) != incoming.as_ref().map(|prompt| prompt.id) {
+        let snapshot_prompt = incoming;
+        let incoming_focus = snapshot_prompt
+            .as_ref()
+            .and_then(|prompt| match prompt.kind {
+                PagePromptKind::Prompt | PagePromptKind::FileChooser { .. } => {
+                    Some("browser.prompt.text".to_owned())
+                }
+                PagePromptKind::HttpAuth { .. } => Some("browser.prompt.user".to_owned()),
+                _ => None,
+            });
+        ui.prompt_input = snapshot_prompt
+            .as_ref()
+            .map(|prompt| prompt.default_text.clone())
+            .unwrap_or_default();
+        ui.prompt_pass.clear();
+        *focus = incoming_focus;
+        ui.file_chooser = State::has_file_chooser();
+        ui.prompt = snapshot_prompt;
+    }
+}
+
+/// The tab strip and which tab the panel is attached to.
+fn apply_tabs(
+    ui: &mut BrowserUi,
+    tabs: Vec<PageTarget>,
+    (active_tab, fell_back): (Option<String>, bool),
+) {
+    if !tabs.is_empty() {
+        ui.tabs = tabs;
+        append_frozen(ui);
+    }
+    if fell_back {
+        ui.active_tab.clone_from(&active_tab);
+        ui.notice = Some(lumen_i18n::tr(
+            "state.msg.selected_page_closed_attached_to_another_page",
+        ));
+    } else if ui.active_tab.is_none()
+        || !ui
+            .tabs
+            .iter()
+            .any(|target| ui.active_tab.as_deref() == Some(target.id.as_str()))
+    {
+        ui.active_tab.clone_from(&active_tab);
+    }
+    ui.active_tab = valid_active_tab(ui);
 }
 
 pub(super) fn apply_failure(

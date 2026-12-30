@@ -4,6 +4,68 @@ use super::super::super::ex::{self, RangeSpec};
 use super::super::ops;
 use super::super::{Cx, Vim};
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Text,
+    Decimal,
+    Float,
+    Hex,
+    Octal,
+    Binary,
+}
+
+struct SortFlags {
+    kind: Kind,
+    unique: bool,
+    fold: bool,
+    on_match: bool,
+    pattern: Option<String>,
+}
+
+/// The number a line sorts on: the first run of digits, with a sign, from the first one on.
+fn sort_number(key: &str, kind: Kind) -> Option<f64> {
+    let text = key;
+    let find = |valid: fn(char) -> bool| -> Option<&str> {
+        let at = text.find(valid)?;
+        let negative = kind == Kind::Decimal && at > 0 && text[..at].ends_with('-');
+        let run = text[at..]
+            .find(|c| !valid(c))
+            .map_or(text.len(), |n| at + n);
+        let from = if negative { at - 1 } else { at };
+        Some(&text[from..run])
+    };
+    match kind {
+        Kind::Decimal => find(|c| c.is_ascii_digit())?.parse::<f64>().ok(),
+        Kind::Float => {
+            let at = text.find(|c: char| c.is_ascii_digit() || c == '-' || c == '.')?;
+            let run = text[at..]
+                .find(|c: char| !(c.is_ascii_digit() || "-+.eE".contains(c)))
+                .map_or(text.len(), |n| at + n);
+            text[at..run].parse().ok()
+        }
+        Kind::Hex => {
+            let digits = find(|c| c.is_ascii_hexdigit())?;
+            let digits = digits.trim_start_matches("0x").trim_start_matches("0X");
+            i64::from_str_radix(digits.trim_start_matches('-'), 16)
+                .ok()
+                .map(|n| n as f64)
+        }
+        Kind::Octal => {
+            let digits = find(|c| ('0'..='7').contains(&c))?;
+            i64::from_str_radix(digits.trim_start_matches('-'), 8)
+                .ok()
+                .map(|n| n as f64)
+        }
+        Kind::Binary => {
+            let digits = find(|c| c == '0' || c == '1')?;
+            i64::from_str_radix(digits.trim_start_matches('-'), 2)
+                .ok()
+                .map(|n| n as f64)
+        }
+        Kind::Text => None,
+    }
+}
+
 impl Vim {
     /// `:sort[!] [i n f x o b u r] [/pattern/]`.
     pub(super) fn sort_lines(
@@ -14,47 +76,13 @@ impl Vim {
         arg: &str,
         cx: &mut Cx<'_>,
     ) -> Result<(), String> {
-        #[derive(Clone, Copy, PartialEq)]
-        enum Kind {
-            Text,
-            Decimal,
-            Float,
-            Hex,
-            Octal,
-            Binary,
-        }
-        let mut kind = Kind::Text;
-        let (mut unique, mut fold, mut on_match) = (false, false, false);
-        let mut pattern: Option<String> = None;
-        let mut rest = arg.trim();
-        while let Some(ch) = rest.chars().next() {
-            match ch {
-                ' ' | '\t' => {}
-                'i' => fold = true,
-                'u' => unique = true,
-                'r' => on_match = true,
-                'n' => kind = Kind::Decimal,
-                'f' => kind = Kind::Float,
-                'x' => kind = Kind::Hex,
-                'o' => kind = Kind::Octal,
-                'b' => kind = Kind::Binary,
-                delim if !delim.is_alphanumeric() && delim != '"' => {
-                    let (text, after) = ex::split_delimited(&rest[delim.len_utf8()..], delim);
-                    pattern = Some(if text.is_empty() {
-                        self.search
-                            .as_ref()
-                            .map(|s| s.pattern.clone())
-                            .ok_or("E35: No previous regular expression")?
-                    } else {
-                        text
-                    });
-                    rest = after;
-                    continue;
-                }
-                other => return Err(format!("E474: Invalid argument: {other}")),
-            }
-            rest = &rest[ch.len_utf8()..];
-        }
+        let SortFlags {
+            kind,
+            unique,
+            fold,
+            on_match,
+            pattern,
+        } = self.sort_flags(arg)?;
         let compiled = pattern.as_deref().map(|p| self.finder(p)).transpose()?;
         let start = cx.buf.offset_of_line(first);
         let end = cx.buf.after_line(cx.buf.offset_of_line(last));
@@ -77,49 +105,7 @@ impl Vim {
                 None => line.to_owned(),
             }
         };
-        // A number: the first run of digits (with a sign) from the first one onwards.
-        let number = |key: &str| -> Option<f64> {
-            let text = key;
-            let find = |valid: fn(char) -> bool| -> Option<&str> {
-                let at = text.find(valid)?;
-                let negative = kind == Kind::Decimal && at > 0 && text[..at].ends_with('-');
-                let run = text[at..]
-                    .find(|c| !valid(c))
-                    .map_or(text.len(), |n| at + n);
-                let from = if negative { at - 1 } else { at };
-                Some(&text[from..run])
-            };
-            match kind {
-                Kind::Decimal => find(|c| c.is_ascii_digit())?.parse::<f64>().ok(),
-                Kind::Float => {
-                    let at = text.find(|c: char| c.is_ascii_digit() || c == '-' || c == '.')?;
-                    let run = text[at..]
-                        .find(|c: char| !(c.is_ascii_digit() || "-+.eE".contains(c)))
-                        .map_or(text.len(), |n| at + n);
-                    text[at..run].parse().ok()
-                }
-                Kind::Hex => {
-                    let digits = find(|c| c.is_ascii_hexdigit())?;
-                    let digits = digits.trim_start_matches("0x").trim_start_matches("0X");
-                    i64::from_str_radix(digits.trim_start_matches('-'), 16)
-                        .ok()
-                        .map(|n| n as f64)
-                }
-                Kind::Octal => {
-                    let digits = find(|c| ('0'..='7').contains(&c))?;
-                    i64::from_str_radix(digits.trim_start_matches('-'), 8)
-                        .ok()
-                        .map(|n| n as f64)
-                }
-                Kind::Binary => {
-                    let digits = find(|c| c == '0' || c == '1')?;
-                    i64::from_str_radix(digits.trim_start_matches('-'), 2)
-                        .ok()
-                        .map(|n| n as f64)
-                }
-                Kind::Text => None,
-            }
-        };
+        let number = |key: &str| sort_number(key, kind);
         let mut keyed: Vec<(usize, &str, String)> = lines
             .iter()
             .enumerate()
@@ -176,6 +162,48 @@ impl Vim {
         }
         cx.buf.cursor = cx.buf.first_nonblank(start);
         Ok(())
+    }
+
+    fn sort_flags(&self, arg: &str) -> Result<SortFlags, String> {
+        let mut kind = Kind::Text;
+        let (mut unique, mut fold, mut on_match) = (false, false, false);
+        let mut pattern: Option<String> = None;
+        let mut rest = arg.trim();
+        while let Some(ch) = rest.chars().next() {
+            match ch {
+                ' ' | '\t' => {}
+                'i' => fold = true,
+                'u' => unique = true,
+                'r' => on_match = true,
+                'n' => kind = Kind::Decimal,
+                'f' => kind = Kind::Float,
+                'x' => kind = Kind::Hex,
+                'o' => kind = Kind::Octal,
+                'b' => kind = Kind::Binary,
+                delim if !delim.is_alphanumeric() && delim != '"' => {
+                    let (text, after) = ex::split_delimited(&rest[delim.len_utf8()..], delim);
+                    pattern = Some(if text.is_empty() {
+                        self.search
+                            .as_ref()
+                            .map(|s| s.pattern.clone())
+                            .ok_or("E35: No previous regular expression")?
+                    } else {
+                        text
+                    });
+                    rest = after;
+                    continue;
+                }
+                other => return Err(format!("E474: Invalid argument: {other}")),
+            }
+            rest = &rest[ch.len_utf8()..];
+        }
+        Ok(SortFlags {
+            kind,
+            unique,
+            fold,
+            on_match,
+            pattern,
+        })
     }
 
     pub(super) fn move_or_copy(
