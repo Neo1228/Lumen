@@ -16,7 +16,6 @@
 245 apps/lumen/src/view/chat/code/highlight.rs highlight_code_line
 161 apps/lumen/src/view/chat/estimate/builder.rs markdown
 164 apps/lumen/src/view/chat/find_bar.rs chat_find_bar
-319 apps/lumen/src/view/chat/messages.rs assistant_items
 201 apps/lumen/src/view/chat/messages/bubble.rs user_item
 161 apps/lumen/src/view/chat/messages/tool_run.rs tool_run_header
 269 apps/lumen/src/view/chat/rollup.rs rollup_item
