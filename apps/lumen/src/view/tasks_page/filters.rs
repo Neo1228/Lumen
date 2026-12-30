@@ -63,7 +63,7 @@ pub(super) fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &s
                     .child(El::text(tr("forge.tasks.scope.all"), FS_SMALL, fg_text()))
                     .child(spacer())
                     .child(if all_active {
-                        line("✓", FS_SMALL, fg_text(), 16.0)
+                        text_line("✓", FS_SMALL, fg_text(), 16.0)
                     } else {
                         row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                     }),
@@ -100,7 +100,7 @@ pub(super) fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &s
                         ))
                         .child(spacer())
                         .child(if active {
-                            line("✓", FS_SMALL, fg_text(), 16.0)
+                            text_line("✓", FS_SMALL, fg_text(), 16.0)
                         } else {
                             row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                         }),
@@ -420,7 +420,12 @@ pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefi
         body = body.child(heading(tr(id)));
         h += 14.0 + 8.0;
         if values.is_empty() {
-            body = body.child(line(tr("forge.tasks.filter.none"), FS_SMALL, dim(), 16.0));
+            body = body.child(text_line(
+                tr("forge.tasks.filter.none"),
+                FS_SMALL,
+                dim(),
+                16.0,
+            ));
             h += 16.0 + 8.0;
             continue;
         }

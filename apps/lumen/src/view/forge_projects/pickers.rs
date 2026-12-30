@@ -102,7 +102,12 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .size(Size::Fixed(width), Size::Fixed(34.0))
                 .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
-                .child(line(tr("forge.projects.loading"), FS_SMALL, muted(), 16.0)),
+                .child(text_line(
+                    tr("forge.projects.loading"),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                )),
         );
     } else if let Some(error) = &projects.list_error
         && rows.is_empty()
@@ -114,7 +119,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .padding(Edges::xy(SPACE_XL, 0.0))
                 .fill(mix(yellow(), t().background, 10.0))
                 .align(Align::Center)
-                .child(line(shown, FS_SMALL, yellow(), 16.0)),
+                .child(text_line(shown, FS_SMALL, yellow(), 16.0)),
         );
     } else if rows.is_empty() {
         panel = panel.child(
@@ -122,7 +127,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .size(Size::Fixed(width), Size::Fixed(34.0))
                 .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
-                .child(line(
+                .child(text_line(
                     tr("forge.projects.picker_none"),
                     FS_SMALL,
                     dim(),
@@ -275,7 +280,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .role("status")
                 .size(Size::Fixed(width), Size::Fixed(18.0))
                 .padding(Edges::xy(SPACE_MD, 0.0))
-                .child(line(shown, FS_TINY, red(), 14.0)),
+                .child(text_line(shown, FS_TINY, red(), 14.0)),
         );
     }
 
@@ -391,7 +396,7 @@ pub(super) fn option_overlay(
                             )
                             .child(spacer())
                             .child(if active {
-                                line("✓", FS_SMALL, fg_text(), 16.0)
+                                text_line("✓", FS_SMALL, fg_text(), 16.0)
                             } else {
                                 row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                             }),
@@ -434,7 +439,7 @@ pub(super) fn option_overlay(
                             )
                             .child(spacer())
                             .child(if active {
-                                line("✓", FS_SMALL, fg_text(), 16.0)
+                                text_line("✓", FS_SMALL, fg_text(), 16.0)
                             } else {
                                 row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                             }),
@@ -459,7 +464,7 @@ pub(super) fn option_overlay(
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
-                    .child(line(
+                    .child(text_line(
                         tr("forge.projects.clear_field"),
                         FS_SMALL,
                         muted(),

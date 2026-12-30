@@ -142,14 +142,19 @@ pub(super) fn board_view(
                         .height(Size::Fixed(16.0)),
                 )
                 .child(spacer())
-                .child(line(count_text, FS_TINY, muted(), 14.0)),
+                .child(text_line(count_text, FS_TINY, muted(), 14.0)),
         );
         if col_rows.is_empty() {
             column = column.child(
                 row()
                     .size(Size::Fixed(col_w - 16.0), Size::Fixed(40.0))
                     .center()
-                    .child(line(tr("forge.projects.no_items"), FS_TINY, dim(), 14.0)),
+                    .child(text_line(
+                        tr("forge.projects.no_items"),
+                        FS_TINY,
+                        dim(),
+                        14.0,
+                    )),
             );
         }
         for (card_index, (row_index, row)) in col_rows.iter().enumerate() {
@@ -265,7 +270,7 @@ pub(super) fn board_card(
             row()
                 .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
                 .align(Align::Center)
-                .child(line(meta, FS_TINY, muted(), 14.0)),
+                .child(text_line(meta, FS_TINY, muted(), 14.0)),
         )
         .child(
             crate::view::widgets::press::Pressable::new(move_key, tr("forge.projects.move"))
@@ -282,7 +287,12 @@ pub(super) fn board_card(
                         .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
                         .gap(SPACE_XS)
                         .align(Align::Center)
-                        .child(line(tr("forge.projects.move"), FS_TINY, fg_text(), 14.0))
+                        .child(text_line(
+                            tr("forge.projects.move"),
+                            FS_TINY,
+                            fg_text(),
+                            14.0,
+                        ))
                         .child(spacer())
                         .child(El::icon(ARROW_RIGHT, ICON_SM, muted())),
                     move |s: &mut State| s.projects_begin_edit(&id, &field_id),
