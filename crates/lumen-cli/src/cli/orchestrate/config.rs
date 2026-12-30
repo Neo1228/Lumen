@@ -31,7 +31,7 @@ const OPTIONS: [&str; 24] = [
 ];
 
 pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
-    let args = Args::parse(rest, &OPTIONS, &["--json", "--reset"])?;
+    let args = Args::parse(rest, &OPTIONS, &["--json", "--reset", "--confirm"])?;
     let store = Store::new(dir);
     let live_config = live(dir, "orchestration.config", json!({}))?;
     let app_live = live_config.is_some();
@@ -40,6 +40,7 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
             .map_err(|err| runtime(err.to_string()))?,
         None => store.load_config(),
     };
+    let current = config.clone();
     if args.switch("--reset") {
         config = OrchestrationConfig::default();
     }
@@ -48,24 +49,22 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     set_agents(&mut config, &args)?;
     let changed = !args.values.is_empty() || args.switch("--reset");
     if changed {
-        // Turning an approval on, or back to its default, lets someone new approve.
-        let grants = args.switch("--reset")
-            || [config.coordinator_approvals, config.terminal_approvals]
-                .iter()
-                .zip(["--coordinator-approvals", "--terminal-approvals"])
-                .any(|(on, flag)| *on && args.value(flag).is_some());
-        if grants {
-            permit_approval(dir, None, Action::Configure { grants }, true)?;
+        let changes = current.changes_for_a_person(&config);
+        // A running app asks in its window; without one the person answers here.
+        if changes.is_empty() || app_live {
+            permit(dir, None, Action::Configure { grants: false })?;
         } else {
-            permit(dir, None, Action::Configure { grants })?;
+            permit_settings(dir, args.switch("--confirm"), &changes)?;
         }
         if app_live {
             if let Some(value) = live(dir, "orchestration.configure", json!({ "config": config }))?
             {
                 config = serde_json::from_value::<OrchestrationConfig>(value)
                     .map_err(|err| runtime(err.to_string()))?;
-            } else {
+            } else if current.changes_for_a_person(&config).is_empty() {
                 store.save_config(&config).map_err(runtime)?;
+            } else {
+                return Err(runtime("the Lumen app went away; run this again"));
             }
         } else {
             store.save_config(&config).map_err(runtime)?;

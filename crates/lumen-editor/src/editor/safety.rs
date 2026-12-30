@@ -110,10 +110,14 @@ pub fn interrupted_save(dir: &Path) -> Option<Option<Interrupted>> {
     if !name.starts_with("save-") {
         return None;
     }
-    let Ok(meta) = std::fs::read(dir.join(META)) else {
-        return Some(None);
+    let meta = match std::fs::read(dir.join(META)) {
+        Ok(meta) => meta,
+        // The save never got as far as the file.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Some(None),
+        Err(_) => return None,
     };
     let meta: Meta = serde_json::from_slice(&meta).ok()?;
+    // lossy-read: a file that is gone or out of reach differs from both texts, so the old is offered.
     let disk_hash = std::fs::read(&meta.target)
         .map(|bytes| hash_bytes(&bytes))
         .unwrap_or_default();

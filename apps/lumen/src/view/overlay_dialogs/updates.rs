@@ -264,63 +264,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
     let panel_w = (width - 48.0).clamp(320.0, 500.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
     let status = state.update_status().clone();
-    let (label, heading, body, url, outcome_color) = match &status {
-        UpdateStatus::Available {
-            current,
-            latest,
-            url,
-        } => (
-            tr("overlay.update.title"),
-            tr_args(
-                "overlay.update.available_heading",
-                &[("latest", Arg::Str(latest))],
-            ),
-            tr_args(
-                "overlay.update.body",
-                &[("current", Arg::Str(current)), ("latest", Arg::Str(latest))],
-            ),
-            Some(url.clone()),
-            fg_text(),
-        ),
-        UpdateStatus::UpToDate { latest, .. } => (
-            tr("overlay.update.title"),
-            tr("overlay.update.up_to_date"),
-            tr_args(
-                "overlay.update.up_to_date_body",
-                &[("latest", Arg::Str(latest))],
-            ),
-            None,
-            green(),
-        ),
-        UpdateStatus::Checking => (
-            tr("overlay.update.title"),
-            tr("overlay.update.checking"),
-            tr("overlay.update.checking_body"),
-            None,
-            fg_text(),
-        ),
-        UpdateStatus::Failed(message) => (
-            tr("overlay.update.title"),
-            tr("overlay.update.failed_heading"),
-            message.clone(),
-            None,
-            red(),
-        ),
-        UpdateStatus::NoChannel => (
-            tr("overlay.update.title"),
-            tr("overlay.update.no_channel"),
-            tr("overlay.update.no_channel_body"),
-            None,
-            yellow(),
-        ),
-        UpdateStatus::Idle => (
-            tr("overlay.update.title"),
-            tr("overlay.update.idle"),
-            tr("overlay.update.idle_body"),
-            None,
-            fg_text(),
-        ),
-    };
+    let (label, heading, body, url, outcome_color) = status_texts(&status);
     let (body_el, body_h) = wrapped_lines(&body, FS_BODY, muted(), inner_w, LINE_H_BODY);
     let url_h = if url.is_some() {
         LINE_H_SMALL + 8.0
@@ -330,34 +274,8 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
     // Platform extras: how the release is vouched for, the download stage and the release notes.
     let stage = state.update_stage().clone();
     let available = matches!(status, UpdateStatus::Available { .. });
-    let assurance_line = state
-        .update_assurance()
-        .filter(|_| available)
-        .map(|assurance| {
-            use crate::state::Assurance;
-            match assurance {
-                Assurance::Signed => (tr("platform.update.assurance_signed"), green()),
-                Assurance::Checksum => (tr("platform.update.assurance_checksum"), yellow()),
-                Assurance::None => (tr("platform.update.assurance_none"), yellow()),
-            }
-        });
-    let stage_line: Option<(String, Color)> = match &stage {
-        UpdateStage::None => None,
-        UpdateStage::Downloading => Some((
-            tr_args(
-                "platform.update.stage_downloading",
-                &[(
-                    "percent",
-                    Arg::Str(&state.update_percent().unwrap_or(0).to_string()),
-                )],
-            ),
-            fg_text(),
-        )),
-        UpdateStage::Ready => Some((tr("platform.update.stage_ready"), green())),
-        UpdateStage::Installing => Some((tr("platform.update.stage_installing"), fg_text())),
-        UpdateStage::Blocked(message) => Some((message.clone(), yellow())),
-        UpdateStage::Failed(message) => Some((message.clone(), red())),
-    };
+    let assurance_line = assurance_line(state, available);
+    let stage_line = stage_line(state);
     let notes_text = state
         .update_notes()
         .filter(|notes| available && !notes.trim().is_empty())
@@ -444,6 +362,123 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
             .child(notes_col);
     }
     content = content.child(spacer());
+    let buttons = update_buttons(state, &stage, available, &body);
+    content = content.child(footer_row(inner_w, buttons));
+    let panel = dialog_surface("update.dialog")
+        .padding(Edges::all(PANEL_PAD))
+        .gap(0.0)
+        .child(content);
+    modal_frame(
+        "update.scrim",
+        &label,
+        panel,
+        panel_w,
+        panel_h,
+        width,
+        height,
+        |s: &mut State| s.close_update_dialog(),
+    )
+}
+
+/// Dialog title, heading, explanation, address and heading colour of a check result.
+fn status_texts(status: &UpdateStatus) -> (String, String, String, Option<String>, Color) {
+    match &status {
+        UpdateStatus::Available {
+            current,
+            latest,
+            url,
+        } => (
+            tr("overlay.update.title"),
+            tr_args(
+                "overlay.update.available_heading",
+                &[("latest", Arg::Str(latest))],
+            ),
+            tr_args(
+                "overlay.update.body",
+                &[("current", Arg::Str(current)), ("latest", Arg::Str(latest))],
+            ),
+            Some(url.clone()),
+            fg_text(),
+        ),
+        UpdateStatus::UpToDate { latest, .. } => (
+            tr("overlay.update.title"),
+            tr("overlay.update.up_to_date"),
+            tr_args(
+                "overlay.update.up_to_date_body",
+                &[("latest", Arg::Str(latest))],
+            ),
+            None,
+            green(),
+        ),
+        UpdateStatus::Checking => (
+            tr("overlay.update.title"),
+            tr("overlay.update.checking"),
+            tr("overlay.update.checking_body"),
+            None,
+            fg_text(),
+        ),
+        UpdateStatus::Failed(message) => (
+            tr("overlay.update.title"),
+            tr("overlay.update.failed_heading"),
+            message.clone(),
+            None,
+            red(),
+        ),
+        UpdateStatus::NoChannel => (
+            tr("overlay.update.title"),
+            tr("overlay.update.no_channel"),
+            tr("overlay.update.no_channel_body"),
+            None,
+            yellow(),
+        ),
+        UpdateStatus::Idle => (
+            tr("overlay.update.title"),
+            tr("overlay.update.idle"),
+            tr("overlay.update.idle_body"),
+            None,
+            fg_text(),
+        ),
+    }
+}
+
+/// How the release is vouched for.
+fn assurance_line(state: &State, available: bool) -> Option<(String, Color)> {
+    state
+        .update_assurance()
+        .filter(|_| available)
+        .map(|assurance| {
+            use crate::state::Assurance;
+            match assurance {
+                Assurance::Signed => (tr("platform.update.assurance_signed"), green()),
+                Assurance::Checksum => (tr("platform.update.assurance_checksum"), yellow()),
+                Assurance::None => (tr("platform.update.assurance_none"), yellow()),
+            }
+        })
+}
+
+/// Where the download or installation stands.
+fn stage_line(state: &State) -> Option<(String, Color)> {
+    let stage = state.update_stage().clone();
+    match &stage {
+        UpdateStage::None => None,
+        UpdateStage::Downloading => Some((
+            tr_args(
+                "platform.update.stage_downloading",
+                &[(
+                    "percent",
+                    Arg::Str(&state.update_percent().unwrap_or(0).to_string()),
+                )],
+            ),
+            fg_text(),
+        )),
+        UpdateStage::Ready => Some((tr("platform.update.stage_ready"), green())),
+        UpdateStage::Installing => Some((tr("platform.update.stage_installing"), fg_text())),
+        UpdateStage::Blocked(message) => Some((message.clone(), yellow())),
+        UpdateStage::Failed(message) => Some((message.clone(), red())),
+    }
+}
+
+fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &str) -> Vec<El> {
     let notes_label = tr("overlay.update.release_notes");
     let busy = matches!(
         stage,
@@ -470,7 +505,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
             |s: &mut State| s.update_open_release_notes(),
         ));
     }
-    if let Some(pane) = crate::state::i18n::referenced_pane(&body) {
+    if let Some(pane) = crate::state::i18n::referenced_pane(body) {
         buttons.push(dialog_button(
             state,
             "update.open_pane",
@@ -487,7 +522,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         && state
             .update_assurance()
             .is_some_and(|a| a != crate::state::Assurance::None);
-    match &stage {
+    match stage {
         UpdateStage::None | UpdateStage::Failed(_) if can_download => buttons.push(dialog_button(
             state,
             "update.download",
@@ -540,19 +575,5 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         false,
         |s: &mut State| s.close_update_dialog(),
     ));
-    content = content.child(footer_row(inner_w, buttons));
-    let panel = dialog_surface("update.dialog")
-        .padding(Edges::all(PANEL_PAD))
-        .gap(0.0)
-        .child(content);
-    modal_frame(
-        "update.scrim",
-        &label,
-        panel,
-        panel_w,
-        panel_h,
-        width,
-        height,
-        |s: &mut State| s.close_update_dialog(),
-    )
+    buttons
 }

@@ -1,6 +1,6 @@
 //! A task's card and the card of its acceptance criteria.
 
-use super::results::cost_text;
+use super::results::cost_short;
 use super::{button_width, pill, state_color, state_label};
 use crate::state::{
     OrchestrationSpend, OrchestrationTask as Task, localized_error, orchestration_out_of_budget,
@@ -47,7 +47,7 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
     for dispatch in &task.dispatches {
         spend.add(dispatch);
     }
-    if let Some(cost) = cost_text(spend) {
+    if let Some(cost) = cost_short(spend) {
         meta = format!("{meta} · {cost}");
     }
     let detail = task

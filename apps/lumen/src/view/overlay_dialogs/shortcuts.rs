@@ -67,6 +67,59 @@ pub(super) fn shortcuts_overlay(
         )
         .on_press(|_s: &mut State| {});
 
+    let (chips, chips_h) = category_chips(state, sheet, &categories, inner_w);
+    let footer_h = 32.0;
+    // Title row, search, chips, list, footer: four 12px gaps and the panel chrome.
+    let list_h =
+        (panel_h - 2.0 * PANEL_PAD - 2.0 - 26.0 - search_h - chips_h - footer_h - 4.0 * DIALOG_GAP)
+            .max(80.0);
+    let list = shortcut_list(state, sheet, (&groups, &label), (inner_w, list_h));
+    let hint = tr("overlay.sheet.hint");
+    let footer = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(footer_h))
+        .align(Align::Center)
+        .gap(SPACE_MD)
+        .child(fixed_label(&hint, FS_TINY, dim(), LINE_H_SMALL))
+        .child(spacer())
+        .child(dialog_button(
+            state,
+            "sheet.close.footer",
+            &tr("overlay.action.close"),
+            ButtonTone::Outline,
+            false,
+            |s: &mut State| s.close_shortcuts_sheet(),
+        ));
+
+    let panel = dialog_surface("sheet.dialog")
+        .padding(Edges::all(PANEL_PAD))
+        .gap(DIALOG_GAP)
+        .radius(RADIUS_NONE)
+        .child(header)
+        .child(search)
+        .child(chips)
+        .child(list)
+        .child(footer);
+    crate::view::widgets::DialogScaffold::new(
+        "sheet.scrim",
+        &label,
+        panel,
+        panel_w,
+        panel_h,
+        width,
+        height,
+    )
+    .right_sheet()
+    .on_scrim(|s: &mut State| s.close_shortcuts_sheet())
+    .build()
+}
+
+/// The category filters, wrapped onto as many lines as they need, with their height.
+fn category_chips(
+    state: &State,
+    sheet: &ShortcutsSheet,
+    categories: &[String],
+    inner_w: f32,
+) -> (El, f32) {
     // Chips are as wide as their labels and wrap onto further lines.
     let mut chip_lines: Vec<Vec<El>> = vec![Vec::new()];
     let mut used = 0.0_f32;
@@ -123,17 +176,22 @@ pub(super) fn shortcuts_overlay(
                 .children(line)
         }));
 
-    let footer_h = 32.0;
-    // Title row, search, chips, list, footer: four 12px gaps and the panel chrome.
-    let list_h =
-        (panel_h - 2.0 * PANEL_PAD - 2.0 - 26.0 - search_h - chips_h - footer_h - 4.0 * DIALOG_GAP)
-            .max(80.0);
+    (chips, chips_h)
+}
+
+/// The visible page of headings and shortcuts, with its scroll thumb.
+fn shortcut_list(
+    state: &State,
+    sheet: &ShortcutsSheet,
+    (groups, label): (&[crate::state::ShortcutGroup], &str),
+    (inner_w, list_h): (f32, f32),
+) -> El {
     let row_h = 26.0;
     let heading_h = 24.0;
     let visible_rows = ((list_h - 8.0) / row_h).floor().max(1.0) as usize;
 
     let mut entries: Vec<(bool, String, String)> = Vec::new();
-    for group in &groups {
+    for group in groups {
         entries.push((true, sheet_text(group.title), String::new()));
         for row in &group.rows {
             let chords = if row.chords.is_empty() {
@@ -149,7 +207,7 @@ pub(super) fn shortcuts_overlay(
     let mut list = col()
         .key("sheet.list")
         .role("list")
-        .label(label.clone())
+        .label(label.to_owned())
         .size(Size::Fixed(inner_w), Size::Fixed(list_h))
         .clip()
         .gap(0.0);
@@ -257,41 +315,5 @@ pub(super) fn shortcuts_overlay(
         }
     }
 
-    let hint = tr("overlay.sheet.hint");
-    let footer = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(footer_h))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(fixed_label(&hint, FS_TINY, dim(), LINE_H_SMALL))
-        .child(spacer())
-        .child(dialog_button(
-            state,
-            "sheet.close.footer",
-            &tr("overlay.action.close"),
-            ButtonTone::Outline,
-            false,
-            |s: &mut State| s.close_shortcuts_sheet(),
-        ));
-
-    let panel = dialog_surface("sheet.dialog")
-        .padding(Edges::all(PANEL_PAD))
-        .gap(DIALOG_GAP)
-        .radius(RADIUS_NONE)
-        .child(header)
-        .child(search)
-        .child(chips)
-        .child(list)
-        .child(footer);
-    crate::view::widgets::DialogScaffold::new(
-        "sheet.scrim",
-        &label,
-        panel,
-        panel_w,
-        panel_h,
-        width,
-        height,
-    )
-    .right_sheet()
-    .on_scrim(|s: &mut State| s.close_shortcuts_sheet())
-    .build()
+    list
 }

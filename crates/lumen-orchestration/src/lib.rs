@@ -38,6 +38,7 @@ pub use model::{
     MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run, RunMeta,
     RunState, SessionRef, SpecVerifier, Spend, Task, TaskSpec, TaskState, Usage, task_name,
 };
+pub use model::{CommandOrigin, command_lines, planner_commands};
 pub use provider::{
     Approve, PERMISSION_WAIT, ProviderHost, ProviderTask, Verdict, set_provider_host,
 };

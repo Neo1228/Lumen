@@ -1,6 +1,7 @@
 //! Running a search: debounce, worker job and result merging.
 
 use super::*;
+use crate::workspace_search::SearchPanel;
 
 /// Whether the query of `options` can be searched for; the error says why not.
 pub(super) fn check_pattern(options: &SearchOptions) -> Result<(), String> {
@@ -23,7 +24,7 @@ impl State {
     /// Run the search for the fields as they are now, cancelling any scan in flight.
     pub fn restart_search(&mut self) {
         self.files.search_panel.scheduled = None;
-        self.cancel_search_job();
+        self.files.search_panel.cancel_search_job();
         let query = self.files.search_panel.query.text().trim().to_owned();
         self.files.search_panel.results.clear();
         self.files.search_panel.collapsed.clear();
@@ -43,7 +44,7 @@ impl State {
     /// [`SEARCH_DEBOUNCE`]. Any scan of the previous query stops now; a further edit pushes the
     /// deadline out, so a burst of keys starts one scan on one thread.
     pub(crate) fn schedule_search_after_edit(&mut self) {
-        self.cancel_search_job();
+        self.files.search_panel.cancel_search_job();
         self.files.search_panel.results.clear();
         self.files.search_panel.collapsed.clear();
         self.files.search_panel.summary = None;
@@ -57,7 +58,7 @@ impl State {
 
     /// Start the scan for the current fields on a worker thread.
     pub(super) fn start_search_scan(&mut self) {
-        let options = self.search_options();
+        let options = self.files.search_panel.search_options();
         self.files.search_panel.bad_pattern = false;
         if let Err(error) = check_pattern(&options) {
             self.report_invalid_pattern(&error);
@@ -102,18 +103,12 @@ impl State {
         ));
     }
 
-    pub(super) fn cancel_search_job(&mut self) {
-        if let Some(job) = self.files.search_panel.job.take() {
-            job.cancel.store(true, Ordering::Relaxed);
-        }
-    }
-
     /// Stop the running scan, keeping the matches that already streamed in.
     pub fn search_cancel(&mut self) {
         let was_running =
             self.files.search_panel.job.is_some() || self.files.search_panel.scheduled.is_some();
         self.files.search_panel.scheduled = None;
-        self.cancel_search_job();
+        self.files.search_panel.cancel_search_job();
         if was_running {
             self.files.search_panel.phase = SearchPhase::Cancelled;
             let matches = self.files.search_panel.match_count();
@@ -289,6 +284,14 @@ pub(super) fn merge_chunk(
         }
         Err(index) => {
             results.insert(index, SearchFileResult { path, matches });
+        }
+    }
+}
+
+impl SearchPanel {
+    pub(super) fn cancel_search_job(&mut self) {
+        if let Some(job) = self.job.take() {
+            job.cancel.store(true, Ordering::Relaxed);
         }
     }
 }

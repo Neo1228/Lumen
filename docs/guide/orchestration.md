@@ -28,7 +28,7 @@ lumen orchestrate status --json
 
 ## Task graph and scheduling
 
-Tasks have a unique `id`, a `prompt`, optional `deps` (which must form a DAG), an optional `agent` program override, `max_retries` and `timeout_secs`. Pending tasks become `ready` when every dependency is `passed`; a failed or cancelled dependency cancels them. Ready tasks are dispatched in insertion order up to `max_concurrent` active tasks. States: `pending`, `ready`, `running`, `verifying`, `review`, `passed`, `failed`, `cancelled`.
+Tasks have a unique `id`, a `prompt`, optional `deps` (which must form a DAG), an optional `agent` program override, `max_retries` and `timeout_secs`. Pending tasks become `ready` when every dependency is `passed`; a failed or cancelled dependency cancels them. Ready tasks are dispatched in insertion order up to `max_concurrent` active tasks. A run that fails starts nothing more: with worktrees being made meanwhile, a task that would have run beside the failing one may never start. States: `pending`, `ready`, `running`, `verifying`, `review`, `passed`, `failed`, `cancelled`.
 
 ## Worktrees and agents
 
@@ -113,6 +113,8 @@ In a plan file, add `spec` to the task. `check` is a command line split at space
 - With `"verify":"session"` the reviewer agent is started afresh to judge those criteria one by one. A criterion it does not approve by number fails. You may still answer first.
 - An approval never replaces a check, and an agent of the run cannot approve a gate with `lumen orchestrate gate`.
 
+Commands that a planning agent put into its plan, or that an agent added with a task, wait for your yes; your settings' own test command and your plan files do not. The app's **Go** is that yes. `run` in a terminal lists them and asks once; without a terminal, pass `--allow-plan-commands` (also on `tick`), else nothing of those tasks starts. Over a running app, approve in its window. An agent can never say yes, also for a run it started itself. An agent's plan names only known or configured agents; your own plan file may name a program by path.
+
 Check commands, including those of `tests` gates, run like an agent's own commands. The [administrator policy](administrator-policy.md) can refuse them, the trusted [hook gates](agent-chat.md) of the repository can deny them (a hook that asks for a person counts as a denial), and they run under the [command sandbox](agent-chat.md) level you chose. A command that cannot be confined does not run.
 
 Each judgement is recorded in the run's [evidence ledger](evidence-and-costs.md). **View evidence** on the Orchestration page opens it.
@@ -142,6 +144,8 @@ At most `max_agents` agents run at once on this computer, over all runs (4, or 2
 A new installation runs workers and reviewers through the provider backends; set `--worker-kind command` to launch the program itself.
 
 ## Who may do what
+
+Settings that decide what runs or who may allow it need a person: the test command, agent programs, arguments and kinds, turning coordinator or terminal approvals on, and raising a limit (tasks at once, agents, retries, depth, timeout, budget). Prompts and lowered limits are free. At a terminal `config` asks you to type a code back; without one pass `--confirm`; while the app runs, its window asks and the command reports that nothing changed yet. A caller recognised as an agent is refused.
 
 Every surface (the command line, MCP, the HTTP API and the app's control endpoint) is held to the same rules.
 

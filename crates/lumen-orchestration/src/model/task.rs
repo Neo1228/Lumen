@@ -102,6 +102,9 @@ pub struct Task {
     pub agent: String,
     #[serde(default)]
     pub gates: Vec<GateSpec>,
+    /// Who wrote the gate commands; see [`super::CommandOrigin`].
+    #[serde(default, skip_serializing_if = "super::CommandOrigin::is_person")]
+    pub command_origin: super::CommandOrigin,
     #[serde(default)]
     pub gate_index: u32,
     #[serde(default = "default_task_retries")]

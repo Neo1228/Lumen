@@ -99,53 +99,7 @@ impl AgentStatusStore {
         now: u64,
     ) {
         if let Some(id) = report.id.as_deref() {
-            let child_state = match report.state {
-                ReportedState::State(ProgramState::Working) => Some(AgentStatusState::Working),
-                ReportedState::State(ProgramState::Blocked) => Some(match report.kind {
-                    Some(kind) if kind.is_turn_scoped() => AgentStatusState::Waiting,
-                    _ => AgentStatusState::Blocked,
-                }),
-                ReportedState::State(ProgramState::Idle) => Some(AgentStatusState::Done),
-                ReportedState::Clear => None,
-                _ => None,
-            };
-            let finish = matches!(
-                report.state,
-                ReportedState::State(ProgramState::Idle | ProgramState::Done | ProgramState::Error)
-                    | ReportedState::Clear
-            );
-            self.records
-                .entry(pane_key.to_owned())
-                .or_default()
-                .children
-                .insert(id.to_owned(), report.clone());
-            if let Some(row) = self.rows.get_mut(pane_key)
-                && let Some(state) = child_state
-            {
-                if finish {
-                    row.payload.subagents.retain(|child| child.id != id);
-                } else if let Some(child) = row
-                    .payload
-                    .subagents
-                    .iter_mut()
-                    .find(|child| child.id == id)
-                {
-                    child.state = state;
-                    child.tool_name = report.title.clone();
-                    child.updated_at = now;
-                } else {
-                    row.payload.subagents.push(SubagentRow {
-                        id: id.to_owned(),
-                        agent_type: report
-                            .app
-                            .clone()
-                            .map(|app| app_agent_type(&app).to_owned()),
-                        state,
-                        tool_name: report.title.clone(),
-                        updated_at: now,
-                    });
-                }
-            }
+            self.apply_child_report(pane_key, id, &report, now);
             return;
         }
         let records = self.records.entry(pane_key.to_owned()).or_default();
@@ -283,6 +237,79 @@ impl AgentStatusStore {
             }
             return;
         }
+        self.open_program_row(pane_key, &report, projected, facet, now);
+    }
+
+    /// A report about one child of the pane's program.
+    fn apply_child_report(
+        &mut self,
+        pane_key: &str,
+        id: &str,
+        report: &ProgramStatusReport,
+        now: u64,
+    ) {
+        let child_state = match report.state {
+            ReportedState::State(ProgramState::Working) => Some(AgentStatusState::Working),
+            ReportedState::State(ProgramState::Blocked) => Some(match report.kind {
+                Some(kind) if kind.is_turn_scoped() => AgentStatusState::Waiting,
+                _ => AgentStatusState::Blocked,
+            }),
+            ReportedState::State(ProgramState::Idle) => Some(AgentStatusState::Done),
+            ReportedState::Clear => None,
+            _ => None,
+        };
+        let finish = matches!(
+            report.state,
+            ReportedState::State(ProgramState::Idle | ProgramState::Done | ProgramState::Error)
+                | ReportedState::Clear
+        );
+        self.records
+            .entry(pane_key.to_owned())
+            .or_default()
+            .children
+            .insert(id.to_owned(), report.clone());
+        if let Some(row) = self.rows.get_mut(pane_key)
+            && let Some(state) = child_state
+        {
+            if finish {
+                row.payload.subagents.retain(|child| child.id != id);
+            } else if let Some(child) = row
+                .payload
+                .subagents
+                .iter_mut()
+                .find(|child| child.id == id)
+            {
+                child.state = state;
+                child.tool_name = report.title.clone();
+                child.updated_at = now;
+            } else {
+                row.payload.subagents.push(SubagentRow {
+                    id: id.to_owned(),
+                    agent_type: report
+                        .app
+                        .clone()
+                        .map(|app| app_agent_type(&app).to_owned()),
+                    state,
+                    tool_name: report.title.clone(),
+                    updated_at: now,
+                });
+            }
+        }
+    }
+
+    fn open_program_row(
+        &mut self,
+        pane_key: &str,
+        report: &ProgramStatusReport,
+        (projected_state, session_boundary, outcome): (
+            AgentStatusState,
+            bool,
+            Option<AgentOutcome>,
+        ),
+        facet: ProgramStatusFacet,
+        now: u64,
+    ) {
+        let now_working = report.state == ReportedState::State(ProgramState::Working);
         // No row yet: an OSC report creates one.
         let mut payload = StatusPayload {
             state: Some(projected_state),

@@ -264,105 +264,20 @@ fn scan_line(line: &str, fam: Family) -> Option<(String, SymbolKind)> {
         return None;
     }
     let text = strip_modifiers(trimmed);
-    if fam == Family::Rust {
-        for (keyword, kind) in [
-            ("fn ", SymbolKind::Function),
-            ("struct ", SymbolKind::Struct),
-            ("enum ", SymbolKind::Enum),
-            ("trait ", SymbolKind::Trait),
-            ("impl ", SymbolKind::Struct),
-            ("mod ", SymbolKind::Module),
-            ("const ", SymbolKind::Constant),
-            ("static ", SymbolKind::Constant),
-            ("type ", SymbolKind::Type),
-            ("macro_rules! ", SymbolKind::Function),
-        ] {
-            if keyword == "impl " {
-                if let Some(rest) = text.strip_prefix(keyword) {
-                    let head = rest.split(" where ").next().unwrap_or(rest).trim();
-                    let head = head.split('{').next().unwrap_or(head).trim();
-                    let name = head
-                        .split(" for ")
-                        .next()
-                        .unwrap_or(head)
-                        .trim_start_matches('<')
-                        .split('<')
-                        .next()
-                        .unwrap_or(head);
-                    if !name.is_empty() {
-                        return Some((name.trim().to_owned(), SymbolKind::Struct));
-                    }
-                }
-                continue;
-            }
-            if let Some(name) = name_after(text, keyword) {
-                return Some((name.to_owned(), kind));
-            }
-        }
+    if fam == Family::Rust
+        && let Some(symbol) = rust_declaration(text)
+    {
+        return Some(symbol);
     }
-    if fam == Family::Script {
-        for (keyword, kind) in [
-            ("function ", SymbolKind::Function),
-            ("function* ", SymbolKind::Function),
-            ("class ", SymbolKind::Class),
-            ("interface ", SymbolKind::Interface),
-            ("type ", SymbolKind::Type),
-            ("enum ", SymbolKind::Enum),
-            ("struct ", SymbolKind::Struct),
-            ("trait ", SymbolKind::Trait),
-            ("const ", SymbolKind::Constant),
-            ("let ", SymbolKind::Variable),
-            ("var ", SymbolKind::Variable),
-            ("def ", SymbolKind::Function),
-            ("fn ", SymbolKind::Function),
-            ("func ", SymbolKind::Function),
-        ] {
-            if let Some((name, after)) = split_name(text, keyword) {
-                let after = after.trim_start();
-                let is_function = kind == SymbolKind::Function
-                    || after.starts_with("= (")
-                    || after.starts_with("= async")
-                    || after.starts_with("= function");
-                let kind = if is_function && kind == SymbolKind::Variable {
-                    SymbolKind::Function
-                } else {
-                    kind
-                };
-                return Some((name.to_owned(), kind));
-            }
-        }
+    if fam == Family::Script
+        && let Some(symbol) = script_declaration(text)
+    {
+        return Some(symbol);
     }
-    if fam == Family::Go {
-        if let Some(rest) = text.strip_prefix("func ") {
-            let rest = rest.trim_start();
-            let rest = if rest.starts_with('(') {
-                rest.split_once(')')
-                    .map_or(rest, |(_, after)| after.trim_start())
-            } else {
-                rest
-            };
-            let name = identifier_prefix(rest);
-            if !name.is_empty() {
-                let kind = if text
-                    .strip_prefix("func ")
-                    .is_some_and(|r| r.starts_with('('))
-                {
-                    SymbolKind::Method
-                } else {
-                    SymbolKind::Function
-                };
-                return Some((name.to_owned(), kind));
-            }
-        }
-        for (keyword, kind) in [
-            ("type ", SymbolKind::Type),
-            ("var ", SymbolKind::Variable),
-            ("const ", SymbolKind::Constant),
-        ] {
-            if let Some(name) = name_after(text, keyword) {
-                return Some((name.to_owned(), kind));
-            }
-        }
+    if fam == Family::Go
+        && let Some(symbol) = go_declaration(text)
+    {
+        return Some(symbol);
     }
     if matches!(fam, Family::Java | Family::Brace | Family::Other) {
         for (keyword, kind) in [
@@ -419,6 +334,115 @@ fn scan_line(line: &str, fam: Family) -> Option<(String, SymbolKind)> {
                 .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '-' || ch == '.')
         {
             return Some((key.to_owned(), SymbolKind::Key));
+        }
+    }
+    None
+}
+
+/// A Rust item, `impl` blocks by their type.
+fn rust_declaration(text: &str) -> Option<(String, SymbolKind)> {
+    for (keyword, kind) in [
+        ("fn ", SymbolKind::Function),
+        ("struct ", SymbolKind::Struct),
+        ("enum ", SymbolKind::Enum),
+        ("trait ", SymbolKind::Trait),
+        ("impl ", SymbolKind::Struct),
+        ("mod ", SymbolKind::Module),
+        ("const ", SymbolKind::Constant),
+        ("static ", SymbolKind::Constant),
+        ("type ", SymbolKind::Type),
+        ("macro_rules! ", SymbolKind::Function),
+    ] {
+        if keyword == "impl " {
+            if let Some(rest) = text.strip_prefix(keyword) {
+                let head = rest.split(" where ").next().unwrap_or(rest).trim();
+                let head = head.split('{').next().unwrap_or(head).trim();
+                let name = head
+                    .split(" for ")
+                    .next()
+                    .unwrap_or(head)
+                    .trim_start_matches('<')
+                    .split('<')
+                    .next()
+                    .unwrap_or(head);
+                if !name.is_empty() {
+                    return Some((name.trim().to_owned(), SymbolKind::Struct));
+                }
+            }
+            continue;
+        }
+        if let Some(name) = name_after(text, keyword) {
+            return Some((name.to_owned(), kind));
+        }
+    }
+    None
+}
+
+/// A JavaScript or TypeScript declaration.
+fn script_declaration(text: &str) -> Option<(String, SymbolKind)> {
+    for (keyword, kind) in [
+        ("function ", SymbolKind::Function),
+        ("function* ", SymbolKind::Function),
+        ("class ", SymbolKind::Class),
+        ("interface ", SymbolKind::Interface),
+        ("type ", SymbolKind::Type),
+        ("enum ", SymbolKind::Enum),
+        ("struct ", SymbolKind::Struct),
+        ("trait ", SymbolKind::Trait),
+        ("const ", SymbolKind::Constant),
+        ("let ", SymbolKind::Variable),
+        ("var ", SymbolKind::Variable),
+        ("def ", SymbolKind::Function),
+        ("fn ", SymbolKind::Function),
+        ("func ", SymbolKind::Function),
+    ] {
+        if let Some((name, after)) = split_name(text, keyword) {
+            let after = after.trim_start();
+            let is_function = kind == SymbolKind::Function
+                || after.starts_with("= (")
+                || after.starts_with("= async")
+                || after.starts_with("= function");
+            let kind = if is_function && kind == SymbolKind::Variable {
+                SymbolKind::Function
+            } else {
+                kind
+            };
+            return Some((name.to_owned(), kind));
+        }
+    }
+    None
+}
+
+/// A Go function, method, type or binding.
+fn go_declaration(text: &str) -> Option<(String, SymbolKind)> {
+    if let Some(rest) = text.strip_prefix("func ") {
+        let rest = rest.trim_start();
+        let rest = if rest.starts_with('(') {
+            rest.split_once(')')
+                .map_or(rest, |(_, after)| after.trim_start())
+        } else {
+            rest
+        };
+        let name = identifier_prefix(rest);
+        if !name.is_empty() {
+            let kind = if text
+                .strip_prefix("func ")
+                .is_some_and(|r| r.starts_with('('))
+            {
+                SymbolKind::Method
+            } else {
+                SymbolKind::Function
+            };
+            return Some((name.to_owned(), kind));
+        }
+    }
+    for (keyword, kind) in [
+        ("type ", SymbolKind::Type),
+        ("var ", SymbolKind::Variable),
+        ("const ", SymbolKind::Constant),
+    ] {
+        if let Some(name) = name_after(text, keyword) {
+            return Some((name.to_owned(), kind));
         }
     }
     None

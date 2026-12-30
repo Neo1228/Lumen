@@ -30,10 +30,11 @@ mod filters;
 mod pagination;
 mod row_menu;
 mod table;
+use crate::view::widgets::text_line;
 use filters::{filters_popover, query_box, scope_label, scope_menu};
 use pagination::{failure_row, pagination_bar};
 use row_menu::{row_menu, start_buttons};
-use table::{columns, line, provider_icon, provider_key, tab_kind_key, task_row};
+use table::{columns, provider_icon, provider_key, tab_kind_key, task_row};
 
 const GUTTER: f32 = 24.0;
 const HEADER_H: f32 = 51.0;
@@ -295,7 +296,7 @@ fn tasks_header(state: &State, main_w: f32, key_prefix: &str) -> El {
         })
         .child(spacer())
         .child(if loading {
-            line(tr("forge.loading"), FS_SMALL, muted(), 17.0)
+            text_line(tr("forge.loading"), FS_SMALL, muted(), 17.0)
         } else {
             row().size(Size::Fixed(1.0), Size::Fixed(1.0))
         })
@@ -602,7 +603,7 @@ fn source_notices(state: &State, main_w: f32) -> Vec<El> {
                 .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(El::icon(CIRCLE_ALERT, ICON_MD, muted()))
-                .child(line(shown, FS_BODY - 0.5, muted(), 18.0)),
+                .child(text_line(shown, FS_BODY - 0.5, muted(), 18.0)),
         );
     }
     notices

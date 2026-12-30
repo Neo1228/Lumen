@@ -414,6 +414,10 @@ impl Orchestrator {
         if !graph::may_start(&run, &task, now_secs()) {
             return Ok(false);
         }
+        // Nothing of the task starts while a command of an agent's plan is unseen.
+        if self.hold_for_commands(run_id, &task)? {
+            return Ok(false);
+        }
         // One live process per task: an earlier one has to be gone first.
         if self.live_task(run_id, task_id) || !self.clear_to_start(run_id, &task)? {
             return Ok(false);

@@ -18,7 +18,9 @@ pub(crate) const MAX_RETRIES: u32 = 8;
 pub(crate) const MAX_CRITERIA: usize = 32;
 
 mod agent;
+mod commands;
 mod config;
+mod config_guard;
 mod dispatch;
 mod event;
 mod failure;
@@ -31,6 +33,7 @@ mod task;
 mod usage;
 
 pub use agent::{AgentConfig, AgentKind, AgentRole};
+pub use commands::{CommandOrigin, command_lines, planner_commands};
 pub use config::OrchestrationConfig;
 pub use dispatch::{Dispatch, DispatchKind, DispatchStatus, GateRun};
 pub use event::{Event, apply_event};

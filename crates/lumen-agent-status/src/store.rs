@@ -232,35 +232,10 @@ impl AgentStatusStore {
         }
         let new_state = update.payload.state?;
 
-        let Some(row) = self.rows.get_mut(&pane_key) else {
-            let mut row = AgentStatusRow::new(
-                &pane_key,
-                StatusOrigin::Hook,
-                update.payload.clone(),
-                new_state,
-                now,
-            );
-            row.workspace = update.payload.workspace.clone();
-            self.rows.insert(pane_key.clone(), row);
-            let row = self.rows.get_mut(&pane_key)?;
-            row.turn_open = update.opens_turn;
-            let phase = row.phase();
-            let observed = next_phase(AgentPhase::Rest, phase);
-            let transition = phase_transition(AgentPhase::Rest, observed).and_then(|t| {
-                if new_state == AgentStatusState::Done {
-                    transition_outcome(row.payload.outcome, row.payload.session_boundary)
-                        .or(Some(t))
-                } else {
-                    Some(t)
-                }
-            });
-            if let Some(transition) = transition {
-                let outcome = row.payload.outcome;
-                let row = self.rows.get(&pane_key).cloned()?;
-                self.push_notice(&row, transition, outcome);
-            }
-            return Some(new_state);
-        };
+        if !self.rows.contains_key(&pane_key) {
+            return self.open_hook_row(pane_key, update, new_state, now);
+        }
+        let row = self.rows.get_mut(&pane_key)?;
 
         // Persist identity and prompt across sparse events.
         let previous_prompt = row.payload.prompt.clone();
@@ -373,6 +348,42 @@ impl AgentStatusStore {
         }
         if let Some(transition) = transition {
             self.push_notice(&row_snapshot, transition, outcome);
+        }
+        Some(new_state)
+    }
+
+    /// The first state event of a pane creates its row.
+    fn open_hook_row(
+        &mut self,
+        pane_key: String,
+        update: HookUpdate,
+        new_state: AgentStatusState,
+        now: u64,
+    ) -> Option<AgentStatusState> {
+        let mut row = AgentStatusRow::new(
+            &pane_key,
+            StatusOrigin::Hook,
+            update.payload.clone(),
+            new_state,
+            now,
+        );
+        row.workspace = update.payload.workspace.clone();
+        self.rows.insert(pane_key.clone(), row);
+        let row = self.rows.get_mut(&pane_key)?;
+        row.turn_open = update.opens_turn;
+        let phase = row.phase();
+        let observed = next_phase(AgentPhase::Rest, phase);
+        let transition = phase_transition(AgentPhase::Rest, observed).and_then(|t| {
+            if new_state == AgentStatusState::Done {
+                transition_outcome(row.payload.outcome, row.payload.session_boundary).or(Some(t))
+            } else {
+                Some(t)
+            }
+        });
+        if let Some(transition) = transition {
+            let outcome = row.payload.outcome;
+            let row = self.rows.get(&pane_key).cloned()?;
+            self.push_notice(&row, transition, outcome);
         }
         Some(new_state)
     }

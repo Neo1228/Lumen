@@ -3,6 +3,7 @@
 
 use lumen_common::proc::{GroupState, group_state, machine_id};
 
+use super::commands::HOLD_COMMANDS;
 use super::*;
 
 /// The folder a process would start in has an open review.
@@ -95,6 +96,9 @@ impl Orchestrator {
                     .check_trust(Path::new(&run.meta.workspace), &self.task_cwd(&run, task))
                     .is_ok(),
                 Some(HOLD_PROCESS) => !Self::still_runs(task, |_| true),
+                Some(why) if why.starts_with(HOLD_COMMANDS) => {
+                    task.unapproved_commands(&run.meta.config).is_empty()
+                }
                 Some(graph::WAITING_FOR_ANSWER) => !unanswered(&run, task),
                 _ => false,
             };

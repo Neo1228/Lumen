@@ -141,71 +141,8 @@ impl Vim {
             return;
         }
         let replace = self.mode == Mode::Replace;
-        if let Some(mut digits) = self.insert.awaiting_literal.take() {
-            // `CTRL-V`: the next key literally, or a character code: `065`, `u00e9`, `x41`, `o101`.
-            match key {
-                VimKey::Char(c)
-                    if digits.is_empty()
-                        && !c.is_ascii_digit()
-                        && !matches!(c, 'u' | 'U' | 'x' | 'X' | 'o' | 'O') =>
-                {
-                    self.type_char(c, replace, cx);
-                }
-                VimKey::Char(c) => {
-                    digits.push(c);
-                    let (radix, prefix, max) = match digits.chars().next() {
-                        Some('u') => (16, 1, 4),
-                        Some('U') => (16, 1, 8),
-                        Some('x' | 'X') => (16, 1, 2),
-                        Some('o' | 'O') => (8, 1, 3),
-                        _ => (10, 0, 3),
-                    };
-                    let body = &digits[prefix..];
-                    if body.chars().all(|d| d.is_digit(radix)) {
-                        if body.len() >= max {
-                            if let Some(c) = u32::from_str_radix(body, radix)
-                                .ok()
-                                .and_then(char::from_u32)
-                            {
-                                self.type_char(c, replace, cx);
-                            }
-                        } else {
-                            self.insert.awaiting_literal = Some(digits);
-                        }
-                    } else {
-                        // Not a digit: the code so far, then this key.
-                        let done: String = body[..body.len() - c.len_utf8()].to_owned();
-                        if let Some(code) = u32::from_str_radix(&done, radix)
-                            .ok()
-                            .and_then(char::from_u32)
-                        {
-                            self.type_char(code, replace, cx);
-                        }
-                        self.type_char(c, replace, cx);
-                    }
-                }
-                VimKey::Tab => self.type_char('\t', replace, cx),
-                VimKey::Enter => self.type_char('\r', replace, cx),
-                VimKey::Escape => self.type_char('\u{1b}', replace, cx),
-                other => {
-                    // A code in progress ends at a key that is not part of it.
-                    if !digits.is_empty() {
-                        let prefix = usize::from(!digits.starts_with(|d: char| d.is_ascii_digit()));
-                        let radix = match digits.chars().next() {
-                            Some('u' | 'U' | 'x' | 'X') => 16,
-                            Some('o' | 'O') => 8,
-                            _ => 10,
-                        };
-                        if let Some(code) = u32::from_str_radix(&digits[prefix..], radix)
-                            .ok()
-                            .and_then(char::from_u32)
-                        {
-                            self.type_char(code, replace, cx);
-                        }
-                    }
-                    let _ = other;
-                }
-            }
+        if let Some(digits) = self.insert.awaiting_literal.take() {
+            self.insert_literal(digits, key, replace, cx);
             return;
         }
         match key {
@@ -221,34 +158,7 @@ impl Vim {
                     self.type_char('\t', replace, cx);
                 }
             }
-            VimKey::Enter => {
-                let unit = " ".repeat(self.opts.shift_width());
-                let unit = if self.opts.expandtab {
-                    unit
-                } else {
-                    "\t".into()
-                };
-                let (text, caret) = if self.opts.autoindent {
-                    indent::newline_with_indent(&cx.buf.text, cx.buf.cursor, &unit, false)
-                } else {
-                    ("\n".into(), 1)
-                };
-                // The new line takes the indent of this one even when this one is dropped as empty.
-                self.drop_fresh_indent(cx);
-                let at = cx.buf.cursor;
-                // With autoindent the moved text loses its own leading blanks (`:help 'autoindent'`).
-                if self.opts.autoindent {
-                    let blanks = cx.buf.text[at..].len()
-                        - cx.buf.text[at..].trim_start_matches([' ', '\t']).len();
-                    cx.buf.delete(at..at + blanks);
-                }
-                cx.buf.insert(at, &text);
-                cx.buf.cursor = at + caret;
-                self.insert.typed.push_str(&text);
-                self.insert.fresh_indent = text.len() > 1
-                    && text[1..].chars().all(|c| c == ' ' || c == '\t')
-                    && caret == text.len();
-            }
+            VimKey::Enter => self.insert_newline(cx),
             VimKey::Backspace | VimKey::Ctrl('h') => self.backspace(replace, cx),
             VimKey::Delete => {
                 let at = cx.buf.cursor;
@@ -283,93 +193,11 @@ impl Vim {
                 self.insert_moved();
                 cx.buf.cursor = cx.buf.line_end(cx.buf.cursor);
             }
-            VimKey::Ctrl('w') => {
-                let at = cx.buf.cursor;
-                let start = cx.buf.line_start(at);
-                let text = &cx.buf.text[start..at];
-                let trimmed = text.trim_end_matches([' ', '\t']);
-                let word_start = trimmed
-                    .char_indices()
-                    .rev()
-                    .take_while(|(_, c)| c.is_alphanumeric() || *c == '_')
-                    .last()
-                    .map_or_else(
-                        || trimmed.char_indices().next_back().map_or(0, |(i, _)| i),
-                        |(i, _)| i,
-                    );
-                let from = if at == start {
-                    at.saturating_sub(1)
-                } else {
-                    start + word_start
-                };
-                cx.buf.delete(from..at);
-                cx.buf.cursor = from;
-                let keep = self.insert.typed.len().saturating_sub(at - from);
-                self.insert.typed.truncate(keep);
-            }
-            VimKey::Ctrl('u') => {
-                let at = cx.buf.cursor;
-                let start = cx.buf.line_start(at);
-                let indent_end = cx.buf.first_nonblank(start);
-                // Typed text goes, the indent before it stays.
-                let from = if at > indent_end {
-                    indent_end
-                } else if at == start {
-                    at.saturating_sub(1)
-                } else {
-                    start
-                };
-                cx.buf.delete(from..at);
-                cx.buf.cursor = from;
-                self.insert.typed.clear();
-                self.insert.keys.clear();
-            }
+            VimKey::Ctrl('w') => self.insert_delete_word(cx),
+            VimKey::Ctrl('u') => self.insert_delete_line(cx),
             VimKey::Ctrl('r') => self.insert.awaiting_register = 1,
-            VimKey::Ctrl('t' | 'd') => {
-                // The indent goes to the next multiple of 'shiftwidth', the cursor with it.
-                let start = cx.buf.line_start(cx.buf.cursor);
-                let line = cx.buf.line_text(start).to_owned();
-                let blank = line.len() - line.trim_start_matches([' ', '\t']).len();
-                let sw = self.opts.shift_width();
-                let ts = self.opts.tabstop.max(1);
-                let old = line[..blank].chars().fold(0, |col, c| {
-                    if c == '\t' {
-                        col + ts - col % ts
-                    } else {
-                        col + 1
-                    }
-                });
-                let new = if key == VimKey::Ctrl('t') {
-                    (old / sw + 1) * sw
-                } else {
-                    old.saturating_sub(1) / sw * sw
-                };
-                let indent = super::ops::indent_of(new, self.opts.expandtab, ts);
-                let at = cx.buf.cursor;
-                cx.buf.replace(start..start + blank, &indent);
-                let moved = (at + indent.len()).saturating_sub(blank);
-                cx.buf.cursor = moved.max(start);
-            }
-            VimKey::Ctrl(ch @ ('y' | 'e')) => {
-                // The character at the same column of the line above (below).
-                let at = cx.buf.cursor;
-                let start = cx.buf.line_start(at);
-                let col = cx.buf.column(at);
-                let other = if ch == 'y' {
-                    (start > 0).then(|| cx.buf.line_start(start - 1))
-                } else {
-                    let end = cx.buf.line_end(start);
-                    (end + 1 < cx.buf.len()).then_some(end + 1)
-                };
-                if let Some(other) = other {
-                    let at_col = cx.buf.at_column(other, col);
-                    if at_col < cx.buf.line_end(other)
-                        && let Some(c) = cx.buf.char_at(at_col)
-                    {
-                        self.type_char(c, replace, cx);
-                    }
-                }
-            }
+            VimKey::Ctrl('t' | 'd') => self.insert_shift(key, cx),
+            VimKey::Ctrl(ch @ ('y' | 'e')) => self.insert_from_line(ch, replace, cx),
             VimKey::Ctrl('a' | '@') => {
                 let last = self.regs.text('.').map(str::to_owned).unwrap_or_default();
                 self.type_text(&last, cx);
@@ -388,6 +216,198 @@ impl Vim {
                 self.mode = Mode::Normal;
             }
             _ => {}
+        }
+    }
+
+    /// The key after `CTRL-V`, taken literally or as part of a character code.
+    fn insert_literal(&mut self, mut digits: String, key: VimKey, replace: bool, cx: &mut Cx<'_>) {
+        // `CTRL-V`: the next key literally, or a character code: `065`, `u00e9`, `x41`, `o101`.
+        match key {
+            VimKey::Char(c)
+                if digits.is_empty()
+                    && !c.is_ascii_digit()
+                    && !matches!(c, 'u' | 'U' | 'x' | 'X' | 'o' | 'O') =>
+            {
+                self.type_char(c, replace, cx);
+            }
+            VimKey::Char(c) => {
+                digits.push(c);
+                let (radix, prefix, max) = match digits.chars().next() {
+                    Some('u') => (16, 1, 4),
+                    Some('U') => (16, 1, 8),
+                    Some('x' | 'X') => (16, 1, 2),
+                    Some('o' | 'O') => (8, 1, 3),
+                    _ => (10, 0, 3),
+                };
+                let body = &digits[prefix..];
+                if body.chars().all(|d| d.is_digit(radix)) {
+                    if body.len() >= max {
+                        if let Some(c) = u32::from_str_radix(body, radix)
+                            .ok()
+                            .and_then(char::from_u32)
+                        {
+                            self.type_char(c, replace, cx);
+                        }
+                    } else {
+                        self.insert.awaiting_literal = Some(digits);
+                    }
+                } else {
+                    // Not a digit: the code so far, then this key.
+                    let done: String = body[..body.len() - c.len_utf8()].to_owned();
+                    if let Some(code) = u32::from_str_radix(&done, radix)
+                        .ok()
+                        .and_then(char::from_u32)
+                    {
+                        self.type_char(code, replace, cx);
+                    }
+                    self.type_char(c, replace, cx);
+                }
+            }
+            VimKey::Tab => self.type_char('\t', replace, cx),
+            VimKey::Enter => self.type_char('\r', replace, cx),
+            VimKey::Escape => self.type_char('\u{1b}', replace, cx),
+            other => {
+                // A code in progress ends at a key that is not part of it.
+                if !digits.is_empty() {
+                    let prefix = usize::from(!digits.starts_with(|d: char| d.is_ascii_digit()));
+                    let radix = match digits.chars().next() {
+                        Some('u' | 'U' | 'x' | 'X') => 16,
+                        Some('o' | 'O') => 8,
+                        _ => 10,
+                    };
+                    if let Some(code) = u32::from_str_radix(&digits[prefix..], radix)
+                        .ok()
+                        .and_then(char::from_u32)
+                    {
+                        self.type_char(code, replace, cx);
+                    }
+                }
+                let _ = other;
+            }
+        }
+    }
+
+    /// <CR>: a new line, indented as the options say.
+    fn insert_newline(&mut self, cx: &mut Cx<'_>) {
+        let unit = " ".repeat(self.opts.shift_width());
+        let unit = if self.opts.expandtab {
+            unit
+        } else {
+            "\t".into()
+        };
+        let (text, caret) = if self.opts.autoindent {
+            indent::newline_with_indent(&cx.buf.text, cx.buf.cursor, &unit, false)
+        } else {
+            ("\n".into(), 1)
+        };
+        // The new line takes the indent of this one even when this one is dropped as empty.
+        self.drop_fresh_indent(cx);
+        let at = cx.buf.cursor;
+        // With autoindent the moved text loses its own leading blanks (`:help 'autoindent'`).
+        if self.opts.autoindent {
+            let blanks =
+                cx.buf.text[at..].len() - cx.buf.text[at..].trim_start_matches([' ', '\t']).len();
+            cx.buf.delete(at..at + blanks);
+        }
+        cx.buf.insert(at, &text);
+        cx.buf.cursor = at + caret;
+        self.insert.typed.push_str(&text);
+        self.insert.fresh_indent = text.len() > 1
+            && text[1..].chars().all(|c| c == ' ' || c == '\t')
+            && caret == text.len();
+    }
+
+    /// `CTRL-W`: delete the word before the cursor.
+    fn insert_delete_word(&mut self, cx: &mut Cx<'_>) {
+        let at = cx.buf.cursor;
+        let start = cx.buf.line_start(at);
+        let text = &cx.buf.text[start..at];
+        let trimmed = text.trim_end_matches([' ', '\t']);
+        let word_start = trimmed
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| c.is_alphanumeric() || *c == '_')
+            .last()
+            .map_or_else(
+                || trimmed.char_indices().next_back().map_or(0, |(i, _)| i),
+                |(i, _)| i,
+            );
+        let from = if at == start {
+            at.saturating_sub(1)
+        } else {
+            start + word_start
+        };
+        cx.buf.delete(from..at);
+        cx.buf.cursor = from;
+        let keep = self.insert.typed.len().saturating_sub(at - from);
+        self.insert.typed.truncate(keep);
+    }
+
+    /// `CTRL-U`: delete what was typed on this line.
+    fn insert_delete_line(&mut self, cx: &mut Cx<'_>) {
+        let at = cx.buf.cursor;
+        let start = cx.buf.line_start(at);
+        let indent_end = cx.buf.first_nonblank(start);
+        // Typed text goes, the indent before it stays.
+        let from = if at > indent_end {
+            indent_end
+        } else if at == start {
+            at.saturating_sub(1)
+        } else {
+            start
+        };
+        cx.buf.delete(from..at);
+        cx.buf.cursor = from;
+        self.insert.typed.clear();
+        self.insert.keys.clear();
+    }
+
+    /// `CTRL-T` / `CTRL-D`: one indent more or less.
+    fn insert_shift(&mut self, key: VimKey, cx: &mut Cx<'_>) {
+        // The indent goes to the next multiple of 'shiftwidth', the cursor with it.
+        let start = cx.buf.line_start(cx.buf.cursor);
+        let line = cx.buf.line_text(start).to_owned();
+        let blank = line.len() - line.trim_start_matches([' ', '\t']).len();
+        let sw = self.opts.shift_width();
+        let ts = self.opts.tabstop.max(1);
+        let old = line[..blank].chars().fold(0, |col, c| {
+            if c == '\t' {
+                col + ts - col % ts
+            } else {
+                col + 1
+            }
+        });
+        let new = if key == VimKey::Ctrl('t') {
+            (old / sw + 1) * sw
+        } else {
+            old.saturating_sub(1) / sw * sw
+        };
+        let indent = super::ops::indent_of(new, self.opts.expandtab, ts);
+        let at = cx.buf.cursor;
+        cx.buf.replace(start..start + blank, &indent);
+        let moved = (at + indent.len()).saturating_sub(blank);
+        cx.buf.cursor = moved.max(start);
+    }
+
+    /// `CTRL-Y` / `CTRL-E`: copy the character above or below.
+    fn insert_from_line(&mut self, ch: char, replace: bool, cx: &mut Cx<'_>) {
+        // The character at the same column of the line above (below).
+        let at = cx.buf.cursor;
+        let start = cx.buf.line_start(at);
+        let col = cx.buf.column(at);
+        let other = if ch == 'y' {
+            (start > 0).then(|| cx.buf.line_start(start - 1))
+        } else {
+            let end = cx.buf.line_end(start);
+            (end + 1 < cx.buf.len()).then_some(end + 1)
+        };
+        if let Some(other) = other {
+            let at_col = cx.buf.at_column(other, col);
+            if at_col < cx.buf.line_end(other)
+                && let Some(c) = cx.buf.char_at(at_col)
+            {
+                self.type_char(c, replace, cx);
+            }
         }
     }
 

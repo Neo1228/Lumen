@@ -31,10 +31,11 @@ mod args;
 mod config;
 mod gate;
 mod messages;
+mod plan_commands;
 mod recover;
 mod run;
 mod trust;
-use self::actor::{from_terminal, permit, permit_approval};
+use self::actor::{from_terminal, permit, permit_approval, permit_settings};
 use self::args::{Args, data_dir_of, invalid, runtime};
 use self::config::{cmd_api, cmd_budget, cmd_config, cmd_mcp, cmd_serve};
 use self::gate::{cmd_gate, cmd_permission};
@@ -296,13 +297,13 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(
         rest,
         &["--run", "--timeout", "--poll-ms"],
-        &["--json", "--wait"],
+        &["--json", "--wait", plan_commands::ALLOW],
     )?;
     let target = match args.value("--run") {
         Some(id) => Some(id.to_owned()),
         None => Store::new(dir).latest_run_id().map_err(runtime)?,
     };
-    permit(dir, target.as_deref(), Action::Drive)?;
+    let actor = permit(dir, target.as_deref(), Action::Drive)?;
     let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
     let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
     let requested_run = args.value("--run").map(str::to_owned);
@@ -333,6 +334,9 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     } else {
         let mut orchestrator = Orchestrator::open(dir);
         let run_id = resolve_run_id(&orchestrator, requested_run.as_deref())?;
+        if args.switch(plan_commands::ALLOW) {
+            plan_commands::allow_commands(&mut orchestrator, &run_id, &actor, true, false)?;
+        }
         if args.switch("--wait") {
             orchestrator
                 .drive(&run_id, timeout, poll, false)

@@ -1,5 +1,6 @@
 //! Forge page actions: opening pages, loading tasks and PRs, merge/comment and checks.
 
+use crate::forge_pages::ForgeUi;
 use lumen_core::tabs::TabKind;
 #[cfg(any(test, feature = "test-support"))]
 use lumen_integrations::forge::ForgeTask;
@@ -95,18 +96,6 @@ impl State {
         self.sync_open_tabs();
     }
 
-    pub fn set_tasks_source(&mut self, source: TaskSourceFilter) {
-        self.forge.tasks.source = source;
-    }
-
-    pub fn set_tasks_kind(&mut self, kind: TaskKindFilter) {
-        self.forge.tasks.kind = kind;
-    }
-
-    pub fn set_tasks_state_filter(&mut self, state: TaskStateFilter) {
-        self.forge.tasks.state = state;
-    }
-
     /// Reload every task source off the UI thread. Stale results are ignored by generation.
     pub fn refresh_forge_tasks(&mut self) {
         let generation = self.forge.tasks.generation.wrapping_add(1);
@@ -124,7 +113,7 @@ impl State {
             slot.error = None;
             slot.failed_repos.clear();
         }
-        let state_filter = self.tasks_fetch_state();
+        let state_filter = self.forge.tasks_fetch_state();
         for source in ["github", "gitlab", "linear", "jira"] {
             let repos = repos.clone();
             self.spawn_task(
@@ -507,7 +496,7 @@ impl State {
     }
 
     pub fn cancel_forge_merge(&mut self) {
-        self.forge.pr.confirm_merge = false;
+        self.forge.cancel_forge_merge()
     }
 
     /// Switch the PR/MR page tab; each tab scrolls from its own top.
@@ -523,11 +512,7 @@ impl State {
     }
 
     pub fn cycle_forge_merge_method(&mut self) {
-        self.forge.pr.merge_method = match self.forge.pr.merge_method {
-            MergeMethod::Merge => MergeMethod::Squash,
-            MergeMethod::Squash => MergeMethod::Rebase,
-            MergeMethod::Rebase => MergeMethod::Merge,
-        };
+        self.forge.cycle_forge_merge_method()
     }
 
     /// Post a comment on the open pull/merge request (`/forge comment <text>`).
@@ -608,7 +593,7 @@ impl State {
     }
 
     pub fn close_forge_checks(&mut self) {
-        self.forge.checks.open = false;
+        self.forge.close_forge_checks()
     }
 
     pub fn refresh_forge_checks(&mut self) {
@@ -668,4 +653,34 @@ impl State {
     }
 
     // ---- scrolling ----
+}
+
+impl ForgeUi {
+    pub(crate) fn set_tasks_source(&mut self, source: TaskSourceFilter) {
+        self.tasks.source = source;
+    }
+
+    pub(crate) fn set_tasks_kind(&mut self, kind: TaskKindFilter) {
+        self.tasks.kind = kind;
+    }
+
+    pub(crate) fn set_tasks_state_filter(&mut self, state: TaskStateFilter) {
+        self.tasks.state = state;
+    }
+
+    pub(crate) fn cancel_forge_merge(&mut self) {
+        self.pr.confirm_merge = false;
+    }
+
+    pub(crate) fn cycle_forge_merge_method(&mut self) {
+        self.pr.merge_method = match self.pr.merge_method {
+            MergeMethod::Merge => MergeMethod::Squash,
+            MergeMethod::Squash => MergeMethod::Rebase,
+            MergeMethod::Rebase => MergeMethod::Merge,
+        };
+    }
+
+    pub(crate) fn close_forge_checks(&mut self) {
+        self.checks.open = false;
+    }
 }

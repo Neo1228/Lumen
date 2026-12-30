@@ -110,9 +110,12 @@ fn resume_takes_up_an_interrupted_run() {
 fn a_row_opens_into_its_card() {
     let dir = TestDir::with_prefix("lumen-view-held", "row");
     let mut runtime = runtime_for(held_run(&dir), (1568.0, 1400.0));
-    let card = tr("orchestration.no_dependencies");
+    let card = crate::view::i18n::tr_args(
+        "orchestration.attempts",
+        &[("n", lumen_i18n::Arg::Usize(0))],
+    );
     assert!(!runtime.tree_text().contains(&card));
-    click(&mut runtime, "orchestration.task.first");
+    click(&mut runtime, "orchestration.task.next");
     assert!(runtime.tree_text().contains(&card));
 }
 
@@ -185,7 +188,7 @@ fn apply_and_undo_change_the_files_of_a_real_repository() {
 #[cfg(unix)]
 #[test]
 fn a_run_starts_from_a_typed_goal_after_its_plan_was_edited() {
-    use lumen_framework::{ImeEvent, KeyInput};
+    use lumen_framework::{Chord, ChordKey, ChordMods, KeyInput};
     let dir = TestDir::with_prefix("lumen-view-held", "start");
     let folder = dir.join("work");
     std::fs::create_dir_all(&folder).unwrap();
@@ -194,8 +197,23 @@ fn a_run_starts_from_a_typed_goal_after_its_plan_was_edited() {
     state.orchestration_seed_planner(&folder, plan).unwrap();
     let mut runtime = runtime_for(state, (1568.0, 1400.0));
     assert!(runtime.focus_key_by_key(crate::state::ORCHESTRATION_GOAL_KEY));
-    runtime.input_ime(&ImeEvent::Commit("업로드를 고친다".into()));
-    runtime.input_key(&KeyInput::Enter);
+    runtime.frame(0.0);
+    runtime
+        .state_mut()
+        .on_focus_key(Some(crate::state::ORCHESTRATION_GOAL_KEY));
+    // Typed with an input method; Enter breaks the line and the chord plans.
+    let state = runtime.state_mut();
+    state.handle_key(KeyInput::Preedit("업".into()));
+    state.handle_key(KeyInput::Text("업로드를 고친다".into()));
+    state.handle_key(KeyInput::Enter);
+    state.handle_key(KeyInput::Text("진행 막대도".into()));
+    assert!(state.handle_chord(Chord {
+        key: ChordKey::Enter,
+        mods: ChordMods {
+            cmd: true,
+            ..ChordMods::default()
+        },
+    }));
     lumen_common::testutil::wait_for("the plan", || {
         runtime.state_mut().tick();
         runtime
@@ -215,7 +233,55 @@ fn a_run_starts_from_a_typed_goal_after_its_plan_was_edited() {
         runtime.state().orchestration_view_run().is_some()
     });
     let run = runtime.state().orchestration_view_run().unwrap();
-    assert_eq!(run.meta.goal, "업로드를 고친다");
+    assert_eq!(run.meta.goal, "업로드를 고친다\n진행 막대도");
     assert_eq!(run.tasks.len(), 1);
     assert!(run.tasks[0].id == "b" && run.tasks[0].deps.is_empty());
+}
+
+#[test]
+fn the_budget_of_a_dollar_and_a_half_reads_as_such() {
+    let dir = TestDir::with_prefix("lumen-view-held", "money");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state
+        .orchestration_seed_budget(1_500_000)
+        .expect("saved settings");
+    state.show_settings_anchor(
+        crate::state::SettingsPane::Orchestration,
+        "orchestration-parallel",
+    );
+    assert!(tree(state, 1568.0, 2400.0).contains("$1.50"));
+}
+
+#[test]
+fn a_plan_shows_a_hidden_character_command_and_a_foreign_agent() {
+    let dir = TestDir::with_prefix("lumen-view-held", "plan");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.orchestration_seed_plan();
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    runtime.frame(0.0);
+    let text = runtime.tree_text();
+    assert!(text.contains("U+202E"), "{text}");
+    assert!(text.contains("codex"), "{text}");
+    assert!(text.contains(&tr("chat_agents.risk.delete")));
+    click(&mut runtime, "orchestration.start.remove_command.1.0");
+    runtime.frame(0.0);
+    assert!(!runtime.tree_text().contains("U+202E"));
+}
+
+#[test]
+fn an_agents_commands_wait_on_the_run_page_until_allowed_or_removed() {
+    for answer in ["allow", "remove"] {
+        let dir = TestDir::with_prefix("lumen-view-held", answer);
+        let mut state = held_run(&dir);
+        state
+            .orchestration_seed_agent_commands()
+            .expect("a stored task");
+        let mut runtime = runtime_for(state, (1568.0, 1005.0));
+        assert!(runtime.tree_text().contains("U+202E"));
+        click(&mut runtime, &format!("orchestration.commands.{answer}"));
+        let run = runtime.state().orchestration_view_run().unwrap();
+        assert!(run.unapproved_commands().is_empty(), "{answer}");
+        let kept = !run.task("added").unwrap().gates.is_empty();
+        assert_eq!(kept, answer == "allow");
+    }
 }

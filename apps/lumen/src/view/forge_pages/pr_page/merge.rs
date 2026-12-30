@@ -32,6 +32,7 @@ pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &
             &target.name,
             &format!("{key_prefix}pr.move.{index}"),
             None,
+            !pr.is_busy(),
         );
         button = crate::view::widgets::press::gate(button, !pr.is_busy(), move |s: &mut State| {
             s.forge_tracker_move(index)
@@ -94,6 +95,7 @@ pub(super) fn pr_merge_bar(
                 &tr("common.cancel"),
                 &format!("{key_prefix}pr.cancel"),
                 None,
+                true,
             )
             .on_press(|s: &mut State| s.cancel_forge_merge()),
         );
@@ -132,8 +134,14 @@ pub(super) fn pr_lifecycle_offers(
         }
         room -= w;
         bar = bar.child(
-            header_button(state, &label, &format!("{key_prefix}pr.life.{op:?}"), None)
-                .on_press(move |s: &mut State| s.forge_pr_lifecycle(op)),
+            header_button(
+                state,
+                &label,
+                &format!("{key_prefix}pr.life.{op:?}"),
+                None,
+                true,
+            )
+            .on_press(move |s: &mut State| s.forge_pr_lifecycle(op)),
         );
     }
     bar
@@ -157,7 +165,7 @@ pub(super) fn pr_auto_merge(
                 _ => (tr("forge.pr.auto_merge.enable"), false),
             };
             let key = format!("{key_prefix}pr.auto");
-            let mut button = header_button(state, &label, &key, None);
+            let mut button = header_button(state, &label, &key, None, enabled);
             button = crate::view::widgets::press::gate(button, enabled, |s: &mut State| {
                 s.pr_toggle_auto_merge()
             });

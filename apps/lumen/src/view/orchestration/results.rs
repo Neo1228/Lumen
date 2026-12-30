@@ -5,13 +5,15 @@ use super::{button_width, decision_button};
 use crate::state::{
     ORCHESTRATION_BUDGET_STEP, OrchestrationRun as Run, OrchestrationSpend as Spend,
     OrchestrationTask as Task, orchestration_holds, orchestration_out_of_budget,
+    orchestration_usd as usd,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
+use crate::view::text::text_width_px;
 use crate::view::theme::{
     FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, SPACE_XL, edges, fg_text, muted, over, red, yellow,
 };
-use crate::view::widgets::{paragraph, spacer};
+use crate::view::widgets::{fixed_label, paragraph, spacer};
 use lumen_i18n::Arg;
 
 /// Paths named on one line.
@@ -122,7 +124,13 @@ fn wrapped(lines: &[(String, Color)], width: f32) -> (Vec<El>, f32) {
     (blocks, height)
 }
 
-fn card(key: String, rows: Vec<El>, height: f32, width: f32, border: Color) -> (El, f32) {
+pub(super) fn card(
+    key: String,
+    rows: Vec<El>,
+    height: f32,
+    width: f32,
+    border: Color,
+) -> (El, f32) {
     let height = height + 2.0 * SPACE_LG;
     let card = col()
         .key(key)
@@ -159,12 +167,11 @@ fn review_button(
 }
 
 /// Buttons at the end of a card.
-fn button_row(inner: f32, buttons: Vec<El>) -> El {
+pub(super) fn button_row(inner: f32, buttons: Vec<El>) -> El {
     row()
         .size(Size::Fixed(inner), Size::Fixed(BUTTON_ROW_H))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(spacer())
         .children(buttons)
 }
 
@@ -181,7 +188,7 @@ pub(super) fn result_card(state: &State, run: &Run, task: &Task, width: f32) -> 
     if let Some(range) = range {
         let key = format!("orchestration.result.{}.review", task.id);
         let (button, _) = review_button(state, &key, "orchestration.review.task", range, inner);
-        rows.push(button_row(inner, vec![button]));
+        rows.push(button_row(inner, vec![spacer(), button]));
         height += BUTTON_ROW_H;
     }
     let key = format!("orchestration.result.{}", task.id);
@@ -213,41 +220,47 @@ pub(super) fn held_card(state: &State, run: &Run, task: &Task, width: f32) -> (E
     let accept_w = button_width(&accept, 72.0, inner / 2.0);
     let cancel_w = button_width(&cancel, 72.0, inner - accept_w - SPACE_MD);
     let (yes, no) = (task.id.clone(), task.id.clone());
+    let mut buttons = Vec::new();
+    let mut used = accept_w + cancel_w + SPACE_MD;
     if let Some(range) = task_range(task) {
         let key = format!("orchestration.held.{}.review", task.id);
-        let (button, _) = review_button(state, &key, "orchestration.review.task", range, inner);
-        rows.push(button_row(inner, vec![button]));
+        let (button, w) = review_button(state, &key, "orchestration.review.task", range, inner);
+        used += w + SPACE_MD;
+        buttons.push(button);
+    }
+    // Too narrow for all three: reading gets a row of its own, above the answers.
+    if used > inner && !buttons.is_empty() {
+        let mut first = vec![spacer()];
+        first.append(&mut buttons);
+        rows.push(button_row(inner, first));
         height += BUTTON_ROW_H;
     }
-    rows.push(
-        row()
-            .size(Size::Fixed(inner), Size::Fixed(BUTTON_ROW_H))
-            .gap(SPACE_MD)
-            .align(Align::Center)
-            .child(spacer())
-            .child(decision_button(
-                state,
-                &format!("orchestration.held.{}.cancel", task.id),
-                &cancel,
-                false,
-                cancel_w,
-                move |s: &mut State| s.orchestration_cancel_dependents(&no),
-            ))
-            .child(decision_button(
-                state,
-                &format!("orchestration.held.{}.accept", task.id),
-                &accept,
-                true,
-                accept_w,
-                move |s: &mut State| s.orchestration_decide_gate(&yes, true),
-            )),
-    );
+    let mut line = vec![spacer()];
+    line.append(&mut buttons);
+    line.push(decision_button(
+        state,
+        &format!("orchestration.held.{}.cancel", task.id),
+        &cancel,
+        false,
+        cancel_w,
+        move |s: &mut State| s.orchestration_cancel_dependents(&no),
+    ));
+    line.push(decision_button(
+        state,
+        &format!("orchestration.held.{}.accept", task.id),
+        &accept,
+        true,
+        accept_w,
+        move |s: &mut State| s.orchestration_decide_gate(&yes, true),
+    ));
+    rows.push(button_row(inner, line));
     height += BUTTON_ROW_H;
     let key = format!("orchestration.held.{}", task.id);
     card(key, rows, height, width, yellow())
 }
 
-/// A note with one button at its end.
+/// A note with its one action: on the same line when both fit, else below. Outline, so only a
+/// decision's answer is solid.
 fn action_card(
     state: &State,
     key: &str,
@@ -258,17 +271,23 @@ fn action_card(
     press: impl Fn(&mut State) + 'static,
 ) -> (El, f32) {
     let inner = width - 2.0 * SPACE_XL;
-    let (mut rows, height) = wrapped(lines, inner);
     let button_w = button_width(label, 72.0, inner);
-    rows.push(
-        row()
-            .size(Size::Fixed(inner), Size::Fixed(BUTTON_ROW_H))
-            .align(Align::Center)
-            .child(spacer())
-            .child(decision_button(
-                state, button_key, label, true, button_w, press,
-            )),
-    );
+    let button = decision_button(state, button_key, label, false, button_w, press);
+    if let [(text, color)] = lines
+        && text_width_px(text, FS_SMALL, false) + SPACE_MD + button_w + 4.0 <= inner
+    {
+        let line = button_row(
+            inner,
+            vec![
+                fixed_label(text, FS_SMALL, *color, LINE_H),
+                spacer(),
+                button,
+            ],
+        );
+        return card(key.to_owned(), vec![line], BUTTON_ROW_H, width, t().border);
+    }
+    let (mut rows, height) = wrapped(lines, inner);
+    rows.push(button_row(inner, vec![spacer(), button]));
     card(
         key.to_owned(),
         rows,
@@ -345,7 +364,7 @@ pub(super) fn apply_card(state: &State, width: f32) -> Option<(El, f32)> {
     });
     let inner = width - 2.0 * SPACE_XL;
     let (mut rows, mut height) = wrapped(&lines, inner);
-    let mut buttons = Vec::new();
+    let mut buttons = vec![spacer()];
     if let Some(range) = state.orchestration_preview_range() {
         let key = "orchestration.apply.review";
         let (button, _) = review_button(
@@ -381,7 +400,7 @@ pub(super) fn budget_card(state: &State, run: &Run, width: f32) -> Option<(El, f
     if waiting == 0 {
         return None;
     }
-    let amount = dollars(ORCHESTRATION_BUDGET_STEP);
+    let amount = usd(ORCHESTRATION_BUDGET_STEP);
     let line = tr_args("orchestration.budget.title", &[("n", Arg::Usize(waiting))]);
     Some(action_card(
         state,
@@ -394,15 +413,23 @@ pub(super) fn budget_card(state: &State, run: &Run, width: f32) -> Option<(El, f
     ))
 }
 
-pub(super) fn dollars(microusd: u64) -> String {
-    let cents = microusd.saturating_add(5_000) / 10_000;
-    format!("${}.{:02}", cents / 100, cents % 100)
+/// A row's or card's cost: the figure alone, explained once in the page's header.
+pub(super) fn cost_short(spend: Spend) -> Option<String> {
+    if spend.measured == 0 {
+        return (spend.not_measured > 0).then(|| tr("orchestration.cost.unknown"));
+    }
+    let sign = if spend.not_measured > 0 || spend.incomplete > 0 {
+        '\u{2265}'
+    } else {
+        '\u{2248}'
+    };
+    Some(format!("{sign} {}", usd(spend.cost_microusd)))
 }
 
 /// What the dispatches cost, claiming no more than is known. `None` while nothing has ended.
 pub(super) fn cost_text(spend: Spend) -> Option<String> {
     let assumed = (spend.assumed_microusd > 0).then(|| {
-        let amount = dollars(spend.assumed_microusd);
+        let amount = usd(spend.assumed_microusd);
         tr_args("orchestration.cost.assumed", &[("cost", Arg::Str(&amount))])
     });
     let with = |text: String| match &assumed {
@@ -412,7 +439,7 @@ pub(super) fn cost_text(spend: Spend) -> Option<String> {
     if spend.measured == 0 {
         return (spend.not_measured > 0).then(|| with(tr("orchestration.cost.unknown")));
     }
-    let amount = dollars(spend.cost_microusd);
+    let amount = usd(spend.cost_microusd);
     let cost = ("cost", Arg::Str(&amount));
     Some(with(if spend.not_measured > 0 {
         let n = Arg::Usize(spend.not_measured as usize);

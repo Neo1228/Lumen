@@ -1,5 +1,6 @@
 //! CI log viewer of the Checks panel.
 
+use crate::forge_pages::ForgeUi;
 use lumen_integrations::forge::forge_for_cwd;
 use lumen_terminal::terminal_store::strip_ansi;
 
@@ -29,34 +30,17 @@ impl State {
         self.spawn_task(
             "forge check log",
             move || -> Result<String, String> { forge_for_cwd(&cwd)?.check_log(&cwd, &url) },
-            move |s, result| s.apply_check_log(generation, result),
+            move |s, result| s.forge.apply_check_log(generation, result),
         );
     }
 
-    fn apply_check_log(&mut self, generation: u64, result: Result<String, String>) {
-        if self.forge.checks.log_generation != generation {
-            return;
-        }
-        let Some(log) = self.forge.checks.log.as_mut() else {
-            return;
-        };
-        log.loading = false;
-        match result {
-            Ok(text) => log.lines = text.lines().map(clean_line).collect(),
-            Err(err) => log.error = Some(lumen_i18n::error_text::localize(&err)),
-        }
-    }
-
     pub fn close_check_log(&mut self) {
-        self.forge.checks.log = None;
+        self.forge.close_check_log()
     }
 
     /// Move the log view by `lines`; positive goes toward the start.
     pub fn scroll_check_log(&mut self, lines: isize) {
-        if let Some(log) = self.forge.checks.log.as_mut() {
-            let last = log.lines.len().saturating_sub(1);
-            log.back = log.back.saturating_add_signed(lines).min(last);
-        }
+        self.forge.scroll_check_log(lines)
     }
 }
 
@@ -67,6 +51,34 @@ fn clean_line(line: &str) -> String {
         .chars()
         .filter(|c| !c.is_control())
         .collect()
+}
+
+impl ForgeUi {
+    fn apply_check_log(&mut self, generation: u64, result: Result<String, String>) {
+        if self.checks.log_generation != generation {
+            return;
+        }
+        let Some(log) = self.checks.log.as_mut() else {
+            return;
+        };
+        log.loading = false;
+        match result {
+            Ok(text) => log.lines = text.lines().map(clean_line).collect(),
+            Err(err) => log.error = Some(lumen_i18n::error_text::localize(&err)),
+        }
+    }
+
+    pub(crate) fn close_check_log(&mut self) {
+        self.checks.log = None;
+    }
+
+    /// Move the log view by `lines`; positive goes toward the start.
+    pub(crate) fn scroll_check_log(&mut self, lines: isize) {
+        if let Some(log) = self.checks.log.as_mut() {
+            let last = log.lines.len().saturating_sub(1);
+            log.back = log.back.saturating_add_signed(lines).min(last);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -81,9 +93,11 @@ mod tests {
             loading: true,
             ..CheckLog::default()
         });
-        state.apply_check_log(1, Ok("stale".into()));
+        state.forge.apply_check_log(1, Ok("stale".into()));
         assert!(state.forge.checks.log.as_ref().is_some_and(|l| l.loading));
-        state.apply_check_log(0, Ok("\u{1b}[31mred\u{1b}[0m\nlast".into()));
+        state
+            .forge
+            .apply_check_log(0, Ok("\u{1b}[31mred\u{1b}[0m\nlast".into()));
         state.scroll_check_log(10);
         let log = state.forge.checks.log.clone().unwrap_or_default();
         assert_eq!(log.lines, ["red", "last"]);

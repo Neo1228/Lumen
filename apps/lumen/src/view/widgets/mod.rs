@@ -24,6 +24,7 @@ mod segmented;
 mod spinner;
 mod states;
 pub(in crate::view) mod surfaces;
+pub(in crate::view) mod text_area;
 pub(in crate::view) mod tooltip;
 
 pub(super) use buttons::{

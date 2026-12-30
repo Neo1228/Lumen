@@ -172,7 +172,9 @@ mod tests {
         };
         let needs = at("key=orchestration.needs_you ");
         assert!(needs < at("key=orchestration.permission.p1.allow "));
-        assert!(at("key=orchestration.permission.p1.allow ") < at(&tr("orchestration.task_graph")));
+        assert!(
+            at("key=orchestration.permission.p1.allow ") < at(&tr("orchestration.group.waiting"))
+        );
     }
 
     #[test]

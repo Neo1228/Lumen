@@ -1,18 +1,39 @@
 //! A task as one row, two when the page is narrow. The row opens into the task's card.
 
-use super::results::cost_text;
+use super::results::cost_short;
 use super::{button_width, pill, state_color, state_label};
 use crate::state::{OrchestrationSpend as Spend, OrchestrationTask as Task};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, edges, fg_text, muted, over};
+use crate::view::theme::{
+    FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, SPACE_SM, edges, fg_text, muted, over,
+};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, small_button, spacer};
 use lumen_i18n::Arg;
 
 /// Below this width a row takes two lines.
 const ONE_LINE_W: f32 = 720.0;
 const LINE_H: f32 = 24.0;
+
+/// A span of seconds in the language's own units.
+fn duration_text(secs: u64) -> String {
+    let part = |n: u64| Arg::Usize(usize::try_from(n).unwrap_or(usize::MAX));
+    let (h, m, s) = (secs / 3600, secs % 3600 / 60, secs % 60);
+    if h > 0 {
+        tr_args(
+            "orchestration.duration.hours",
+            &[("h", part(h)), ("m", part(m))],
+        )
+    } else if m > 0 {
+        tr_args(
+            "orchestration.duration.minutes",
+            &[("m", part(m)), ("s", part(s))],
+        )
+    } else {
+        tr_args("orchestration.duration.seconds", &[("s", part(s))])
+    }
+}
 
 /// The task's facts after its title: why it waits, what it changed, how long and what it cost.
 fn facts(state: &State, task: &Task, reason: Option<String>) -> String {
@@ -42,8 +63,8 @@ fn facts(state: &State, task: &Task, reason: Option<String>) -> String {
         warnings,
         silent,
         lines,
-        state.orchestration_age(task),
-        cost_text(spend),
+        state.orchestration_age(task).map(duration_text),
+        cost_short(spend),
     ]
     .into_iter()
     .flatten()
@@ -65,7 +86,8 @@ pub(super) fn task_row(
     } else {
         0.0
     };
-    let main_w = width - if retry { retry_w + SPACE_MD } else { 0.0 };
+    // The retry button sits inside the row's box, beside what opens it.
+    let main_w = width - if retry { retry_w + SPACE_LG } else { 0.0 };
     let inner = main_w - 2.0 * SPACE_LG;
     let status = state_label(task.state);
     let pill_w = button_width(&status, 92.0, (inner / 3.0).max(92.0));
@@ -105,15 +127,13 @@ pub(super) fn task_row(
     } else {
         1.0
     };
-    let height = lines * LINE_H + 2.0 * 6.0;
+    let height = lines * LINE_H + 2.0 * SPACE_SM;
     let mut main = col()
         .key(format!("orchestration.task.{}", task.id))
         .role("button")
         .label(format!("{} {} {status} {facts}", task.id, task.title))
         .size(Size::Fixed(main_w), Size::Fixed(height))
-        .padding(edges(SPACE_LG, 6.0, SPACE_LG, 6.0))
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .padding(edges(SPACE_LG, SPACE_SM, SPACE_LG, SPACE_SM))
         .radius(RADIUS_LG)
         .child(head);
     if lines > 1.0 {
@@ -126,6 +146,9 @@ pub(super) fn task_row(
         .size(Size::Fixed(width), Size::Fixed(height))
         .gap(SPACE_MD)
         .align(Align::Center)
+        .fill(t().card)
+        .border(over(t().border, t().card), 1.0)
+        .radius(RADIUS_LG)
         .child(main);
     if retry {
         let id = task.id.clone();

@@ -177,6 +177,7 @@ pub fn task_from_spec(
         deps: spec.deps.iter().map(|dep| dep.trim().to_owned()).collect(),
         agent: spec.agent.trim().to_owned(),
         gates: spec.gates.clone(),
+        command_origin: crate::model::CommandOrigin::default(),
         gate_index: 0,
         max_retries: spec
             .max_retries
