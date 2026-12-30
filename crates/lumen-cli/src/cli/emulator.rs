@@ -273,13 +273,13 @@ fn input_command(
         "tap" => {
             let x = number(required(parsed, 0, "--x", "x")?, "x")?;
             let y = number(required(parsed, 1, "--y", "y")?, "y")?;
-            emulators.tap(&target, x, y).map_err(emulator_error)?;
+            emulators.tap(target, x, y).map_err(emulator_error)?;
             Ok((json!({ "tapped": [x, y] }), format!("Tapped ({x}, {y})")))
         }
         "type" => {
             let text = positional_or_flag(parsed, 0, "--text")
                 .ok_or_else(|| invalid_argument("text is required"))?;
-            emulators.type_text(&target, text).map_err(emulator_error)?;
+            emulators.type_text(target, text).map_err(emulator_error)?;
             Ok((
                 json!({ "typed": text.chars().count() }),
                 "Typed text".to_owned(),
@@ -289,7 +289,7 @@ fn input_command(
             let raw = required(parsed, 0, "--points", "points")?;
             let points = gesture_points(raw)?;
             emulators
-                .gesture(&target, &points)
+                .gesture(target, &points)
                 .map_err(emulator_error)?;
             Ok((
                 json!({ "points": points.len() }),
@@ -298,13 +298,13 @@ fn input_command(
         }
         "button" => {
             let name = required(parsed, 0, "--name", "name")?;
-            emulators.button(&target, name).map_err(emulator_error)?;
+            emulators.button(target, name).map_err(emulator_error)?;
             Ok((json!({ "button": name }), format!("Pressed {name}")))
         }
         "rotate" => {
             let orientation = required(parsed, 0, "--orientation", "orientation")?;
             emulators
-                .rotate(&target, orientation)
+                .rotate(target, orientation)
                 .map_err(emulator_error)?;
             Ok((
                 json!({ "orientation": orientation }),
@@ -316,7 +316,7 @@ fn input_command(
                 .value("--command")
                 .or_else(|| parsed.positionals.first().map(String::as_str))
                 .ok_or_else(|| invalid_argument("exec requires --command"))?;
-            let output = emulators.exec(&target, command).map_err(emulator_error)?;
+            let output = emulators.exec(target, command).map_err(emulator_error)?;
             Ok((json!(output), output.trim_end().to_owned()))
         }
         other => Err(invalid_argument(format!(
@@ -339,7 +339,7 @@ fn app_command(
                 std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
             let resolved = resolved.to_string_lossy().into_owned();
             emulators
-                .install(&target, &resolved, parsed.has("--reinstall"))
+                .install(target, &resolved, parsed.has("--reinstall"))
                 .map_err(emulator_error)?;
             Ok((
                 json!({ "installed": resolved }),
@@ -349,7 +349,7 @@ fn app_command(
         "launch" => {
             let package = required(parsed, 0, "--package", "package")?;
             emulators
-                .launch(&target, package, parsed.value("--activity"))
+                .launch(target, package, parsed.value("--activity"))
                 .map_err(emulator_error)?;
             Ok((
                 json!({ "launched": package }),
@@ -377,7 +377,7 @@ fn app_command(
                 return Err(invalid_argument("--package is required"));
             }
             emulators
-                .permissions(&target, op, package, permission)
+                .permissions(target, op, package, permission)
                 .map_err(emulator_error)?;
             let text = if op == PermissionOp::Reset {
                 "Reset runtime permissions".to_owned()
