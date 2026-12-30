@@ -1,6 +1,5 @@
 //! A review note on a diff line, and where a repository's saved notes live.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -111,13 +110,6 @@ pub fn load_notes(data_dir: &Path, root: &Path) -> Vec<ReviewNote> {
         .unwrap_or_default()
 }
 
-/// The file's text, or `None` when it is missing, unreadable or larger than `cap`.
 fn read_capped(path: &Path, cap: u64) -> Option<String> {
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(cap + 1)
-        .read_to_string(&mut text)
-        .ok()?;
-    (text.len() as u64 <= cap).then_some(text)
+    String::from_utf8(lumen_common::paths::read_within(path, cap)?).ok()
 }

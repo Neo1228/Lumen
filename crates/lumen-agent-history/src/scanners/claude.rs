@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::model::{ScanLimits, SessionMeta, Source, StoreKind};
 use crate::scanners::{FoundFile, walk_files};
 use crate::util::{
-    content_text, json_lines, parse_iso_secs, prompt_title, read_capped, str_any, str_of,
+    content_text, json_lines, parse_iso_secs, prompt_title, read_prefix, str_any, str_of,
     title_text, u64_of,
 };
 
@@ -29,12 +29,12 @@ pub(crate) fn discover(home: &Path, limits: &ScanLimits) -> Vec<SessionMeta> {
 
 /// Parse one transcript into Lumen messages for import or transcript view.
 pub(crate) fn load(meta: &SessionMeta, limits: &ScanLimits) -> Option<Vec<Msg>> {
-    let bytes = read_capped(&meta.path, limits.max_file_bytes)?;
+    let bytes = read_prefix(&meta.path, limits.max_file_bytes)?;
     Some(messages_from_bytes(&bytes))
 }
 
 fn parse_meta(file: &FoundFile, limits: &ScanLimits) -> Option<SessionMeta> {
-    let bytes = read_capped(&file.path, limits.max_file_bytes)?;
+    let bytes = read_prefix(&file.path, limits.max_file_bytes)?;
     let id = file
         .path
         .file_stem()

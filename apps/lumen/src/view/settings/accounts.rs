@@ -16,6 +16,7 @@ use crate::view::theme::ICON_LG;
 use crate::view::theme::{FS_LABEL, FS_SMALL, SPACE_2XS, SPACE_LG, dim, fg_body, green};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::small_button;
+use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
 
 const ROW_H: f32 = 48.0;
@@ -28,12 +29,6 @@ fn use_slot_w() -> f32 {
     crate::view::settings::fields::status_word_width("settings.active")
         .max(crate::view::settings::fields::status_word_width("settings.use") + 16.0)
         .max(48.0)
-}
-
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow) -> El {

@@ -6,7 +6,7 @@
 //! Beside the queue, `approvals.resolved.json` keeps who answered each request: the first
 //! answer stands, whether it came from the desktop or a phone, and later ones are told so.
 
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
@@ -124,13 +124,7 @@ fn ends_mid_line(path: &Path) -> std::io::Result<bool> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(err) => return Err(err),
     };
-    if file.metadata()?.len() == 0 {
-        return Ok(false);
-    }
-    file.seek(SeekFrom::End(-1))?;
-    let mut last = [0_u8; 1];
-    file.read_exact(&mut last)?;
-    Ok(last[0] != b'\n')
+    lumen_common::fs_atomic::ends_mid_line(&mut file)
 }
 
 /// Take back what was appended after `len`. Call under the lock that covered the append, so

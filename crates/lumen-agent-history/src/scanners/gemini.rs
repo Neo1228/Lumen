@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::model::{ScanLimits, SessionMeta, Source, StoreKind};
 use crate::scanners::walk_files;
 use crate::util::{
-    content_text, json_lines, parse_iso_secs, prompt_title, read_capped, str_of, title_text, u64_of,
+    content_text, json_lines, parse_iso_secs, prompt_title, read_prefix, str_of, title_text, u64_of,
 };
 
 /// Discover Gemini CLI sessions under an explicit home directory.
@@ -31,7 +31,7 @@ pub(crate) fn discover(home: &Path, limits: &ScanLimits) -> Vec<SessionMeta> {
 
 /// Parse a Gemini chat document into Lumen messages.
 pub(crate) fn load(meta: &SessionMeta, limits: &ScanLimits) -> Option<Vec<Msg>> {
-    let bytes = read_capped(&meta.path, limits.max_file_bytes)?;
+    let bytes = read_prefix(&meta.path, limits.max_file_bytes)?;
     let records = records_from_bytes(
         &bytes,
         meta.path.extension().is_some_and(|ext| ext == "jsonl"),
@@ -103,7 +103,7 @@ fn records_from_bytes(bytes: &[u8], jsonl: bool) -> Vec<Value> {
 }
 
 fn parse_meta(path: &Path, modified: u64, limits: &ScanLimits) -> Option<SessionMeta> {
-    let bytes = read_capped(path, limits.max_file_bytes)?;
+    let bytes = read_prefix(path, limits.max_file_bytes)?;
     let jsonl = path.extension().is_some_and(|ext| ext == "jsonl");
     let mut session_id = path
         .file_stem()

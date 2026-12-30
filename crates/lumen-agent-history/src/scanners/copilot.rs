@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::model::{ScanLimits, SessionMeta, Source, StoreKind};
 use crate::scanners::walk_files;
 use crate::util::{
-    at, json_lines, parse_iso_secs, prompt_title, read_capped, str_of, title_text, u64_of,
+    at, json_lines, parse_iso_secs, prompt_title, read_prefix, str_of, title_text, u64_of,
 };
 
 /// Discover Copilot CLI sessions under an explicit home directory.
@@ -26,7 +26,7 @@ pub(crate) fn discover(home: &Path, limits: &ScanLimits) -> Vec<SessionMeta> {
 
 /// Parse a Copilot event log into Lumen messages.
 pub(crate) fn load(meta: &SessionMeta, limits: &ScanLimits) -> Option<Vec<Msg>> {
-    let bytes = read_capped(&meta.path, limits.max_file_bytes)?;
+    let bytes = read_prefix(&meta.path, limits.max_file_bytes)?;
     let mut out = Vec::new();
     for record in json_lines(&bytes) {
         let kind = str_of(&record, "type").unwrap_or("");
@@ -66,7 +66,7 @@ pub(crate) fn load(meta: &SessionMeta, limits: &ScanLimits) -> Option<Vec<Msg>> 
 }
 
 fn parse_meta(path: &Path, modified: u64, limits: &ScanLimits) -> Option<SessionMeta> {
-    let bytes = read_capped(path, limits.max_file_bytes)?;
+    let bytes = read_prefix(path, limits.max_file_bytes)?;
     let dir = path.parent()?;
     let dir_id = dir
         .file_name()
