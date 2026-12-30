@@ -5,6 +5,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -81,6 +82,25 @@ pub fn run_user_shell_bounded(
     command: &str,
     timeout: Duration,
 ) -> Result<(Option<i32>, String, String), String> {
+    run_user_shell(root, command, Until::Timeout(timeout))
+}
+
+/// What ends a command before it ends itself.
+#[derive(Clone, Copy)]
+enum Until<'a> {
+    Timeout(Duration),
+    /// Set by the person. The command and its hooks get `SIGTERM` first.
+    Cancel(&'a AtomicBool),
+}
+
+/// How long a cancelled command has to clean up before it is killed.
+const CANCEL_GRACE: Duration = Duration::from_secs(10);
+
+fn run_user_shell(
+    root: &Path,
+    command: &str,
+    until: Until<'_>,
+) -> Result<(Option<i32>, String, String), String> {
     if root.as_os_str().is_empty() {
         return Err("working directory is empty".to_string());
     }
@@ -102,10 +122,10 @@ pub fn run_user_shell_bounded(
     let child = cmd
         .spawn()
         .map_err(|err| format!("run_command failed to spawn: {err}"))?;
-    finish(child, timeout)
+    finish(child, until)
 }
 
-fn finish(mut child: Child, timeout: Duration) -> Result<(Option<i32>, String, String), String> {
+fn finish(mut child: Child, until: Until<'_>) -> Result<(Option<i32>, String, String), String> {
     #[cfg(unix)]
     let pid = child.id();
     // Windows has no process group to kill: a job ends what the command leaves behind.
@@ -118,20 +138,36 @@ fn finish(mut child: Child, timeout: Duration) -> Result<(Option<i32>, String, S
     };
     let out = PipeReader::start(stdout);
     let err = PipeReader::start(stderr);
-    let deadline = Instant::now() + timeout;
+    let started = Instant::now();
     let end = loop {
-        match child.try_wait() {
-            Ok(Some(done)) => break Ok(done.code()),
-            Ok(None) if Instant::now() < deadline => thread::sleep(WAIT_POLL),
-            // Past the deadline, or the wait failed: take the whole tree.
-            other => {
+        let waited = child.try_wait();
+        if matches!(waited, Ok(None)) {
+            match until {
+                Until::Timeout(limit) if started.elapsed() < limit => {}
+                Until::Cancel(flag) if !flag.load(Ordering::SeqCst) => {}
+                Until::Timeout(_) => {
+                    super::kill_tree(&mut child);
+                    let _ = child.wait();
+                    break Ok(None);
+                }
+                Until::Cancel(_) => {
+                    super::end_child(&mut child, CANCEL_GRACE);
+                    let _ = child.wait();
+                    break Ok(None);
+                }
+            }
+            thread::sleep(WAIT_POLL);
+            continue;
+        }
+        break match waited {
+            Ok(done) => Ok(done.and_then(|status| status.code())),
+            // The wait failed: take the whole tree.
+            Err(err) => {
                 super::kill_tree(&mut child);
                 let _ = child.wait();
-                break other
-                    .map(|_| None)
-                    .map_err(|err| format!("run_command wait failed: {err}"));
+                Err(format!("run_command wait failed: {err}"))
             }
-        }
+        };
     };
     #[cfg(unix)]
     if let Ok(group) = i32::try_from(pid) {
@@ -229,7 +265,24 @@ pub fn run_posix_bounded(
     }
     #[cfg(windows)]
     {
-        windows::run_with_git_sh(cwd, script, timeout)
+        windows::run_with_git_sh(cwd, script, Until::Timeout(timeout))
+    }
+}
+
+/// [`run_posix_bounded`] with no deadline: the command ends itself or `cancel` is set, which
+/// sends it and its hooks `SIGTERM` and gives them time to clean up. No exit code then.
+pub fn run_posix_cancellable(
+    cwd: &Path,
+    script: &str,
+    cancel: &AtomicBool,
+) -> Result<(Option<i32>, String, String), String> {
+    #[cfg(not(windows))]
+    {
+        run_user_shell(cwd, script, Until::Cancel(cancel))
+    }
+    #[cfg(windows)]
+    {
+        windows::run_with_git_sh(cwd, script, Until::Cancel(cancel))
     }
 }
 
@@ -259,7 +312,7 @@ mod windows {
     pub(super) fn run_with_git_sh(
         cwd: &Path,
         script: &str,
-        timeout: Duration,
+        until: super::Until<'_>,
     ) -> Result<(Option<i32>, String, String), String> {
         let path = proc::login_env::var_os("PATH").unwrap_or_default();
         let sh = proc::find_on_path("git", &path)
@@ -291,6 +344,10 @@ mod windows {
                 return Err(format!("could not send the script to sh: {err}"));
             }
         }
+        let timeout = match until {
+            super::Until::Timeout(limit) => limit,
+            super::Until::Cancel(_) => return super::finish(child, until),
+        };
         let captured = proc::capture(
             &mut child,
             CaptureLimits {
