@@ -5,7 +5,10 @@
 //! is uploaded.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
+
+use lumen_core::jobs::{Job, JobPoll};
 
 use lumen_agent_history::{
     ProviderLimits, SearchHit, SearchIndex, SessionMeta, Source, SourcePrefs, UsageReport,
@@ -27,7 +30,7 @@ pub(crate) struct AgentHistoryState {
     pub(crate) prefs: SourcePrefs,
     pub(crate) loaded: bool,
     pub(crate) sessions: Vec<SessionMeta>,
-    pub(crate) index: SearchIndex,
+    pub(crate) index: Arc<SearchIndex>,
     pub(crate) usage: UsageReport,
     pub(crate) limits: Vec<ProviderLimits>,
     /// The rate-limit cache has been read into `limits`.
@@ -41,6 +44,21 @@ pub(crate) struct AgentHistoryState {
     pub(crate) hits: Vec<SearchHit>,
     pub(crate) selected_source: Option<Source>,
     pub(crate) notice: String,
+    /// The scan of the enabled sources running on a worker.
+    scan: Option<Job<Scanned>>,
+    /// A refresh was asked for while `scan` ran: its answer may predate the request.
+    rescan: bool,
+    /// The search running on a worker, with the text it searches for.
+    search: Option<(String, Job<Vec<SearchHit>>)>,
+    /// The index changed while `search` ran.
+    search_stale: bool,
+}
+
+/// What one scan of the enabled sources produced.
+struct Scanned {
+    sessions: Vec<SessionMeta>,
+    index: SearchIndex,
+    usage: UsageReport,
 }
 
 impl State {
@@ -67,15 +85,7 @@ impl State {
         if enabled {
             self.agent_history_refresh();
         } else {
-            self.fleet
-                .agent_history
-                .sessions
-                .retain(|meta| meta.source != source);
-            self.fleet
-                .agent_history
-                .usage
-                .providers
-                .retain(|provider| provider.source != source);
+            self.agent_history_drop_disabled();
             self.agent_history_refresh();
         }
     }
@@ -104,35 +114,130 @@ impl State {
         }
     }
 
-    /// Rescan enabled sources, refresh the bounded search index and usage rollups.
+    /// Rescan enabled sources, refresh the bounded search index and usage rollups, on a worker.
+    /// Asked for during a scan, another one follows it.
     pub fn agent_history_refresh(&mut self) {
+        if self.fleet.agent_history.scan.is_some() {
+            self.fleet.agent_history.rescan = true;
+            return;
+        }
         let Some(home) = self.agent_history_root() else {
             return;
         };
-        let limits = lumen_agent_history::ScanLimits::default();
         let prefs = self.fleet.agent_history.prefs.clone();
-        let sessions = scan(&home, &prefs, &limits);
-        let index = refresh_index(&self.host.data_dir, &sessions, &limits);
-        let usage = scan_usage_cached(&home, &self.host.data_dir, &prefs, &limits);
-        self.fleet.agent_history.sessions = sessions;
-        self.fleet.agent_history.index = index;
-        self.fleet.agent_history.usage = usage;
-        self.agent_history_recompute_hits();
+        let data_dir = self.host.data_dir.clone();
+        self.fleet.agent_history.notice = lumen_i18n::tr("chat_agents.history_cli.reading");
+        self.fleet.agent_history.scan = Some(Job::spawn(lumen_i18n::inherit(move || {
+            let limits = lumen_agent_history::ScanLimits::default();
+            let sessions = scan(&home, &prefs, &limits);
+            let index = refresh_index(&data_dir, &sessions, &limits);
+            let usage = scan_usage_cached(&home, &data_dir, &prefs, &limits);
+            Scanned {
+                sessions,
+                index,
+                usage,
+            }
+        })));
     }
 
-    fn agent_history_recompute_hits(&mut self) {
-        self.fleet.agent_history.hits = self
-            .fleet
-            .agent_history
-            .index
-            .search(&self.fleet.agent_history.query, 24);
+    /// Whether a scan or a search of the agents' history is running.
+    #[must_use]
+    pub const fn agent_history_busy(&self) -> bool {
+        self.fleet.agent_history.scan.is_some() || self.fleet.agent_history.search.is_some()
     }
 
-    /// Set the search text and refresh hits from the index.
+    /// Take the results of a finished scan or search. True when the screen needs a redraw.
+    pub(crate) fn poll_agent_history(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(job) = &self.fleet.agent_history.scan {
+            let done = match job.poll() {
+                JobPoll::Pending => None,
+                JobPoll::Done(scanned) => Some(Some(scanned)),
+                JobPoll::Lost => Some(None),
+            };
+            if let Some(scanned) = done {
+                changed = true;
+                let history = &mut self.fleet.agent_history;
+                history.scan = None;
+                if history.notice == lumen_i18n::tr("chat_agents.history_cli.reading") {
+                    history.notice.clear();
+                }
+                if let Some(scanned) = scanned {
+                    history.sessions = scanned.sessions;
+                    history.index = Arc::new(scanned.index);
+                    history.usage = scanned.usage;
+                    history.search_stale = true;
+                    // A source may have been turned off while the scan read it.
+                    self.agent_history_drop_disabled();
+                }
+                if std::mem::take(&mut self.fleet.agent_history.rescan) {
+                    self.agent_history_refresh();
+                }
+                if self.fleet.agent_history.search.is_none() {
+                    self.agent_history_search();
+                }
+            }
+        }
+        if let Some((asked, job)) = &self.fleet.agent_history.search {
+            let done = match job.poll() {
+                JobPoll::Pending => None,
+                JobPoll::Done(hits) => Some(Some((asked.clone(), hits))),
+                JobPoll::Lost => Some(None),
+            };
+            if let Some(found) = done {
+                changed = true;
+                let history = &mut self.fleet.agent_history;
+                history.search = None;
+                match found {
+                    // An answer for older text or an older index is never shown.
+                    Some((asked, _)) if asked != history.query || history.search_stale => {
+                        self.agent_history_search();
+                    }
+                    Some((_, hits)) => {
+                        history.hits = hits;
+                        self.agent_history_drop_disabled();
+                    }
+                    None => {}
+                }
+            }
+        }
+        changed
+    }
+
+    fn agent_history_drop_disabled(&mut self) {
+        let history = &mut self.fleet.agent_history;
+        let prefs = &history.prefs;
+        history.sessions.retain(|meta| prefs.allows(meta.source));
+        history.hits.retain(|hit| prefs.allows(hit.source));
+        history
+            .usage
+            .providers
+            .retain(|provider| prefs.allows(provider.source));
+    }
+
+    /// Search the index for the current text on a worker. One search runs at a time; the poll
+    /// starts the next when the text or the index changed meanwhile.
+    fn agent_history_search(&mut self) {
+        let history = &mut self.fleet.agent_history;
+        if history.query.trim().is_empty() {
+            history.hits.clear();
+            return;
+        }
+        if history.search.is_some() {
+            return;
+        }
+        history.search_stale = false;
+        let query = history.query.clone();
+        let index = Arc::clone(&history.index);
+        let asked = query.clone();
+        history.search = Some((asked, Job::spawn(move || index.search(&query, 24))));
+    }
+
+    /// Set the search text; the hits follow when the search finishes.
     pub fn set_agent_history_query(&mut self, query: String) {
         self.agent_history_ensure_loaded();
         self.fleet.agent_history.query = query;
-        self.agent_history_recompute_hits();
+        self.agent_history_search();
     }
 
     /// Load preferences and scan opted-in sources when the Usage pane or Stats page opens.

@@ -6,7 +6,9 @@ use fs::*;
 mod events;
 mod git;
 mod workspace;
+pub(crate) use events::Served;
 use events::*;
+use git::GitRead;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -47,12 +49,25 @@ impl State {
         let mut published = Vec::new();
         for call in calls {
             let method = call.method.clone();
-            let reply = self.ipc_dispatch(&method, &call.params);
-            let ok = reply.is_ok();
             lumen_platform::crash::crumb(
                 "ipc",
                 &format!("{} by {}", call.method, call.principal.label),
             );
+            // Git can take seconds: a worker runs it, replies and reports back for the event.
+            if let Some(read) = GitRead::parse(&self.ws.cwd, &method, &call.params) {
+                let job = serve_on_worker(call, move || read.run());
+                self.app.platform.ipc_workers.push(job);
+                continue;
+            }
+            // The process size needs `ps` on some systems.
+            if method == "diagnostics.memory" {
+                let facts = self.memory_facts();
+                let job = serve_on_worker(call, move || facts.reply());
+                self.app.platform.ipc_workers.push(job);
+                continue;
+            }
+            let reply = self.ipc_dispatch(&method, &call.params);
+            let ok = reply.is_ok();
             call.reply(reply);
             published.push((event_topic(&method).to_owned(), method, ok));
         }
@@ -79,6 +94,9 @@ impl State {
         }
         if let Some(reply) = self.ipc_orchestration(method, params) {
             return reply;
+        }
+        if let Some(read) = GitRead::parse(&self.ws.cwd, method, params) {
+            return read.run();
         }
         match method {
             "workspaces.create" => self.ipc_create_workspace(params),
@@ -202,10 +220,6 @@ impl State {
             "fs.list" => self.ipc_fs_list(params),
             "fs.write" => self.ipc_fs_write(params),
             "fs.search" => self.ipc_fs_search(params),
-            "git.status" => self.ipc_git(&["status", "--porcelain=v1", "-b"]),
-            "git.diff" => self.ipc_git_diff(params),
-            "git.branches" => self.ipc_git(&["branch", "-a", "--no-color"]),
-            "git.log" => self.ipc_git_log(params),
             "terminal.list" => Ok(json!({
                 "tabs": self.terminal_tab_info().iter().map(|tab| json!({
                     "title": tab.title, "active": tab.active, "exited": tab.exited,
@@ -457,17 +471,7 @@ impl State {
                 self.clear_toasts();
                 Ok(json!({ "cleared": true }))
             }
-            "diagnostics.memory" => {
-                let rss = process_rss_bytes();
-                Ok(json!({
-                    "pid": std::process::id(),
-                    "rss_bytes": rss,
-                    "sessions": self.chats.sessions.len(),
-                    "pending_approvals": self.pending_approvals().len(),
-                    "pending_io": self.has_pending_io(),
-                    "version": env!("CARGO_PKG_VERSION"),
-                }))
-            }
+            "diagnostics.memory" => self.memory_facts().reply(),
             "window.list" => {
                 let rows: Vec<Value> = crate::window_registry::live_windows(&self.host.data_dir)
                     .into_iter()

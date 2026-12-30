@@ -130,7 +130,7 @@ fn an_oversized_store_is_never_read_into_memory() {
     let started = Instant::now();
     let state = State::new_with_data_dir(data.clone());
     assert!(
-        // A 256 MiB read takes a moment even from cache; the bound only has to separate that from
+        // A 2 GiB read takes a while even from cache; the bound only has to separate that from
         // a startup that stalls, and stays loose because the box may be running 64 tests at once.
         started.elapsed() < Duration::from_secs(30),
         "startup read the whole file"
@@ -140,11 +140,69 @@ fn an_oversized_store_is_never_read_into_memory() {
         "{:?}",
         names(&data)
     );
-    assert!(has_note(&state, "past the 256 MiB"), "{}", state.status);
+    assert!(has_note(&state, "past the 2048 MiB"), "{}", state.status);
     assert!(
         !state.chats.sessions.is_empty(),
         "a clean store was started"
     );
+}
+
+/// Lowers the sensible store size on this thread until dropped.
+struct SmallStore;
+
+impl SmallStore {
+    fn new() -> Self {
+        persist::TEST_SENSIBLE_BYTES.set(Some(16 * 1024));
+        Self
+    }
+}
+
+impl Drop for SmallStore {
+    fn drop(&mut self) {
+        persist::TEST_SENSIBLE_BYTES.set(None);
+    }
+}
+
+#[test]
+fn a_store_past_the_sensible_size_still_loads_from_snapshot_and_from_journal() {
+    let _small = SmallStore::new();
+    let dir = fresh_dir("large-own-store");
+    let data = data_dir(&dir);
+    let mut state = State::new_with_data_dir(data.clone());
+    for round in 0..4 {
+        state.new_session();
+        if let Some(session) = state.active_session_mut() {
+            session.title = format!("large-{round}");
+            session.messages.push(Msg::user("x".repeat(8 * 1024)));
+        }
+        state.save();
+    }
+    let saved: Vec<String> = state.chats.sessions.iter().map(|s| s.id.clone()).collect();
+    drop(state);
+    let size = fs::metadata(data.join("sessions.json")).unwrap().len();
+    assert!(size > 2 * 16 * 1024, "{size}");
+
+    let reloaded = State::new_with_data_dir(data.clone());
+    let ids: Vec<String> = reloaded
+        .chats
+        .sessions
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
+    assert_eq!(ids, saved);
+    drop(reloaded);
+    assert!(!names(&data).iter().any(|name| name.contains(".corrupt-")));
+
+    // The journal's full checkpoint is one line past the sensible size: it is not skipped.
+    fs::remove_file(data.join("sessions.json")).unwrap();
+    let recovered = State::new_with_data_dir(data);
+    let ids: Vec<String> = recovered
+        .chats
+        .sessions
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
+    assert_eq!(ids, saved);
 }
 
 const CHILD_DIR_VAR: &str = "LUMEN_CRASH_TEST_DIR";

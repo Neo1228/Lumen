@@ -28,9 +28,6 @@ pub(super) struct Header {
     pub(super) base: u64,
 }
 
-/// Largest journal line read during normal replay; a larger line is skipped like a torn one.
-const MAX_LINE_BYTES: u64 = super::MAX_STORE_BYTES;
-
 /// Snapshot digest shared by the writer and the loader: the settings part plus the session-list
 /// fingerprint. It names the exact `sessions.json` bytes a journal extends.
 pub(super) fn snapshot_digest(rest_json: &str, list_fingerprint: u64) -> u64 {
@@ -72,7 +69,7 @@ fn skip_line(reader: &mut impl BufRead) -> std::io::Result<bool> {
         let len = available.len();
         skipped = skipped.saturating_add(len as u64);
         reader.consume(len);
-        if skipped > MAX_LINE_BYTES {
+        if skipped > super::store_guard_bytes() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "journal line too long",
@@ -105,14 +102,16 @@ pub(super) fn apply_to_snapshot(
     skip_line(&mut reader).ok()?;
     skip_line(&mut reader).ok()?;
     let mut delta_bytes = 0u64;
+    // Largest line replayed; a larger one is skipped like a torn one.
+    let max_line = super::store_guard_bytes();
     loop {
         let mut line = Vec::new();
-        let mut limited = (&mut reader).take(MAX_LINE_BYTES + 1);
+        let mut limited = (&mut reader).take(max_line + 1);
         let read = limited.read_until(b'\n', &mut line).ok()?;
         if read == 0 {
             break;
         }
-        if line.len() as u64 > MAX_LINE_BYTES {
+        if line.len() as u64 > max_line {
             // Oversized line: skip the rest of it without allocating.
             if !skip_line(&mut reader).unwrap_or(false) {
                 break;
@@ -205,16 +204,11 @@ pub(super) fn checkpoint_payload(rest_json: &str, blobs: Vec<Blob>) -> Option<Re
 /// never overwrites settings another process saved.
 pub(super) fn disk_rest_json(store: &Path, counter: u64) -> Option<String> {
     let file = fs::File::open(store).ok()?;
-    if file.metadata().ok()?.len() > super::MAX_STORE_BYTES {
+    let cap = super::store_guard_bytes();
+    if file.metadata().ok()?.len() > cap {
         return None;
     }
-    let rest = split_store(
-        file.take(super::MAX_STORE_BYTES + 1),
-        256 * 1024,
-        0,
-        |_enabled| true,
-    )
-    .ok()?;
+    let rest = split_store(file.take(cap + 1), 256 * 1024, 0, |_enabled| true).ok()?;
     let mut persisted: Persisted = serde_json::from_slice(&rest).ok()?;
     persisted.sessions.clear();
     let journal = store.with_file_name(lumen_core::paths::SESSIONS_LOG_FILE);
@@ -240,7 +234,7 @@ struct RestDelta {
 
 fn latest_delta_rest(journal: &Path) -> Option<Persisted> {
     let file = fs::File::open(journal).ok()?;
-    let max_line = usize::try_from(MAX_LINE_BYTES).unwrap_or(usize::MAX);
+    let max_line = usize::try_from(super::store_guard_bytes()).unwrap_or(usize::MAX);
     let lines = super::log::ReverseLines::new(file, max_line).ok()?;
     for line in lines {
         let Ok(line) = line else {

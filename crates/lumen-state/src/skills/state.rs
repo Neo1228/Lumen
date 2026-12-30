@@ -36,6 +36,10 @@ pub(crate) struct SkillsState {
     /// Import preview awaiting the trust decision, with its verified archive.
     pub(crate) import_preview: Option<lumen_share::ImportPreview>,
     pub(crate) import_error: Option<String>,
+    /// The preview fetch in flight for the open dialog, by its number; closing clears it, so a
+    /// late answer is dropped.
+    pub(crate) fetching: Option<u64>,
+    pub(crate) fetches: u64,
 }
 
 impl Default for SkillsState {
@@ -62,6 +66,8 @@ impl Default for SkillsState {
             draft_target: None,
             import_preview: None,
             import_error: None,
+            fetching: None,
+            fetches: 0,
         }
     }
 }

@@ -139,9 +139,29 @@ pub(super) struct ExternalRead {
     base: StoreStamp,
 }
 
-/// Largest session store or log read into memory. A bigger file (a runaway writer, a hostile
-/// replacement) is treated as damaged instead of being pulled into RAM.
-pub(crate) const MAX_STORE_BYTES: u64 = 256 * 1024 * 1024;
+/// The size a session store is comfortable at. A larger one still loads; General settings'
+/// history notice asks the person to delete chats at about three quarters of it.
+const SENSIBLE_STORE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Guard against a runaway file (a broken writer, a hostile replacement): a session store or log
+/// past this is never read into memory. Far above [`SENSIBLE_STORE_BYTES`], so a history Lumen
+/// wrote itself is not set aside for having grown.
+pub(crate) const MAX_STORE_BYTES: u64 = 8 * SENSIBLE_STORE_BYTES;
+
+#[cfg(test)]
+thread_local! {
+    /// Stands in for [`SENSIBLE_STORE_BYTES`], so size tests stay small.
+    pub(crate) static TEST_SENSIBLE_BYTES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// [`MAX_STORE_BYTES`], scaled down by a test that set [`TEST_SENSIBLE_BYTES`].
+pub(crate) fn store_guard_bytes() -> u64 {
+    #[cfg(test)]
+    if let Some(sensible) = TEST_SENSIBLE_BYTES.get() {
+        return sensible * (MAX_STORE_BYTES / SENSIBLE_STORE_BYTES);
+    }
+    MAX_STORE_BYTES
+}
 
 /// Why [`read_capped_at`] returned nothing.
 #[derive(Debug)]
@@ -245,7 +265,7 @@ impl State {
                 if let LoadFailure::TooLarge(size) = failure {
                     self.host.note(lumen_i18n::tr_with(
                         "korean.msg.the_session_store_is_mib_past_the_mib_lu",
-                        &[("a1", &(size >> 20)), ("a2", &(MAX_STORE_BYTES >> 20))],
+                        &[("a1", &(size >> 20)), ("a2", &(store_guard_bytes() >> 20))],
                     ));
                 }
                 let aside = quarantine(&self.store.path);
@@ -300,9 +320,9 @@ impl State {
         let rotated = PathBuf::from(format!("{}.1", self.store.log_path.display()));
         let paths = [self.store.log_path.clone(), rotated];
         // Newest lines first, read backwards: a log of tens of MiB costs what its last
-        // checkpoint and the deltas after it cost, and a line past the store cap is skipped
-        // without being held.
-        let max_line = usize::try_from(MAX_STORE_BYTES).unwrap_or(usize::MAX);
+        // checkpoint and the deltas after it cost, and a line past the store guard is skipped
+        // without being held. A full checkpoint of a large store stays well below it.
+        let max_line = usize::try_from(store_guard_bytes()).unwrap_or(usize::MAX);
         for path in &paths {
             let Ok(lines) =
                 fs::File::open(path).and_then(|file| log::ReverseLines::new(file, max_line))

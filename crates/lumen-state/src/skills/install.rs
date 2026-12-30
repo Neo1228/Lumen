@@ -15,6 +15,8 @@ pub(super) fn skills_git(
     timeout: std::time::Duration,
 ) -> Result<Vec<u8>, String> {
     use lumen_common::proc::{CaptureLimits, WaitOutcome, capture};
+    // Blocking: workers call this (update check and update tasks); the synchronous `State`
+    // methods that reach it are used by tests and scene seeding only.
     let mut child = lumen_common::proc::git_command()
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -330,6 +332,7 @@ impl State {
         self.pages.skills.share_path = None;
         self.pages.skills.import_preview = None;
         self.pages.skills.import_error = None;
+        self.pages.skills.fetching = None;
     }
 
     pub fn skills_install_is_open(&self) -> bool {
@@ -340,6 +343,7 @@ impl State {
         self.pages.skills.install_open = false;
         self.pages.skills.import_preview = None;
         self.pages.skills.import_error = None;
+        self.pages.skills.fetching = None;
     }
 
     pub fn skills_install_field(&self) -> &lumen_core::textfield::TextField {
@@ -377,6 +381,7 @@ impl State {
     }
 
     /// Install a skill from a local path or git URL into the workspace `.lumen/skills` root.
+    /// Blocks: tests and scene seeding only; the dialog previews on a worker.
     pub fn skills_install_from(&mut self, source: &str) -> Result<PathBuf, String> {
         self.skills_ensure_disabled();
         let source = source.trim();

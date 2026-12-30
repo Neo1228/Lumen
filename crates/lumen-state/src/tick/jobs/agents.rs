@@ -62,6 +62,15 @@ pub(super) const AGENT_LIMITS: JobSlot = slot(
     false,
 );
 
+pub(super) const AGENT_HISTORY: JobSlot = slot(
+    "agent_history",
+    &["AgentHistoryState.scan", "AgentHistoryState.search"],
+    &["poll_agent_history"],
+    Some(history_pending),
+    poll_agent_history,
+    true,
+);
+
 pub(super) const ORCHESTRATION_RUNS: JobSlot = slot(
     "orchestration_runs",
     &[],
@@ -106,6 +115,14 @@ fn agent_launch_pending(state: &State) -> bool {
 
 fn limits_pending(state: &State) -> bool {
     state.agent_limits_refreshing()
+}
+
+fn history_pending(state: &State) -> bool {
+    state.agent_history_busy()
+}
+
+fn poll_agent_history(state: &mut State) -> bool {
+    state.poll_agent_history()
 }
 
 fn orchestration_pending(state: &State) -> bool {

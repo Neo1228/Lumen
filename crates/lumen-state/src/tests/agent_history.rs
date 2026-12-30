@@ -1,10 +1,78 @@
 //! External agent session history, usage overview, import and resume state.
 
 use std::fs;
+use std::time::{Duration, Instant};
 
 use lumen_agent_history::Source;
 
 use super::support::*;
+
+fn settle(state: &mut crate::State) {
+    state.settle_background_jobs(Duration::from_secs(30));
+}
+
+/// Many transcripts, so reading them is real work.
+fn write_large_home(home: &std::path::Path) {
+    let projects = home.join(".claude/projects/-tmp-repo");
+    fs::create_dir_all(&projects).expect("projects dir");
+    let filler = "cache policy ".repeat(400);
+    for n in 0..300 {
+        let id = format!("22222222-2222-2222-2222-{n:012}");
+        let body = format!(
+            "{{\"type\":\"user\",\"sessionId\":\"{id}\",\"cwd\":\"/tmp/repo\",\"timestamp\":\"2026-12-19T10:00:00Z\",\"message\":{{\"role\":\"user\",\"content\":\"{filler}\"}}}}\n"
+        );
+        fs::write(projects.join(format!("{id}.jsonl")), body).expect("transcript");
+    }
+}
+
+#[test]
+fn opening_the_usage_pane_never_waits_for_the_scan() {
+    let (mut state, dir) = fresh_state("agent-history-slow");
+    let home = dir.join("home");
+    write_large_home(&home);
+    state.agent_history_test_home(home);
+    state.set_agent_history_source(Source::Claude, true);
+    settle(&mut state);
+    let count = state.agent_history_sessions().len();
+    let data_dir = state.host.data_dir.clone();
+    drop(state);
+
+    let mut state = crate::State::new_with_data_dir(data_dir);
+    state.agent_history_test_home(dir.join("home"));
+    lumen_core::jobs::set_worker_start_delay(Duration::from_millis(500));
+    let started = Instant::now();
+    state.open_agent_history();
+    state.set_agent_history_query("cache".to_owned());
+    state.tick();
+    let took = started.elapsed();
+    let busy = state.agent_history_busy();
+    // A refresh asked for during the scan is kept for after it.
+    state.agent_history_refresh();
+    lumen_core::jobs::set_worker_start_delay(Duration::ZERO);
+    assert!(took < Duration::from_millis(50), "{took:?}");
+    assert!(busy);
+    assert!(!state.agent_history_notice().is_empty(), "busy is visible");
+    settle(&mut state);
+    assert!(!state.agent_history_busy());
+    assert_eq!(state.agent_history_sessions().len(), count);
+    assert!(!state.agent_history_hits().is_empty());
+}
+
+#[test]
+fn an_older_search_answer_never_replaces_a_newer_query() {
+    let (mut state, dir) = fresh_state("agent-history-order");
+    let home = dir.join("home");
+    write_fixture_home(&home);
+    state.agent_history_test_home(home);
+    state.set_agent_history_source(Source::Claude, true);
+    settle(&mut state);
+    lumen_core::jobs::set_worker_start_delay(Duration::from_millis(100));
+    state.set_agent_history_query("evicts".to_owned());
+    state.set_agent_history_query("missingterm".to_owned());
+    lumen_core::jobs::set_worker_start_delay(Duration::ZERO);
+    settle(&mut state);
+    assert!(state.agent_history_hits().is_empty());
+}
 
 fn write_fixture_home(home: &std::path::Path) {
     let projects = home.join(".claude/projects/-tmp-repo");
@@ -30,6 +98,7 @@ fn enabling_source_scans_searches_copies_imports_and_persists_prefs() {
     assert!(state.agent_history_sessions().is_empty());
 
     state.set_agent_history_source(Source::Claude, true);
+    settle(&mut state);
     assert_eq!(state.agent_history_sessions().len(), 1);
     let meta = &state.agent_history_sessions()[0];
     assert_eq!(meta.title, "Review the cache policy");
@@ -38,9 +107,11 @@ fn enabling_source_scans_searches_copies_imports_and_persists_prefs() {
     assert_eq!(state.agent_history_usage().events, 1);
 
     state.set_agent_history_query("evicts".to_owned());
+    settle(&mut state);
     assert_eq!(state.agent_history_hits().len(), 1);
     assert_eq!(state.agent_history_hits()[0].source, Source::Claude);
     state.set_agent_history_query("missingterm".to_owned());
+    settle(&mut state);
     assert!(state.agent_history_hits().is_empty());
 
     assert!(state.copy_agent_session_resume(0));
@@ -81,6 +152,7 @@ fn history_page_cli_mode_lists_filters_and_searches_sessions() {
     write_fixture_home(&home);
     state.agent_history_test_home(home);
     state.set_agent_history_source(Source::Claude, true);
+    settle(&mut state);
 
     state.set_history_cli_mode(true);
     assert_eq!(state.history_cli_enabled_sources(), vec![Source::Claude]);
@@ -90,11 +162,13 @@ fn history_page_cli_mode_lists_filters_and_searches_sessions() {
 
     // Typed text searches the CLI sessions, not the chats.
     state.history_set_query("evicts");
+    settle(&mut state);
     assert_eq!(state.history_query(), "evicts");
     let rows = state.history_cli_rows();
     assert_eq!(rows.len(), 1);
     assert!(!rows[0].preview.is_empty());
     state.history_set_query("missingterm");
+    settle(&mut state);
     assert!(state.history_cli_rows().is_empty());
     state.history_clear_query();
 

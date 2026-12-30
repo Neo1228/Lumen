@@ -153,6 +153,8 @@ pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
         agents::ORCHESTRATION_RUNS,
         editor::QUICK_SYMBOL,
         agents::AGENT_STATUS,
+        platform::IPC_WORKERS,
+        agents::AGENT_HISTORY,
     ]
 });
 

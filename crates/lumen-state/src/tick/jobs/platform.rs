@@ -145,6 +145,15 @@ pub(super) const PLATFORM: JobSlot = slot(
     false,
 );
 
+pub(super) const IPC_WORKERS: JobSlot = slot(
+    "ipc_workers",
+    &["PlatformState.ipc_workers"],
+    &["poll_ipc_workers"],
+    Some(ipc_workers_pending),
+    poll_ipc_workers,
+    true,
+);
+
 pub(super) const PERF_NOTICES: JobSlot = slot(
     "perf_notices",
     &["PerfNotices.disk_job"],
@@ -288,6 +297,14 @@ fn platform_pending(state: &State) -> bool {
 
 fn poll_platform(state: &mut State) -> bool {
     state.platform_tick()
+}
+
+fn poll_ipc_workers(state: &mut State) -> bool {
+    state.poll_ipc_workers()
+}
+
+fn ipc_workers_pending(state: &State) -> bool {
+    !state.app.platform.ipc_workers.is_empty()
 }
 
 fn perf_notices_tick(state: &mut State) -> bool {

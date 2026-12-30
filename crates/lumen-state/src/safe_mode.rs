@@ -172,6 +172,9 @@ impl State {
     pub fn close_requested(&mut self) -> bool {
         let approved = self.code.tools.exit.close_approved();
         let allowed = self.allow_close();
+        if allowed {
+            self.orchestration_note_quit();
+        }
         restart().on_close(approved, allowed);
         allowed
     }

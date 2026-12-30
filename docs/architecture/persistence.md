@@ -83,8 +83,8 @@ Older versions are upgraded by `migrate`. Stores written by a newer build are le
 - When a journal header names the loaded snapshot's digest, the parser skips the recovery checkpoint without holding it and replays only the delta lines (patches and whole sessions) into the snapshot.
 - When the header names another snapshot (a crash between snapshot and journal replacement) or the snapshot is damaged, the journal's own checkpoint and deltas recover the state. `sessions.json` is quarantined as `.corrupt-<timestamp>` when unreadable.
 - A legacy `sessions.json` without a journal loads unchanged; the first save writes the snapshot and journal (schema migration from v3/v4 happens on load).
-- Store size cap: `MAX_STORE_BYTES` = 256 MiB.
-- Log fallback reads lines backwards and does not read the whole store text into memory; a journal line over the cap is skipped like a torn one.
+- A large store still loads. The history notice in General settings asks to delete old chats from 200 MiB. Only a file past `MAX_STORE_BYTES` = 2 GiB (a runaway writer or hostile replacement) is never read and is set aside.
+- Log fallback reads lines backwards and does not read the whole store text into memory; a journal line over that guard is skipped like a torn one.
 
 ### Typed errors
 

@@ -123,7 +123,11 @@ pub(in crate::view) fn add_repo_dialog(
             page_foot(
                 state,
                 view,
-                &tr("addrepo.create.button"),
+                &tr(if view.busy {
+                    "newws.creating"
+                } else {
+                    "addrepo.create.button"
+                }),
                 inner,
                 &mut blocks,
             );
