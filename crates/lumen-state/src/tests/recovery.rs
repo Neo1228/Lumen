@@ -157,3 +157,23 @@ fn two_dead_windows_copies_of_one_file_are_both_kept() {
     assert!(copied(&dir, "first window"), "the first copy was lost");
     assert!(copied(&dir, "second window"), "the second copy was lost");
 }
+
+#[test]
+fn a_buffer_that_grew_past_the_limit_keeps_no_older_copy() {
+    let dir = TestDir::with_prefix("lumen-recovery", "large").canonical();
+    fs::create_dir_all(dir.join("workspace")).expect("workspace");
+    fs::write(dir.join("workspace/note.rs"), "old\n").expect("file");
+    let mut state = state_in(&dir);
+    edit_note(&mut state, "small for now\n");
+    assert!(wait_until(|| {
+        state.tick();
+        copied(&dir, "small for now")
+    }));
+    let editor = state.code.editor.as_mut().expect("editor");
+    editor.text = "x".repeat(editor::recovery::MAX_COPY_BYTES + 1);
+    assert!(wait_until(|| {
+        state.tick();
+        !copied(&dir, "small for now")
+    }));
+    state.discard_editor();
+}

@@ -112,6 +112,55 @@ pub fn write_private_steps(target: &Path, contents: &[u8]) -> Result<(), StepErr
     write_steps(target, true, |file| file.write_all(contents))
 }
 
+/// Flush `file` to disk. macOS `sync_all` asks the drive to flush (`F_FULLFSYNC`), which SMB, NFS
+/// and some external disks refuse; a plain `fsync` is used there, as Go and SQLite do.
+///
+/// # Errors
+///
+/// The data could not be flushed. A filesystem that cannot flush at all is not an error: the
+/// write itself succeeded.
+pub fn sync_file(file: &std::fs::File) -> std::io::Result<()> {
+    sync_with(|| file.sync_all(), || plain_sync(file))
+}
+
+fn sync_with(
+    full: impl FnOnce() -> std::io::Result<()>,
+    plain: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    match full() {
+        Err(err) if unsupported(&err) => match plain() {
+            Err(err) if unsupported(&err) => Ok(()),
+            other => other,
+        },
+        other => other,
+    }
+}
+
+/// `ENOTSUP` (SMB, NFS), `ENOTTY` (external block devices) and `EINVAL`.
+fn unsupported(err: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        use rustix::io::Errno;
+        [Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOTTY, Errno::INVAL]
+            .iter()
+            .any(|errno| err.raw_os_error() == Some(errno.raw_os_error()))
+    }
+    #[cfg(not(unix))]
+    {
+        err.kind() == std::io::ErrorKind::Unsupported
+    }
+}
+
+#[cfg(unix)]
+fn plain_sync(file: &std::fs::File) -> std::io::Result<()> {
+    rustix::fs::fsync(file).map_err(std::io::Error::from)
+}
+
+#[cfg(not(unix))]
+fn plain_sync(file: &std::fs::File) -> std::io::Result<()> {
+    file.sync_data()
+}
+
 /// Files whose content could neither be read nor copied aside, so nothing may replace them.
 static HELD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
@@ -162,7 +211,7 @@ fn write_steps(
             // Best effort: keep the mode of the file being replaced.
             let _ = file.set_permissions(meta.permissions());
         }
-        file.sync_all().map_err(at(Step::Flush))?;
+        sync_file(&file).map_err(at(Step::Flush))?;
         drop(file);
         std::fs::rename(&tmp, target).map_err(at(Step::Rename))?;
         sync_parent(target);
@@ -227,6 +276,28 @@ pub fn ends_mid_line(file: &mut std::fs::File) -> std::io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_share_that_refuses_the_full_flush_gets_a_plain_one() {
+        let failing = |errno: rustix::io::Errno| Err(std::io::Error::from(errno));
+        let mut plain = 0;
+        let done = sync_with(
+            || failing(rustix::io::Errno::NOTSUP),
+            || {
+                plain += 1;
+                Ok(())
+            },
+        );
+        assert!(done.is_ok() && plain == 1);
+        let neither = sync_with(
+            || failing(rustix::io::Errno::NOTTY),
+            || failing(rustix::io::Errno::INVAL),
+        );
+        assert!(neither.is_ok());
+        let broken = sync_with(|| failing(rustix::io::Errno::IO), || Ok(()));
+        assert!(broken.is_err());
+    }
     use crate::testutil::TestDir;
 
     #[test]

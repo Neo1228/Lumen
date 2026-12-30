@@ -307,3 +307,33 @@ fn a_save_keeps_hard_links_and_extended_attributes() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_cut_off_save_offers_the_old_text_and_a_whole_one_does_not() -> Result<(), String> {
+    let dir = TestDir::new("editor-cut-off");
+    let target = dir.path().join(".env");
+    write_file(&target, b"KEY=old\n")?;
+    let kept = safety::Kept {
+        root: dir.path().to_path_buf(),
+        path: ".env".to_owned(),
+    };
+    let copy = safety::keep(&kept, b"KEY=old\n", b"KEY=new\n").map_err(|e| e.to_string())?;
+    let folder = copy
+        .path()
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    // Nothing of the safety copy is in the project.
+    assert!(!folder.starts_with(dir.path()));
+    assert!(matches!(interrupted_save(&folder), Some(None)));
+    write_file(&target, b"KE")?;
+    let cut = interrupted_save(&folder).flatten().ok_or("not offered")?;
+    assert_eq!(
+        (cut.path.as_str(), cut.old_text.as_str()),
+        (".env", "KEY=old\n")
+    );
+    copy.remove();
+    assert!(!folder.exists());
+    Ok(())
+}

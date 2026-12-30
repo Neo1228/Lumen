@@ -15,10 +15,12 @@ use crate::transaction::{Caret, History, Transaction};
 
 mod encoding;
 mod replace;
+mod safety;
 mod save_job;
 
 pub use encoding::{Decoded, Encoding, Eol, decode, encode};
-pub use replace::READ_ONLY;
+pub use replace::{NO_SAFETY_COPY, READ_ONLY};
+pub use safety::{Interrupted, interrupted_save, set_safety_root};
 pub use save_job::{DISK_CHANGED, SaveReceipt, SaveRequest};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -346,15 +348,25 @@ impl EditorState {
         self.save_now(cwd, true)
     }
 
+    /// Save although the old bytes cannot be kept: the user was asked.
+    pub fn save_without_copy(&mut self, cwd: &Path) -> Result<(), String> {
+        let request = self.save_request(cwd, false)?.without_copy();
+        self.finish_save(request)
+    }
+
     fn save_now(&mut self, cwd: &Path, force: bool) -> Result<(), String> {
         let request = self.save_request(cwd, force)?;
+        self.finish_save(request)
+    }
+
+    fn finish_save(&mut self, request: SaveRequest) -> Result<(), String> {
         match request.run() {
             Ok(receipt) => {
                 self.apply_save(receipt);
                 Ok(())
             }
             Err(err) => {
-                if err == DISK_CHANGED || err == READ_ONLY {
+                if err == DISK_CHANGED || err == READ_ONLY || err.starts_with(NO_SAFETY_COPY) {
                     self.conflict = true;
                 }
                 Err(err)
@@ -389,7 +401,11 @@ impl EditorState {
             _ => {}
         }
         let bytes = self.encoded();
-        replace::write(&target, &bytes)?;
+        let keep = safety::Kept {
+            root: cwd.to_path_buf(),
+            path: stored.clone(),
+        };
+        replace::write(&target, &bytes, Some(&keep))?;
         Ok((stored, bytes.len()))
     }
 

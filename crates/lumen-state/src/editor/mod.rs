@@ -39,7 +39,7 @@ pub(crate) mod multi;
 mod outline;
 mod pointer;
 mod problems;
-mod recovery;
+pub(crate) mod recovery;
 #[cfg(test)]
 mod reopen_tests;
 mod save;
@@ -495,6 +495,8 @@ pub enum EditPrompt {
     Conflict,
     /// The file has no write permission.
     ReadOnly,
+    /// The old text cannot be kept while the file is rewritten.
+    NoSafetyCopy,
 }
 
 /// What the user was doing when unsaved edits interrupted.

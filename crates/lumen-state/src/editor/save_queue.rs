@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use lumen_core::jobs::{Job, JobPoll};
-use lumen_editor::editor::{DISK_CHANGED, READ_ONLY, SaveReceipt};
+use lumen_editor::editor::{DISK_CHANGED, NO_SAFETY_COPY, READ_ONLY, SaveReceipt};
 
 use std::path::Path;
 
@@ -245,7 +245,7 @@ impl State {
             }
             Err(err) => {
                 let conflict = err == DISK_CHANGED;
-                if (conflict || err == READ_ONLY)
+                if (conflict || err == READ_ONLY || err.starts_with(NO_SAFETY_COPY))
                     && let Some(editor) = self.editor_state_for_path(&done.path)
                 {
                     editor.mark_conflict();
@@ -254,7 +254,9 @@ impl State {
                 if !foreground {
                     return;
                 }
-                if err == READ_ONLY {
+                if err.starts_with(NO_SAFETY_COPY) {
+                    self.ask_about_no_copy(&err);
+                } else if err == READ_ONLY {
                     self.ask_about_read_only(&done.path);
                 } else if conflict {
                     self.status = StatusMessage::info(lumen_i18n::tr_args(

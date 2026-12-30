@@ -16,7 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use lumen_core::fsutil::{ensure_private_dir, write_private};
-use lumen_editor::editor::EditorState;
+use lumen_editor::editor::{EditorState, Interrupted, interrupted_save};
 use lumen_i18n::{Arg, display_arg, tr, tr_args};
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +25,7 @@ use crate::overlay_dialogs::{ConfirmFocus, ConfirmKind, ConfirmState};
 use crate::status::StatusMessage;
 
 /// Folder in the data directory that holds the copies.
-const DIR: &str = "unsaved";
+pub(crate) const DIR: &str = "unsaved";
 const LOCK: &str = ".lock";
 /// Name prefix of a copy taken over from a window that is gone.
 const FOUND: &str = "found-";
@@ -294,7 +294,7 @@ impl State {
         let mut large = Vec::new();
         for editor in self.dirty_buffers() {
             if editor.text.len() > MAX_COPY_BYTES {
-                large.push(editor.path.clone());
+                large.push((editor.path.clone(), copy_name(&self.ws.cwd, &editor.path)));
                 continue;
             }
             let name = copy_name(&self.ws.cwd, &editor.path);
@@ -310,7 +310,19 @@ impl State {
             }
         }
         let mut changed = false;
-        for path in large {
+        for (path, name) in large {
+            // A copy from when it was smaller is no longer its unsaved text.
+            if let Some(dir) = self
+                .code
+                .tools
+                .recovery
+                .own
+                .as_ref()
+                .map(|own| own.dir.clone())
+            {
+                self.code.tools.recovery.written.remove(&name);
+                self.send_copy_work(Work::Remove(dir.join(name)));
+            }
             if !self.code.tools.recovery.too_large.contains(&path) {
                 self.status = StatusMessage::error(tr_args(
                     "editor_files.recovery.too_large",
@@ -405,6 +417,17 @@ impl State {
             let Ok(lock) = lumen_common::fslock::lock_file(&dir.join(LOCK), Duration::ZERO) else {
                 continue;
             };
+            // A save that was cut off: its old text is offered as a copy of this window.
+            if let Some(cut_off) = interrupted_save(&dir) {
+                if let Some(cut_off) = cut_off
+                    && !self.adopt_interrupted(&dir, cut_off)
+                {
+                    continue;
+                }
+                drop(lock);
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
             let left = copies(&dir);
             let old = dir
                 .metadata()
@@ -441,6 +464,25 @@ impl State {
                 .collect();
         }
         self.ask_about_found(true);
+    }
+
+    /// Turn the old text of an interrupted save into a found copy; false when it could not.
+    fn adopt_interrupted(&mut self, dir: &Path, cut_off: Interrupted) -> bool {
+        let Ok(own) = self.own_copies() else {
+            return false;
+        };
+        let from = dir.file_name().unwrap_or_default().to_string_lossy();
+        let name = format!("{FOUND}{from}-{}", copy_name(&cut_off.root, &cut_off.path));
+        let copy = Copy {
+            root: cut_off.root,
+            path: cut_off.path,
+            base: cut_off.disk_hash,
+            text: cut_off.old_text,
+        };
+        serde_json::to_vec(&copy)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| write_private(&own.join(name), bytes))
+            .is_ok()
     }
 
     /// Ask about the found copies: all of them at launch, later those of the open workspace.
