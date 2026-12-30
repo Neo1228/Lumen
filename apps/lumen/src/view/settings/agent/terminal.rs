@@ -478,6 +478,18 @@ fn interaction_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         &format!("{kp}settings.term.osc52"),
         State::set_terminal_allow_osc52,
     ));
+    rows.extend(predict_rows(state, cols, kp));
+    rows
+}
+
+/// How typed text is shown before a remote host echoes it.
+fn predict_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_toggle_row(
         state,
         small,
@@ -698,6 +710,11 @@ pub(super) fn terminal_rows_existing(
     cols: SettingsCols,
     kp: &str,
 ) -> (Vec<El>, Vec<El>) {
+    (look_rows(state, cols, kp), bell_rows(state, cols, kp))
+}
+
+/// Font, line height, family, scrollback, palette and theme import.
+fn look_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols
@@ -745,39 +762,6 @@ pub(super) fn terminal_rows_existing(
             )
         })
         .collect();
-    let import_w = if cols.stacked {
-        (cols.content_w - 16.0 - 152.0).max(80.0)
-    } else {
-        (cols.content_w - 24.0 - 152.0).clamp(120.0, 220.0)
-    };
-    let scrollback_custom = state.terminal_scrollback_is_custom();
-    let scrollback = state.settings_ui().prefs().terminal_scrollback();
-    let mut scrollback_choices: Vec<(String, String, ScrollbackChoice)> =
-        TERMINAL_SCROLLBACK_CHOICES
-            .iter()
-            .map(|&rows| {
-                (
-                    format_rows(rows),
-                    format!("settings.scrollback.{rows}"),
-                    ScrollbackChoice::Preset(rows),
-                )
-            })
-            .collect();
-    scrollback_choices.push((
-        tr("settings_a.terminal.scrollback_custom"),
-        "settings.scrollback.custom".to_owned(),
-        ScrollbackChoice::Custom,
-    ));
-    let scrollback_options: Vec<(&str, &str, bool, ScrollbackChoice)> = scrollback_choices
-        .iter()
-        .map(|(label, key, choice)| {
-            let selected = match choice {
-                ScrollbackChoice::Custom => scrollback_custom,
-                ScrollbackChoice::Preset(rows) => !scrollback_custom && scrollback == *rows,
-            };
-            (label.as_str(), key.as_str(), selected, *choice)
-        })
-        .collect();
     let palette = state.settings_ui().prefs().terminal_palette();
     let palette_keys: Vec<String> = TerminalPalette::ALL
         .iter()
@@ -795,7 +779,7 @@ pub(super) fn terminal_rows_existing(
             )
         })
         .collect();
-    let look = vec![
+    vec![
         settings_group_marker_desc("settings.appearance", "settings_a.terminal.look_desc"),
         anchored(
             state,
@@ -849,41 +833,7 @@ pub(super) fn terminal_rows_existing(
                 State::set_terminal_palette,
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "terminal-import",
-            settings_action_row(
-                cols,
-                "settings_a.terminal.import_color_scheme",
-                "settings.path_to_an_iterm2_itermcolors_alacritty_toml_yaml_ghostty_kitty",
-                vec![
-                    text_field(
-                        state,
-                        kp,
-                        SettingsField::ColorSchemePath,
-                        "settings_a.terminal.color_scheme_path",
-                        import_w,
-                    ),
-                    action_button(
-                        state,
-                        kp,
-                        "terminal.browse",
-                        "a11y_i18n.settings.browse",
-                        |s| {
-                            s.pick_settings_file(SettingsField::ColorSchemePath);
-                        },
-                    ),
-                    action_button(state, kp, "terminal.import", "settings.import", |s| {
-                        let path = s
-                            .settings_ui()
-                            .text(SettingsField::ColorSchemePath)
-                            .to_owned();
-                        s.import_color_scheme(&path);
-                    }),
-                ],
-            ),
-        ),
+        import_scheme_row(state, cols, kp),
         settings_group_marker(""),
         anchored(
             state,
@@ -891,9 +841,84 @@ pub(super) fn terminal_rows_existing(
             "terminal-themes",
             super::super::terminal_themes::terminal_theme_library_row(state, cols, kp),
         ),
-    ];
-    // The bell and scrollback rows close the Advanced group of the reference layout.
-    let advanced = vec![
+    ]
+}
+
+/// A colour scheme file of another terminal, typed or picked.
+fn import_scheme_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let import_w = if cols.stacked {
+        (cols.content_w - 16.0 - 152.0).max(80.0)
+    } else {
+        (cols.content_w - 24.0 - 152.0).clamp(120.0, 220.0)
+    };
+    anchored(
+        state,
+        kp,
+        "terminal-import",
+        settings_action_row(
+            cols,
+            "settings_a.terminal.import_color_scheme",
+            "settings.path_to_an_iterm2_itermcolors_alacritty_toml_yaml_ghostty_kitty",
+            vec![
+                text_field(
+                    state,
+                    kp,
+                    SettingsField::ColorSchemePath,
+                    "settings_a.terminal.color_scheme_path",
+                    import_w,
+                ),
+                action_button(
+                    state,
+                    kp,
+                    "terminal.browse",
+                    "a11y_i18n.settings.browse",
+                    |s| {
+                        s.pick_settings_file(SettingsField::ColorSchemePath);
+                    },
+                ),
+                action_button(state, kp, "terminal.import", "settings.import", |s| {
+                    let path = s
+                        .settings_ui()
+                        .text(SettingsField::ColorSchemePath)
+                        .to_owned();
+                    s.import_color_scheme(&path);
+                }),
+            ],
+        ),
+    )
+}
+
+/// Notifications for the terminal bell.
+fn bell_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let scrollback_custom = state.terminal_scrollback_is_custom();
+    let scrollback = state.settings_ui().prefs().terminal_scrollback();
+    let mut scrollback_choices: Vec<(String, String, ScrollbackChoice)> =
+        TERMINAL_SCROLLBACK_CHOICES
+            .iter()
+            .map(|&rows| {
+                (
+                    format_rows(rows),
+                    format!("settings.scrollback.{rows}"),
+                    ScrollbackChoice::Preset(rows),
+                )
+            })
+            .collect();
+    scrollback_choices.push((
+        tr("settings_a.terminal.scrollback_custom"),
+        "settings.scrollback.custom".to_owned(),
+        ScrollbackChoice::Custom,
+    ));
+    let scrollback_options: Vec<(&str, &str, bool, ScrollbackChoice)> = scrollback_choices
+        .iter()
+        .map(|(label, key, choice)| {
+            let selected = match choice {
+                ScrollbackChoice::Custom => scrollback_custom,
+                ScrollbackChoice::Preset(rows) => !scrollback_custom && scrollback == *rows,
+            };
+            (label.as_str(), key.as_str(), selected, *choice)
+        })
+        .collect();
+    vec![
         anchored(
             state,
             kp,
@@ -914,8 +939,7 @@ pub(super) fn terminal_rows_existing(
             "scrollback",
             scrollback_row(state, cols, kp, &scrollback_options, scrollback_custom),
         ),
-    ];
-    (look, advanced)
+    ]
 }
 
 pub(super) fn scrollback_row(

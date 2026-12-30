@@ -12,40 +12,15 @@ pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) 
 
 /// Opening and saving files.
 fn file_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = opening_rows(state, cols, kp);
+    rows.extend(saving_rows(state, cols, kp));
+    rows
+}
+
+/// What opening a file shows.
+fn opening_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let settings = state.settings();
     let prefs = state.settings_ui().prefs();
-    let small = SettingsCols {
-        small: true,
-        ..cols
-    };
-    let ms = prefs.auto_save_delay_ms();
-    let delay_controls = value_stepper_controls(
-        state,
-        kp,
-        "editor.auto-save-delay",
-        tr_args("settings.value_ms", &[("value", Arg::Str(&ms.to_string()))]),
-        |s| {
-            s.step_auto_save_delay_ms(-(crate::state::AUTO_SAVE_DELAY_STEP as i32));
-        },
-        |s| {
-            s.step_auto_save_delay_ms(crate::state::AUTO_SAVE_DELAY_STEP as i32);
-        },
-        "settings.decrease_auto_save_delay",
-        "settings.increase_auto_save_delay",
-    );
-    let eol_choices = [
-        (
-            "settings.auto",
-            "settings.eol.auto",
-            crate::state::EditorEndOfLine::Auto,
-        ),
-        ("LF", "settings.eol.lf", crate::state::EditorEndOfLine::Lf),
-        (
-            "settings.crlf",
-            "settings.eol.crlf",
-            crate::state::EditorEndOfLine::Crlf,
-        ),
-    ];
     vec![
         settings_group_marker("settings.opening_files"),
         anchored(
@@ -90,6 +65,46 @@ fn file_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 State::set_remote_schemas,
             ),
         ),
+    ]
+}
+
+/// What a save does to a file.
+fn saving_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let settings = state.settings();
+    let prefs = state.settings_ui().prefs();
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let ms = prefs.auto_save_delay_ms();
+    let delay_controls = value_stepper_controls(
+        state,
+        kp,
+        "editor.auto-save-delay",
+        tr_args("settings.value_ms", &[("value", Arg::Str(&ms.to_string()))]),
+        |s| {
+            s.step_auto_save_delay_ms(-(crate::state::AUTO_SAVE_DELAY_STEP as i32));
+        },
+        |s| {
+            s.step_auto_save_delay_ms(crate::state::AUTO_SAVE_DELAY_STEP as i32);
+        },
+        "settings.decrease_auto_save_delay",
+        "settings.increase_auto_save_delay",
+    );
+    let eol_choices = [
+        (
+            "settings.auto",
+            "settings.eol.auto",
+            crate::state::EditorEndOfLine::Auto,
+        ),
+        ("LF", "settings.eol.lf", crate::state::EditorEndOfLine::Lf),
+        (
+            "settings.crlf",
+            "settings.eol.crlf",
+            crate::state::EditorEndOfLine::Crlf,
+        ),
+    ];
+    vec![
         settings_group_marker("settings.saving"),
         anchored(
             state,
@@ -192,7 +207,13 @@ fn file_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
 
 /// Typography, keys and what the editor draws beside the text.
 fn type_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let settings = state.settings();
+    let mut rows = font_rows(state, cols, kp);
+    rows.extend(typing_rows(state, cols, kp));
+    rows
+}
+
+/// Family, size, weight, line height and ligatures.
+fn font_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.settings_ui().prefs();
     let small = SettingsCols {
         small: true,
@@ -245,32 +266,6 @@ fn type_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "settings.decrease_line_height",
         "settings.increase_line_height",
     );
-    let family_labels: Vec<String> = TerminalFontFamily::ALL
-        .iter()
-        .map(|family| {
-            if *family == TerminalFontFamily::Default {
-                tr("settings.same_as_terminal_font")
-            } else {
-                (*family).label().to_owned()
-            }
-        })
-        .collect();
-    let family_keys: Vec<String> = TerminalFontFamily::ALL
-        .iter()
-        .map(|family| format!("settings.editor-family.{}", family.id()))
-        .collect();
-    let family_options: Vec<(&str, &str, bool, TerminalFontFamily)> = TerminalFontFamily::ALL
-        .iter()
-        .enumerate()
-        .map(|(index, family)| {
-            (
-                family_labels[index].as_str(),
-                family_keys[index].as_str(),
-                prefs.editor_font_family == *family,
-                *family,
-            )
-        })
-        .collect();
     let ligature_choices = [
         (
             "settings.off",
@@ -290,21 +285,7 @@ fn type_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     ];
     vec![
         settings_group_marker(""),
-        anchored(
-            state,
-            kp,
-            "editor-font-family",
-            settings_select_row(
-                state,
-                small,
-                "settings.editor_font_family",
-                "settings.applies_to_editors_and_diffs_empty_follows_the_terminal_font",
-                &family_options,
-                "editor_font_family",
-                kp,
-                State::set_editor_font_family,
-            ),
-        ),
+        family_row(state, small, kp),
         anchored(
             state,
             kp,
@@ -352,6 +333,63 @@ fn type_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 State::set_editor_ligatures,
             ),
         ),
+    ]
+}
+
+fn family_row(state: &State, small: SettingsCols, kp: &str) -> El {
+    let prefs = state.settings_ui().prefs();
+    let family_labels: Vec<String> = TerminalFontFamily::ALL
+        .iter()
+        .map(|family| {
+            if *family == TerminalFontFamily::Default {
+                tr("settings.same_as_terminal_font")
+            } else {
+                (*family).label().to_owned()
+            }
+        })
+        .collect();
+    let family_keys: Vec<String> = TerminalFontFamily::ALL
+        .iter()
+        .map(|family| format!("settings.editor-family.{}", family.id()))
+        .collect();
+    let family_options: Vec<(&str, &str, bool, TerminalFontFamily)> = TerminalFontFamily::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, family)| {
+            (
+                family_labels[index].as_str(),
+                family_keys[index].as_str(),
+                prefs.editor_font_family == *family,
+                *family,
+            )
+        })
+        .collect();
+    anchored(
+        state,
+        kp,
+        "editor-font-family",
+        settings_select_row(
+            state,
+            small,
+            "settings.editor_font_family",
+            "settings.applies_to_editors_and_diffs_empty_follows_the_terminal_font",
+            &family_options,
+            "editor_font_family",
+            kp,
+            State::set_editor_font_family,
+        ),
+    )
+}
+
+/// Keys, wrapping, indentation and the gutter extras.
+fn typing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let settings = state.settings();
+    let prefs = state.settings_ui().prefs();
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    vec![
         anchored(
             state,
             kp,
