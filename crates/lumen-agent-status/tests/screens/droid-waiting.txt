@@ -1,0 +1,5 @@
+  EXECUTE  cargo build
+  > Yes, allow
+    Yes, and always allow
+    No, cancel
+  Use ↑↓ to navigate, Enter to select, Esc to cancel

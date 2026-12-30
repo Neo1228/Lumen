@@ -1,0 +1,5 @@
+│ ?  Shell cargo build                                  │
+│    Allow execution of: 'cargo'?                        │
+│  ● 1. Yes, allow once                                  │
+│    2. No, suggest changes (esc)                        │
+╰────────────────────────────────────────────────────────╯

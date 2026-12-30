@@ -14,6 +14,7 @@ use xcap::image::{RgbaImage, imageops};
 use xcap::{Monitor, Window};
 
 use crate::action::{Button, KeyChord, Modifiers};
+use crate::mask::{self, Listed};
 
 /// Pause between the events of one gesture so the target sees them in order.
 const STEP: Duration = Duration::from_millis(8);
@@ -338,6 +339,48 @@ pub(crate) fn use_physical_pixels() {
         });
         *AWARE;
     }
+}
+
+/// Whether the window with the keyboard focus is Lumen's; `None` when no
+/// window reports focus.
+pub(crate) fn focus_is_own() -> Option<bool> {
+    let focused = Window::all()
+        .ok()?
+        .into_iter()
+        .find(|window| window.is_focused().unwrap_or(false))?;
+    Some(mask::is_own(
+        focused.pid().ok()?,
+        &focused.app_name().unwrap_or_default(),
+    ))
+}
+
+/// The windows on screen, front to back. `None` where the system does not say
+/// where they are, as on Wayland.
+pub(crate) fn windows() -> Option<Vec<Listed>> {
+    use_physical_pixels();
+    let mut list: Vec<(i32, Listed)> = Vec::new();
+    for window in Window::all().ok()? {
+        if window.is_minimized().unwrap_or(false) {
+            continue;
+        }
+        let place = |w: &Window| {
+            Some((
+                w.z().ok()?,
+                Listed {
+                    x: f64::from(w.x().ok()?),
+                    y: f64::from(w.y().ok()?),
+                    width: f64::from(w.width().ok()?),
+                    height: f64::from(w.height().ok()?),
+                    own: mask::is_own(w.pid().ok()?, &w.app_name().unwrap_or_default()),
+                    occludes: true,
+                },
+            ))
+        };
+        // A window left out could be Lumen's: better to say nothing is known.
+        list.push(place(&window)?);
+    }
+    list.sort_by_key(|(z, _)| std::cmp::Reverse(*z));
+    Some(list.into_iter().map(|(_, window)| window).collect())
 }
 
 /// Pixels of the primary display, or of `area` on the display containing its corner, with the

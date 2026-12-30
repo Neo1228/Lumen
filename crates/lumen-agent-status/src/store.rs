@@ -3,6 +3,7 @@
 //! quiet gates. All time comes in as milliseconds, so tests drive it without a clock.
 
 mod rows;
+mod screen;
 pub use rows::{AgentPhase, AgentStatusRow};
 mod precedence;
 use precedence::*;
@@ -44,6 +45,8 @@ pub struct AgentStatusStore {
     records: HashMap<String, ProgramRecords>,
     pending_done: HashMap<String, PendingNotice>,
     pending_auth: HashMap<String, PendingNotice>,
+    /// Rows a screen rule raised to waiting, with what to put back.
+    screen_raised: HashMap<String, screen::Raised>,
     notices: Vec<StatusNotice>,
     removed: Vec<String>,
 }

@@ -1,4 +1,4 @@
-use crate::accessibility::{TreeInput, apply_action, text_keys};
+use crate::accessibility::{TreeInput, apply_action, text_keys, wheel_step};
 use crate::window::WindowState;
 
 impl<S: 'static> WindowState<S> {
@@ -46,6 +46,18 @@ impl<S: 'static> WindowState<S> {
                 if apply_action(&mut self.runtime, &self.a11y, &request) {
                     self.runtime.mark_dirty();
                     self.sync_focus_callback();
+                    self.window.request_redraw();
+                } else if let Some((key, (x, y), delta)) =
+                    wheel_step(&self.runtime, &self.a11y, &request)
+                {
+                    // A pane the app scrolls: act as the wheel over it would.
+                    if let Some(on_hover) = self.on_hover {
+                        on_hover(self.runtime.state_mut_clean(), Some(key));
+                    }
+                    if let Some(on_scroll_at) = self.on_scroll_at {
+                        on_scroll_at(self.runtime.state_mut_clean(), x, y, delta);
+                    }
+                    self.runtime.mark_dirty();
                     self.window.request_redraw();
                 } else if let Some(keys) = text_keys(&mut self.runtime, &self.a11y, &request) {
                     // A field the app owns: type the edit as a user would.

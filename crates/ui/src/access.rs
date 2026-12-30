@@ -19,6 +19,33 @@ pub struct NumericValue {
     pub step: f64,
 }
 
+/// Where one painted line of a text value sits, so that assistive technology
+/// can draw the caret and follow the line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextLine {
+    /// Bytes of the value on this line, its break included.
+    pub range: std::ops::Range<usize>,
+    /// Element the offsets are measured from; the carrying element when `None`.
+    pub anchor: Option<String>,
+    pub x: f32,
+    pub y: f32,
+    pub h: f32,
+}
+
+/// The painted lines of a text value and the face they are drawn in.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextLines {
+    pub lines: Vec<TextLine>,
+    pub font_size: f32,
+    pub mono: bool,
+    pub family: Option<String>,
+    /// The value is only the visible part of a longer text: assistive
+    /// technology may read it but not replace it.
+    pub window: bool,
+    /// Typing goes here although the app, not the runtime, holds the focus.
+    pub holds_caret: bool,
+}
+
 /// Extra accessibility state of an element (`El::access`).
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
@@ -60,6 +87,10 @@ pub struct AccessInfo {
     pub required: bool,
     /// The app scrolls this element itself, a page at a time (PageUp and PageDown).
     pub paged_scroll: bool,
+    /// The app's wheel handler scrolls what is under this element.
+    pub wheel_scroll: bool,
+    /// Line boxes of `value`; runs follow them instead of the line breaks.
+    pub text_lines: Option<TextLines>,
 }
 
 impl AccessInfo {
@@ -67,6 +98,21 @@ impl AccessInfo {
     #[must_use]
     pub const fn with_paged_scroll(mut self) -> Self {
         self.paged_scroll = true;
+        self
+    }
+
+    /// Offer assistive technology scrolling that acts like the wheel over
+    /// this element.
+    #[must_use]
+    pub const fn with_wheel_scroll(mut self) -> Self {
+        self.wheel_scroll = true;
+        self
+    }
+
+    /// Line boxes of the text value.
+    #[must_use]
+    pub fn with_text_lines(mut self, lines: TextLines) -> Self {
+        self.text_lines = Some(lines);
         self
     }
 

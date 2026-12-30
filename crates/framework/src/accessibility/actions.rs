@@ -60,6 +60,45 @@ pub(crate) fn apply_action<S: 'static>(
     }
 }
 
+/// A scroll request on an element the app's wheel handler scrolls: the key,
+/// the point to scroll at (its centre) and the wheel delta of one page
+/// (positive scrolls towards the start, as a wheel does).
+pub(crate) fn wheel_step<S: 'static>(
+    runtime: &Runtime<S>,
+    tree: &AccessTree,
+    request: &ActionRequest,
+) -> Option<(String, (f32, f32), f32)> {
+    const PAGE_FRACTION: f32 = 0.875;
+    let direction = match request.action {
+        Action::ScrollUp => 1.0,
+        Action::ScrollDown => -1.0,
+        _ => return None,
+    };
+    if request.target_tree != TreeId::ROOT {
+        return None;
+    }
+    let key = tree.key_of(request.target_node)?;
+    let hit = runtime
+        .scene()
+        .hits
+        .iter()
+        .rev()
+        .find(|hit| hit.key.as_deref() == Some(key))?;
+    if !hit
+        .access
+        .as_deref()
+        .is_some_and(|access| access.wheel_scroll)
+    {
+        return None;
+    }
+    let rect = hit.rect;
+    Some((
+        key.to_owned(),
+        (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0),
+        direction * rect.h * PAGE_FRACTION,
+    ))
+}
+
 /// Edit a text field the app owns (the runtime has no state for it) the way a user would: focus
 /// it and return the keys to type. `SetValue` selects everything first, so the new value replaces
 /// the old one; `ReplaceSelectedText` types over the selection. `None` when the request is not

@@ -1,6 +1,7 @@
 //! Screenshots and display geometry.
 
 use super::*;
+use crate::mask::{self, Listed, PixelRect};
 
 impl Computer {
     pub(super) fn screenshot(
@@ -52,6 +53,9 @@ impl Computer {
             }
         };
         let mut note = String::new();
+        if !shot.hidden {
+            note.push_str("; this desktop does not report window positions, so Lumen's own window is not masked");
+        }
         if displays.len() > 1 {
             note = format!("; {} displays, pick one with `display`", displays.len());
         }
@@ -99,18 +103,23 @@ impl Computer {
             span_w.max(span_h).round() as u32
         };
         let (out_w, out_h) = shot_size(width, height, wanted);
+        let mapping = Mapping {
+            origin_x,
+            origin_y,
+            scale_x: span_w / f64::from(out_w),
+            scale_y: span_h / f64::from(out_h),
+        };
+        let masked = own_areas(crate::mac::windows(), mapping, out_w, out_h);
+        let hidden = masked.is_some();
+        let masked = masked.unwrap_or_default();
         Some(
-            crate::mac::encode_png(&image, out_w, out_h).map(|bytes| Shot {
+            crate::mac::encode_png(&image, out_w, out_h, &masked).map(|bytes| Shot {
                 bytes,
                 mime: "image/png",
                 width: out_w,
                 height: out_h,
-                mapping: Mapping {
-                    origin_x,
-                    origin_y,
-                    scale_x: span_w / f64::from(out_w),
-                    scale_y: span_h / f64::from(out_h),
-                },
+                mapping,
+                hidden,
             }),
         )
     }
@@ -135,18 +144,23 @@ impl Computer {
                 span_w.max(span_h).round() as u32
             };
             let (out_w, out_h) = shot_size(width, height, wanted);
-            let rgb = crate::desktop::scaled_rgb(&image, out_w, out_h);
+            let mut rgb = crate::desktop::scaled_rgb(&image, out_w, out_h);
+            let mapping = Mapping {
+                origin_x,
+                origin_y,
+                scale_x: span_w / f64::from(out_w),
+                scale_y: span_h / f64::from(out_h),
+            };
+            let masked = own_areas(crate::desktop::windows(), mapping, out_w, out_h);
+            let hidden = masked.is_some();
+            mask::paint(&mut rgb, out_w, &masked.unwrap_or_default());
             Ok(Shot {
                 bytes: encode_png(&rgb, out_w, out_h)?,
                 mime: "image/png",
                 width: out_w,
                 height: out_h,
-                mapping: Mapping {
-                    origin_x,
-                    origin_y,
-                    scale_x: span_w / f64::from(out_w),
-                    scale_y: span_h / f64::from(out_h),
-                },
+                mapping,
+                hidden,
             })
         }))
     }
@@ -207,6 +221,8 @@ impl Computer {
                 scale_x: span_w / f64::from(width),
                 scale_y: span_h / f64::from(height),
             },
+            // Helper programs run only where the search path was replaced.
+            hidden: true,
         };
         let Some(sips) = self.which("sips") else {
             return Ok(shot(png, "image/png", width, height));
@@ -278,4 +294,22 @@ impl Computer {
         used.push("osascript".to_owned());
         parse_bounds(&output.stdout).map(|(_, _, w, h)| (w, h))
     }
+}
+
+/// The parts of the capture showing Lumen, or `None` when the windows are unknown.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+fn own_areas(
+    windows: Option<Vec<Listed>>,
+    mapping: Mapping,
+    width: u32,
+    height: u32,
+) -> Option<Vec<PixelRect>> {
+    windows.map(|windows| {
+        mask::areas(
+            &windows,
+            (mapping.origin_x, mapping.origin_y),
+            (mapping.scale_x, mapping.scale_y),
+            (width, height),
+        )
+    })
 }

@@ -123,13 +123,7 @@ impl Computer {
 /// An agent that could click in Lumen's own windows could answer its own permission requests
 /// and gates.
 fn refuse_lumen(app: &str) -> Result<(), String> {
-    let name = app
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(app)
-        .to_ascii_lowercase();
-    let name = name.trim_end_matches(".app").trim_end_matches(".exe");
-    if name == "lumen" || name.ends_with(".lumen") {
+    if mask::is_own_app(app) {
         return Err("computer use does not work on Lumen's own windows".to_owned());
     }
     Ok(())

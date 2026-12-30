@@ -17,11 +17,13 @@ mod action;
 mod backend;
 #[cfg(any(target_os = "linux", windows))]
 mod desktop;
+mod guard;
 mod helper;
 #[cfg(all(test, target_os = "linux"))]
 mod linux_live;
 #[cfg(target_os = "macos")]
 mod mac;
+mod mask;
 mod policy;
 mod settings;
 #[cfg(any(windows, test))]
@@ -55,7 +57,12 @@ pub fn watch_kill_chord(chord: &str, kill_file: &std::path::Path) -> Result<(), 
     }
     #[cfg(target_os = "linux")]
     {
-        x11::watch_kill_chord(&chord, kill_file)
+        let watched = x11::watch_kill_chord(&chord, kill_file);
+        // An X grab under XWayland never sees keys typed into Wayland windows.
+        if lumen_common::proc::login_env::var_os("WAYLAND_DISPLAY").is_some() {
+            return Err("Wayland has no global stop hotkey; run `lumen computer stop`".to_owned());
+        }
+        watched
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {

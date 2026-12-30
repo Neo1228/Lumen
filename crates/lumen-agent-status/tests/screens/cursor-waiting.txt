@@ -1,0 +1,4 @@
+ Run this command?
+ Not in allowlist: cargo build
+  → Run (once) (y)
+    Skip (esc or n)

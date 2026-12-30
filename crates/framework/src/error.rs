@@ -86,6 +86,10 @@ pub enum ScriptError {
     },
     #[error("key not found: {0}")]
     KeyNotFound(String),
+    #[error("{query} matches several elements: {keys}")]
+    Ambiguous { query: String, keys: String },
+    #[error("expect failed: {0}")]
+    ExpectationFailed(String),
     #[error("scroll container not found: {0}")]
     ScrollContainerNotFound(String),
     #[error("unsupported script event: {0}")]

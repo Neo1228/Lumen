@@ -1,0 +1,5 @@
+  △ Permission required
+    $ cargo build
+
+   Allow once   Allow always   Reject
+   ⇆ select   enter confirm

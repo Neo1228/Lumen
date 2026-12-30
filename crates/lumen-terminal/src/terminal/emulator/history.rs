@@ -52,6 +52,25 @@ impl Emulator {
         self.prompt_marks.clone()
     }
 
+    /// True between a command's `C` mark and its `D` mark or the next prompt.
+    #[cfg(any(not(unix), test))]
+    pub(crate) fn command_running(&self) -> bool {
+        self.pending_started && self.pending_command.is_some()
+    }
+
+    /// The live screen as text, unless nothing was drawn since `seen`.
+    pub(crate) fn screen_text_since(&self, seen: u64) -> Option<(u64, String)> {
+        if self.clock == seen {
+            return None;
+        }
+        let cols = self.term.columns();
+        let rows = i32::from(self.rows());
+        let text: Vec<String> = (0..rows)
+            .map(|row| self.line_text_cols(Line(row), 0, cols))
+            .collect();
+        Some((self.clock, text.join("\n")))
+    }
+
     /// Commands tracked from the markers, oldest first.
     pub(crate) fn commands(&self) -> &[ShellCommand] {
         &self.commands

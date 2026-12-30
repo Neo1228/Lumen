@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use russh::keys::PublicKeyOrCertificate;
 use russh::{ChannelMsg, client};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::auth::AuthData;
@@ -236,8 +236,9 @@ fn input_past_the_receive_window_keeps_flowing() {
 /// The SSH receive window is 2 MiB: more than 4 MiB arrives only if the server keeps refilling it.
 ///
 /// The application answers each mebibyte with one byte and the client waits for it. An echo of
-/// everything would have both ends writing in bulk at once: a `russh` client does not read while
-/// its own write is blocked, unlike the `ssh` program.
+/// everything would have both ends writing in bulk at once, and neither a `russh` client nor the
+/// server reads while its own socket write is blocked: with both blocked, nothing moves. The `ssh`
+/// program never blocks that way, which [`a_paste_during_heavy_output_finishes`] stands in for.
 async fn input_past_the_receive_window_keeps_flowing_body() {
     const STEP: usize = 1024 * 1024;
     const STEPS: usize = 5;
@@ -284,6 +285,101 @@ async fn input_past_the_receive_window_keeps_flowing_body() {
     })
     .await;
     assert_eq!(answered, STEPS, "input stalled");
+}
+
+/// A peer that reads whatever the server sends, also while its own writes wait, as `ssh` does.
+/// The `russh` client cannot, so what the server sends is taken off its hands here.
+async fn always_reading_relay(server: SocketAddr) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (client, _) = listener.accept().await.unwrap();
+        let (mut from_client, mut to_client) = client.into_split();
+        let (mut from_server, mut to_server) =
+            TcpStream::connect(server).await.unwrap().into_split();
+        tokio::spawn(async move {
+            let _ = tokio::io::copy(&mut from_client, &mut to_server).await;
+        });
+        let (held, mut waiting) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        tokio::spawn(async move {
+            while let Some(bytes) = waiting.recv().await {
+                if to_client.write_all(&bytes).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let mut buffer = vec![0; 32 * 1024];
+        while let Ok(count @ 1..) = from_server.read(&mut buffer).await {
+            if held.send(buffer[..count].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    address
+}
+
+#[test]
+fn a_paste_during_heavy_output_finishes() {
+    block_on(a_paste_during_heavy_output_finishes_body());
+}
+
+/// Both directions past the 2 MiB window at once, from one application thread that prints and
+/// reads in turn as the remote prompt does.
+async fn a_paste_during_heavy_output_finishes_body() {
+    const PASTE: usize = 8 * 1024 * 1024;
+    const PRINTED: usize = 8 * 1024 * 1024;
+    const CHUNK: usize = 32 * 1024;
+    let on_session: crate::server::SessionFactory = Arc::new(|channel: RemoteChannel| {
+        std::thread::spawn(move || {
+            let mut received = 0;
+            for _ in 0..PRINTED / CHUNK {
+                if channel.output.blocking_send(vec![b'o'; CHUNK]).is_err() {
+                    return;
+                }
+                while let Ok(bytes) = channel.input.try_recv() {
+                    received += bytes.len();
+                }
+            }
+            while received < PASTE {
+                let Ok(bytes) = channel.input.recv() else {
+                    return;
+                };
+                received += bytes.len();
+            }
+            let _ = channel.output.blocking_send(b"!".to_vec());
+        });
+    });
+    let addr = always_reading_relay(serve(Limits::default(), "pw", on_session).await).await;
+    let mut session = connect(addr).await;
+    assert!(
+        session
+            .authenticate_password("me", "pw")
+            .await
+            .unwrap()
+            .success()
+    );
+    let channel = session.channel_open_session().await.unwrap();
+    channel.request_shell(true).await.unwrap();
+    let (mut read, write) = channel.split();
+    let paste = tokio::spawn(async move {
+        for _ in 0..PASTE / CHUNK {
+            write.data(&vec![b'a'; CHUNK][..]).await.unwrap();
+        }
+        write
+    });
+    let mut printed = 0;
+    let _ = tokio::time::timeout(Duration::from_secs(60), async {
+        while printed <= PRINTED {
+            match read.wait().await {
+                Some(ChannelMsg::Data { data }) => printed += data.len(),
+                Some(_) => {}
+                None => break,
+            }
+        }
+    })
+    .await;
+    assert_eq!(printed, PRINTED + 1, "output or the paste stalled");
+    paste.await.unwrap();
 }
 
 #[test]

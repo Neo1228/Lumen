@@ -9,6 +9,7 @@ mod install;
 mod model;
 mod normalize;
 mod presence;
+mod screen;
 mod scripts;
 mod store;
 mod title;
@@ -29,6 +30,7 @@ pub use model::{
 };
 pub use normalize::normalize_hook;
 pub use presence::{ForegroundProcess, agent_from_argv, foreground_process};
+pub use screen::screen_awaits_answer;
 pub use scripts::{
     AGENT_HOOKS_DIR, ENDPOINT_FILE, GATE_EVERYWHERE, HookIngress, SCRIPTS_DIR, SPOOL_DIR,
     agent_hooks_dir, endpoint_path, hook_command, posix_script, script_path, spool_dir,

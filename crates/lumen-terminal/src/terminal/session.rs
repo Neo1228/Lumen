@@ -249,6 +249,11 @@ impl TerminalSession {
         self.shared.bells.swap(0, Ordering::Relaxed)
     }
 
+    /// The live screen, unless nothing was drawn since revision `seen`.
+    pub fn screen_text_since(&self, seen: u64) -> Option<(u64, String)> {
+        self.emu().screen_text_since(seen)
+    }
+
     /// Program status updates (OSC 7501) seen since the last call.
     pub fn take_program_status(&mut self) -> Vec<ProgramStatusEvent> {
         self.emu().take_program_status()
@@ -399,12 +404,14 @@ impl TerminalSession {
         if let Some(remote) = self.link() {
             return remote.busy();
         }
-        // Foreground process-group queries exist only on Unix PTYs; ConPTY has no equivalent.
-        #[cfg(unix)]
-        let leader = self.master.process_group_leader();
-        #[cfg(not(unix))]
-        let leader: Option<i32> = None;
-        let (Some(leader), Some(shell)) = (leader, self.child.process_id()) else {
+        self.local_busy()
+    }
+
+    #[cfg(unix)]
+    fn local_busy(&self) -> bool {
+        let (Some(leader), Some(shell)) =
+            (self.master.process_group_leader(), self.child.process_id())
+        else {
             return false;
         };
         let Ok(leader) = u32::try_from(leader) else {
@@ -415,6 +422,13 @@ impl TerminalSession {
             return false;
         }
         self.foreground_ready.load(Ordering::Acquire)
+    }
+
+    /// Foreground process-group queries exist only on Unix PTYs. `ConPTY` has no
+    /// equivalent, so the shell's own marks say whether a command runs.
+    #[cfg(not(unix))]
+    fn local_busy(&self) -> bool {
+        self.emu().command_running()
     }
 
     /// The daemon connection, once there is one.

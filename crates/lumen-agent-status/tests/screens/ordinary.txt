@@ -1,0 +1,14 @@
+● The dialog says "Do you want to proceed?" and ends with
+  "Esc to cancel". Codex prints "Press enter to confirm or esc to cancel",
+  opencode "△ Permission required · enter confirm", Cursor "Run this command? (y)",
+  Amp "Deny with feedback", Gemini "Allow execution (esc)".
+  > Yes, allow
+$ cargo test
+running 12 tests
+test result: ok. 12 passed; 0 failed
+Do you want to continue? [y/N] n
+✻ Working… (esc to interrupt)
+╭────────────────────────────────────╮
+│ >                                   │
+╰────────────────────────────────────╯
+  ? for shortcuts

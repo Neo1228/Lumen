@@ -95,3 +95,39 @@ fn pump_ticks_runs_until_idle_and_rebuilds() {
 }
 
 mod scroll_script {}
+
+#[test]
+fn a_script_finds_by_role_and_label_and_expect_fails_on_a_wrong_one() {
+    fn button(s: &State, _: &mut Cx<State>) -> El {
+        col().w_full().h_full().child(
+            el().key("toggle")
+                .role("button")
+                .label(if s.on { "Turn off" } else { "Turn on" })
+                .size(Size::Fixed(80.0), Size::Fixed(24.0))
+                .on_press(|s: &mut State| s.on = !s.on),
+        )
+    }
+    let spec = AppSpec::new("expect", (120.0, 60.0), State::default, button);
+    let run = |name: &str, script: &str| {
+        let path = std::env::temp_dir().join(format!("lumen-script-{name}-{}", std::process::id()));
+        std::fs::write(&path, script).expect("temporary folder is writable");
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(State::default(), button, (120.0, 60.0), env);
+        rt.frame(0.0);
+        let result = crate::headless::run_script(&mut rt, &spec, &path);
+        let _ = std::fs::remove_file(path);
+        result
+    };
+    let passing = r#"[
+        {"type":"click","role":"button","label":"Turn on"},
+        {"type":"expect","role":"button","label":"Turn off"},
+        {"type":"expect","label":"Turn on","absent":true}
+    ]"#;
+    assert!(run("pass", passing).is_ok());
+    let wrong = r#"[{"type":"expect","role":"button","label":"Turn of"}]"#;
+    let error = run("wrong", wrong).expect_err("a wrong label fails");
+    assert!(error.to_string().contains("expect failed"), "{error}");
+}

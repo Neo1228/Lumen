@@ -9,6 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use core_foundation::base::TCFType;
+use core_foundation::propertylist::{create_data, kCFPropertyListXMLFormat_v1_0};
 use core_foundation::runloop::CFRunLoop;
 use core_foundation::string::CFString;
 use core_graphics::base::kCGImageAlphaNoneSkipLast;
@@ -22,8 +23,10 @@ use core_graphics::event::{
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::{CGPoint, CGRect, CGSize};
 use core_graphics::image::CGImage;
+use core_graphics::window::{kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly};
 
 use crate::action::{Button, KeyChord, Modifiers};
+use crate::mask::{self, Listed, PixelRect};
 
 /// Pause between the events of one gesture so the target sees them in order.
 const STEP: Duration = Duration::from_millis(8);
@@ -78,8 +81,30 @@ pub(crate) fn grab(area: Option<(f64, f64, f64, f64)>) -> Option<CGImage> {
     })
 }
 
-/// Scale `image` to `width` x `height` with Core Graphics and encode it as a fast PNG.
-pub(crate) fn encode_png(image: &CGImage, width: u32, height: u32) -> Result<Vec<u8>, String> {
+/// The windows on screen, front to back.
+pub(crate) fn windows() -> Option<Vec<Listed>> {
+    let list = CGDisplay::window_list_info(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        None,
+    )?;
+    // The list holds only property-list values, and writing it out is the way
+    // to read it without raw dictionary access.
+    let data = create_data(
+        list.as_concrete_TypeRef().cast(),
+        kCFPropertyListXMLFormat_v1_0,
+    )
+    .ok()?;
+    mask::from_window_list(std::str::from_utf8(data.bytes()).ok()?)
+}
+
+/// Scale `image` to `width` x `height` with Core Graphics, blank `masked` and
+/// encode it as a fast PNG.
+pub(crate) fn encode_png(
+    image: &CGImage,
+    width: u32,
+    height: u32,
+    masked: &[PixelRect],
+) -> Result<Vec<u8>, String> {
     let (w, h) = (width as usize, height as usize);
     let mut context = CGContext::create_bitmap_context(
         None,
@@ -98,13 +123,14 @@ pub(crate) fn encode_png(image: &CGImage, width: u32, height: u32) -> Result<Vec
         ),
         image,
     );
-    let rgb: Vec<u8> = context
+    let mut rgb: Vec<u8> = context
         .data()
         .as_chunks::<4>()
         .0
         .iter()
         .flat_map(|&[red, green, blue, _]| [red, green, blue])
         .collect();
+    mask::paint(&mut rgb, width, masked);
     let mut bytes = Vec::with_capacity(rgb.len() / 4);
     let mut encoder = png::Encoder::new(&mut bytes, width, height);
     encoder.set_color(png::ColorType::Rgb);
@@ -521,6 +547,35 @@ fn run_tap(ready: &std::sync::mpsc::Sender<Result<(), String>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_encoded_screenshot_is_blank_where_asked() {
+        let source = CGContext::create_bitmap_context(
+            None,
+            4,
+            2,
+            8,
+            16,
+            &CGColorSpace::create_device_rgb(),
+            kCGImageAlphaNoneSkipLast,
+        );
+        let image = source.create_image().unwrap();
+        let masked = [PixelRect {
+            x: 2,
+            y: 0,
+            width: 2,
+            height: 1,
+        }];
+        let png = encode_png(&image, 4, 2, &masked).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        assert_eq!(pixels[..6], [0; 6]);
+        assert_eq!(pixels[6..12], [96; 6]);
+        assert_eq!(pixels[12..], [0; 12]);
+    }
 
     #[test]
     fn typing_splits_at_keys_and_keeps_surrogate_pairs() {
