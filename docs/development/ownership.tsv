@@ -233,6 +233,8 @@ Agents	crates/lumen-workspace/src/content_pins.rs
 Agents	crates/lumen-workspace/src/folder_review.rs
 Agents	crates/lumen-workspace/src/hook_gate/*
 Agents	crates/lumen-workspace/src/hooks.rs
+Agents	crates/lumen-workspace/src/hooks/*
+Agents	apps/lumen/src/view/tests/plugin_consent.rs
 Agents	crates/lumen-workspace/src/plugins/*
 Agents	crates/lumen-workspace/src/skills.rs
 # ---- Settings
