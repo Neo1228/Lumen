@@ -567,96 +567,9 @@ pub(in crate::view) fn rollup_item(
                 ),
         );
     }
-    if let Some(rewind) = state
-        .pending_file_rewind()
-        .filter(|rewind| rewind.target_turn == Some(turn.id))
-    {
-        let confirm_key = format!("msg.changes.{}.confirm", turn.id);
-        let cancel_key = format!("msg.changes.{}.cancel", turn.id);
-        let (confirm_label, question) = if rewind.undo {
-            let question = if state.turn_has_later_changes(turn.id) {
-                "ui_polish.undo.question_from"
-            } else {
-                "ui_polish.undo.question"
-            };
-            ("ui_polish.undo.confirm", question)
-        } else {
-            ("chat.confirm_restore", "ui_polish.restore.question")
-        };
-        let confirm_label = tr(confirm_label);
-        // What each file gets, before anything is written.
-        let preview = preview_lines(&rewind.paths);
-        let preview_h = preview.len() as f32 * WARNING_LINE_H;
-        total += preview_h;
-        let mut block = col()
-            .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
-            .gap(0.0)
-            .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0));
-        for line in preview {
-            block = block.child(fixed_label(
-                &fit_text(&line, FS_SMALL, inner_w - 2.0 * HEADER_PAD_X, false),
-                FS_SMALL,
-                muted(),
-                WARNING_LINE_H,
-            ));
-        }
-        body = body.child(block);
-        let confirm = diff_preview::mini_button(
-            state,
-            confirm_key.clone(),
-            &confirm_label,
-            true,
-            false,
-            0.0,
-            is_hovered(state, &confirm_key),
-        )
-        .on_press(|s: &mut State| {
-            s.confirm_file_rewind();
-        });
-        let cancel_label = tr("chat.cancel_restore");
-        let cancel = diff_preview::mini_button(
-            state,
-            cancel_key.clone(),
-            &cancel_label,
-            false,
-            false,
-            0.0,
-            is_hovered(state, &cancel_key),
-        )
-        .on_press(|s: &mut State| {
-            s.cancel_file_rewind();
-        });
-        // Every changed file is named before the confirm: the list wraps, never clips.
-        if let Some(warning) = state.restore_changed_warning() {
-            let lines = wrap_to_width(&warning, FS_SMALL, inner_w - 2.0 * HEADER_PAD_X, false);
-            let height = lines.len() as f32 * WARNING_LINE_H;
-            total += height;
-            let mut block = col()
-                .size(Size::Fixed(inner_w), Size::Fixed(height))
-                .gap(0.0)
-                .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0));
-            for line in lines {
-                block = block.child(
-                    El::text(line, FS_SMALL, fg_body())
-                        .size(Size::Grow(1.0), Size::Fixed(WARNING_LINE_H)),
-                );
-            }
-            body = body.child(block);
-        }
-        total += CONFIRM_H;
-        body = body.child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(CONFIRM_H))
-                .gap(SPACE_SM)
-                .align(Align::Center)
-                .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
-                .child(
-                    El::text(tr(question), FS_SMALL, fg_body())
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
-                )
-                .child(confirm)
-                .child(cancel),
-        );
+    if let Some((blocks, height)) = rewind_confirm(state, turn.id, inner_w) {
+        total += height;
+        body = body.children(blocks);
     }
     let height = total + 2.0 * (BORDER + CARD_PAD);
     let card = col()
@@ -676,4 +589,100 @@ pub(in crate::view) fn rollup_item(
             .child(blank(GAP_ABOVE))
             .child(card),
     ))
+}
+
+/// The question, the file preview and the buttons of a pending undo, with their height.
+fn rewind_confirm(state: &State, turn_id: u64, inner_w: f32) -> Option<(Vec<El>, f32)> {
+    let rewind = state
+        .pending_file_rewind()
+        .filter(|rewind| rewind.target_turn == Some(turn_id))?;
+    let mut blocks = Vec::new();
+    let mut total = 0.0;
+    let confirm_key = format!("msg.changes.{turn_id}.confirm");
+    let cancel_key = format!("msg.changes.{turn_id}.cancel");
+    let (confirm_label, question) = if rewind.undo {
+        let question = if state.turn_has_later_changes(turn_id) {
+            "ui_polish.undo.question_from"
+        } else {
+            "ui_polish.undo.question"
+        };
+        ("ui_polish.undo.confirm", question)
+    } else {
+        ("chat.confirm_restore", "ui_polish.restore.question")
+    };
+    let confirm_label = tr(confirm_label);
+    // What each file gets, before anything is written.
+    let preview = preview_lines(&rewind.paths);
+    let preview_h = preview.len() as f32 * WARNING_LINE_H;
+    total += preview_h;
+    let mut block = col()
+        .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
+        .gap(0.0)
+        .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0));
+    for line in preview {
+        block = block.child(fixed_label(
+            &fit_text(&line, FS_SMALL, inner_w - 2.0 * HEADER_PAD_X, false),
+            FS_SMALL,
+            muted(),
+            WARNING_LINE_H,
+        ));
+    }
+    blocks.push(block);
+    let confirm = diff_preview::mini_button(
+        state,
+        confirm_key.clone(),
+        &confirm_label,
+        true,
+        false,
+        0.0,
+        is_hovered(state, &confirm_key),
+    )
+    .on_press(|s: &mut State| {
+        s.confirm_file_rewind();
+    });
+    let cancel_label = tr("chat.cancel_restore");
+    let cancel = diff_preview::mini_button(
+        state,
+        cancel_key.clone(),
+        &cancel_label,
+        false,
+        false,
+        0.0,
+        is_hovered(state, &cancel_key),
+    )
+    .on_press(|s: &mut State| {
+        s.cancel_file_rewind();
+    });
+    // Every changed file is named before the confirm: the list wraps, never clips.
+    if let Some(warning) = state.restore_changed_warning() {
+        let lines = wrap_to_width(&warning, FS_SMALL, inner_w - 2.0 * HEADER_PAD_X, false);
+        let height = lines.len() as f32 * WARNING_LINE_H;
+        total += height;
+        let mut block = col()
+            .size(Size::Fixed(inner_w), Size::Fixed(height))
+            .gap(0.0)
+            .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0));
+        for line in lines {
+            block = block.child(
+                El::text(line, FS_SMALL, fg_body())
+                    .size(Size::Grow(1.0), Size::Fixed(WARNING_LINE_H)),
+            );
+        }
+        blocks.push(block);
+    }
+    total += CONFIRM_H;
+    blocks.push(
+        row()
+            .size(Size::Fixed(inner_w), Size::Fixed(CONFIRM_H))
+            .gap(SPACE_SM)
+            .align(Align::Center)
+            .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
+            .child(
+                El::text(tr(question), FS_SMALL, fg_body())
+                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+            )
+            .child(confirm)
+            .child(cancel),
+    );
+    Some((blocks, total))
 }
