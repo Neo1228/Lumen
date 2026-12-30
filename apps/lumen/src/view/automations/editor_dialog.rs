@@ -53,7 +53,6 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         ));
 
     let mut main_blocks: Vec<(El, f32)> = Vec::new();
-    let mut main_y = 0.0_f32;
     let main_inner = main_w - pad * 2.0;
 
     // Name
@@ -73,85 +72,12 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         ),
         62.0,
     ));
-    main_y += 62.0;
 
-    // Prompt: taller editor area.
-    let prompt_field_h = 112.0;
-    let prompt_body = state
-        .automation_editor_field(AutomationField::Prompt)
-        .map_or_else(
-            || row().size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
-            |field| {
-                let focused = draft.field == AutomationField::Prompt;
-                let mut display = field.clone();
-                if !focused {
-                    let fitted =
-                        fit_text(field.text(), FS_BODY, (main_inner - 26.0).max(20.0), false);
-                    if fitted != field.text() {
-                        display.set_text(&fitted);
-                    }
-                }
-                single_line_body(
-                    state,
-                    "automation.field.prompt",
-                    &display,
-                    focused,
-                    &tr("automations.editor.prompt_placeholder"),
-                    main_inner - 20.0,
-                    FieldLook {
-                        font: FS_BODY,
-                        color: if display.is_empty() { dim() } else { fg_text() },
-                        placeholder_color: dim(),
-                        height: 18.0,
-                    },
-                    None,
-                )
-            },
-        );
-    let prompt_card = col()
-        .key("automations.editor.prompt_card")
-        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h))
-        .fill(t().background)
-        .border(
-            if draft.field == AutomationField::Prompt {
-                t().ring
-            } else {
-                t().input
-            },
-            1.0,
-        )
-        .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
-        .child(prompt_body)
-        // The press target lies over the card's first line and takes no room above the text.
-        .child(
-            crate::view::widgets::press::Pressable::new(
-                "automation.field.prompt",
-                tr("automations.editor.prompt"),
-            )
-            .build(
-                row()
-                    .role("text")
-                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(24.0))
-                    .absolute(10.0, 7.0),
-                |_s: &mut State| {},
-            ),
-        );
-    let prompt_label = tr("automations.editor.prompt");
-    let prompt_block = col()
-        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h + 22.0))
-        .gap(SPACE_XS)
-        .child(fixed_label_semibold(
-            &prompt_label,
-            FS_SMALL,
-            fg_text(),
-            17.0,
-        ))
-        .child(prompt_card);
-    main_blocks.push((prompt_block, prompt_field_h + 26.0));
-    main_y += prompt_field_h + 26.0;
-    let _ = main_y;
-
+    main_blocks.push(prompt_block(
+        state,
+        draft.field == AutomationField::Prompt,
+        main_inner,
+    ));
     // Workspace
     main_blocks.push((
         field_block(
@@ -238,35 +164,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             .child(editor_sidebar(state, sidebar_w, body_h));
     }
 
-    let cancel = tr("automations.editor.cancel");
-    let save = tr("automations.editor.save");
-    let cancel_w = button_width(&cancel, 76.0, dialog_w / 3.0);
-    let save_w = button_width(&save, 108.0, dialog_w / 2.0);
-    // Padding, the spacer's two gaps and the gap between the buttons.
-    let note_w = (dialog_w - 36.0 - cancel_w - save_w - 32.0).max(80.0);
-    let (note, _) = wrapped_text(
-        &tr("automations.editor.footer_note"),
-        FS_SMALL,
-        muted(),
-        note_w,
-        17.0,
-    );
-    let footer = row()
-        .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
-        .padding(edges(SPACE_3XL, 0.0, SPACE_2XL, 0.0))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(note)
-        .child(spacer())
-        .child(
-            outline_button(state, &cancel, "automations.editor.cancel", cancel_w)
-                .on_press(|s: &mut State| s.automation_editor_close()),
-        )
-        .child(
-            primary_button(state, &save, "automations.editor.save", None, save_w)
-                .on_press(|s: &mut State| s.automation_editor_save()),
-        );
-
+    let footer = editor_footer(state, dialog_w, footer_h);
     let panel = dialog_surface("automations.editor")
         .role("dialog")
         .label(title)
@@ -291,6 +189,110 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         ),
         panel,
     )
+}
+
+/// The prompt field with its label, and the height the block takes.
+fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
+    // Prompt: taller editor area.
+    let prompt_field_h = 112.0;
+    let prompt_body = state
+        .automation_editor_field(AutomationField::Prompt)
+        .map_or_else(
+            || row().size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
+            |field| {
+                let mut display = field.clone();
+                if !focused {
+                    let fitted =
+                        fit_text(field.text(), FS_BODY, (main_inner - 26.0).max(20.0), false);
+                    if fitted != field.text() {
+                        display.set_text(&fitted);
+                    }
+                }
+                single_line_body(
+                    state,
+                    "automation.field.prompt",
+                    &display,
+                    focused,
+                    &tr("automations.editor.prompt_placeholder"),
+                    main_inner - 20.0,
+                    FieldLook {
+                        font: FS_BODY,
+                        color: if display.is_empty() { dim() } else { fg_text() },
+                        placeholder_color: dim(),
+                        height: 18.0,
+                    },
+                    None,
+                )
+            },
+        );
+    let prompt_card = col()
+        .key("automations.editor.prompt_card")
+        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h))
+        .fill(t().background)
+        .border(if focused { t().ring } else { t().input }, 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
+        .child(prompt_body)
+        // The press target lies over the card's first line and takes no room above the text.
+        .child(
+            crate::view::widgets::press::Pressable::new(
+                "automation.field.prompt",
+                tr("automations.editor.prompt"),
+            )
+            .build(
+                row()
+                    .role("text")
+                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(24.0))
+                    .absolute(10.0, 7.0),
+                |_s: &mut State| {},
+            ),
+        );
+    let prompt_label = tr("automations.editor.prompt");
+    let prompt_block = col()
+        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h + 22.0))
+        .gap(SPACE_XS)
+        .child(fixed_label_semibold(
+            &prompt_label,
+            FS_SMALL,
+            fg_text(),
+            17.0,
+        ))
+        .child(prompt_card);
+    (prompt_block, prompt_field_h + 26.0)
+}
+
+/// The note beside Cancel and Save.
+fn editor_footer(state: &State, dialog_w: f32, footer_h: f32) -> El {
+    let cancel = tr("automations.editor.cancel");
+    let save = tr("automations.editor.save");
+    let cancel_w = button_width(&cancel, 76.0, dialog_w / 3.0);
+    let save_w = button_width(&save, 108.0, dialog_w / 2.0);
+    // Padding, the spacer's two gaps and the gap between the buttons.
+    let note_w = (dialog_w - 36.0 - cancel_w - save_w - 32.0).max(80.0);
+    let (note, _) = wrapped_text(
+        &tr("automations.editor.footer_note"),
+        FS_SMALL,
+        muted(),
+        note_w,
+        17.0,
+    );
+    
+
+    row()
+        .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
+        .padding(edges(SPACE_3XL, 0.0, SPACE_2XL, 0.0))
+        .align(Align::Center)
+        .gap(SPACE_MD)
+        .child(note)
+        .child(spacer())
+        .child(
+            outline_button(state, &cancel, "automations.editor.cancel", cancel_w)
+                .on_press(|s: &mut State| s.automation_editor_close()),
+        )
+        .child(
+            primary_button(state, &save, "automations.editor.save", None, save_w)
+                .on_press(|s: &mut State| s.automation_editor_save()),
+        )
 }
 
 /// Agent picker: a list of Lumen chat and the installed agent CLIs.
