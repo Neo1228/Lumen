@@ -6,20 +6,26 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
-use lumen_orchestration::model::{AgentKind, OrchestrationConfig, TaskSpec};
+use lumen_core::textfield::TextField;
+use lumen_input::{Chord, ChordKey, KeyInput};
+use lumen_orchestration::model::{AgentKind, GateSpec, OrchestrationConfig, TaskSpec};
 use lumen_orchestration::{OrchestrationError, Orchestrator};
 
+use super::plan_review::{PlanTaskReview, review};
 use crate::State;
+use crate::composer_field::field::edit_field_key;
 use crate::status::StatusMessage;
 
 /// The focus key of the goal field.
 pub const ORCHESTRATION_GOAL_KEY: &str = "orchestration.start.goal";
+/// The focus key of a planned task's instructions, before its number.
+pub const ORCHESTRATION_TASK_KEY: &str = "orchestration.start.task.";
 
 /// A plan and the repository it is for, when the folder is one.
 type Planned = (Vec<TaskSpec>, Option<PathBuf>);
 
 #[derive(Debug)]
-enum Failure {
+pub(super) enum Failure {
     /// The folder's trust review is open.
     Untrusted,
     Failed(String),
@@ -35,7 +41,7 @@ impl From<OrchestrationError> for Failure {
 }
 
 #[derive(Debug, Default)]
-enum Phase {
+pub(super) enum Phase {
     #[default]
     Edit,
     Planning(Arc<AtomicBool>, JoinHandle<Result<Planned, Failure>>),
@@ -47,20 +53,26 @@ enum Phase {
 #[derive(Debug, Default)]
 pub(crate) struct StartForm {
     open: bool,
-    goal: String,
+    goal: TextField,
+    /// The instructions of each planned task, in plan order.
+    prompts: Vec<TextField>,
     base: String,
     /// Workers and reviewers run behind Lumen's checks.
     gated: bool,
     budget_microusd: u64,
     agents: u32,
     error: Option<String>,
-    phase: Phase,
+    /// What each planned task would run, in plan order.
+    pub(super) reviews: Vec<PlanTaskReview>,
+    pub(super) phase: Phase,
 }
 
 /// What the form shows.
 #[derive(Debug)]
 pub struct OrchestrationStart<'a> {
-    pub goal: &'a str,
+    pub goal: &'a TextField,
+    pub prompts: &'a [TextField],
+    pub reviews: &'a [PlanTaskReview],
     pub base: &'a str,
     pub gated: bool,
     pub budget_microusd: u64,
@@ -70,6 +82,17 @@ pub struct OrchestrationStart<'a> {
     pub plan: Option<&'a [TaskSpec]>,
     pub planning: bool,
     pub starting: bool,
+}
+
+fn prompt_fields(tasks: &[TaskSpec]) -> Vec<TextField> {
+    tasks
+        .iter()
+        .map(|task| {
+            let mut field = TextField::default();
+            field.set_text(&task.prompt);
+            field
+        })
+        .collect()
 }
 
 impl StartForm {
@@ -98,6 +121,8 @@ impl State {
         let form = &self.fleet.orchestration.start;
         form.open.then(|| OrchestrationStart {
             goal: &form.goal,
+            prompts: &form.prompts,
+            reviews: &form.reviews,
             base: &form.base,
             gated: form.gated,
             budget_microusd: form.budget_microusd,
@@ -133,7 +158,73 @@ impl State {
     }
 
     pub fn orchestration_set_goal(&mut self, text: &str) {
-        text.clone_into(&mut self.fleet.orchestration.start.goal);
+        self.fleet.orchestration.start.goal.set_text(text);
+    }
+
+    /// The form's multi-line field with keyboard focus.
+    fn orchestration_focused_field(&mut self) -> Option<&mut TextField> {
+        if self.page() != Some(crate::PageKind::Orchestration) {
+            return None;
+        }
+        let focus = self.frame.element_focus.as_deref()?;
+        let form = &mut self.fleet.orchestration.start;
+        if !form.open {
+            return None;
+        }
+        if focus == ORCHESTRATION_GOAL_KEY {
+            return Some(&mut form.goal);
+        }
+        let index: usize = focus.strip_prefix(ORCHESTRATION_TASK_KEY)?.parse().ok()?;
+        form.prompts.get_mut(index)
+    }
+
+    /// Whether Enter and Space belong to a field of the form.
+    pub(crate) fn orchestration_field_focused(&self) -> bool {
+        let form = &self.fleet.orchestration.start;
+        form.open
+            && self.page() == Some(crate::PageKind::Orchestration)
+            && self.frame.element_focus.as_deref().is_some_and(|focus| {
+                focus == ORCHESTRATION_GOAL_KEY || focus.starts_with(ORCHESTRATION_TASK_KEY)
+            })
+    }
+
+    /// Typing in a field of the form. True when the key was its own.
+    pub(crate) fn orchestration_field_key(&mut self, key: &KeyInput) -> bool {
+        let Some(field) = self.orchestration_focused_field() else {
+            return false;
+        };
+        match key {
+            KeyInput::Enter | KeyInput::Newline => {
+                field.insert_newline();
+                true
+            }
+            KeyInput::Copy => {
+                if let Some(text) = field.copy().map(str::to_owned) {
+                    self.copy_text(&text, "selection");
+                }
+                true
+            }
+            KeyInput::Cut => {
+                if let Some(text) = field.cut() {
+                    self.copy_text(&text, "selection");
+                }
+                true
+            }
+            other => edit_field_key(field, other),
+        }
+    }
+
+    /// Cmd/Ctrl+Enter in a field: make the plan, or start it.
+    pub(crate) fn orchestration_chord(&mut self, chord: Chord) -> bool {
+        if !chord.is(ChordKey::Enter, false, false, true) || !self.orchestration_field_focused() {
+            return false;
+        }
+        if matches!(self.fleet.orchestration.start.phase, Phase::Review(_)) {
+            self.orchestration_go();
+        } else {
+            self.orchestration_plan();
+        }
+        true
     }
 
     pub fn orchestration_set_base(&mut self, text: &str) {
@@ -167,14 +258,14 @@ impl State {
         if form.busy() {
             return;
         }
-        if form.goal.trim().is_empty() {
+        if form.goal.text().trim().is_empty() {
             form.error = Some(lumen_i18n::tr("orchestration.start.no_goal"));
             return;
         }
         form.error = None;
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
-        let goal = form.goal.clone();
+        let goal = form.goal.text().to_owned();
         let form_config = StartForm {
             gated: form.gated,
             budget_microusd: form.budget_microusd,
@@ -204,24 +295,22 @@ impl State {
         form.error = None;
     }
 
-    /// Change the instructions of task `index` of the plan.
-    pub fn orchestration_edit_task(&mut self, index: usize, text: &str) {
-        if let Phase::Review((tasks, _)) = &mut self.fleet.orchestration.start.phase
-            && let Some(task) = tasks.get_mut(index)
-        {
-            text.clone_into(&mut task.prompt);
-        }
-    }
-
     /// Take task `index` out of the plan; what waited for it no longer does.
     pub fn orchestration_remove_task(&mut self, index: usize) {
-        if let Phase::Review((tasks, _)) = &mut self.fleet.orchestration.start.phase
+        let form = &mut self.fleet.orchestration.start;
+        if let Phase::Review((tasks, _)) = &mut form.phase
             && index < tasks.len()
             && tasks.len() > 1
         {
             let gone = tasks.remove(index).id;
             for task in tasks {
                 task.deps.retain(|dep| *dep != gone);
+            }
+            if index < form.prompts.len() {
+                form.prompts.remove(index);
+            }
+            if index < form.reviews.len() {
+                form.reviews.remove(index);
             }
         }
     }
@@ -234,8 +323,11 @@ impl State {
         let Phase::Review((tasks, repo)) = &form.phase else {
             return;
         };
-        let (tasks, repo) = (tasks.clone(), repo.clone());
-        let goal = form.goal.clone();
+        let (mut tasks, repo) = (tasks.clone(), repo.clone());
+        for (task, prompt) in tasks.iter_mut().zip(&form.prompts) {
+            prompt.text().clone_into(&mut task.prompt);
+        }
+        let goal = form.goal.text().to_owned();
         let base = form.base.trim().to_owned();
         let form_config = StartForm {
             gated: form.gated,
@@ -263,6 +355,12 @@ impl State {
         form.phase = Phase::Starting(planned, thread);
     }
 
+    /// The same plan for a test to read.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn orchestration_seed_plan(&mut self) {
+        self.scene_orchestration_start();
+    }
+
     /// The form with a plan to read, painted for renders.
     pub(crate) fn scene_orchestration_start(&mut self) {
         self.fleet.orchestration.run = None;
@@ -278,7 +376,10 @@ impl State {
             max_retries: None,
             timeout_secs: None,
         };
-        let tasks = vec![
+        let tests = |words: &[&str]| GateSpec::Tests {
+            command: words.iter().map(|word| (*word).to_owned()).collect(),
+        };
+        let mut tasks = vec![
             task(
                 "retry",
                 "Retry failed uploads",
@@ -292,9 +393,18 @@ impl State {
                 &["retry"],
             ),
         ];
+        tasks[0].gates = vec![tests(&["cargo", "test", "--offline", "upload"])];
+        tasks[1].agent = "codex".to_owned();
+        tasks[1].gates = vec![tests(&["rm", "-rf", "target/uploads\u{202e}gol.tmp"])];
+        let mut goal = TextField::default();
+        goal.set_text(
+            "Make uploads survive a dropped connection\nKeep the progress bar where it stopped",
+        );
         self.fleet.orchestration.start = StartForm {
             open: true,
-            goal: "Make uploads survive a dropped connection".to_owned(),
+            goal,
+            prompts: prompt_fields(&tasks),
+            reviews: review(&tasks, &OrchestrationConfig::default()),
             gated: true,
             budget_microusd: 5_000_000,
             agents: 3,
@@ -305,6 +415,11 @@ impl State {
 
     /// Take up what a finished plan or start came to.
     pub(super) fn orchestration_finish_start(&mut self) {
+        let finished_plan = matches!(
+            &self.fleet.orchestration.start.phase,
+            Phase::Planning(_, thread) if thread.is_finished()
+        );
+        let config = finished_plan.then(|| self.orchestration_config());
         let form = &mut self.fleet.orchestration.start;
         let finished = match &form.phase {
             Phase::Planning(_, thread) => thread.is_finished(),
@@ -318,6 +433,10 @@ impl State {
             // A thread that panicked leaves the form as it was typed.
             Phase::Planning(_, thread) => match thread.join() {
                 Ok(Ok(planned)) => {
+                    form.prompts = prompt_fields(&planned.0);
+                    if let Some(config) = &config {
+                        form.reviews = review(&planned.0, config);
+                    }
                     form.phase = Phase::Review(planned);
                     None
                 }

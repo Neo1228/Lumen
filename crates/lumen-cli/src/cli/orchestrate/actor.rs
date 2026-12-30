@@ -63,6 +63,39 @@ pub(crate) fn permit_approval(
     }
 }
 
+/// A change of what runs, of who may allow it or of a raised limit, with no app to ask in:
+/// a person types a code at a terminal, and without one `--confirm` says it. A caller known
+/// as an agent is refused either way, as is every caller while `terminal_approvals` is off.
+pub(crate) fn permit_settings(
+    dir: &Path,
+    confirmed: bool,
+    changes: &[(&str, String)],
+) -> Result<(), CliError> {
+    permit(dir, None, Action::Configure { grants: false })?;
+    let caller = Caller::this_process(Surface::Cli { confirmed: false });
+    if caller.marked || caller.proof.is_some() {
+        return Err(runtime("an agent cannot change what runs or raise a limit"));
+    }
+    if !Store::new(dir).load_config().terminal_approvals {
+        return Err(runtime("change this in the Lumen window"));
+    }
+    let listed: Vec<String> = changes
+        .iter()
+        .map(|(name, value)| format!("  {name}: {}", lumen_core::visible::reveal(value)))
+        .collect();
+    if std::io::stdin().is_terminal() {
+        eprintln!("this changes:\n{}", listed.join("\n"));
+        confirm_at_terminal()
+    } else if confirmed {
+        Ok(())
+    } else {
+        Err(runtime(format!(
+            "a person decides this; run it at a terminal or pass --confirm:\n{}",
+            listed.join("\n")
+        )))
+    }
+}
+
 /// Ask for a code to be typed back. It keeps a command from approving by accident; it does not
 /// prove that a person typed it.
 pub(crate) fn confirm_at_terminal() -> Result<(), CliError> {

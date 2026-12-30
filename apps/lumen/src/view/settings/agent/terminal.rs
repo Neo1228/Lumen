@@ -3,6 +3,9 @@
 use super::*;
 use crate::view::theme::{Elevation, SPACE_MD, SPACE_SM, SPACE_XL};
 
+mod look;
+use look::{bell_rows, look_rows};
+
 pub(super) fn speed_label(x100: u16) -> String {
     if x100.is_multiple_of(100) {
         format!("{}x", x100 / 100)
@@ -179,11 +182,18 @@ pub(super) fn terminal_reference_rows(
     cols: SettingsCols,
     kp: &str,
 ) -> (Vec<El>, usize) {
+    let mut rows = shell_rows(state, cols, kp);
+    let shell_end = rows.len();
+    rows.extend(rendering_rows(state, cols, kp));
+    rows.extend(floating_rows(state, cols, kp));
+    rows.extend(interaction_rows(state, cols, kp));
+    rows.extend(session_rows(state, cols, kp));
+    (rows, shell_end)
+}
+
+/// The shell new panes open.
+fn shell_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
-    let small = SettingsCols {
-        small: false,
-        ..cols
-    };
     let shell_custom = prefs.terminal_shell_mode == "custom";
     let shell_w = if cols.stacked {
         (cols.content_w - 8.0).max(120.0)
@@ -258,7 +268,17 @@ pub(super) fn terminal_reference_rows(
         &format!("{kp}settings.term.shell_integration"),
         State::set_terminal_shell_integration,
     ));
-    let shell_end = rows.len();
+    rows
+}
+
+/// How the grid is painted.
+fn rendering_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "settings.rendering",
         "settings.terminal_renderer_behavior_for_live_panes_and_new_panes",
@@ -329,6 +349,13 @@ pub(super) fn terminal_reference_rows(
         ),
         15.0,
     ));
+    rows
+}
+
+/// The floating terminal.
+fn floating_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "terminal_browser.floating.group",
         "terminal_browser.floating.group_desc",
@@ -357,6 +384,17 @@ pub(super) fn terminal_reference_rows(
         ),
         15.0,
     ));
+    rows
+}
+
+/// Scrolling, clipboard and remote typing.
+fn interaction_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "settings.terminal_interaction",
         "settings.scrolling_mouse_and_clipboard_behavior_for_terminal_panes",
@@ -375,55 +413,7 @@ pub(super) fn terminal_reference_rows(
             },
         )],
     ));
-    let gap = 12.0;
-    let card_w = ((cols.content_w - gap) / 2.0).floor().max(120.0);
-    let card_heights = [
-        scroll_mini_card(
-            state,
-            kp,
-            "normal",
-            "settings.normal",
-            "settings.scrollback_wheel_multiplier",
-            prefs.terminal_scroll_normal_x100,
-            50,
-            300,
-            5,
-            0,
-            card_w,
-        ),
-        scroll_mini_card(
-            state,
-            kp,
-            "tui",
-            "settings.tui",
-            "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
-            prefs.terminal_scroll_tui_x100,
-            100,
-            1000,
-            100,
-            2,
-            card_w,
-        ),
-    ];
-    let card_h = card_heights
-        .iter()
-        .filter_map(|card| match card.style.height {
-            Size::Fixed(h) => Some(h),
-            _ => None,
-        })
-        .fold(0.0_f32, f32::max);
-    rows.push(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(card_h))
-            .align(Align::Start)
-            .justify(Justify::Start)
-            .gap(gap)
-            // The pair stays level: the shorter card takes the taller one's height.
-            .children(card_heights.map(|mut card| {
-                card.style.height = Size::Fixed(card_h);
-                card
-            })),
-    );
+    rows.push(scroll_speed_cards(state, cols, kp));
     rows.push(settings_switch_row(
         state,
         cols,
@@ -491,7 +481,18 @@ pub(super) fn terminal_reference_rows(
         &format!("{kp}settings.term.osc52"),
         State::set_terminal_allow_osc52,
     ));
-    rows.push(settings_toggle_row(
+    rows.extend(predict_rows(state, cols, kp));
+    rows
+}
+
+/// How typed text is shown before a remote host echoes it.
+fn predict_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let mut rows = vec![settings_toggle_row(
         state,
         small,
         "settings.predict_typing_in_remote_terminals",
@@ -518,7 +519,7 @@ pub(super) fn terminal_reference_rows(
         ],
         kp,
         State::set_terminal_predict_remote,
-    ));
+    )];
     rows.push(settings_toggle_row(
         state,
         small,
@@ -547,6 +548,17 @@ pub(super) fn terminal_reference_rows(
         kp,
         State::set_terminal_predicted_style,
     ));
+    rows
+}
+
+/// Restarting the session, and the advanced switches.
+fn session_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "settings.manage_sessions",
         "settings.restart_the_terminal_session_or_open_a_new_one_when_a_pane_stops_respo",
@@ -628,7 +640,59 @@ pub(super) fn terminal_reference_rows(
         &format!("{kp}settings.term.jis_yen"),
         State::set_terminal_jis_yen,
     ));
-    (rows, shell_end)
+    rows
+}
+
+/// The two wheel multipliers side by side.
+fn scroll_speed_cards(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let prefs = state.pane_prefs();
+    let gap = 12.0;
+    let card_w = ((cols.content_w - gap) / 2.0).floor().max(120.0);
+    let card_heights = [
+        scroll_mini_card(
+            state,
+            kp,
+            "normal",
+            "settings.normal",
+            "settings.scrollback_wheel_multiplier",
+            prefs.terminal_scroll_normal_x100,
+            50,
+            300,
+            5,
+            0,
+            card_w,
+        ),
+        scroll_mini_card(
+            state,
+            kp,
+            "tui",
+            "settings.tui",
+            "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
+            prefs.terminal_scroll_tui_x100,
+            100,
+            1000,
+            100,
+            2,
+            card_w,
+        ),
+    ];
+    let card_h = card_heights
+        .iter()
+        .filter_map(|card| match card.style.height {
+            Size::Fixed(h) => Some(h),
+            _ => None,
+        })
+        .fold(0.0_f32, f32::max);
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(card_h))
+        .align(Align::Start)
+        .justify(Justify::Start)
+        .gap(gap)
+        // The pair stays level: the shorter card takes the taller one's height.
+        .children(card_heights.map(|mut card| {
+            card.style.height = Size::Fixed(card_h);
+            card
+        }))
 }
 
 pub(in crate::view) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -648,224 +712,7 @@ pub(super) fn terminal_rows_existing(
     cols: SettingsCols,
     kp: &str,
 ) -> (Vec<El>, Vec<El>) {
-    let small = SettingsCols {
-        small: true,
-        ..cols
-    };
-    let font = state.settings_ui().prefs().terminal_font_size();
-    let font_controls = font_stepper_controls(
-        state,
-        kp,
-        "terminal.font",
-        tr_args(
-            "settings.value_px",
-            &[("value", Arg::Str(&format_px(font)))],
-        ),
-        |s| s.step_terminal_font_size(-1.0),
-        |s| s.step_terminal_font_size(1.0),
-    );
-    let line_px = state.settings_ui().prefs().terminal_row_height();
-    let line_controls = value_stepper_controls(
-        state,
-        kp,
-        "terminal.lineheight",
-        tr_args(
-            "settings.value_px",
-            &[("value", Arg::Str(&format_px(line_px)))],
-        ),
-        |s| s.step_terminal_line_height(-1.0),
-        |s| s.step_terminal_line_height(1.0),
-        "settings.decrease_line_height",
-        "settings.increase_line_height",
-    );
-    let family = state.settings_ui().prefs().terminal_font_family;
-    let family_keys: Vec<String> = TerminalFontFamily::ALL
-        .iter()
-        .map(|family| format!("settings.fontfamily.{}", family.id()))
-        .collect();
-    let family_options: Vec<(&str, &str, bool, TerminalFontFamily)> = TerminalFontFamily::ALL
-        .iter()
-        .enumerate()
-        .map(|(index, choice)| {
-            (
-                choice.label(),
-                family_keys[index].as_str(),
-                family == *choice,
-                *choice,
-            )
-        })
-        .collect();
-    let import_w = if cols.stacked {
-        (cols.content_w - 16.0 - 152.0).max(80.0)
-    } else {
-        (cols.content_w - 24.0 - 152.0).clamp(120.0, 220.0)
-    };
-    let scrollback_custom = state.terminal_scrollback_is_custom();
-    let scrollback = state.settings_ui().prefs().terminal_scrollback();
-    let mut scrollback_choices: Vec<(String, String, ScrollbackChoice)> =
-        TERMINAL_SCROLLBACK_CHOICES
-            .iter()
-            .map(|&rows| {
-                (
-                    format_rows(rows),
-                    format!("settings.scrollback.{rows}"),
-                    ScrollbackChoice::Preset(rows),
-                )
-            })
-            .collect();
-    scrollback_choices.push((
-        tr("settings_a.terminal.scrollback_custom"),
-        "settings.scrollback.custom".to_owned(),
-        ScrollbackChoice::Custom,
-    ));
-    let scrollback_options: Vec<(&str, &str, bool, ScrollbackChoice)> = scrollback_choices
-        .iter()
-        .map(|(label, key, choice)| {
-            let selected = match choice {
-                ScrollbackChoice::Custom => scrollback_custom,
-                ScrollbackChoice::Preset(rows) => !scrollback_custom && scrollback == *rows,
-            };
-            (label.as_str(), key.as_str(), selected, *choice)
-        })
-        .collect();
-    let palette = state.settings_ui().prefs().terminal_palette();
-    let palette_keys: Vec<String> = TerminalPalette::ALL
-        .iter()
-        .map(|p| format!("settings.palette.{}", p.id()))
-        .collect();
-    let palette_options: Vec<(&str, &str, bool, TerminalPalette)> = TerminalPalette::ALL
-        .iter()
-        .enumerate()
-        .map(|(index, palette_choice)| {
-            (
-                palette_choice.label(),
-                palette_keys[index].as_str(),
-                palette == *palette_choice,
-                *palette_choice,
-            )
-        })
-        .collect();
-    let look = vec![
-        settings_group_marker_desc("settings.appearance", "settings_a.terminal.look_desc"),
-        anchored(
-            state,
-            kp,
-            "terminal-font",
-            settings_action_row(
-                cols,
-                "settings.terminal_font_size",
-                "settings.text_size_of_the_terminal_grid",
-                font_controls,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "terminal-line-height",
-            settings_action_row(
-                cols,
-                "settings.terminal_line_height",
-                "settings.row_height_of_the_terminal_grid_in_pixels",
-                line_controls,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "terminal-font-family",
-            settings_select_row(
-                state,
-                small,
-                "settings.terminal_font_family",
-                "settings.monospace_family_for_the_terminal_grid_missing_fonts_fall_back_t",
-                &family_options,
-                "terminal_font_family",
-                kp,
-                State::set_terminal_font_family,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "terminal-palette",
-            settings_select_row(
-                state,
-                small,
-                "settings.terminal_palette",
-                "settings_a.terminal.palette_desc",
-                &palette_options,
-                "terminal_palette",
-                kp,
-                State::set_terminal_palette,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "terminal-import",
-            settings_action_row(
-                cols,
-                "settings_a.terminal.import_color_scheme",
-                "settings.path_to_an_iterm2_itermcolors_alacritty_toml_yaml_ghostty_kitty",
-                vec![
-                    text_field(
-                        state,
-                        kp,
-                        SettingsField::ColorSchemePath,
-                        "settings_a.terminal.color_scheme_path",
-                        import_w,
-                    ),
-                    action_button(
-                        state,
-                        kp,
-                        "terminal.browse",
-                        "a11y_i18n.settings.browse",
-                        |s| {
-                            s.pick_settings_file(SettingsField::ColorSchemePath);
-                        },
-                    ),
-                    action_button(state, kp, "terminal.import", "settings.import", |s| {
-                        let path = s
-                            .settings_ui()
-                            .text(SettingsField::ColorSchemePath)
-                            .to_owned();
-                        s.import_color_scheme(&path);
-                    }),
-                ],
-            ),
-        ),
-        settings_group_marker(""),
-        anchored(
-            state,
-            kp,
-            "terminal-themes",
-            super::super::terminal_themes::terminal_theme_library_row(state, cols, kp),
-        ),
-    ];
-    // The bell and scrollback rows close the Advanced group of the reference layout.
-    let advanced = vec![
-        anchored(
-            state,
-            kp,
-            "terminal-bell",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.terminal_bell_notifications",
-                "settings.notify_and_flash_the_pane_when_a_bell_rings_in_an_unfocused_term",
-                state.settings_ui().prefs().notify_terminal_bell,
-                &format!("{kp}settings.notify.bell"),
-                State::set_notify_terminal_bell,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "scrollback",
-            scrollback_row(state, cols, kp, &scrollback_options, scrollback_custom),
-        ),
-    ];
-    (look, advanced)
+    (look_rows(state, cols, kp), bell_rows(state, cols, kp))
 }
 
 pub(super) fn scrollback_row(

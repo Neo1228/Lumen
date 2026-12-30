@@ -379,7 +379,8 @@ fn what_a_person_chose_for_a_run_wins_over_the_saved_default_after_a_reload() {
     assert_eq!(
         first.dispatched.len(),
         2,
-        "its own two at once, on two slots"
+        "its own two at once, on two slots: {:?}",
+        first.run.tasks
     );
     let run = other.drive(&id, 60, 20, false).expect("drive");
     assert!(run.tasks.iter().all(|task| task.state == TaskState::Passed));

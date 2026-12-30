@@ -21,7 +21,7 @@ pub(super) fn failure_row(state: &State, main_w: f32, key_prefix: &str) -> Optio
             .border(mix(amber, t().background, 28.0), 1.0)
             .padding(Edges::xy(GUTTER, 0.0))
             .align(Align::Center)
-            .child(line(text, FS_BODY - 0.5, amber, 18.0)),
+            .child(text_line(text, FS_BODY - 0.5, amber, 18.0)),
     )
 }
 
@@ -63,7 +63,7 @@ pub(super) fn pagination_bar(
                     .center()
                     .gap(SPACE_XS)
                     .child(El::icon(CHEVRON_LEFT, ICON_MD, prev_color))
-                    .child(line(
+                    .child(text_line(
                         tr("forge.tasks.pagination_prev"),
                         FS_SMALL,
                         prev_color,
@@ -98,7 +98,7 @@ pub(super) fn pagination_bar(
                     row()
                         .size(Size::Fixed(num_w), Size::Fixed(30.0))
                         .center()
-                        .child(line("...", FS_SMALL, muted(), 16.0)),
+                        .child(text_line("...", FS_SMALL, muted(), 16.0)),
                 );
             }
             Some(page) => {
@@ -155,7 +155,7 @@ pub(super) fn pagination_bar(
                     .radius(RADIUS_MD)
                     .center()
                     .gap(SPACE_XS)
-                    .child(line(
+                    .child(text_line(
                         tr("forge.tasks.pagination_next"),
                         FS_SMALL,
                         next_color,

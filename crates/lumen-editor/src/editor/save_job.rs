@@ -7,6 +7,7 @@ use std::time::SystemTime;
 
 use super::{
     EditorState, READ_ONLY, decode, hash_bytes, hash_file, modified, replace, resolve_path,
+    safety::Kept,
 };
 
 /// Everything a save needs, detached from the live buffer.
@@ -17,6 +18,8 @@ pub struct SaveRequest {
     snapshot: String,
     /// Hash the file on disk must still have; `None` overwrites without looking (forced save).
     expect_hash: Option<String>,
+    /// Which buffer the old bytes are kept for; `None` when the user accepted none.
+    keep: Option<Kept>,
 }
 
 /// What a finished save left on disk.
@@ -47,6 +50,10 @@ impl EditorState {
             bytes: self.encoded(),
             snapshot: self.text.clone(),
             expect_hash: (!force).then(|| self.original_hash.clone()),
+            keep: Some(Kept {
+                root: cwd.to_path_buf(),
+                path: self.path.clone(),
+            }),
         })
     }
 
@@ -72,6 +79,13 @@ impl EditorState {
 }
 
 impl SaveRequest {
+    /// Write without keeping the old bytes first.
+    #[must_use]
+    pub fn without_copy(mut self) -> Self {
+        self.keep = None;
+        self
+    }
+
     /// Check the disk precondition and write. Safe to call off the UI thread.
     pub fn run(self) -> Result<SaveReceipt, String> {
         if let Some(expected) = &self.expect_hash {
@@ -86,8 +100,10 @@ impl SaveRequest {
             replace::is_read_only(&self.target),
             self.expect_hash.is_none(),
         ) {
-            (false, _) => replace::write(&self.target, &self.bytes)?,
-            (true, true) => replace::write_read_only(&self.target, &self.bytes)?,
+            (false, _) => replace::write(&self.target, &self.bytes, self.keep.as_ref())?,
+            (true, true) => {
+                replace::write_read_only(&self.target, &self.bytes, self.keep.as_ref())?
+            }
             (true, false) => return Err(READ_ONLY.to_owned()),
         }
         Ok(SaveReceipt {
@@ -96,5 +112,35 @@ impl SaveRequest {
             mtime: modified(&self.target),
             snapshot: self.snapshot,
         })
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_that_took_the_files_place_is_not_written_through() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-save", "link");
+        let outside = dir.join("outside");
+        let target = dir.join("target");
+        assert!(std::fs::write(&outside, "keep").is_ok());
+        assert!(std::os::unix::fs::symlink(&outside, &target).is_ok());
+        let request = SaveRequest {
+            target: target.clone(),
+            bytes: b"typed".to_vec(),
+            snapshot: "typed".to_owned(),
+            expect_hash: None,
+            keep: None,
+        };
+        assert!(request.run().is_ok());
+        assert_eq!(
+            std::fs::read_to_string(&outside).ok().as_deref(),
+            Some("keep")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&target).ok().as_deref(),
+            Some("typed")
+        );
     }
 }

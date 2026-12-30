@@ -79,45 +79,25 @@ fn run_live(
     child.wait_with_output().expect("CLI output")
 }
 
-/// A provider host whose every turn fails at once: no agent program is involved.
-struct NoReviewer;
-
-impl lumen_orchestration::ProviderHost for NoReviewer {
-    fn run(
-        &self,
-        _task: &lumen_orchestration::ProviderTask,
-    ) -> lumen_orchestration::agent::AgentOutput {
-        lumen_orchestration::agent::AgentOutput {
-            code: Some(1),
-            stdout: String::new(),
-            stderr: "scripted: no reviewer".to_owned(),
-            timed_out: false,
-            usage: None,
-            session: None,
-            blocked: None,
-        }
-    }
-
-    fn append_ledger(&self, _path: &Path, _lines: &str) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-fn wait_until_no_agent_works(state: &mut lumen_state::State, data: &Path, run_id: &str) {
-    let store = lumen_orchestration::Store::new(data);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while store
-        .load_run(run_id)
-        .expect("run")
-        .tasks
-        .iter()
-        .flat_map(|task| &task.dispatches)
-        .any(|dispatch| dispatch.status == lumen_orchestration::model::DispatchStatus::Running)
-    {
-        assert!(Instant::now() < deadline, "the reviewer went on");
-        state.tick();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+/// Settings whose agents are a program that does not exist: the app starts no agent, so no
+/// process of this test ever counts as one.
+fn no_agents(data: &Path) {
+    let missing = lumen_orchestration::AgentConfig {
+        program: data.join("no-agent").to_string_lossy().into_owned(),
+        args: Vec::new(),
+    };
+    lumen_orchestration::Orchestrator::open(data)
+        .save_config(lumen_orchestration::OrchestrationConfig {
+            worker_kind: lumen_orchestration::model::AgentKind::Command,
+            reviewer_kind: lumen_orchestration::model::AgentKind::Command,
+            coordinator_agent: missing.clone(),
+            worker_agent: missing.clone(),
+            reviewer_agent: missing,
+            // Above what the test sets later: lowering a limit needs nobody.
+            max_concurrent: 5,
+            ..lumen_orchestration::OrchestrationConfig::default()
+        })
+        .expect("config");
 }
 
 #[test]
@@ -125,8 +105,7 @@ fn orchestrate_verbs_drive_the_running_app_over_ipc() {
     let dir = TestDir::with_prefix("lumen-cli", "orch-live");
     let data = dir.join("data");
     std::fs::create_dir_all(&data).expect("data");
-    // Installed before the app installs its own: the reviewer the app starts is scripted.
-    lumen_orchestration::set_provider_host(std::sync::Arc::new(NoReviewer));
+    no_agents(&data);
     let server = lumen_platform::ipc::Server::start(&data, "9.9.9").expect("ipc server");
     let mut state = lumen_state::State::headless_with_data_dir(data.clone());
     let plan = dir.join("plan.json");
@@ -207,8 +186,6 @@ fn orchestrate_verbs_drive_the_running_app_over_ipc() {
         ],
     ));
     assert_eq!(review["tasks"][0]["state"], "review");
-    // The person decides once the reviewer has given up.
-    wait_until_no_agent_works(&mut state, &data, &run_id);
     let approved = ok_json(&run_live(
         &mut state,
         &server,
@@ -562,4 +539,118 @@ fn keys_replies_prompts_and_a_budget_addition_work_from_the_command_line() {
         .added_budget(id)
         .expect("budget");
     assert_eq!(added, 2_500_000);
+}
+
+#[test]
+fn a_planners_command_is_listed_and_waits_for_the_flag_without_a_terminal() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-plan-commands");
+    let (data, repo) = (dir.join("data"), dir.join("repo"));
+    std::fs::create_dir_all(&data).expect("data");
+    std::fs::create_dir_all(&repo).expect("repo");
+    std::fs::write(repo.join("a.txt"), "a").expect("file");
+    lumen_common::testutil::init_repo(&repo);
+    lumen_common::testutil::git(&repo, &["add", "-A"]);
+    lumen_common::testutil::git(&repo, &["commit", "-q", "-m", "init"]);
+    let plan = r#"{"tasks":[{"id":"t1","prompt":"p","gate":"tests","test_command":"sh -c true"}]}"#;
+    let agent = |program: &str, args: &[&str]| lumen_orchestration::AgentConfig {
+        program: program.to_owned(),
+        args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+    };
+    lumen_orchestration::Orchestrator::open(&data)
+        .save_config(lumen_orchestration::OrchestrationConfig {
+            coordinator_agent: agent("sh", &["-c", &format!("echo '{plan}'")]),
+            worker_agent: agent("true", &[]),
+            worker_kind: lumen_orchestration::model::AgentKind::Command,
+            ..lumen_orchestration::OrchestrationConfig::default()
+        })
+        .expect("config");
+    let run = |args: &[&str]| {
+        lumen_common::proc::command(cli_bin())
+            .arg("orchestrate")
+            .args(args)
+            .arg("--data-dir")
+            .arg(&data)
+            .current_dir(&repo)
+            .env_remove("LUMEN_ORCHESTRATION_ROLE")
+            .stdin(Stdio::null())
+            .output()
+            .expect("CLI")
+    };
+    let held = run(&["run", "--goal", "g", "--json"]);
+    assert_eq!(held.status.code(), Some(2), "{held:?}");
+    let said = String::from_utf8_lossy(&held.stderr);
+    assert!(said.contains("sh -c true"), "{said}");
+    assert!(said.contains("--allow-plan-commands"), "{said}");
+    let allowed = run(&["run", "--goal", "g", "--allow-plan-commands", "--json"]);
+    let done = ok_json(&allowed);
+    assert_eq!(done["state"], "completed", "{done}");
+}
+
+#[test]
+fn what_runs_is_changed_only_by_a_person() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-settings");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    let run = |args: &[&str], role: &str| {
+        let mut command = lumen_common::proc::command(cli_bin());
+        command
+            .arg("orchestrate")
+            .args(args)
+            .arg("--data-dir")
+            .arg(&data)
+            .current_dir(&data)
+            .stdin(Stdio::null())
+            .env_remove("LUMEN_ORCHESTRATION_ROLE");
+        if !role.is_empty() {
+            command.env("LUMEN_ORCHESTRATION_ROLE", role);
+        }
+        command.output().expect("CLI")
+    };
+    let config = || lumen_orchestration::Store::new(&data).load_config();
+    let change = ["config", "--test-command", "sh -c true"];
+    assert!(!run(&change, "").status.success());
+    assert!(
+        !run(&["config", "--budget", "0.5", "--confirm"], "worker")
+            .status
+            .success()
+    );
+    assert_ne!(config().test_command, ["sh", "-c", "true"]);
+    let confirmed = run(&["config", "--test-command", "sh -c true", "--confirm"], "");
+    assert!(confirmed.status.success(), "{confirmed:?}");
+    assert_eq!(config().test_command, ["sh", "-c", "true"]);
+    // Lowering a limit and writing a prompt need nobody.
+    let free = run(
+        &["config", "--concurrency", "1", "--worker-prompt", "short"],
+        "",
+    );
+    assert!(free.status.success(), "{free:?}");
+}
+
+#[test]
+fn over_the_running_app_a_change_of_what_runs_waits_for_the_window() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-settings-live");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    no_agents(&data);
+    let server = lumen_platform::ipc::Server::start(&data, "9.9.9").expect("ipc server");
+    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let asked = run_live(
+        &mut state,
+        &server,
+        &data,
+        &["config", "--test-command", "sh -c true", "--json"],
+    );
+    assert!(!asked.status.success());
+    let said = String::from_utf8_lossy(&asked.stdout).into_owned()
+        + &String::from_utf8_lossy(&asked.stderr);
+    assert!(said.contains("Lumen window"), "{said}");
+    assert_ne!(
+        state.orchestration_config().test_command,
+        ["sh", "-c", "true"]
+    );
+    state.confirm_accept();
+    assert_eq!(
+        state.orchestration_config().test_command,
+        ["sh", "-c", "true"]
+    );
 }

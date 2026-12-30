@@ -29,7 +29,7 @@ fn a_failed_or_cancelled_plan_keeps_the_goal() {
     planned(&mut state);
     let form = state.orchestration_start_form().unwrap();
     assert!(form.error.is_some_and(|why| why.contains("no plan here")));
-    assert_eq!(form.goal, "fix uploads");
+    assert_eq!(form.goal.text(), "fix uploads");
 
     state
         .orchestration_seed_planner(&folder, "sleep 30")
@@ -39,7 +39,7 @@ fn a_failed_or_cancelled_plan_keeps_the_goal() {
     state.orchestration_cancel_plan();
     let form = state.orchestration_start_form().unwrap();
     assert!(!form.planning && form.plan.is_none() && form.error.is_none());
-    assert_eq!(form.goal, "fix uploads");
+    assert_eq!(form.goal.text(), "fix uploads");
 }
 
 #[test]

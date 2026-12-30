@@ -275,7 +275,7 @@ impl State {
 
     /// How long `task` has been at work, or took once ended. `None` before its first agent.
     #[must_use]
-    pub fn orchestration_age(&self, task: &Task) -> Option<String> {
+    pub fn orchestration_age(&self, task: &Task) -> Option<u64> {
         let started = task
             .dispatches
             .iter()
@@ -287,9 +287,7 @@ impl State {
             .then(|| task.dispatches.iter().filter_map(|d| d.finished_at).max())
             .flatten();
         let until = ended.unwrap_or_else(lumen_orchestration::now_secs);
-        Some(crate::goal_check::elapsed_text(
-            until.saturating_sub(started),
-        ))
+        Some(until.saturating_sub(started))
     }
 
     /// Minutes the agent at work on `task` has said nothing, from [`SILENT_AFTER`] on.

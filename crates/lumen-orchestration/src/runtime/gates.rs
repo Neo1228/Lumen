@@ -182,6 +182,9 @@ impl Orchestrator {
         }) else {
             return Ok(());
         };
+        if self.hold_for_commands(run_id, task)? {
+            return Ok(());
+        }
         let cwd = self.task_cwd(&run, task);
         // Its commands read and write the folder: not while another task works there.
         if !self.claim_folder(&run, task_id, &cwd)? {

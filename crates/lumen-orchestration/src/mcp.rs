@@ -337,6 +337,8 @@ fn permit(
         Actor::Agent(agent) => agent,
         _ => None,
     });
+    // Nobody who reaches this surface is a person.
+    orchestrator.on_an_agents_behalf();
     Ok(())
 }
 

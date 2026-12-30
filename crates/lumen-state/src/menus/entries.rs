@@ -126,88 +126,7 @@ impl State {
             ]);
         }
         if key == "rail.more" {
-            let shown = self.rail_shown(self.sidebar_height());
-            let prefs = self.pane_prefs();
-            let mut rows = Vec::new();
-            if prefs.show_tasks_button && !shown[0] {
-                rows.push(entry("Tasks", MenuAction::OpenTasks));
-            }
-            if prefs.show_automations_button && !shown[1] {
-                rows.push(entry("Automations", MenuAction::OpenAutomations));
-            }
-            if prefs.show_artifacts_button && !shown[2] {
-                rows.push(entry("Artifacts", MenuAction::OpenArtifacts));
-            }
-            if prefs.show_skills_button && !shown[3] {
-                rows.push(entry("Skills", MenuAction::OpenSkills));
-            }
-            if prefs.show_plugins_button && !shown[4] {
-                rows.push(entry("Plugins", MenuAction::OpenPlugins));
-            }
-            if prefs.show_mobile_button && !shown[5] {
-                rows.push(entry("Mobile", MenuAction::OpenMobile));
-            }
-            if !shown[6] {
-                rows.push(entry(
-                    "Reveal current workspace",
-                    MenuAction::RevealCurrentWorkspace,
-                ));
-            }
-            rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
-            let toggle_label = |on: bool, name: &str| {
-                let id = if on {
-                    "korean.menu.hide_2"
-                } else {
-                    "korean.menu.show"
-                };
-                let name = lumen_i18n::tr_source(name);
-                lumen_i18n::tr_args(id, &[("name", lumen_i18n::Arg::Str(&name))])
-            };
-            rows.push(after_separator(entry(
-                &toggle_label(prefs.show_tasks_button, "Tasks"),
-                MenuAction::ToggleRailTasks,
-            )));
-            rows.push(entry(
-                &toggle_label(prefs.show_automations_button, "Automations"),
-                MenuAction::ToggleRailAutomations,
-            ));
-            rows.push(entry(
-                &toggle_label(prefs.show_artifacts_button, "Artifacts"),
-                MenuAction::ToggleRailArtifacts,
-            ));
-            rows.push(entry(
-                &toggle_label(prefs.show_skills_button, "Skills"),
-                MenuAction::ToggleRailSkills,
-            ));
-            rows.push(entry(
-                &toggle_label(prefs.show_plugins_button, "Plugins"),
-                MenuAction::ToggleRailPlugins,
-            ));
-            rows.push(entry(
-                &toggle_label(prefs.show_mobile_button, "Mobile"),
-                MenuAction::ToggleRailMobile,
-            ));
-            rows.push(entry(
-                &toggle_label(prefs.rail_auto_hide, "auto-hide rail"),
-                MenuAction::ToggleRailAutoHide,
-            ));
-            if let Some(first) = rows.first_mut() {
-                first.separator_before = false;
-            }
-            let mut tail = vec![
-                entry("New terminal", MenuAction::OpenTerminalTab),
-                entry("New workspace", MenuAction::NewWorkspace),
-                after_separator(entry("Launch agent", MenuAction::OpenAgentCatalog)),
-                after_separator(entry("Settings", MenuAction::OpenSettings)),
-            ];
-            if !rows.is_empty() {
-                tail[0].separator_before = true;
-            }
-            rows.extend(tail);
-            if let Some(first) = rows.first_mut() {
-                first.separator_before = false;
-            }
-            return Some(rows);
+            return Some(self.rail_more_menu_entries());
         }
         if let Some(index) = key
             .strip_prefix("session.")
@@ -278,6 +197,92 @@ impl State {
             .strip_prefix("inbox.entry.")
             .and_then(|text| text.parse::<usize>().ok())
             .and_then(|index| self.inbox_menu_entries(index))
+    }
+
+    /// The rail's overflow menu: what did not fit, and what to show there.
+    fn rail_more_menu_entries(&self) -> Vec<MenuEntry> {
+        let shown = self.rail_shown(self.sidebar_height());
+        let prefs = self.pane_prefs();
+        let mut rows = Vec::new();
+        if prefs.show_tasks_button && !shown[0] {
+            rows.push(entry("Tasks", MenuAction::OpenTasks));
+        }
+        if prefs.show_automations_button && !shown[1] {
+            rows.push(entry("Automations", MenuAction::OpenAutomations));
+        }
+        if prefs.show_artifacts_button && !shown[2] {
+            rows.push(entry("Artifacts", MenuAction::OpenArtifacts));
+        }
+        if prefs.show_skills_button && !shown[3] {
+            rows.push(entry("Skills", MenuAction::OpenSkills));
+        }
+        if prefs.show_plugins_button && !shown[4] {
+            rows.push(entry("Plugins", MenuAction::OpenPlugins));
+        }
+        if prefs.show_mobile_button && !shown[5] {
+            rows.push(entry("Mobile", MenuAction::OpenMobile));
+        }
+        if !shown[6] {
+            rows.push(entry(
+                "Reveal current workspace",
+                MenuAction::RevealCurrentWorkspace,
+            ));
+        }
+        rows.push(entry("Usage", MenuAction::ToggleUsagePanel));
+        let toggle_label = |on: bool, name: &str| {
+            let id = if on {
+                "korean.menu.hide_2"
+            } else {
+                "korean.menu.show"
+            };
+            let name = lumen_i18n::tr_source(name);
+            lumen_i18n::tr_args(id, &[("name", lumen_i18n::Arg::Str(&name))])
+        };
+        rows.push(after_separator(entry(
+            &toggle_label(prefs.show_tasks_button, "Tasks"),
+            MenuAction::ToggleRailTasks,
+        )));
+        rows.push(entry(
+            &toggle_label(prefs.show_automations_button, "Automations"),
+            MenuAction::ToggleRailAutomations,
+        ));
+        rows.push(entry(
+            &toggle_label(prefs.show_artifacts_button, "Artifacts"),
+            MenuAction::ToggleRailArtifacts,
+        ));
+        rows.push(entry(
+            &toggle_label(prefs.show_skills_button, "Skills"),
+            MenuAction::ToggleRailSkills,
+        ));
+        rows.push(entry(
+            &toggle_label(prefs.show_plugins_button, "Plugins"),
+            MenuAction::ToggleRailPlugins,
+        ));
+        rows.push(entry(
+            &toggle_label(prefs.show_mobile_button, "Mobile"),
+            MenuAction::ToggleRailMobile,
+        ));
+        rows.push(entry(
+            &toggle_label(prefs.rail_auto_hide, "auto-hide rail"),
+            MenuAction::ToggleRailAutoHide,
+        ));
+        if let Some(first) = rows.first_mut() {
+            first.separator_before = false;
+        }
+        let mut tail = vec![
+            entry("New terminal", MenuAction::OpenTerminalTab),
+            entry("New workspace", MenuAction::NewWorkspace),
+            after_separator(entry("Launch agent", MenuAction::OpenAgentCatalog)),
+            after_separator(entry("Settings", MenuAction::OpenSettings)),
+        ];
+        if !rows.is_empty() {
+            tail[0].separator_before = true;
+        }
+        rows.extend(tail);
+        if let Some(first) = rows.first_mut() {
+            first.separator_before = false;
+        }
+        rows
     }
 
     /// Rows that shift under an open menu (a phone prompt inserts a chat on top) are keyed by

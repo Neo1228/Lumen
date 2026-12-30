@@ -8,7 +8,7 @@ use lumen_integrations::forge::{
     resolve_project_ref, update_project_field,
 };
 
-use super::model::{ProjectCellEdit, ProjectInputFocus};
+use super::model::ProjectInputFocus;
 use crate::State;
 use crate::status::StatusMessage;
 
@@ -73,39 +73,32 @@ impl State {
     }
 
     pub fn close_projects_picker(&mut self) {
-        self.forge.tasks.projects.picker_open = false;
-        self.forge.tasks.projects.input_focus = ProjectInputFocus::None;
+        self.forge.close_projects_picker()
     }
 
     /// Put the keyboard in the picker search field.
     pub fn projects_focus_picker_search(&mut self) {
-        self.forge.tasks.projects.input_focus = ProjectInputFocus::PickerSearch;
-        self.forge.tasks.projects.edit = None;
+        self.forge.projects_focus_picker_search()
     }
 
     /// Put the keyboard in the "add by URL or owner/number" field.
     pub fn projects_focus_paste(&mut self) {
-        self.forge.tasks.projects.input_focus = ProjectInputFocus::Paste;
-        self.forge.tasks.projects.edit = None;
-        self.forge.tasks.projects.paste_error = None;
+        self.forge.projects_focus_paste()
     }
 
     /// Put the keyboard in the table's local filter field.
     pub fn projects_focus_filter(&mut self) {
-        self.forge.tasks.projects.input_focus = ProjectInputFocus::Filter;
-        self.forge.tasks.projects.edit = None;
+        self.forge.projects_focus_filter()
     }
 
     /// Keep focus in the open cell editor after a click inside the input.
     pub fn projects_focus_cell(&mut self) {
-        if self.forge.tasks.projects.edit.is_some() {
-            self.forge.tasks.projects.input_focus = ProjectInputFocus::Cell;
-        }
+        self.forge.projects_focus_cell()
     }
 
     /// Empty the table's local filter.
     pub fn projects_clear_search(&mut self) {
-        self.forge.tasks.projects.search.clear();
+        self.forge.projects_clear_search()
     }
 
     /// Pick the `index`-th project of the filtered picker list.
@@ -281,75 +274,13 @@ impl State {
         }
     }
 
-    /// Find a field of the active table's selected view.
-    fn project_field(&self, field_id: &str) -> Option<ProjectField> {
-        self.forge
-            .tasks
-            .projects
-            .table
-            .as_ref()?
-            .view
-            .fields
-            .iter()
-            .find(|field| field.id == field_id)
-            .cloned()
-    }
-
     /// Click an editable cell: open its option list or text/number/date draft.
     pub fn projects_begin_edit(&mut self, item_id: &str, field_id: &str) {
-        self.forge.tasks.projects.mutation_error = None;
-        let Some(field) = self.project_field(field_id) else {
-            return;
-        };
-        if !field.editable() {
-            return;
-        }
-        let same = self
-            .forge
-            .tasks
-            .projects
-            .edit
-            .as_ref()
-            .is_some_and(|edit| edit.item_id == item_id && edit.field_id == field_id);
-        if same {
-            self.projects_cancel_edit();
-            return;
-        }
-        let current = self
-            .forge
-            .tasks
-            .projects
-            .table
-            .as_ref()
-            .and_then(|table| table.rows.iter().find(|row| row.id == item_id))
-            .and_then(|row| row.value(field_id))
-            .cloned();
-        let draft = match (field.data_type.as_str(), current) {
-            ("TEXT", Some(ProjectFieldValue::Text(text))) => Some(text),
-            ("NUMBER", Some(ProjectFieldValue::Number(number))) => Some(if number.fract() == 0.0 {
-                format!("{}", number as i64)
-            } else {
-                format!("{number}")
-            }),
-            ("DATE", Some(ProjectFieldValue::Date(date))) => Some(date),
-            ("TEXT" | "NUMBER" | "DATE", _) => Some(String::new()),
-            _ => None,
-        };
-        let projects = &mut self.forge.tasks.projects;
-        projects.edit = Some(ProjectCellEdit {
-            item_id: item_id.to_owned(),
-            field_id: field_id.to_owned(),
-            draft,
-        });
-        projects.input_focus = ProjectInputFocus::Cell;
+        self.forge.projects_begin_edit(item_id, field_id)
     }
 
     pub fn projects_cancel_edit(&mut self) {
-        let projects = &mut self.forge.tasks.projects;
-        projects.edit = None;
-        if projects.input_focus == ProjectInputFocus::Cell {
-            projects.input_focus = ProjectInputFocus::None;
-        }
+        self.forge.projects_cancel_edit()
     }
 
     /// Commit the text/number/date draft of the open cell editor.
@@ -360,7 +291,7 @@ impl State {
         let Some(draft) = edit.draft.as_deref().map(str::trim) else {
             return;
         };
-        let Some(field) = self.project_field(&edit.field_id) else {
+        let Some(field) = self.forge.project_field(&edit.field_id) else {
             return;
         };
         let value = match field.data_type.as_str() {

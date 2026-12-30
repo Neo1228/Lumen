@@ -241,6 +241,8 @@ Agents	crates/lumen-workspace/src/hooks/*
 Agents	apps/lumen/src/view/tests/plugin_consent.rs
 Agents	crates/lumen-workspace/src/plugins/*
 Agents	crates/lumen-workspace/src/skills.rs
+Agents	apps/lumen/src/view/tests/orchestration_results.rs
+Agents	crates/lumen-state/src/web_search.rs
 # ---- Settings
 Settings	apps/lumen/src/view/settings/*
 Settings	apps/lumen/src/view/theme.rs
@@ -258,6 +260,7 @@ Settings	crates/lumen-state/src/tests/settings_*
 Settings	crates/lumen-state/src/tests/cli_accounts.rs
 Settings	crates/lumen-state/src/tests/pref_readers.rs
 Settings	crates/lumen-workspace/src/repo_config.rs
+Settings	apps/lumen/src/view/stats/external.rs
 # ---- Workspace
 Workspace	apps/lumen/src/view/page*
 Workspace	apps/lumen/src/view/tasks_*
@@ -369,6 +372,8 @@ Workspace	crates/lumen-workspace/src/task_group/*
 Workspace	crates/lumen-workspace/src/testing/*
 Workspace	crates/lumen-workspace/src/tool_pipeline.rs
 Workspace	crates/lumen-workspace/src/watch/*
+Workspace	crates/lumen-state/src/tests/ranking.rs
+Workspace	crates/lumen-workspace/src/build_cache.rs
 # ---- Git
 Git	apps/lumen/src/view/forge_*
 Git	apps/lumen/src/view/inspector/source_*
@@ -403,6 +408,7 @@ Editor	crates/lumen-state/src/tests/lsp_*
 Editor	crates/lumen-state/src/tests/dap_shutdown.rs
 Editor	crates/lumen-state/src/tests/debug_editor.rs
 Editor	crates/lumen-state/src/tests/viewer_ext.rs
+Editor	crates/lumen-state/src/tests/recovery.rs
 # ---- Terminal
 Terminal	apps/lumen/src/view/terminal*
 Terminal	apps/lumen/src/view/floating_terminal.rs

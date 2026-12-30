@@ -157,6 +157,9 @@ impl State {
             state.agent_updates_arm();
             // Installed agent CLIs are listed the first time a menu asks for them.
             state.refresh_agent_clis();
+            lumen_editor::editor::set_safety_root(
+                state.host.data_dir.join(crate::editor::recovery::DIR),
+            );
             state.offer_recovery();
         }
         state

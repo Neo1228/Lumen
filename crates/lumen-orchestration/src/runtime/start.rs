@@ -1,7 +1,7 @@
 //! Starting a run: its plan, its limits and the run it may nest under.
 
 use super::*;
-use crate::decompose::decompose_until;
+use crate::decompose::{check_agent_names, decompose_until};
 
 /// Lower each limit of `config` to that of the run it nests under. A budget or timeout of 0 is
 /// none, so the smallest other value wins.
@@ -64,11 +64,18 @@ impl Orchestrator {
         // Before the coordinator agent runs there.
         self.check_trust(&workspace, &workspace)?;
         let run_id = fresh_id("r");
-        let specs: Vec<TaskSpec> = match plan_file {
-            Some(path) => load_plan_file(path, &self.config)?,
-            None => decompose_with_agent(&self.config, goal, Some(&workspace), &run_id)?,
+        // A coordinator's plan is an agent's whoever asked for it.
+        let (specs, origin) = match plan_file {
+            Some(path) => (load_plan_file(path, &self.config)?, self.author),
+            None => (
+                decompose_with_agent(&self.config, goal, Some(&workspace), &run_id)?,
+                CommandOrigin::Agent,
+            ),
         };
-        self.start_planned(goal, repo, base_branch, specs, workspace, depth)
+        let asked = std::mem::replace(&mut self.author, origin);
+        let started = self.start_planned(goal, repo, base_branch, specs, workspace, depth);
+        self.author = asked;
+        started
     }
 
     /// A run at `depth` dispatches workers one deeper, so it cannot start at the limit.
@@ -152,6 +159,9 @@ impl Orchestrator {
             return Err("a goal is required".to_owned().into());
         }
         graph::validate_specs(&specs)?;
+        if self.author == CommandOrigin::Agent {
+            check_agent_names(&specs, &self.config)?;
+        }
         let run_id = fresh_id("r");
         let workspace = lumen_common::paths::canonicalize(&workspace).unwrap_or(workspace);
         self.check_trust(&workspace, &workspace)?;
@@ -192,8 +202,11 @@ impl Orchestrator {
         let tasks: Vec<Event> = specs
             .iter()
             .zip(0u64..)
-            .map(|(spec, index)| Event::TaskAdded {
-                task: graph::task_from_spec(spec, index, config.max_retries, config.timeout_secs),
+            .map(|(spec, index)| {
+                let mut task =
+                    graph::task_from_spec(spec, index, config.max_retries, config.timeout_secs);
+                task.command_origin = self.author;
+                Event::TaskAdded { task }
             })
             .collect();
         self.store

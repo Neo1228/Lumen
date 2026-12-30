@@ -296,6 +296,9 @@ fn a_failed_run_still_collects_its_other_agents() {
             repo.clone(),
         )
         .expect("run");
+    // Both worktrees first, so that both agents start before the one fails.
+    orch.tick(&run.meta.id).expect("tick");
+    orch.await_worktrees(&run.meta.id);
     let done = orch.drive(&run.meta.id, 15, 20, false).expect("drive");
     let slow = done.task("slow").expect("slow");
     assert_eq!(slow.state, TaskState::Passed, "{slow:?}");

@@ -230,6 +230,21 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
                 ),
             ],
         ),
+        EditPrompt::NoSafetyCopy => (
+            tr("inspector.viewer.no_safety_copy_message"),
+            vec![
+                (
+                    tr("inspector.viewer.overwrite"),
+                    "prompt.overwrite",
+                    PromptChoice::Overwrite,
+                ),
+                (
+                    tr("inspector.viewer.keep_my_edits"),
+                    "prompt.cancel",
+                    PromptChoice::Cancel,
+                ),
+            ],
+        ),
         EditPrompt::ReadOnly => (
             tr("inspector.viewer.read_only_message"),
             vec![
@@ -289,7 +304,10 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
         .label(tr("inspector.viewer.unsaved_changes"))
         .size(Size::Grow(1.0), Size::Fixed(PROMPT_H))
         .fill(crate::theme_tokens::mix_alpha(
-            if matches!(prompt, EditPrompt::Conflict | EditPrompt::ReadOnly) {
+            if matches!(
+                prompt,
+                EditPrompt::Conflict | EditPrompt::ReadOnly | EditPrompt::NoSafetyCopy
+            ) {
                 t().warning_text
             } else {
                 t().callout_note

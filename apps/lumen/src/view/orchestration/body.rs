@@ -1,7 +1,7 @@
 //! The page body: run summary and controls, what needs a person, the task graph and the mailbox.
 
 use super::gates::{gate_line, gate_row};
-use super::list::{needs_you, task_groups};
+use super::list::{needs_you, task_groups, waiting_rows};
 use super::permission::{newest_answers, permission_card};
 use super::results::{apply_card, cost_text, interrupted_card};
 use super::start::start_card;
@@ -16,10 +16,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::ICON_SM;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_TINY, SPACE_MD, fg_text, muted, yellow};
+use crate::view::theme::{FS_BODY, FS_LG, FS_SMALL, FS_TINY, SPACE_MD, fg_text, muted, yellow};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
-    fixed_label, fixed_label_semibold, icon_button, segment_group, segment_group_height, spacer,
+    fixed_label, fixed_label_semibold, icon_button, paragraph, segment_group, segment_group_height,
+    spacer,
 };
 use lumen_i18n::Arg;
 use lumen_i18n::current;
@@ -33,43 +34,49 @@ fn run_state_label(state: RunState) -> String {
     }
 }
 
-/// The run picker (newest first) and Cancel for a run that is still going.
-fn run_controls(state: &State, width: f32, runs: usize, running: bool) -> El {
+/// Which stored run is shown, when there is more than one.
+fn run_picker(state: &State, runs: usize) -> Vec<El> {
     let at = state.orchestration_run_position();
-    let mut controls = row()
-        .key("orchestration.controls")
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .gap(SPACE_MD)
-        .align(Align::Center);
-    if runs > 1 {
-        let label = tr_args(
-            "fixup.orchestration.run_of",
-            &[("n", Arg::Usize(at + 1)), ("total", Arg::Usize(runs))],
+    let label = tr_args(
+        "fixup.orchestration.run_of",
+        &[("n", Arg::Usize(at + 1)), ("total", Arg::Usize(runs))],
+    );
+    let step = |icon, key: &str, name: &str, delta: i32| {
+        icon_button(state, icon, key, &tr(name), ICON_SM, muted())
+            .on_press(move |s: &mut State| s.orchestration_show_run(delta))
+    };
+    vec![
+        step(
+            AppIcon::ChevronLeft,
+            "orchestration.run.newer",
+            "fixup.orchestration.newer",
+            -1,
+        ),
+        fixed_label(&label, FS_SMALL, muted(), 18.0),
+        step(
+            AppIcon::ChevronRight,
+            "orchestration.run.older",
+            "fixup.orchestration.older",
+            1,
+        ),
+    ]
+}
+
+/// "New run" and, for a run still going, "Cancel run": both quiet.
+fn run_actions(state: &State, running: bool, width: f32) -> Vec<(El, f32)> {
+    let mut actions = Vec::new();
+    if state.orchestration_start_form().is_none() {
+        let label = tr("orchestration.start.open");
+        let w = button_width(&label, 96.0, width / 2.0);
+        let button = decision_button(
+            state,
+            "orchestration.start.open",
+            &label,
+            false,
+            w,
+            State::orchestration_open_start,
         );
-        controls = controls
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::ChevronLeft,
-                    "orchestration.run.newer",
-                    &tr("fixup.orchestration.newer"),
-                    ICON_SM,
-                    muted(),
-                )
-                .on_press(|s: &mut State| s.orchestration_show_run(-1)),
-            )
-            .child(fixed_label(&label, FS_SMALL, muted(), 18.0))
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::ChevronRight,
-                    "orchestration.run.older",
-                    &tr("fixup.orchestration.older"),
-                    ICON_SM,
-                    muted(),
-                )
-                .on_press(|s: &mut State| s.orchestration_show_run(1)),
-            );
+        actions.push((button, w));
     }
     if running {
         let label = tr(if state.orchestration_cancel_armed() {
@@ -77,19 +84,18 @@ fn run_controls(state: &State, width: f32, runs: usize, running: bool) -> El {
         } else {
             "fixup.orchestration.cancel_run"
         });
-        let button_w = button_width(&label, 96.0, width / 2.0);
-        controls = controls.child(spacer()).child(
-            Button::new(
-                ButtonSpec::new("orchestration.cancel", &label)
-                    .variant(ButtonVariant::DangerOutline)
-                    .size(ButtonSize::Sm24)
-                    .width(button_w),
-            )
-            .on_press(|s: &mut State| s.orchestration_cancel_run())
-            .build(state),
-        );
+        let w = button_width(&label, 96.0, width / 2.0);
+        let button = Button::new(
+            ButtonSpec::new("orchestration.cancel", &label)
+                .variant(ButtonVariant::DangerOutline)
+                .size(ButtonSize::Sm24)
+                .width(w),
+        )
+        .on_press(|s: &mut State| s.orchestration_cancel_run())
+        .build(state);
+        actions.push((button, w));
     }
-    controls
+    actions
 }
 
 /// The worker's and the reviewer's kind: a command of their own, which nothing screens, or a
@@ -175,12 +181,20 @@ fn empty_page(state: &State, width: f32) -> (El, f32) {
             .children(stack.blocks);
         return (body, stack.total);
     }
-    let mut start = Stack::default();
-    start_blocks(state, width, &mut start);
+    let open = tr("orchestration.start.open");
+    let open_w = button_width(&open, 96.0, width / 2.0);
     let mut actions = row()
-        .size(Size::Fixed(width.min(360.0)), Size::Fixed(24.0))
+        .size(Size::Fixed(width.min(480.0)), Size::Fixed(24.0))
         .gap(SPACE_MD)
         .justify(Justify::Center)
+        .child(decision_button(
+            state,
+            "orchestration.start.open",
+            &open,
+            true,
+            open_w,
+            State::orchestration_open_start,
+        ))
         .child(
             crate::view::widgets::small_button(
                 state,
@@ -223,87 +237,92 @@ fn empty_page(state: &State, width: f32) -> (El, f32) {
     (body, height)
 }
 
-/// The start form, or the button that opens it.
+/// The start form, while it is open.
 fn start_blocks(state: &State, width: f32, stack: &mut Stack) {
     if let Some((card, h)) = start_card(state, width) {
         stack.blocks.push(card);
         stack.total += h + 8.0;
-        return;
     }
-    let label = tr("orchestration.start.open");
-    let button_w = button_width(&label, 96.0, width / 2.0);
-    stack.blocks.push(
-        row()
-            .size(Size::Fixed(width), Size::Fixed(28.0))
-            .align(Align::Center)
-            .child(decision_button(
-                state,
-                "orchestration.start.open",
-                &label,
-                true,
-                button_w,
-                State::orchestration_open_start,
-            )),
-    );
-    stack.total += 28.0 + 8.0;
 }
 
-/// Run totals, cost, goal, the run picker and what the last recovery requeued.
+/// The goal as the page's heading with the run's actions, then one quiet line about the run
+/// and what the last recovery requeued.
 fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     let running = run.state == RunState::Running;
-    let runs = state.orchestration_runs().len();
+    let actions = run_actions(state, running, width);
+    let actions_w: f32 = actions.iter().map(|(_, w)| w + SPACE_MD).sum();
+    let beside = width - actions_w;
+    let below = beside < width * 0.55;
+    let heading_w = if below { width } else { beside - SPACE_MD };
+    let goal = fit_text(&run.meta.goal, FS_LG, heading_w, true);
+    let mut heading = row()
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .child(fixed_label_semibold(&goal, FS_LG, fg_text(), 22.0))
+        .child(spacer());
+    let buttons: Vec<El> = actions.into_iter().map(|(button, _)| button).collect();
+    if below {
+        stack.blocks.push(heading);
+        stack.blocks.push(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .gap(SPACE_MD)
+                .children(buttons),
+        );
+        stack.total += 2.0 * (28.0 + 8.0);
+    } else {
+        heading = heading.children(buttons);
+        stack.blocks.push(heading);
+        stack.total += 28.0 + 8.0;
+    }
     let passed = run
         .tasks
         .iter()
         .filter(|task| task.state == TaskState::Passed)
         .count();
-    let active = run
-        .tasks
-        .iter()
-        .filter(|task| task.state.is_active())
-        .count();
-    let failed = run
-        .tasks
-        .iter()
-        .filter(|task| task.state == TaskState::Failed)
-        .count();
-    let summary = tr_args(
-        "orchestration.summary",
+    let mut about = tr_args(
+        "orchestration.summary.line",
         &[
             ("run", Arg::Str(&run.meta.id)),
-            ("state", Arg::Str(&run_state_label(run.state))),
+            (
+                "state",
+                Arg::Str(&if state.orchestration_interrupted() {
+                    tr("orchestration.run.stopped")
+                } else {
+                    run_state_label(run.state)
+                }),
+            ),
             ("passed", Arg::Usize(passed)),
             ("total", Arg::Usize(run.tasks.len())),
-            ("active", Arg::Usize(active)),
-            ("failed", Arg::Usize(failed)),
         ],
     );
+    if let Some(cost) = cost_text(run.spend()) {
+        about = format!("{about} \u{b7} {cost}");
+    }
+    let runs = state.orchestration_runs().len();
+    let picker = if runs > 1 {
+        run_picker(state, runs)
+    } else {
+        Vec::new()
+    };
+    let (text, text_h) = paragraph(&about, FS_SMALL, muted(), width, 18.0);
     stack.blocks.push(
         row()
             .key("orchestration.summary")
-            .size(Size::Fixed(width), Size::Fixed(28.0))
-            .align(Align::Center)
-            .gap(SPACE_MD)
-            .child(fixed_label(&summary, FS_SMALL, muted(), 17.0)),
+            .size(Size::Fixed(width), Size::Fixed(text_h))
+            .child(text),
     );
-    stack.total += 28.0;
-    if let Some(line) = cost_text(run.spend()) {
-        stack
-            .blocks
-            .push(fixed_label(&line, FS_SMALL, muted(), 18.0));
-        stack.total += 18.0 + 8.0;
-    }
-    let goal = fit_text(&run.meta.goal, FS_BODY, width - 8.0, false);
-    stack.blocks.push(
-        row()
-            .size(Size::Fixed(width), Size::Fixed(26.0))
-            .align(Align::Center)
-            .child(fixed_label_semibold(&goal, FS_BODY, fg_text(), 20.0)),
-    );
-    stack.total += 26.0 + 8.0;
-
-    if runs > 1 || running {
-        stack.blocks.push(run_controls(state, width, runs, running));
+    stack.total += text_h + 8.0;
+    if !picker.is_empty() {
+        stack.blocks.push(
+            row()
+                .key("orchestration.controls")
+                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .gap(SPACE_MD)
+                .align(Align::Center)
+                .children(picker),
+        );
         stack.total += 28.0 + 8.0;
     }
     let recovered = state.orchestration_recovered();
@@ -312,20 +331,14 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
             "orchestration.recovered",
             &[("tasks", Arg::Str(&recovered.join(", ")))],
         );
-        stack.blocks.push(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(24.0))
-                .align(Align::Center)
-                .child(fixed_label(
-                    &fit_text(&line, FS_SMALL, width - 8.0, false),
-                    FS_SMALL,
-                    yellow(),
-                    18.0,
-                )),
-        );
-        stack.total += 24.0;
+        stack.blocks.push(fixed_label(
+            &fit_text(&line, FS_SMALL, width - 8.0, false),
+            FS_SMALL,
+            yellow(),
+            18.0,
+        ));
+        stack.total += 18.0 + 8.0;
     }
-    stack.total += 6.0;
 }
 
 /// The ledger button and the tasks in their groups.
@@ -350,11 +363,6 @@ fn task_graph(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         );
         stack.total += 28.0 + 8.0;
     }
-
-    stack
-        .blocks
-        .push(section_title(&tr("orchestration.task_graph"), width));
-    stack.total += 26.0;
     if run.tasks.is_empty() {
         stack.blocks.push(
             row()
@@ -446,10 +454,6 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
     let mut stack = Stack::default();
     header(state, run, width, &mut stack);
     start_blocks(state, width, &mut stack);
-    if let Some((block, h)) = needs_you(state, run, width) {
-        stack.blocks.push(block);
-        stack.total += h + 8.0;
-    }
     for (card, h) in [interrupted_card(state, width), apply_card(state, width)]
         .into_iter()
         .flatten()
@@ -457,6 +461,11 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
         stack.blocks.push(card);
         stack.total += h + 8.0;
     }
+    if let Some((block, h)) = needs_you(state, run, width) {
+        stack.blocks.push(block);
+        stack.total += h + 8.0;
+    }
+    waiting_rows(state, run, width, &mut stack);
     task_graph(state, run, width, &mut stack);
     history(state, run, width, &mut stack);
     stack.total += 12.0;

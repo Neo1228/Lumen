@@ -61,6 +61,9 @@ impl State {
         if self.agent_catalog_key(&key) {
             return;
         }
+        if self.orchestration_field_key(&key) {
+            return;
+        }
         if self.page_key(&key) {
             return;
         }
@@ -195,6 +198,9 @@ impl State {
             || self.nav_overlay_open()
         {
             return false;
+        }
+        if self.orchestration_chord(chord) {
+            return true;
         }
         if self.scm_input_active() {
             return self.scm_chord(chord);

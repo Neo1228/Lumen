@@ -3,7 +3,7 @@
 
 use lumen_orchestration::Combined;
 #[cfg(any(test, feature = "test-support"))]
-use lumen_orchestration::model::{AgentConfig, AgentKind, Event};
+use lumen_orchestration::model::{AgentConfig, AgentKind, CommandOrigin, Event, GateSpec};
 use lumen_orchestration::model::{
     Blocked, Dispatch, Run, RunMeta, RunState, Task, TaskResult, TaskState, Usage,
 };
@@ -203,6 +203,26 @@ impl State {
         Ok(())
     }
 
+    /// Add a task whose check command an agent wrote to the seeded run and reload.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's reason when the task cannot be written.
+    pub fn orchestration_seed_agent_commands(&mut self) -> Result<(), String> {
+        self.orchestration_seed_task(Task {
+            id: "added".to_owned(),
+            command_origin: CommandOrigin::Agent,
+            gates: vec![GateSpec::Tests {
+                command: ["rm", "-rf", "target/\u{202e}gol"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            }],
+            ..Task::default()
+        })?;
+        self.orchestration_refresh();
+        Ok(())
+    }
+
     fn orchestration_seed_task(&self, task: Task) -> Result<(), String> {
         Store::new(self.data_dir())
             .append_event("r-held", &Event::TaskAdded { task })
@@ -290,5 +310,17 @@ impl State {
         self.set_workspace(folder);
         self.orchestration_open_start();
         Ok(())
+    }
+
+    /// Save a budget of `microusd` in the settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's reason when the settings cannot be written.
+    pub fn orchestration_seed_budget(&mut self, microusd: u64) -> Result<(), String> {
+        let store = Store::new(self.data_dir());
+        let mut config = store.load_config();
+        config.budget_microusd = microusd;
+        store.save_config(&config).map_err(|err| err.to_string())
     }
 }

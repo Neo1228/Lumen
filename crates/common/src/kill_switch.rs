@@ -18,5 +18,5 @@ pub fn kill_switch_path(data_dir: &Path) -> PathBuf {
 /// When the sentinel cannot be written.
 pub fn engage_kill_switch(data_dir: &Path) -> Result<(), String> {
     crate::fs_atomic::write_private_with_parents(&kill_switch_path(data_dir), b"engaged\n")
-        .map_err(|err| format!("kill switch: {err}"))
+        .map_err(|err| format!("kill switch dir: {err}"))
 }

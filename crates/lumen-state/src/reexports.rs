@@ -83,7 +83,7 @@ pub use lumen_orchestration::model::{
     PermissionRequest as OrchestrationPermission,
     PermissionStatus as OrchestrationPermissionStatus, Run as OrchestrationRun,
     RunState as OrchestrationRunState, Spend as OrchestrationSpend, Task as OrchestrationTask,
-    TaskState as OrchestrationTaskState,
+    TaskState as OrchestrationTaskState, usd as orchestration_usd,
 };
 pub use lumen_workspace::testing::{Runner as TestRunner, TestCase};
 /// The bot model and its parts, for the view.
@@ -186,9 +186,10 @@ pub use crate::notify::{
 pub use crate::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use crate::orchestration::{
     ORCHESTRATION_AGENTS, ORCHESTRATION_BUDGET_STEP, ORCHESTRATION_GOAL_KEY,
-    ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStart, OrchestrationStarter,
-    orchestration_agent_for, orchestration_conflicted, orchestration_holds,
-    orchestration_next_agent, orchestration_out_of_budget,
+    ORCHESTRATION_STARTERS, ORCHESTRATION_TASK_KEY, OrchestrationNumber, OrchestrationStart,
+    OrchestrationStarter, PlanCommand, PlanTaskReview, orchestration_agent_for,
+    orchestration_conflicted, orchestration_holds, orchestration_next_agent,
+    orchestration_out_of_budget,
 };
 pub use crate::os::shift_prefix;
 pub use crate::overlay_dialogs::{

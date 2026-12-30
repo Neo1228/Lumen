@@ -228,10 +228,10 @@ fn host_reactions_land_on_the_description_comments_and_thread_comments() {
         ),
     ];
     // Nothing is applied before a read of this page has landed.
-    state.merge_pr_reactions();
+    state.forge.merge_pr_reactions();
     assert!(state.forge_pr().body_reactions.is_empty());
     state.forge.pr.reactions_loaded = true;
-    state.merge_pr_reactions();
+    state.forge.merge_pr_reactions();
     assert_eq!(state.forge_pr().body_reactions, heart(2));
     let detail = state.forge_pr().detail.as_ref().expect("detail");
     assert_eq!(detail.comments[0].reactions, heart(1));

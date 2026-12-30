@@ -1,5 +1,9 @@
 use super::*;
 
+mod commit;
+
+use commit::{Target, check_renames, write_targets};
+
 pub(super) fn normalize_blocks(raw: &str) -> Vec<String> {
     raw.lines().map(|line| strip_cr(line).to_owned()).collect()
 }
@@ -643,38 +647,15 @@ pub(in crate::native) fn apply_patch(
             };
         }
     }
-    // A rename is approved whole: half of it would copy a file or lose one.
-    if let (Some(ids), Some(complete)) = (selection, complete) {
-        let renamed = |planned: &PlannedFile| {
-            plan.moves
-                .iter()
-                .any(|(from, to)| planned.state.resolved == *from || planned.state.resolved == *to)
+    if let (Some(ids), Some(complete)) = (selection, complete)
+        && let Err(message) = check_renames(&plan, complete, ids)
+    {
+        return PatchResult {
+            outcome: ToolOutcome::Error(message),
+            changes: Vec::new(),
         };
-        let hunks: Vec<&PreviewHunk> = plan
-            .files
-            .iter()
-            .zip(&complete.files)
-            .filter(|(planned, _)| renamed(planned))
-            .flat_map(|(_, shown)| &shown.hunks)
-            .collect();
-        let chosen = hunks.iter().filter(|hunk| ids.contains(&hunk.id)).count();
-        if chosen != 0 && chosen != hunks.len() {
-            return PatchResult {
-                outcome: ToolOutcome::Error(
-                    "apply_patch: approve every hunk of a rename, or none of them".to_owned(),
-                ),
-                changes: Vec::new(),
-            };
-        }
     }
     // Compute the final bytes for each file (all files or selected preview hunks).
-    type Target<'a> = (
-        PathBuf,
-        Option<String>,
-        Option<Vec<u8>>,
-        Option<Vec<u8>>,
-        &'a PlannedFile,
-    );
     let mut targets: Vec<Target<'_>> = Vec::new();
     for (index, planned) in plan.files.iter().enumerate() {
         let display = &planned.state.requested;
@@ -754,52 +735,15 @@ pub(in crate::native) fn apply_patch(
     targets.sort_by_key(|(path, _, _, after, _)| {
         after.is_none() && plan.moves.iter().any(|(from, _)| from == path)
     });
-    let origin = |path: &Path| {
-        plan.moves
-            .iter()
-            .find(|(_, to)| to == path)
-            .map(|(from, _)| from.as_path())
-    };
-    // Apply all writes; on any failure restore what this call already changed.
-    let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
-    let executable: Vec<bool> = targets
-        .iter()
-        .map(|(path, ..)| is_executable(origin(path).unwrap_or(path)))
-        .collect();
-    for (path, _, before, after, _) in &targets {
-        let mut result = write_file_op(path, after.as_deref(), true);
-        if result.is_ok() {
-            applied.push((path.clone(), before.clone()));
-            if after.is_some()
-                && let Some(Ok(source)) = origin(path).map(fs::metadata)
-            {
-                result = fs::set_permissions(path, source.permissions());
-            }
-        }
-        if let Err(err) = result {
-            let mut rollback_failed = 0usize;
-            for (done_path, old) in applied.iter().rev() {
-                if write_file_op(done_path, old.as_deref(), true).is_err() {
-                    rollback_failed += 1;
-                }
-            }
-            let message = if rollback_failed == 0 {
-                format!(
-                    "apply_patch failed writing {}: {err}; earlier files were rolled back",
-                    path.display()
-                )
-            } else {
-                format!(
-                    "apply_patch failed writing {}: {err}; rollback could not restore {rollback_failed} file(s)",
-                    path.display()
-                )
-            };
+    let executable = match write_targets(&targets, &plan.moves) {
+        Ok(executable) => executable,
+        Err(message) => {
             return PatchResult {
                 outcome: ToolOutcome::Error(message),
                 changes: Vec::new(),
             };
         }
-    }
+    };
     let mut changes = Vec::new();
     let mut summary = Vec::new();
     for ((_, next, before, after, planned), executable) in targets.iter().zip(executable) {

@@ -197,17 +197,8 @@ impl State {
                 Action::Change
             }
             "orchestration.tick" | "orchestration.recover" => Action::Drive,
-            "orchestration.configure" => {
-                let config = params.get("config").unwrap_or(params);
-                let current = Store::new(self.data_dir()).load_config();
-                let grants = |name: &str, on: bool| {
-                    !on && config.get(name).and_then(Value::as_bool) == Some(true)
-                };
-                Action::Configure {
-                    grants: grants("coordinator_approvals", current.coordinator_approvals)
-                        || grants("terminal_approvals", current.terminal_approvals),
-                }
-            }
+            // What needs a person is asked in the window; an agent is refused here.
+            "orchestration.configure" => Action::Configure { grants: false },
             // Reading the board and the settings changes nothing.
             _ => return Ok(()),
         };
@@ -224,6 +215,8 @@ impl State {
             Actor::Agent(agent) => agent,
             _ => None,
         });
+        // Nobody who calls over this endpoint is a person.
+        engine.on_an_agents_behalf();
         Ok(())
     }
 
@@ -251,10 +244,81 @@ impl State {
         let mut config: OrchestrationConfig = serde_json::from_value(value.clone())
             .map_err(|err| RpcError::invalid(format!("config: {err}")))?;
         config.sanitize();
+        let engine = self.orchestration_engine();
+        engine.reload_config();
+        let changes = engine.config().changes_for_a_person(&config);
+        if !changes.is_empty() {
+            return Err(self.ask_for_settings(&config, &changes));
+        }
         self.orchestration_engine()
             .save_config(config.clone())
             .map_err(failed)?;
         Ok(json!(config))
+    }
+
+    /// The dialog that shows `changes` and saves `config`, as JSON, on a yes. Cancel is the
+    /// default.
+    fn open_confirm_orchestration_settings(
+        &mut self,
+        config: String,
+        changes: &[(&'static str, String)],
+    ) {
+        let listed: Vec<String> = changes
+            .iter()
+            .map(|(name, value)| format!("{name}: {}", lumen_core::visible::reveal(value)))
+            .collect();
+        self.set_confirm(crate::ConfirmState {
+            kind: crate::ConfirmKind::OrchestrationSettings { config },
+            title: lumen_i18n::tr("orch.settings_ask.title"),
+            body: lumen_i18n::tr_with("orch.settings_ask.body", &[("changes", &listed.join("\n"))]),
+            confirm_label: lumen_i18n::tr("overlay.action.save"),
+            destructive: false,
+            input: None,
+            input_cursor: 0,
+            focus: crate::ConfirmFocus::Cancel,
+            error: None,
+            warning: None,
+            dont_ask: false,
+            show_dont_ask: false,
+            details: None,
+        });
+    }
+
+    /// The person said yes to the settings another program asked for.
+    pub(crate) fn save_confirmed_orchestration_settings(&mut self, config: &str) {
+        let saved = serde_json::from_str::<OrchestrationConfig>(config)
+            .map_err(|err| err.to_string())
+            .and_then(|config| {
+                self.orchestration_engine()
+                    .save_config(config)
+                    .map_err(|err| err.to_string())
+            });
+        if let Err(err) = saved {
+            self.status = crate::status::StatusMessage::error(err);
+        }
+        self.orchestration_refresh();
+    }
+
+    /// Put the change to the person at the window; what the caller is told.
+    fn ask_for_settings(
+        &mut self,
+        config: &OrchestrationConfig,
+        changes: &[(&'static str, String)],
+    ) -> RpcError {
+        if self.app.overlay_dialogs.confirm.is_some() {
+            return RpcError::new(
+                "needs_person",
+                "the Lumen window has a question open; try again once it is answered",
+            );
+        }
+        let Ok(json) = serde_json::to_string(config) else {
+            return RpcError::invalid("config cannot be written".to_owned());
+        };
+        self.open_confirm_orchestration_settings(json, changes);
+        RpcError::new(
+            "needs_person",
+            "nothing changed yet: a person has to say yes in the Lumen window",
+        )
     }
 
     fn orchestration_start(&mut self, params: &Value) -> Reply {

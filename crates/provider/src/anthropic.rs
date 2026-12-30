@@ -365,7 +365,7 @@ impl Streamed {
                 let index = value.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
                 if index >= MAX_TOOL_CALLS {
                     return Err(ProviderError::Parse(format!(
-                        "more than {MAX_TOOL_CALLS} content self.blocks in one message"
+                        "more than {MAX_TOOL_CALLS} content blocks in one message"
                     )));
                 }
                 if self.blocks.len() <= index {
@@ -464,7 +464,7 @@ impl Streamed {
         let index = value.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
         if index >= MAX_TOOL_CALLS {
             return Err(ProviderError::Parse(format!(
-                "more than {MAX_TOOL_CALLS} content self.blocks in one message"
+                "more than {MAX_TOOL_CALLS} content blocks in one message"
             )));
         }
         if self.blocks.len() <= index {
