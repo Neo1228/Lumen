@@ -3,7 +3,7 @@
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-use super::{CaptureLimits, Captured, capture_until, spawn_group};
+use super::{CaptureLimits, Captured, TERM_GRACE, capture_until, end_group, spawn_group};
 
 /// Ambient git variables that would point a child at a repository other than the workspace's own.
 pub const LOCATION_ENV: &[&str] = &[
@@ -49,7 +49,15 @@ pub fn run_git_bounded(
     let mut child = spawn_group(command)?;
     let now = Instant::now();
     let deadline = now.checked_add(limits.timeout).unwrap_or(now);
-    let mut expired = || cancelled() || Instant::now() >= deadline;
+    let group = child.id();
+    let mut expired = || {
+        if !cancelled() && Instant::now() < deadline {
+            return false;
+        }
+        // Asked to end first: git removes its lock files and half-made folders itself.
+        let _ = end_group(group, None, TERM_GRACE);
+        true
+    };
     Ok(capture_until(&mut child, limits, &mut expired))
 }
 
