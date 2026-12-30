@@ -126,19 +126,7 @@ pub(super) fn plan_patch(
             Some(old) if old != op.path => old,
             _ => &op.path,
         };
-        if !allow_outside {
-            reject_symlink_request(root, requested)?;
-        }
-        let resolved = resolve_tool_path(root, requested, allow_outside)?;
-        if !allow_outside {
-            if let Some(protected) = protected_write_target(root, requested, &resolved) {
-                return Err(format!(
-                    "apply_patch refuses to modify {protected} inside the workspace"
-                )
-                .into());
-            }
-            reject_symlink_in_path(root, &resolved)?;
-        }
+        let resolved = resolve_writable(root, requested, allow_outside)?;
         if let Some(meta) = fs::symlink_metadata(&resolved).ok()
             && meta.file_type().is_symlink()
         {
@@ -146,64 +134,18 @@ pub(super) fn plan_patch(
         }
         let key = resolved.to_string_lossy().into_owned();
         if !states.contains_key(&key) {
-            let read = read_current(&resolved, requested)?;
-            let encoding = read.as_ref().map(|(_, encoding)| *encoding);
-            let original = read.map(|(text, _)| text);
-            let encoding = encoding.unwrap_or_default();
-            let before_bytes = original
-                .as_ref()
-                .map(|text| text_encoding::encode(text, encoding));
-            states.insert(
-                key.clone(),
-                FileState {
-                    requested: requested.to_owned(),
-                    resolved: resolved.clone(),
-                    rel: workspace_relative(root, &resolved),
-                    original: original.clone(),
-                    kind: ChangeKind::Modified,
-                    encoding,
-                    before_bytes,
-                },
-            );
-            current_content.insert(key.clone(), original);
+            let state = load_state(root, resolved.clone(), requested)?;
+            current_content.insert(key.clone(), state.original.clone());
+            states.insert(key.clone(), state);
             order.push(key.clone());
         }
         // Validate protected target for the destination path too (rename/new path).
-        if !allow_outside {
-            reject_symlink_request(root, &op.path)?;
-        }
-        let dest_resolved = resolve_tool_path(root, &op.path, allow_outside)?;
-        if !allow_outside {
-            if let Some(protected) = protected_write_target(root, &op.path, &dest_resolved) {
-                return Err(format!(
-                    "apply_patch refuses to modify {protected} inside the workspace"
-                )
-                .into());
-            }
-            reject_symlink_in_path(root, &dest_resolved)?;
-        }
+        let dest_resolved = resolve_writable(root, &op.path, allow_outside)?;
         let dest_key = dest_resolved.to_string_lossy().into_owned();
         if dest_key != key && !states.contains_key(&dest_key) {
-            let read = read_current(&dest_resolved, &op.path)?;
-            let encoding = read.as_ref().map(|(_, encoding)| *encoding);
-            let original = read.map(|(text, _)| text);
-            let encoding = encoding.unwrap_or_default();
-            let before_bytes = original
-                .as_ref()
-                .map(|text| text_encoding::encode(text, encoding));
-            states.insert(
-                dest_key.clone(),
-                FileState {
-                    requested: op.path.clone(),
-                    resolved: dest_resolved.clone(),
-                    rel: workspace_relative(root, &dest_resolved),
-                    original: original.clone(),
-                    kind: ChangeKind::Modified,
-                    encoding,
-                    before_bytes,
-                },
-            );
-            current_content.insert(dest_key.clone(), original);
+            let state = load_state(root, dest_resolved.clone(), &op.path)?;
+            current_content.insert(dest_key.clone(), state.original.clone());
+            states.insert(dest_key.clone(), state);
             order.push(dest_key.clone());
         }
         let renames = dest_key != key;
@@ -267,6 +209,47 @@ pub(super) fn plan_patch(
             truncated,
             full,
         },
+    })
+}
+
+/// The path a patch may write: resolved, and unprotected unless outside writes are allowed.
+fn resolve_writable(
+    root: &Path,
+    requested: &str,
+    allow_outside: bool,
+) -> Result<PathBuf, ToolError> {
+    if !allow_outside {
+        reject_symlink_request(root, requested)?;
+    }
+    let resolved = resolve_tool_path(root, requested, allow_outside)?;
+    if !allow_outside {
+        if let Some(protected) = protected_write_target(root, requested, &resolved) {
+            return Err(
+                format!("apply_patch refuses to modify {protected} inside the workspace").into(),
+            );
+        }
+        reject_symlink_in_path(root, &resolved)?;
+    }
+    Ok(resolved)
+}
+
+/// The file as it is before the patch.
+fn load_state(root: &Path, resolved: PathBuf, requested: &str) -> Result<FileState, ToolError> {
+    let read = read_current(&resolved, requested)?;
+    let encoding = read.as_ref().map(|(_, encoding)| *encoding);
+    let original = read.map(|(text, _)| text);
+    let encoding = encoding.unwrap_or_default();
+    let before_bytes = original
+        .as_ref()
+        .map(|text| text_encoding::encode(text, encoding));
+    Ok(FileState {
+        requested: requested.to_owned(),
+        rel: workspace_relative(root, &resolved),
+        resolved,
+        original,
+        kind: ChangeKind::Modified,
+        encoding,
+        before_bytes,
     })
 }
 
