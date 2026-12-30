@@ -11,7 +11,9 @@ use std::path::Path;
 use lumen_common::fs_atomic::sync_file;
 use lumen_core::fsutil::{Step, write_atomic_steps};
 
-use super::safety::{self, Kept};
+#[cfg(unix)]
+use super::safety;
+use super::safety::Kept;
 
 /// The error text of a save that found the file without write permission.
 pub const READ_ONLY: &str = "file is read-only";

@@ -460,6 +460,7 @@ mod tests {
         let started = process_start(pgid);
         assert!(started.is_some(), "the system tells when it started");
         let started = started.as_ref();
+        #[cfg(not(target_os = "linux"))]
         let other = ProcessStart::Epoch(1);
         #[cfg(target_os = "linux")]
         let other = ProcessStart::Boot {
