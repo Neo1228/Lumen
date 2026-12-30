@@ -146,7 +146,6 @@
 170 crates/lumen-cli/src/cli/mod.rs run_with_data_dir
 184 crates/lumen-cli/src/cli/orchestrate/config.rs cmd_config
 222 crates/lumen-cli/src/cli/plugin.rs catalog
-448 crates/lumen-cli/src/cli/plugin.rs run_plugin
 185 crates/lumen-cli/src/cli/spec/completions.rs completions
 221 crates/lumen-cli/src/cli/worktree/create.rs worktree_create
 159 crates/lumen-editor/src/image_decode/gif.rs decode_animation
