@@ -52,6 +52,25 @@ impl Orchestrator {
             if run.task(task_id).is_none() {
                 return Err(unknown_task(task_id));
             }
+            // The process that follows a parked one asks again: the decision is for exactly
+            // that request, and only for that process.
+            let answered = run.task(task_id).and_then(|task| {
+                let previous = task.dispatches.len().checked_sub(2)?;
+                let asked = task.dispatches.get(previous)?.asked.as_deref()?;
+                run.permissions.iter().find(|request| {
+                    request.id == asked
+                        && request.action == action
+                        && request.status != PermissionStatus::Pending
+                })
+            });
+            if let Some(request) = answered {
+                let waiter = if waits {
+                    Some(store.hold_permission_waiter(run_id, &request.id)?)
+                } else {
+                    None
+                };
+                return Ok((request.clone(), waiter));
+            }
             let waiting = run.permissions.iter().filter(|request| {
                 request.status == PermissionStatus::Pending
                     && !store.is_abandoned(run_id, &request.id)

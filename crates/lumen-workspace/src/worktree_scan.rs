@@ -11,6 +11,9 @@ use std::time::Duration;
 use crate::error::WorkspaceError;
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 
+mod run;
+use self::run::{git, quiet_git_ok};
+pub use run::fetch_base;
 mod ignored;
 pub use ignored::ignored_losses;
 
@@ -128,39 +131,6 @@ pub struct SetupSummary {
     pub sparse_presets: usize,
     /// The repository settings carry a setup script.
     pub setup_script: bool,
-}
-
-fn git(path: &Path, args: &[&str]) -> Result<(Option<i32>, String, String), WorkspaceError> {
-    let mut command = proc::git_command();
-    command
-        .arg("-C")
-        .arg(path)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child =
-        proc::spawn_group(&mut command).map_err(|error| format!("could not run git: {error}"))?;
-    let captured = proc::capture(
-        &mut child,
-        CaptureLimits {
-            timeout: GIT_TIMEOUT,
-            max_bytes: MAX_GIT_BYTES,
-            grace: GIT_GRACE,
-            timeout_grace: GIT_GRACE,
-        },
-    );
-    match captured.outcome {
-        WaitOutcome::Exited(status) => Ok((
-            status.code(),
-            String::from_utf8_lossy(&captured.stdout).into_owned(),
-            String::from_utf8_lossy(&captured.stderr).into_owned(),
-        )),
-        WaitOutcome::TimedOut => {
-            Err(format!("git timed out after {}s", GIT_TIMEOUT.as_secs()).into())
-        }
-        WaitOutcome::Failed(error) => Err(format!("could not wait for git: {error}").into()),
-    }
 }
 
 /// Stdout of a git call that must exit 0; otherwise git's reason from stderr.
@@ -616,7 +586,7 @@ fn valid_base_ref(base: &str) -> bool {
 /// # Errors
 ///
 /// Returns a message when there is no remote, the ref is invalid, or `git fetch` fails.
-pub fn fetch_base(root: &Path, base: &str) -> Result<String, WorkspaceError> {
+fn fetch_base_with(root: &Path, base: &str, run: GitOk) -> Result<String, WorkspaceError> {
     let base = base.trim();
     if base.is_empty() || base == "HEAD" {
         return Err("fetching the base needs a branch or ref name".into());
@@ -642,7 +612,7 @@ pub fn fetch_base(root: &Path, base: &str) -> Result<String, WorkspaceError> {
         Some((first, rest)) if remotes.contains(&first) && !rest.is_empty() => (first, rest),
         _ => (default_remote, base),
     };
-    git_ok(root, &["fetch", "--no-tags", "--quiet", remote, branch])
+    run(root, &["fetch", "--no-tags", "--quiet", remote, branch])
         .map_err(|reason| format!("fetching {remote} {branch} failed: {reason}"))?;
     let tracking = format!("refs/remotes/{remote}/{branch}");
     if git_ok(root, &["rev-parse", "--verify", "--quiet", &tracking]).is_ok() {
@@ -699,7 +669,7 @@ pub fn update_local_base(root: &Path, base: &str) -> Result<(), WorkspaceError> 
 }
 
 /// Apply a cone-mode sparse checkout to the worktree at `dest`.
-fn apply_sparse(dest: &Path, sparse: &[String]) -> Result<(), WorkspaceError> {
+fn apply_sparse(dest: &Path, sparse: &[String], run: GitOk) -> Result<(), WorkspaceError> {
     if sparse.is_empty() {
         return Ok(());
     }
@@ -707,11 +677,11 @@ fn apply_sparse(dest: &Path, sparse: &[String]) -> Result<(), WorkspaceError> {
         crate::repo_config::validates_sparse_path(path)
             .map_err(|reason| format!("Sparse checkout: {reason}"))?;
     }
-    git_ok(dest, &["sparse-checkout", "init", "--cone"])
+    run(dest, &["sparse-checkout", "init", "--cone"])
         .map_err(|reason| format!("git sparse-checkout init failed: {reason}"))?;
     let mut args = vec!["sparse-checkout", "set"];
     args.extend(sparse.iter().map(String::as_str));
-    git_ok(dest, &args).map_err(|reason| format!("git sparse-checkout set failed: {reason}"))?;
+    run(dest, &args).map_err(|reason| format!("git sparse-checkout set failed: {reason}"))?;
     Ok(())
 }
 
@@ -724,6 +694,19 @@ fn apply_sparse(dest: &Path, sparse: &[String]) -> Result<(), WorkspaceError> {
 ///
 /// Returns the validation message or git's own reason.
 pub fn create(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError> {
+    // A worktree the user asks for is theirs: the repository's hooks set it up.
+    create_with(root, spec, git_ok)
+}
+
+/// [`create`] for a worktree the engine makes for a run: no Git hook runs.
+pub fn create_for_run(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError> {
+    create_with(root, spec, quiet_git_ok)
+}
+
+/// How a call that changes worktrees runs Git: with or without hooks.
+type GitOk = fn(&Path, &[&str]) -> Result<String, WorkspaceError>;
+
+fn create_with(root: &Path, spec: &CreateSpec, run: GitOk) -> Result<PathBuf, WorkspaceError> {
     // git cannot create a directory from a verbatim `\\?\` path.
     let root = lumen_common::paths::simplified(root);
     if let Some(problem) = validate_spec(root, spec) {
@@ -743,7 +726,7 @@ pub fn create(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError>
         } else {
             spec.base.trim().to_owned()
         };
-        fetch_base(root, &wanted)?
+        fetch_base_with(root, &wanted, run)?
     } else {
         spec.base.trim().to_owned()
     };
@@ -756,11 +739,11 @@ pub fn create(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError>
     } else {
         vec!["worktree", "add", "-b", &spec.branch, &dest_text, &base_ref]
     };
-    git_ok(root, &args).map_err(|reason| format!("git worktree add failed: {reason}"))?;
+    run(root, &args).map_err(|reason| format!("git worktree add failed: {reason}"))?;
     if spec.placement.is_relative(spec.home.as_deref()) {
         exclude_folder(root, spec.placement.dir.trim());
     }
-    apply_sparse(&dest, &spec.sparse)?;
+    apply_sparse(&dest, &spec.sparse, run)?;
     crate::worktree::copy_includes(root, &dest);
     crate::worktree::copy_globs(root, &dest, &spec.include_globs);
     Ok(lumen_common::paths::canonicalize(&dest).unwrap_or(dest))
@@ -816,9 +799,25 @@ pub fn remove_with_branch(
     force: bool,
     delete_branch: bool,
 ) -> Result<(), WorkspaceError> {
+    remove_in(git_ok, root, path, branch, force, delete_branch)
+}
+
+/// Remove a run's own clean worktree, keeping its branch: no Git hook runs.
+pub fn remove_for_run(root: &Path, path: &Path) -> Result<(), WorkspaceError> {
+    remove_in(quiet_git_ok, root, path, None, false, false)
+}
+
+fn remove_in(
+    run: GitOk,
+    root: &Path,
+    path: &Path,
+    branch: Option<&str>,
+    force: bool,
+    delete_branch: bool,
+) -> Result<(), WorkspaceError> {
     if !path.exists() {
         // The directory is already gone: forget the registration instead.
-        return Ok(git_ok(root, &["worktree", "prune"])
+        return Ok(run(root, &["worktree", "prune"])
             .map(|_| ())
             .map_err(|reason| format!("git worktree prune failed: {reason}"))?);
     }
@@ -828,10 +827,10 @@ pub fn remove_with_branch(
         args.push("--force");
     }
     args.push(&path_text);
-    git_ok(root, &args).map_err(|reason| format!("git worktree remove failed: {reason}"))?;
+    run(root, &args).map_err(|reason| format!("git worktree remove failed: {reason}"))?;
     if delete_branch && let Some(branch) = branch {
         // `-d` refuses an unmerged branch, which is exactly the safety wanted here.
-        let _ = git(root, &["branch", "-d", branch]);
+        let _ = run(root, &["branch", "-d", branch]);
     }
     Ok(())
 }

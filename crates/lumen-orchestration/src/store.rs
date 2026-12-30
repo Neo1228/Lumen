@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::OrchestrationError;
 use crate::model::{
-    Event, OrchestrationConfig, PermissionRequest, PermissionStatus, Run, RunMeta, RunState,
-    TaskState,
+    DispatchStatus, Event, OrchestrationConfig, PermissionRequest, PermissionStatus, Run, RunMeta,
+    RunState, TaskState,
 };
 
 mod log;
@@ -168,6 +168,58 @@ impl Store {
             OrchestrationError::io(format!("cannot lock {}", path.display()), err)
         })?;
         Ok(PermissionWaiter { _lock: lock, path })
+    }
+
+    /// Some process blocks on this request now, so its agent is waiting for a person.
+    pub(crate) fn is_waited(&self, run_id: &str, id: &str) -> bool {
+        self.waiter_path(run_id, id)
+            .ok()
+            .and_then(|path| File::open(path).ok())
+            .is_some_and(|file| file.try_lock_shared().is_err())
+    }
+
+    /// Drop the mark of a request whose asker the engine ends itself: the request stays open
+    /// and can still be answered.
+    pub(crate) fn forget_waiter(&self, run_id: &str, id: &str) {
+        if let Ok(path) = self.waiter_path(run_id, id) {
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    /// Whether a process was ended to wait for this request.
+    pub(crate) fn is_parked(&self, run_id: &str, id: &str) -> bool {
+        self.inspect_run(run_id, |run| {
+            run.tasks
+                .iter()
+                .flat_map(|task| &task.dispatches)
+                .any(|dispatch| dispatch.asked.as_deref() == Some(id))
+        })
+        .unwrap_or(false)
+    }
+
+    /// Note on every running dispatch of this computer that its driver is quitting on purpose:
+    /// losing it then counts against no task.
+    pub fn note_quit(&self, run_id: &str) -> Result<(), OrchestrationError> {
+        self.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            if run.read_only {
+                return Ok(());
+            }
+            let machine = lumen_common::proc::machine_id();
+            for task in &mut run.tasks {
+                let mut noted = false;
+                for dispatch in &mut task.dispatches {
+                    if dispatch.status == DispatchStatus::Running && dispatch.host == machine {
+                        dispatch.quit = true;
+                        noted = true;
+                    }
+                }
+                if noted {
+                    store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
+                }
+            }
+            Ok(())
+        })
     }
 
     /// The process that waited for this request died. A request nothing ever waited on (made
@@ -502,6 +554,7 @@ mod tests {
             depth: 0,
             config: OrchestrationConfig::default(),
             format: crate::model::RUN_FORMAT,
+            parent: None,
         };
         store.create_run(&meta).expect("run");
         ask(store, id, "p1");

@@ -81,8 +81,11 @@ pub(super) fn verifier_prompt(run: &Run, task: &Task, spec: &AcceptanceSpec) -> 
 }
 
 /// A judgement for each of `asked` from the verifier's answer; anything it did not approve by
-/// number is not approved.
-pub(super) fn parse_verification(output: &AgentOutput, asked: &[u32]) -> Vec<CriterionResult> {
+/// number is not approved. `None` when it gave no judgement at all.
+pub(super) fn parse_verification(
+    output: &AgentOutput,
+    asked: &[u32],
+) -> Option<Vec<CriterionResult>> {
     let answer = (!output.timed_out && output.ok())
         .then(|| crate::agent::extract_json(&output.stdout))
         .flatten()
@@ -90,15 +93,12 @@ pub(super) fn parse_verification(output: &AgentOutput, asked: &[u32]) -> Vec<Cri
     let entries = answer
         .as_ref()
         .and_then(|value| value.get("criteria"))
-        .and_then(serde_json::Value::as_array);
-    asked
+        .and_then(serde_json::Value::as_array)?;
+    let results = asked
         .iter()
         .map(|&number| {
-            let entry = entries.and_then(|list| {
-                list.iter().find(|entry| {
-                    entry.get("number").and_then(serde_json::Value::as_u64)
-                        == Some(u64::from(number))
-                })
+            let entry = entries.iter().find(|entry| {
+                entry.get("number").and_then(serde_json::Value::as_u64) == Some(u64::from(number))
             });
             let passed = entry
                 .and_then(|entry| entry.get("approved"))
@@ -125,7 +125,8 @@ pub(super) fn parse_verification(output: &AgentOutput, asked: &[u32]) -> Vec<Cri
                 at: now_secs(),
             }
         })
-        .collect()
+        .collect();
+    Some(results)
 }
 
 /// Replace the judgements `results` names, keeping the others, in number order.
@@ -170,10 +171,14 @@ pub(super) fn name_failed_criteria(run: &mut Run, task_id: &str) {
     }
 }
 
-/// Parse a worker's result from its stdout JSON (or its exit status).
-pub(crate) fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
+/// What a worker's run says of its work, from its stdout JSON or its exit status. `Err` when
+/// it says nothing about the work: it did not run, was killed, or a provider failed.
+pub(super) fn worker_report(
+    output: &AgentOutput,
+    kind: AgentKind,
+) -> Result<(bool, String), String> {
     if output.timed_out {
-        return (false, "worker timed out".to_owned());
+        return Ok((false, "worker timed out".to_owned()));
     }
     if let Some(json) = crate::agent::extract_json(&output.stdout)
         && let Ok(value) = serde_json::from_str::<serde_json::Value>(json)
@@ -190,7 +195,7 @@ pub(crate) fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            return (ok, summary);
+            return Ok((ok, summary));
         }
         if let Some(approved) = value.get("approved").and_then(serde_json::Value::as_bool) {
             let summary = value
@@ -198,7 +203,7 @@ pub(crate) fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            return (approved, summary);
+            return Ok((approved, summary));
         }
     }
     if output.ok() {
@@ -209,32 +214,34 @@ pub(crate) fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
             .map(str::trim)
             .find(|line| !line.is_empty())
             .unwrap_or("done");
-        (true, truncate(summary, 500))
+        return Ok((true, truncate(summary, 500)));
+    }
+    let detail = if output.stderr.trim().is_empty() {
+        output.stdout.trim()
     } else {
-        let detail = if output.stderr.trim().is_empty() {
-            output.stdout.trim()
-        } else {
-            output.stderr.trim()
-        };
-        (
-            false,
-            truncate(
-                &format!(
-                    "agent exited {}: {detail}",
-                    output
-                        .code
-                        .map_or("without code".to_owned(), |c| c.to_string())
-                ),
-                500,
-            ),
-        )
+        output.stderr.trim()
+    };
+    let why = format!(
+        "agent exited {}: {}",
+        output
+            .code
+            .map_or("without code".to_owned(), |c| c.to_string()),
+        clip(detail, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS)
+    );
+    // A command agent's exit status is its report. A provider's error, and a process that was
+    // killed or never ran, is not the work's doing.
+    if kind == AgentKind::Command && output.code.is_some() {
+        Ok((false, why))
+    } else {
+        Err(why)
     }
 }
 
-/// Parse a reviewer's decision: `{"approved": true|false, "summary": "..."}`.
-pub(crate) fn parse_reviewer_result(output: &AgentOutput) -> (bool, String) {
+/// Parse a reviewer's decision: `{"approved": true|false, "summary": "..."}`. `None` when it
+/// gave none, with what it said instead.
+pub(super) fn parse_reviewer_result(output: &AgentOutput) -> (Option<bool>, String) {
     if output.timed_out {
-        return (false, "reviewer timed out".to_owned());
+        return (None, "reviewer timed out".to_owned());
     }
     if let Some(json) = crate::agent::extract_json(&output.stdout)
         && let Ok(value) = serde_json::from_str::<serde_json::Value>(json)
@@ -261,7 +268,10 @@ pub(crate) fn parse_reviewer_result(output: &AgentOutput) -> (bool, String) {
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            return (approved, summary);
+            return (
+                Some(approved),
+                clip(&summary, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS),
+            );
         }
     }
     let text = if output.stderr.trim().is_empty() {
@@ -270,7 +280,7 @@ pub(crate) fn parse_reviewer_result(output: &AgentOutput) -> (bool, String) {
         output.stderr.trim()
     };
     (
-        false,
+        None,
         truncate(&format!("reviewer gave no decision: {text}"), 500),
     )
 }

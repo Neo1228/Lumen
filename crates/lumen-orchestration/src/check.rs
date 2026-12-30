@@ -3,7 +3,7 @@
 //! command sandbox level the user chose. Whatever cannot be enforced fails the check.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
@@ -11,8 +11,9 @@ use std::time::Duration;
 use lumen_common::sandbox::{self, Level, Policy};
 use lumen_workspace::hook_gate::{GateCall, HookGate, Verdict, main_checkout};
 
-use crate::agent::Launched;
-use crate::model::truncate;
+use crate::agent::{Launched, Watch};
+use crate::graph::{FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS};
+use crate::model::clip;
 
 /// How a check command is named to the policy and to hooks.
 const TOOL: &str = "run_command";
@@ -73,80 +74,165 @@ fn prepare(data_dir: &Path, cwd: &Path, program: &str, args: &[String]) -> Resul
     Ok(command)
 }
 
-/// Run `command` (argv, no shell) in `cwd`. Returns whether it exited zero and what it printed,
-/// or why it did not run. `started` is told the process id before the wait.
-pub(crate) fn run_check(
-    data_dir: &Path,
-    command: &[String],
-    cwd: &Path,
-    timeout_secs: u64,
-    started: impl FnOnce(u32),
-    stop: impl FnMut() -> bool,
-) -> (bool, String) {
-    let Some((program, args)) = command.split_first() else {
-        return (false, "empty gate command".to_owned());
-    };
-    let line = command_line(command);
-    if let Err(reason) = lumen_common::admin_policy::current().check_tool(TOOL, Some(&line)) {
-        return (false, reason);
+/// What one run of a check command came to.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CheckResult {
+    pub(crate) passed: bool,
+    /// The command could not be started at all, which says nothing about the work.
+    pub(crate) unstarted: bool,
+    pub(crate) code: Option<i32>,
+    pub(crate) timed_out: bool,
+    pub(crate) output: String,
+}
+
+impl CheckResult {
+    fn refused(why: String) -> Self {
+        Self {
+            output: why,
+            ..Self::default()
+        }
     }
-    let cancel = AtomicBool::new(false);
-    let arguments = serde_json::json!({ "command": line });
-    let call = GateCall {
+
+    fn unstarted(why: String) -> Self {
+        Self {
+            unstarted: true,
+            ..Self::refused(why)
+        }
+    }
+
+    /// The command, how it ended and what it printed, for a person and for the next attempt.
+    pub(crate) fn report(&self, command: &[String]) -> String {
+        let end = if self.timed_out {
+            "timed out".to_owned()
+        } else {
+            self.code
+                .map_or_else(|| "no exit code".to_owned(), |code| format!("exit {code}"))
+        };
+        format!("$ {}\n{end}\n{}", command_line(command), self.output)
+    }
+}
+
+/// A check command that the policy and the hooks let run, with its process ready to start.
+/// Prepared on the thread that asks, started and awaited on any.
+pub(crate) struct Check {
+    command: Command,
+    program: String,
+    line: String,
+    cwd: PathBuf,
+    gates: Vec<HookGate>,
+}
+
+impl Check {
+    /// Ask the policy and the hooks about `command` (argv, no shell) in `cwd`.
+    pub(crate) fn prepare(
+        data_dir: &Path,
+        command: &[String],
+        cwd: &Path,
+    ) -> Result<Self, CheckResult> {
+        let Some((program, args)) = command.split_first() else {
+            return Err(CheckResult::refused("empty gate command".to_owned()));
+        };
+        let line = command_line(command);
+        lumen_common::admin_policy::current()
+            .check_tool(TOOL, Some(&line))
+            .map_err(CheckResult::refused)?;
+        let gates = gates(data_dir, cwd);
+        let cancel = AtomicBool::new(false);
+        let arguments = serde_json::json!({ "command": line });
+        for gate in &gates {
+            match gate.before_tool(call(&arguments), cwd, &cancel) {
+                Verdict::Allow => {}
+                Verdict::Deny(reason) => return Err(CheckResult::refused(reason)),
+                // Nobody is at hand to ask while a gate runs.
+                Verdict::Ask(reason) => {
+                    return Err(CheckResult::refused(format!(
+                        "a hook wants a person to allow this command, so it did not run: {reason}"
+                    )));
+                }
+            }
+        }
+        let prepared = prepare(data_dir, cwd, program, args).map_err(CheckResult::refused)?;
+        Ok(Self {
+            command: prepared,
+            program: program.clone(),
+            line,
+            cwd: cwd.to_path_buf(),
+            gates,
+        })
+    }
+
+    /// Start the process.
+    pub(crate) fn spawn(self) -> Result<RunningCheck, CheckResult> {
+        let launched =
+            Launched::spawn(self.command, &self.program).map_err(CheckResult::unstarted)?;
+        Ok(RunningCheck {
+            launched,
+            line: self.line,
+            cwd: self.cwd,
+            gates: self.gates,
+        })
+    }
+}
+
+/// A started check command.
+pub(crate) struct RunningCheck {
+    launched: Launched,
+    line: String,
+    cwd: PathBuf,
+    gates: Vec<HookGate>,
+}
+
+impl RunningCheck {
+    pub(crate) fn id(&self) -> u32 {
+        self.launched.id()
+    }
+
+    /// Wait for the end and let the hooks see what it printed.
+    pub(crate) fn wait(self, timeout_secs: u64, stop: impl FnMut() -> bool) -> CheckResult {
+        let timeout = (timeout_secs != 0).then(|| Duration::from_secs(timeout_secs));
+        let mut stop = stop;
+        let output = self.launched.wait(
+            timeout,
+            move || {
+                if stop() { Watch::Stop } else { Watch::Go }
+            },
+        );
+        let passed = output.ok();
+        let mut text = output.stdout.trim().to_owned();
+        let err = output.stderr.trim();
+        if !err.is_empty() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(err);
+        }
+        let cancel = AtomicBool::new(false);
+        let arguments = serde_json::json!({ "command": self.line });
+        for gate in &self.gates {
+            if let Some(report) =
+                gate.after_tool(call(&arguments), &text, !passed, &self.cwd, &cancel)
+            {
+                text.push('\n');
+                text.push_str(&report);
+            }
+        }
+        CheckResult {
+            passed,
+            unstarted: false,
+            code: output.code,
+            timed_out: output.timed_out,
+            output: clip(text.trim(), FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS),
+        }
+    }
+}
+
+fn call(arguments: &serde_json::Value) -> GateCall<'_> {
+    GateCall {
         tool: TOOL,
-        arguments: &arguments,
+        arguments,
         agent: "lumen",
         subagent: false,
-    };
-    let gates = gates(data_dir, cwd);
-    for gate in &gates {
-        match gate.before_tool(call, cwd, &cancel) {
-            Verdict::Allow => {}
-            Verdict::Deny(reason) => return (false, reason),
-            // Nobody is at hand to ask while a gate runs.
-            Verdict::Ask(reason) => {
-                return (
-                    false,
-                    format!(
-                        "a hook wants a person to allow this command, so it did not run: {reason}"
-                    ),
-                );
-            }
-        }
     }
-    let prepared = match prepare(data_dir, cwd, program, args) {
-        Ok(prepared) => prepared,
-        Err(reason) => return (false, reason),
-    };
-    let timeout = (timeout_secs != 0).then(|| Duration::from_secs(timeout_secs));
-    let run = Launched::spawn(prepared, program).map(|launched| {
-        started(launched.id());
-        launched.wait(timeout, stop)
-    });
-    let (passed, mut text) = match run {
-        Ok(output) => {
-            let mut text = output.stdout.trim().to_owned();
-            let err = output.stderr.trim();
-            if !err.is_empty() {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(err);
-            }
-            if output.timed_out {
-                text.push_str("\ntimed out");
-            }
-            (output.ok(), text)
-        }
-        Err(err) => (false, err),
-    };
-    for gate in &gates {
-        if let Some(report) = gate.after_tool(call, &text, !passed, cwd, &cancel) {
-            text.push('\n');
-            text.push_str(&report);
-        }
-    }
-    (passed, truncate(text.trim(), 2_000))
 }
 
 #[cfg(all(test, unix))]

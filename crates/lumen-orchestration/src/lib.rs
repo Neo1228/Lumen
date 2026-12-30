@@ -15,6 +15,7 @@
     clippy::allow_attributes_without_reason
 )]
 
+pub mod actor;
 pub mod agent;
 mod check;
 pub mod decompose;

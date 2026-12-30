@@ -176,6 +176,45 @@ pub fn live_groups() -> Option<std::collections::HashSet<u32>> {
     Some(std::collections::HashSet::new())
 }
 
+/// The pid of `pid`, of every process it descends from, and of its process group: what a
+/// command can be told by when the key it was handed is gone. Where the system does not tell,
+/// only `pid` itself.
+#[must_use]
+pub fn ancestry(pid: u32) -> Vec<u32> {
+    let mut found = vec![pid];
+    #[cfg(unix)]
+    if let Some(table) =
+        output(crate::proc::login_env::system_command("ps").args(["-A", "-o", "pid=,ppid=,pgid="]))
+    {
+        let rows: std::collections::HashMap<u32, (u32, u32)> = table
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace().map(str::parse::<u32>);
+                Some((
+                    fields.next()?.ok()?,
+                    (fields.next()?.ok()?, fields.next()?.ok()?),
+                ))
+            })
+            .collect();
+        let mut at = pid;
+        while let Some(&(parent, _)) = rows.get(&at) {
+            if parent <= 1 || found.contains(&parent) {
+                break;
+            }
+            found.push(parent);
+            at = parent;
+        }
+        // Last: the group's leader is often an ancestor too and must not end the walk.
+        if let Some(&(_, group)) = rows.get(&pid)
+            && group > 1
+            && !found.contains(&group)
+        {
+            found.push(group);
+        }
+    }
+    found
+}
+
 /// Whether two readings are of one start. `None` when their forms cannot be compared.
 #[cfg(any(unix, test))]
 fn same_start(recorded: &ProcessStart, found: &ProcessStart) -> Option<bool> {
@@ -332,6 +371,29 @@ fn own_group() -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn ancestry_goes_past_the_leader_of_the_process_group() {
+        // A shell that leads its group with a child in it, as every tool command runs.
+        let mut command = crate::proc::command("/bin/sh");
+        command
+            .args(["-c", "sleep 600 & echo $!; wait"])
+            .stdout(std::process::Stdio::piped());
+        let Ok(mut child) = crate::proc::spawn_group(&mut command) else {
+            panic!("spawn");
+        };
+        let mut line = String::new();
+        if let Some(out) = child.stdout.take() {
+            let _ = std::io::BufRead::read_line(&mut std::io::BufReader::new(out), &mut line);
+        }
+        let inner: u32 = line.trim().parse().unwrap_or(0);
+        let found = ancestry(inner);
+        crate::proc::kill_process_tree(child.id(), None);
+        let _ = child.wait();
+        assert_eq!(found[..2], [inner, child.id()], "{found:?}");
+        assert!(found.contains(&std::process::id()), "{found:?}");
+    }
 
     #[test]
     fn a_start_time_reads_as_seconds_since_the_epoch() {

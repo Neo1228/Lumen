@@ -21,6 +21,7 @@ mod agent;
 mod config;
 mod dispatch;
 mod event;
+mod failure;
 mod gate;
 mod message;
 mod permission;
@@ -31,6 +32,7 @@ pub use agent::{AgentConfig, AgentKind, AgentRole};
 pub use config::OrchestrationConfig;
 pub use dispatch::{Dispatch, DispatchKind, DispatchStatus, GateRun};
 pub use event::{Event, apply_event};
+pub use failure::{Failure, clip};
 pub use gate::{
     AcceptanceSpec, Criterion, CriterionJudge, CriterionResult, GateSpec, SpecVerifier,
 };

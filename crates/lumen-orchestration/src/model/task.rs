@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AcceptanceSpec, CriterionResult, Dispatch, DispatchStatus, GateRun, GateSpec};
+use super::{
+    AcceptanceSpec, CriterionResult, Dispatch, DispatchStatus, GateRun, GateSpec, SpecVerifier,
+};
 
 /// What a task is doing right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,12 +46,23 @@ impl TaskState {
     }
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 /// Why a task waits, and until when if that is known. Without a time it waits for a person.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Blocked {
     pub reason: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<u64>,
+    /// Every task of the same agent program waits too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub program_wide: bool,
 }
 
 /// The name of a task's branch and folder: its id made safe for both, and a short hash of the
@@ -123,6 +136,18 @@ pub struct Task {
     /// What keeps the task from being dispatched that no retry changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blocked: Option<Blocked>,
+    /// What the last failed attempt is remembered by, for the next one's prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<String>,
+    /// No process starts for the task before this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<u64>,
+    /// Infrastructure failures in a row.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub infra_failures: u32,
+    /// Processes of the task that ended without a result.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub interruptions: u32,
     /// Its gate failed and then passed on the same commit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flaky: bool,
@@ -154,7 +179,9 @@ impl Task {
     /// time out and survives a restart as it is.
     pub fn waits_for_person(&self) -> bool {
         self.state == TaskState::Review
-            && self.current_spec().is_some()
+            && self
+                .current_spec()
+                .is_some_and(|spec| spec.verify == SpecVerifier::Person)
             && self.active_dispatch().is_none()
     }
 

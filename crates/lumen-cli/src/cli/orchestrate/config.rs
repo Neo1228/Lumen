@@ -23,6 +23,7 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "--max-depth",
         "--auto-release",
         "--coordinator-approvals",
+        "--terminal-approvals",
     ];
     let args = Args::parse(rest, &valued, &["--json", "--reset"])?;
     let store = Store::new(dir);
@@ -68,6 +69,9 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     if let Some(raw) = args.value("--coordinator-approvals") {
         config.coordinator_approvals = parse_on_off(raw, "--coordinator-approvals")?;
     }
+    if let Some(raw) = args.value("--terminal-approvals") {
+        config.terminal_approvals = parse_on_off(raw, "--terminal-approvals")?;
+    }
     if let Some(raw) = args.value("--test-command") {
         let command: Vec<String> = raw.split_whitespace().map(str::to_owned).collect();
         if command.is_empty() {
@@ -101,6 +105,17 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     }
     let changed = !args.values.is_empty() || args.switch("--reset");
     if changed {
+        // Turning an approval on, or back to its default, lets someone new approve.
+        let grants = args.switch("--reset")
+            || [config.coordinator_approvals, config.terminal_approvals]
+                .iter()
+                .zip(["--coordinator-approvals", "--terminal-approvals"])
+                .any(|(on, flag)| *on && args.value(flag).is_some());
+        if grants {
+            permit_approval(dir, None, Action::Configure { grants }, true)?;
+        } else {
+            permit(dir, None, Action::Configure { grants })?;
+        }
         if app_live {
             if let Some(value) = live(dir, "orchestration.configure", json!({ "config": config }))?
             {
@@ -207,6 +222,7 @@ pub(crate) fn agent_line(agent: &AgentConfig) -> String {
 }
 
 pub(crate) fn cmd_serve(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    permit(dir, None, Action::Drive)?;
     let args = Args::parse(rest, &["--bind", "--port"], &["--json"])?;
     let bind = args.value("--bind").unwrap_or("127.0.0.1");
     let port = match args.value("--port") {

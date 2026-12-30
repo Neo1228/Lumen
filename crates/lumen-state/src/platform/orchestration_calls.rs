@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 
 use lumen_orchestration::OrchestrationError;
+use lumen_orchestration::actor::{Action, Actor, Caller};
 use lumen_orchestration::model::{GateSpec, MessageKind, OrchestrationConfig, TaskSpec};
 use lumen_orchestration::store::{RunSummary, Store};
 use lumen_platform::ipc::RpcError;
@@ -21,6 +22,7 @@ fn failed(err: OrchestrationError) -> RpcError {
         OrchestrationError::Busy(_) => "busy",
         OrchestrationError::Newer(_) => "read_only",
         OrchestrationError::Untrusted(_) => "untrusted_folder",
+        OrchestrationError::Refused(_) => "refused",
         OrchestrationError::Io { .. }
         | OrchestrationError::Full(_)
         | OrchestrationError::Corrupt(_) => "internal",
@@ -138,6 +140,9 @@ impl State {
         if !method.starts_with("orchestration.") {
             return None;
         }
+        if let Err(refusal) = self.orchestration_permit(method, params) {
+            return Some(Err(refusal));
+        }
         let reply = match method {
             "orchestration.list" => self.orchestration_list(),
             "orchestration.status" => self.orchestration_status(params),
@@ -160,11 +165,62 @@ impl State {
                 )));
             }
         };
+        // The engine is the window's too: what the person starts nests under no agent.
+        self.orchestration_engine().nest_under(None);
         if reply.is_ok() {
             self.note_feature("orchestration");
             self.orchestration_refresh();
         }
         Some(reply)
+    }
+
+    /// A call over this endpoint comes from the coordinator, or from the agent whose dispatch
+    /// key it carries. It never comes from a person.
+    fn orchestration_permit(&mut self, method: &str, params: &Value) -> Result<(), RpcError> {
+        let text = |name| optional_text(params, name).unwrap_or_default();
+        let (sender, agent, task) = (
+            optional_text(params, "from").unwrap_or_else(|| "coordinator".to_owned()),
+            optional_text(params, "agent").unwrap_or_else(|| text("to")),
+            text("task"),
+        );
+        let action = match method {
+            "orchestration.start" => Action::Start,
+            "orchestration.send" => Action::Send { from: &sender },
+            "orchestration.inbox" => Action::ReadInbox { agent: &agent },
+            "orchestration.done" => Action::Report { task: &task },
+            "orchestration.gate" => Action::Judge { task: &task },
+            "orchestration.add_task" | "orchestration.cancel" | "orchestration.retry" => {
+                Action::Change
+            }
+            "orchestration.tick" | "orchestration.recover" => Action::Drive,
+            "orchestration.configure" => {
+                let config = params.get("config").unwrap_or(params);
+                let current = Store::new(self.data_dir()).load_config();
+                let grants = |name: &str, on: bool| {
+                    !on && config.get(name).and_then(Value::as_bool) == Some(true)
+                };
+                Action::Configure {
+                    grants: grants("coordinator_approvals", current.coordinator_approvals)
+                        || grants("terminal_approvals", current.terminal_approvals),
+                }
+            }
+            // Reading the board and the settings changes nothing.
+            _ => return Ok(()),
+        };
+        let run = match action {
+            Action::Start | Action::Configure { .. } => None,
+            _ => Some(resolve_run(self, params)?),
+        };
+        let caller = Caller::api(optional_text(params, "proof"));
+        let engine = self.orchestration_engine();
+        let actor = engine
+            .allow(&caller, run.as_deref(), action)
+            .map_err(failed)?;
+        engine.nest_under(match actor {
+            Actor::Agent(agent) => agent,
+            _ => None,
+        });
+        Ok(())
     }
 
     fn orchestration_list(&self) -> Reply {
@@ -355,15 +411,27 @@ impl State {
 
     fn orchestration_recover_ipc(&mut self, params: &Value) -> Reply {
         let run_id = resolve_run(self, params)?;
-        // A run this app drives is live: there is nothing to recover.
-        let requeued = if self.orchestration_driving(&run_id) {
-            Vec::new()
-        } else {
-            self.orchestration_engine()
-                .recover(&run_id)
-                .map_err(failed)?
-        };
         let run = self.orchestration_engine().run(&run_id).map_err(failed)?;
+        // A run this app drives is live: there is nothing to recover. Otherwise the recovery
+        // runs in the background, and the reply names what it works on.
+        let mut requeued: Vec<&str> = Vec::new();
+        if !self.orchestration_driving(&run_id) && !Store::new(self.data_dir()).driver_held(&run_id)
+        {
+            requeued = run
+                .tasks
+                .iter()
+                .filter(|task| {
+                    task.blocked.is_some()
+                        || task.gate_run.is_some()
+                        || task.not_before.is_some()
+                        || task.dispatches.iter().any(|dispatch| {
+                            dispatch.status == lumen_orchestration::DispatchStatus::Running
+                        })
+                })
+                .map(|task| task.id.as_str())
+                .collect();
+            self.orchestration_start_resume(&run_id);
+        }
         Ok(json!({ "run": run, "requeued": requeued }))
     }
 

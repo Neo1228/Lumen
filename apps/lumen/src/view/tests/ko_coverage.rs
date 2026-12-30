@@ -204,6 +204,10 @@ fn shard(index: usize) {
             2.0,
         )
         .expect("scene renders");
+        // A scene that shows another language on purpose.
+        if runtime.state().lang() != Language::Ko {
+            continue;
+        }
         // Rows of a live shell are program output, which differs between machines.
         let mut grid = None;
         for line in runtime.tree_text().lines() {

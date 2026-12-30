@@ -178,14 +178,93 @@ impl State {
             })
     }
 
+    /// Recover `run_id` off this thread, then drive it. A no-op while that is under way.
+    pub(crate) fn orchestration_start_resume(&mut self, run_id: &str) {
+        if self.fleet.orchestration.resumes.contains_key(run_id) {
+            return;
+        }
+        let dir = self.data_dir().to_path_buf();
+        let id = run_id.to_owned();
+        let thread = std::thread::spawn(move || {
+            lumen_orchestration::Orchestrator::open(&dir)
+                .recover(&id)
+                .map_err(|err| err.to_string())
+        });
+        self.fleet
+            .orchestration
+            .resumes
+            .insert(run_id.to_owned(), thread);
+    }
+
+    /// Say what each finished resume did and drive what it left to do.
+    fn orchestration_finish_resumes(&mut self) {
+        let done: Vec<String> = self
+            .fleet
+            .orchestration
+            .resumes
+            .iter()
+            .filter(|(_, thread)| thread.is_finished())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in done {
+            let Some(thread) = self.fleet.orchestration.resumes.remove(&id) else {
+                continue;
+            };
+            // A thread that panicked changed nothing worth reporting beyond its end.
+            let Ok(recovered) = thread.join() else {
+                continue;
+            };
+            self.orchestration_resumed(&id, recovered);
+        }
+    }
+
+    fn orchestration_resumed(&mut self, id: &str, recovered: Result<Vec<String>, String>) {
+        match recovered {
+            Ok(recovered) => {
+                self.fleet.orchestration.recovered = recovered;
+                if !self.fleet.orchestration.recovered.is_empty() {
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
+                        "fixup.orchestration.recover_done",
+                        &[(
+                            "n",
+                            lumen_i18n::Arg::Usize(self.fleet.orchestration.recovered.len()),
+                        )],
+                    ));
+                    self.orchestration_drive(id);
+                } else if Store::new(self.data_dir()).driver_held(id) {
+                    self.status =
+                        StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_live"));
+                } else {
+                    self.status =
+                        StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_nothing"));
+                    // Recorded answers and ready tasks may still be owed.
+                    self.orchestration_drive(id);
+                }
+            }
+            Err(err) => self.status = StatusMessage::error(err),
+        }
+    }
+
+    /// The app is closing on purpose: the agents its drivers have running count against no
+    /// task when they are gone.
+    pub(crate) fn orchestration_note_quit(&self) {
+        let store = Store::new(self.data_dir());
+        for (run_id, driver) in &self.fleet.orchestration.drivers {
+            if !driver.settles {
+                // Without the note the next driver only counts one interruption.
+                let _ = store.note_quit(run_id);
+            }
+        }
+    }
+
     /// True while any orchestration work started by this app is in flight.
     pub(crate) fn orchestration_pending(&self) -> bool {
-        !self.fleet.orchestration.drivers.is_empty()
+        !self.fleet.orchestration.drivers.is_empty() || !self.fleet.orchestration.resumes.is_empty()
     }
 
     /// Reload the dashboard while runs advance and report scheduler errors.
     pub(crate) fn poll_orchestration(&mut self) -> bool {
-        if self.fleet.orchestration.drivers.is_empty()
+        if !self.orchestration_pending()
             || self
                 .fleet
                 .orchestration
@@ -212,6 +291,7 @@ impl State {
         if let Some(err) = errors.pop() {
             self.status = StatusMessage::error(err);
         }
+        self.orchestration_finish_resumes();
         self.orchestration_refresh();
         true
     }

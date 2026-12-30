@@ -43,6 +43,7 @@ fn meta(id: &str) -> RunMeta {
         depth: 0,
         config: OrchestrationConfig::default(),
         format: lumen_orchestration::model::RUN_FORMAT,
+        parent: None,
     }
 }
 

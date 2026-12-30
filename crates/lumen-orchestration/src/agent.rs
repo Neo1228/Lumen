@@ -69,7 +69,12 @@ pub(crate) fn run_agent_until(
     timeout: Option<Duration>,
     stop: impl FnMut() -> bool,
 ) -> Result<AgentOutput, String> {
-    Ok(launch_agent(config, prompt, cwd, env)?.wait(timeout, stop))
+    let mut stop = stop;
+    Ok(
+        launch_agent(config, prompt, cwd, env)?.wait(timeout, move || {
+            if stop() { Watch::Stop } else { Watch::Go }
+        }),
+    )
 }
 
 /// Start the configured agent CLI without waiting for it.
@@ -98,6 +103,16 @@ pub(crate) fn launch_agent(
         command.env(key, value);
     }
     Launched::spawn(command, config.program.trim())
+}
+
+/// What a waiting caller says about a running process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Watch {
+    Go,
+    /// It waits for a person: its time does not run.
+    Waiting,
+    /// End it.
+    Stop,
 }
 
 /// A started process with its output being read.
@@ -138,17 +153,19 @@ impl Launched {
         self.child.id()
     }
 
-    /// Wait for the end, killing the tree at the `timeout` or once `stop` returns true.
+    /// Wait for the end, ending the tree at the `timeout`, not counting the time it waits for
+    /// a person, or once `watch` says to stop.
     pub(crate) fn wait(
         mut self,
         timeout: Option<Duration>,
-        mut stop: impl FnMut() -> bool,
+        mut watch: impl FnMut() -> Watch,
     ) -> AgentOutput {
         let child = &mut self.child;
         let started = Instant::now();
         let mut timed_out = false;
         let mut killed = false;
         let mut asked = started;
+        let mut waited = Duration::ZERO;
         let code = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status.code(),
@@ -156,13 +173,17 @@ impl Launched {
                 Err(_) => break None,
             }
             if let Some(limit) = timeout
-                && started.elapsed() >= limit
+                && started.elapsed().saturating_sub(waited) >= limit
             {
                 timed_out = true;
                 killed = true;
             } else if asked.elapsed() >= STOP_POLL {
+                match watch() {
+                    Watch::Go => {}
+                    Watch::Waiting => waited += asked.elapsed(),
+                    Watch::Stop => killed = true,
+                }
                 asked = Instant::now();
-                killed = stop();
             }
             if killed {
                 lumen_common::proc::end_child(child, lumen_common::proc::TERM_GRACE);
@@ -184,28 +205,23 @@ impl Launched {
     }
 }
 
-/// Read a pipe up to [`OUTPUT_LIMIT`] bytes, draining the rest.
+/// Drain a pipe, keeping the start and the end of what passes [`OUTPUT_LIMIT`] bytes: a log
+/// says why it failed at its end.
 fn capture(pipe: Option<impl Read>) -> String {
     let Some(mut pipe) = pipe else {
         return String::new();
     };
-    let mut kept = Vec::new();
+    let mut kept = lumen_common::proc::Ends::new(OUTPUT_LIMIT);
     let mut buffer = [0_u8; 8_192];
     loop {
         match pipe.read(&mut buffer) {
             Ok(0) => break,
-            Ok(read) => {
-                let room = OUTPUT_LIMIT.saturating_sub(kept.len());
-                if room > 0 {
-                    let take = read.min(room);
-                    kept.extend_from_slice(&buffer[..take]);
-                }
-            }
+            Ok(read) => kept.push(&buffer[..read]),
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
     }
-    String::from_utf8_lossy(&kept).into_owned()
+    kept.text()
 }
 
 /// Pull the first balanced JSON object or array out of agent output (which may wrap it in

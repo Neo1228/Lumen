@@ -2797,6 +2797,7 @@ dependencies = [
  "lumen-remote",
  "lumen-state",
  "lumen-workspace",
+ "portable-pty",
  "serde_json",
 ]
 

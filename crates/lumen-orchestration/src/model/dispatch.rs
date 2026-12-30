@@ -49,6 +49,18 @@ pub struct Dispatch {
     /// Hash of the key this dispatch's process holds; the key itself is never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_hash: Option<String>,
+    /// The agent runs inside the driver's own process, so it has no pid and ends with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_process: bool,
+    /// For an agent inside the driver's process: the driver's pid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub driver: Option<u32>,
+    /// The permission request this process was ended to wait for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+    /// Its driver quit cleanly while it ran, so losing it counts against nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quit: bool,
     /// The computer the process runs on.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub host: String,

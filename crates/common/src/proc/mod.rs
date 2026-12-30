@@ -13,10 +13,11 @@ mod shell_env;
 mod tree;
 
 pub use env_policy::{
-    APP_SECRET_VARS, INJECTED_SECRET_VARS, helper_environment, withhold_lumen_secrets,
+    APP_SECRET_VARS, INJECTED_SECRET_VARS, ORCHESTRATION_VARS, helper_environment,
+    withhold_lumen_secrets,
 };
 pub use identity::{
-    GroupState, ProcessStart, TERM_GRACE, end_child, end_group, group_state, live_groups,
+    GroupState, ProcessStart, TERM_GRACE, ancestry, end_child, end_group, group_state, live_groups,
     machine_id, process_start,
 };
 #[cfg(windows)]
@@ -174,6 +175,26 @@ pub fn resolve_program(program: &str) -> PathBuf {
 pub fn git_command() -> Command {
     let mut command = command(resolve_program("git"));
     withhold_lumen_secrets(&mut command);
+    command
+}
+
+/// Where git looks for hooks in an [`engine_git`] command: a path that cannot hold any, so
+/// nothing can be planted there.
+const NO_HOOKS: &str = if cfg!(windows) {
+    "core.hooksPath=NUL"
+} else {
+    "core.hooksPath=/dev/null"
+};
+
+/// [`git_command`] for what Lumen's engine does by itself: no hook and no file-system monitor
+/// of the repository or the user runs, and line endings never stop it. The settings pass on to
+/// the git processes it starts. Filters and merge drivers from the git configuration still run.
+#[must_use]
+pub fn engine_git() -> Command {
+    let mut command = git_command();
+    for setting in [NO_HOOKS, "core.fsmonitor=false", "core.safecrlf=false"] {
+        command.args(["-c", setting]);
+    }
     command
 }
 

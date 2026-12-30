@@ -12,17 +12,18 @@ use std::time::{Duration, Instant};
 use lumen_workspace::placement::Placement;
 use lumen_workspace::worktree_scan::{self, CreateSpec};
 
+use crate::actor::{self, Action, Actor, AgentId, Caller, PROOF_VAR};
 use crate::agent::{AgentEnv, AgentOutput, launch_agent};
-use crate::check::{command_line, run_check};
+use crate::check::command_line;
 use crate::decompose::{decompose_with_agent, load_plan_file};
 use crate::error::OrchestrationError;
-use crate::graph::{self, Outcome};
+use crate::graph::{self, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS, Outcome};
 use crate::ledger::{self, Judged};
 use crate::model::{
     AcceptanceSpec, AgentKind, CriterionJudge, CriterionResult, Decider, Dispatch, DispatchKind,
-    DispatchStatus, Event, GateRun, GateSpec, Message, MessageKind, OrchestrationConfig,
+    DispatchStatus, Event, Failure, GateRun, GateSpec, Message, MessageKind, OrchestrationConfig,
     PermissionRequest, PermissionStatus, RUN_FORMAT, Run, RunMeta, RunState, SpecVerifier, Task,
-    TaskSpec, TaskState, truncate,
+    TaskSpec, TaskState, clip, truncate,
 };
 use crate::provider::{
     PERMISSION_WAIT, ProviderHost, ProviderTask, installed_host, permission_queue, provider_of,
@@ -30,18 +31,24 @@ use crate::provider::{
 };
 use crate::store::{DriverLock, PermissionWaiter, Store, fresh_id, now_secs};
 
+mod gates;
 mod messages;
+mod owed;
 mod ownership;
 mod parse_results;
 mod permissions;
+mod spawn;
 mod verify;
+mod watch;
 mod worker;
+use self::gates::GateDone;
+use self::owed::{HOLD_PROCESS, HOLD_UNTRUSTED};
 pub use self::ownership::DispatchStep;
 use self::parse_results::{
     acceptance_brief, continuation, criteria_report, merge_judgements, name_failed_criteria,
-    parse_verification, unknown_task, verifier_prompt,
+    parse_reviewer_result, parse_verification, unknown_task, verifier_prompt, worker_report,
 };
-pub(crate) use self::parse_results::{parse_reviewer_result, parse_worker_result};
+use self::watch::answered;
 
 /// Permission requests of one run that may wait for an answer at the same time. Answered ones
 /// do not count.
@@ -54,6 +61,21 @@ pub(crate) const MAX_ACTION_BYTES: usize = 16 * 1024;
 const DONE_GRACE: Duration = Duration::from_secs(30);
 
 type StepHook = Box<dyn Fn(DispatchStep) + Send>;
+
+/// Lower each limit of `config` to that of the run it nests under. A budget or timeout of 0 is
+/// none, so the smallest other value wins.
+fn lower_to(config: &mut OrchestrationConfig, above: &OrchestrationConfig) {
+    config.max_concurrent = config.max_concurrent.min(above.max_concurrent);
+    config.max_retries = config.max_retries.min(above.max_retries);
+    config.max_worker_depth = config.max_worker_depth.min(above.max_worker_depth);
+    config.coordinator_approvals &= above.coordinator_approvals;
+    config.terminal_approvals &= above.terminal_approvals;
+    if above.timeout_secs != 0
+        && (config.timeout_secs == 0 || above.timeout_secs < config.timeout_secs)
+    {
+        config.timeout_secs = above.timeout_secs;
+    }
+}
 
 /// Result of one driver tick.
 #[derive(Clone, Debug)]
@@ -68,6 +90,12 @@ struct Finished {
     dispatch_id: String,
     task_id: String,
     output: AgentOutput,
+}
+
+/// What a thread waiting for a process sends back.
+enum Report {
+    Agent(Finished),
+    Gate(GateDone),
 }
 
 struct SpawnRequest {
@@ -101,6 +129,7 @@ impl Continuation {
 /// Work the engine owes a run. It stays queued until it succeeds or fails for good.
 enum Owed {
     Finished(Finished),
+    GateDone(GateDone),
     Gate(Continuation),
 }
 
@@ -108,8 +137,14 @@ enum Owed {
 pub struct Orchestrator {
     store: Store,
     config: OrchestrationConfig,
-    tx: mpsc::Sender<Finished>,
-    rx: Receiver<Finished>,
+    tx: mpsc::Sender<Report>,
+    rx: Receiver<Report>,
+    /// Process groups of earlier dispatches being ended, off the calling thread.
+    endings: HashMap<u32, thread::JoinHandle<()>>,
+    /// The agent on whose behalf runs are started: they nest under its dispatch.
+    nested: Option<AgentId>,
+    /// Whether a cancel may return before what it cancelled is gone.
+    background_endings: bool,
     /// Dispatches with a running process, by dispatch id, with the run and task they belong to.
     live: HashMap<String, (String, String)>,
     /// The runs this engine drives. Every agent thread shares its run's lock.
@@ -144,6 +179,9 @@ impl Orchestrator {
             config,
             tx,
             rx,
+            endings: HashMap::new(),
+            background_endings: false,
+            nested: None,
             live: HashMap::new(),
             locks: HashMap::new(),
             done_grace: DONE_GRACE,
@@ -164,6 +202,33 @@ impl Orchestrator {
     ) -> Self {
         self.host = Some(host);
         self.permission_wait = permission_wait;
+        self
+    }
+
+    /// Who `caller` is, if it may do `action` to the run.
+    pub fn allow(
+        &self,
+        caller: &Caller,
+        run_id: Option<&str>,
+        action: Action<'_>,
+    ) -> Result<Actor, OrchestrationError> {
+        let actor = actor::identify(&self.store, caller)?;
+        actor::authorize(&self.store, &actor, run_id, action)?;
+        Ok(actor)
+    }
+
+    /// Start the next runs for `agent`, or for nobody's agent. Where such a run sits and how
+    /// deep comes from the agent's dispatch, never from what it asks, and it may lower the
+    /// limits of its parent, not raise them.
+    pub fn nest_under(&mut self, agent: Option<AgentId>) {
+        self.nested = agent;
+    }
+
+    /// Return from a cancel without waiting for the processes it ends: for a caller on a
+    /// thread that must not stall, which stays alive long enough for them to be ended.
+    #[must_use]
+    pub fn with_background_endings(mut self) -> Self {
+        self.background_endings = true;
         self
     }
 
@@ -257,7 +322,15 @@ impl Orchestrator {
 
     /// A run at `depth` dispatches workers one deeper, so it cannot start at the limit.
     fn check_depth(&self, depth: u32) -> Result<(), OrchestrationError> {
-        let limit = self.config.max_worker_depth;
+        let mut limit = self.config.max_worker_depth;
+        let depth = match &self.nested {
+            Some(agent) => {
+                let above = self.store.load_run(&agent.run_id)?.meta;
+                limit = limit.min(above.config.max_worker_depth);
+                above.depth.saturating_add(1)
+            }
+            None => depth,
+        };
         if depth >= limit {
             return Err(format!(
                 "worker nesting depth {} exceeds the limit {limit}",
@@ -299,6 +372,18 @@ impl Orchestrator {
         let run_id = fresh_id("r");
         let workspace = lumen_common::paths::canonicalize(&workspace).unwrap_or(workspace);
         self.check_trust(&workspace, &workspace)?;
+        let mut config = self.config.clone();
+        let mut depth = depth;
+        let mut parent = None;
+        if let Some(agent) = &self.nested {
+            let above = self.store.load_run(&agent.run_id)?.meta;
+            lower_to(&mut config, &above.config);
+            depth = above.depth.saturating_add(1);
+            parent = Some(format!(
+                "{}/{}/{}",
+                agent.run_id, agent.task_id, agent.dispatch_id
+            ));
+        }
         let meta = RunMeta {
             id: run_id.clone(),
             goal: goal.to_owned(),
@@ -307,20 +392,16 @@ impl Orchestrator {
             workspace: workspace.to_string_lossy().into_owned(),
             created_at: now_secs(),
             depth,
-            config: self.config.clone(),
+            config: config.clone(),
             format: RUN_FORMAT,
+            parent,
         };
         self.store.create_run(&meta)?;
         let tasks: Vec<Event> = specs
             .iter()
             .zip(0u64..)
             .map(|(spec, index)| Event::TaskAdded {
-                task: graph::task_from_spec(
-                    spec,
-                    index,
-                    self.config.max_retries,
-                    self.config.timeout_secs,
-                ),
+                task: graph::task_from_spec(spec, index, config.max_retries, config.timeout_secs),
             })
             .collect();
         self.store
@@ -347,30 +428,35 @@ impl Orchestrator {
     /// next step retries it instead of leaving its task running forever.
     fn drain_finished(&mut self) -> Result<Vec<(String, String)>, OrchestrationError> {
         let mut done = Vec::new();
-        while let Ok(finished) = self.rx.try_recv() {
-            self.live.remove(&finished.dispatch_id);
-            done.push((finished.run_id.clone(), finished.task_id.clone()));
-            self.backlog.push_back(Owed::Finished(finished));
+        while let Ok(report) = self.rx.try_recv() {
+            match report {
+                Report::Agent(finished) => {
+                    self.live.remove(&finished.dispatch_id);
+                    done.push((finished.run_id.clone(), finished.task_id.clone()));
+                    self.backlog.push_back(Owed::Finished(finished));
+                }
+                Report::Gate(gate) => {
+                    done.push((gate.run_id.clone(), gate.task_id.clone()));
+                    self.backlog.push_back(Owed::GateDone(gate));
+                }
+            }
         }
         while let Some(owed) = self.backlog.pop_front() {
-            let (owed, err) = match owed {
-                Owed::Finished(finished) => match self.handle_finished(&finished) {
-                    Ok(Some(next)) => {
-                        self.backlog.push_front(Owed::Gate(next));
-                        continue;
-                    }
-                    Ok(None) => continue,
-                    Err(err) => (Owed::Finished(finished), err),
-                },
-                Owed::Gate(mut next) => match self.continue_outcome(&mut next) {
-                    Ok(()) => continue,
-                    Err(err) => (Owed::Gate(next), err),
-                },
+            let step = match &owed {
+                Owed::Finished(finished) => self.handle_finished(finished),
+                Owed::GateDone(gate) => self.apply_gate(gate),
+                Owed::Gate(next) => self.continue_outcome(next).map(|()| None),
             };
-            if err.is_transient() {
-                self.backlog.push_front(owed);
+            match step {
+                Ok(Some(next)) => self.backlog.push_front(Owed::Gate(next)),
+                Ok(None) => {}
+                Err(err) => {
+                    if err.is_transient() {
+                        self.backlog.push_front(owed);
+                    }
+                    return Err(err);
+                }
             }
-            return Err(err);
         }
         Ok(done)
     }
@@ -380,6 +466,7 @@ impl Orchestrator {
         !self.live.values().any(|(run, _)| run == run_id)
             && !self.backlog.iter().any(|owed| match owed {
                 Owed::Finished(finished) => finished.run_id == run_id,
+                Owed::GateDone(gate) => gate.run_id == run_id,
                 Owed::Gate(next) => next.run_id == run_id,
             })
     }
@@ -735,7 +822,7 @@ mod tests {
             .append_event(&run_id, &Event::TaskUpdated { task })
             .expect("append");
         orch.tx
-            .send(Finished {
+            .send(Report::Agent(Finished {
                 run_id: run_id.clone(),
                 dispatch_id: "d-1".to_owned(),
                 task_id: "a".to_owned(),
@@ -745,7 +832,7 @@ mod tests {
                     stderr: String::new(),
                     timed_out: false,
                 },
-            })
+            }))
             .expect("queue");
         let lock = dir.join("orchestration").join(".lock");
         let held = lumen_common::fslock::lock_file(&lock, Duration::from_secs(1)).expect("lock");

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use lumen_orchestration::RunState;
+use lumen_orchestration::actor::{Action, Actor};
 use lumen_orchestration::mcp;
 use lumen_orchestration::model::{
     AcceptanceSpec, AgentConfig, AgentKind, Decider, GateSpec, MessageKind, OrchestrationConfig,
@@ -25,12 +26,15 @@ use lumen_platform::ipc::Client;
 
 use crate::error::CliError;
 
+mod actor;
 mod args;
 mod config;
 mod gate;
 mod messages;
 mod recover;
 mod run;
+mod trust;
+use self::actor::{from_terminal, permit, permit_approval};
 use self::args::{Args, data_dir_of, invalid, runtime};
 use self::config::{cmd_api, cmd_config, cmd_mcp, cmd_serve};
 use self::gate::{cmd_gate, cmd_permission};
@@ -38,8 +42,9 @@ use self::messages::{cmd_done, cmd_inbox, cmd_send};
 use self::recover::{cmd_cancel, cmd_recover, cmd_retry, cmd_wait};
 pub(crate) use self::run::run_orchestrate;
 use self::run::{drive_live, live, live_run, parse_u64, print_json, wait_live};
+use self::trust::cmd_trust;
 
-const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|retry|recover|wait|config|serve|api|mcp> [options]";
+const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|retry|recover|wait|config|trust|serve|api|mcp> [options]";
 
 /// The repository a new run works in: `--repo` (relative to this shell), else the Git checkout
 /// around the shell's folder. `None` outside a repository.
@@ -200,6 +205,11 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         &["--run", "--timeout", "--poll-ms"],
         &["--json", "--wait"],
     )?;
+    let target = match args.value("--run") {
+        Some(id) => Some(id.to_owned()),
+        None => Store::new(dir).latest_run_id().map_err(runtime)?,
+    };
+    permit(dir, target.as_deref(), Action::Drive)?;
     let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
     let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
     let requested_run = args.value("--run").map(str::to_owned);

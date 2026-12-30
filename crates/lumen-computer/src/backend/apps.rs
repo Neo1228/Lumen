@@ -78,6 +78,7 @@ impl Computer {
         if app.is_empty() || app.starts_with('-') {
             return Err("computer_activate needs an application name or bundle id".to_owned());
         }
+        refuse_lumen(app)?;
         // Native Wayland windows cannot be raised from outside; one that has focus needs no request.
         if self.front_app().is_ok_and(|front| front.is(app)) {
             return Ok(done(format!("{app} is frontmost"), Vec::new()));
@@ -111,9 +112,38 @@ impl Computer {
                     .to_owned(),
             );
         };
+        refuse_lumen(app)?;
         if self.front_app()?.is(app) {
             return Ok(());
         }
         self.activate(app).map(|_| ())
+    }
+}
+
+/// An agent that could click in Lumen's own windows could answer its own permission requests
+/// and gates.
+fn refuse_lumen(app: &str) -> Result<(), String> {
+    let name = app
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(app)
+        .to_ascii_lowercase();
+    let name = name.trim_end_matches(".app").trim_end_matches(".exe");
+    if name == "lumen" || name.ends_with(".lumen") {
+        return Err("computer use does not work on Lumen's own windows".to_owned());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lumens_own_windows_are_not_a_target() {
+        for app in ["Lumen", "lumen.exe", "/Applications/Lumen.app", "dev.lumen"] {
+            assert!(refuse_lumen(app).is_err(), "{app}");
+        }
+        assert!(refuse_lumen("Notes").is_ok());
     }
 }

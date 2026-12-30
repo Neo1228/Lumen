@@ -43,7 +43,8 @@ fn groups_of<'a>(
         .iter()
         .filter(|gate| gate.host == machine_id())
         .map(|gate| (gate.pid, gate.pid_started.as_ref()));
-    dispatches.chain(gate)
+    // 0 marks a command about to start.
+    dispatches.chain(gate).filter(|(pid, _)| *pid > 1)
 }
 
 impl Orchestrator {
@@ -113,21 +114,42 @@ impl Orchestrator {
         Ok(lock)
     }
 
-    /// End the processes of closed dispatches that still run, cancelled tasks included, and the
-    /// gate commands a dead driver left. Only the driver calls this.
-    pub(super) fn end_leftovers(&self, run_id: &str) -> Result<(), OrchestrationError> {
+    /// Start ending a recorded group on its own thread. Ending takes seconds when the group
+    /// ignores `SIGTERM`, and no caller waits for that. The thread needs no driver lock:
+    /// whoever drives later starts nothing beside a process that is still there.
+    fn end_later(&mut self, pid: u32, started: Option<&ProcessStart>) {
+        self.endings.retain(|_, ending| !ending.is_finished());
+        if self.endings.contains_key(&pid) {
+            return;
+        }
+        let started = started.cloned();
+        let ending = thread::spawn(move || {
+            let _ = end_group(pid, started.as_ref(), TERM_GRACE);
+        });
+        self.endings.insert(pid, ending);
+    }
+
+    /// Wait until every group being ended is.
+    pub(super) fn wait_endings(&mut self) {
+        for (_, ending) in self.endings.drain() {
+            // A thread that panicked has ended all it will.
+            let _ = ending.join();
+        }
+    }
+
+    /// Start ending the processes of closed dispatches that still run, cancelled tasks
+    /// included, and the gate commands a dead driver left. Only the driver calls this.
+    pub(super) fn end_leftovers(&mut self, run_id: &str) -> Result<(), OrchestrationError> {
         let run = self.store.load_run(run_id)?;
         let groups = live_groups();
         for task in &run.tasks {
-            let closed = |dispatch: &Dispatch| {
-                dispatch.status != DispatchStatus::Running && !self.live.contains_key(&dispatch.id)
-            };
             if self.live_task(run_id, &task.id) {
                 continue;
             }
+            let closed = |dispatch: &Dispatch| dispatch.status != DispatchStatus::Running;
             for (pid, started) in groups_of(task, closed) {
                 if groups.as_ref().is_none_or(|groups| groups.contains(&pid)) {
-                    let _ = end_group(pid, started, TERM_GRACE);
+                    self.end_later(pid, started);
                 }
             }
         }
@@ -146,58 +168,34 @@ impl Orchestrator {
         groups_of(task, wanted).any(|(pid, started)| group_state(pid, started) != GroupState::Gone)
     }
 
-    /// End every recorded process of `task`. `false` when one could not be ended.
-    pub(super) fn end_processes(task: &Task) -> bool {
-        let groups = live_groups();
-        groups_of(task, |_| true)
-            .filter(|(pid, _)| groups.as_ref().is_none_or(|groups| groups.contains(pid)))
-            .all(|(pid, started)| end_group(pid, started, TERM_GRACE) == GroupState::Gone)
+    /// Whether a new process may start for `task`: every earlier one is gone. One that runs is
+    /// being ended; one that cannot be told apart holds the task.
+    pub(super) fn clear_to_start(
+        &mut self,
+        run_id: &str,
+        task: &Task,
+    ) -> Result<bool, OrchestrationError> {
+        let mut clear = true;
+        for (pid, started) in groups_of(task, |_| true) {
+            match group_state(pid, started) {
+                GroupState::Gone => {}
+                GroupState::Running => {
+                    clear = false;
+                    self.end_later(pid, started);
+                }
+                GroupState::Unknown => {
+                    self.hold_back(run_id, &task.id, HOLD_PROCESS, |_| {})?;
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(clear)
     }
 
-    /// Queue the gates the stored state says are owed and nothing is working on.
-    pub(super) fn queue_owed(&mut self, run_id: &str) -> Result<(), OrchestrationError> {
-        if !self.locks.contains_key(run_id) {
-            return Ok(());
-        }
-        let run = self.store.load_run(run_id)?;
-        if run.read_only {
-            return Ok(());
-        }
-        for task in &run.tasks {
-            let queued = self.backlog.iter().any(|owed| match owed {
-                Owed::Finished(finished) => {
-                    finished.run_id == run_id && finished.task_id == task.id
-                }
-                Owed::Gate(next) => next.run_id == run_id && next.task_id == task.id,
-            });
-            // A gate that was cut off is not run again by itself.
-            if queued || task.gate_run.is_some() || self.live_task(run_id, &task.id) {
-                continue;
-            }
-            let Some(gate) = task.gates.get(task.gate_index as usize) else {
-                continue;
-            };
-            let owed = match (task.state, gate) {
-                (TaskState::Verifying, GateSpec::Tests { .. } | GateSpec::Spec(_)) => true,
-                (TaskState::Review, GateSpec::Review { .. }) => task
-                    .dispatches
-                    .iter()
-                    .all(|dispatch| dispatch.status != DispatchStatus::Running),
-                _ => false,
-            };
-            if !owed || Self::still_runs(task, |_| true) {
-                continue;
-            }
-            self.backlog.push_back(Owed::Gate(Continuation {
-                run_id: run_id.to_owned(),
-                task_id: task.id.clone(),
-                outcome: Outcome::Gate {
-                    index: task.gate_index as usize,
-                    gate: gate.clone(),
-                },
-            }));
-        }
-        Ok(())
+    /// End every recorded process of `task` now. `false` when one could not be ended.
+    fn end_now(task: &Task) -> bool {
+        groups_of(task, |_| true)
+            .all(|(pid, started)| end_group(pid, started, TERM_GRACE) == GroupState::Gone)
     }
 
     /// Run the gates `next` still owes now. While another process drives the run they are left
@@ -236,6 +234,8 @@ impl Orchestrator {
             }
             thread::sleep(Duration::from_millis(20));
         }
+        // A caller that settles is about to end: nothing may be left half done.
+        self.wait_endings();
         self.refresh_and_persist(run_id)
     }
 
@@ -296,23 +296,28 @@ impl Orchestrator {
     pub fn recover(&mut self, run_id: &str) -> Result<Vec<String>, OrchestrationError> {
         let borrowed = if self.locks.contains_key(run_id) {
             None
-        } else if self.store.driver_held(run_id) {
-            return Ok(Vec::new());
         } else {
             self.check_run_trust(run_id)?;
+            // Longer than a probe: a driver that was just dropped is not a live one.
             match self.borrow_driver(run_id)? {
                 Some(lock) => Some(lock),
                 None => return Ok(Vec::new()),
             }
         };
         self.end_leftovers(run_id)?;
+        self.wait_endings();
         let clear: HashSet<String> = self
             .store
             .load_run(run_id)?
             .tasks
             .iter()
-            .filter(|task| task.state.is_active() && !task.waits_for_person())
-            .filter(|task| !self.live_task(run_id, &task.id) && Self::end_processes(task))
+            .filter(|task| {
+                task.active_dispatch().is_some()
+                    || task.blocked.is_some()
+                    || task.not_before.is_some()
+                    || task.gate_run.is_some()
+            })
+            .filter(|task| !self.live_task(run_id, &task.id) && Self::end_now(task))
             .map(|task| task.id.clone())
             .collect();
         let requeued = self.store.with_lock(|store| {
@@ -350,13 +355,17 @@ impl Orchestrator {
     }
 
     /// End what a cancellation left running when nobody drives the run.
-    pub(super) fn end_cancelled(&self, run_id: &str) -> Result<(), OrchestrationError> {
-        if self.locks.contains_key(run_id) {
+    pub(super) fn end_cancelled(&mut self, run_id: &str) -> Result<(), OrchestrationError> {
+        if self.locks.contains_key(run_id) || self.store.driver_held(run_id) {
             return Ok(());
         }
-        if let Some(_lock) = self.borrow_driver(run_id)? {
-            self.end_leftovers(run_id)?;
+        let Some(_lock) = self.borrow_driver(run_id)? else {
+            return Ok(());
+        };
+        let ended = self.end_leftovers(run_id);
+        if !self.background_endings {
+            self.wait_endings();
         }
-        Ok(())
+        ended
     }
 }

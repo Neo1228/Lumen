@@ -1,7 +1,5 @@
 //! Spawn requests and worktrees for workers and reviewers.
 
-use std::time::Instant;
-
 use super::*;
 use crate::model::task_name;
 
@@ -27,38 +25,49 @@ impl Orchestrator {
         store.append_events(run_id, &events)
     }
 
-    /// Record a reviewer dispatch for the review gate `index` the task waits at, and build its
-    /// launch. `None` when the task has moved on or a reviewer runs already.
-    pub(super) fn spawn_for_outcome(
-        &self,
+    /// Start the reviewer the gate `index` waits for: a review gate's, or the verification
+    /// session of a spec gate. Nothing happens when the task has moved on, waits, or has one.
+    pub(super) fn launch_reviewer(
+        &mut self,
         run_id: &str,
         task_id: &str,
-        outcome: &Outcome,
-    ) -> Result<Option<SpawnRequest>, OrchestrationError> {
-        let Outcome::Gate {
-            index,
-            gate: GateSpec::Review { prompt },
-        } = outcome
-        else {
-            return Ok(None);
+        index: usize,
+    ) -> Result<(), OrchestrationError> {
+        let waiting = |run: &Run| {
+            run.task(task_id).is_some_and(|task| {
+                task.state == TaskState::Review
+                    && task.gate_index as usize == index
+                    && task.active_dispatch().is_none()
+                    && graph::may_start(run, task, now_secs())
+            })
         };
         let run = self.store.load_run(run_id)?;
-        let task = run.task(task_id).ok_or_else(|| unknown_task(task_id))?;
-        self.check_trust(Path::new(&run.meta.workspace), &self.task_cwd(&run, task))?;
+        let Some(task) = run.task(task_id).filter(|_| waiting(&run)) else {
+            return Ok(());
+        };
+        let cwd = self.task_cwd(&run, task);
+        if self
+            .check_trust(Path::new(&run.meta.workspace), &cwd)
+            .is_err()
+        {
+            return self.hold_back(run_id, task_id, HOLD_UNTRUSTED, |_| {});
+        }
+        if self.live_task(run_id, task_id) || !self.clear_to_start(run_id, task)? {
+            return Ok(());
+        }
+        let gate = task.gates.get(index).cloned();
         let agent = self.config.reviewer_agent.program.clone();
+        let in_process = self.config.reviewer_kind == AgentKind::Provider;
+        let dispatch_id = fresh_id("d");
         let recorded = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
-            let Some(task) = run.task(task_id).filter(|task| {
-                task.state == TaskState::Review
-                    && task.gate_index as usize == *index
-                    && task
-                        .dispatches
-                        .iter()
-                        .all(|dispatch| dispatch.status != DispatchStatus::Running)
-            }) else {
+            if !waiting(&run) {
                 return Ok(false);
-            };
-            let worktree = task.worktree.clone();
+            }
+            let worktree = run
+                .task(task_id)
+                .map(|task| task.worktree.clone())
+                .unwrap_or_default();
             graph::start_dispatch(
                 &mut run,
                 task_id,
@@ -66,20 +75,23 @@ impl Orchestrator {
                 &worktree,
                 "",
                 &agent,
-                &fresh_id("d"),
+                &dispatch_id,
                 now_secs(),
             );
+            graph::set_in_process(&mut run, task_id, &dispatch_id, in_process);
             Self::persist_outcome(store, run_id, &mut run, task_id)?;
             Ok(true)
         })?;
         if !recorded {
-            return Ok(None);
+            return Ok(());
         }
         self.step(DispatchStep::Recorded);
-        self.reviewer_request(run_id, task_id, |engine, run, task| {
-            engine.reviewer_prompt(run, task, prompt)
-        })
-        .map(Some)
+        let request = self.reviewer_request(run_id, task_id, |engine, run, task| match &gate {
+            Some(GateSpec::Spec(spec)) => verifier_prompt(run, task, spec),
+            Some(GateSpec::Review { prompt }) => engine.reviewer_prompt(run, task, prompt),
+            _ => engine.reviewer_prompt(run, task, ""),
+        })?;
+        self.spawn_request(request)
     }
 
     /// The launch of the reviewer dispatch that `task_id` has running, with its prompt.
@@ -102,7 +114,7 @@ impl Orchestrator {
             .cloned()
             .ok_or_else(|| OrchestrationError::Corrupt("reviewer dispatch missing".to_owned()))?;
         let reviewer = self.reviewer_agent(task);
-        let prompt = prompt(self, &run, task);
+        let prompt = prompt(self, &run, task) + &answered(&run, task);
         Ok(SpawnRequest {
             run_id: run_id.to_owned(),
             dispatch_id: dispatch.id,
@@ -148,20 +160,26 @@ impl Orchestrator {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let lumen = running_binary();
         let inbox = format!(
-            "lumen orchestrate inbox --run {} --agent {}",
+            "{lumen} orchestrate inbox --run {} --agent {}",
             run.meta.id, task.id
         );
         let send = format!(
-            "lumen orchestrate send --run {} --from {} --to coordinator --subject \"...\" --body \"...\"",
+            "{lumen} orchestrate send --run {} --from {} --to coordinator --subject \"...\" --body \"...\"",
             run.meta.id, task.id
         );
         let done = format!(
-            "lumen orchestrate done --run {} --task {} --status ok --summary \"...\"",
+            "{lumen} orchestrate done --run {} --task {} --status ok --summary \"...\"",
             run.meta.id, task.id
         );
+        let feedback = task
+            .feedback
+            .as_ref()
+            .map(|text| format!("The previous attempt failed:\n{text}\n"))
+            .unwrap_or_default();
         format!(
-            "{}\n\nGoal: {}\n\nTask {}: {}\n{}\n{}\nDependencies:\n{}\n\nYou work in {}. When finished, report with: {done}\nRead messages with: {inbox}\nSend messages with: {send}\n",
+            "{}\n\nGoal: {}\n\nTask {}: {}\n{}\n{}{feedback}\nDependencies:\n{}\n\nYou work in {}. When finished, report with: {done}\nRead messages with: {inbox}\nSend messages with: {send}\n",
             self.config.coordinator_prompt.trim(),
             run.meta.goal,
             task.id,
@@ -198,6 +216,7 @@ impl Orchestrator {
         mail: &str,
     ) -> SpawnRequest {
         let mut prompt = self.worker_prompt(run, task);
+        prompt.push_str(&answered(run, task));
         if !mail.is_empty() {
             prompt.push_str("\nUnread messages for you:\n");
             prompt.push_str(mail);
@@ -255,185 +274,9 @@ impl Orchestrator {
             placement: Placement::default(),
             home: None,
         };
-        let dest = worktree_scan::create(Path::new(repo), &spec)
+        let dest = worktree_scan::create_for_run(Path::new(repo), &spec)
             .map_err(|err| format!("worktree create failed: {err}"))?;
         Ok((dest, branch))
-    }
-
-    /// The environment an agent of this dispatch gets.
-    fn agent_env(&self, request: &SpawnRequest) -> AgentEnv {
-        AgentEnv::default()
-            .set("LUMEN_PROMPT", request.prompt.clone())
-            .set("LUMEN_ORCHESTRATION_ROLE", request.role)
-            .set("LUMEN_ORCHESTRATION_RUN_ID", &request.run_id)
-            .set(
-                "LUMEN_ORCHESTRATION_DATA_DIR",
-                self.store.data_dir().to_string_lossy(),
-            )
-            .set(
-                "LUMEN_ORCHESTRATION_WORKTREE",
-                request.worktree.to_string_lossy(),
-            )
-            .set("LUMEN_ORCHESTRATION_DISPATCH_ID", &request.dispatch_id)
-            .set("LUMEN_ORCHESTRATION_TASK_ID", &request.task_id)
-            .set("LUMEN_ORCHESTRATION_DEPTH", request.depth.to_string())
-    }
-
-    /// What the thread waiting for an agent asks: stop on a cancellation, or once the agent has
-    /// had its grace to leave after its dispatch was closed.
-    fn stop_check(&self, request: &SpawnRequest) -> impl FnMut() -> bool + Send + 'static {
-        let store = Store::new(self.store.data_dir());
-        let (run_id, task_id) = (request.run_id.clone(), request.task_id.clone());
-        let dispatch_id = request.dispatch_id.clone();
-        let grace = self.done_grace;
-        let mut closed_at: Option<Instant> = None;
-        move || {
-            if store.cancel_requested(&run_id, &task_id)
-                || store.dispatch_cancelled(&run_id, &dispatch_id)
-            {
-                return true;
-            }
-            let closed = store.inspect_run(&run_id, |run| {
-                run.task(&task_id).is_some_and(|task| {
-                    task.dispatches.iter().any(|dispatch| {
-                        dispatch.id == dispatch_id && dispatch.status != DispatchStatus::Running
-                    })
-                })
-            });
-            closed.unwrap_or(false) && closed_at.get_or_insert_with(Instant::now).elapsed() >= grace
-        }
-    }
-
-    /// Note which process runs the dispatch, before anything waits for it.
-    fn record_process(&self, request: &SpawnRequest, pid: u32) -> Result<(), OrchestrationError> {
-        let started = lumen_common::proc::process_start(pid);
-        self.store.with_lock(|store| {
-            let mut run = store.load_run(&request.run_id)?;
-            let task = run
-                .task_mut(&request.task_id)
-                .ok_or_else(|| unknown_task(&request.task_id))?;
-            let dispatch = task
-                .dispatches
-                .iter_mut()
-                .find(|dispatch| dispatch.id == request.dispatch_id)
-                .ok_or_else(|| OrchestrationError::Corrupt("dispatch missing".to_owned()))?;
-            dispatch.pid = Some(pid);
-            dispatch.pid_started = started;
-            store.append_event(&request.run_id, &Event::TaskUpdated { task: task.clone() })
-        })
-    }
-
-    /// Start the agent of a recorded dispatch on this thread, record its process, and hand it
-    /// to a thread that waits for it. What goes wrong is reported as the agent's result.
-    pub(super) fn spawn_request(
-        &mut self,
-        mut request: SpawnRequest,
-    ) -> Result<(), OrchestrationError> {
-        let Some(lock) = self.locks.get(&request.run_id).cloned() else {
-            return Err("only the driver of a run starts its agents"
-                .to_owned()
-                .into());
-        };
-        if request.kind == AgentKind::Provider {
-            // Its shell does not get the run's environment: the engine reads the answer.
-            request.prompt.push_str(
-                "\nDo not run `lumen orchestrate done`: end your answer with a short summary, the engine reads it.\n",
-            );
-        }
-        self.live.insert(
-            request.dispatch_id.clone(),
-            (request.run_id.clone(), request.task_id.clone()),
-        );
-        let tx = self.tx.clone();
-        let report = Finished {
-            run_id: request.run_id.clone(),
-            dispatch_id: request.dispatch_id.clone(),
-            task_id: request.task_id.clone(),
-            output: failed_output(String::new()),
-        };
-        let fail = |report: Finished, why: String| {
-            let _ = self.tx.send(Finished {
-                output: failed_output(why),
-                ..report
-            });
-        };
-        if request.depth > self.config.max_worker_depth {
-            let why = format!(
-                "worker nesting depth {} exceeds the limit {}",
-                request.depth, self.config.max_worker_depth
-            );
-            fail(report, why);
-            return Ok(());
-        }
-        let timeout =
-            (request.timeout_secs != 0).then(|| Duration::from_secs(request.timeout_secs));
-        let stop = self.stop_check(&request);
-        let env = self.agent_env(&request);
-        match request.kind {
-            AgentKind::Command => {
-                let launched = match launch_agent(
-                    &request.config,
-                    &request.prompt,
-                    Some(&request.worktree),
-                    &env,
-                ) {
-                    Ok(launched) => launched,
-                    Err(why) => {
-                        fail(report, why);
-                        return Ok(());
-                    }
-                };
-                self.step(DispatchStep::Spawned);
-                if let Err(err) = self.record_process(&request, launched.id()) {
-                    // Unrecorded, it could not be ended after a crash.
-                    let _ = launched.wait(None, || true);
-                    fail(report, err.to_string());
-                    return Ok(());
-                }
-                self.step(DispatchStep::PidRecorded);
-                thread::spawn(move || {
-                    let output = launched.wait(timeout, stop);
-                    drop(lock);
-                    let _ = tx.send(Finished { output, ..report });
-                });
-            }
-            AgentKind::Provider => {
-                let Some(host) = self.host.clone() else {
-                    let why = "this process cannot run provider agents; set the agent kind to \
-                               command";
-                    fail(report, why.to_owned());
-                    return Ok(());
-                };
-                let data_dir = self.store.data_dir().to_path_buf();
-                let permission_wait = self.permission_wait;
-                thread::spawn(move || {
-                    let (provider, model) = provider_of(&request.config);
-                    let cancel = Arc::new(AtomicBool::new(false));
-                    let task = ProviderTask {
-                        provider,
-                        model,
-                        prompt: request.prompt,
-                        cwd: request.worktree,
-                        data_dir: data_dir.clone(),
-                        run_id: request.run_id.clone(),
-                        task_id: request.task_id.clone(),
-                        approve: permission_queue(
-                            data_dir,
-                            request.run_id,
-                            request.task_id,
-                            Arc::clone(&cancel),
-                            permission_wait,
-                        ),
-                        cancel,
-                    };
-                    let output = run_provider(host.as_ref(), &task, timeout, stop);
-                    drop(lock);
-                    let _ = tx.send(Finished { output, ..report });
-                });
-            }
-        }
-        self.step(DispatchStep::HandedOver);
-        Ok(())
     }
 
     /// Remove passed tasks' clean worktrees when `worker_auto_release` is on. Dirty or missing
@@ -454,22 +297,25 @@ impl Orchestrator {
             if !path.is_dir() {
                 continue;
             }
-            let branch = (!task.branch.is_empty()).then_some(task.branch.as_str());
             // A worktree holding ignored files of its own waits for a person to remove it.
             if !worktree_scan::ignored_losses(path).is_ok_and(|lost| lost.is_empty()) {
                 continue;
             }
-            let _ = worktree_scan::remove_with_branch(Path::new(repo), path, branch, false, false);
+            let _ = worktree_scan::remove_for_run(Path::new(repo), path);
         }
     }
 }
 
-/// The result of an agent that did not run.
-fn failed_output(why: String) -> AgentOutput {
-    AgentOutput {
-        code: None,
-        stdout: String::new(),
-        stderr: why,
-        timed_out: false,
+/// The Lumen that drives the run, as an agent's shell can call it: not whatever `lumen` is on
+/// its `PATH`.
+fn running_binary() -> String {
+    let Ok(path) = std::env::current_exe() else {
+        return "lumen".to_owned();
+    };
+    let path = path.to_string_lossy();
+    if cfg!(windows) {
+        format!("\"{path}\"")
+    } else {
+        lumen_common::proc::shell_word(&path)
     }
 }

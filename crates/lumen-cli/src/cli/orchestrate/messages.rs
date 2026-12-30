@@ -15,6 +15,8 @@ pub(crate) fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &valued, &["--json"])?;
     let from = args.value("--from").unwrap_or("coordinator").to_owned();
     let to = args.required("--to")?.to_owned();
+    let target = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
+    permit(dir, Some(&target), Action::Send { from: &from })?;
     let mut live_params = json!({
         "from": from,
         "to": to,
@@ -72,6 +74,8 @@ pub(crate) fn cmd_inbox(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         .value("--agent")
         .or_else(|| args.value("--to"))
         .ok_or_else(|| invalid("--agent is required"))?;
+    let target = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
+    permit(dir, Some(&target), Action::ReadInbox { agent })?;
     let mut live_params = json!({
         "agent": agent,
         "peek": args.switch("--peek"),
@@ -137,6 +141,8 @@ pub(crate) fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "failed" | "fail" | "error"
     );
     let summary = args.value("--summary").or_else(|| args.value("--body"));
+    let target = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
+    permit(dir, Some(&target), Action::Report { task })?;
     let dispatch = own_dispatch(args.value("--run"), task);
     let mut live_params = json!({ "task": task, "status": status });
     if let Some(dispatch) = &dispatch {

@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::actor::{Action, Actor, Caller};
 use crate::error::OrchestrationError;
 use crate::model::{MessageKind, OrchestrationConfig, Plan};
 use crate::runtime::Orchestrator;
@@ -40,6 +41,8 @@ const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 /// Connections served at once; further ones get 503.
 /// How often finished agents are applied between requests.
 const APPLY_INTERVAL: Duration = Duration::from_millis(200);
+/// The header an agent sends its dispatch key in.
+const PROOF_HEADER: &str = "x-lumen-dispatch-proof";
 const MAX_CONNECTIONS: usize = 16;
 
 /// A running loopback server.
@@ -355,7 +358,7 @@ fn http_status(err: OrchestrationError) -> (u16, String) {
         | OrchestrationError::Full(_)
         | OrchestrationError::Corrupt(_) => 500,
         OrchestrationError::Newer(_) => 409,
-        OrchestrationError::Untrusted(_) => 403,
+        OrchestrationError::Untrusted(_) | OrchestrationError::Refused(_) => 403,
     };
     (code, err.to_string())
 }
@@ -370,6 +373,11 @@ fn route(request: &Request, state: &ServerState) -> Response {
         .split('/')
         .filter(|segment| !segment.is_empty())
         .collect();
+    if request.method == "POST"
+        && let Err(response) = permit(request, state, segments.as_slice())
+    {
+        return response;
+    }
     match (request.method.as_str(), segments.as_slice()) {
         ("GET", ["health"]) => Response::ok(json!({"ok": true, "service": "lumen-orchestration"})),
         ("GET", ["runs"]) => {
@@ -394,7 +402,14 @@ fn route(request: &Request, state: &ServerState) -> Response {
         ("GET", ["runs", id, "inbox"]) => {
             let agent = query_value(&request.query, "agent").unwrap_or_default();
             let peek = query_value(&request.query, "peek").is_some_and(|value| value != "0");
+            let proof = request
+                .headers
+                .iter()
+                .find(|(name, _)| name == PROOF_HEADER)
+                .map(|(_, value)| value.clone());
             with_orchestrator(state, |orch| {
+                orch.allow(&Caller::api(proof), Some(id), Action::ReadInbox { agent })
+                    .map_err(http_status)?;
                 let messages = orch.inbox(id, agent, peek).map_err(http_status)?;
                 Ok(json!({"messages": messages}))
             })
@@ -566,6 +581,42 @@ fn route(request: &Request, state: &ServerState) -> Response {
         }
         _ => Response::err(404, "no such route"),
     }
+}
+
+/// An HTTP call comes from the coordinator, or from the agent whose dispatch key it carries.
+fn permit(request: &Request, state: &ServerState, segments: &[&str]) -> Result<(), Response> {
+    let body = json_body(request).map_err(|err| Response::err(400, err))?;
+    let (from, task) = (string_field(&body, "from"), string_field(&body, "task"));
+    let (run, action) = match segments {
+        ["runs"] => (None, Action::Start),
+        ["runs", id, "send"] => (Some(*id), Action::Send { from: &from }),
+        ["runs", id, "done"] => (Some(*id), Action::Report { task: &task }),
+        ["runs", id, "gate"] => (Some(*id), Action::Judge { task: &task }),
+        ["runs", id, "permissions"] => (Some(*id), Action::AskPermission { task: &task }),
+        ["runs", id, "permissions", _] => (Some(*id), Action::DecidePermission),
+        ["runs", id, "cancel"] => (Some(*id), Action::Change),
+        _ => return Ok(()),
+    };
+    let header = request
+        .headers
+        .iter()
+        .find(|(name, _)| name == PROOF_HEADER)
+        .map(|(_, value)| value.clone());
+    let proof = header.or_else(|| body.get("proof").and_then(Value::as_str).map(str::to_owned));
+    let Ok(mut orchestrator) = state.orchestrator.lock() else {
+        return Err(Response::err(500, "orchestrator lock poisoned"));
+    };
+    let actor = orchestrator
+        .allow(&Caller::api(proof), run, action)
+        .map_err(|err| {
+            let (status, message) = http_status(err);
+            Response::err(status, message)
+        })?;
+    orchestrator.nest_under(match actor {
+        Actor::Agent(agent) => agent,
+        _ => None,
+    });
+    Ok(())
 }
 
 fn with_orchestrator(

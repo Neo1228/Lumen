@@ -16,18 +16,18 @@ pub(crate) fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     } else {
         return Err(invalid("pass --approve or --reject"));
     };
-    // An agent of the run never approves its own work.
-    let role = lumen_common::proc::login_env::var("LUMEN_ORCHESTRATION_ROLE").unwrap_or_default();
-    if approved && matches!(role.as_str(), "worker" | "reviewer") {
-        return Err(invalid(format!(
-            "a {role} cannot approve a gate; a person or the coordinator answers it"
-        )));
-    }
+    let target = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
+    let terminal = permit_approval(dir, Some(&target), Action::Judge { task }, false)?;
+    let note = if terminal {
+        Some(from_terminal(args.value("--note")))
+    } else {
+        args.value("--note").map(str::to_owned)
+    };
     let mut live_params = json!({ "task": task, "approved": approved });
     if let Some(run) = args.value("--run") {
         live_params["run"] = json!(run);
     }
-    if let Some(note) = args.value("--note") {
+    if let Some(note) = &note {
         live_params["note"] = json!(note);
     }
     if let Some(value) = live(dir, "orchestration.gate", live_params)? {
@@ -42,7 +42,7 @@ pub(crate) fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
     let mut orchestrator = Orchestrator::open(dir);
     let run = orchestrator
-        .gate_decision(&run_id, task, approved, args.value("--note"))
+        .gate_decision(&run_id, task, approved, note.as_deref())
         .map_err(runtime)?;
     if args.json() {
         print_json(&json!(run))?;
@@ -111,6 +111,7 @@ pub(crate) fn cmd_permission(rest: &[String], dir: &Path) -> Result<i32, CliErro
                 .value("--task")
                 .or(env_task.as_deref())
                 .ok_or_else(|| invalid("permission request needs --task"))?;
+            permit(dir, Some(&run_id), Action::AskPermission { task })?;
             let action = args.required("--action")?;
             let reason = args.value("--reason").unwrap_or("");
             let wait = parse_u64(args.value("--wait"), 0, "--wait")?;
@@ -160,13 +161,25 @@ pub(crate) fn cmd_permission(rest: &[String], dir: &Path) -> Result<i32, CliErro
             } else {
                 Decider::Coordinator
             };
+            // `--user` claims a person's answer, which only a terminal can stand for here.
+            let terminal = permit_approval(
+                dir,
+                Some(&run_id),
+                Action::DecidePermission,
+                by == Decider::User,
+            )?;
+            let reason = if terminal {
+                from_terminal(args.value("--reason"))
+            } else {
+                args.value("--reason").unwrap_or("").to_owned()
+            };
             let request = orchestrator
                 .decide_permission(
                     &run_id,
                     args.required("--id")?,
                     verb == "allow",
                     by,
-                    args.value("--reason").unwrap_or(""),
+                    &reason,
                 )
                 .map_err(runtime)?;
             print(&request)?;

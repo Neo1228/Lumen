@@ -1,0 +1,365 @@
+//! Gate commands on their own threads: tests and spec checks start on the driver thread, are
+//! awaited elsewhere, and answer through the channel the agents use.
+
+use std::collections::VecDeque;
+
+use super::*;
+use crate::check::{Check, CheckResult, RunningCheck};
+
+/// The attempt and gate a gate command runs for.
+pub(super) struct Gated {
+    /// The worker dispatch whose work is judged.
+    dispatch: Option<String>,
+    index: usize,
+    cwd: PathBuf,
+    timeout_secs: u64,
+}
+
+impl Gated {
+    fn of(task: &Task, cwd: PathBuf) -> Self {
+        Self {
+            dispatch: Self::worker_of(task),
+            index: task.gate_index as usize,
+            cwd,
+            timeout_secs: task.timeout_secs,
+        }
+    }
+
+    fn worker_of(task: &Task) -> Option<String> {
+        task.dispatches
+            .iter()
+            .rev()
+            .find(|dispatch| dispatch.kind == DispatchKind::Worker)
+            .map(|dispatch| dispatch.id.clone())
+    }
+
+    /// A result counts only for the attempt and gate it ran for.
+    fn holds(&self, task: &Task) -> bool {
+        task.state == TaskState::Verifying
+            && task.gate_index as usize == self.index
+            && Self::worker_of(task) == self.dispatch
+    }
+}
+
+/// What the commands of one gate came to.
+pub(super) struct GateDone {
+    pub(super) run_id: String,
+    pub(super) task_id: String,
+    gated: Gated,
+    judged: Judgement,
+}
+
+enum Judgement {
+    Tests {
+        passed: bool,
+        flaky: bool,
+        output: String,
+    },
+    Spec {
+        spec: AcceptanceSpec,
+        results: Vec<CriterionResult>,
+    },
+    /// A command could not be started, or nothing may start now.
+    Unstarted(String),
+}
+
+/// The key a gate is listed under among the live processes.
+fn live_key(run_id: &str, task_id: &str) -> String {
+    format!("gate:{run_id}:{task_id}")
+}
+
+/// The commands of one gate, prepared in the order they run.
+enum Plan {
+    /// The command, and once more if it fails.
+    Tests {
+        command: Vec<String>,
+        checks: VecDeque<Result<Check, CheckResult>>,
+    },
+    Spec {
+        spec: AcceptanceSpec,
+        checks: VecDeque<(u32, Result<Check, CheckResult>)>,
+    },
+}
+
+/// What the gate thread needs to note the process it starts.
+struct Note {
+    store: Store,
+    run_id: String,
+    task_id: String,
+    dispatch: Option<String>,
+    index: usize,
+}
+
+impl Note {
+    /// Record the process of the running command, so that it can be ended and the gate seen as
+    /// cut off if this driver dies. `pid` 0: a command is about to start.
+    fn record(&self, pid: u32) -> Result<(), OrchestrationError> {
+        let gate_run = GateRun {
+            pid,
+            pid_started: (pid != 0)
+                .then(|| lumen_common::proc::process_start(pid))
+                .flatten(),
+            host: lumen_common::proc::machine_id().to_owned(),
+        };
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(&self.run_id)?;
+            let task = run
+                .task_mut(&self.task_id)
+                .ok_or_else(|| unknown_task(&self.task_id))?;
+            task.gate_run = Some(gate_run);
+            store.append_event(&self.run_id, &Event::TaskUpdated { task: task.clone() })
+        })
+    }
+
+    /// Stop on a cancellation, or once the task moved past what is being judged.
+    fn stop(&self) -> bool {
+        self.store.cancel_requested(&self.run_id, &self.task_id)
+            || self
+                .dispatch
+                .as_deref()
+                .is_some_and(|id| self.store.dispatch_cancelled(&self.run_id, id))
+            || self
+                .store
+                .inspect_run(&self.run_id, |run| {
+                    run.task(&self.task_id).is_none_or(|task| {
+                        task.state != TaskState::Verifying || task.gate_index as usize != self.index
+                    })
+                })
+                .unwrap_or(false)
+    }
+
+    fn start(&self, check: Result<Check, CheckResult>) -> Result<RunningCheck, CheckResult> {
+        let running = check?.spawn()?;
+        // Best effort: an unrecorded command still runs under this driver.
+        let _ = self.record(running.id());
+        Ok(running)
+    }
+
+    fn finish(&self, running: Result<RunningCheck, CheckResult>, timeout_secs: u64) -> CheckResult {
+        match running {
+            Ok(running) => running.wait(timeout_secs, || self.stop()),
+            Err(refused) => refused,
+        }
+    }
+}
+
+impl Orchestrator {
+    /// Start the commands of the gate `index` the task waits at: a tests command, or the bound
+    /// checks of a spec gate. Nothing happens when the task has moved on, waits, or has a gate
+    /// running.
+    pub(super) fn start_gate(
+        &mut self,
+        run_id: &str,
+        task_id: &str,
+        index: usize,
+    ) -> Result<(), OrchestrationError> {
+        let Some(lock) = self.locks.get(run_id).cloned() else {
+            return Ok(());
+        };
+        if self.live_task(run_id, task_id) {
+            return Ok(());
+        }
+        let run = self.store.load_run(run_id)?;
+        let Some(task) = run.task(task_id).filter(|task| {
+            task.state == TaskState::Verifying
+                && task.gate_index as usize == index
+                && task.gate_run.is_none()
+                && graph::may_start(&run, task, now_secs())
+        }) else {
+            return Ok(());
+        };
+        let cwd = self.task_cwd(&run, task);
+        let gated = Gated::of(task, cwd);
+        let note = Note {
+            store: Store::new(self.store.data_dir()),
+            run_id: run_id.to_owned(),
+            task_id: task_id.to_owned(),
+            dispatch: gated.dispatch.clone(),
+            index,
+        };
+        // Policy, hooks and the sandbox are asked on this thread, before anything starts.
+        let prepare =
+            |command: &[String]| Check::prepare(self.store.data_dir(), command, &gated.cwd);
+        let mut plan = match task.gates.get(index) {
+            Some(GateSpec::Tests { command }) => Plan::Tests {
+                command: command.clone(),
+                checks: std::iter::once(prepare(command))
+                    .chain(self.config.gate_rerun.then(|| prepare(command)))
+                    .collect(),
+            },
+            Some(GateSpec::Spec(spec)) => Plan::Spec {
+                spec: spec.clone(),
+                checks: spec
+                    .numbered()
+                    .filter(|(_, criterion)| !criterion.check.is_empty())
+                    .map(|(number, criterion)| (number, prepare(&criterion.check)))
+                    .collect(),
+            },
+            _ => return Ok(()),
+        };
+        note.record(0)?;
+        // The first command starts here; the thread waits for it and starts the rest.
+        let started = match &mut plan {
+            Plan::Tests { checks, .. } => checks.pop_front().map(|check| note.start(check)),
+            Plan::Spec { checks, .. } => checks.front_mut().map(|(_, check)| {
+                note.start(std::mem::replace(check, Err(CheckResult::default())))
+            }),
+        };
+        self.live.insert(
+            live_key(run_id, task_id),
+            (run_id.to_owned(), task_id.to_owned()),
+        );
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let judged = run_plan(&note, plan, started, gated.timeout_secs);
+            drop(lock);
+            let _ = tx.send(Report::Gate(GateDone {
+                run_id: note.run_id,
+                task_id: note.task_id,
+                gated,
+                judged,
+            }));
+        });
+        Ok(())
+    }
+
+    /// Record what the commands of a gate came to; returns the gate that follows.
+    pub(super) fn apply_gate(
+        &mut self,
+        done: &GateDone,
+    ) -> Result<Option<Continuation>, OrchestrationError> {
+        self.live.remove(&live_key(&done.run_id, &done.task_id));
+        let (run_id, task_id) = (done.run_id.as_str(), done.task_id.as_str());
+        let outcome = self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            let Some(task) = run.task_mut(task_id) else {
+                return Ok(Outcome::Idle);
+            };
+            task.gate_run = None;
+            if !done.gated.holds(task) {
+                store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
+                return Ok(Outcome::Idle);
+            }
+            let now = now_secs();
+            let outcome = match &done.judged {
+                Judgement::Unstarted(why) => {
+                    graph::fail_task(&mut run, task_id, &Failure::Infrastructure, why, now);
+                    Outcome::Idle
+                }
+                Judgement::Tests {
+                    passed,
+                    flaky,
+                    output,
+                } => {
+                    task.flaky |= *flaky;
+                    graph::complete_gate(&mut run, task_id, *passed, Some(output.clone()), now)
+                }
+                Judgement::Spec { spec, results } => {
+                    if task.current_spec() != Some(spec) {
+                        return Ok(Outcome::Idle);
+                    }
+                    task.criteria.clone_from(results);
+                    let report = criteria_report(spec, results);
+                    let failed = results.iter().any(|result| !result.passed);
+                    if failed || spec.unbound().is_empty() {
+                        let failures: String = results
+                            .iter()
+                            .filter(|result| !result.passed)
+                            .map(|result| {
+                                format!("criterion {}:\n{}\n", result.number, result.detail)
+                            })
+                            .collect();
+                        let output = format!("{report}{failures}");
+                        let outcome =
+                            graph::complete_gate(&mut run, task_id, !failed, Some(output), now);
+                        name_failed_criteria(&mut run, task_id);
+                        outcome
+                    } else {
+                        task.state = TaskState::Review;
+                        task.gate_output = Some(report);
+                        task.infra_failures = 0;
+                        // A verification session is owed; a person's turn starts nothing.
+                        match spec.verify {
+                            SpecVerifier::Session => Outcome::Gate {
+                                index: done.gated.index,
+                                gate: GateSpec::Spec(spec.clone()),
+                            },
+                            SpecVerifier::Person => Outcome::Idle,
+                        }
+                    }
+                }
+            };
+            Self::persist_outcome(store, run_id, &mut run, task_id)?;
+            Ok(outcome)
+        })?;
+        if let Judgement::Spec { spec, results } = &done.judged {
+            self.record_criteria(run_id, task_id, spec, results);
+        }
+        Ok(continuation(run_id, task_id, outcome))
+    }
+}
+
+/// Wait for the started command and run what follows it.
+fn run_plan(
+    note: &Note,
+    plan: Plan,
+    mut started: Option<Result<RunningCheck, CheckResult>>,
+    timeout_secs: u64,
+) -> Judgement {
+    match plan {
+        Plan::Tests {
+            command,
+            mut checks,
+        } => {
+            let Some(running) = started else {
+                return Judgement::Unstarted("the tests command did not start".to_owned());
+            };
+            let first = note.finish(running, timeout_secs);
+            if first.unstarted {
+                return Judgement::Unstarted(first.output);
+            }
+            // A command that ran and failed gets one more run on the same work.
+            let rerun = !first.passed && !first.timed_out && first.code.is_some() && !note.stop();
+            let Some(again) = checks.pop_front().filter(|_| rerun) else {
+                return Judgement::Tests {
+                    passed: first.passed,
+                    flaky: false,
+                    output: first.report(&command),
+                };
+            };
+            let second = note.finish(note.start(again), timeout_secs);
+            let output = if second.passed {
+                format!(
+                    "passed on the second run\n{}\nfirst run:\n{}",
+                    second.report(&command),
+                    first.report(&command)
+                )
+            } else {
+                second.report(&command)
+            };
+            Judgement::Tests {
+                passed: second.passed,
+                flaky: second.passed,
+                output,
+            }
+        }
+        Plan::Spec { spec, checks } => {
+            let mut results = Vec::new();
+            for (number, check) in checks {
+                let running = started.take().unwrap_or_else(|| note.start(check));
+                let result = note.finish(running, timeout_secs);
+                if result.unstarted {
+                    return Judgement::Unstarted(result.output);
+                }
+                results.push(CriterionResult {
+                    number,
+                    passed: result.passed,
+                    by: CriterionJudge::Check,
+                    detail: clip(&result.output, 500, 1_500),
+                    at: now_secs(),
+                });
+            }
+            Judgement::Spec { spec, results }
+        }
+    }
+}

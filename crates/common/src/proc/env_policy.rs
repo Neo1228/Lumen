@@ -27,6 +27,19 @@ pub const APP_SECRET_VARS: [&str; 3] = [
     "LUMEN_UPDATE_KEY",
 ];
 
+/// What tells an orchestration agent which run and task it is. A copy inherited from an outer
+/// run is not this process's, so only what a launch sets on purpose is passed on.
+pub const ORCHESTRATION_VARS: [&str; 8] = [
+    "LUMEN_ORCHESTRATION_DATA_DIR",
+    "LUMEN_ORCHESTRATION_DEPTH",
+    "LUMEN_ORCHESTRATION_DISPATCH_ID",
+    "LUMEN_ORCHESTRATION_DISPATCH_PROOF",
+    "LUMEN_ORCHESTRATION_ROLE",
+    "LUMEN_ORCHESTRATION_RUN_ID",
+    "LUMEN_ORCHESTRATION_TASK_ID",
+    "LUMEN_ORCHESTRATION_WORKTREE",
+];
+
 /// What a helper process of Lumen's own needs to start, find programs and files, and print in
 /// the user's locale, on Unix and Windows.
 const HELPER_VARS: [&str; 39] = [
@@ -75,7 +88,11 @@ const HELPER_VARS: [&str; 39] = [
 /// inherits stays, the provider keys and tokens of the user's environment included, as does a
 /// variable `command` was explicitly given.
 pub fn withhold_lumen_secrets(command: &mut Command) {
-    for name in INJECTED_SECRET_VARS.into_iter().chain(APP_SECRET_VARS) {
+    for name in INJECTED_SECRET_VARS
+        .into_iter()
+        .chain(APP_SECRET_VARS)
+        .chain(ORCHESTRATION_VARS)
+    {
         let given = command
             .get_envs()
             .any(|(key, value)| key == name && value.is_some());

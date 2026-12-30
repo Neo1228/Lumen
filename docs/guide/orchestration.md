@@ -28,7 +28,7 @@ Tasks have a unique `id`, a `prompt`, optional `deps` (which must form a DAG), a
 
 ## Worktrees and agents
 
-When a run has a repository, each task gets its own worktree and branch `lumen-orchestrate-<run>-<task>` created by the existing worktree service; without a repository the task runs in the workspace directory. The configured agent launches as `program args... <prompt>` with no shell, in the worktree directory, with orchestration environment variables. A worker reports its result by printing a JSON line (`{"status":"ok|failed","summary":"..."}`) or by calling `lumen orchestrate done`.
+When a run has a repository, each task gets its own worktree and branch `lumen-orchestrate-<run>-<task>` created by the existing worktree service. No Git hook runs when the engine creates or removes a run's worktree; a worktree you create or remove yourself runs the repository's hooks as usual, so a `post-checkout` setup step does not run for a run's tasks. Without a repository the task runs in the workspace directory. The configured agent launches as `program args... <prompt>` with no shell, in the worktree directory, with orchestration environment variables. A worker reports its result by printing a JSON line (`{"status":"ok|failed","summary":"..."}`) or by calling `lumen orchestrate done`.
 
 ### Agent kind: command or provider
 
@@ -52,9 +52,10 @@ lumen orchestrate config --worker-kind provider --reviewer-kind provider
 The choice applies to runs started afterwards.
 
 A provider agent's tool approvals wait in the run's permission queue, on the Orchestration page,
-in the phone's approvals list and in `lumen orchestrate permission`. A request nobody answers
-within five minutes is denied, and the run log records that it timed out (an earlier Lumen reading
-the same log shows such a request as denied by the coordinator). When coordinators may answer the queue, a request that only a
+in the phone's approvals list and in `lumen orchestrate permission`. There is no default answer.
+While an agent waits, its task's time does not run. After ten minutes (`ask_wait_secs` in
+`config.json`, 0 to wait on) the engine ends the agent and frees its slot; the request stays open,
+and your answer starts the task again with the question and the answer in its prompt. When coordinators may answer the queue, a request that only a
 person may decide (a repository hook asking for one, or a protected file) is denied instead. A
 provider agent can only be answered yes or no: its questions and plan reviews are declined.
 
@@ -75,7 +76,11 @@ readable only by your account, and removed after 30 days or, oldest first, past 
 
 ## Gates, retries and timeouts
 
-A task may have gates in order: `tests` runs a command argv in the worktree (exit 0 passes) and `review` launches the reviewer agent, which must answer `{"approved":true|false,"summary":"..."}`. A review gate can also be resolved with `lumen orchestrate gate --task ID --approve|--reject`. Failed workers or gates retry up to `max_retries` after the first attempt; a worker exceeding `timeout_secs` is killed and counts as a failed attempt.
+A task may have gates in order: `tests` runs a command argv in the worktree (exit 0 passes) and `review` launches the reviewer agent, which must answer `{"approved":true|false,"summary":"..."}`. A review gate can also be resolved with `lumen orchestrate gate --task ID --approve|--reject`. A failed tests command runs once more on the same work (`gate_rerun`); a pass then counts and marks the task flaky.
+
+Failed work (a reported failure, a rejected gate) retries at once up to `max_retries` after the first attempt, and the next prompt carries the start and the end of the failing output; a worker exceeding `timeout_secs` is ended and counts as a failed attempt. An agent that could not start, a reviewer without a decision or a provider error costs no attempt: it is tried again after 5 seconds, doubling to 5 minutes, and after eight in a row the task waits for you.
+
+A task also waits for you when its folder holds something that runs commands and has not been reviewed, or when an earlier process of it may still run. It goes on by itself once the folder is reviewed or the process is gone.
 
 ## Acceptance criteria (spec gate)
 
@@ -108,6 +113,19 @@ Check commands, including those of `tests` gates, run like an agent's own comman
 
 Each judgement is recorded in the run's [evidence ledger](evidence-and-costs.md). **View evidence** on the Orchestration page opens it.
 
+## Who may do what
+
+Every surface (the command line, MCP, the HTTP API and the app's control endpoint) is held to the same rules.
+
+- **The app window** is you.
+- **A command agent** holds the key of its running dispatch (`LUMEN_ORCHESTRATION_DISPATCH_PROOF`). It sends and reads as its own task, reports its own result and asks for permissions. It never approves, judges or changes settings. An unknown or finished key is refused.
+- **Everything else** is the coordinator. It cannot send as a task, report or judge a task an agent is working on, judge a gate that is a person's, turn approvals on, or accept a folder review.
+- **At a terminal** you can give a person's answer: `gate`, `permission allow --user`, `config --coordinator-approvals on` and `trust --accept` ask you to type a code back, and the record says "from a terminal, not verified". While the app runs, answer in its window. Set `terminal_approvals` to false in `config.json` to refuse these.
+
+`lumen orchestrate trust` shows what a folder can run that you have not accepted; `trust --accept` accepts it.
+
+A run an agent starts nests under its task: it is one level deeper (`--max-depth`, `max_worker_depth`), its limits are never above those of the parent run, and the agent can drive and change only the runs its own dispatch started.
+
 ## Messaging
 
 Every run has a mailbox stored in the run log. Agents read `lumen orchestrate inbox --agent <task>` and send with `lumen orchestrate send --from <task> --to <task|coordinator|*> --subject ... --body ...`. The human can read the same log in the task graph page or through `status --json`.
@@ -122,4 +140,4 @@ Settings → Orchestration edits `<data>/orchestration/config.json`: maximum par
 
 `lumen orchestrate retry --task ID`, or **Retry** on the Orchestration page, runs a failed or cancelled task again.
 
-All run state is the JSONL log `<data>/orchestration/runs/<run>/events.jsonl`. After a crash or restart, `lumen orchestrate recover --run ID` (or starting `run`/`tick --wait` in a new process) marks interrupted dispatches as `interrupted`, refunds the attempt and returns those tasks to `ready`. A trailing line without a newline is dropped on replay.
+All run state is the JSONL log `<data>/orchestration/runs/<run>/events.v2.jsonl`. One process drives a run at a time. After a crash or restart, **Resume** (or `lumen orchestrate recover --run ID`) ends what the earlier driver left running, puts interrupted workers back to `ready` without using an attempt, and asks a lost reviewer again. Finished work is not repeated: a gate command that was cut off runs again only when you resume, or fails when you reject the gate. A task whose process is lost three times fails; quitting the app on purpose does not count. A record cut short at the end of the log is dropped on replay, and a run a newer Lumen wrote into opens read only.

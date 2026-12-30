@@ -59,6 +59,8 @@ pub(crate) struct OrchestrationUi {
     pub(crate) engine: Option<lumen_orchestration::Orchestrator>,
     /// Background schedulers of the runs this app started or recovered, by run id.
     drivers: BTreeMap<String, Driver>,
+    /// Resumes running in the background, by run id: ending a leftover process takes seconds.
+    resumes: BTreeMap<String, JoinHandle<Result<Vec<String>, String>>>,
     /// When the drivers were last looked at.
     driven_at: Option<Instant>,
 }

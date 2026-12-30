@@ -361,35 +361,7 @@ impl State {
             self.status = StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_live"));
             return;
         }
-        let mut orchestrator = lumen_orchestration::Orchestrator::open(self.data_dir());
-        match orchestrator.recover(&id) {
-            Ok(recovered) => {
-                self.fleet.orchestration.recovered = recovered;
-                if self.fleet.orchestration.recovered.is_empty() {
-                    if Store::new(self.data_dir()).driver_held(&id) {
-                        self.status =
-                            StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_live"));
-                    } else {
-                        self.status = StatusMessage::info(lumen_i18n::tr(
-                            "fixup.orchestration.recover_nothing",
-                        ));
-                        // Recorded answers and ready tasks may still be owed.
-                        self.orchestration_drive(&id);
-                    }
-                } else {
-                    self.status = StatusMessage::success(lumen_i18n::tr_args(
-                        "fixup.orchestration.recover_done",
-                        &[(
-                            "n",
-                            lumen_i18n::Arg::Usize(self.fleet.orchestration.recovered.len()),
-                        )],
-                    ));
-                    self.orchestration_drive(&id);
-                }
-            }
-            Err(err) => self.status = StatusMessage::error(err.to_string()),
-        }
-        self.orchestration_refresh();
+        self.orchestration_start_resume(&id);
     }
 
     /// The command that runs a goal against the open project, for the empty page to copy.
@@ -477,7 +449,7 @@ impl State {
             created_at: 1_700_000_000,
             depth: 0,
             config: config.clone(),
-            format: lumen_orchestration::model::RUN_FORMAT,
+            ..Default::default()
         });
         run.state = RunState::Running;
         let task = |id: &str, title: String, spec: AcceptanceSpec| {
@@ -566,11 +538,10 @@ impl State {
     /// The engine used by the IPC methods, opened against the data directory on first use.
     pub(crate) fn orchestration_engine(&mut self) -> &mut lumen_orchestration::Orchestrator {
         let dir = self.data_dir().to_path_buf();
-        let engine = self
-            .fleet
-            .orchestration
-            .engine
-            .get_or_insert_with(|| lumen_orchestration::Orchestrator::open(&dir));
+        let engine = self.fleet.orchestration.engine.get_or_insert_with(|| {
+            // The UI thread never waits for a process to end.
+            lumen_orchestration::Orchestrator::open(&dir).with_background_endings()
+        });
         engine.reload_config();
         engine
     }

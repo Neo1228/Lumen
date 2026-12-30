@@ -458,8 +458,8 @@ fn a_process_that_cannot_be_told_apart_blocks_recover_retry_and_dispatch() {
     orch.cancel(&fixture.run, Some("a")).expect("cancel");
     orch.retry(&fixture.run, "a").expect("retry");
     assert!(orch.tick(&fixture.run).expect("tick").dispatched.is_empty());
-    let why = fixture.load().tasks[0].error.clone().unwrap_or_default();
-    assert!(why.contains("may still run"), "{why}");
+    let held = fixture.load().tasks[0].blocked.clone().expect("held");
+    assert!(held.reason.contains("may still run"), "{}", held.reason);
     assert!(matches!(other.try_wait(), Ok(None)), "and it is left alone");
     other.kill().expect("kill");
     other.wait().expect("reap");
@@ -504,13 +504,18 @@ fn a_hook_a_worker_plants_stops_the_reviewer() {
         "echo '{}' > .mcp.json\necho '{\"status\":\"ok\",\"summary\":\"ok\"}'",
     );
     let mut orch = fixture.engine();
-    let ended = orch.drive(&fixture.run, 60, 20, false);
-    assert!(
-        matches!(ended, Err(OrchestrationError::Untrusted(_))),
-        "{ended:?}"
-    );
-    let task = &fixture.load().tasks[0];
-    assert_eq!((task.state, task.dispatches.len()), (TaskState::Review, 1));
+    wait_for("the hold", || {
+        orch.tick(&fixture.run).expect("tick");
+        fixture.load().tasks[0].blocked.is_some()
+    });
+    let held = &fixture.load().tasks[0];
+    assert_eq!((held.state, held.dispatches.len()), (TaskState::Review, 1));
+    // A person reviews the folder; the run goes on by itself.
+    let folder = fixture.dir.join("work");
+    let seen = folder_review::review(&fixture.data, &folder);
+    folder_review::record(&fixture.data, &folder, &seen).expect("accept");
+    let run = orch.drive(&fixture.run, 60, 20, false).expect("drive");
+    assert_eq!(run.tasks[0].state, TaskState::Passed);
 }
 
 #[test]

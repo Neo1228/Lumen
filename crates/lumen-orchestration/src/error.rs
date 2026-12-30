@@ -24,6 +24,8 @@ pub enum OrchestrationError {
     Newer(String),
     /// The folder a run works in holds things that run commands and were not reviewed.
     Untrusted(PathBuf),
+    /// The caller may not do this.
+    Refused(String),
 }
 
 impl OrchestrationError {
@@ -37,7 +39,8 @@ impl OrchestrationError {
             | Self::Full(_)
             | Self::Corrupt(_)
             | Self::Newer(_)
-            | Self::Untrusted(_) => false,
+            | Self::Untrusted(_)
+            | Self::Refused(_) => false,
         }
     }
 
@@ -52,9 +55,11 @@ impl OrchestrationError {
 impl std::fmt::Display for OrchestrationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotFound(text) | Self::Invalid(text) | Self::Full(text) | Self::Corrupt(text) => {
-                f.write_str(text)
-            }
+            Self::NotFound(text)
+            | Self::Invalid(text)
+            | Self::Full(text)
+            | Self::Corrupt(text)
+            | Self::Refused(text) => f.write_str(text),
             Self::Newer(run) => write!(
                 f,
                 "run '{run}' was written by a newer Lumen and is read only here"

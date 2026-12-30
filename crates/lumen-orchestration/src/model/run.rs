@@ -51,6 +51,9 @@ pub struct RunMeta {
     pub config: OrchestrationConfig,
     #[serde(default = "first_format")]
     pub format: u32,
+    /// The dispatch whose agent started this run, as `run/task/dispatch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 impl Default for RunMeta {
@@ -66,6 +69,7 @@ impl Default for RunMeta {
             depth: 0,
             config: OrchestrationConfig::default(),
             format: RUN_FORMAT,
+            parent: None,
         }
     }
 }

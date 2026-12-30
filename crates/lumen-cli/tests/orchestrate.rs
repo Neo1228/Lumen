@@ -279,8 +279,62 @@ fn acceptance_criteria_come_from_a_file_and_an_agent_of_the_run_cannot_approve_t
         let refused = run(&approve, role);
         assert!(!refused.status.success(), "{role} approved: {refused:?}");
     }
-    let approved = ok_json(&run(&approve, ""));
-    assert_eq!(approved["tasks"][1]["state"], "passed");
+    // Without a terminal the command is the coordinator, and this gate is a person's.
+    let refused = run(&approve, "");
+    assert!(!refused.status.success(), "approved without a terminal");
+    approve_at_a_terminal(&data, &approve);
+    let shown = ok_json(&run(&["status", "--run", &id, "--json"], ""));
+    assert_eq!(shown["tasks"][1]["state"], "passed");
+}
+
+/// Run an approval on a pseudo-terminal and type the code it asks for.
+fn approve_at_a_terminal(data: &Path, args: &[&str]) {
+    use std::io::{Read as _, Write as _};
+
+    let pair = portable_pty::native_pty_system()
+        .openpty(portable_pty::PtySize::default())
+        .expect("pty");
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the login variables are laid over the builder below"
+    )]
+    let mut command = portable_pty::CommandBuilder::new(cli_bin());
+    for (name, value) in lumen_common::proc::login_env::overlay_vars() {
+        command.env(name, value);
+    }
+    command.arg("orchestrate");
+    command.args(args);
+    command.arg("--data-dir");
+    command.arg(data);
+    command.cwd(data);
+    for name in lumen_common::proc::ORCHESTRATION_VARS {
+        command.env_remove(name);
+    }
+    let mut child = pair.slave.spawn_command(command).expect("spawn");
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().expect("reader");
+    let mut writer = pair.master.take_writer().expect("writer");
+    let mut shown = String::new();
+    let mut chunk = [0_u8; 256];
+    let code = loop {
+        let read = reader.read(&mut chunk).expect("read");
+        assert!(read > 0, "no question: {shown}");
+        shown.push_str(&String::from_utf8_lossy(&chunk[..read]));
+        if let Some((_, rest)) = shown.split_once("Type ")
+            && let Some((code, _)) = rest.split_once(" to confirm: ")
+        {
+            break code.to_owned();
+        }
+    };
+    writeln!(writer, "{code}").expect("type");
+    let drain = std::thread::spawn(move || {
+        let mut rest = String::new();
+        let _ = reader.read_to_string(&mut rest);
+    });
+    assert!(child.wait().expect("wait").success());
+    drop(writer);
+    drop(pair.master);
+    let _ = drain.join();
 }
 
 #[test]
@@ -315,4 +369,83 @@ fn an_agent_of_a_run_reaches_its_drivers_store_without_a_flag() {
     assert!(data.join("orchestration/runs").join(id).is_dir());
     let shown = ok_json(&run(&["status", "--run", id, "--json"]));
     assert_eq!(shown["meta"]["id"], id);
+}
+
+#[test]
+fn a_forged_sender_and_a_dropped_key_are_refused_on_the_command_line_and_the_app() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-forged");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    let plan = dir.join("plan.json");
+    std::fs::write(&plan, r#"{"tasks":[{"id":"t1","prompt":"p1"}]}"#).expect("plan");
+    let run = |args: &[&str], envs: &[(&str, &str)]| {
+        let mut command = lumen_common::proc::command(cli_bin());
+        command
+            .arg("orchestrate")
+            .args(args)
+            .arg("--data-dir")
+            .arg(&data);
+        command.current_dir(&data);
+        for name in lumen_common::proc::ORCHESTRATION_VARS {
+            command.env_remove(name);
+        }
+        command.envs(envs.iter().copied()).output().expect("CLI")
+    };
+    let plan = plan.to_str().expect("path");
+    let started = ok_json(&run(&["start", "--plan", plan, "--json"], &[]));
+    let id = started["meta"]["id"].as_str().expect("run id");
+    let send = |from: &str, envs: &[(&str, &str)]| {
+        run(
+            &[
+                "send",
+                "--run",
+                id,
+                "--from",
+                from,
+                "--to",
+                "t1",
+                "--subject",
+                "s",
+                "--body",
+                "x",
+            ],
+            envs,
+        )
+        .status
+        .success()
+    };
+    assert!(send("coordinator", &[]));
+    assert!(!send("t1", &[]), "a sender without the task's key");
+    let forged = [("LUMEN_ORCHESTRATION_DISPATCH_PROOF", "made-up")];
+    assert!(!send("coordinator", &forged), "an unknown key");
+    let dropped = [("LUMEN_ORCHESTRATION_ROLE", "worker")];
+    assert!(
+        !send("coordinator", &dropped),
+        "an agent that dropped its key"
+    );
+    let configure = run(&["config", "--coordinator-approvals", "on"], &[]);
+    assert!(
+        !configure.status.success(),
+        "approvals granted without a terminal"
+    );
+
+    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let params = |from: &str, proof: Option<&str>| {
+        serde_json::json!({
+            "run": id, "from": from, "to": "t1", "subject": "s", "body": "x", "proof": proof,
+        })
+    };
+    assert!(
+        state
+            .ipc_dispatch("orchestration.send", &params("t1", None))
+            .is_err()
+    );
+    assert!(
+        state
+            .ipc_dispatch(
+                "orchestration.send",
+                &params("coordinator", Some("made-up"))
+            )
+            .is_err()
+    );
 }

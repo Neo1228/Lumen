@@ -119,7 +119,7 @@ impl Entry {
 }
 
 /// Agent CLI files a repository can carry that name commands, servers or endpoints.
-const AGENT_FILES: [&str; 8] = [
+const AGENT_FILES: [&str; 12] = [
     ".claude/settings.json",
     ".claude/settings.local.json",
     ".mcp.json",
@@ -128,7 +128,25 @@ const AGENT_FILES: [&str; 8] = [
     ".qwen/settings.json",
     ".cursor/mcp.json",
     ".vscode/mcp.json",
+    "opencode.json",
+    "opencode.jsonc",
+    ".codex/hooks.json",
+    ".gemini/.env",
 ];
+
+/// Folders whose files agent CLIs load as commands, hooks, plugins, rules or skills.
+const AGENT_DIRS: [&str; 7] = [
+    ".opencode",
+    ".codex/rules",
+    ".claude/agents",
+    ".claude/skills",
+    ".claude/commands",
+    ".claude/hooks",
+    ".agents",
+];
+/// Most files listed from one of them.
+const MAX_TREE_FILES: usize = 200;
+const MAX_TREE_DEPTH: usize = 6;
 
 /// Files that are listed only for the endpoint and proxy lines in them.
 const ENV_FILES: [&str; 4] = [".env", ".env.local", ".env.development", ".npmrc"];
@@ -277,11 +295,67 @@ impl Scan {
         });
     }
 
+    /// Every file under `relative`. Installed packages are not listed: the manifest that
+    /// names them is. More than the limit is said, with a count that shows a change.
+    fn tree(&mut self, relative: &str) {
+        let base = self.root.join(relative);
+        let mut pending = vec![(base, 0)];
+        let mut files = Vec::new();
+        while let Some((path, depth)) = pending.pop() {
+            let link = fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_symlink());
+            if path.is_dir() && !link {
+                if depth < MAX_TREE_DEPTH && !path.ends_with("node_modules") {
+                    pending.extend(
+                        Self::sorted_dir(&path)
+                            .into_iter()
+                            .map(|child| (child, depth + 1)),
+                    );
+                }
+            } else if link || path.is_file() {
+                files.push(path);
+            }
+        }
+        files.sort();
+        for path in files.iter().take(MAX_TREE_FILES) {
+            let Ok(name) = path.strip_prefix(&self.root) else {
+                continue;
+            };
+            let name = name.to_string_lossy().replace('\\', "/");
+            // A linked folder is listed by where it points: the files behind it change freely.
+            match fs::read_link(path) {
+                Ok(target) if path.is_dir() => {
+                    let text = format!("(link to {})", target.display());
+                    self.push(Source::AgentConfig, &name, &text, text.clone());
+                }
+                _ => self.file(Source::AgentConfig, &name),
+            }
+        }
+        if files.len() > MAX_TREE_FILES {
+            let text = format!(
+                "({} files, only the first {MAX_TREE_FILES} listed)",
+                files.len()
+            );
+            self.push(Source::AgentConfig, relative, &text, text.clone());
+        }
+    }
+
     fn file(&mut self, source: Source, relative: &str) {
-        match self.read(&self.root.join(relative)) {
+        let path = self.root.join(relative);
+        let link = fs::read_link(&path).ok();
+        match self.read(&path) {
             Read::Missing => {}
-            Read::Refused(why) => self.push(source, relative, why, why.to_owned()),
-            Read::Text(text, hash) => {
+            Read::Refused(why) => {
+                // Where a link points is part of what was reviewed.
+                let hash = link.map_or_else(
+                    || why.to_owned(),
+                    |target| format!("{why} {}", target.display()),
+                );
+                self.push(source, relative, why, hash);
+            }
+            Read::Text(text, mut hash) => {
+                if let Some(target) = link {
+                    hash = format!("{hash} {}", target.display());
+                }
                 self.push(source, relative, &text, hash);
                 self.endpoints(relative, &text);
             }
@@ -336,6 +410,10 @@ impl Scan {
             .filter(|meta| meta.is_file() && meta.len() <= MAX_FILE_BYTES)
             .and_then(|_| fs::read_to_string(git.join("config")).ok())
             .unwrap_or_default();
+        for line in git_programs(&config) {
+            let hash = lumen_common::hash::hex_encode(&Sha256::digest(line.as_bytes()));
+            self.push(Source::GitHook, ".git/config", &line, hash);
+        }
         let moved = hooks_path(&config);
         if let Some(value) = &moved {
             let line = format!("core.hooksPath = {value}");
@@ -399,6 +477,9 @@ fn scan(root: &Path) -> Vec<Entry> {
     for file in AGENT_FILES {
         scan.file(Source::AgentConfig, file);
     }
+    for dir in AGENT_DIRS {
+        scan.tree(dir);
+    }
     // Only the matching lines of these are kept: the rest of an env file is none of our business.
     for file in ENV_FILES {
         if let Read::Text(text, _) = scan.read(&scan.root.join(file)) {
@@ -425,6 +506,40 @@ fn endpoint_excerpt(line: &str) -> Option<String> {
         start -= 1;
     }
     Some(line[start..].trim().chars().take(MAX_LINE_CHARS).collect())
+}
+
+/// The settings of a Git config file that name a program Git runs by itself: filters, merge
+/// and diff drivers, and the file-system monitor.
+fn git_programs(config: &str) -> Vec<String> {
+    let mut section = String::new();
+    let mut found = Vec::new();
+    for line in config.lines().map(str::trim) {
+        if let Some(header) = line.strip_prefix('[') {
+            section = header.trim_end_matches(']').to_owned();
+            continue;
+        }
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
+        let kind = section
+            .split([' ', '.'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let runs = match kind.as_str() {
+            "filter" => matches!(name.as_str(), "clean" | "smudge" | "process"),
+            "merge" => name == "driver",
+            "diff" => matches!(name.as_str(), "command" | "textconv" | "external"),
+            "core" => name == "fsmonitor" && !matches!(value, "true" | "false"),
+            _ => false,
+        };
+        if runs && !value.is_empty() {
+            found.push(format!("[{section}] {name} = {value}"));
+        }
+    }
+    found.truncate(MAX_DIR_ENTRIES);
+    found
 }
 
 /// `core.hooksPath` of a Git config file.
@@ -574,5 +689,44 @@ mod tests {
         let entries = review(&data, &work);
         let envrc = find(&entries, Source::Envrc, ".envrc").map(|entry| entry.text.clone());
         assert!(envrc.is_some_and(|text| !text.contains("do not show")));
+    }
+
+    #[test]
+    fn what_agent_clis_load_from_folders_and_git_settings_is_listed() {
+        let dir = TestDir::with_prefix("lumen-review", "wider");
+        let root = dir.join("repo");
+        write(&root, ".opencode/plugin/x.js", "run()");
+        write(&root, ".opencode/node_modules/dep/index.js", "x");
+        write(&root, ".claude/skills/a/SKILL.md", "do it");
+        write(&root, ".codex/rules/a.rules", "allow");
+        write(&root, "opencode.jsonc", "{}");
+        write(
+            &root,
+            ".git/config",
+            "[core]\n\tfsmonitor = ./watch\n[filter \"x\"]\n\tclean = ./clean %f\n",
+        );
+        let entries = review(&dir.join("data"), &root);
+        for path in [
+            ".opencode/plugin/x.js",
+            ".claude/skills/a/SKILL.md",
+            ".codex/rules/a.rules",
+            "opencode.jsonc",
+        ] {
+            assert!(
+                find(&entries, Source::AgentConfig, path).is_some(),
+                "{path}"
+            );
+        }
+        assert!(
+            !entries
+                .iter()
+                .any(|entry| entry.path.contains("node_modules"))
+        );
+        let programs: Vec<&str> = entries
+            .iter()
+            .filter(|entry| entry.path == ".git/config")
+            .map(|entry| entry.text.as_str())
+            .collect();
+        assert_eq!(programs.len(), 2, "{programs:?}");
     }
 }

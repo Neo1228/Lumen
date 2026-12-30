@@ -92,6 +92,7 @@ impl Replay {
                 depth: 0,
                 config: OrchestrationConfig::default(),
                 format: RUN_FORMAT,
+                parent: None,
             }),
         };
         replay.apply(&bytes);

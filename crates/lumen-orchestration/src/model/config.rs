@@ -29,6 +29,14 @@ pub struct OrchestrationConfig {
     pub test_command: Vec<String>,
     /// Add a reviewer gate after tests pass.
     pub default_review_gate: bool,
+    /// Run a failed tests gate once more on the same work; a pass then marks the task flaky.
+    pub gate_rerun: bool,
+    /// How long an agent waits for a permission answer before its process is ended to free its
+    /// slot; the answer starts a new one. 0 waits on.
+    pub ask_wait_secs: u64,
+    /// Let someone at a terminal approve gates, permissions and folder reviews while the app
+    /// is closed. A terminal does not prove a person.
+    pub terminal_approvals: bool,
     /// Release the task's worktree after it passes.
     pub worker_auto_release: bool,
     /// Maximum nested worker depth (coordinator is depth 0; workers cannot exceed this).
@@ -53,6 +61,9 @@ impl Default for OrchestrationConfig {
             default_tests_gate: false,
             test_command: vec!["cargo".into(), "test".into()],
             default_review_gate: false,
+            gate_rerun: true,
+            ask_wait_secs: 600,
+            terminal_approvals: true,
             worker_auto_release: true,
             max_worker_depth: 4,
             coordinator_approvals: false,
@@ -66,6 +77,7 @@ impl OrchestrationConfig {
         self.max_concurrent = self.max_concurrent.clamp(1, 16);
         self.max_retries = self.max_retries.min(MAX_RETRIES);
         self.timeout_secs = self.timeout_secs.min(86_400);
+        self.ask_wait_secs = self.ask_wait_secs.min(86_400);
         self.max_worker_depth = self.max_worker_depth.clamp(1, 8);
         self.coordinator_prompt = truncate(&self.coordinator_prompt, MAX_TEXT_CHARS);
         if self.test_command.is_empty() {

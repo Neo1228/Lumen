@@ -66,6 +66,22 @@ The full model is in [docs/architecture/security.md](docs/architecture/security.
 - `lumen ask` defaults to `--approvals deny`.
 - Remote SSH REPL exposes an allowlist and refuses `!cmd` or arbitrary shell commands.
 
+## Orchestration: what is and is not protected
+
+Lumen runs command-line agents as your operating-system user. They are not isolated from your files, from Lumen's data folder, or from each other.
+
+Each command agent process gets a short-lived value in its environment that tells Lumen which task it is; the run log keeps only its hash. Where the operating system allows it (macOS and Linux), Lumen also recognises an agent, a provider agent included, by the processes a command descends from. This keeps a cooperating agent from acting as another task or approving its own work by mistake. It is not a secret boundary: other processes running as you can read environment variables, and a hostile program can drop or copy the value or leave its process tree.
+
+Lumen cannot prove that a command typed in a terminal came from a person. An agent with a shell can create a terminal and type into it. Approvals made that way are recorded as "from a terminal, not verified", and `terminal_approvals` turns them off. Approvals made in the app window are recorded as yours, but Lumen cannot stop a program that controls your desktop or edits Lumen's files from imitating them.
+
+Before starting an agent, Lumen shows repository files that can run programs or change agent settings, and holds the task when they change. This list covers known files only. An agent CLI may load others, may change them while it runs, or may have its own trust settings that Lumen does not control. opencode runs repository plugins without asking.
+
+The Git commands of an orchestration run have hooks turned off. Filters and merge drivers configured in the repository's Git configuration can still run.
+
+Text from one agent is labelled as such when another agent reads it. A model may still follow it. No agent message can approve a permission or change a setting.
+
+For work on code you do not trust, use a virtual machine or a separate account.
+
 ## Known limitations
 
 These are known limitations, not hidden:

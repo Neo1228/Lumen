@@ -10,6 +10,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::actor::{Action, Actor, Caller, Surface};
 use crate::decompose::parse_plan;
 use crate::model::{MessageKind, OrchestrationConfig, TaskSpec};
 use crate::runtime::Orchestrator;
@@ -300,6 +301,43 @@ fn call_result(
         .map_err(|err| (-32602, err))
 }
 
+/// A tool call comes from the coordinator, or from the agent this server's environment and
+/// ancestry say runs it.
+fn permit(
+    orchestrator: &mut Orchestrator,
+    name: &str,
+    args: &Value,
+    resolve: impl Fn(&Orchestrator) -> Result<String, String>,
+) -> Result<(), String> {
+    let (from, agent, task) = (
+        string_arg(args, "from"),
+        string_arg(args, "agent"),
+        string_arg(args, "task"),
+    );
+    let action = match name {
+        "orchestrate_start" => Action::Start,
+        "orchestrate_send" => Action::Send { from: &from },
+        "orchestrate_inbox" => Action::ReadInbox { agent: &agent },
+        "orchestrate_done" => Action::Report { task: &task },
+        "orchestrate_gate" => Action::Judge { task: &task },
+        "orchestrate_request_permission" => Action::AskPermission { task: &task },
+        "orchestrate_decide_permission" => Action::DecidePermission,
+        "orchestrate_add_task" | "orchestrate_cancel" => Action::Change,
+        "orchestrate_tick" | "orchestrate_recover" => Action::Drive,
+        _ => return Ok(()),
+    };
+    let run = match action {
+        Action::Start => None,
+        _ => Some(resolve(orchestrator)?),
+    };
+    let actor = orchestrator.allow(&Caller::this_process(Surface::Api), run.as_deref(), action)?;
+    orchestrator.nest_under(match actor {
+        Actor::Agent(agent) => agent,
+        _ => None,
+    });
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one arm per MCP tool keeps the mapping table together"
@@ -320,6 +358,7 @@ fn call_tool(
                 .ok_or_else(|| "no orchestration runs yet".to_owned()),
         }
     };
+    permit(orchestrator, name, args, resolve)?;
     match name {
         "orchestrate_start" => {
             let goal = string_arg(args, "goal");
