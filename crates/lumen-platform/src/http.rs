@@ -7,8 +7,8 @@
 //! host must also pass the shared SSRF check (`lumen_common::web_policy`), so a release URL
 //! cannot be bounced to a private address.
 
+use lumen_common::url_policy::is_loopback_host;
 use std::io::Read;
-use std::net::IpAddr;
 use std::time::Duration;
 
 use lumen_common::web_policy;
@@ -26,14 +26,6 @@ pub struct Endpoint {
     pub scheme: String,
     pub host: String,
     pub loopback: bool,
-}
-
-/// True for `localhost` and loopback IP literals.
-#[must_use]
-pub fn is_loopback_host(host: &str) -> bool {
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
-    bare.eq_ignore_ascii_case("localhost")
-        || bare.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Validate a URL for an outbound request: `https`, or `http` to a loopback host; no embedded
