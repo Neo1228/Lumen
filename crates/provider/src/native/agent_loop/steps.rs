@@ -104,15 +104,85 @@ pub(super) fn run_steps(
         // Tokens reach the UI as they arrive. Text of an earlier tool turn is already in the transcript:
         // the first piece of this turn starts a new paragraph.
         let mut turn_text = String::new();
-        let outcome = send_turn(
-            (agent, base, key),
-            &ctx,
-            &body,
-            (turn, responses, streamed_text && !continuing),
-            &mut retries,
-            &mut turn_text,
-            emit,
-        )?;
+        let mut thought_shown = false;
+        let outcome = loop {
+            if sibling.is_some_and(|sibling| !sibling.wait_to_send()) {
+                return Err(ProviderError::Cancelled);
+            }
+            let mut first_piece = true;
+            let new_paragraph = streamed_text && !continuing;
+            let mut headers = None;
+            let result = {
+                // Both stream callbacks emit, so the sink is shared between them.
+                let sink = std::cell::RefCell::new(&mut *emit);
+                let mut on_text = |piece: &str| {
+                    let shown = if first_piece && new_paragraph {
+                        format!("\n\n{piece}")
+                    } else {
+                        piece.to_string()
+                    };
+                    first_piece = false;
+                    turn_text.push_str(piece);
+                    (sink.borrow_mut())(ChatEvent::Delta(shown));
+                };
+                if responses {
+                    crate::openai::responses::post(
+                        crate::openai::responses::Target {
+                            agent,
+                            base,
+                            key,
+                            cancel: &request.cancel,
+                        },
+                        &crate::openai::responses::Turn {
+                            model: body.model,
+                            messages: body.messages,
+                            tools: body.tools.as_ref(),
+                            prompt_cache_key: body.prompt_cache_key.as_deref(),
+                            reasoning_effort: body.reasoning_effort,
+                        },
+                        &mut headers,
+                        &mut on_text,
+                    )
+                } else {
+                    stream::post_chat_stream(
+                        agent,
+                        base,
+                        key,
+                        &body,
+                        &request.cancel,
+                        &mut headers,
+                        &mut on_text,
+                        &mut |thought| {
+                            thought_shown = true;
+                            (sink.borrow_mut())(ChatEvent::Thought(thought.to_string()));
+                        },
+                    )
+                }
+            };
+            if let Some(headers) = headers {
+                emit(ChatEvent::ResponseHeaders(headers));
+            }
+            // Nothing was shown yet: the same request goes again. The gateway's first request
+            // is left to the key and base rotation behind this loop.
+            if let Err(err) = &result
+                && turn_text.is_empty()
+            {
+                let rotated = turn == 0
+                    && !thought_shown
+                    && [crate::OPENGATEWAY_ID, crate::NATIVE_ID]
+                        .contains(&request.provider.as_str());
+                // A subagent has no rotation, and its siblings wait out the same limit.
+                if let Some(sibling) = sibling {
+                    if let Some(delay) = retries.delay(err) {
+                        sibling.back_off(delay);
+                        continue;
+                    }
+                } else if !rotated && retries.wait(err, &request.cancel, emit)? {
+                    continue;
+                }
+            }
+            break result;
+        };
         let (response, streamed) = match outcome {
             Ok(pair) => pair,
             Err(err)
@@ -238,14 +308,65 @@ pub(super) fn run_steps(
             last[crate::openai::responses::ITEMS_KEY] = items.clone();
         }
         let before = messages.len();
-        let stuck = run_tool_calls(
-            (agent, base, key),
-            (pending, turn),
-            &ctx,
-            (&mut messages, &mut repeats),
-            &mut mcp,
-            emit,
-        );
+        let mut ready = run_reads_together(&pending, &ctx, turn, emit);
+        let mut stuck = false;
+        let mut calls = pending.into_iter().enumerate().peekable();
+        while let Some((index, call)) = calls.next() {
+            if is_cancelled(request) {
+                break;
+            }
+            // Neighbouring `task` calls run their subagents side by side.
+            if call.name == "task" && ctx.depth == 0 {
+                let mut batch = vec![(index, call)];
+                while let Some(next) = calls.next_if(|(_, call)| call.name == "task") {
+                    batch.push(next);
+                }
+                let tasks = batch
+                    .iter()
+                    .map(|(index, call)| TaskCall {
+                        row_id: row_id(&ctx, turn, *index, &call.name),
+                        args: parse_args(call)
+                            .map_err(|err| err.to_string())
+                            .and_then(|args| screen_task(&ctx, args)),
+                    })
+                    .collect();
+                let transport = Transport {
+                    agent: agent.clone(),
+                    base: base.to_owned(),
+                    key: key.to_owned(),
+                };
+                let results = run_batch(tasks, request, root, &transport, ctx.gates, emit);
+                for ((_, call), result) in batch.into_iter().zip(results) {
+                    messages.push(
+                        json!({"role": "tool", "tool_call_id": call.id, "content": result.text}),
+                    );
+                    stuck |= note_repeat(
+                        &mut repeats,
+                        &mut messages,
+                        &call.name,
+                        &call.args_string,
+                        result.failed,
+                    );
+                }
+                continue;
+            }
+            let prefetched = ready.get_mut(index).and_then(Option::take);
+            // The first of a parallel batch was already announced.
+            let announced = index == 0 && prefetched.is_some();
+            let (name, args) = (call.name.clone(), call.args_string.clone());
+            let id = row_id(&ctx, turn, index, &name);
+            let failed = run_call(
+                call,
+                &ctx,
+                &id,
+                &mut mcp,
+                &mut messages,
+                emit,
+                prefetched,
+                announced,
+            );
+            stuck |= note_repeat(&mut repeats, &mut messages, &name, &args, failed);
+        }
         if sibling.is_none()
             && let Some(round) = crate::native::context::tool_round(&messages[before - 1..])
         {
@@ -273,159 +394,6 @@ pub(super) fn run_steps(
         )));
         Ok(last_content)
     }
-}
-
-/// Send one turn until something of it is shown, streaming its text and thoughts to the sink.
-fn send_turn(
-    (agent, base, key): (&ureq::Agent, &str, &str),
-    ctx: &StepContext<'_>,
-    body: &ChatBody<'_>,
-    (turn, responses, new_paragraph): (usize, bool, bool),
-    retries: &mut Retries,
-    turn_text: &mut String,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<Result<(Value, bool), ProviderError>, ProviderError> {
-    let request = ctx.request;
-    let mut thought_shown = false;
-    let outcome = loop {
-        if ctx.sibling.is_some_and(|sibling| !sibling.wait_to_send()) {
-            return Err(ProviderError::Cancelled);
-        }
-        let mut first_piece = true;
-        let mut headers = None;
-        let result = {
-            // Both stream callbacks emit, so the sink is shared between them.
-            let sink = std::cell::RefCell::new(&mut *emit);
-            let mut on_text = |piece: &str| {
-                let shown = if first_piece && new_paragraph {
-                    format!("\n\n{piece}")
-                } else {
-                    piece.to_string()
-                };
-                first_piece = false;
-                turn_text.push_str(piece);
-                (sink.borrow_mut())(ChatEvent::Delta(shown));
-            };
-            if responses {
-                crate::openai::responses::post(
-                    crate::openai::responses::Target {
-                        agent,
-                        base,
-                        key,
-                        cancel: &request.cancel,
-                    },
-                    &crate::openai::responses::Turn {
-                        model: body.model,
-                        messages: body.messages,
-                        tools: body.tools.as_ref(),
-                        prompt_cache_key: body.prompt_cache_key.as_deref(),
-                        reasoning_effort: body.reasoning_effort,
-                    },
-                    &mut headers,
-                    &mut on_text,
-                )
-            } else {
-                stream::post_chat_stream(
-                    agent,
-                    base,
-                    key,
-                    &body,
-                    &request.cancel,
-                    &mut headers,
-                    &mut on_text,
-                    &mut |thought| {
-                        thought_shown = true;
-                        (sink.borrow_mut())(ChatEvent::Thought(thought.to_string()));
-                    },
-                )
-            }
-        };
-        if let Some(headers) = headers {
-            emit(ChatEvent::ResponseHeaders(headers));
-        }
-        // Nothing was shown yet: the same request goes again. The gateway's first request
-        // is left to the key and base rotation behind this loop.
-        if let Err(err) = &result
-            && turn_text.is_empty()
-        {
-            let rotated = turn == 0
-                && !thought_shown
-                && [crate::OPENGATEWAY_ID, crate::NATIVE_ID].contains(&request.provider.as_str());
-            // A subagent has no rotation, and its siblings wait out the same limit.
-            if let Some(sibling) = ctx.sibling {
-                if let Some(delay) = retries.delay(err) {
-                    sibling.back_off(delay);
-                    continue;
-                }
-            } else if !rotated && retries.wait(err, &request.cancel, emit)? {
-                continue;
-            }
-        }
-        break result;
-    };
-    Ok(outcome)
-}
-
-/// Run the calls of one turn and add their results; true when a repeated failure must stop it.
-fn run_tool_calls(
-    (agent, base, key): (&ureq::Agent, &str, &str),
-    (pending, turn): (Vec<PendingCall>, usize),
-    ctx: &StepContext<'_>,
-    (messages, repeats): (&mut Vec<Value>, &mut RepeatGuard),
-    mcp: &mut crate::mcp::McpManager,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> bool {
-    let (request, root) = (ctx.request, ctx.root);
-    let mut ready = run_reads_together(&pending, ctx, turn, emit);
-    let mut stuck = false;
-    let mut calls = pending.into_iter().enumerate().peekable();
-    while let Some((index, call)) = calls.next() {
-        if is_cancelled(request) {
-            break;
-        }
-        // Neighbouring `task` calls run their subagents side by side.
-        if call.name == "task" && ctx.depth == 0 {
-            let mut batch = vec![(index, call)];
-            while let Some(next) = calls.next_if(|(_, call)| call.name == "task") {
-                batch.push(next);
-            }
-            let tasks = batch
-                .iter()
-                .map(|(index, call)| TaskCall {
-                    row_id: row_id(ctx, turn, *index, &call.name),
-                    args: parse_args(call)
-                        .map_err(|err| err.to_string())
-                        .and_then(|args| screen_task(ctx, args)),
-                })
-                .collect();
-            let transport = Transport {
-                agent: agent.clone(),
-                base: base.to_owned(),
-                key: key.to_owned(),
-            };
-            let results = run_batch(tasks, request, root, &transport, ctx.gates, emit);
-            for ((_, call), result) in batch.into_iter().zip(results) {
-                messages
-                    .push(json!({"role": "tool", "tool_call_id": call.id, "content": result.text}));
-                stuck |= note_repeat(
-                    repeats,
-                    messages,
-                    &call.name,
-                    &call.args_string,
-                    result.failed,
-                );
-            }
-            continue;
-        }
-        let prefetched = ready.get_mut(index).and_then(Option::take);
-        // The first of a parallel batch was already announced.
-        let announced = index == 0 && prefetched.is_some();
-        let (name, args) = (call.name.clone(), call.args_string.clone());
-        let id = row_id(ctx, turn, index, &name);
-        let failed = run_call(call, ctx, &id, mcp, messages, emit, prefetched, announced);
-        stuck |= note_repeat(repeats, messages, &name, &args, failed);
-    }
-    stuck
 }
 
 /// Send back the text of an answer that was cut, and ask for the rest.
