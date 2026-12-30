@@ -216,7 +216,11 @@ pub struct Msg {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_on: Option<Box<FailedOn>>,
     /// Set on a row the app wrote itself that needs its own buttons.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::lenient::or_default")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::lenient::or_default"
+    )]
     pub notice: Option<MsgNotice>,
     #[serde(flatten)]
     pub extra: Extra,
@@ -282,7 +286,8 @@ fn is_zero(value: &u64) -> bool {
 
 impl Msg {
     fn with_role(role: RoleKind, text: impl Into<String>) -> Self {
-        Self { extra: Default::default(),
+        Self {
+            extra: Default::default(),
             role,
             text: text.into(),
             images: Vec::new(),
@@ -810,7 +815,8 @@ mod tests {
     }
 
     fn base(n: usize) -> Session {
-        Session { extra: Default::default(),
+        Session {
+            extra: Default::default(),
             id: "s".into(),
             parent_id: None,
             title: "t".into(),

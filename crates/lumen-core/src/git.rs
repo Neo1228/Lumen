@@ -23,8 +23,7 @@ pub const READ_ENV: &str = "GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0";
 
 /// Git flags for literal pathspecs (a file named `*.rs` is a file), unquoted UTF-8 paths, and no
 /// file-system monitor, which a repository's configuration can point at any program.
-pub const SAFE_FLAGS: &str =
-    "--literal-pathspecs -c core.quotepath=false -c core.fsmonitor=false";
+pub const SAFE_FLAGS: &str = "--literal-pathspecs -c core.quotepath=false -c core.fsmonitor=false";
 
 /// `git rev-parse --show-toplevel`: the repository root of the working directory.
 pub const REV_PARSE_TOPLEVEL: &[&str] = &["rev-parse", "--show-toplevel"];

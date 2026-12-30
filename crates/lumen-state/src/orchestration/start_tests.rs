@@ -38,3 +38,13 @@ fn a_failed_or_cancelled_plan_keeps_the_goal() {
     assert!(!form.planning && form.plan.is_none() && form.error.is_none());
     assert_eq!(form.goal, "fix uploads");
 }
+
+#[test]
+fn the_form_keeps_a_budget_of_a_dollar_and_a_half() {
+    let dir = TestDir::with_prefix("lumen-start", "budget");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.update_orchestration_config(|config| config.budget_microusd = 1_500_000);
+    state.orchestration_open_start();
+    let form = state.orchestration_start_form().unwrap();
+    assert_eq!(form.budget_microusd, 1_500_000);
+}

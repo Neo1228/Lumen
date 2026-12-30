@@ -4,8 +4,7 @@
 use super::{button_width, decision_button};
 use crate::state::{
     ORCHESTRATION_BUDGET_STEP, OrchestrationRun as Run, OrchestrationSpend as Spend,
-    OrchestrationTask as Task, orchestration_holds,
-    orchestration_out_of_budget,
+    OrchestrationTask as Task, orchestration_holds, orchestration_out_of_budget,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -395,7 +394,7 @@ pub(super) fn budget_card(state: &State, run: &Run, width: f32) -> Option<(El, f
     ))
 }
 
-fn dollars(microusd: u64) -> String {
+pub(super) fn dollars(microusd: u64) -> String {
     let cents = microusd.saturating_add(5_000) / 10_000;
     format!("${}.{:02}", cents / 100, cents % 100)
 }

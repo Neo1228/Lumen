@@ -271,6 +271,14 @@ pub(crate) fn stop_of(reason: Option<&str>) -> Stop {
 pub(crate) const CONTINUE_PROMPT: &str = "Your previous reply was cut off. Continue exactly where \
     it stopped, without repeating any of it. Make any tool call again from the start.";
 
+/// Keep a reply that was cut off and ask for the rest, for wires whose content is plain text.
+pub(crate) fn push_cut_text(messages: &mut Vec<Value>, text: &str) {
+    if !text.is_empty() {
+        messages.push(json!({"role": "assistant", "content": text}));
+    }
+    messages.push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+}
+
 /// The transcript row that says why a reply stopped early.
 pub(crate) const STOP_NOTICE_ROW: &str = "response_stopped";
 

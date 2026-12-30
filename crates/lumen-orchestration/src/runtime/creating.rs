@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use lumen_workspace::worktree_scan;
@@ -26,7 +27,11 @@ struct Creation {
 
 /// The worktrees being made, by run and task.
 #[derive(Debug, Default)]
-pub(super) struct Creations(HashMap<(String, String), Creation>);
+pub(super) struct Creations(
+    HashMap<(String, String), Creation>,
+    /// Held while git adds a worktree: two adds in one repository can trip over each other.
+    Arc<Mutex<()>>,
+);
 
 impl Creations {
     /// Whether a worktree of the run is still being made.
@@ -85,6 +90,7 @@ impl Orchestrator {
         let (tx, rx) = mpsc::channel();
         let store = self.store.clone();
         let lock = self.locks.get(&run.meta.id).cloned();
+        let one_at_a_time = Arc::clone(&self.creations.1);
         let thread = thread::Builder::new()
             .name("orchestrate-worktree".to_owned())
             .spawn(move || {
@@ -92,6 +98,7 @@ impl Orchestrator {
                 let _lock = lock;
                 let (run_id, task_id) = (run.meta.id.clone(), task.id.clone());
                 let watched = store.clone();
+                let _adding = one_at_a_time.lock().unwrap_or_else(PoisonError::into_inner);
                 let made = worktree_scan::cancellable(
                     move || watched.cancel_requested(&run_id, &task_id),
                     || new_worktree(Path::new(&repo), &run, &task),

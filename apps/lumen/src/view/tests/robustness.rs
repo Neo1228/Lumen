@@ -283,7 +283,8 @@ fn long_unicode_state(dir: &TempDir) -> State {
         updated: 1_700_000_000,
         unread: false,
     });
-    state.raw().sessions.push(Session { extra: Default::default(),
+    state.raw().sessions.push(Session {
+        extra: Default::default(),
         id: "long-2".into(),
         parent_id: None,
         title: "👨‍👩‍👧‍👦".repeat(40),
@@ -848,7 +849,8 @@ fn huge_chat_transcript_audit() {
                 ))
             });
         }
-        raw.sessions.push(Session { extra: Default::default(),
+        raw.sessions.push(Session {
+            extra: Default::default(),
             id: "huge-1".into(),
             parent_id: None,
             title: "Huge transcript".into(),

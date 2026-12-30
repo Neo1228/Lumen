@@ -357,3 +357,22 @@ mod env_secret_tests {
         assert_clean(&output.stdout);
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Test builds start no installed agent: the name is on many machines' PATH.
+    #[test]
+    fn an_installed_agent_is_not_started_by_a_test() {
+        for name in ["claude", "codex", "/usr/bin/ssh"] {
+            let config = AgentConfig {
+                program: name.to_owned(),
+                args: Vec::new(),
+            };
+            let started = run_agent(&config, "", None, &AgentEnv::default(), None);
+            let refused = started.expect_err(name);
+            assert!(refused.contains("cannot start agent"), "{name}: {refused}");
+        }
+    }
+}

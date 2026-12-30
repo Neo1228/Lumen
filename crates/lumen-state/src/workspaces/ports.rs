@@ -1,6 +1,7 @@
 //! The ports panel: listening TCP ports owned by processes that run in the app's workspaces,
 //! scanned on a worker, listed in a popover and summarised by a status-bar segment.
 
+use lumen_common::paths::folder_name as dir_name;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -261,11 +262,4 @@ impl State {
             })
             .collect();
     }
-}
-
-fn dir_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }

@@ -79,7 +79,9 @@ pub fn rewrites_work(args: &[&str]) -> bool {
                 words.next();
             }
             "stash" => return !matches!(words.next(), Some(&"list" | &"show")),
-            "commit" | "merge" | "rebase" | "cherry-pick" | "revert" | "am" | "pull" => return true,
+            "commit" | "merge" | "rebase" | "cherry-pick" | "revert" | "am" | "pull" => {
+                return true;
+            }
             flag if flag.starts_with('-') => {}
             _ => return false,
         }

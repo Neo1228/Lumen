@@ -20,7 +20,8 @@ impl ImportedSession {
         } else {
             self.meta.title.clone()
         };
-        Session { extra: Default::default(),
+        Session {
+            extra: Default::default(),
             id: id.into(),
             parent_id: None,
             title,

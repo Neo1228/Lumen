@@ -95,28 +95,15 @@ impl State {
 
     pub(super) fn slash_shake(&mut self, rest: &str) {
         // An agent with its own /shake owns its context: the command is its.
-        if self.forward_to_agent("/shake", rest) {
+        if self.forward_native_command("/shake", rest) {
             return;
         }
         self.shake_command(rest, crate::chat_shake::ShakeMode::current());
     }
 
-    /// Send `command` to the chat's agent when the agent runs it itself.
-    fn forward_to_agent(&mut self, command: &str, rest: &str) -> bool {
-        if !self.agent_runs_command(command) {
-            return false;
-        }
-        if let Some(refusal) = self.command_refusal(command) {
-            self.push_system(refusal);
-        } else {
-            self.send_prompt_text(format!("{command} {rest}").trim_end());
-        }
-        true
-    }
-
     pub(super) fn slash_compact(&mut self, rest: &str) {
         // Summarising Lumen's copy would leave the agent's own context as it is.
-        if self.forward_to_agent("/compact", rest) {
+        if self.forward_native_command("/compact", rest) {
             return;
         }
         if self.turn_is_here() {

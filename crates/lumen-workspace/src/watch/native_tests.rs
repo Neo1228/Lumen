@@ -3,6 +3,7 @@
 //! the folder shows them.
 #![allow(clippy::expect_used, reason = "a failed expect is a failed test")]
 
+use super::native::Native;
 use super::*;
 
 /// Every batch until `path` is reported.
@@ -45,6 +46,59 @@ fn changes_are_notified_from_shown_folders_and_not_from_build_output() {
             .iter()
             .any(|event| event.path == root.join("b.txt"))
     });
+}
+
+/// The per-folder watches inotify needs; run on every system.
+#[test]
+fn folders_are_watched_one_by_one_without_the_skipped_ones() {
+    let dir = lumen_common::testutil::TestDir::new("watch-folders");
+    let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+    for folder in [
+        "src/deep",
+        "node_modules/pkg",
+        "target/debug",
+        ".git/objects",
+    ] {
+        fs::create_dir_all(root.join(folder)).expect("folder");
+    }
+    let mut native = Native::start_with(&root, true, 100, |_| {}).expect("watch");
+    let watched = |native: &Native| {
+        let folders = native.folders.as_ref().expect("per folder");
+        folders
+            .iter()
+            .map(|folder| folder.strip_prefix(&root).expect("inside").to_path_buf())
+            .collect::<Vec<_>>()
+    };
+    let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+    assert_eq!(watched(&native), paths(&["", "src", "src/deep"]));
+
+    // A new folder is watched, and what it already holds is reported.
+    fs::create_dir_all(root.join("new/inner")).expect("folder");
+    fs::write(root.join("new/inner/a.txt"), "x").expect("file");
+    let mut events = vec![WatchEvent {
+        path: root.join("new"),
+        kind: WatchKind::Created,
+    }];
+    assert!(native.follow(&mut events));
+    assert!(
+        events
+            .iter()
+            .any(|event| event.path == root.join("new/inner/a.txt"))
+    );
+    assert_eq!(
+        watched(&native),
+        paths(&["", "new", "new/inner", "src", "src/deep"])
+    );
+
+    let mut events = vec![WatchEvent {
+        path: root.join("new"),
+        kind: WatchKind::Removed,
+    }];
+    assert!(native.follow(&mut events));
+    assert_eq!(watched(&native), paths(&["", "src", "src/deep"]));
+
+    // Past the limit the caller has to poll instead.
+    assert!(Native::start_with(&root, true, 2, |_| {}).is_none());
 }
 
 #[cfg(unix)]

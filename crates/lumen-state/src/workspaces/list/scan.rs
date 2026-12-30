@@ -1,6 +1,7 @@
 //! Scanning the folders that hold projects.
 
 use super::*;
+pub(crate) use lumen_common::paths::folder_name as dir_name;
 
 /// What a scan needs from the settings: which sources of worktrees to show and Lumen's own
 /// worktree folder.
@@ -177,13 +178,6 @@ pub(crate) fn repo_extras(
             Default::default()
         },
     }
-}
-
-pub(crate) fn dir_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 /// Whether Settings hides `repo` from the sidebar. The saved key is the checkout the switch was
