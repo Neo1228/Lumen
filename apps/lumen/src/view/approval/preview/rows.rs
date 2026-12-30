@@ -177,7 +177,8 @@ pub(super) fn hunk_row(
         .filter(|line| line.kind == ChangeKindLine::Removed)
         .count() as u32;
     let denied = state.approval_hunk_denied(id, &hunk.id);
-    let hunk_row = if editable {
+
+    if editable {
         let skip_key = format!("approval.hunk.{id}.{}.skip", hunk.id);
         let allow_key = format!("approval.hunk.{id}.{}.allow", hunk.id);
         let skip_label = tr("chat.approval.skip");
@@ -229,8 +230,7 @@ pub(super) fn hunk_row(
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, action, action_w)
     } else {
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, row(), 0.0)
-    };
-    hunk_row
+    }
 }
 
 pub(super) fn preview_viewport(

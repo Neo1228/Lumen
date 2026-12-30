@@ -8,9 +8,7 @@ pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El>
     let ui = state.question_ui(id);
     let total = questions.len();
     let current = ui.current.min(total.saturating_sub(1));
-    let Some(question) = questions.get(current) else {
-        return None;
-    };
+    let question = questions.get(current)?;
     let picks = ui.picks.get(current);
     let current_answered = picks.is_some_and(|picks| !picks.is_empty())
         || ui
@@ -117,9 +115,7 @@ pub(super) fn option_list(state: &State, chat_w: f32, id: u64) -> Option<El> {
     let ui = state.question_ui(id);
     let total = questions.len();
     let current = ui.current.min(total.saturating_sub(1));
-    let Some(question) = questions.get(current) else {
-        return None;
-    };
+    let question = questions.get(current)?;
     let inner_w = chat_w - 2.0;
     let picks = ui.picks.get(current);
     let width = inner_w - 2.0 * Q_SIDE;
@@ -191,9 +187,7 @@ pub(super) fn typed_answer(state: &State, chat_w: f32, id: u64) -> Option<El> {
     let ui = state.question_ui(id);
     let total = questions.len();
     let current = ui.current.min(total.saturating_sub(1));
-    let Some(question) = questions.get(current) else {
-        return None;
-    };
+    let question = questions.get(current)?;
     let inner_w = chat_w - 2.0;
     let base = t().chat_foreground;
     let width = inner_w - 2.0 * Q_SIDE;
@@ -263,9 +257,7 @@ pub(super) fn footer_shadow(state: &State, chat_w: f32, id: u64) -> Option<El> {
     let ui = state.question_ui(id);
     let total = questions.len();
     let current = ui.current.min(total.saturating_sub(1));
-    let Some(question) = questions.get(current) else {
-        return None;
-    };
+    let question = questions.get(current)?;
     let inner_w = chat_w - 2.0;
     let picks = ui.picks.get(current);
     let current_answered = picks.is_some_and(|picks| !picks.is_empty())

@@ -234,7 +234,7 @@ fn pr_top_row(
     // Row 1 (44px): back, repository, number; Refresh on the right.
     let back = pr_back_button(state, key_prefix);
     let number_tail = ["\u{b7}  ", number].concat();
-    let repo_shown = fit_text(&repo, FS_BODY, (inner * 0.4).max(60.0), false);
+    let repo_shown = fit_text(repo, FS_BODY, (inner * 0.4).max(60.0), false);
     // Labelled actions give way to icons (still named for assistive technology) when their
     // translations would not fit beside the repository and number.
     let is_issue = pr.kind == lumen_integrations::forge::TaskKind::Issue;
@@ -298,7 +298,7 @@ fn pr_top_row(
 
 /// The chevron back to the task list.
 fn pr_back_button(state: &State, key_prefix: &str) -> El {
-    let back = {
+    {
         let key = format!("{key_prefix}pr.back");
         let hovered = is_hovered(state, &key);
         crate::view::widgets::controls::icon_button(
@@ -315,8 +315,7 @@ fn pr_back_button(state: &State, key_prefix: &str) -> El {
                 .radius(RADIUS_MD),
             |s: &mut State| s.open_tasks(),
         )
-    };
-    back
+    }
 }
 
 /// Hand the issue or the pull request to an agent or a new workspace.
@@ -484,7 +483,8 @@ fn pr_meta_row(detail: &PrDetail, main_w: f32, gutter: f32) -> El {
     };
     let author_w = text_width(&author, 12.0, true).ceil() + 1.0;
     let head_shown = fit_middle(&status.head_ref, 12.0, (inner * 0.3).max(60.0), false);
-    let meta = row()
+
+    row()
         .size(Size::Fixed(main_w), Size::Fixed(34.0))
         .padding(edges(gutter, 0.0, gutter, 0.0))
         .align(Align::Center)
@@ -527,8 +527,7 @@ fn pr_meta_row(detail: &PrDetail, main_w: f32, gutter: f32) -> El {
                 .child(El::icon(icons::svg(AppIcon::ArrowLeft), ICON_MD, muted()))
                 .child(branch_chip(&head_shown))
             },
-        );
-    meta
+        )
 }
 
 /// Labels and assignees, as many as fit.

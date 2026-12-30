@@ -245,7 +245,8 @@ fn scope_button(state: &State, key_prefix: &str) -> El {
     let scope_w = scope_text_w + 16.0 + 14.0 + 14.0;
     let scope_key = k("tasks.scope");
     let scope_hover = is_hovered(state, &scope_key);
-    let scope_button = crate::view::widgets::press::Pressable::new(
+
+    crate::view::widgets::press::Pressable::new(
         scope_key,
         tr_args(
             "forge.tasks.scope_aria",
@@ -273,8 +274,7 @@ fn scope_button(state: &State, key_prefix: &str) -> El {
             )
             .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
         |s: &mut State| s.toggle_tasks_scope(),
-    );
-    scope_button
+    )
 }
 
 /// Header band: title, source switch, project, refresh and New.
@@ -412,7 +412,8 @@ fn external_button(state: &State, key_prefix: &str) -> El {
     };
     let external_key = k("tasks.external");
     let external_hover = is_hovered(state, &external_key);
-    let external_button = crate::view::widgets::controls::icon_button(
+
+    crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new(
             &external_key,
@@ -433,8 +434,7 @@ fn external_button(state: &State, key_prefix: &str) -> El {
         })
         .radius(RADIUS_MD),
         |s: &mut State| s.open_tasks_external(),
-    );
-    external_button
+    )
 }
 
 /// Tabs row: pull requests, issues and projects, then the list controls.
@@ -647,7 +647,7 @@ fn task_list(
         for (offset, task) in paged.iter().enumerate() {
             let index = start + offset;
             list = list.child(task_row(
-                state, index, task, main_w, title_w, &cols, key_prefix,
+                state, index, task, main_w, title_w, cols, key_prefix,
             ));
         }
         let content_h = paged.len() as f32 * ROW_H;

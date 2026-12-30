@@ -352,7 +352,7 @@ fn tool_run(
     // default); a tool with output gets a chevron and opens its card on press. A folded run
     // still shows the subagents at work.
     let (group_h, rows) =
-        subagents::tool_rows(state, &key, &msg.tools, streaming, !expanded, chat_w);
+        subagents::tool_rows(state, key, &msg.tools, streaming, !expanded, chat_w);
     if expanded || !rows.is_empty() {
         let mut group = col()
             .size(Size::Fixed(chat_w), Size::Fixed(group_h))

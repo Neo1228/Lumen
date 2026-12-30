@@ -568,11 +568,11 @@ fn code_row(
                 font_size,
             },
             marks,
-            &decor,
+            decor,
         );
     }
     if chunk_index == 0 {
-        line_row = with_gutter_dot(line_row, &decor, line_index, row_h);
+        line_row = with_gutter_dot(line_row, decor, line_index, row_h);
     }
     let gutter = gutter_cell(
         line_number(layer, line_index, chunk_index),
@@ -653,7 +653,7 @@ fn with_inline_blame(
 ) -> El {
     let (width, row_h, font_size) = (page.width, page.row_h, page.font_size);
     if let Some(note) = state.inline_blame(line_index) {
-        let left = 46.0 + mono_width(&chunk, font_size) + 24.0;
+        let left = 46.0 + mono_width(chunk, font_size) + 24.0;
         let room = (width - left - 20.0).max(0.0);
         if room >= 80.0 {
             let shown = fit_text(&note, FS_CAPTION, room, false);

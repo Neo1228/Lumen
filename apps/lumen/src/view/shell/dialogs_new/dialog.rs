@@ -655,30 +655,28 @@ fn queue_rows(
 /// Sparse checkout preset.
 fn sparse_row(view: &NewWorkspaceView, inner: f32) -> El {
     let preset = fit_text(&view.preset_label, FS_BODY, inner - KEY_W - 8.0, false);
-    let sparse_row =
-        crate::view::widgets::press::Pressable::new("newws.sparse", tr("newws.sparse_preset"))
-            .build(
+
+    crate::view::widgets::press::Pressable::new("newws.sparse", tr("newws.sparse_preset")).build(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+            .align(Align::Center)
+            .child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+                    .size(Size::Fixed(KEY_W), Size::Fixed(18.0))
                     .align(Align::Center)
-                    .child(
-                        row()
-                            .size(Size::Fixed(KEY_W), Size::Fixed(18.0))
-                            .align(Align::Center)
-                            .child(fixed_label(
-                                &fit_text(&tr("newws.sparse_preset"), FS_BODY, KEY_W - 8.0, false),
-                                FS_BODY,
-                                muted(),
-                                18.0,
-                            )),
-                    )
-                    .child(fixed_label(&preset, FS_BODY, dim(), 18.0)),
-                |s: &mut State| {
-                    s.new_workspace_focus(CreateField::Sparse);
-                    s.new_workspace_cycle_sparse(1);
-                },
-            );
-    sparse_row
+                    .child(fixed_label(
+                        &fit_text(&tr("newws.sparse_preset"), FS_BODY, KEY_W - 8.0, false),
+                        FS_BODY,
+                        muted(),
+                        18.0,
+                    )),
+            )
+            .child(fixed_label(&preset, FS_BODY, dim(), 18.0)),
+        |s: &mut State| {
+            s.new_workspace_focus(CreateField::Sparse);
+            s.new_workspace_cycle_sparse(1);
+        },
+    )
 }
 
 /// The `Create more` switch and the primary Create.

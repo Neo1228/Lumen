@@ -83,11 +83,10 @@ pub(super) fn clear_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             ),
         )
     };
-    let mut rows = Vec::new();
-    rows.push(settings_group_marker_desc(
+    let mut rows = vec![settings_group_marker_desc(
         "settings.clear_data",
         "settings.delete_history_and_trust_data_from_this_computer",
-    ));
+    )];
     rows.push(clear_row(
         "privacy.history",
         "clear-history",

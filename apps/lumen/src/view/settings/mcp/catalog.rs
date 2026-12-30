@@ -310,7 +310,8 @@ fn catalog_search(state: &State, panel_w: f32) -> El {
     let inner_w = panel_w - 48.0;
     let custom_w = 152.0;
     let search_w = (inner_w - custom_w - 8.0).max(160.0);
-    let search = row()
+
+    row()
         .size(Size::Fixed(panel_w), Size::Fixed(52.0))
         .align(Align::Center)
         .padding(Edges::xy(SPACE_4XL, 0.0))
@@ -334,8 +335,7 @@ fn catalog_search(state: &State, panel_w: f32) -> El {
                 s.mcp_catalog_close();
                 s.mcp_form_open(None);
             }),
-        );
-    search
+        )
 }
 
 /// The category chips, wrapped onto more rows in a narrow panel, and their height.
@@ -422,8 +422,8 @@ fn mine_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El {
         .iter()
         .filter(|server| {
             query.is_empty()
-                || server.name.to_lowercase().contains(&query)
-                || server.target.to_lowercase().contains(&query)
+                || server.name.to_lowercase().contains(query)
+                || server.target.to_lowercase().contains(query)
         })
         .take(fit_rows * col_count)
         .collect();
@@ -532,9 +532,9 @@ fn catalog_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El 
             (view == "all" || view == "custom" && false || entry.category == view)
                 && (view != "custom")
                 && (query.is_empty()
-                    || entry.name.to_lowercase().contains(&query)
-                    || entry.line.to_lowercase().contains(&query)
-                    || entry.id.contains(&query))
+                    || entry.name.to_lowercase().contains(query)
+                    || entry.line.to_lowercase().contains(query)
+                    || entry.id.contains(query))
         })
         .collect();
     let caption = if view == "all" {
@@ -555,7 +555,7 @@ fn catalog_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El 
             && !query.is_empty()
             && tr("settings_a.mcp.custom_server")
                 .to_lowercase()
-                .contains(&query));
+                .contains(query));
     if view == "custom" {
         list = list.child(
             El::text(

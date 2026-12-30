@@ -107,37 +107,38 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
     rows
 }
 
+type EventRow<'a> =
+    dyn Fn(Option<AppIcon>, &str, &str, bool, &str, fn(&mut State, bool)) -> El + 'a;
+
 /// A switch with an optional glyph, greyed while notifications are off.
-fn event_row<'a>(
-    state: &'a State,
-    cols: SettingsCols,
-    kp: &'a str,
-) -> impl Fn(Option<AppIcon>, &str, &str, bool, &str, fn(&mut State, bool)) -> El + 'a {
+fn event_row<'a>(state: &'a State, cols: SettingsCols, kp: &'a str) -> Box<EventRow<'a>> {
     use crate::view::settings::rows::settings_switch_row_ex;
     let enabled = state.settings().notifications;
-    move |icon: Option<AppIcon>,
-          title: &str,
-          desc: &str,
-          on: bool,
-          id: &str,
-          action: fn(&mut State, bool)| {
-        anchored(
-            state,
-            kp,
-            id,
-            settings_switch_row_ex(
+    Box::new(
+        move |icon: Option<AppIcon>,
+              title: &str,
+              desc: &str,
+              on: bool,
+              id: &str,
+              action: fn(&mut State, bool)| {
+            anchored(
                 state,
-                cols,
-                icon,
-                title,
-                desc,
-                on,
-                &format!("{kp}settings.notify.{id}"),
-                !enabled,
-                action,
-            ),
-        )
-    }
+                kp,
+                id,
+                settings_switch_row_ex(
+                    state,
+                    cols,
+                    icon,
+                    title,
+                    desc,
+                    on,
+                    &format!("{kp}settings.notify.{id}"),
+                    !enabled,
+                    action,
+                ),
+            )
+        },
+    )
 }
 
 /// The master switch, which events notify, and the performance notices.

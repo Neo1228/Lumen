@@ -180,9 +180,9 @@ pub(super) fn caret_popup(state: &State, width: f32, (x, y): (f32, f32)) -> Opti
         Some(completion_popup(&view, width, x, y))
     } else if let Some(signature) = state.editor_signature() {
         Some(signature_popup(signature, width, x, y))
-    } else if let Some(hover) = state.editor_hover() {
-        Some(hover_popup(hover, width, x, y))
     } else {
-        None
+        state
+            .editor_hover()
+            .map(|hover| hover_popup(hover, width, x, y))
     }
 }
