@@ -19,6 +19,8 @@ fn failed(err: OrchestrationError) -> RpcError {
         OrchestrationError::NotFound(_) => "not_found",
         OrchestrationError::Invalid(_) => return RpcError::invalid(err.to_string()),
         OrchestrationError::Busy(_) => "busy",
+        OrchestrationError::Newer(_) => "read_only",
+        OrchestrationError::Untrusted(_) => "untrusted_folder",
         OrchestrationError::Io { .. }
         | OrchestrationError::Full(_)
         | OrchestrationError::Corrupt(_) => "internal",
@@ -232,7 +234,14 @@ impl State {
             };
             let workspace = repo.clone().unwrap_or_else(|| folder.clone());
             engine
-                .start_with_specs(&goal, repo.as_deref(), base.as_deref(), specs, workspace)
+                .start_planned(
+                    &goal,
+                    repo.as_deref(),
+                    base.as_deref(),
+                    specs,
+                    workspace,
+                    depth,
+                )
                 .map_err(failed)?
         } else {
             if goal.is_empty() {
@@ -305,13 +314,14 @@ impl State {
             ),
         };
         let summary = optional_text(params, "summary").or_else(|| optional_text(params, "body"));
+        let dispatch = optional_text(params, "dispatch");
         let (run, next) = self
             .orchestration_engine()
-            .record_done(&run_id, &task, ok, summary.as_deref())
+            .record_done_from(&run_id, &task, dispatch.as_deref(), ok, summary.as_deref())
             .map_err(failed)?;
         // The reply goes out now; a tests gate would outlast the caller and freeze the window.
         if let Some(next) = next {
-            self.orchestration_resume(next);
+            self.orchestration_reported(next);
         }
         Ok(json!(run))
     }
@@ -345,10 +355,14 @@ impl State {
 
     fn orchestration_recover_ipc(&mut self, params: &Value) -> Reply {
         let run_id = resolve_run(self, params)?;
-        let requeued = self
-            .orchestration_engine()
-            .recover(&run_id)
-            .map_err(failed)?;
+        // A run this app drives is live: there is nothing to recover.
+        let requeued = if self.orchestration_driving(&run_id) {
+            Vec::new()
+        } else {
+            self.orchestration_engine()
+                .recover(&run_id)
+                .map_err(failed)?
+        };
         let run = self.orchestration_engine().run(&run_id).map_err(failed)?;
         Ok(json!({ "run": run, "requeued": requeued }))
     }

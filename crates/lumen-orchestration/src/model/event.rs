@@ -49,6 +49,11 @@ pub enum Event {
         reason: String,
         at: u64,
     },
+    /// What an agent cost, added to the run's running total.
+    Spent {
+        micro_usd: u64,
+        at: u64,
+    },
     /// The whole run at the time the log was compacted; follows its `RunCreated` record.
     Snapshot {
         run: Box<Run>,
@@ -101,6 +106,10 @@ pub fn apply_event(run: &mut Run, event: Event) {
         } => {
             run.state = state;
             run.cancelled = cancelled;
+            run.updated_at = at;
+        }
+        Event::Spent { micro_usd, at } => {
+            run.spent = run.spent.saturating_add(micro_usd);
             run.updated_at = at;
         }
         Event::Recovery { at, .. } => {

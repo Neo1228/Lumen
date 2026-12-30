@@ -420,7 +420,24 @@ fn call_tool(
                 "failed" | "error" | "fail"
             );
             let summary = args.get("summary").and_then(Value::as_str);
-            let run = orchestrator.mark_done(&id, &task, ok, summary)?;
+            // An agent's own server inherits its dispatch.
+            let env = |name| lumen_common::proc::login_env::var(name).ok();
+            let dispatch = args
+                .get("dispatch")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| {
+                    env("LUMEN_ORCHESTRATION_DISPATCH_ID").filter(|_| {
+                        env("LUMEN_ORCHESTRATION_RUN_ID").as_deref() == Some(id.as_str())
+                            && env("LUMEN_ORCHESTRATION_TASK_ID").as_deref() == Some(task.as_str())
+                    })
+                });
+            let (run, next) =
+                orchestrator.record_done_from(&id, &task, dispatch.as_deref(), ok, summary)?;
+            let run = match next {
+                Some(next) => orchestrator.resume(next)?,
+                None => run,
+            };
             Ok(json!({"run": run.meta.id, "state": run.state}))
         }
         "orchestrate_gate" => {

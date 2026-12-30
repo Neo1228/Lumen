@@ -12,28 +12,31 @@ use std::time::{Duration, Instant};
 use lumen_workspace::placement::Placement;
 use lumen_workspace::worktree_scan::{self, CreateSpec};
 
-use crate::agent::{AgentEnv, AgentOutput, run_agent_until};
+use crate::agent::{AgentEnv, AgentOutput, launch_agent};
 use crate::check::{command_line, run_check};
 use crate::decompose::{decompose_with_agent, load_plan_file};
 use crate::error::OrchestrationError;
 use crate::graph::{self, Outcome};
 use crate::ledger::{self, Judged};
 use crate::model::{
-    AcceptanceSpec, AgentKind, CriterionJudge, CriterionResult, Decider, DispatchKind,
-    DispatchStatus, Event, GateSpec, Message, MessageKind, OrchestrationConfig, PermissionRequest,
-    PermissionStatus, Run, RunMeta, RunState, SpecVerifier, Task, TaskSpec, TaskState, truncate,
+    AcceptanceSpec, AgentKind, CriterionJudge, CriterionResult, Decider, Dispatch, DispatchKind,
+    DispatchStatus, Event, GateRun, GateSpec, Message, MessageKind, OrchestrationConfig,
+    PermissionRequest, PermissionStatus, RUN_FORMAT, Run, RunMeta, RunState, SpecVerifier, Task,
+    TaskSpec, TaskState, truncate,
 };
 use crate::provider::{
     PERMISSION_WAIT, ProviderHost, ProviderTask, installed_host, permission_queue, provider_of,
     run_provider,
 };
-use crate::store::{PermissionWaiter, Store, fresh_id, now_secs};
+use crate::store::{DriverLock, PermissionWaiter, Store, fresh_id, now_secs};
 
 mod messages;
+mod ownership;
 mod parse_results;
 mod permissions;
 mod verify;
 mod worker;
+pub use self::ownership::DispatchStep;
 use self::parse_results::{
     acceptance_brief, continuation, criteria_report, merge_judgements, name_failed_criteria,
     parse_verification, unknown_task, verifier_prompt,
@@ -46,6 +49,11 @@ const MAX_PENDING_PERMISSIONS: usize = 256;
 /// The longest action a permission request may carry, in bytes. A request is shown and allowed
 /// whole, so a longer one is refused rather than cut.
 pub(crate) const MAX_ACTION_BYTES: usize = 16 * 1024;
+
+/// How long an agent that reported `done` may take to leave before it is ended.
+const DONE_GRACE: Duration = Duration::from_secs(30);
+
+type StepHook = Box<dyn Fn(DispatchStep) + Send>;
 
 /// Result of one driver tick.
 #[derive(Clone, Debug)]
@@ -102,8 +110,12 @@ pub struct Orchestrator {
     config: OrchestrationConfig,
     tx: mpsc::Sender<Finished>,
     rx: Receiver<Finished>,
-    /// Dispatches with a running process, by dispatch id, with the run they belong to.
-    live: HashMap<String, String>,
+    /// Dispatches with a running process, by dispatch id, with the run and task they belong to.
+    live: HashMap<String, (String, String)>,
+    /// The runs this engine drives. Every agent thread shares its run's lock.
+    locks: HashMap<String, Arc<DriverLock>>,
+    done_grace: Duration,
+    step_hook: Option<StepHook>,
     /// Results and gates not yet applied, oldest first.
     backlog: VecDeque<Owed>,
     /// Runs `kind: provider` agents and writes their ledger.
@@ -133,6 +145,9 @@ impl Orchestrator {
             tx,
             rx,
             live: HashMap::new(),
+            locks: HashMap::new(),
+            done_grace: DONE_GRACE,
+            step_hook: None,
             backlog: VecDeque::new(),
             host: installed_host(),
             permission_wait: PERMISSION_WAIT,
@@ -150,6 +165,28 @@ impl Orchestrator {
         self.host = Some(host);
         self.permission_wait = permission_wait;
         self
+    }
+
+    /// Give an agent `grace` to leave after it reported, before it is ended.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_done_grace(mut self, grace: Duration) -> Self {
+        self.done_grace = grace;
+        self
+    }
+
+    /// Call `hook` at every step of the dispatch order, so a test can kill the driver there.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_step_hook(mut self, hook: impl Fn(DispatchStep) + Send + 'static) -> Self {
+        self.step_hook = Some(Box::new(hook));
+        self
+    }
+
+    fn step(&self, step: DispatchStep) {
+        if let Some(hook) = &self.step_hook {
+            hook(step);
+        }
     }
 
     pub fn store(&self) -> &Store {
@@ -195,13 +232,7 @@ impl Orchestrator {
         plan_file: Option<&Path>,
         depth: u32,
     ) -> Result<Run, OrchestrationError> {
-        if depth > self.config.max_worker_depth {
-            return Err(format!(
-                "worker nesting depth {depth} exceeds the limit {}",
-                self.config.max_worker_depth
-            )
-            .into());
-        }
+        self.check_depth(depth)?;
         let goal = goal.trim();
         if goal.is_empty() {
             return Err("a goal is required".to_owned().into());
@@ -214,12 +245,27 @@ impl Orchestrator {
                 None => std::env::current_dir().map_err(|err| format!("cwd: {err}"))?,
             },
         };
+        // Before the coordinator agent runs there.
+        self.check_trust(&workspace, &workspace)?;
         let run_id = fresh_id("r");
         let specs: Vec<TaskSpec> = match plan_file {
             Some(path) => load_plan_file(path, &self.config)?,
             None => decompose_with_agent(&self.config, goal, Some(&workspace), &run_id)?,
         };
-        self.start_with_specs_depth(goal, repo, base_branch, specs, workspace, depth)
+        self.start_planned(goal, repo, base_branch, specs, workspace, depth)
+    }
+
+    /// A run at `depth` dispatches workers one deeper, so it cannot start at the limit.
+    fn check_depth(&self, depth: u32) -> Result<(), OrchestrationError> {
+        let limit = self.config.max_worker_depth;
+        if depth >= limit {
+            return Err(format!(
+                "worker nesting depth {} exceeds the limit {limit}",
+                depth.saturating_add(1)
+            )
+            .into());
+        }
+        Ok(())
     }
 
     /// Create a run from an explicit task plan without asking a coordinator agent.
@@ -231,10 +277,11 @@ impl Orchestrator {
         specs: Vec<TaskSpec>,
         workspace: PathBuf,
     ) -> Result<Run, OrchestrationError> {
-        self.start_with_specs_depth(goal, repo, base_branch, specs, workspace, 0)
+        self.start_planned(goal, repo, base_branch, specs, workspace, 0)
     }
 
-    fn start_with_specs_depth(
+    /// [`Self::start_with_specs`] for a caller nested `depth` agents deep.
+    pub fn start_planned(
         &mut self,
         goal: &str,
         repo: Option<&Path>,
@@ -243,6 +290,7 @@ impl Orchestrator {
         workspace: PathBuf,
         depth: u32,
     ) -> Result<Run, OrchestrationError> {
+        self.check_depth(depth)?;
         let goal = goal.trim();
         if goal.is_empty() {
             return Err("a goal is required".to_owned().into());
@@ -250,6 +298,7 @@ impl Orchestrator {
         graph::validate_specs(&specs)?;
         let run_id = fresh_id("r");
         let workspace = lumen_common::paths::canonicalize(&workspace).unwrap_or(workspace);
+        self.check_trust(&workspace, &workspace)?;
         let meta = RunMeta {
             id: run_id.clone(),
             goal: goal.to_owned(),
@@ -259,6 +308,7 @@ impl Orchestrator {
             created_at: now_secs(),
             depth,
             config: self.config.clone(),
+            format: RUN_FORMAT,
         };
         self.store.create_run(&meta)?;
         let tasks: Vec<Event> = specs
@@ -282,12 +332,14 @@ impl Orchestrator {
     /// Drain finished agent results and refresh task states without dispatching new workers.
     pub fn poll(&mut self, run_id: &str) -> Result<Run, OrchestrationError> {
         self.drain_finished()?;
+        self.queue_owed(run_id)?;
+        self.drain_finished()?;
         self.refresh_and_persist(run_id)
     }
 
     /// Runs with a worker or reviewer process started by this engine and not yet collected.
     pub fn live_runs(&self) -> BTreeSet<String> {
-        self.live.values().cloned().collect()
+        self.live.values().map(|(run, _)| run.clone()).collect()
     }
 
     /// Apply every finished agent result to its own run; returns the finished task ids. A
@@ -325,7 +377,7 @@ impl Orchestrator {
 
     /// Nothing is running or queued for `run_id` in this engine.
     pub fn idle(&self, run_id: &str) -> bool {
-        !self.live.values().any(|id| id == run_id)
+        !self.live.values().any(|(run, _)| run == run_id)
             && !self.backlog.iter().any(|owed| match owed {
                 Owed::Finished(finished) => finished.run_id == run_id,
                 Owed::Gate(next) => next.run_id == run_id,
@@ -335,14 +387,6 @@ impl Orchestrator {
     /// Have the next [`Orchestrator::tick`] or [`Orchestrator::poll`] carry `next` on.
     pub fn queue(&mut self, next: Continuation) {
         self.backlog.push_back(Owed::Gate(next));
-    }
-
-    /// Run the gates `next` still owes now, on this thread.
-    pub fn resume(&mut self, next: Continuation) -> Result<Run, OrchestrationError> {
-        let run_id = next.run_id.clone();
-        self.queue(next);
-        self.drain_finished()?;
-        self.refresh_and_persist(&run_id)
     }
 
     /// Add one task manually to a running run.
@@ -451,7 +495,7 @@ impl Orchestrator {
     ) -> Result<Run, OrchestrationError> {
         // Before the log, which may be locked or full: running agents watch the mark.
         self.store.mark_cancelled(run_id, task_id)?;
-        self.store.with_lock(|store| {
+        let run = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let now = now_secs();
             let changed: Vec<String> = match task_id {
@@ -466,6 +510,11 @@ impl Orchestrator {
             };
             for id in &changed {
                 if let Some(task) = run.task(id) {
+                    for dispatch in &task.dispatches {
+                        if dispatch.status == DispatchStatus::Cancelled {
+                            store.mark_dispatch_cancelled(run_id, &dispatch.id)?;
+                        }
+                    }
                     store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
                 }
             }
@@ -495,7 +544,9 @@ impl Orchestrator {
                 )?;
             }
             store.load_run(run_id)
-        })
+        })?;
+        self.end_cancelled(run_id)?;
+        Ok(run)
     }
 
     /// Run a failed or cancelled task again. The next [`Orchestrator::tick`] dispatches it.
@@ -504,6 +555,15 @@ impl Orchestrator {
             let mut run = store.load_run(run_id)?;
             if run.task(task_id).is_none() {
                 return Err(unknown_task(task_id));
+            }
+            // Lifting the run's mark must not let off a process of an earlier cancellation.
+            let cancelled = run
+                .tasks
+                .iter()
+                .flat_map(|task| &task.dispatches)
+                .filter(|dispatch| dispatch.status == DispatchStatus::Cancelled);
+            for dispatch in cancelled {
+                store.mark_dispatch_cancelled(run_id, &dispatch.id)?;
             }
             let changed =
                 graph::retry_task(&mut run, task_id).map_err(OrchestrationError::Invalid)?;
@@ -522,40 +582,6 @@ impl Orchestrator {
                 },
             )?;
             Ok(run)
-        })
-    }
-
-    /// Requeue tasks left active by a previous process (restart recovery from the store).
-    pub fn recover(&mut self, run_id: &str) -> Result<Vec<String>, OrchestrationError> {
-        self.store.with_lock(|store| {
-            let mut run = store.load_run(run_id)?;
-            let now = now_secs();
-            let requeued = graph::recover(&mut run, now);
-            if requeued.is_empty() {
-                return Ok(requeued);
-            }
-            for id in &requeued {
-                if let Some(task) = run.task(id) {
-                    store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
-                }
-            }
-            store.append_event(
-                run_id,
-                &Event::Recovery {
-                    at: now,
-                    requeued: requeued.clone(),
-                },
-            )?;
-            graph::refresh_run_state(&mut run);
-            store.append_event(
-                run_id,
-                &Event::RunUpdated {
-                    state: run.state,
-                    cancelled: run.cancelled,
-                    at: now,
-                },
-            )?;
-            Ok(requeued)
         })
     }
 
@@ -584,7 +610,10 @@ impl Orchestrator {
                 Ok(run) => {
                     running = run.state == RunState::Running;
                     if !running && self.idle(run_id) {
-                        return Ok(run);
+                        if self.leave(run_id)? {
+                            return Ok(run);
+                        }
+                        running = true;
                     }
                 }
                 // What it could not apply is still queued: try again.

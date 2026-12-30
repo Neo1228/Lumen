@@ -20,6 +20,10 @@ pub enum OrchestrationError {
     Full(String),
     /// The run log cannot be replayed.
     Corrupt(String),
+    /// A newer Lumen wrote into the run of this id, so it is read only here.
+    Newer(String),
+    /// The folder a run works in holds things that run commands and were not reviewed.
+    Untrusted(PathBuf),
 }
 
 impl OrchestrationError {
@@ -28,7 +32,12 @@ impl OrchestrationError {
     pub fn is_transient(&self) -> bool {
         match self {
             Self::Busy(_) | Self::Io { .. } => true,
-            Self::NotFound(_) | Self::Invalid(_) | Self::Full(_) | Self::Corrupt(_) => false,
+            Self::NotFound(_)
+            | Self::Invalid(_)
+            | Self::Full(_)
+            | Self::Corrupt(_)
+            | Self::Newer(_)
+            | Self::Untrusted(_) => false,
         }
     }
 
@@ -46,6 +55,16 @@ impl std::fmt::Display for OrchestrationError {
             Self::NotFound(text) | Self::Invalid(text) | Self::Full(text) | Self::Corrupt(text) => {
                 f.write_str(text)
             }
+            Self::Newer(run) => write!(
+                f,
+                "run '{run}' was written by a newer Lumen and is read only here"
+            ),
+            Self::Untrusted(folder) => write!(
+                f,
+                "the folder {} has not been reviewed: review it in Lumen's folder trust screen, \
+                 then start or resume the run",
+                folder.display()
+            ),
             Self::Busy(path) => write!(f, "orchestration store is locked: {}", path.display()),
             Self::Io { context, source } => write!(f, "{context}: {source}"),
         }

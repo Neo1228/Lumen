@@ -38,6 +38,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// A whole request (head and body) must arrive within this time, however slowly it trickles.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
 /// Connections served at once; further ones get 503.
+/// How often finished agents are applied between requests.
+const APPLY_INTERVAL: Duration = Duration::from_millis(200);
 const MAX_CONNECTIONS: usize = 16;
 
 /// A running loopback server.
@@ -112,6 +114,22 @@ pub fn start_server(data_dir: &Path, bind: &str, port: u16) -> Result<ServerHand
         data_dir: data_dir.to_path_buf(),
     });
     let thread_stop = Arc::clone(&stop);
+    // What a report or an answer started is collected without waiting for another request.
+    let applying = Arc::downgrade(&state);
+    let apply_stop = Arc::clone(&stop);
+    thread::spawn(move || {
+        while !apply_stop.load(Ordering::SeqCst) {
+            let Some(state) = applying.upgrade() else {
+                break;
+            };
+            if let Ok(mut orchestrator) = state.orchestrator.lock() {
+                // What could not be applied stays queued for the next round.
+                let _ = orchestrator.advance();
+            }
+            drop(state);
+            thread::sleep(APPLY_INTERVAL);
+        }
+    });
     let active = Arc::new(AtomicUsize::new(0));
     let join = thread::spawn(move || {
         for stream in listener.incoming() {
@@ -336,6 +354,8 @@ fn http_status(err: OrchestrationError) -> (u16, String) {
         OrchestrationError::Io { .. }
         | OrchestrationError::Full(_)
         | OrchestrationError::Corrupt(_) => 500,
+        OrchestrationError::Newer(_) => 409,
+        OrchestrationError::Untrusted(_) => 403,
     };
     (code, err.to_string())
 }
@@ -412,10 +432,18 @@ fn route(request: &Request, state: &ServerState) -> Response {
                 .get("summary")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
+            let dispatch = body
+                .get("dispatch")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             with_orchestrator(state, |orch| {
-                let run = orch
-                    .mark_done(id, &task, ok, summary.as_deref())
+                let (run, next) = orch
+                    .record_done_from(id, &task, dispatch.as_deref(), ok, summary.as_deref())
                     .map_err(http_status)?;
+                let run = match next {
+                    Some(next) => orch.take_up(next).map_err(http_status)?,
+                    None => run,
+                };
                 Ok(json!(run))
             })
         }
@@ -431,9 +459,13 @@ fn route(request: &Request, state: &ServerState) -> Response {
                 .unwrap_or(false);
             let note = body.get("note").and_then(Value::as_str).map(str::to_owned);
             with_orchestrator(state, |orch| {
-                let run = orch
-                    .gate_decision(id, &task, approved, note.as_deref())
+                let (run, next) = orch
+                    .record_gate(id, &task, approved, note.as_deref())
                     .map_err(http_status)?;
+                let run = match next {
+                    Some(next) => orch.take_up(next).map_err(http_status)?,
+                    None => run,
+                };
                 Ok(json!(run))
             })
         }

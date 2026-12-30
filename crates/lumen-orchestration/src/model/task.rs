@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AcceptanceSpec, CriterionResult, Dispatch, DispatchStatus, GateSpec};
+use super::{AcceptanceSpec, CriterionResult, Dispatch, DispatchStatus, GateRun, GateSpec};
 
 /// What a task is doing right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,8 +44,36 @@ impl TaskState {
     }
 }
 
-/// One node of the task graph.
+/// Why a task waits, and until when if that is known. Without a time it waits for a person.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blocked {
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+}
+
+/// The name of a task's branch and folder: its id made safe for both, and a short hash of the
+/// exact id, so that ids which clean to the same text or differ only in case stay apart.
+#[must_use]
+pub fn task_name(id: &str) -> String {
+    let clean: String = id
+        .chars()
+        .take(48)
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let mut hash = lumen_common::hash::sha256_hex(id.as_bytes());
+    hash.truncate(8);
+    format!("{clean}-{hash}")
+}
+
+/// One node of the task graph.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Task {
     pub id: String,
     pub title: String,
@@ -89,6 +117,15 @@ pub struct Task {
     /// close the run.
     #[serde(default)]
     pub retried: bool,
+    /// The gate command running now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_run: Option<GateRun>,
+    /// What keeps the task from being dispatched that no retry changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<Blocked>,
+    /// Its gate failed and then passed on the same commit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flaky: bool,
 }
 
 fn default_task_retries() -> u32 {

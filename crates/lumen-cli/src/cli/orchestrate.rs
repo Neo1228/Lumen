@@ -235,7 +235,9 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
                 .drive(&run_id, timeout, poll, false)
                 .map_err(runtime)?
         } else {
-            orchestrator.tick(&run_id).map_err(runtime)?.run
+            orchestrator.tick(&run_id).map_err(runtime)?;
+            // This process ends with the command: collect what the tick started.
+            orchestrator.settle(&run_id).map_err(runtime)?
         }
     };
     if args.json() {

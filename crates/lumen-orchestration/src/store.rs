@@ -3,16 +3,18 @@
 //! Layout:
 //! - `config.json`: [`OrchestrationConfig`]
 //! - `api.json`: loopback API endpoint + bearer token (mode 0600 while running)
-//! - `runs/<run-id>/events.jsonl`: append-only run log (RunCreated, TaskAdded, TaskUpdated, ...)
+//! - `runs/<run-id>/events.v2.jsonl`: append-only run log (RunCreated, TaskAdded, TaskUpdated, ...)
+//!   (`events.jsonl` for a format 1 run, converted when a run is first changed)
+//! - `runs/<run-id>/driver.lock`: held by the one process that drives the run
 //! - `.lock`: short-lived cross-process write lock
 //!
-//! Each line ends with `\n`; a trailing line without a newline (or one that fails to parse) is
-//! dropped on replay, so a crash mid-write never corrupts the run. All writes share one lock file
+//! Each line ends with `\n`; a trailing line without a newline (or one that is not valid JSON) is
+//! dropped on replay, so a crash mid-write never corrupts the run. A valid record of an unknown
+//! shape was written by a newer Lumen and makes the run read only. All writes share one lock file
 //! per data directory: append + lock is enough for the CLI, the engine and the loopback API.
 
-use std::collections::{HashMap, HashSet};
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::collections::HashMap;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -23,21 +25,25 @@ use serde::{Deserialize, Serialize};
 use crate::error::OrchestrationError;
 use crate::model::{
     Event, OrchestrationConfig, PermissionRequest, PermissionStatus, Run, RunMeta, RunState,
-    TaskState, apply_event,
+    TaskState,
 };
 
+mod log;
+mod marks;
+mod replay;
+
+pub(crate) use self::log::ends_mid_line;
+pub(crate) use self::marks::DriverLock;
+#[cfg(test)]
+use self::replay::FULL_REPLAYS;
+use self::replay::{CACHE, Replay, Stamp};
+
 const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
-/// Size a run log is kept under: a write that would pass it compacts the log first.
-const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 /// Largest log still replayed, so one written before the cap was enforced can be compacted.
-const MAX_READ_BYTES: u64 = 8 * MAX_LOG_BYTES;
+const MAX_READ_BYTES: u64 = 8 * log::MAX_LOG_BYTES;
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
-/// Answered permission requests a compacted log still tells of.
-const ANSWERED_KEPT: usize = 128;
 /// Replayed runs kept so a poll reads only what was appended.
 const CACHED_RUNS: usize = 32;
-/// Bytes before the read position checked again, to tell an appended log from a rewritten one.
-const TAIL_CHECK: usize = 64;
 
 static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -129,9 +135,10 @@ impl Store {
         Ok(self.runs_dir().join(run_id))
     }
 
-    /// Path of the run's JSONL event log.
+    /// Path of the run's JSONL event log: the format 1 log while it has not been converted.
     pub fn events_path(&self, run_id: &str) -> Result<PathBuf, OrchestrationError> {
-        Ok(self.run_dir(run_id)?.join("events.jsonl"))
+        let dir = self.run_dir(run_id)?;
+        Ok(log_in(&dir))
     }
 
     fn config_path(&self) -> PathBuf {
@@ -192,108 +199,6 @@ impl Store {
     /// Append one event record to a run log. Callers wrap this in [`Store::with_lock`].
     pub fn append_event(&self, run_id: &str, event: &Event) -> Result<(), OrchestrationError> {
         self.append_events(run_id, std::slice::from_ref(event))
-    }
-
-    /// Append records that belong together in one write, compacting the log when it would pass
-    /// its cap. Callers wrap this in [`Store::with_lock`].
-    pub fn append_events(&self, run_id: &str, events: &[Event]) -> Result<(), OrchestrationError> {
-        let dir = self.run_dir(run_id)?;
-        fs::create_dir_all(&dir).map_err(|err| {
-            OrchestrationError::io(format!("cannot create {}", dir.display()), err)
-        })?;
-        let path = dir.join("events.jsonl");
-        let mut lines = encode(events)?;
-        let size = fs::metadata(&path).map_or(0, |meta| meta.len());
-        if size + lines.len() as u64 > MAX_LOG_BYTES && size > 0 {
-            let compacted = self.compact(run_id)?;
-            if compacted + lines.len() as u64 > MAX_LOG_BYTES {
-                return Err(OrchestrationError::Full(format!(
-                    "run '{run_id}' log is full ({MAX_LOG_BYTES} bytes)"
-                )));
-            }
-        }
-        let cannot = |what: &str, err| {
-            OrchestrationError::io(format!("cannot {what} {}", path.display()), err)
-        };
-        let mut file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .append(true)
-            .open(&path)
-            .map_err(|err| cannot("open", err))?;
-        // A crash can leave half a line; the next record must not be glued onto it.
-        if ends_mid_line(&mut file) {
-            lines.insert(0, '\n');
-        }
-        file.write_all(lines.as_bytes())
-            .map_err(|err| cannot("write", err))?;
-        let _ = file.sync_data();
-        Ok(())
-    }
-
-    /// Rewrite a run log as its header and one snapshot; returns the new size.
-    fn compact(&self, run_id: &str) -> Result<u64, OrchestrationError> {
-        let mut run = self.load_run(run_id)?;
-        self.prune_permissions(&mut run);
-        let text = encode(&[
-            Event::RunCreated {
-                meta: run.meta.clone(),
-            },
-            Event::Snapshot { run: Box::new(run) },
-        ])?;
-        let path = self.events_path(run_id)?;
-        lumen_core::fsutil::write_private(&path, &text).map_err(|err| {
-            OrchestrationError::io(format!("cannot compact {}", path.display()), err)
-        })?;
-        Ok(text.len() as u64)
-    }
-
-    /// Record a cancellation where running agents look for it, apart from the log: it must work
-    /// when the log cannot be written or replayed. `task` of `None` cancels the whole run.
-    pub fn mark_cancelled(
-        &self,
-        run_id: &str,
-        task: Option<&str>,
-    ) -> Result<(), OrchestrationError> {
-        let path = self.cancel_path(run_id, task)?;
-        if !path.parent().is_some_and(Path::is_dir) {
-            return Ok(());
-        }
-        lumen_core::fsutil::write_private(&path, b"")
-            .map_err(|err| OrchestrationError::io(format!("cannot write {}", path.display()), err))
-    }
-
-    /// Forget the cancellation marks a retry of `task` has to get past: the run's and its own.
-    pub fn clear_cancelled(&self, run_id: &str, task: &str) -> Result<(), OrchestrationError> {
-        for mark in [None, Some(task)] {
-            let path = self.cancel_path(run_id, mark)?;
-            match fs::remove_file(&path) {
-                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
-                    let context = format!("cannot remove {}", path.display());
-                    return Err(OrchestrationError::io(context, err));
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    /// True once the run, or this task of it, was cancelled from any process.
-    #[must_use]
-    pub fn cancel_requested(&self, run_id: &str, task_id: &str) -> bool {
-        [None, Some(task_id)].into_iter().any(|task| {
-            self.cancel_path(run_id, task)
-                .is_ok_and(|path| path.exists())
-        })
-    }
-
-    fn cancel_path(&self, run_id: &str, task: Option<&str>) -> Result<PathBuf, OrchestrationError> {
-        let name = task.map_or_else(
-            || "cancel".to_owned(),
-            // Task ids are free text: hashed, they are safe file names.
-            |task| format!("cancel-{}", lumen_common::hash::sha256_hex(task.as_bytes())),
-        );
-        Ok(self.run_dir(run_id)?.join(name))
     }
 
     /// Create a run by appending its RunCreated record.
@@ -379,7 +284,7 @@ impl Store {
         let mut ids: Vec<(u64, String)> = Vec::new();
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if validate_run_id(&name).is_err() || !entry.path().join("events.jsonl").is_file() {
+            if validate_run_id(&name).is_err() || !log_in(&entry.path()).is_file() {
                 continue;
             }
             let created = self
@@ -401,7 +306,7 @@ impl Store {
         let mut known = PENDING.lock().unwrap_or_else(PoisonError::into_inner);
         let mut waiting = Vec::new();
         for entry in entries.flatten() {
-            let path = entry.path().join("events.jsonl");
+            let path = log_in(&entry.path());
             let Ok(meta) = fs::metadata(&path) else {
                 continue;
             };
@@ -434,37 +339,6 @@ impl Store {
         }
         waiting.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
         waiting
-    }
-
-    /// Drop all but the newest answered or abandoned requests of `run`, so a long run's log
-    /// stays under its cap. The newest request stays: the next one is numbered after it.
-    fn prune_permissions(&self, run: &mut Run) {
-        let mut over: Vec<(u64, usize)> = run
-            .permissions
-            .iter()
-            .enumerate()
-            .filter(|(_, request)| {
-                request.status != PermissionStatus::Pending
-                    || self.is_abandoned(&request.run_id, &request.id)
-            })
-            .map(|(index, request)| (request.decided_at.unwrap_or(0), index))
-            .collect();
-        over.sort_unstable_by(|a, b| b.cmp(a));
-        let dropped: HashSet<usize> = over
-            .into_iter()
-            .skip(ANSWERED_KEPT)
-            .map(|(_, index)| index)
-            .collect();
-        let total = run.permissions.len();
-        let mut index = 0;
-        run.permissions.retain(|request| {
-            let keep = !dropped.contains(&index) || index + 1 == total;
-            index += 1;
-            if !keep && let Ok(path) = self.waiter_path(&request.run_id, &request.id) {
-                let _ = fs::remove_file(path);
-            }
-            keep
-        });
     }
 
     /// The newest run id, if any.
@@ -523,9 +397,15 @@ impl Store {
     }
 }
 
-pub(crate) fn ends_mid_line(file: &mut File) -> bool {
-    let mut last = [0_u8];
-    file.seek(SeekFrom::End(-1)).is_ok() && file.read_exact(&mut last).is_ok() && last != *b"\n"
+/// The log of the run in `dir`. The format 2 log wins over a format 1 log left beside it.
+fn log_in(dir: &Path) -> PathBuf {
+    let new = dir.join(log::LOG);
+    let old = dir.join(log::LOG_V1);
+    if !new.is_file() && old.is_file() {
+        old
+    } else {
+        new
+    }
 }
 
 /// The requests of a running run that wait for an answer.
@@ -597,138 +477,11 @@ pub fn write_private(path: &Path, text: &str) -> Result<(), OrchestrationError> 
         .map_err(|err| OrchestrationError::io(format!("cannot write {}", path.display()), err))
 }
 
-fn encode(events: &[Event]) -> Result<String, OrchestrationError> {
-    let mut lines = String::new();
-    for event in events {
-        let line = serde_json::to_string(event).map_err(|err| {
-            OrchestrationError::Invalid(format!("cannot encode orchestration event: {err}"))
-        })?;
-        lines.push_str(&line);
-        lines.push('\n');
-    }
-    Ok(lines)
-}
-
-/// What tells one version of a log file from another without reading it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Stamp {
-    len: u64,
-    modified: Option<SystemTime>,
-    /// The file's identity (inode): compaction replaces the file.
-    file: u64,
-}
-
-impl Stamp {
-    fn of(meta: &fs::Metadata) -> Self {
-        #[cfg(unix)]
-        use std::os::unix::fs::MetadataExt as _;
-        #[cfg(unix)]
-        let file = meta.ino();
-        #[cfg(not(unix))]
-        let file = 0;
-        Self {
-            len: meta.len(),
-            modified: meta.modified().ok(),
-            file,
-        }
-    }
-}
-
-/// A replayed log and how far into it the replay got.
-struct Replay {
-    stamp: Stamp,
-    /// End of the last complete line applied.
-    offset: u64,
-    tail: Vec<u8>,
-    created: bool,
-    run: Run,
-    /// When it was last read, in reads of this process.
-    used: u64,
-}
-
-static CACHE: LazyLock<Mutex<HashMap<PathBuf, Replay>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-
 /// Each run log, as last seen, and what it then said was waiting. A poll replays no unchanged
 /// log, however many runs there are.
 type Pending = HashMap<PathBuf, (Stamp, Vec<PermissionRequest>)>;
 
 static PENDING: LazyLock<Mutex<Pending>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-
-#[cfg(test)]
-thread_local! {
-    /// Logs this thread replayed from the start.
-    static FULL_REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-impl Replay {
-    fn full(path: &Path, run_id: &str, stamp: Stamp) -> Result<Self, OrchestrationError> {
-        #[cfg(test)]
-        FULL_REPLAYS.with(|count| count.set(count.get() + 1));
-        let bytes = fs::read(path).map_err(|err| {
-            OrchestrationError::io(format!("cannot read {}", path.display()), err)
-        })?;
-        let mut replay = Self {
-            stamp,
-            offset: 0,
-            tail: Vec::new(),
-            created: false,
-            used: 0,
-            run: Run::new(RunMeta {
-                id: run_id.to_owned(),
-                goal: String::new(),
-                repo: None,
-                base_branch: None,
-                workspace: String::new(),
-                created_at: 0,
-                depth: 0,
-                config: OrchestrationConfig::default(),
-            }),
-        };
-        replay.apply(&bytes);
-        Ok(replay)
-    }
-
-    /// Apply what was appended. `None` when the file was rewritten and needs a full replay.
-    fn extend(mut self, path: &Path, stamp: Stamp) -> Option<Self> {
-        if stamp.file != self.stamp.file || stamp.len < self.offset || stamp.len == self.stamp.len {
-            return None;
-        }
-        let mut file = File::open(path).ok()?;
-        file.seek(SeekFrom::Start(self.offset - self.tail.len() as u64))
-            .ok()?;
-        let mut bytes = Vec::new();
-        file.take(MAX_READ_BYTES).read_to_end(&mut bytes).ok()?;
-        if !bytes.starts_with(&self.tail) {
-            return None;
-        }
-        let known = self.tail.len();
-        self.apply(&bytes[known..]);
-        self.stamp = stamp;
-        Some(self)
-    }
-
-    /// Apply the complete lines of `bytes`, which start at `offset`.
-    fn apply(&mut self, bytes: &[u8]) {
-        let complete = bytes
-            .iter()
-            .rposition(|byte| *byte == b'\n')
-            .map_or(0, |end| end + 1);
-        for line in bytes[..complete].split(|byte| *byte == b'\n') {
-            let Ok(event) = serde_json::from_slice::<Event>(line) else {
-                continue;
-            };
-            if matches!(event, Event::RunCreated { .. }) {
-                self.created = true;
-            }
-            apply_event(&mut self.run, event);
-        }
-        self.offset += complete as u64;
-        let mut seen = std::mem::take(&mut self.tail);
-        seen.extend_from_slice(&bytes[..complete]);
-        self.tail = seen.split_off(seen.len().saturating_sub(TAIL_CHECK));
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -748,6 +501,7 @@ mod tests {
             created_at: 1,
             depth: 0,
             config: OrchestrationConfig::default(),
+            format: crate::model::RUN_FORMAT,
         };
         store.create_run(&meta).expect("run");
         ask(store, id, "p1");

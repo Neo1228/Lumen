@@ -4,6 +4,7 @@
 mod env_policy;
 #[cfg(all(test, unix))]
 mod git_env_tests;
+mod identity;
 #[cfg(windows)]
 mod job;
 pub mod login_env;
@@ -13,6 +14,10 @@ mod tree;
 
 pub use env_policy::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, helper_environment, withhold_lumen_secrets,
+};
+pub use identity::{
+    GroupState, ProcessStart, TERM_GRACE, end_child, end_group, group_state, live_groups,
+    machine_id, process_start,
 };
 #[cfg(windows)]
 pub use job::{Containment, contain};

@@ -326,11 +326,10 @@ impl State {
             .orchestration_engine()
             .record_gate(&id, task, approved, None);
         match recorded {
-            Ok((run, next)) => {
+            // An interrupted run records the answer and waits for Resume.
+            Ok((_, next)) => {
                 if let Some(next) = next {
                     self.orchestration_resume(next);
-                } else if run.state == RunState::Running {
-                    self.orchestration_drive(&id);
                 }
             }
             Err(err) => self.status = StatusMessage::error(err.to_string()),
@@ -367,8 +366,16 @@ impl State {
             Ok(recovered) => {
                 self.fleet.orchestration.recovered = recovered;
                 if self.fleet.orchestration.recovered.is_empty() {
-                    self.status =
-                        StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_nothing"));
+                    if Store::new(self.data_dir()).driver_held(&id) {
+                        self.status =
+                            StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_live"));
+                    } else {
+                        self.status = StatusMessage::info(lumen_i18n::tr(
+                            "fixup.orchestration.recover_nothing",
+                        ));
+                        // Recorded answers and ready tasks may still be owed.
+                        self.orchestration_drive(&id);
+                    }
                 } else {
                     self.status = StatusMessage::success(lumen_i18n::tr_args(
                         "fixup.orchestration.recover_done",
@@ -470,6 +477,7 @@ impl State {
             created_at: 1_700_000_000,
             depth: 0,
             config: config.clone(),
+            format: lumen_orchestration::model::RUN_FORMAT,
         });
         run.state = RunState::Running;
         let task = |id: &str, title: String, spec: AcceptanceSpec| {
@@ -586,6 +594,7 @@ impl State {
             created_at: 1_700_000_000,
             depth: 0,
             config,
+            ..Default::default()
         };
         let mut run = Run::new(meta);
         run.state = RunState::Running;
@@ -622,9 +631,11 @@ impl State {
                 exit_code: Some(0),
                 pid: None,
                 result: None,
+                ..Default::default()
             }],
             order: 0,
             retried: false,
+            ..Default::default()
         });
         add(Task {
             id: "notes".to_owned(),
@@ -663,6 +674,7 @@ impl State {
                     exit_code: Some(0),
                     pid: None,
                     result: None,
+                    ..Default::default()
                 },
                 Dispatch {
                     id: "d-notes-review".to_owned(),
@@ -677,10 +689,12 @@ impl State {
                     exit_code: None,
                     pid: None,
                     result: None,
+                    ..Default::default()
                 },
             ],
             order: 1,
             retried: false,
+            ..Default::default()
         });
         add(Task {
             id: "verify".to_owned(),
@@ -705,6 +719,7 @@ impl State {
             dispatches: Vec::new(),
             order: 2,
             retried: false,
+            ..Default::default()
         });
         add(Task {
             id: "docs".to_owned(),
@@ -727,6 +742,7 @@ impl State {
             dispatches: Vec::new(),
             order: 3,
             retried: false,
+            ..Default::default()
         });
         let message = Message {
             id: "m1".to_owned(),

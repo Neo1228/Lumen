@@ -35,11 +35,11 @@ pub use model::{
     AcceptanceSpec, AgentConfig, AgentKind, AgentRole, Criterion, CriterionJudge, CriterionResult,
     Decider, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind,
     OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run, RunMeta, RunState,
-    SpecVerifier, Task, TaskSpec, TaskState,
+    SpecVerifier, Task, TaskSpec, TaskState, task_name,
 };
 pub use provider::{
     Approve, PERMISSION_WAIT, ProviderHost, ProviderTask, Verdict, set_provider_host,
 };
-pub use runtime::{Continuation, Orchestrator};
+pub use runtime::{Continuation, DispatchStep, Orchestrator};
 pub use server::{ServerHandle, start_server};
 pub use store::{ApiEndpoint, PermissionWaiter, RunSummary, Store, fresh_id, now_secs, summarize};

@@ -6,8 +6,8 @@
 
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::thread;
+use std::process::{Child, Command, Stdio};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::model::AgentConfig;
@@ -69,6 +69,16 @@ pub(crate) fn run_agent_until(
     timeout: Option<Duration>,
     stop: impl FnMut() -> bool,
 ) -> Result<AgentOutput, String> {
+    Ok(launch_agent(config, prompt, cwd, env)?.wait(timeout, stop))
+}
+
+/// Start the configured agent CLI without waiting for it.
+pub(crate) fn launch_agent(
+    config: &AgentConfig,
+    prompt: &str,
+    cwd: Option<&Path>,
+    env: &AgentEnv,
+) -> Result<Launched, String> {
     if config.program.trim().is_empty() {
         return Err("no agent program configured".to_owned());
     }
@@ -87,65 +97,91 @@ pub(crate) fn run_agent_until(
     for (key, value) in &env.vars {
         command.env(key, value);
     }
-    run_process(command, config.program.trim(), timeout, stop)
+    Launched::spawn(command, config.program.trim())
 }
 
-/// Run a prepared `command`, named `program` in errors, to its end with captured output.
-pub(crate) fn run_process(
-    mut command: Command,
-    program: &str,
-    timeout: Option<Duration>,
-    mut stop: impl FnMut() -> bool,
-) -> Result<AgentOutput, String> {
-    command.stdin(Stdio::null());
-    command.stdout(Stdio::piped());
-    command.stderr(Stdio::piped());
-    // Own process group: a timeout takes down the agent's descendants too, which otherwise keep
-    // the output pipes open and block the reader threads forever.
-    let mut child = lumen_common::proc::spawn_group(&mut command)
-        .map_err(|err| format!("cannot start agent '{program}': {err}"))?;
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-    let stdout_handle = thread::spawn(move || capture(stdout_pipe));
-    let stderr_handle = thread::spawn(move || capture(stderr_pipe));
-    let started = Instant::now();
-    let mut timed_out = false;
-    let mut killed = false;
-    let mut asked = started;
-    let code = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.code(),
-            Ok(None) => {}
-            Err(_) => break None,
-        }
-        if let Some(limit) = timeout
-            && started.elapsed() >= limit
-        {
-            timed_out = true;
-            killed = true;
-        } else if asked.elapsed() >= STOP_POLL {
-            asked = Instant::now();
-            killed = stop();
-        }
-        if killed {
-            lumen_common::proc::kill_tree(&mut child);
-            let _ = child.wait();
-            break None;
-        }
-        thread::sleep(POLL);
-    };
-    if !killed {
-        // Background processes the agent left behind would hold the pipes open.
-        lumen_common::proc::kill_tree(&mut child);
+/// A started process with its output being read.
+pub(crate) struct Launched {
+    child: Child,
+    stdout: JoinHandle<String>,
+    stderr: JoinHandle<String>,
+    /// Ends the process and what it started when the driver dies.
+    #[cfg(windows)]
+    _job: Option<lumen_common::proc::Containment>,
+}
+
+impl Launched {
+    /// Start `command`, named `program` in errors, with captured output.
+    pub(crate) fn spawn(mut command: Command, program: &str) -> Result<Self, String> {
+        command.stdin(Stdio::null());
+        command.stdout(Stdio::piped());
+        command.stderr(Stdio::piped());
+        // Own process group: a timeout takes down the agent's descendants too, which otherwise
+        // keep the output pipes open and block the reader threads forever.
+        let mut child = lumen_common::proc::spawn_group(&mut command)
+            .map_err(|err| format!("cannot start agent '{program}': {err}"))?;
+        #[cfg(windows)]
+        let job = lumen_common::proc::contain(&child);
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        Ok(Self {
+            child,
+            stdout: thread::spawn(move || capture(stdout_pipe)),
+            stderr: thread::spawn(move || capture(stderr_pipe)),
+            #[cfg(windows)]
+            _job: job,
+        })
     }
-    let stdout = stdout_handle.join().unwrap_or_default();
-    let stderr = stderr_handle.join().unwrap_or_default();
-    Ok(AgentOutput {
-        code,
-        stdout,
-        stderr,
-        timed_out,
-    })
+
+    /// The process id, which is also its process group on Unix.
+    pub(crate) fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Wait for the end, killing the tree at the `timeout` or once `stop` returns true.
+    pub(crate) fn wait(
+        mut self,
+        timeout: Option<Duration>,
+        mut stop: impl FnMut() -> bool,
+    ) -> AgentOutput {
+        let child = &mut self.child;
+        let started = Instant::now();
+        let mut timed_out = false;
+        let mut killed = false;
+        let mut asked = started;
+        let code = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.code(),
+                Ok(None) => {}
+                Err(_) => break None,
+            }
+            if let Some(limit) = timeout
+                && started.elapsed() >= limit
+            {
+                timed_out = true;
+                killed = true;
+            } else if asked.elapsed() >= STOP_POLL {
+                asked = Instant::now();
+                killed = stop();
+            }
+            if killed {
+                lumen_common::proc::end_child(child, lumen_common::proc::TERM_GRACE);
+                let _ = child.wait();
+                break None;
+            }
+            thread::sleep(POLL);
+        };
+        if !killed {
+            // Background processes the agent left behind would hold the pipes open.
+            lumen_common::proc::kill_tree(child);
+        }
+        AgentOutput {
+            code,
+            stdout: self.stdout.join().unwrap_or_default(),
+            stderr: self.stderr.join().unwrap_or_default(),
+            timed_out,
+        }
+    }
 }
 
 /// Read a pipe up to [`OUTPUT_LIMIT`] bytes, draining the rest.

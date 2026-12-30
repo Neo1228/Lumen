@@ -137,7 +137,11 @@ pub(crate) fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "failed" | "fail" | "error"
     );
     let summary = args.value("--summary").or_else(|| args.value("--body"));
+    let dispatch = own_dispatch(args.value("--run"), task);
     let mut live_params = json!({ "task": task, "status": status });
+    if let Some(dispatch) = &dispatch {
+        live_params["dispatch"] = json!(dispatch);
+    }
     if let Some(run) = args.value("--run") {
         live_params["run"] = json!(run);
     }
@@ -155,13 +159,32 @@ pub(crate) fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     }
     let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
     let mut orchestrator = Orchestrator::open(dir);
-    let run = orchestrator
-        .mark_done(&run_id, task, ok, summary)
+    let (mut run, next) = orchestrator
+        .record_done_from(&run_id, task, dispatch.as_deref(), ok, summary)
         .map_err(runtime)?;
+    if let Some(next) = next {
+        // With no driver the owed gates run here; otherwise the driver runs them.
+        match orchestrator.resume(next) {
+            Ok(resumed) => run = resumed,
+            // The report stands; nothing is started until the folder is reviewed.
+            Err(err @ lumen_orchestration::OrchestrationError::Untrusted(_)) => {
+                eprintln!("{err}");
+            }
+            Err(err) => return Err(runtime(err)),
+        }
+    }
     if args.json() {
         print_json(&json!(run))?;
     } else {
         println!("{}", run_line(&run));
     }
     Ok(if run.state == RunState::Failed { 1 } else { 0 })
+}
+
+/// The dispatch of the agent that runs this command, when it reports on its own task.
+fn own_dispatch(run: Option<&str>, task: &str) -> Option<String> {
+    let env = |name| lumen_common::proc::login_env::var(name).ok();
+    let own_run = run.is_none_or(|run| env("LUMEN_ORCHESTRATION_RUN_ID").as_deref() == Some(run));
+    let own_task = env("LUMEN_ORCHESTRATION_TASK_ID").as_deref() == Some(task);
+    env("LUMEN_ORCHESTRATION_DISPATCH_ID").filter(|_| own_run && own_task)
 }

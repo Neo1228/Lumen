@@ -12,6 +12,8 @@ pub(super) struct Driver {
     pub(super) stop: Arc<AtomicBool>,
     pub(super) thread: Option<JoinHandle<Result<(), String>>>,
     pub(super) queue: Arc<Mutex<DriverQueue>>,
+    /// Only runs the gates a report left owed; it dispatches no worker.
+    pub(super) settles: bool,
 }
 
 /// Gates the UI recorded a result for and hands to the driver to run.
@@ -60,8 +62,16 @@ pub(super) fn drive(
                 if !running && engine.idle(run_id) {
                     let mut queue = lock_queue(queue);
                     if queue.gates.is_empty() {
-                        queue.closed = true;
-                        break Ok(());
+                        match engine.leave(run_id) {
+                            Ok(true) => {
+                                queue.closed = true;
+                                break Ok(());
+                            }
+                            // Work was added as the run ended.
+                            Ok(false) => running = true,
+                            Err(err) if err.is_transient() => {}
+                            Err(err) => break Err(err.to_string()),
+                        }
                     }
                     continue;
                 }
@@ -89,20 +99,19 @@ impl State {
     }
 
     /// Hand the gates `next` owes to the run's driver: a tests gate can run for minutes and
-    /// must not do so on the UI thread.
+    /// must not do so on the UI thread. A run this app does not drive stays as recorded until
+    /// it is resumed.
     pub(crate) fn orchestration_resume(&mut self, next: Continuation) {
-        let run_id = next.run_id().to_owned();
-        if let Some(driver) = self.fleet.orchestration.drivers.get(&run_id) {
+        let run_id = next.run_id();
+        if let Some(driver) = self.fleet.orchestration.drivers.get(run_id) {
             let mut queue = lock_queue(&driver.queue);
             if !queue.closed {
                 queue.gates.push(next);
                 if let Some(thread) = &driver.thread {
                     thread.thread().unpark();
                 }
-                return;
             }
         }
-        self.orchestration_spawn_driver(&run_id, vec![next]);
     }
 
     pub(super) fn orchestration_spawn_driver(&mut self, run_id: &str, gates: Vec<Continuation>) {
@@ -122,6 +131,33 @@ impl State {
                 stop,
                 thread: Some(thread),
                 queue,
+                settles: false,
+            },
+        );
+    }
+
+    /// Carry on after a worker's report. A run this app drives takes the gates over; a run
+    /// nobody drives gets them run here, off the UI thread, without resuming its workers.
+    pub(crate) fn orchestration_reported(&mut self, next: Continuation) {
+        let run_id = next.run_id().to_owned();
+        if self.orchestration_driving(&run_id) {
+            self.orchestration_resume(next);
+            return;
+        }
+        let dir = self.data_dir().to_path_buf();
+        let thread = std::thread::spawn(move || {
+            lumen_orchestration::Orchestrator::open(&dir)
+                .resume(next)
+                .map(drop)
+                .map_err(|err| err.to_string())
+        });
+        self.fleet.orchestration.drivers.insert(
+            run_id,
+            Driver {
+                stop: Arc::new(AtomicBool::new(false)),
+                thread: Some(thread),
+                queue: Arc::default(),
+                settles: true,
             },
         );
     }
@@ -133,7 +169,8 @@ impl State {
             .drivers
             .get(run_id)
             .is_some_and(|driver| {
-                !lock_queue(&driver.queue).closed
+                !driver.settles
+                    && !lock_queue(&driver.queue).closed
                     && driver
                         .thread
                         .as_ref()

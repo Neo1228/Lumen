@@ -93,6 +93,9 @@ pub(crate) fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> 
     let mut orchestrator = Orchestrator::open(dir);
     let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let requeued = orchestrator.recover(&run_id).map_err(runtime)?;
+    if requeued.is_empty() && orchestrator.store().driver_held(&run_id) && !args.json() {
+        println!("live, nothing to do");
+    }
     if args.switch("--drive") {
         let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
         let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;

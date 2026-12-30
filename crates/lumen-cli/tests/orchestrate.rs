@@ -282,3 +282,37 @@ fn acceptance_criteria_come_from_a_file_and_an_agent_of_the_run_cannot_approve_t
     let approved = ok_json(&run(&approve, ""));
     assert_eq!(approved["tasks"][1]["state"], "passed");
 }
+
+#[test]
+fn an_agent_of_a_run_reaches_its_drivers_store_without_a_flag() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-data-dir");
+    let data = dir.join("data");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&data).expect("data");
+    std::fs::create_dir_all(&home).expect("home");
+    let plan = dir.join("plan.json");
+    std::fs::write(&plan, r#"{"tasks":[{"id":"t1","prompt":"p1"}]}"#).expect("plan");
+    let run = |args: &[&str]| {
+        lumen_common::proc::command(cli_bin())
+            .arg("orchestrate")
+            .args(args)
+            .current_dir(&data)
+            .env("HOME", &home)
+            .env_remove("LUMEN_HOME")
+            .env_remove("LUMEN_ORCHESTRATION_ROLE")
+            .env_remove("LUMEN_ORCHESTRATION_DEPTH")
+            .env("LUMEN_ORCHESTRATION_DATA_DIR", &data)
+            .output()
+            .expect("CLI")
+    };
+    let plan = plan.to_str().expect("path");
+    let started = ok_json(&run(&["start", "--plan", plan, "--json"]));
+    let id = started["meta"]["id"].as_str().expect("run id");
+    assert_eq!(
+        started["meta"]["depth"], 0,
+        "a run a person starts is not nested"
+    );
+    assert!(data.join("orchestration/runs").join(id).is_dir());
+    let shown = ok_json(&run(&["status", "--run", id, "--json"]));
+    assert_eq!(shown["meta"]["id"], id);
+}

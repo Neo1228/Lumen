@@ -18,7 +18,15 @@ pub(crate) fn runtime(message: impl std::fmt::Display) -> CliError {
 }
 
 pub(crate) fn data_dir_of(provided: Option<&Path>) -> PathBuf {
-    provided.map_or_else(lumen_state::default_data_dir, Path::to_path_buf)
+    provided.map_or_else(
+        || {
+            // An agent of a run reports to the store of its driver.
+            lumen_common::proc::login_env::var_os("LUMEN_ORCHESTRATION_DATA_DIR")
+                .filter(|dir| !dir.is_empty())
+                .map_or_else(lumen_state::default_data_dir, PathBuf::from)
+        },
+        Path::to_path_buf,
+    )
 }
 
 impl Args {

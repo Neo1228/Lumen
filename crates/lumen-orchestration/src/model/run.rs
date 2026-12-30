@@ -26,6 +26,13 @@ impl RunState {
     }
 }
 
+/// The log format this build writes: format 2 lives in `events.v2.jsonl`.
+pub const RUN_FORMAT: u32 = 2;
+
+const fn first_format() -> u32 {
+    1
+}
+
 /// Run metadata stored in the first log record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunMeta {
@@ -42,6 +49,25 @@ pub struct RunMeta {
     pub depth: u32,
     #[serde(default)]
     pub config: OrchestrationConfig,
+    #[serde(default = "first_format")]
+    pub format: u32,
+}
+
+impl Default for RunMeta {
+    /// An unnamed run of this build's format.
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            goal: String::new(),
+            repo: None,
+            base_branch: None,
+            workspace: String::new(),
+            created_at: 0,
+            depth: 0,
+            config: OrchestrationConfig::default(),
+            format: RUN_FORMAT,
+        }
+    }
 }
 
 /// Rebuilt run state.
@@ -64,6 +90,13 @@ pub struct Run {
     pub updated_at: u64,
     #[serde(default)]
     pub cancelled: bool,
+    /// What the run's agents cost so far, in millionths of a US dollar. A running total, so it
+    /// does not change when records are pruned.
+    #[serde(default)]
+    pub spent: u64,
+    /// A newer Lumen wrote into the log: the run can be read and not changed. Set on replay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
 }
 
 impl Run {
@@ -77,6 +110,8 @@ impl Run {
             mailbox_reads: std::collections::BTreeMap::new(),
             permissions: Vec::new(),
             cancelled: false,
+            spent: 0,
+            read_only: false,
         }
     }
 
@@ -98,6 +133,8 @@ impl Run {
 
     /// Next message id for this run.
     pub(crate) fn next_message_id(&self) -> String {
-        format!("m{}", self.messages.len() + 1)
+        // Read messages are pruned: ids continue from the highest, never from the count.
+        let last = self.messages.iter().filter_map(Message::number).max();
+        format!("m{}", last.unwrap_or(0) + 1)
     }
 }

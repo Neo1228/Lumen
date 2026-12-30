@@ -350,7 +350,7 @@ impl Orchestrator {
             if judged.is_some() {
                 name_failed_criteria(&mut run, task_id);
             }
-            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
+            Self::persist_outcome(store, run_id, &mut run, task_id)?;
             Ok(outcome)
         })?;
         if let Some((spec, results)) = judged {

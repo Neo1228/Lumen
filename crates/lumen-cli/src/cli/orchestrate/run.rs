@@ -261,7 +261,8 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
                 .ok()
                 .and_then(|raw| raw.parse::<u32>().ok())
                 .unwrap_or(0);
-            parent.saturating_add(1)
+            // An agent's depth is already one deeper than its run.
+            parent
         }
     };
     let goal_text = if goal.trim().is_empty() {

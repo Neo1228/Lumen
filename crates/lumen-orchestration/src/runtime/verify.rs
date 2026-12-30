@@ -6,13 +6,23 @@ impl Orchestrator {
     /// One driver step: collect finished agents, apply results, start gates, refresh ready tasks
     /// and dispatch new workers up to the concurrency limit.
     pub fn tick(&mut self, run_id: &str) -> Result<TickReport, OrchestrationError> {
+        if !self.hold(run_id)? {
+            // Driven elsewhere: only look.
+            return Ok(TickReport {
+                run: self.store.load_run(run_id)?,
+                dispatched: Vec::new(),
+                finished: Vec::new(),
+            });
+        }
         let finished_ids = self
             .drain_finished()?
             .into_iter()
             .filter_map(|(run, task)| (run == run_id).then_some(task))
             .collect();
 
-        // Refresh ready/terminal tasks.
+        self.refresh_and_persist(run_id)?;
+        self.queue_owed(run_id)?;
+        self.drain_finished()?;
         self.refresh_and_persist(run_id)?;
 
         // Dispatch workers into free slots.
@@ -20,10 +30,25 @@ impl Orchestrator {
         let slots = graph::free_slots(&run, self.config.max_concurrent);
         let ready = graph::next_ready(&run, slots);
         let mut dispatched = Vec::new();
+        let mut held = None;
         for task_id in ready {
-            if self.dispatch_worker(run_id, &task_id)? {
-                dispatched.push(task_id);
+            match self.dispatch_worker(run_id, &task_id) {
+                Ok(true) => dispatched.push(task_id),
+                Ok(false) => {}
+                Err(err @ (OrchestrationError::Full(_) | OrchestrationError::Untrusted(_))) => {
+                    // Best effort: past the hard cap not even this can be written.
+                    let _ = self.note_error(run_id, &task_id, &err);
+                    held = Some(err);
+                    break;
+                }
+                Err(err) => return Err(err),
             }
+        }
+        // With agents still running, the driver stays to collect them.
+        if let Some(err) = held
+            && self.idle(run_id)
+        {
+            return Err(err);
         }
         let run = self.refresh_and_persist(run_id)?;
         self.release_passed_worktrees(&run);
@@ -31,6 +56,27 @@ impl Orchestrator {
             run,
             dispatched,
             finished: finished_ids,
+        })
+    }
+
+    /// Say on the task why it was not dispatched. Writes nothing when it already says so.
+    fn note_error(
+        &self,
+        run_id: &str,
+        task_id: &str,
+        err: &OrchestrationError,
+    ) -> Result<(), OrchestrationError> {
+        let why = err.to_string();
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            let Some(task) = run
+                .task_mut(task_id)
+                .filter(|task| task.error.as_deref() != Some(why.as_str()))
+            else {
+                return Ok(());
+            };
+            task.error = Some(why.clone());
+            store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })
         })
     }
 
@@ -49,9 +95,7 @@ impl Orchestrator {
         }
         // `done`, a gate answer or a recovery already closed this attempt: how its process
         // ended afterwards says nothing about the task, which may be running again.
-        if task.dispatches.iter().any(|dispatch| {
-            dispatch.id == finished.dispatch_id && dispatch.status != DispatchStatus::Running
-        }) {
+        if !is_active(&run, &finished.task_id, &finished.dispatch_id) {
             return Ok(None);
         }
         let kind = task
@@ -69,6 +113,9 @@ impl Orchestrator {
             let (approved, summary) = parse_reviewer_result(&finished.output);
             let outcome = self.store.with_lock(|store| {
                 let mut run = store.load_run(run_id)?;
+                if !is_active(&run, &finished.task_id, &finished.dispatch_id) {
+                    return Ok(Outcome::Idle);
+                }
                 graph::finish_dispatch(
                     &mut run,
                     &finished.dispatch_id,
@@ -88,24 +135,55 @@ impl Orchestrator {
                     Some(summary),
                     now_secs(),
                 );
-                self.persist_outcome(store, run_id, &mut run, &finished.task_id, &outcome)?;
+                Self::persist_outcome(store, run_id, &mut run, &finished.task_id)?;
                 Ok(outcome)
             })?;
             return Ok(continuation(run_id, &finished.task_id, outcome));
         }
         let (ok, summary) = parse_worker_result(&finished.output);
-        if ok && task.state == TaskState::Running {
+        // In a folder that is no longer reviewed the mail stays unread and no process starts.
+        let may_relaunch = self
+            .check_trust(Path::new(&run.meta.workspace), &self.task_cwd(&run, task))
+            .is_ok();
+        if ok && task.state == TaskState::Running && may_relaunch {
             let task = task.clone();
             let mail = self.take_mail(run_id, &task.id)?;
             if !mail.is_empty() {
-                // Same dispatch, new process: the task stays running until the mail is handled.
-                let request = self.worker_request(&run, &task, finished.dispatch_id.clone(), &mail);
-                self.spawn_request(request)?;
+                // The task stays running until the mail is handled. Every process is its own
+                // dispatch.
+                let next = fresh_id("d");
+                let relaunched = self.store.with_lock(|store| {
+                    let mut run = store.load_run(run_id)?;
+                    if !is_active(&run, &task.id, &finished.dispatch_id) {
+                        return Ok(false);
+                    }
+                    if !graph::relaunch_dispatch(&mut run, &task.id, &next, now_secs()) {
+                        return Ok(false);
+                    }
+                    graph::finish_dispatch(
+                        &mut run,
+                        &finished.dispatch_id,
+                        DispatchStatus::Exited,
+                        finished.output.code,
+                        Some(summary.clone()),
+                        now_secs(),
+                    );
+                    Self::persist_outcome(store, run_id, &mut run, &task.id)?;
+                    Ok(true)
+                })?;
+                if relaunched {
+                    self.step(DispatchStep::Recorded);
+                    let request = self.worker_request(&run, &task, next, &mail);
+                    self.spawn_request(request)?;
+                }
                 return Ok(None);
             }
         }
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
+            if !is_active(&run, &finished.task_id, &finished.dispatch_id) {
+                return Ok(Outcome::Idle);
+            }
             graph::finish_dispatch(
                 &mut run,
                 &finished.dispatch_id,
@@ -122,7 +200,7 @@ impl Orchestrator {
             );
             let outcome =
                 graph::complete_worker(&mut run, &finished.task_id, ok, Some(summary), now_secs());
-            self.persist_outcome(store, run_id, &mut run, &finished.task_id, &outcome)?;
+            Self::persist_outcome(store, run_id, &mut run, &finished.task_id)?;
             Ok(outcome)
         })?;
         Ok(continuation(run_id, &finished.task_id, outcome))
@@ -136,23 +214,13 @@ impl Orchestrator {
         task_id: &str,
         spec: &AcceptanceSpec,
     ) -> Result<Outcome, OrchestrationError> {
-        let (worktree, timeout) = {
-            let run = self.store.load_run(run_id)?;
-            let task = run.task(task_id).ok_or_else(|| unknown_task(task_id))?;
-            (self.task_cwd(&run, task), task.timeout_secs)
-        };
+        let gated = self.gated(run_id, task_id)?;
         let mut results = Vec::new();
         for (number, criterion) in spec.numbered() {
             if criterion.check.is_empty() {
                 continue;
             }
-            let (passed, detail) = run_check(
-                self.store.data_dir(),
-                &criterion.check,
-                &worktree,
-                timeout,
-                || self.store.cancel_requested(run_id, task_id),
-            );
+            let (passed, detail) = self.run_gate(run_id, task_id, &gated, &criterion.check);
             results.push(CriterionResult {
                 number,
                 passed,
@@ -161,13 +229,20 @@ impl Orchestrator {
                 at: now_secs(),
             });
         }
+        let run_workspace = self
+            .store
+            .inspect_run(run_id, |run| run.meta.workspace.clone())?;
         let (outcome, recorded, ask_session) = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let Some(task) = run.task_mut(task_id).filter(|task| {
-                task.state == TaskState::Verifying && task.current_spec() == Some(spec)
+                gated.holds(task)
+                    && task.state == TaskState::Verifying
+                    && task.current_spec() == Some(spec)
             }) else {
+                self.clear_gate_run(store, run_id, task_id)?;
                 return Ok((Outcome::Idle, false, false));
             };
+            task.gate_run = None;
             task.criteria.clone_from(&results);
             let report = criteria_report(spec, &results);
             let failed = results.iter().any(|result| !result.passed);
@@ -181,6 +256,7 @@ impl Orchestrator {
                 task.state = TaskState::Review;
                 task.gate_output = Some(report);
                 if spec.verify == SpecVerifier::Session {
+                    self.check_trust(Path::new(&run_workspace), &gated.cwd)?;
                     let worktree = task.worktree.clone();
                     graph::start_dispatch(
                         &mut run,
@@ -196,13 +272,14 @@ impl Orchestrator {
                 }
                 Outcome::Idle
             };
-            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
+            Self::persist_outcome(store, run_id, &mut run, task_id)?;
             Ok((outcome, true, ask_session))
         })?;
         if recorded {
             self.record_criteria(run_id, task_id, spec, &results);
         }
         if ask_session {
+            self.step(DispatchStep::Recorded);
             let request = self.reviewer_request(run_id, task_id, |_, run, task| {
                 verifier_prompt(run, task, spec)
             })?;
@@ -224,6 +301,9 @@ impl Orchestrator {
         let approved = results.iter().all(|result| result.passed);
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
+            if !is_active(&run, task_id, &finished.dispatch_id) {
+                return Ok(Outcome::Idle);
+            }
             graph::finish_dispatch(
                 &mut run,
                 &finished.dispatch_id,
@@ -244,7 +324,7 @@ impl Orchestrator {
             let outcome =
                 graph::complete_gate(&mut run, task_id, approved, Some(report), now_secs());
             name_failed_criteria(&mut run, task_id);
-            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
+            Self::persist_outcome(store, run_id, &mut run, task_id)?;
             Ok(outcome)
         })?;
         self.record_criteria(run_id, task_id, spec, &results);
@@ -288,20 +368,26 @@ impl Orchestrator {
         loop {
             match &next.outcome {
                 Outcome::Gate {
+                    index,
                     gate: GateSpec::Tests { command },
-                    ..
                 } => {
-                    let (worktree, timeout) = {
-                        let run = self.store.load_run(&run_id)?;
-                        let task = run.task(&task_id).ok_or_else(|| unknown_task(&task_id))?;
-                        (self.task_cwd(&run, task), task.timeout_secs)
-                    };
-                    let (passed, output) =
-                        run_check(self.store.data_dir(), command, &worktree, timeout, || {
-                            self.store.cancel_requested(&run_id, &task_id)
-                        });
+                    let gated = self.gated(&run_id, &task_id)?;
+                    if gated.index != *index {
+                        return Ok(());
+                    }
+                    let (passed, output) = self.run_gate(&run_id, &task_id, &gated, command);
                     next.outcome = self.store.with_lock(|store| {
                         let mut run = store.load_run(&run_id)?;
+                        // A result counts only for the attempt and gate it ran for.
+                        if !run.task(&task_id).is_some_and(|task| {
+                            gated.holds(task) && task.state == TaskState::Verifying
+                        }) {
+                            self.clear_gate_run(store, &run_id, &task_id)?;
+                            return Ok(Outcome::Idle);
+                        }
+                        if let Some(task) = run.task_mut(&task_id) {
+                            task.gate_run = None;
+                        }
                         let outcome = graph::complete_gate(
                             &mut run,
                             &task_id,
@@ -309,7 +395,7 @@ impl Orchestrator {
                             Some(output),
                             now_secs(),
                         );
-                        self.persist_outcome(store, &run_id, &mut run, &task_id, &outcome)?;
+                        Self::persist_outcome(store, &run_id, &mut run, &task_id)?;
                         Ok(outcome)
                     })?;
                 }
@@ -343,11 +429,28 @@ impl Orchestrator {
         let Some(task) = run.task(task_id).cloned() else {
             return Ok(false);
         };
+        // One live process per task: an earlier one has to be gone first.
+        if self.live_task(run_id, task_id) {
+            return Ok(false);
+        }
+        if !Self::end_processes(&task) {
+            let why = OrchestrationError::Invalid(
+                "waiting: an earlier process of this task may still run".to_owned(),
+            );
+            self.note_error(run_id, task_id, &why)?;
+            return Ok(false);
+        }
         let (worktree, branch) = match self.ensure_worktree(&run, &task) {
             Ok(pair) => pair,
             Err(err) => {
                 self.store.with_lock(|store| {
                     let mut run = store.load_run(run_id)?;
+                    if run
+                        .task(task_id)
+                        .is_none_or(|task| task.state != TaskState::Ready)
+                    {
+                        return Ok(());
+                    }
                     let _ = graph::start_dispatch(
                         &mut run,
                         task_id,
@@ -358,25 +461,21 @@ impl Orchestrator {
                         &fresh_id("d"),
                         now_secs(),
                     );
-                    let outcome = graph::complete_worker(
-                        &mut run,
-                        task_id,
-                        false,
-                        Some(err.clone()),
-                        now_secs(),
-                    );
-                    self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
-                    Ok(())
+                    graph::complete_worker(&mut run, task_id, false, Some(err), now_secs());
+                    Self::persist_outcome(store, run_id, &mut run, task_id)
                 })?;
-                let _ = err;
                 return Ok(false);
             }
         };
+        // The folder the agent starts in, which may hold what another agent left there.
+        self.check_trust(Path::new(&run.meta.workspace), &worktree)?;
         let agent = self.worker_agent(&task);
         let dispatch_id = fresh_id("d");
+        let limit = self.config.max_concurrent;
         let dispatch = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if run.cancelled
+                || graph::free_slots(&run, limit) == 0
                 || run
                     .task(task_id)
                     .is_none_or(|task| task.state != TaskState::Ready)
@@ -401,6 +500,7 @@ impl Orchestrator {
         if dispatch.is_none() {
             return Ok(false);
         }
+        self.step(DispatchStep::Recorded);
         let mail = self.take_mail(run_id, task_id)?;
         // Reload: the dispatch above recorded the worktree the prompt names.
         let run = self.store.load_run(run_id)?;
@@ -410,5 +510,100 @@ impl Orchestrator {
         let request = self.worker_request(&run, task, dispatch_id, &mail);
         self.spawn_request(request)?;
         Ok(true)
+    }
+
+    /// The attempt and gate a gate command runs for.
+    fn gated(&self, run_id: &str, task_id: &str) -> Result<Gated, OrchestrationError> {
+        let run = self.store.load_run(run_id)?;
+        let task = run.task(task_id).ok_or_else(|| unknown_task(task_id))?;
+        Ok(Gated {
+            dispatch: Gated::worker_of(task),
+            index: task.gate_index as usize,
+            cwd: self.task_cwd(&run, task),
+            timeout_secs: task.timeout_secs,
+        })
+    }
+
+    /// Run one gate command, noting its process so that it can be ended if this driver dies.
+    fn run_gate(
+        &self,
+        run_id: &str,
+        task_id: &str,
+        gated: &Gated,
+        command: &[String],
+    ) -> (bool, String) {
+        run_check(
+            self.store.data_dir(),
+            command,
+            &gated.cwd,
+            gated.timeout_secs,
+            |pid| {
+                let gate_run = GateRun {
+                    pid,
+                    pid_started: lumen_common::proc::process_start(pid),
+                    host: lumen_common::proc::machine_id().to_owned(),
+                };
+                // Best effort: an unrecorded command still runs under this driver.
+                let _ = self.store.with_lock(|store| {
+                    let mut run = store.load_run(run_id)?;
+                    let task = run.task_mut(task_id).ok_or_else(|| unknown_task(task_id))?;
+                    task.gate_run = Some(gate_run);
+                    store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })
+                });
+            },
+            || {
+                self.store.cancel_requested(run_id, task_id)
+                    || gated
+                        .dispatch
+                        .as_deref()
+                        .is_some_and(|id| self.store.dispatch_cancelled(run_id, id))
+            },
+        )
+    }
+
+    /// Drop the record of a gate command whose result no longer counts.
+    fn clear_gate_run(
+        &self,
+        store: &Store,
+        run_id: &str,
+        task_id: &str,
+    ) -> Result<(), OrchestrationError> {
+        let mut run = store.load_run(run_id)?;
+        let Some(task) = run.task_mut(task_id).filter(|task| task.gate_run.is_some()) else {
+            return Ok(());
+        };
+        task.gate_run = None;
+        store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })
+    }
+}
+
+/// Whether the dispatch is the task's running one.
+fn is_active(run: &Run, task_id: &str, dispatch_id: &str) -> bool {
+    run.task(task_id).is_some_and(|task| {
+        task.dispatches.iter().any(|dispatch| {
+            dispatch.id == dispatch_id && dispatch.status == DispatchStatus::Running
+        })
+    })
+}
+
+struct Gated {
+    /// The worker dispatch whose work is judged.
+    dispatch: Option<String>,
+    index: usize,
+    cwd: PathBuf,
+    timeout_secs: u64,
+}
+
+impl Gated {
+    fn worker_of(task: &Task) -> Option<String> {
+        task.dispatches
+            .iter()
+            .rev()
+            .find(|dispatch| dispatch.kind == DispatchKind::Worker)
+            .map(|dispatch| dispatch.id.clone())
+    }
+
+    fn holds(&self, task: &Task) -> bool {
+        task.gate_index as usize == self.index && Self::worker_of(task) == self.dispatch
     }
 }

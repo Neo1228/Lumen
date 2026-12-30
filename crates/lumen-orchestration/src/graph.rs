@@ -184,6 +184,9 @@ pub fn task_from_spec(
         dispatches: Vec::new(),
         order,
         retried: false,
+        gate_run: None,
+        blocked: None,
+        flaky: false,
     }
 }
 
@@ -294,10 +297,35 @@ pub fn start_dispatch(
         finished_at: None,
         exit_code: None,
         pid: None,
+        pid_started: None,
+        key_hash: None,
+        host: lumen_common::proc::machine_id().to_owned(),
         result: None,
     };
     task.dispatches.push(dispatch.clone());
     Some(dispatch)
+}
+
+/// Start another process for the attempt of `dispatch_id`, which ends as exited: every process
+/// is its own dispatch.
+pub(crate) fn relaunch_dispatch(run: &mut Run, task_id: &str, next_id: &str, now: u64) -> bool {
+    let Some(task) = run.task_mut(task_id) else {
+        return false;
+    };
+    let Some(dispatch) = task.active_dispatch_mut() else {
+        return false;
+    };
+    let mut next = dispatch.clone();
+    dispatch.status = DispatchStatus::Exited;
+    dispatch.finished_at = Some(now);
+    next_id.clone_into(&mut next.id);
+    next.started_at = now;
+    next.pid = None;
+    next.pid_started = None;
+    next.key_hash = None;
+    lumen_common::proc::machine_id().clone_into(&mut next.host);
+    task.dispatches.push(next);
+    true
 }
 
 /// Record that a dispatch finished with an exit outcome (called by the driver before the task
@@ -591,11 +619,21 @@ pub fn expired(run: &Run, now: u64) -> Vec<String> {
 /// restart. Interrupt its dispatch, refund the attempt and put it back to Ready so the driver
 /// can dispatch it again. Returns the requeued task ids.
 pub fn recover(run: &mut Run, now: u64) -> Vec<String> {
+    recover_where(run, now, |_| true)
+}
+
+/// [`recover`] for the tasks `chosen` picks.
+pub(crate) fn recover_where(
+    run: &mut Run,
+    now: u64,
+    chosen: impl Fn(&Task) -> bool,
+) -> Vec<String> {
     let mut requeued = Vec::new();
     for task in &mut run.tasks {
-        if !task.state.is_active() || task.waits_for_person() {
+        if !task.state.is_active() || task.waits_for_person() || !chosen(task) {
             continue;
         }
+        task.gate_run = None;
         if let Some(dispatch) = task.active_dispatch_mut() {
             dispatch.status = DispatchStatus::Interrupted;
             dispatch.finished_at = Some(now);

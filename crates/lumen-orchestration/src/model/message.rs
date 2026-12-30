@@ -74,6 +74,13 @@ pub struct Message {
     pub held: bool,
 }
 
+impl Message {
+    /// The number in the id `m<n>`, which grows with every message of a run.
+    pub(crate) fn number(&self) -> Option<u64> {
+        self.id.strip_prefix('m')?.parse().ok()
+    }
+}
+
 fn default_true() -> bool {
     true
 }

@@ -29,12 +29,12 @@ mod task;
 
 pub use agent::{AgentConfig, AgentKind, AgentRole};
 pub use config::OrchestrationConfig;
-pub use dispatch::{Dispatch, DispatchKind, DispatchStatus};
+pub use dispatch::{Dispatch, DispatchKind, DispatchStatus, GateRun};
 pub use event::{Event, apply_event};
 pub use gate::{
     AcceptanceSpec, Criterion, CriterionJudge, CriterionResult, GateSpec, SpecVerifier,
 };
 pub use message::{Message, MessageKind};
 pub use permission::{Decider, PermissionRequest, PermissionStatus};
-pub use run::{Run, RunMeta, RunState};
-pub use task::{Plan, Task, TaskSpec, TaskState};
+pub use run::{RUN_FORMAT, Run, RunMeta, RunState};
+pub use task::{Blocked, Plan, Task, TaskSpec, TaskState, task_name};

@@ -7,6 +7,9 @@ impl Orchestrator {
     pub(super) fn refresh_and_persist(&self, run_id: &str) -> Result<Run, OrchestrationError> {
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
+            if run.read_only {
+                return Ok(run);
+            }
             let before = (run.state, run.cancelled);
             let changed = graph::refresh_ready(&mut run);
             for id in &changed {
@@ -207,6 +210,36 @@ impl Orchestrator {
         ok: bool,
         summary: Option<&str>,
     ) -> Result<(Run, Option<Continuation>), OrchestrationError> {
+        self.record_done_from(run_id, task_id, None, ok, summary)
+    }
+
+    /// [`Orchestrator::record_done`] for a report that names the dispatch it comes from: it
+    /// counts only while that dispatch is the task's running one.
+    pub fn record_done_from(
+        &mut self,
+        run_id: &str,
+        task_id: &str,
+        dispatch_id: Option<&str>,
+        ok: bool,
+        summary: Option<&str>,
+    ) -> Result<(Run, Option<Continuation>), OrchestrationError> {
+        let stale = |run: &Run| {
+            dispatch_id.is_some_and(|id| {
+                !run.task(task_id).is_some_and(|task| {
+                    task.dispatches.iter().any(|dispatch| {
+                        dispatch.id == id && dispatch.status == DispatchStatus::Running
+                    })
+                })
+            })
+        };
+        let refused = || {
+            OrchestrationError::Invalid(format!(
+                "the report names a dispatch of task '{task_id}' that is no longer active"
+            ))
+        };
+        if stale(&self.store.load_run(run_id)?) {
+            return Err(refused());
+        }
         let running = self
             .store
             .load_run(run_id)?
@@ -222,6 +255,9 @@ impl Orchestrator {
         }
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
+            if stale(&run) {
+                return Err(refused());
+            }
             let outcome = graph::complete_worker(
                 &mut run,
                 task_id,
@@ -229,7 +265,7 @@ impl Orchestrator {
                 summary.map(str::to_owned),
                 now_secs(),
             );
-            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
+            Self::persist_outcome(store, run_id, &mut run, task_id)?;
             Ok(outcome)
         })?;
         self.recorded(run_id, task_id, outcome)

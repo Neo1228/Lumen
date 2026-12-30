@@ -1,40 +1,18 @@
 //! Spawn requests and worktrees for workers and reviewers.
 
+use std::time::Instant;
+
 use super::*;
+use crate::model::task_name;
 
 impl Orchestrator {
-    /// Persist a task snapshot, run state, and any dispatch created for a gate outcome.
+    /// Persist a task snapshot and the run state after an outcome.
     pub(super) fn persist_outcome(
-        &self,
         store: &Store,
         run_id: &str,
         run: &mut Run,
         task_id: &str,
-        outcome: &Outcome,
     ) -> Result<(), OrchestrationError> {
-        let now = now_secs();
-        if let Outcome::Gate {
-            gate: GateSpec::Review { .. },
-            ..
-        } = outcome
-        {
-            let dispatch_id = fresh_id("d");
-            let agent = self.config.reviewer_agent.program.clone();
-            let worktree = run
-                .task(task_id)
-                .map(|task| task.worktree.clone())
-                .unwrap_or_default();
-            graph::start_dispatch(
-                run,
-                task_id,
-                DispatchKind::Reviewer,
-                &worktree,
-                "",
-                &agent,
-                &dispatch_id,
-                now,
-            );
-        }
         let mut events = Vec::with_capacity(2);
         if let Some(task) = run.task(task_id) {
             events.push(Event::TaskUpdated { task: task.clone() });
@@ -43,26 +21,61 @@ impl Orchestrator {
         events.push(Event::RunUpdated {
             state: run.state,
             cancelled: run.cancelled,
-            at: now,
+            at: now_secs(),
         });
         // One write: a task never moves on without its run state.
         store.append_events(run_id, &events)
     }
 
-    /// Build and launch a reviewer for a task in Review state.
+    /// Record a reviewer dispatch for the review gate `index` the task waits at, and build its
+    /// launch. `None` when the task has moved on or a reviewer runs already.
     pub(super) fn spawn_for_outcome(
-        &mut self,
+        &self,
         run_id: &str,
         task_id: &str,
         outcome: &Outcome,
     ) -> Result<Option<SpawnRequest>, OrchestrationError> {
         let Outcome::Gate {
+            index,
             gate: GateSpec::Review { prompt },
-            ..
         } = outcome
         else {
             return Ok(None);
         };
+        let run = self.store.load_run(run_id)?;
+        let task = run.task(task_id).ok_or_else(|| unknown_task(task_id))?;
+        self.check_trust(Path::new(&run.meta.workspace), &self.task_cwd(&run, task))?;
+        let agent = self.config.reviewer_agent.program.clone();
+        let recorded = self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            let Some(task) = run.task(task_id).filter(|task| {
+                task.state == TaskState::Review
+                    && task.gate_index as usize == *index
+                    && task
+                        .dispatches
+                        .iter()
+                        .all(|dispatch| dispatch.status != DispatchStatus::Running)
+            }) else {
+                return Ok(false);
+            };
+            let worktree = task.worktree.clone();
+            graph::start_dispatch(
+                &mut run,
+                task_id,
+                DispatchKind::Reviewer,
+                &worktree,
+                "",
+                &agent,
+                &fresh_id("d"),
+                now_secs(),
+            );
+            Self::persist_outcome(store, run_id, &mut run, task_id)?;
+            Ok(true)
+        })?;
+        if !recorded {
+            return Ok(None);
+        }
+        self.step(DispatchStep::Recorded);
         self.reviewer_request(run_id, task_id, |engine, run, task| {
             engine.reviewer_prompt(run, task, prompt)
         })
@@ -225,23 +238,13 @@ impl Orchestrator {
         if !task.worktree.is_empty() && Path::new(&task.worktree).is_dir() {
             return Ok((PathBuf::from(&task.worktree), task.branch.clone()));
         }
+        let folder = task_name(&task.id);
         let branch = if task.branch.is_empty() {
-            let clean: String = task
-                .id
-                .chars()
-                .map(|ch| {
-                    if ch.is_ascii_alphanumeric() || ch == '-' {
-                        ch
-                    } else {
-                        '-'
-                    }
-                })
-                .collect();
-            format!("lumen-orchestrate-{}-{clean}", run.short_id())
+            format!("lumen-orchestrate-{}-{folder}", run.short_id())
         } else {
             task.branch.clone()
         };
-        let name = format!("orchestrate-{}-{}", run.short_id(), task.id);
+        let name = format!("orchestrate-{}-{folder}", run.short_id());
         let spec = CreateSpec {
             name,
             branch: branch.clone(),
@@ -257,105 +260,179 @@ impl Orchestrator {
         Ok((dest, branch))
     }
 
+    /// The environment an agent of this dispatch gets.
+    fn agent_env(&self, request: &SpawnRequest) -> AgentEnv {
+        AgentEnv::default()
+            .set("LUMEN_PROMPT", request.prompt.clone())
+            .set("LUMEN_ORCHESTRATION_ROLE", request.role)
+            .set("LUMEN_ORCHESTRATION_RUN_ID", &request.run_id)
+            .set(
+                "LUMEN_ORCHESTRATION_DATA_DIR",
+                self.store.data_dir().to_string_lossy(),
+            )
+            .set(
+                "LUMEN_ORCHESTRATION_WORKTREE",
+                request.worktree.to_string_lossy(),
+            )
+            .set("LUMEN_ORCHESTRATION_DISPATCH_ID", &request.dispatch_id)
+            .set("LUMEN_ORCHESTRATION_TASK_ID", &request.task_id)
+            .set("LUMEN_ORCHESTRATION_DEPTH", request.depth.to_string())
+    }
+
+    /// What the thread waiting for an agent asks: stop on a cancellation, or once the agent has
+    /// had its grace to leave after its dispatch was closed.
+    fn stop_check(&self, request: &SpawnRequest) -> impl FnMut() -> bool + Send + 'static {
+        let store = Store::new(self.store.data_dir());
+        let (run_id, task_id) = (request.run_id.clone(), request.task_id.clone());
+        let dispatch_id = request.dispatch_id.clone();
+        let grace = self.done_grace;
+        let mut closed_at: Option<Instant> = None;
+        move || {
+            if store.cancel_requested(&run_id, &task_id)
+                || store.dispatch_cancelled(&run_id, &dispatch_id)
+            {
+                return true;
+            }
+            let closed = store.inspect_run(&run_id, |run| {
+                run.task(&task_id).is_some_and(|task| {
+                    task.dispatches.iter().any(|dispatch| {
+                        dispatch.id == dispatch_id && dispatch.status != DispatchStatus::Running
+                    })
+                })
+            });
+            closed.unwrap_or(false) && closed_at.get_or_insert_with(Instant::now).elapsed() >= grace
+        }
+    }
+
+    /// Note which process runs the dispatch, before anything waits for it.
+    fn record_process(&self, request: &SpawnRequest, pid: u32) -> Result<(), OrchestrationError> {
+        let started = lumen_common::proc::process_start(pid);
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(&request.run_id)?;
+            let task = run
+                .task_mut(&request.task_id)
+                .ok_or_else(|| unknown_task(&request.task_id))?;
+            let dispatch = task
+                .dispatches
+                .iter_mut()
+                .find(|dispatch| dispatch.id == request.dispatch_id)
+                .ok_or_else(|| OrchestrationError::Corrupt("dispatch missing".to_owned()))?;
+            dispatch.pid = Some(pid);
+            dispatch.pid_started = started;
+            store.append_event(&request.run_id, &Event::TaskUpdated { task: task.clone() })
+        })
+    }
+
+    /// Start the agent of a recorded dispatch on this thread, record its process, and hand it
+    /// to a thread that waits for it. What goes wrong is reported as the agent's result.
     pub(super) fn spawn_request(
         &mut self,
-        request: SpawnRequest,
+        mut request: SpawnRequest,
     ) -> Result<(), OrchestrationError> {
-        if request.depth > self.config.max_worker_depth {
-            return Err(format!(
-                "worker nesting depth {} exceeds the limit {}",
-                request.depth, self.config.max_worker_depth
-            )
-            .into());
-        }
-        let provider = match request.kind {
-            AgentKind::Command => None,
-            AgentKind::Provider => Some(self.host.clone()),
+        let Some(lock) = self.locks.get(&request.run_id).cloned() else {
+            return Err("only the driver of a run starts its agents"
+                .to_owned()
+                .into());
         };
-        let permission_wait = self.permission_wait;
-        let mut request = request;
-        if provider.is_some() {
+        if request.kind == AgentKind::Provider {
             // Its shell does not get the run's environment: the engine reads the answer.
             request.prompt.push_str(
                 "\nDo not run `lumen orchestrate done`: end your answer with a short summary, the engine reads it.\n",
             );
         }
+        self.live.insert(
+            request.dispatch_id.clone(),
+            (request.run_id.clone(), request.task_id.clone()),
+        );
         let tx = self.tx.clone();
-        let dispatch_id = request.dispatch_id.clone();
-        let task_id = request.task_id.clone();
-        self.live
-            .insert(dispatch_id.clone(), request.run_id.clone());
-        let depth = request.depth;
-        let role = request.role;
-        let run_id = request.run_id.clone();
-        let data_dir = self.store.data_dir().to_path_buf();
-        let worktree = request.worktree.to_string_lossy().into_owned();
-        let store = Store::new(&data_dir);
-        thread::spawn(move || {
-            let env = AgentEnv::default()
-                .set("LUMEN_PROMPT", request.prompt.clone())
-                .set("LUMEN_ORCHESTRATION_ROLE", role)
-                .set("LUMEN_ORCHESTRATION_RUN_ID", &run_id)
-                .set("LUMEN_ORCHESTRATION_DATA_DIR", data_dir.to_string_lossy())
-                .set("LUMEN_ORCHESTRATION_WORKTREE", &worktree)
-                .set("LUMEN_ORCHESTRATION_DISPATCH_ID", &dispatch_id)
-                .set("LUMEN_ORCHESTRATION_TASK_ID", &task_id)
-                .set("LUMEN_ORCHESTRATION_DEPTH", depth.to_string());
-            let timeout = if request.timeout_secs == 0 {
-                None
-            } else {
-                Some(Duration::from_secs(request.timeout_secs))
-            };
-            let stop = || store.cancel_requested(&run_id, &task_id);
-            let output = match &provider {
-                None => run_agent_until(
+        let report = Finished {
+            run_id: request.run_id.clone(),
+            dispatch_id: request.dispatch_id.clone(),
+            task_id: request.task_id.clone(),
+            output: failed_output(String::new()),
+        };
+        let fail = |report: Finished, why: String| {
+            let _ = self.tx.send(Finished {
+                output: failed_output(why),
+                ..report
+            });
+        };
+        if request.depth > self.config.max_worker_depth {
+            let why = format!(
+                "worker nesting depth {} exceeds the limit {}",
+                request.depth, self.config.max_worker_depth
+            );
+            fail(report, why);
+            return Ok(());
+        }
+        let timeout =
+            (request.timeout_secs != 0).then(|| Duration::from_secs(request.timeout_secs));
+        let stop = self.stop_check(&request);
+        let env = self.agent_env(&request);
+        match request.kind {
+            AgentKind::Command => {
+                let launched = match launch_agent(
                     &request.config,
                     &request.prompt,
                     Some(&request.worktree),
                     &env,
-                    timeout,
-                    stop,
-                ),
-                Some(None) => Err(
-                    "this process cannot run provider agents; set the agent kind to command"
-                        .to_owned(),
-                ),
-                Some(Some(host)) => {
+                ) {
+                    Ok(launched) => launched,
+                    Err(why) => {
+                        fail(report, why);
+                        return Ok(());
+                    }
+                };
+                self.step(DispatchStep::Spawned);
+                if let Err(err) = self.record_process(&request, launched.id()) {
+                    // Unrecorded, it could not be ended after a crash.
+                    let _ = launched.wait(None, || true);
+                    fail(report, err.to_string());
+                    return Ok(());
+                }
+                self.step(DispatchStep::PidRecorded);
+                thread::spawn(move || {
+                    let output = launched.wait(timeout, stop);
+                    drop(lock);
+                    let _ = tx.send(Finished { output, ..report });
+                });
+            }
+            AgentKind::Provider => {
+                let Some(host) = self.host.clone() else {
+                    let why = "this process cannot run provider agents; set the agent kind to \
+                               command";
+                    fail(report, why.to_owned());
+                    return Ok(());
+                };
+                let data_dir = self.store.data_dir().to_path_buf();
+                let permission_wait = self.permission_wait;
+                thread::spawn(move || {
                     let (provider, model) = provider_of(&request.config);
                     let cancel = Arc::new(AtomicBool::new(false));
                     let task = ProviderTask {
                         provider,
                         model,
-                        prompt: request.prompt.clone(),
-                        cwd: request.worktree.clone(),
+                        prompt: request.prompt,
+                        cwd: request.worktree,
                         data_dir: data_dir.clone(),
-                        run_id: run_id.clone(),
-                        task_id: task_id.clone(),
+                        run_id: request.run_id.clone(),
+                        task_id: request.task_id.clone(),
                         approve: permission_queue(
-                            data_dir.clone(),
-                            run_id.clone(),
-                            task_id.clone(),
+                            data_dir,
+                            request.run_id,
+                            request.task_id,
                             Arc::clone(&cancel),
                             permission_wait,
                         ),
                         cancel,
                     };
-                    Ok(run_provider(host.as_ref(), &task, timeout, stop))
-                }
+                    let output = run_provider(host.as_ref(), &task, timeout, stop);
+                    drop(lock);
+                    let _ = tx.send(Finished { output, ..report });
+                });
             }
-            .unwrap_or_else(|err| AgentOutput {
-                code: None,
-                stdout: String::new(),
-                stderr: err,
-                timed_out: false,
-            });
-            let _ = tx.send(Finished {
-                run_id,
-                dispatch_id,
-                task_id,
-                output,
-            });
-        });
+        }
+        self.step(DispatchStep::HandedOver);
         Ok(())
     }
 
@@ -384,5 +461,15 @@ impl Orchestrator {
             }
             let _ = worktree_scan::remove_with_branch(Path::new(repo), path, branch, false, false);
         }
+    }
+}
+
+/// The result of an agent that did not run.
+fn failed_output(why: String) -> AgentOutput {
+    AgentOutput {
+        code: None,
+        stdout: String::new(),
+        stderr: why,
+        timed_out: false,
     }
 }

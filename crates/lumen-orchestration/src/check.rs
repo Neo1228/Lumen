@@ -11,7 +11,7 @@ use std::time::Duration;
 use lumen_common::sandbox::{self, Level, Policy};
 use lumen_workspace::hook_gate::{GateCall, HookGate, Verdict, main_checkout};
 
-use crate::agent::run_process;
+use crate::agent::Launched;
 use crate::model::truncate;
 
 /// How a check command is named to the policy and to hooks.
@@ -74,12 +74,13 @@ fn prepare(data_dir: &Path, cwd: &Path, program: &str, args: &[String]) -> Resul
 }
 
 /// Run `command` (argv, no shell) in `cwd`. Returns whether it exited zero and what it printed,
-/// or why it did not run.
+/// or why it did not run. `started` is told the process id before the wait.
 pub(crate) fn run_check(
     data_dir: &Path,
     command: &[String],
     cwd: &Path,
     timeout_secs: u64,
+    started: impl FnOnce(u32),
     stop: impl FnMut() -> bool,
 ) -> (bool, String) {
     let Some((program, args)) = command.split_first() else {
@@ -118,7 +119,11 @@ pub(crate) fn run_check(
         Err(reason) => return (false, reason),
     };
     let timeout = (timeout_secs != 0).then(|| Duration::from_secs(timeout_secs));
-    let (passed, mut text) = match run_process(prepared, program, timeout, stop) {
+    let run = Launched::spawn(prepared, program).map(|launched| {
+        started(launched.id());
+        launched.wait(timeout, stop)
+    });
+    let (passed, mut text) = match run {
         Ok(output) => {
             let mut text = output.stdout.trim().to_owned();
             let err = output.stderr.trim();
