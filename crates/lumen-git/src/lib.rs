@@ -10,6 +10,7 @@ pub mod conflict;
 pub mod diff;
 mod error;
 pub mod notes;
+mod rows;
 pub mod scm;
 pub mod status;
 pub mod uncommitted;

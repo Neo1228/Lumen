@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::model::{Criterion, CriterionResult, truncate};
 use crate::provider::ProviderHost;
@@ -40,15 +40,6 @@ pub fn path(data_dir: &Path, run_id: &str) -> PathBuf {
     data_dir.join("evidence").join(format!("{safe}.jsonl"))
 }
 
-fn switched_off(data_dir: &Path) -> bool {
-    // lossy-read: another file is what gets written.
-    std::fs::read_to_string(data_dir.join("pane_prefs.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|prefs| prefs.get("evidence_ledger").and_then(Value::as_bool))
-        == Some(false)
-}
-
 fn clean(text: &str) -> String {
     let home = lumen_common::host::home_dir();
     truncate(
@@ -72,7 +63,7 @@ pub(crate) fn record(
     judged: &[Judged<'_>],
     host: Option<&dyn ProviderHost>,
 ) {
-    if judged.is_empty() || switched_off(data_dir) {
+    if judged.is_empty() || lumen_common::evidence_switch::ledger_off(data_dir) {
         return;
     }
     let mut lines = String::new();

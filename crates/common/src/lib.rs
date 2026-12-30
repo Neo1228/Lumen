@@ -19,6 +19,7 @@ pub mod admin_policy;
 pub mod base64;
 pub mod civil;
 pub mod cli_tool;
+pub mod evidence_switch;
 pub mod fs_atomic;
 pub mod fslock;
 pub mod guarded;

@@ -290,7 +290,7 @@ impl ProviderRegistry {
         let Some(data_dir) = recording.data_dir.as_deref() else {
             return (self.send(request, emit), TurnRecord::default());
         };
-        let ledger = (!record::ledger_off(data_dir))
+        let ledger = (!lumen_common::evidence_switch::ledger_off(data_dir))
             .then(|| record::ledger_path(data_dir, &recording.session));
         if ledger.is_none() && !recording.restore_point {
             return (self.send(request, emit), TurnRecord::default());

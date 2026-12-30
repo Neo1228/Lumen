@@ -121,16 +121,6 @@ pub fn ledger_path(data_dir: &Path, session: &str) -> PathBuf {
         .join(format!("{}.jsonl", file_name(session)))
 }
 
-/// The user turned the evidence ledger off in Settings.
-pub(crate) fn ledger_off(data_dir: &Path) -> bool {
-    // lossy-read: another file is what gets written.
-    std::fs::read_to_string(data_dir.join("pane_prefs.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|prefs| prefs.get("evidence_ledger").and_then(Value::as_bool))
-        == Some(false)
-}
-
 fn private_options() -> std::fs::OpenOptions {
     #[cfg_attr(not(unix), allow(unused_mut, reason = "mode is set only on Unix"))]
     let mut options = std::fs::OpenOptions::new();
