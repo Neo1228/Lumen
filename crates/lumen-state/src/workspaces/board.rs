@@ -2,6 +2,7 @@
 //! state, branch, pull request and CI status, last commit activity and quick actions (open, run a
 //! prompt, sleep or wake).
 
+use lumen_common::paths::folder_name as dir_name;
 use std::path::{Path, PathBuf};
 
 use lumen_input::KeyInput;
@@ -78,13 +79,6 @@ impl Default for BoardState {
             error: None,
         }
     }
-}
-
-fn dir_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 fn agent_state(row: &super::WorkspaceRowView) -> (String, bool) {

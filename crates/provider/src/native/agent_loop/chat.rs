@@ -1,6 +1,7 @@
 //! The chat completions wire of the built-in agent, with `/responses` for the models served
 //! there only.
 
+use crate::wire::push_cut_text;
 use std::path::Path;
 
 use serde::Serialize;
@@ -14,9 +15,7 @@ use crate::native::stream;
 use crate::openai::responses;
 use crate::openai_compat::cost_with_cache_write;
 use crate::types::{ChatEvent, ChatRequest, ProviderError, Role};
-use crate::wire::{
-    CONTINUE_PROMPT, content_text, messages_json, reasoning_text, stop_of, usage_numbers,
-};
+use crate::wire::{content_text, messages_json, reasoning_text, stop_of, usage_numbers};
 
 /// Start of the user message that carries the screenshots of one round of tool calls.
 const SCREENSHOT_NOTE: &str = "Screenshots returned by the tool calls above, in order.";
@@ -272,12 +271,7 @@ impl Wire for Chat<'_> {
     }
 
     fn push_cut(&mut self, text: &str) {
-        if !text.is_empty() {
-            self.messages
-                .push(json!({"role": "assistant", "content": text}));
-        }
-        self.messages
-            .push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+        push_cut_text(&mut self.messages, text);
     }
 
     fn push_feedback(&mut self, reply: Reply, feedback: String) {

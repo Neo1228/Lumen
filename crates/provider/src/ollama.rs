@@ -1,3 +1,4 @@
+use crate::wire::push_cut_text;
 use std::path::Path;
 use std::time::Duration;
 
@@ -8,7 +9,7 @@ use crate::http::{
 };
 use crate::native::{Answer, Reply, Transport, Wire, drive};
 use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
-use crate::wire::{CONTINUE_PROMPT, Stop, extract_api_error, messages_json, stop_of};
+use crate::wire::{Stop, extract_api_error, messages_json, stop_of};
 
 pub(crate) const PROVIDER_ID: &str = "ollama";
 const DISCOVER_TIMEOUT: Duration = Duration::from_millis(600);
@@ -200,12 +201,7 @@ impl Wire for Local<'_> {
     }
 
     fn push_cut(&mut self, text: &str) {
-        if !text.is_empty() {
-            self.messages
-                .push(json!({"role": "assistant", "content": text}));
-        }
-        self.messages
-            .push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+        push_cut_text(&mut self.messages, text);
     }
 
     // A wire without tools has no stop checks and no calls.

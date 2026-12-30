@@ -2,6 +2,7 @@
 
 pub(crate) mod responses;
 
+use crate::wire::push_cut_text;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -12,7 +13,7 @@ use crate::native::{Answer, Reply, Transport, Wire, drive};
 use crate::openai_compat::cost_with_cache_write;
 use crate::sse::parse_sse_payload;
 use crate::types::{ChatEvent, ChatRequest, ProviderError};
-use crate::wire::{CONTINUE_PROMPT, Stop, messages_json, stop_of};
+use crate::wire::{Stop, messages_json, stop_of};
 
 pub(crate) const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -205,12 +206,7 @@ impl Wire for Plain<'_> {
     }
 
     fn push_cut(&mut self, text: &str) {
-        if !text.is_empty() {
-            self.messages
-                .push(json!({"role": "assistant", "content": text}));
-        }
-        self.messages
-            .push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+        push_cut_text(&mut self.messages, text);
     }
 
     // A wire without tools has no stop checks and no calls.
