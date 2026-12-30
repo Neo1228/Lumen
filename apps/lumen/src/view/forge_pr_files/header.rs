@@ -103,65 +103,7 @@ pub(super) fn file_header(
         &[("path", Arg::Str(&file.path))],
     );
     let viewed_hover = is_hovered(state, &format!("{key}.viewed"));
-    let link_hover = is_hovered(state, &format!("{key}.link"));
-    let toggle_hover = is_hovered(state, &format!("{key}.toggle"));
-    let path_budget = (toggle_w - 12.0).max(40.0);
-    let name_full_w = text_width(name, FS_SMALL, false);
-    let mut shown_dir = if dir_w + name_full_w <= path_budget || dir_prefix.is_empty() {
-        dir_prefix.clone()
-    } else {
-        let name_reserve = name_full_w.min((path_budget * 0.55).max(24.0));
-        let dir_budget = (path_budget - name_reserve - 2.0).max(0.0);
-        if dir_budget >= 12.0 {
-            fit_middle(&dir_prefix, FS_SMALL, dir_budget, false)
-        } else {
-            String::new()
-        }
-    };
-    let mut dir_shown_w = if shown_dir.is_empty() {
-        0.0
-    } else {
-        text_width(&shown_dir, FS_SMALL, false).ceil() + 1.0
-    };
-    if dir_shown_w > path_budget - 16.0 {
-        shown_dir = fit_middle(&dir_prefix, FS_SMALL, (path_budget - 16.0).max(0.0), false);
-        dir_shown_w = if shown_dir.is_empty() {
-            0.0
-        } else {
-            text_width(&shown_dir, FS_SMALL, false).ceil() + 1.0
-        };
-    }
-    let name_budget = (path_budget - dir_shown_w - 2.0).max(16.0);
-    let shown_name = if dir_shown_w + name_full_w <= path_budget {
-        name.to_owned()
-    } else {
-        fit_middle(name, FS_SMALL, name_budget, false)
-    };
-    let name_shown_w = text_width(&shown_name, FS_SMALL, false).ceil() + 1.0;
-    let path_row = if shown_dir.is_empty() {
-        row()
-            .size(Size::Fixed(name_shown_w), Size::Fixed(16.0))
-            .align(Align::Center)
-            .child(
-                El::text(shown_name, FS_SMALL, fg_text())
-                    .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
-            )
-    } else {
-        row()
-            .size(
-                Size::Fixed(dir_shown_w + name_shown_w + 2.0),
-                Size::Fixed(16.0),
-            )
-            .align(Align::Center)
-            .child(
-                El::text(shown_dir, FS_SMALL, muted())
-                    .size(Size::Fixed(dir_shown_w), Size::Fixed(16.0)),
-            )
-            .child(
-                El::text(shown_name, FS_SMALL, fg_text())
-                    .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
-            )
-    };
+    let path_row = path_row(name, &dir_prefix, dir_w, toggle_w);
     let mut right = row()
         .size(Size::Auto, Size::Fixed(24.0))
         .align(Align::Center)
@@ -235,6 +177,110 @@ pub(super) fn file_header(
                 move |s: &mut State| s.pr_toggle_viewed(index),
             ),
     );
+    let right = file_buttons(state, right, (index, view), (&key, toggle_label.clone()));
+    col()
+        .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H + 1.0))
+        .fill(if hovered { t().accent } else { canvas() })
+        .child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H))
+                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .align(Align::Center)
+                .child(
+                    crate::view::widgets::press::Pressable::new(
+                        format!("{key}.header"),
+                        toggle_label,
+                    )
+                    .build(
+                        row()
+                            .size(Size::Fixed(toggle_w), Size::Fixed(FILE_HEAD_H))
+                            .align(Align::Center)
+                            .child(
+                                row()
+                                    .size(Size::Fixed(toggle_w), Size::Fixed(16.0))
+                                    .clip()
+                                    .align(Align::Center)
+                                    .child(path_row),
+                            ),
+                        move |s: &mut State| s.pr_toggle_file(index),
+                    ),
+                )
+                .child(right.size(Size::Fixed(right_w), Size::Fixed(24.0))),
+        )
+        .child(hairline(divider(), 1.0))
+}
+
+/// The directory and file name, shortened in the middle to fit the toggle.
+fn path_row(name: &str, dir_prefix: &str, dir_w: f32, toggle_w: f32) -> El {
+    let path_budget = (toggle_w - 12.0).max(40.0);
+    let name_full_w = text_width(name, FS_SMALL, false);
+    let mut shown_dir = if dir_w + name_full_w <= path_budget || dir_prefix.is_empty() {
+        dir_prefix.to_owned()
+    } else {
+        let name_reserve = name_full_w.min((path_budget * 0.55).max(24.0));
+        let dir_budget = (path_budget - name_reserve - 2.0).max(0.0);
+        if dir_budget >= 12.0 {
+            fit_middle(dir_prefix, FS_SMALL, dir_budget, false)
+        } else {
+            String::new()
+        }
+    };
+    let mut dir_shown_w = if shown_dir.is_empty() {
+        0.0
+    } else {
+        text_width(&shown_dir, FS_SMALL, false).ceil() + 1.0
+    };
+    if dir_shown_w > path_budget - 16.0 {
+        shown_dir = fit_middle(dir_prefix, FS_SMALL, (path_budget - 16.0).max(0.0), false);
+        dir_shown_w = if shown_dir.is_empty() {
+            0.0
+        } else {
+            text_width(&shown_dir, FS_SMALL, false).ceil() + 1.0
+        };
+    }
+    let name_budget = (path_budget - dir_shown_w - 2.0).max(16.0);
+    let shown_name = if dir_shown_w + name_full_w <= path_budget {
+        name.to_owned()
+    } else {
+        fit_middle(name, FS_SMALL, name_budget, false)
+    };
+    let name_shown_w = text_width(&shown_name, FS_SMALL, false).ceil() + 1.0;
+    if shown_dir.is_empty() {
+        row()
+            .size(Size::Fixed(name_shown_w), Size::Fixed(16.0))
+            .align(Align::Center)
+            .child(
+                El::text(shown_name, FS_SMALL, fg_text())
+                    .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
+            )
+    } else {
+        row()
+            .size(
+                Size::Fixed(dir_shown_w + name_shown_w + 2.0),
+                Size::Fixed(16.0),
+            )
+            .align(Align::Center)
+            .child(
+                El::text(shown_dir, FS_SMALL, muted())
+                    .size(Size::Fixed(dir_shown_w), Size::Fixed(16.0)),
+            )
+            .child(
+                El::text(shown_name, FS_SMALL, fg_text())
+                    .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
+            )
+    }
+}
+
+/// Copy the path, open the link and fold the file.
+fn file_buttons(
+    state: &State,
+    mut right: El,
+    (index, view): (usize, &PrFileView),
+    (key, toggle_label): (&str, String),
+) -> El {
+    let file = &view.file;
+    let link_hover = is_hovered(state, &format!("{key}.link"));
+    let toggle_hover = is_hovered(state, &format!("{key}.toggle"));
     let copy_path = file.path.clone();
     let copy_hover = is_hovered(state, &format!("{key}.copy"));
     right = right.child(crate::view::widgets::hit_target(
@@ -272,7 +318,7 @@ pub(super) fn file_header(
             .child(El::icon(icons::svg(AppIcon::Link), ICON_MD, muted())),
     ));
     right = right.child(crate::view::widgets::hit_target(
-        crate::view::widgets::press::Pressable::new(format!("{key}.toggle"), toggle_label.clone())
+        crate::view::widgets::press::Pressable::new(format!("{key}.toggle"), toggle_label)
             .build(row().checked(view.expanded), move |s: &mut State| {
                 s.pr_toggle_file(index)
             }),
@@ -295,36 +341,7 @@ pub(super) fn file_header(
                 muted(),
             )),
     ));
-    col()
-        .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H + 1.0))
-        .fill(if hovered { t().accent } else { canvas() })
-        .child(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H))
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
-                .align(Align::Center)
-                .child(
-                    crate::view::widgets::press::Pressable::new(
-                        format!("{key}.header"),
-                        toggle_label,
-                    )
-                    .build(
-                        row()
-                            .size(Size::Fixed(toggle_w), Size::Fixed(FILE_HEAD_H))
-                            .align(Align::Center)
-                            .child(
-                                row()
-                                    .size(Size::Fixed(toggle_w), Size::Fixed(16.0))
-                                    .clip()
-                                    .align(Align::Center)
-                                    .child(path_row),
-                            ),
-                        move |s: &mut State| s.pr_toggle_file(index),
-                    ),
-                )
-                .child(right.size(Size::Fixed(right_w), Size::Fixed(24.0))),
-        )
-        .child(hairline(divider(), 1.0))
+    right
 }
 
 pub(super) fn red_text() -> Color {

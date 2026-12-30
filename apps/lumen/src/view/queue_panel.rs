@@ -380,8 +380,40 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32, trays: &Trays) ->
     let height = trays.queue_h;
     let tray_w = chat_w.max(160.0);
     let total = cards.len();
-    let folded = state.is_detail_expanded(FOLD_KEY);
     let (first, shown_rows) = (trays.queue_first, trays.queue_rows);
+    let header = queue_header(state, trays, total, tray_w);
+    let mut tray = col()
+        .key("chat.queue")
+        .role("list")
+        .label(tr("chat.queue.list"))
+        .enter(enter::panel("chat.queue", Side::Top))
+        .size(Size::Fixed(tray_w), Size::Fixed(height - GAP_BELOW))
+        .gap(0.0)
+        .child(header);
+    for (index, item) in cards.iter().enumerate().skip(first).take(shown_rows) {
+        tray = tray.child(queue_row(state, &cards, (index, item), tray_w));
+    }
+    if shown_rows > 0 && total > shown_rows {
+        tray = tray.child(
+            row()
+                .size(Size::Fixed(tray_w), Size::Fixed(MORE_H))
+                .padding(edges(SPACE_MD, 0.0, 0.0, 0.0))
+                .align(Align::Center)
+                .child(more_button(state, trays, total)),
+        );
+    }
+    row()
+        .key("chat.queue_slot")
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .padding(edges(0.0, 0.0, 0.0, GAP_BELOW))
+        .align(Align::Start)
+        .justify(Justify::Center)
+        .child(tray)
+}
+
+/// The tray's title, which folds the rows away when there is room for them.
+fn queue_header(state: &State, trays: &Trays, total: usize, tray_w: f32) -> El {
+    let folded = state.is_detail_expanded(FOLD_KEY);
     // With no room for a row the header only counts: there is nothing to fold or open.
     let cramped = !folded && trays.queue_fit == 0;
     let header_label = if folded || cramped {
@@ -453,217 +485,207 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32, trays: &Trays) ->
                 ),
         )
     };
-    let mut tray = col()
-        .key("chat.queue")
-        .role("list")
-        .label(tr("chat.queue.list"))
-        .enter(enter::panel("chat.queue", Side::Top))
-        .size(Size::Fixed(tray_w), Size::Fixed(height - GAP_BELOW))
-        .gap(0.0)
-        .child(header);
+    header
+}
+
+/// One queued message with its edit, order, remove and send buttons.
+fn queue_row(
+    state: &State,
+    cards: &[crate::state::QueuedCard],
+    (index, item): (usize, &crate::state::QueuedCard),
+    tray_w: f32,
+) -> El {
+    let total = cards.len();
     // A narrow tray keeps only the icon; the button's name still says what it does.
     let icon_only = tray_w < 420.0;
-    for (index, item) in cards.iter().enumerate().skip(first).take(shown_rows) {
-        let hovered = row_hovered(state, index);
-        // Sending now stops only the row's own chat.
-        let busy = item.interrupts;
-        let steer_label = if busy {
-            tr("chat_agents.queue.interrupt")
+    let hovered = row_hovered(state, index);
+    // Sending now stops only the row's own chat.
+    let busy = item.interrupts;
+    let steer_label = if busy {
+        tr("chat_agents.queue.interrupt")
+    } else {
+        tr("chat_agents.queue.send")
+    };
+    let send_hint = if busy {
+        tr("chat_agents.queue.interrupt_hint")
+    } else {
+        tr("chat_agents.queue.send_hint")
+    };
+    let steer_w = if icon_only {
+        24.0
+    } else {
+        (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil()
+    };
+    let tools_w = if total > 1 { 98.0 } else { 50.0 };
+    let tool_alpha: u8 = if hovered { 255 } else { 0 };
+    let text_w = (tray_w - 18.0 - 16.0 - 32.0 - steer_w - tools_w).max(40.0);
+    // Which chat (or terminal agent) gets it, when that is not obvious.
+    let mut label = item.chat.clone().unwrap_or_default();
+    if !label.is_empty() {
+        label.push_str(" · ");
+    }
+    label.push_str(&item.preview);
+    if item.extra_lines > 0 {
+        label.push_str("  ");
+        label.push_str(&tr_args(
+            "a11y_i18n.plural.chat.queue.more_lines",
+            &[("n", Arg::Usize(item.extra_lines))],
+        ));
+    }
+    let shown = fit_text(&label, FS_BODY, text_w, false);
+    // The reason keeps its own room: a long prompt must not push it out of sight.
+    let waiting = item
+        .waiting
+        .as_deref()
+        .map(|reason| fit_text(reason, FS_SMALL, (text_w * 0.4).max(40.0), false));
+    let waiting_w = waiting.as_ref().map_or(0.0, |reason| {
+        text_width_px(reason, FS_SMALL, false).ceil() + 1.0
+    });
+    let preview_w = if waiting.is_some() {
+        (text_w - waiting_w - 8.0).max(24.0)
+    } else {
+        text_w
+    };
+    let shown = if waiting.is_some() {
+        fit_text(&shown, FS_BODY, preview_w, false)
+    } else {
+        shown
+    };
+    let mut line = row()
+        .key(format!("queue.row.{index}"))
+        .enter(enter::list_insert(&row_identity(cards, index)))
+        .size(Size::Fixed(tray_w), Size::Fixed(ROW_H))
+        .padding(edges(SPACE_XL, 0.0, SPACE_SM, 0.0))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .role("listitem")
+        .label(tr_args(
+            "chat.queue.row_aria",
+            &[
+                ("n", Arg::Usize(index + 1)),
+                ("total", Arg::Usize(total)),
+                ("text", Arg::Str(&item.preview)),
+            ],
+        ))
+        .child(El::icon(icons::svg(AppIcon::ListEnd), ICON_LG, muted()))
+        .child(
+            El::text(shown, FS_BODY, t().chat_foreground_strong)
+                .size(Size::Fixed(preview_w), Size::Fixed(20.0)),
+        )
+        .then_if(waiting.is_some(), |line| {
+            line.child(
+                El::text(waiting.clone().unwrap_or_default(), FS_SMALL, muted())
+                    .size(Size::Fixed(waiting_w), Size::Fixed(16.0)),
+            )
+        })
+        .child(spacer());
+    line = line.child(row_actions(state, index, total, (tools_w, tool_alpha)));
+    let steer_key = format!("queue.send.{index}");
+    let steer_ink = if is_hovered(state, &steer_key) {
+        t().accent_foreground
+    } else {
+        muted()
+    };
+    // The steer arrow: a square beside the text read as a checkbox.
+    let action_icon = if busy {
+        icons::svg(AppIcon::CornerDownRight)
+    } else {
+        SEND_SVG
+    };
+    let steer_spec = ButtonSpec::new(&steer_key, if icon_only { "" } else { &steer_label })
+        .name(&send_hint)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Sm24)
+        .width(steer_w)
+        .radius(RADIUS_SM)
+        .svg(action_icon)
+        .icon_size(ICON_SM)
+        .ink(steer_ink)
+        .fill(if is_hovered(state, &steer_key) {
+            ghost_hover_fill()
         } else {
-            tr("chat_agents.queue.send")
-        };
-        let send_hint = if busy {
-            tr("chat_agents.queue.interrupt_hint")
-        } else {
-            tr("chat_agents.queue.send_hint")
-        };
-        let steer_w = if icon_only {
-            24.0
-        } else {
-            (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil()
-        };
-        let tools_w = if total > 1 { 98.0 } else { 50.0 };
-        let tool_alpha: u8 = if hovered { 255 } else { 0 };
-        let text_w = (tray_w - 18.0 - 16.0 - 32.0 - steer_w - tools_w).max(40.0);
-        // Which chat (or terminal agent) gets it, when that is not obvious.
-        let mut label = item.chat.clone().unwrap_or_default();
-        if !label.is_empty() {
-            label.push_str(" · ");
-        }
-        label.push_str(&item.preview);
-        if item.extra_lines > 0 {
-            label.push_str("  ");
-            label.push_str(&tr_args(
-                "a11y_i18n.plural.chat.queue.more_lines",
-                &[("n", Arg::Usize(item.extra_lines))],
-            ));
-        }
-        let shown = fit_text(&label, FS_BODY, text_w, false);
-        // The reason keeps its own room: a long prompt must not push it out of sight.
-        let waiting = item
-            .waiting
-            .as_deref()
-            .map(|reason| fit_text(reason, FS_SMALL, (text_w * 0.4).max(40.0), false));
-        let waiting_w = waiting.as_ref().map_or(0.0, |reason| {
-            text_width_px(reason, FS_SMALL, false).ceil() + 1.0
+            Color::TRANSPARENT
         });
-        let preview_w = if waiting.is_some() {
-            (text_w - waiting_w - 8.0).max(24.0)
-        } else {
-            text_w
-        };
-        let shown = if waiting.is_some() {
-            fit_text(&shown, FS_BODY, preview_w, false)
-        } else {
-            shown
-        };
-        let mut line = row()
-            .key(format!("queue.row.{index}"))
-            .enter(enter::list_insert(&row_identity(&cards, index)))
-            .size(Size::Fixed(tray_w), Size::Fixed(ROW_H))
-            .padding(edges(SPACE_XL, 0.0, SPACE_SM, 0.0))
-            .gap(SPACE_MD)
-            .align(Align::Center)
-            .role("listitem")
-            .label(tr_args(
-                "chat.queue.row_aria",
-                &[
-                    ("n", Arg::Usize(index + 1)),
-                    ("total", Arg::Usize(total)),
-                    ("text", Arg::Str(&item.preview)),
-                ],
-            ))
-            .child(El::icon(icons::svg(AppIcon::ListEnd), ICON_LG, muted()))
-            .child(
-                El::text(shown, FS_BODY, t().chat_foreground_strong)
-                    .size(Size::Fixed(preview_w), Size::Fixed(20.0)),
-            )
-            .then_if(waiting.is_some(), |line| {
-                line.child(
-                    El::text(waiting.clone().unwrap_or_default(), FS_SMALL, muted())
-                        .size(Size::Fixed(waiting_w), Size::Fixed(16.0)),
-                )
+    line = line.child(
+        Button::new(steer_spec)
+            .on_press(move |s: &mut State| {
+                s.send_queued_now(index);
             })
-            .child(spacer());
-        let dimmed = |c: Color| {
-            crate::view::theme::wash(
-                c,
-                (f32::from(c.a) * (f32::from(tool_alpha) / 255.0)).round() as u8,
-            )
-        };
-        let mut actions = row()
-            .size(Size::Fixed(tools_w), Size::Fixed(24.0))
-            .gap(0.0)
-            .align(Align::Center)
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::Pencil,
-                    &format!("queue.edit.{index}"),
-                    &tr("chat.queue.edit"),
-                    ICON_SM,
-                    dimmed(muted()),
-                )
-                .on_press(move |s: &mut State| {
-                    if s.edit_queued(index) {
-                        s.focus_composer();
-                    }
-                }),
-            );
-        if total > 1 {
-            actions = actions
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::ArrowUp,
-                        &format!("queue.up.{index}"),
-                        &tr("chat.queue.up"),
-                        ICON_SM,
-                        dimmed(if index == 0 { dim() } else { muted() }),
-                    )
-                    .on_press(move |s: &mut State| {
-                        s.move_queued(index, true);
-                    }),
-                )
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::ArrowDown,
-                        &format!("queue.down.{index}"),
-                        &tr("chat.queue.down"),
-                        ICON_SM,
-                        dimmed(if index + 1 == total { dim() } else { muted() }),
-                    )
-                    .on_press(move |s: &mut State| {
-                        s.move_queued(index, false);
-                    }),
-                );
-        }
-        actions = actions.child(
+            .build(state),
+    );
+    line
+}
+
+/// The edit, order and remove buttons of one row, faded in on hover.
+fn row_actions(state: &State, index: usize, total: usize, (tools_w, tool_alpha): (f32, u8)) -> El {
+    let dimmed = |c: Color| {
+        crate::view::theme::wash(
+            c,
+            (f32::from(c.a) * (f32::from(tool_alpha) / 255.0)).round() as u8,
+        )
+    };
+    let mut actions = row()
+        .size(Size::Fixed(tools_w), Size::Fixed(24.0))
+        .gap(0.0)
+        .align(Align::Center)
+        .child(
             icon_button(
                 state,
-                AppIcon::Trash,
-                &format!("queue.remove.{index}"),
-                &tr("chat.queue.remove"),
+                AppIcon::Pencil,
+                &format!("queue.edit.{index}"),
+                &tr("chat.queue.edit"),
                 ICON_SM,
                 dimmed(muted()),
             )
             .on_press(move |s: &mut State| {
-                s.remove_queued(index);
+                if s.edit_queued(index) {
+                    s.focus_composer();
+                }
             }),
         );
-        line = line.child(actions);
-        let steer_key = format!("queue.send.{index}");
-        let steer_ink = if is_hovered(state, &steer_key) {
-            t().accent_foreground
-        } else {
-            muted()
-        };
-        // The steer arrow: a square beside the text read as a checkbox.
-        let action_icon = if busy {
-            icons::svg(AppIcon::CornerDownRight)
-        } else {
-            SEND_SVG
-        };
-        let steer_spec = ButtonSpec::new(&steer_key, if icon_only { "" } else { &steer_label })
-            .name(&send_hint)
-            .variant(ButtonVariant::Ghost)
-            .size(ButtonSize::Sm24)
-            .width(steer_w)
-            .radius(RADIUS_SM)
-            .svg(action_icon)
-            .icon_size(ICON_SM)
-            .ink(steer_ink)
-            .fill(if is_hovered(state, &steer_key) {
-                ghost_hover_fill()
-            } else {
-                Color::TRANSPARENT
-            });
-        line = line.child(
-            Button::new(steer_spec)
+    if total > 1 {
+        actions = actions
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ArrowUp,
+                    &format!("queue.up.{index}"),
+                    &tr("chat.queue.up"),
+                    ICON_SM,
+                    dimmed(if index == 0 { dim() } else { muted() }),
+                )
                 .on_press(move |s: &mut State| {
-                    s.send_queued_now(index);
-                })
-                .build(state),
-        );
-        tray = tray.child(line);
+                    s.move_queued(index, true);
+                }),
+            )
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ArrowDown,
+                    &format!("queue.down.{index}"),
+                    &tr("chat.queue.down"),
+                    ICON_SM,
+                    dimmed(if index + 1 == total { dim() } else { muted() }),
+                )
+                .on_press(move |s: &mut State| {
+                    s.move_queued(index, false);
+                }),
+            );
     }
-    if shown_rows > 0 && total > shown_rows {
-        tray = tray.child(
-            row()
-                .size(Size::Fixed(tray_w), Size::Fixed(MORE_H))
-                .padding(edges(SPACE_MD, 0.0, 0.0, 0.0))
-                .align(Align::Center)
-                .child(more_button(state, trays, total)),
-        );
-    }
-    row()
-        .key("chat.queue_slot")
-        .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(0.0, 0.0, 0.0, GAP_BELOW))
-        .align(Align::Start)
-        .justify(Justify::Center)
-        .child(tray)
+    actions = actions.child(
+        icon_button(
+            state,
+            AppIcon::Trash,
+            &format!("queue.remove.{index}"),
+            &tr("chat.queue.remove"),
+            ICON_SM,
+            dimmed(muted()),
+        )
+        .on_press(move |s: &mut State| {
+            s.remove_queued(index);
+        }),
+    );
+    actions
 }
 
 #[cfg(test)]
