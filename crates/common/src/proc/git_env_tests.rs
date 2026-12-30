@@ -120,3 +120,33 @@ fn a_git_hook_sees_no_lumen_secret() {
         assert_eq!(code, Some(0), "{stderr}");
     }));
 }
+
+/// A temporary folder may lie inside a checkout, and a run started in it then made branches there.
+#[test]
+fn a_test_build_finds_no_repository_around_the_scratch_folder() {
+    let dir = TestDir::with_prefix("lumen-git-env", "ceiling");
+    let scratch = dir.join("tmp");
+    std::fs::create_dir_all(scratch.join("work")).expect("folder");
+    git(&dir, &["init", "-q"]);
+    if rerun_with_env(
+        module_path!(),
+        "a_test_build_finds_no_repository_around_the_scratch_folder",
+        &[
+            ("TMPDIR", scratch.as_os_str()),
+            ("LUMEN_TEST_HERE", scratch.as_os_str()),
+        ],
+    ) {
+        return;
+    }
+    let work = std::path::PathBuf::from(login_env::var_os("LUMEN_TEST_HERE").expect("folder"))
+        .join("work");
+    let script = "git rev-parse --show-toplevel";
+    let out = git_command()
+        .current_dir(&work)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("git");
+    assert!(!out.status.success(), "{out:?}");
+    let (code, _, _) = run_posix_bounded(&work, script, Duration::from_secs(60)).expect("shell");
+    assert_ne!(code, Some(0));
+}

@@ -76,6 +76,15 @@ pub fn isolate(command: &mut Command) {
     let _ = command;
 }
 
+/// Keep git in a scratch directory of a test build from finding a repository around it: the
+/// temporary folder may lie inside a checkout. Production builds change nothing.
+pub fn bound_git(command: &mut Command) {
+    #[cfg(any(test, feature = "test-support"))]
+    scratch::bound_git(command);
+    #[cfg(not(any(test, feature = "test-support")))]
+    let _ = command;
+}
+
 #[cfg(any(test, feature = "test-support"))]
 mod scratch {
     use std::ffi::OsStr;
@@ -144,6 +153,14 @@ mod scratch {
         let inherited =
             crate::proc::login_env::var_os("HOME").is_some_and(|home| inside(Path::new(&home)));
         (!inherited).then(home)
+    }
+
+    pub(super) fn bound_git(command: &mut Command) {
+        if !real_host()
+            && let Ok(ceilings) = std::env::join_paths(ROOTS.iter())
+        {
+            command.env("GIT_CEILING_DIRECTORIES", ceilings);
+        }
     }
 
     pub(super) fn isolate(command: &mut Command) {

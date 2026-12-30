@@ -26,6 +26,7 @@ pub fn clear_location_env(command: &mut Command) {
     for name in LOCATION_ENV {
         command.env_remove(name);
     }
+    crate::host::bound_git(command);
 }
 
 /// Run `command`, built by [`git_command`](super::git_command) or
