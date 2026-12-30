@@ -57,14 +57,24 @@ impl AccessTree {
         (!key.is_empty()).then_some(key)
     }
 
-    /// Queue a screen-reader announcement (shown by the next update).
-    pub(crate) fn announce(&mut self, text: &str, assertive: bool) {
+    /// Queue the screen-reader announcements of one frame (shown by the next update) as one
+    /// message: urgent ones first, so that none replaces another.
+    pub(crate) fn announce(&mut self, notes: &[lumen_ui::Announcement]) {
+        if notes.is_empty() {
+            return;
+        }
+        let (urgent, rest): (Vec<_>, Vec<_>) = notes.iter().partition(|note| note.assertive);
+        let text: Vec<&str> = urgent
+            .iter()
+            .chain(&rest)
+            .map(|n| n.text.as_str())
+            .collect();
         let flip = self.announcement.as_ref().is_none_or(|(flip, _)| !flip);
         self.announcement = Some((
             flip,
             lumen_ui::Announcement {
-                text: text.to_owned(),
-                assertive,
+                text: text.join("\n"),
+                assertive: !urgent.is_empty(),
             },
         ));
     }

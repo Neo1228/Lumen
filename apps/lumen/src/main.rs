@@ -378,6 +378,15 @@ fn app_spec() -> AppSpec<State> {
         .window_translucent_at_launch(State::window_translucency_at_launch)
         .on_window_glass(State::set_window_glass_active)
         .on_window_glass_status(State::set_window_glass_status)
+        .on_startup_failure(|cause| {
+            (
+                lumen_i18n::tr("editor_files.gpu.title"),
+                lumen_i18n::tr_args(
+                    "editor_files.gpu.body",
+                    &[("cause", lumen_i18n::Arg::Str(cause))],
+                ),
+            )
+        })
         .on_tick(State::tick)
         .busy(State::wants_frames)
         .settle(State::settle_for_snapshot)

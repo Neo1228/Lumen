@@ -45,6 +45,7 @@ mod banners;
 mod code;
 mod image;
 mod row_marks;
+mod split;
 mod svg;
 
 pub(in crate::view) use banners::viewer_prompt_and_body;
@@ -56,6 +57,7 @@ pub(super) use image::{
 };
 use image::{image_fingerprint, viewer_image_body};
 use row_marks::{RowGeom, editor_row_marks};
+pub(super) use split::split_code_body;
 #[cfg(test)]
 pub(in crate::view) use svg::svg_raster_size;
 use svg::svg_viewer_body;

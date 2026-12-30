@@ -104,6 +104,8 @@ pub(super) struct TurnExtras {
     pub(super) content: Option<String>,
     /// Messages sent shaken: what they name by `shake:` id is stored before the request goes.
     pub(super) spills: Vec<ShakenRow>,
+    /// A save still running that the turn has to see on disk.
+    pub(super) after_save: Option<crate::editor::SaveWait>,
 }
 
 /// Run a prompt on a worker thread and return the stream of its events, which always ends with
@@ -127,6 +129,9 @@ pub(super) fn spawn_chat_turn_with(
     let language = lumen_i18n::current();
     stream_events(move |emit| {
         lumen_i18n::set_current(language);
+        if let Some(save) = &extras.after_save {
+            save.wait(&request.cancel);
+        }
         store_shaken(&extras.spills, &mut request.messages);
         request.system = lumen_workspace::skills::filter_disabled_skills(
             compose_system_prompt(&prep.base_system, &prep.cwd, &prep.pins),

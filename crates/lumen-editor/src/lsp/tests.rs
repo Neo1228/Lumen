@@ -176,6 +176,58 @@ fn json_and_yaml_servers_download_no_schemas_unless_allowed() {
 }
 
 #[test]
+fn a_change_while_the_server_starts_keeps_the_queued_save() {
+    let Some(mut rig) = Rig::start("save-while-starting") else {
+        return;
+    };
+    let file = rig.file.clone();
+    rig.session.did_open(&file, "rust", "one\n");
+    rig.session.did_save(&file);
+    rig.session.did_change(&file, "two\n");
+    rig.wait(|e| matches!(e, Event::Diagnostics { .. }).then_some(()))
+        .expect("diagnostics");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let sent = loop {
+        let sent: Vec<String> = rig
+            .logged()
+            .iter()
+            .filter_map(|m| m["method"].as_str())
+            .filter(|m| m.starts_with("textDocument/"))
+            .map(str::to_owned)
+            .collect();
+        if sent.len() >= 2 || Instant::now() > deadline {
+            break sent;
+        }
+        rig.session.poll();
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(sent, ["textDocument/didOpen", "textDocument/didSave"]);
+}
+
+#[test]
+fn a_server_splitting_lines_as_specified_follows_changes_across_terminators() {
+    let Some(mut rig) = Rig::start("terminators") else {
+        return;
+    };
+    let file = rig.file.clone();
+    rig.wait(|e| matches!(e, Event::Ready(_)).then_some(()))
+        .expect("ready");
+    let at = |rig: &mut Rig| {
+        rig.wait(|e| match e {
+            Event::Diagnostics { items, .. } => items.first().map(|d| (d.line, d.character)),
+            _ => None,
+        })
+        .expect("diagnostic")
+    };
+    rig.session.did_open(&file, "rust", "a\rb\r\nTODO");
+    assert_eq!(at(&mut rig), (2, 0));
+    rig.session.did_change(&file, "a\rb\nTODO");
+    assert_eq!(at(&mut rig), (2, 0));
+    rig.session.did_change(&file, "a\r\nTODO");
+    assert_eq!(at(&mut rig), (1, 0));
+}
+
+#[test]
 fn the_yaml_server_is_configured_offline() {
     let items = json!({"items": [{"section": "yaml"}, {"section": "http"}, {"section": "editor"}]});
     let answer = |offline| {

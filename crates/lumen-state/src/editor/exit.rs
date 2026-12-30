@@ -165,7 +165,7 @@ impl State {
         self.set_workspace(path);
     }
 
-    fn dirty_buffers_mut(&mut self) -> impl Iterator<Item = &mut EditorState> {
+    pub(super) fn dirty_buffers_mut(&mut self) -> impl Iterator<Item = &mut EditorState> {
         let resting = self
             .code
             .tools

@@ -160,3 +160,30 @@ fn the_footer_has_24_px_targets_and_speaks_the_interface_language() {
     assert!(tree.contains("공백: "), "{tree}");
     assert!(!tree.contains("Spaces: "), "{tree}");
 }
+
+#[test]
+fn both_panes_of_a_split_draw_code_in_the_editor_font() {
+    let (_dir, mut runtime) = editing("chrome-split", "let a = 1;\n");
+    runtime.state_mut().set_editor_font_size(20.0);
+    runtime.state_mut().toggle_split_editor();
+    for dark in [false, true] {
+        runtime.state_mut().set_theme(dark);
+        runtime.set_theme(dark);
+        runtime.frame(0.0);
+        let tree = runtime.tree_text().to_owned();
+        assert!(tree.contains("key=split.line.0 "), "{tree}");
+        // The keyword of line 1, once per pane.
+        let sizes: Vec<(f32, f32)> = tree
+            .lines()
+            .filter(|line| line.contains("\"let\""))
+            .map(|line| {
+                let line = &line[..line.rfind(']').expect("rect end")];
+                let size = line.rsplit(' ').next().expect("size");
+                let (w, h) = size.split_once('x').expect("w x h");
+                (w.parse().expect("width"), h.parse().expect("height"))
+            })
+            .collect();
+        assert_eq!(sizes.len(), 2, "{tree}");
+        assert_eq!(sizes[0], sizes[1], "dark={dark}: {tree}");
+    }
+}

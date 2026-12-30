@@ -6,11 +6,9 @@ impl<S: 'static> WindowState<S> {
         let scale = self.scale();
         let window_px = (self.config.width, self.config.height);
         let focused = self.runtime.focused_key().map(str::to_owned);
-        let mut announced = false;
-        for note in self.runtime.take_announcements() {
-            self.a11y.announce(&note.text, note.assertive);
-            announced = true;
-        }
+        let notes = self.runtime.take_announcements();
+        self.a11y.announce(&notes);
+        let announced = !notes.is_empty();
         let signature = crate::accessibility::tree_signature(
             self.runtime.scene(),
             focused.as_deref(),

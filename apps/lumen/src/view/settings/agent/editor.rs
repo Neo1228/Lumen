@@ -219,6 +219,20 @@ pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) 
         anchored(
             state,
             kp,
+            "save-before-turn",
+            settings_switch_row(
+                state,
+                cols,
+                "editor_files.turn_save.setting",
+                "editor_files.turn_save.setting_desc",
+                state.pane_prefs().save_before_turn,
+                &format!("{kp}settings.save_before_turn"),
+                State::set_save_before_turn,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "final-newline",
             settings_switch_row(
                 state,

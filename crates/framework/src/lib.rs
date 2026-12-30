@@ -24,6 +24,7 @@ mod headless;
 mod host;
 mod input;
 mod options;
+mod startup_alert;
 mod window;
 
 #[cfg(test)]

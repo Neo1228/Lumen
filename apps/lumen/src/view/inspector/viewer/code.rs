@@ -95,6 +95,55 @@ pub(super) fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
     }
 }
 
+/// The indent guide lines of one source line.
+pub(super) fn with_indent_guides(
+    mut line_row: El,
+    lines: &[String],
+    line_index: usize,
+    unit: usize,
+    font_size: f32,
+    row_h: f32,
+) -> El {
+    let line = lines.get(line_index).map_or("", String::as_str);
+    for col in crate::state::indent_guides(lines, line_index, unit) {
+        // A blank line has no text to measure: space widths stand in.
+        let mut upto: String = line.chars().take(col).collect();
+        let short = col - upto.chars().count();
+        upto.extend(std::iter::repeat_n(' ', short));
+        line_row = line_row.child(
+            row()
+                .size(Size::Fixed(1.0), Size::Fixed(row_h))
+                .fill(divider())
+                .absolute(40.0 + mono_width(&upto, font_size), 0.0),
+        );
+    }
+    line_row
+}
+
+/// The dot in front of a line with a diagnostic.
+pub(super) fn with_gutter_dot(
+    line_row: El,
+    decor: &crate::state::EditorDecor,
+    line_index: usize,
+    row_h: f32,
+) -> El {
+    let Some((_, severity)) = decor.gutter.iter().find(|(line, _)| *line == line_index) else {
+        return line_row;
+    };
+    line_row.child(
+        row()
+            .size(Size::Fixed(6.0), Size::Fixed(6.0))
+            .radius(RADIUS_CHIP)
+            .fill(severity_color(*severity))
+            .absolute(0.0, ((row_h - 6.0) * 0.5).floor()),
+    )
+}
+
+/// The line number in the gutter column.
+pub(super) fn gutter_number(number: String) -> El {
+    El::mono(number, FS_CAPTION, dim()).size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL))
+}
+
 /// Source view: numbered, wrapped, syntax-tinted rows for the visible window only.
 pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
     let Some(viewer) = state.inspector().viewer else {
@@ -357,18 +406,14 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                     line_row = line_row.child(breakpoint_marker(mark, row_h));
                 }
                 if chunk_index == 0 {
-                    for col in crate::state::indent_guides(&viewer.lines, line_index, guide_unit) {
-                        // A blank line has no text to measure: space widths stand in.
-                        let mut upto: String = line.chars().take(col).collect();
-                        let short = col - upto.chars().count();
-                        upto.extend(std::iter::repeat_n(' ', short));
-                        line_row = line_row.child(
-                            row()
-                                .size(Size::Fixed(1.0), Size::Fixed(row_h))
-                                .fill(divider())
-                                .absolute(40.0 + mono_width(&upto, font_size), 0.0),
-                        );
-                    }
+                    line_row = with_indent_guides(
+                        line_row,
+                        &viewer.lines,
+                        line_index,
+                        guide_unit,
+                        font_size,
+                        row_h,
+                    );
                 }
                 if editing {
                     // Clicks place the caret: the key carries the row's line and character range.
@@ -404,19 +449,8 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                         caret_anchor = Some((50.0 + mono_width(&upto, font_size), y));
                     }
                 }
-                if let Some((_, severity)) = decor
-                    .gutter
-                    .iter()
-                    .find(|(l, _)| *l == line_index)
-                    .filter(|_| chunk_index == 0)
-                {
-                    line_row = line_row.child(
-                        row()
-                            .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                            .radius(RADIUS_CHIP)
-                            .fill(severity_color(*severity))
-                            .absolute(0.0, ((row_h - 6.0) * 0.5).floor()),
-                    );
+                if chunk_index == 0 {
+                    line_row = with_gutter_dot(line_row, &decor, line_index, row_h);
                 }
                 // Only the first wrapped row carries the line's gutter key: continuation rows
                 // stay a plain spacer so one line never produces duplicate accessibility keys.
@@ -432,10 +466,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                     .on_press(move |s: &mut State| s.toggle_breakpoint(line_index))
                     .size(Size::Fixed(40.0), Size::Fixed(row_h))
                     .align(Align::Center)
-                    .child(
-                        El::mono(number, FS_CAPTION, dim())
-                            .size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)),
-                    )
+                    .child(gutter_number(number))
                 } else {
                     El::mono(String::new(), FS_CAPTION, dim())
                         .size(Size::Fixed(40.0), Size::Fixed(row_h))

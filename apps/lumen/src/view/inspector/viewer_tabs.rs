@@ -1,21 +1,22 @@
 //! Editor tab strip, breadcrumb trail, split pane shell and Go to Symbol overlay.
 
-use crate::state::{SplitView, SymbolRow};
+use crate::state::SymbolRow;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_2XS_PLUS, SPACE_XS_PLUS};
 use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::viewer::split_code_body;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width, shorten, text_width_px};
+use crate::view::text::{fit_text, shorten, text_width_px};
 use crate::view::theme::ALPHA_HOVER;
 use crate::view::theme::{
-    ALPHA_FADED, ALPHA_PRESSED, ALPHA_SUBDUED, ALPHA_TINT, ALPHA_TRACK, RADIUS_CHIP, SPACE_LG,
-    SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+    ALPHA_FADED, ALPHA_PRESSED, ALPHA_SUBDUED, ALPHA_TINT, ALPHA_TRACK, RADIUS_CHIP, SPACE_MD,
+    SPACE_SM, SPACE_XL, SPACE_XS,
 };
 use crate::view::theme::{
-    FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_XS, accent, divider, fg_text, muted,
+    FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_XS, accent, divider, fg_text, muted,
     sidebar_surface,
 };
-use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, TARGET_MIN, code_line_h, edges};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, TARGET_MIN, edges};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
 
@@ -404,80 +405,6 @@ fn pane_head(
         );
     }
     head.on_press(move |s: &mut State| focus(s))
-}
-
-/// Plain (unwrapped) code rows of the split pane, scrolled by the split pane's own offset.
-fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32) -> El {
-    let row_h = state.split_row_height();
-    let text_h = code_line_h(13.0, row_h);
-    let view_h = (body_h - 8.0).max(20.0);
-    state.report_split_view_height(view_h);
-    let max_scroll = state.max_split_scroll();
-    let scroll_top = view.scroll.clamp(0.0, max_scroll);
-    let total = view.lines.len();
-    let first = (scroll_top / row_h).floor().max(0.0) as usize;
-    let visible = ((view_h / row_h).ceil() as usize + 2).max(1);
-    let mut lines = col()
-        .key("split.lines")
-        .size(Size::Fixed(width), Size::Fixed(view_h))
-        .clip();
-    let lang = crate::view::text::file_lang(view.path);
-    let mut any = false;
-    for index in first..(first + visible).min(total) {
-        let y = index as f32 * row_h - scroll_top;
-        if y + row_h <= 0.0 || y >= view_h {
-            continue;
-        }
-        any = true;
-        let line = &view.lines[index];
-        let number = format!("{:>4}", index + 1);
-        let mut text_row = row()
-            .key(format!("split.line.{index}"))
-            .size(Size::Fixed(width), Size::Fixed(row_h))
-            .absolute(0.0, y)
-            .padding(Edges::xy(SPACE_MD, 0.0))
-            .gap(0.0)
-            .align(Align::Center);
-        // Document text, not a control: a click is dispatched by the key.
-        text_row = text_row.role("paragraph").label(tr_args(
-            "inspector.tabs.line",
-            &[("n", Arg::Usize(index + 1))],
-        ));
-        text_row = text_row.child(
-            El::mono(number, FS_CAPTION, muted())
-                .size(Size::Fixed(36.0), Size::Fixed(LINE_H_SMALL)),
-        );
-        for (chunk, color) in crate::view::chat::code::highlight_code_line(line, lang) {
-            if chunk.is_empty() {
-                continue;
-            }
-            let w = mono_width(&chunk, 13.0) + 0.35;
-            text_row = text_row.child(
-                El::mono(chunk, 13.0, color).size(Size::Fixed(w.max(1.0)), Size::Fixed(text_h)),
-            );
-        }
-        if let Some((_, caret_col)) = view.caret.filter(|(l, _)| *l == index) {
-            let upto: String = line.chars().take(caret_col).collect();
-            text_row = text_row.child(
-                row()
-                    .size(Size::Fixed(1.5), Size::Fixed((row_h - 4.0).max(2.0)))
-                    .fill(accent())
-                    .absolute(44.0 + mono_width(&upto, 13.0), 2.0),
-            );
-        }
-        lines = lines.child(text_row);
-    }
-    if !any && total == 0 {
-        lines = lines.child(
-            El::text(tr("inspector.tabs.empty_file"), FS_LABEL, muted())
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
-                .padding(Edges::xy(SPACE_LG, 0.0)),
-        );
-    }
-    col()
-        .size(Size::Fixed(width), Size::Fixed(body_h))
-        .padding(Edges::xy(0.0, SPACE_XS))
-        .child(lines)
 }
 
 /// The Go to Symbol overlay: query, count and at most eight matching rows.

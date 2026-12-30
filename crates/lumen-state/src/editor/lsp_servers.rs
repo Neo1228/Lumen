@@ -53,6 +53,8 @@ pub(crate) fn plan_serves(plan: &LspPlan, language: &str) -> bool {
 impl State {
     /// Put the running server aside (nothing to do without one).
     pub(crate) fn lsp_park_active(&mut self) {
+        // While the server is still here, so it hears about the save.
+        self.drop_format_wait();
         let (Some(session), Some(plan)) =
             (self.code.tools.lsp.take(), self.code.tools.lsp_plan.take())
         else {
@@ -76,7 +78,6 @@ impl State {
         });
         self.clear_lsp_popups();
         self.code.tools.lsp_load.reset();
-        self.code.tools.lsp_format_wait = None;
     }
 
     /// Make the parked server at `index` the active one.

@@ -141,10 +141,12 @@ pub struct CompletionRow {
 }
 
 /// A save (or `/lsp format`) waiting for the server's formatting.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct FormatWait {
-    pub(super) token: u64,
-    pub(super) save_after: Option<bool>,
+    /// Absolute path of the buffer being formatted.
+    pub(in crate::editor) target: std::path::PathBuf,
+    pub(in crate::editor) token: u64,
+    pub(in crate::editor) save_after: Option<bool>,
     pub(super) deadline: Instant,
 }
 

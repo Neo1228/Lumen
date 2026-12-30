@@ -50,6 +50,7 @@ mod table_edit;
 mod table_ui;
 mod table_view;
 mod tabs;
+mod turn_save;
 mod vim;
 
 pub use debug::{
@@ -70,10 +71,11 @@ pub use lumen_editor::lsp::markdown::{
 };
 use lumen_editor::metrics::{EditorMetrics, editor_plain_lines};
 pub use outline::{SymbolPicker, SymbolRow};
+pub(crate) use save_queue::SaveWait;
 pub use semantic_tokens::{SemanticClass, SemanticSpan};
 pub use status::EditorStatusPicker;
-pub(crate) use tabs::OpenBufferRecord;
 pub use tabs::{EditorTabInfo, SplitView};
+pub(crate) use tabs::{OpenBufferRecord, SplitRecord};
 
 /// Largest file the in-app editor opens or reloads; bigger ones stay read-only in the viewer
 /// (and never reach a language server).
@@ -101,6 +103,8 @@ pub(super) type FormatRunner = fn(&Path, &str, Duration) -> FormatResult;
 pub(super) struct FormatJob {
     pub(super) job: Job<FormatResult>,
     pub(super) path: String,
+    /// Absolute path of that buffer; survives a workspace switch.
+    pub(super) target: PathBuf,
     /// Buffer the formatter was given; a result only applies while the buffer still equals it.
     pub(super) text: String,
     /// `Some(force)` when the format was started by a save that must follow it.

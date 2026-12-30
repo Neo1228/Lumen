@@ -7,10 +7,9 @@ use lumen_core::textfield::boundary;
 use crate::State;
 use crate::types::FocusArea;
 
-/// Font size of the split pane's plain rows.
-const SPLIT_FONT: f32 = 13.0;
-/// Row padding (8) plus the line-number column (36) in front of the split pane's text.
-const SPLIT_TEXT_INSET: f32 = 44.0;
+/// Row padding (10) plus the line-number column (40) in front of the split pane's text, as in
+/// the primary pane.
+const SPLIT_TEXT_INSET: f32 = 50.0;
 
 impl State {
     /// Widths of the left and right panes for a split body `width` wide (divider excluded).
@@ -132,6 +131,7 @@ impl State {
     /// the pointer.
     pub fn split_line_press(&mut self, line: usize) {
         let rel = self.frame.pointer.0 - self.split_text_left();
+        let font_size = self.app.settings_ui.prefs.editor_font_size();
         self.activate_split_pane();
         if !self.code.edit_mode {
             return;
@@ -140,7 +140,7 @@ impl State {
             .code
             .editor
             .as_ref()
-            .and_then(|editor| offset_in_line(&editor.text, line, rel))
+            .and_then(|editor| offset_in_line(&editor.text, line, rel, font_size))
         else {
             return;
         };
@@ -196,7 +196,7 @@ impl State {
 }
 
 /// Byte offset in `text` of the character under `rel` px from the start of line `line`'s text.
-fn offset_in_line(text: &str, line: usize, rel: f32) -> Option<usize> {
+fn offset_in_line(text: &str, line: usize, rel: f32, font_size: f32) -> Option<usize> {
     let mut start = 0usize;
     for _ in 0..line {
         start += text[start..].find('\n').map(|at| at + 1)?;
@@ -209,7 +209,7 @@ fn offset_in_line(text: &str, line: usize, rel: f32) -> Option<usize> {
     let mut prev_w = 0.0_f32;
     for (at, ch) in row.char_indices() {
         let next = at + ch.len_utf8();
-        let w = lumen_input::measure_text(&row[at..next], SPLIT_FONT, true, false);
+        let w = lumen_input::measure_text(&row[at..next], font_size, true, false);
         if rel < prev_w + w / 2.0 {
             break;
         }
@@ -236,7 +236,7 @@ mod tests {
         ];
         for (line, rel, want) in cases {
             assert_eq!(
-                offset_in_line(text, line, rel),
+                offset_in_line(text, line, rel, 13.0),
                 want,
                 "line {line} rel {rel}"
             );

@@ -11,8 +11,8 @@ pub use self::model::EditorTabInfo;
 pub(super) use self::model::TabSlot;
 use self::model::{ClosedTab, PendingRestore, file_title, parse_tab_key};
 pub(crate) use self::model::{EditorTabs, OpenBufferRecord, StashedBuffer};
-pub(crate) use self::split::SplitPane;
 pub use self::split::SplitView;
+pub(crate) use self::split::{SplitPane, SplitRecord};
 
 use std::collections::HashMap;
 

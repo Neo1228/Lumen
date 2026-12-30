@@ -1,5 +1,5 @@
 1 crates/lumen-state/src/attach_picker.rs
-1 crates/lumen-state/src/clipboard_image.rs
+1 crates/lumen-state/src/editor/save_queue.rs
 2 crates/lumen-state/src/git/scm/scene_repo.rs
 2 crates/lumen-state/src/i18n/detect.rs
 1 crates/lumen-state/src/os.rs
