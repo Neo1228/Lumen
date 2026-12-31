@@ -55,6 +55,7 @@ pub(super) fn ask_once(
     approvals: ApprovalMode,
     new_session: bool,
 ) -> Result<AskAnswer, CliError> {
+    lumen_core::scratch::sweep_in_background();
     let mut state = state_with_data_dir(data_dir);
     state.set_external_polling(false);
     state.set_session_only_writer(true);

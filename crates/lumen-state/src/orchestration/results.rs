@@ -198,8 +198,9 @@ impl State {
             return;
         }
         let run = run.clone();
-        let thread =
-            std::thread::spawn(move || combined_preview(&run).map_err(|err| err.to_string()));
+        let thread = lumen_core::jobs::spawn_counted(move || {
+            combined_preview(&run).map_err(|err| err.to_string())
+        });
         self.fleet.orchestration.results.preview_job = Some((key, thread));
     }
 
@@ -331,7 +332,7 @@ impl State {
         }
         let id = run.meta.id.clone();
         let dir = self.data_dir().to_path_buf();
-        let thread = std::thread::spawn(move || {
+        let thread = lumen_core::jobs::spawn_counted(move || {
             if reverse {
                 undo(&dir, &id)
             } else {

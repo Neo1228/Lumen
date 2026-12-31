@@ -11,11 +11,9 @@ cd "$ROOT"
 . "$ROOT/scripts/lib.sh"
 
 MODE=default
-CLEAN_TEMP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --static) MODE=static ;;
-    --clean-temp) CLEAN_TEMP=1 ;;
     *) echo "ui_guards: unknown flag: $1" >&2; exit 2 ;;
   esac
   shift
@@ -40,35 +38,6 @@ step "orphaned test processes of this checkout"
 case "$(uname -s)" in
   Linux | Darwin) scripts/ci/host_guard.sh --strays || fail "orphaned test process still running" ;;
 esac
-
-step "disk hygiene (Chrome code_sign_clone)"
-if [ "$(uname)" = Darwin ] && [ -d /private/var/folders ]; then
-  chrome_running=0
-  if pgrep -x "Google Chrome" >/dev/null 2>&1 || pgrep -x "Google Chrome Helper" >/dev/null 2>&1; then
-    chrome_running=1
-  fi
-  # macOS keeps the clones under the per-user `X` folder (older releases used `T`). Each launch of
-  # a headless test Chrome adds a `code_sign_clone.*` subfolder; one younger than 30 minutes may
-  # belong to a running Chrome, so only older ones are removed, and Chrome itself is never stopped.
-  while IFS= read -r tdir; do
-    clone="$tdir/com.google.Chrome.code_sign_clone"
-    [ -d "$clone" ] || continue
-    size_kb=$(du -sk "$clone" 2>/dev/null | awk '{print $1}')
-    size_kb=${size_kb:-0}
-    if [ "$size_kb" -gt 2097152 ]; then
-      size_h=$(du -sh "$clone" 2>/dev/null | awk '{print $1}')
-      if [ "$CLEAN_TEMP" = 1 ]; then
-        find "$clone" -mindepth 1 -maxdepth 1 -type d -name 'code_sign_clone.*' -mmin +30 \
-          -exec rm -rf {} + 2>/dev/null || true
-        echo "ui_guards: removed Chrome code_sign_clone folders older than 30 minutes (was ${size_h}): $clone"
-      elif [ "$chrome_running" = 1 ]; then
-        echo "ui_guards: warning: Chrome code_sign_clone is ${size_h} while Chrome is running: $clone (run with --clean-temp)" >&2
-      else
-        fail "Chrome code_sign_clone is ${size_h} with no Chrome running: $clone (run with --clean-temp)"
-      fi
-    fi
-  done < <(find /private/var/folders -maxdepth 3 -type d \( -name T -o -name X \) 2>/dev/null)
-fi
 
 step "no new blocking calls in lumen-state (UI-thread ratchet)"
 scripts/ci/ui_thread_guard.sh || fail "ui_thread_guard: new blocking call in crates/lumen-state"

@@ -97,6 +97,13 @@ pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result
     let rest = &args[1..];
     // Runs driven from here can use `kind: provider` agents and record their turns.
     lumen_state::State::install_host_services();
+    // These may stay for as long as a run takes; the others only pass a message on.
+    if matches!(
+        verb,
+        "run" | "drive" | "tick" | "dispatch" | "recover" | "wait" | "serve" | "mcp"
+    ) {
+        lumen_core::scratch::sweep_in_background();
+    }
     match verb {
         "start" => cmd_start(rest, &dir, false),
         "run" | "drive" => cmd_start(rest, &dir, true),

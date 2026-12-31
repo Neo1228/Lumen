@@ -27,7 +27,7 @@ cargo test --doc --workspace
 
 ## Preflight
 
-`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names). Before the long steps it runs `scripts/ci/prune_build.sh`, which drops incremental caches and older build hash folders; the test step stops when less than 30 GB are free, and the tests run under a temp root it removes afterwards. `scripts/clean_artifacts.sh` lists, and with `--apply` removes, the build folders of all worktrees that nothing uses. `scripts/ci/ui_guards.sh --clean-temp` removes Chrome code-signing clones older than 30 minutes.
+`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names). Before the long steps it runs `scripts/ci/prune_build.sh`, which drops incremental caches and older build hash folders; the test step stops when less than 30 GB are free, and the tests run under a temp root it removes afterwards. `scripts/clean_artifacts.sh` lists, and with `--apply` removes, the build folders of all worktrees that nothing uses.
 
 | Step | Stands in for |
 | --- | --- |
@@ -216,7 +216,7 @@ Pull requests have five required checks. Four run on Linux: `fmt`, `clippy` (wit
 
 The `portability` step and the `fmt` job run the tests of the CI scripts themselves (`scripts/ci/*_test.py`).
 
-macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night the tests of all crates run on all three systems, joined by the `nightly-tests` check; the `fit_*` sweeps run on macOS only. The other text-fit suites can fail on macOS only and render nothing elsewhere, except that `layout_geometry` renders every scene in English and Korean on Linux and Windows at night to catch crashes. The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night the tests of all crates run on all three systems, joined by the `nightly-tests` check; the `fit_*` sweeps run on macOS only. The other text-fit suites report their findings on macOS only. `ko_coverage` still renders every scene in Korean on every system, so a crash on Korean text fails any run; `layout_geometry` renders outside macOS only at night (English and Korean, `LUMEN_LAYOUT_REPORT`). The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
 
 ### After a run
 

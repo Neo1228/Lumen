@@ -14,8 +14,9 @@ use crate::State;
 use crate::model::Session;
 use crate::types::PickerKind;
 
-/// Waits for this process's job threads when a `State` under test goes: its folder goes next, and
-/// nothing may still be writing into it. The app does not wait, so that quitting stays immediate.
+/// Waits for this process's jobs and counted threads when a `State` under test goes: its folder
+/// goes next, and nothing may still be writing into it. The app does not wait, so that quitting
+/// stays immediate.
 #[derive(Debug, Default)]
 pub(crate) struct JobsEnd {
     leave_running: bool,
@@ -31,10 +32,8 @@ impl State {
 impl Drop for JobsEnd {
     fn drop(&mut self) {
         if !self.leave_running && !std::thread::panicking() {
-            assert!(
-                lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING),
-                "a job still runs after its State went"
-            );
+            let ended = lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING);
+            assert!(ended.is_ok(), "after its State went: {ended:?}");
         }
     }
 }
