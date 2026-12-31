@@ -245,16 +245,35 @@ impl State {
         }
     }
 
-    /// The app is closing on purpose: the agents its drivers have running count against no
-    /// task when they are gone.
-    pub(crate) fn orchestration_note_quit(&self) {
-        let store = Store::new(self.data_dir());
-        for (run_id, driver) in &self.fleet.orchestration.drivers {
-            if !driver.settles {
-                // Without the note the next driver only counts one interruption.
-                let _ = store.note_quit(run_id);
-            }
+    /// The app is closing on purpose: end the agents, reviewers, gate commands and planner it
+    /// started, so that none works on unseen. Returns at once;
+    /// [`State::orchestration_quit_done`] waits for them.
+    pub(crate) fn orchestration_quit(&mut self) {
+        let ui = &self.fleet.orchestration;
+        let idle = ui.drivers.is_empty()
+            && !ui.start.busy()
+            && lumen_orchestration::quit::running(self.data_dir()) == 0;
+        if ui.quit.is_none() && !idle {
+            self.fleet.orchestration.quit = Some(lumen_orchestration::quit::begin(self.data_dir()));
         }
+    }
+
+    /// Wait until what [`State::orchestration_quit`] ends is gone: a few seconds at most.
+    pub(crate) fn orchestration_quit_done(&mut self) {
+        if let Some(quit) = self.fleet.orchestration.quit.take() {
+            quit.wait();
+        }
+    }
+
+    /// The line of the quit question about orchestration agents still at work.
+    pub(crate) fn orchestration_quit_warning(&self) -> Option<String> {
+        let n = lumen_orchestration::quit::running(self.data_dir());
+        (n > 0).then(|| {
+            lumen_i18n::tr_args(
+                "orchestration.quit.body",
+                &[("n", lumen_i18n::Arg::Usize(n))],
+            )
+        })
     }
 
     /// True while any orchestration work started by this app is in flight.

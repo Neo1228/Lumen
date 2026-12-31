@@ -56,7 +56,52 @@ fn wait_of(run: &Run) -> Option<PersonWait> {
     })
 }
 
+/// The tasks a resume would carry on: cut off, or ready for a driver that is not there.
+fn resume_of(run: &Run) -> Option<PersonWait> {
+    if run.state != RunState::Running || run.read_only {
+        return None;
+    }
+    let left: Vec<String> = run
+        .tasks
+        .iter()
+        .filter(|task| {
+            !task.state.is_terminal()
+                && (task.active_dispatch().is_some()
+                    || task.gate_run.is_some()
+                    || (task.state != TaskState::Pending
+                        && task.blocked.is_none()
+                        && !waits_for_person(run, task)))
+        })
+        .map(|task| task.id.clone())
+        .collect();
+    (!left.is_empty()).then(|| PersonWait {
+        run_id: run.meta.id.clone(),
+        repo: run.meta.repo.clone(),
+        budget: false,
+        tasks: left,
+    })
+}
+
 impl Store {
+    /// The run `run_id` if it stands still until somebody resumes it: nobody drives it and work
+    /// of it is left that waits for nothing else.
+    #[must_use]
+    pub fn resume_wait(&self, run_id: &str) -> Option<PersonWait> {
+        let wait = self.inspect_run(run_id, resume_of).ok().flatten()?;
+        (!self.driver_held(run_id)).then_some(wait)
+    }
+
+    /// Every run that stands still until somebody resumes it, newest first. It reads every
+    /// run: ask once, at a start.
+    #[must_use]
+    pub fn resume_waits(&self) -> Vec<PersonWait> {
+        self.list_run_ids()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|id| self.resume_wait(id))
+            .collect()
+    }
+
     /// The unfinished runs that wait for a person, newest first. Cheap to ask often.
     #[must_use]
     pub fn person_waits(&self) -> Vec<PersonWait> {

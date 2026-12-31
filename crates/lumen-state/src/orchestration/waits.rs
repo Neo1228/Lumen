@@ -32,16 +32,47 @@ impl State {
             .any(|(_, repo)| Path::new(repo) == path)
     }
 
+    /// At a start of the app: find the runs that stand still until somebody resumes them, so
+    /// that [`State::orchestration_note_waits`] tells them.
+    pub(crate) fn orchestration_find_unresumed(&mut self) {
+        self.fleet.orchestration.unresumed = Store::new(self.data_dir()).resume_waits();
+    }
+
     /// Look at what every run waits for. A new wait is told once, also across restarts; one
     /// that ended marks its entry read. True when anything changed.
     pub(crate) fn orchestration_note_waits(&mut self) -> bool {
-        let waits = Store::new(self.data_dir()).person_waits();
+        let store = Store::new(self.data_dir());
+        let mut waits: Vec<(PersonWait, &str)> = store
+            .person_waits()
+            .into_iter()
+            .map(|wait| {
+                let key = if wait.budget {
+                    "orchestration.waits.budget"
+                } else {
+                    "orchestration.waits.body"
+                };
+                (wait, key)
+            })
+            .collect();
+        // Those somebody has not carried on since the start.
+        let unresumed: Vec<PersonWait> = std::mem::take(&mut self.fleet.orchestration.unresumed)
+            .into_iter()
+            .filter(|run| !self.orchestration_driving(&run.run_id))
+            .filter(|run| !self.fleet.orchestration.resumes.contains_key(&run.run_id))
+            .filter_map(|run| store.resume_wait(&run.run_id))
+            .collect();
+        for run in &unresumed {
+            if !waits.iter().any(|(wait, _)| wait.run_id == run.run_id) {
+                waits.push((run.clone(), "orchestration.waits.resume"));
+            }
+        }
+        self.fleet.orchestration.unresumed = unresumed;
         let mut targets = Vec::new();
         let mut changed = false;
-        for wait in &waits {
+        for (wait, key) in &waits {
             let repo = wait.repo.as_deref().map(canonical).unwrap_or_default();
             let target = pane_target(&repo, &format!("{ORCHESTRATION_PANE}{}", wait.run_id));
-            changed |= self.orchestration_tell(wait, &repo, &target);
+            changed |= self.orchestration_tell(wait, key, &repo, &target);
             targets.push((target, repo));
         }
         if self.fleet.orchestration.results.waiting == targets {
@@ -64,13 +95,14 @@ impl State {
         true
     }
 
-    fn orchestration_tell(&mut self, wait: &PersonWait, repo: &str, target: &str) -> bool {
+    fn orchestration_tell(
+        &mut self,
+        wait: &PersonWait,
+        key: &str,
+        repo: &str,
+        target: &str,
+    ) -> bool {
         let tasks = wait.tasks.join(", ");
-        let key = if wait.budget {
-            "orchestration.waits.budget"
-        } else {
-            "orchestration.waits.body"
-        };
         let body = lumen_i18n::tr_args(key, &[("tasks", lumen_i18n::Arg::Str(&tasks))]);
         let told = self
             .attention

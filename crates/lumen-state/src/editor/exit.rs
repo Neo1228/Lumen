@@ -37,6 +37,7 @@ impl State {
         let lost = self.terminals_lost_on_quit();
         // The chat turn, its queued follow-ups and subagent runs all die with the process.
         let working = self.busy() || self.active_agents() > 0 || !self.chat.turn.queue.is_empty();
+        let orchestrating = self.orchestration_quit_warning();
         let unkept = self.unkept_reason().map(|reason| {
             tr_args(
                 "editor_files.quit.not_saved",
@@ -44,10 +45,10 @@ impl State {
             )
         });
         if dirty.is_empty() {
-            if lost == 0 && !working && unkept.is_none() {
+            if lost == 0 && !working && orchestrating.is_none() && unkept.is_none() {
                 return true;
             }
-            let title = if working {
+            let title = if working || orchestrating.is_some() {
                 "review_loop.quit.turn_title"
             } else if lost > 0 {
                 "editor_files.quit.busy_title"
@@ -65,6 +66,7 @@ impl State {
                     ));
                 }
             }
+            body.extend(orchestrating);
             if lost > 0 {
                 body.push(tr("editor_files.quit.busy_body"));
             }
@@ -98,6 +100,10 @@ impl State {
         if working {
             body.push(' ');
             body.push_str(&tr("editor_files.quit.running"));
+        }
+        if let Some(orchestrating) = orchestrating {
+            body.push(' ');
+            body.push_str(&orchestrating);
         }
         self.set_confirm(ConfirmState {
             kind: ConfirmKind::QuitUnsaved,
