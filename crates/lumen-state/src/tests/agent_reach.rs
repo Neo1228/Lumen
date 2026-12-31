@@ -272,10 +272,6 @@ fn through_another_host(token: &Arc<Mutex<Option<String>>>) -> (FakeHttp, FakeHt
     (server, other)
 }
 
-fn bare(server: &FakeHttp) -> String {
-    server.url().replace("http://", "")
-}
-
 #[test]
 fn a_sign_in_through_another_host_is_asked_about_until_the_hosts_are_known() {
     let token = Arc::new(Mutex::new(None));
@@ -286,15 +282,13 @@ fn a_sign_in_through_another_host_is_asked_about_until_the_hosts_are_known() {
     state.mcp_sign_in("tracker");
     wait_for(&mut state, asks);
     let body = state.confirm_state().unwrap().body.clone();
-    let (own, page) = (bare(&server), bare(&other));
     assert!(
-        body.contains(&format!("{own} signs in through {page}")),
+        body.starts_with(&format!("The access token will be sent to {url}. ")),
         "{body}"
     );
-    assert!(
-        body.contains(&format!("the sign-in code to {own}")),
-        "{body}"
-    );
+    let page = format!("Sign-in page: {}/", other.url());
+    assert!(body.contains(&page), "{body}");
+    assert!(!body.contains("issues the token"), "its own: {body}");
     assert!(state.mcp_opened_pages().is_empty(), "asked first");
     state.confirm_accept();
     // Such a server sends no `iss`, and the person let it.
@@ -318,7 +312,8 @@ fn a_sign_in_through_another_host_is_asked_about_until_the_hosts_are_known() {
     state.mcp_sign_in("tracker");
     wait_for(&mut state, asks);
     let body = state.confirm_state().unwrap().body.clone();
-    assert!(body.contains(&bare(&third)), "{body}");
+    let line = format!("issues the token: {}/token", third.url());
+    assert!(body.contains(&line), "{body}");
     state.confirm_cancel();
     wait_for(&mut state, |state| {
         state.mcp_auth("tracker") == McpAuth::NeedsSignIn

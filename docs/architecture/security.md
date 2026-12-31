@@ -118,11 +118,16 @@ The metadata of an MCP server says where a sign-in leads, so a hostile server ch
 
 - A token goes only to the server it was issued for. Metadata that names another server is refused (RFC 9728 section 3.3).
 - Token and registration requests follow no redirect. Every address and every redirect of a metadata document is resolved, checked and connected to as resolved. A server cannot name an address closer to this computer than its own.
-- The authorization server should name itself with `iss` in the redirect (RFC 9207). A wrong `iss` is refused, and so is a missing one that the metadata promised.
-- When any address of the sign-in (issuer, sign-in page, token or registration endpoint) is outside the server's origin and no `iss` is promised, Lumen asks before the browser opens. The question names the server, the host of the sign-in page and the host that gets the sign-in code. **Continue** is remembered in `<data dir>/tool-oauth-hosts.json` for that server and exactly those origins; any change asks again. **Cancel** registers nothing and sends nothing.
+- An address of the metadata is refused when its query already holds a parameter of the sign-in (`client_id`, `redirect_uri`, `response_type`, `scope`, `state`, `resource`, `request`, `request_uri`, `code_challenge*`), when its path has a `..`, or when it is longer than 2,000 characters.
+- The authorization server should name itself with `iss` in the redirect (RFC 9207). A wrong `iss` is refused, and so is a missing one that the metadata promised. A redirect that has `iss`, `code`, `state` or `error` twice is refused.
+- Lumen asks before the browser opens whenever an address of the sign-in (authorization server, sign-in page, token or registration endpoint) is not the server's own. Its own are those on its origin, when they lie below the server's path or the authorization server stands for the whole host (its identifier has no path). Another path of a shared host may belong to someone else. A promised `iss` does not matter here: it says who sent the code, not who may have the token.
+- The question lists each such address in full with what it is for, and names the server that gets the access token. **Continue** is remembered in `<data dir>/tool-oauth-hosts.json` for that server and exactly those addresses; any change asks again. **Cancel** registers nothing and sends nothing. An agent cannot approve addresses itself: the file is a [protected file](../guide/extensions.md#protected-files).
 - Without a person present such a sign-in is refused, with a message that says to approve it in the app.
 
-Remaining risk: a hostile server that keeps every address on its own origin is not asked about. Its page can forward the browser to an honest server, and when that server sends no `iss`, Lumen cannot tell and sends the code to the hostile one. The MCP specification accepts this. Behind a proxy, a name this computer cannot resolve is left to the proxy.
+Remaining risks:
+
+- A hostile server that keeps every address its own is not asked about. Its page can register a client at an honest authorization server and forward the browser there. When the honest server sends no `iss`, Lumen sends the code to the hostile one, which can exchange it. A promise of `iss` in the hostile metadata does not help, because the hostile server can put its own `iss` into the redirect address it registers. Only the honest server can close this, by sending `iss`: the redirect then has two, or the wrong one, and is refused. The MCP specification accepts this risk. What a person can do is read the consent page: it names the service that is about to give access.
+- An HTTP, `socks5h` or `socks4a` proxy looks names up itself, so Lumen cannot fix the address it checked, and a name this computer cannot resolve is left to the proxy. For `https` addresses the certificate still has to match the name. A `socks5` or `socks4` proxy is given the checked address.
 
 ### Secret files
 

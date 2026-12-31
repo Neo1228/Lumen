@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 use ureq::http::Uri;
 
-use crate::connector::net::{Http, Reply, is_proxied};
+use crate::connector::net::{Http, Reply, proxy_resolves};
 use crate::connector::validate_endpoint;
 
 /// Request timeout for discovery and token calls.
@@ -94,28 +94,16 @@ impl Place {
         Self::of(url.trim().split('#').next()?)
     }
 
-    /// The host, with its port when that is not the usual one.
-    pub(super) fn shown_host(&self) -> String {
-        match (self.scheme.as_str(), self.port) {
-            ("https", 443) | ("http", 80) => self.host.clone(),
-            (_, port) => format!("{}:{port}", self.host),
-        }
-    }
-
-    pub(super) fn origin(&self) -> String {
-        format!("{}://{}:{}", self.scheme, self.host, self.port)
+    /// Whether this address is `other` or lies below its path.
+    pub(super) fn is_below(&self, other: &Self) -> bool {
+        self.path
+            .strip_prefix(other.path.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     }
 
     pub(super) fn same_origin(&self, other: &Self) -> bool {
         (&self.scheme, &self.host, self.port) == (&other.scheme, &other.host, other.port)
     }
-}
-
-/// Whether two URLs have one origin; `false` when either is no URL.
-pub(super) fn same_origin(one: &str, other: &str) -> bool {
-    Place::of(one)
-        .zip(Place::of(other))
-        .is_some_and(|(one, other)| one.same_origin(&other))
 }
 
 /// Who turns a host name into addresses.
@@ -170,7 +158,7 @@ impl Reach {
         let server = Place::of_server(server_url).ok_or_else(|| cannot_find(server_url))?;
         let names = Names::System;
         let addrs = names.lookup(&server.host, server.port);
-        if addrs.is_empty() && !server_url.parse().is_ok_and(|uri| is_proxied(&uri)) {
+        if addrs.is_empty() && !server_url.parse().is_ok_and(|uri| proxy_resolves(&uri)) {
             return Err(cannot_find(&server.host));
         }
         // The least of them: a hostile name may add a local address to its public one.
@@ -200,7 +188,7 @@ impl Reach {
             return Err(format!("{TOO_NEAR}{}", place.host));
         }
         // Behind a proxy this computer may be unable to resolve names; the proxy does it.
-        if addrs.is_empty() && !is_proxied(&uri) {
+        if addrs.is_empty() && !proxy_resolves(&uri) {
             return Err(cannot_find(&place.host));
         }
         Ok((uri, addrs))

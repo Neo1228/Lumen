@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::Duration;
 
-use lumen_bots::tool_oauth::{self, PendingSignIn, SignInHosts};
+use lumen_bots::tool_oauth::{self, AddressRole, PendingSignIn, SignInHosts};
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::timeutil::now_secs;
 use lumen_integrations::oauth::{Loopback, Pkce};
@@ -23,8 +23,8 @@ use lumen_i18n::Arg;
 /// How long the browser sign-in may take.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Longest host name shown: more is no host name (RFC 1035).
-const MAX_HOST_CHARS: usize = 253;
+/// Longest address shown. Longer ones are refused before anybody is asked.
+const MAX_ADDRESS_CHARS: usize = 2_000;
 
 /// Where one server stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -331,20 +331,36 @@ impl State {
             .is_some_and(|confirm| matches!(confirm.kind, ConfirmKind::McpSignInHosts))
     }
 
-    /// Ask whether the sign-in of `server` may go on to the other hosts.
-    pub(crate) fn ask_mcp_hosts(&mut self, server: &str, authorization: &str, token: &str) {
-        let shown = |host: &str| foreign_line(host, MAX_HOST_CHARS);
+    /// Ask whether the sign-in of `server` may go on to the addresses in `outside`. Where the
+    /// token goes comes first: it stays in view however long the addresses are.
+    pub(crate) fn ask_mcp_hosts(&mut self, server: &str, outside: &[(AddressRole, String)]) {
+        let shown = |address: &str| foreign_line(address, MAX_ADDRESS_CHARS);
+        let server = shown(server);
+        let mut body = vec![
+            lumen_i18n::tr_args(
+                "chat_agents.mcp.hosts_body",
+                &[("server", Arg::Str(&server))],
+            ),
+            String::new(),
+        ];
+        for (role, address) in outside {
+            let role = match role {
+                AddressRole::Issuer => "chat_agents.mcp.hosts_issuer",
+                AddressRole::SignInPage => "chat_agents.mcp.hosts_page",
+                AddressRole::Token => "chat_agents.mcp.hosts_token",
+                AddressRole::Registration => "chat_agents.mcp.hosts_registration",
+            };
+            body.push(lumen_i18n::tr_args(
+                role,
+                &[("address", Arg::Str(&shown(address)))],
+            ));
+        }
+        body.push(String::new());
+        body.push(lumen_i18n::tr("chat_agents.mcp.hosts_advice"));
         self.set_confirm(ConfirmState {
             kind: ConfirmKind::McpSignInHosts,
             title: lumen_i18n::tr("chat_agents.mcp.hosts_title"),
-            body: lumen_i18n::tr_args(
-                "chat_agents.mcp.hosts_body",
-                &[
-                    ("server", Arg::Str(&shown(server))),
-                    ("authorization", Arg::Str(&shown(authorization))),
-                    ("token", Arg::Str(&shown(token))),
-                ],
-            ),
+            body: body.join("\n"),
             confirm_label: lumen_i18n::tr("chat_agents.mcp.hosts_continue"),
             destructive: false,
             input: None,
@@ -380,7 +396,7 @@ impl State {
             Question::Waiting(waiting) if free => {
                 let hosts = waiting.hosts.clone();
                 sign_in.question = Question::Shown(waiting);
-                self.ask_mcp_hosts(&hosts.server, &hosts.authorization, &hosts.token);
+                self.ask_mcp_hosts(&hosts.server, &hosts.outside);
                 true
             }
             Question::Shown(_) if !asked => {

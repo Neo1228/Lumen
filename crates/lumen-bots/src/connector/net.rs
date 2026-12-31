@@ -10,8 +10,10 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use serde_json::Value;
-use ureq::config::ConfigBuilder;
+use ureq::config::{Config, ConfigBuilder};
 use ureq::typestate::AgentScope;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::NextTimeout;
 
 /// Largest response body a connector reads.
 const BODY_CAP: u64 = 4 * 1024 * 1024;
@@ -137,12 +139,45 @@ fn config(timeout: Duration) -> ConfigBuilder<AgentScope> {
         .timeout_connect(Some(Duration::from_secs(10)))
 }
 
-/// Whether a proxy carries requests to `uri`, and so finds its address itself.
-pub(crate) fn is_proxied(uri: &ureq::http::Uri) -> bool {
+/// Whether a proxy carries requests to `uri` and looks its name up itself, so the address this
+/// computer finds for it is not the one connected to.
+pub(crate) fn proxy_resolves(uri: &ureq::http::Uri) -> bool {
     config(Duration::ZERO)
         .build()
         .proxy()
-        .is_some_and(|proxy| !proxy.is_no_proxy(uri))
+        .is_some_and(|proxy| !proxy.is_no_proxy(uri) && !proxy.resolve_target())
+}
+
+fn host_and_port(uri: &ureq::http::Uri) -> Option<(String, u16)> {
+    let port = uri
+        .port_u16()
+        .or_else(|| (uri.scheme_str() == Some("http")).then_some(80))
+        .unwrap_or(443);
+    Some((uri.host()?.to_ascii_lowercase(), port))
+}
+
+/// Answers for one target with the addresses that were checked. Any other name is that of a
+/// proxy the person set up, which is looked up as usual.
+#[derive(Debug)]
+struct TargetResolver {
+    target: Option<(String, u16)>,
+    checked: PinnedResolver,
+    others: DefaultResolver,
+}
+
+impl Resolver for TargetResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        if host_and_port(uri) == self.target {
+            self.checked.resolve(uri, config, timeout)
+        } else {
+            self.others.resolve(uri, config, timeout)
+        }
+    }
 }
 
 impl Http {
@@ -152,14 +187,19 @@ impl Http {
         }
     }
 
-    /// A client for `uri` alone that follows no redirect and connects only to `addrs`, unless a
-    /// proxy carries the request.
+    /// A client for `uri` alone that follows no redirect and connects only to `addrs`, through a
+    /// proxy too, unless that looks the name up itself.
     pub(crate) fn pinned(timeout: Duration, uri: &ureq::http::Uri, addrs: Vec<SocketAddr>) -> Self {
         let config = config(timeout).max_redirects(0).build();
-        let agent = if is_proxied(uri) {
+        let agent = if proxy_resolves(uri) {
             net_tls::agent(config)
         } else {
-            net_tls::agent_with_resolver(config, PinnedResolver { addrs })
+            let resolver = TargetResolver {
+                target: host_and_port(uri),
+                checked: PinnedResolver { addrs },
+                others: DefaultResolver::default(),
+            };
+            net_tls::agent_with_resolver(config, resolver)
         };
         Self { agent }
     }
@@ -331,6 +371,8 @@ pub(crate) fn with_rate_limit_retry<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
 
     #[test]
     fn redaction_removes_every_copy_of_a_secret() {
@@ -362,6 +404,67 @@ mod tests {
         assert!(validate_socket_url("wss://slack.com.evil.net/x", &slack).is_err());
         assert!(validate_socket_url("ws://wss.slack.com/x", &slack).is_err());
         assert!(validate_socket_url("ws://127.0.0.1:4000/x", &slack).is_ok());
+    }
+
+    /// Accept one SOCKS5 connection, answer the request sent through it, and return the address
+    /// kind and bytes the client asked for.
+    fn socks5_once(listener: &TcpListener) -> (u8, Vec<u8>) {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut take = |count: usize| {
+            let mut bytes = vec![0_u8; count];
+            stream.read_exact(&mut bytes).expect("read");
+            bytes
+        };
+        let methods = take(2)[1];
+        take(usize::from(methods));
+        stream.write_all(&[5, 0]).expect("no password");
+        let mut take = |count: usize| {
+            let mut bytes = vec![0_u8; count];
+            stream.read_exact(&mut bytes).expect("read");
+            bytes
+        };
+        let kind = take(4)[3];
+        let length = match kind {
+            1 => 4,
+            4 => 16,
+            _ => usize::from(take(1)[0]),
+        };
+        let address = take(length);
+        take(2);
+        stream
+            .write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+            .expect("connected");
+        let _ = lumen_common::testutil::read_http_request(&mut stream);
+        let reply = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+        stream.write_all(reply.as_bytes()).expect("reply");
+        (kind, address)
+    }
+
+    /// The name resolves nowhere, so only the checked address can be the one asked for.
+    #[test]
+    fn a_proxy_that_is_given_addresses_gets_the_checked_one() {
+        let uri = "http://target.invalid/x".parse().expect("uri");
+        let checked: SocketAddr = "203.0.113.7:80".parse().expect("address");
+        let through = |scheme: &str| {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let port = listener.local_addr().expect("address").port();
+            // A proxy by name: its own address is looked up, not taken from the target.
+            lumen_common::net_proxy::configure(&format!("{scheme}://localhost:{port}"), "")
+                .expect("proxy");
+            let proxy = std::thread::spawn(move || socks5_once(&listener));
+            let reply = Http::pinned(Duration::from_secs(30), &uri, vec![checked]).get(
+                "http://target.invalid/x",
+                &[],
+                &[],
+            );
+            let resolves = proxy_resolves(&uri);
+            lumen_common::net_proxy::configure("", "").expect("clear");
+            assert_eq!(reply.expect("reply").status, 200, "{scheme}");
+            (resolves, proxy.join().expect("proxy"))
+        };
+        assert_eq!(through("socks5"), (false, (1, vec![203, 0, 113, 7])));
+        // This one looks the name up itself: what is left is written down in the security page.
+        assert_eq!(through("socks5h"), (true, (3, b"target.invalid".to_vec())));
     }
 
     #[test]

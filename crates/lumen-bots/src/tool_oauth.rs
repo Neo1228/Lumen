@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use lumen_common::percent::encode;
+use lumen_common::percent::{decode_lossy, encode};
 use serde_json::{Value, json};
 
 use crate::connector::net::{MAX_RETRY_WAIT, Reply};
@@ -17,7 +17,7 @@ mod hosts;
 mod reach;
 mod records;
 
-pub use hosts::{PendingSignIn, SignInHosts, approve_hosts, prepare};
+pub use hosts::{AddressRole, PendingSignIn, SignInHosts, approve_hosts, prepare};
 
 pub use records::{
     OAUTH_FILE, ToolOAuthRecord, forget, load_records, refresh_record, save_record, usable_token,
@@ -47,6 +47,9 @@ const REDIRECTED: &str =
 const SHOWN_CHARS: usize = 300;
 /// Longest scope list asked for: it goes into the address the browser opens.
 const MAX_SCOPE_CHARS: usize = 4_000;
+const UNUSABLE: &str = "the authorization server sent an unusable ";
+/// Longest address of the metadata: a person may have to read it.
+const MAX_ENDPOINT_BYTES: usize = 2_000;
 /// Largest client id, client secret or token.
 const MAX_CREDENTIAL_BYTES: usize = 64 * 1024;
 
@@ -245,16 +248,14 @@ pub fn is_refusal(reason: &str) -> bool {
     reason.ends_with(NO_PKCE)
         || reason.starts_with(OTHER_RESOURCE)
         || reason.starts_with(reach::TOO_NEAR)
+        || reason.starts_with(UNUSABLE)
 }
 
 /// Whether a token for `resource` may go to `server_url`: they have one origin, and the
 /// resource's path is the server's own or one above it.
 fn covers(resource: &Place, server: &Place) -> bool {
     resource.same_origin(server)
-        && server
-            .path
-            .strip_prefix(resource.path.as_str())
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        && server.is_below(resource)
         && (resource.query.is_none() || resource.query == server.query)
 }
 
@@ -369,11 +370,21 @@ fn discover_within(reach: &Reach, server_url: &str) -> Result<Discovery, String>
     }
     let registration_endpoint =
         Some(str_of(&auth, "registration_endpoint")).filter(|url| !url.is_empty());
-    for endpoint in [&authorization_endpoint, &token_endpoint]
-        .into_iter()
-        .chain(&registration_endpoint)
-    {
-        reach.check(endpoint)?;
+    for (key, address) in [
+        ("issuer", &issuer),
+        ("authorization_endpoint", &authorization_endpoint),
+        ("token_endpoint", &token_endpoint),
+    ]
+    .into_iter()
+    .chain(
+        registration_endpoint
+            .iter()
+            .map(|url| ("registration_endpoint", url)),
+    ) {
+        reach.check(address)?;
+        if !is_usable_endpoint(address) {
+            return Err(unusable(key));
+        }
     }
     let code_challenge_methods = strings_of(&auth, "code_challenge_methods_supported");
     // An absent list means no PKCE: the client must not go on.
@@ -421,8 +432,44 @@ fn credential(reply: &Value, key: &str) -> Result<Option<String>, String> {
     if sendable && text.len() <= MAX_CREDENTIAL_BYTES {
         Ok(Some(text))
     } else {
-        Err(format!("the authorization server sent an unusable {key}"))
+        Err(unusable(key))
     }
+}
+
+fn unusable(key: &str) -> String {
+    format!("{UNUSABLE}{key}")
+}
+
+/// Whether an address of the metadata can be used as it is shown. A person reads it whole, so it
+/// is bounded and leads where it says, without `..`. A parameter Lumen sends itself must not be
+/// in its query already: a server may take the first of two (RFC 6749 section 3.1 forbids both).
+fn is_usable_endpoint(url: &str) -> bool {
+    const OWN: [&str; 8] = [
+        "client_id",
+        "redirect_uri",
+        "request",
+        "request_uri",
+        "resource",
+        "response_type",
+        "scope",
+        "state",
+    ];
+    let Some(place) = Place::of(url).filter(|_| url.len() <= MAX_ENDPOINT_BYTES) else {
+        return false;
+    };
+    let path = decode_lossy(&place.path, false);
+    let query = place.query.unwrap_or_default();
+    let planted = query.split(['&', ';']).any(|pair| {
+        let name = decode_lossy(pair.split('=').next().unwrap_or_default(), true);
+        // `state[]` and `state` are one parameter to some servers.
+        let name = name.split('[').next().unwrap_or_default();
+        let name = name.trim().to_ascii_lowercase();
+        OWN.contains(&name.as_str()) || name.starts_with("code_challenge")
+    });
+    !planted
+        && !path
+            .split(['/', '\\'])
+            .any(|part| part == "." || part == "..")
 }
 
 /// Register a public PKCE client at `discovery.registration_endpoint` (RFC 7591).

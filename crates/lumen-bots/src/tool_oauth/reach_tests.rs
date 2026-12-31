@@ -145,6 +145,12 @@ fn a_redirect_target_is_read_from_the_current_address() {
     assert_eq!(redirected("https://a.test", ""), None);
 }
 
+fn same_origin(one: &str, other: &str) -> bool {
+    Place::of(one)
+        .zip(Place::of(other))
+        .is_some_and(|(one, other)| one.same_origin(&other))
+}
+
 #[test]
 fn an_origin_is_scheme_host_and_port() {
     assert!(same_origin("https://A.test/x", "https://a.test:443/y"));
