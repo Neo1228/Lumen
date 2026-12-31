@@ -69,7 +69,6 @@ jobs:
       - name: Every file a test reads is an input of the test plan
         run: |
           scripts/ci/test_plan.py check
-          python3 scripts/ci/workspace_cache_test.py
 
   # Clippy, rustdoc and the documentation link check share one job and one target cache.
   # On documentation-only PRs only the static guards run, which include the link check.

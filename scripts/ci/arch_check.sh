@@ -3,7 +3,9 @@
 #   1. forbidden dependency directions between the workspace packages (every dependency kind);
 #   2. docs/architecture/crates.md draws exactly the normal dependency edges in its mermaid
 #      graphs, and states the real number of workspace members;
-#   3. no state library reaches a package it is denied (DENY below).
+#   3. no state library reaches a package it is denied (DENY below);
+#   4. no build that ships enables `test-support`: that feature compiles test switches, such as the
+#      one that skips the flush to disk.
 #
 #   scripts/ci/arch_check.sh
 set -euo pipefail
@@ -17,7 +19,8 @@ graph="$(printf '%s' "$metadata" | python3 -c '
 import json, sys
 print(json.dumps([
     [p["name"], p["manifest_path"].replace("\\", "/"),
-     [[d["name"], d["kind"] or "normal"] for d in p["dependencies"] if d.get("path")]]
+     [[d["name"], d["kind"] or "normal", d["features"]] for d in p["dependencies"] if d.get("path")],
+     p["features"]]
     for p in json.load(sys.stdin)["packages"]
 ]))')"
 
@@ -26,8 +29,8 @@ import json, os, re, sys
 from pathlib import Path
 
 packages = json.loads(os.environ["GRAPH"])
-names = {name for name, _, _ in packages}
-apps = {name for name, manifest, _ in packages if manifest.rsplit("/", 3)[-3] == "apps"}
+names = {name for name, *_ in packages}
+apps = {name for name, manifest, *_ in packages if manifest.rsplit("/", 3)[-3] == "apps"}
 
 # Only these may depend on lumen-state: it sits below them and above everything else.
 ABOVE_STATE = {"lumen-cli"} | apps
@@ -36,8 +39,14 @@ LEAVES = {"lumen-common": set(), "lumen-input": set(), "lumen-i18n": set(), "lum
 
 errors = []
 edges = set()
-for name, _, deps in packages:
-    for dep, kind in deps:
+for name, _, deps, features in packages:
+    for dep, kind, enabled in deps:
+        if kind != "dev" and "test-support" in enabled:
+            errors.append(f"forbidden: {name} -> {dep} ({kind}) enables test-support outside tests")
+    for feature, enables in features.items():
+        if feature != "test-support" and any("test-support" in entry for entry in enables):
+            errors.append(f"forbidden: feature {feature} of {name} enables test-support")
+    for dep, kind, _ in deps:
         if dep not in names or dep == name:
             continue
         if kind == "normal":
@@ -61,12 +70,12 @@ DENY = {
     },
 }
 normal = {}
-for name, _, deps in packages:
-    normal[name] = {dep for dep, kind in deps if kind == "normal" and dep in names}
-for name, _, deps in packages:
+for name, _, deps, _ in packages:
+    normal[name] = {dep for dep, kind, _ in deps if kind == "normal" and dep in names}
+for name, _, deps, _ in packages:
     if name not in DENY:
         continue
-    reached = {dep: name for dep, kind in deps if kind != "normal" and dep in names}
+    reached = {dep: name for dep, kind, _ in deps if kind != "normal" and dep in names}
     queue = [name]
     for current in queue:
         for dep in sorted(normal[current]):

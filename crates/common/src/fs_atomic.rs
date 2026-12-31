@@ -132,6 +132,7 @@ static SKIP_FLUSH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// Test builds only: from now on [`sync_file`] and the directory flush after a rename return at
 /// once in this process. For tests that never depend on what survives a power cut; the temporary
 /// file, its permissions, the rename and every other error path stay. Off until called.
+/// `scripts/ci/arch_check.sh` keeps the feature out of builds that ship.
 #[cfg(any(test, feature = "test-support"))]
 pub fn skip_flush_for_tests() {
     SKIP_FLUSH.store(true, Ordering::Relaxed);
@@ -322,52 +323,6 @@ mod tests {
         assert!(broken.is_err());
     }
     use crate::testutil::TestDir;
-
-    /// `test-support` compiles [`skip_flush_for_tests`], so no build that ships may reach it: it is
-    /// enabled by dev-dependencies only, and forwarded only by another `test-support` feature.
-    #[test]
-    fn no_shipped_dependency_enables_test_support() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut manifests = vec![root.join("Cargo.toml")];
-        for group in ["apps", "crates"] {
-            for entry in std::fs::read_dir(root.join(group)).unwrap() {
-                let manifest = entry.unwrap().path().join("Cargo.toml");
-                if manifest.is_file() {
-                    manifests.push(manifest);
-                }
-            }
-        }
-        assert!(manifests.len() > 20, "{} manifests", manifests.len());
-        for manifest in manifests {
-            let text = std::fs::read_to_string(&manifest).unwrap();
-            let (mut section, mut key) = ("", "");
-            for line in text.lines().map(str::trim) {
-                if line.starts_with('#') {
-                    continue;
-                }
-                if line.starts_with('[') {
-                    section = line;
-                    continue;
-                }
-                if let Some((name, _)) = line.split_once('=') {
-                    key = name.trim();
-                }
-                if !line.contains("test-support") {
-                    continue;
-                }
-                let allowed = if section == "[features]" {
-                    key == "test-support" || !line.contains("/test-support")
-                } else {
-                    section.contains("dev-dependencies")
-                };
-                assert!(
-                    allowed,
-                    "{}: {section} enables test-support: {line}",
-                    manifest.display()
-                );
-            }
-        }
-    }
 
     #[test]
     fn a_failed_replacement_names_its_step() {

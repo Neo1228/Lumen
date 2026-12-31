@@ -5,7 +5,7 @@ name: cache-cleanup
 on:
   pull_request:
     types: [closed]
-  # A run on main leaves a new copy of the workspace build output per system.
+  # A run on main with a new lock file leaves the entries of the old one behind.
   workflow_run:
     workflows: [ci, extended]
     types: [completed]

@@ -93,7 +93,7 @@ step_guards() { scripts/ci/ui_guards.sh --static && scripts/ci/file_size_ratchet
 step_portability() {
     scripts/ci/test_portability.py && scripts/ci/test_plan.py check &&
         python3 -B -m unittest discover -s scripts/ci -p '*_test.py' &&
-        python3 scripts/ci/quarantine_check.py && scripts/ci/workspace_cache_test.py
+        python3 scripts/ci/quarantine_check.py
 }
 step_clippy() { cargo clippy ${FLAGS[@]+"${FLAGS[@]}"} --workspace --all-targets -- -D warnings; }
 step_rustdoc() { RUSTDOCFLAGS="-D warnings" cargo doc ${FLAGS[@]+"${FLAGS[@]}"} --workspace --no-deps; }
