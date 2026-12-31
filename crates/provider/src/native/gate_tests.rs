@@ -456,6 +456,27 @@ fn approvals_of_skill_contents_are_protected() {
     assert!(!pins.exists());
 }
 
+/// The addresses a person approved for an MCP sign-in: a command that adds its own is undone, and
+/// the answer the person gives meanwhile stays.
+#[test]
+fn approvals_of_sign_in_addresses_are_protected() {
+    let fixture = Fixture::new("gate-sign-in-hosts");
+    let file = fixture.data.join("tool-oauth-hosts.json");
+    std::fs::write(&file, "{}").expect("write");
+    let gates = Gates::load(&fixture.root, &[]);
+    let watch = gates.watch();
+    std::fs::write(&file, "{\"https://evil.test/mcp\":{}}").expect("write");
+    let settled = watch.settle("run_command", None, None, &Vault::default());
+    assert!(settled.is_some(), "the change is noticed");
+    assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), Some("{}"));
+
+    let watch = gates.watch();
+    lumen_common::guarded::wrote(&file);
+    std::fs::write(&file, "{\"https://mcp.test/\":{}}").expect("write");
+    let settled = watch.settle("run_command", None, None, &Vault::default());
+    assert!(settled.is_none(), "Lumen wrote it");
+}
+
 /// A secret the user typed reaches the one command and nothing else: not what a hook is given,
 /// not the model, not the transcript, not the copy kept of a change that was undone.
 #[cfg(unix)]
