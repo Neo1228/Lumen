@@ -31,6 +31,7 @@
 - Fingerprint: manifest SHA-256 plus the rest of the plugin directory, plus the repository path for repository plugins.
 - Trust and enabling are separate. Only active plugins contribute command aliases, hooks, and MCP servers.
 - The consent for a format-2 plugin that declares `on_pre_tool_use` names that ability. While it stands, a plugin that changed or disappeared refuses every call it would judge; a repository plugin of the same id does not hide it.
+- Such a plugin that is not there to answer refuses the call; `onError: pass` covers only an answer that is none. It judges what an agent does through its tool calls. The limit is the user's own account: an unconfined agent in a terminal, a command while the sandbox is off, and any command on Windows run with the same rights as Lumen, and can change its files, end or replace its processes, and so get around the plugin.
 - Manage with `/plugin trust|enable|disable|reload`.
 
 ## Tool approval
@@ -54,7 +55,7 @@ Which code decides each call, and the planned consolidation: [tool-call policy](
 
 `lumen_common::sandbox` confines agent-run shell commands when the user chooses a level; it is off by default. See the [user guide](../guide/agent-chat.md#command-sandbox) for levels and the per-system matrix.
 
-- Mechanisms are helper programs (`/usr/bin/sandbox-exec`; `bwrap` from system folders only, never `PATH`), so no `unsafe` code is involved. A level that cannot be enforced refuses the command.
+- Mechanisms are helper programs (`/usr/bin/sandbox-exec`; `bwrap` from system folders only, never `PATH`, for plugins too), so no `unsafe` code is involved. A level that cannot be enforced refuses the command.
 - The macOS profile denies by default. Writable: the workspace, temporary folders and Lumen's scratch folders. Denied again afterwards: credential paths, the data folder, `.git/config` and `.git/hooks`.
 - The scratch folders (`lumen_common::scratch`) have random names, are made with mode `0700` and never reused when they exist. A command without one does not run. A lock file beside each says that its owner runs; the sweep at the start removes only folders of this user whose lock is free.
 - A linked worktree's shared git directory becomes writable only when it links back to the workspace and owns the named `worktrees` entry, so a rewritten `.git` file opens nothing.
