@@ -636,7 +636,6 @@ impl State {
     }
 
     /// Drop a pending conflict and keep listening for another chord.
-    #[cfg(test)]
     pub fn dismiss_shortcut_conflict(&mut self) {
         self.app.keys.conflict = None;
     }
