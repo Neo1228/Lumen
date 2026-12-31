@@ -31,6 +31,7 @@ impl Turn<'_> {
             self.replaying = false;
             match attempt {
                 Ok(result) => {
+                    self.config = result["configOptions"].clone();
                     if self.screens {
                         self.session_info = result;
                     }
@@ -84,6 +85,7 @@ impl Turn<'_> {
             .ok_or_else(|| ProviderError::Other(format!("{} returned no sessionId", self.label)))?
             .to_string();
         report_session_models(&self.request.provider, &result);
+        self.config = result["configOptions"].clone();
         self.session_info = result;
         Ok((id, false))
     }
@@ -155,7 +157,7 @@ impl Turn<'_> {
         }
         self.apply_permission_config(session_id)?;
         let model = self.request.model.trim();
-        if !model.is_empty() && model != "default" {
+        if !model.is_empty() && model != "default" && !self.apply_model_option(session_id, model)? {
             let current = self
                 .session_info
                 .pointer("/models/currentModelId")
@@ -176,6 +178,7 @@ impl Turn<'_> {
                 )?;
             }
         }
+        self.apply_speed_option(session_id)?;
         Ok(())
     }
 

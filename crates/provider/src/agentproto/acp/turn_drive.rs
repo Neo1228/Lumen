@@ -70,6 +70,7 @@ pub(super) fn run_turn(
         reports: HashMap::new(),
         compactions: HashMap::new(),
         session_info: Value::Null,
+        config: Value::Null,
         left: false,
     };
     let outcome = match history {
@@ -111,6 +112,11 @@ pub(super) fn report_session_models(provider: &str, session: &Value) {
         })
         .collect();
     crate::discovery::report_models(provider, models);
+    if let Some(options) = session.get("configOptions") {
+        let offered = config_options::offered(options);
+        crate::discovery::report_models(provider, offered.models);
+        crate::discovery::report_speed(provider, offered.speed);
+    }
 }
 
 impl Turn<'_> {
@@ -123,6 +129,7 @@ impl Turn<'_> {
             .call_fatal("initialize", client_capabilities())
             .map_err(|err| self.annotate(err))?;
         let caps = parse_caps(&init);
+        self.require_sign_in(&caps)?;
         let (session_id, resumed) = self.open_session(&caps)?;
         self.resumed = resumed;
         self.session_id = Some(session_id.clone());

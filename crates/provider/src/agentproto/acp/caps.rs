@@ -137,12 +137,22 @@ pub(super) struct AgentCaps {
     /// `session/new` accepts `additionalDirectories`.
     pub(super) additional_directories: bool,
     pub(super) image: bool,
+    /// `session/options` answers before a session exists.
+    pub(super) options: bool,
+    /// `session/set_title` renames a stored session.
+    pub(super) set_title: bool,
+    /// `auth/status` says whether the user has to sign in first.
+    pub(super) auth_status: bool,
     pub(super) auth_methods: Vec<String>,
 }
 
 pub(super) fn parse_caps(result: &Value) -> AgentCaps {
     let caps = result.get("agentCapabilities").unwrap_or(&Value::Null);
+    let advertised = |pointer| caps.pointer(pointer).is_some_and(|v: &Value| !v.is_null());
     AgentCaps {
+        options: advertised("/sessionCapabilities/options"),
+        set_title: advertised("/sessionCapabilities/title"),
+        auth_status: advertised("/auth/status"),
         load_session: caps
             .get("loadSession")
             .and_then(Value::as_bool)
@@ -185,7 +195,7 @@ pub(super) fn client_capabilities() -> Value {
             "terminal": true,
             "elicitation": {"form": {}},
             // Each of these lets the agent send updates this client handles.
-            "session": {"notices": {}, "compaction": {}},
+            "session": {"notices": {}, "compaction": {}, "configOptions": {"boolean": {}}},
             "plan": {},
             "subagents": {},
         },

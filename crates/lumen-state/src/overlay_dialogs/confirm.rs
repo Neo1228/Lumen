@@ -576,6 +576,7 @@ impl State {
                     session.title = title.clone();
                     session.updated = lumen_core::timeutil::now_secs();
                 }
+                self.rename_in_agents(id, &title);
                 self.status = StatusMessage::success(tr_args(
                     "state.msg.renamed_session_to_arg0",
                     &[("arg0", Arg::Str(&title))],

@@ -2969,6 +2969,8 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         tr: "Ayarları aç",
         de: "Einstellungen öffnen",
     ),
+    msg!("ui_polish.fast_switch",
+        en: "Fast", ko: "빠름", zh: "快速", zh_hant: "快速", ja: "高速", es: "Rápido", fr: "Rapide", pt: "Rápido", ru: "Быстро", tr: "Hızlı", de: "Schnell"),
     msg!(
         "ui_polish.history.open_aria",
         en: "Open {title}, {meta}",

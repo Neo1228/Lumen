@@ -43,7 +43,7 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. While th
 /usage                    token and cost summary
 ```
 
-- The Claude Code and Codex model lists are the ones the installed CLI reports (refreshed in the background, at most daily or after the CLI updates); ACP agents list theirs after their first turn. Type any other model id in the model picker and pick **Use model id** to keep it. The context meter uses the window the agent reports.
+- The Claude Code and Codex model lists are the ones the installed CLI reports (refreshed in the background, at most daily or after the CLI updates); ACP agents that can report their options before a session exists (`session/options`) list theirs at once, the others after their first turn. An ACP agent with a speed option adds a **Fast** switch to the model picker, and renaming a session renames it in an agent that accepts titles. Type any other model id in the model picker and pick **Use model id** to keep it. The context meter uses the window the agent reports.
 - `openai` is any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, LM Studio): base URL and key from **Settings → AI Accounts**, or `LUMEN_OPENAI_BASE_URL` / `OPENAI_BASE_URL` and `OPENAI_API_KEY`. Its models come from `GET /models`, and turns run through Lumen's own agent loop.
 - Ollama is at `OLLAMA_HOST`, the address saved in AI Accounts, or this computer.
 - Providers: `opengateway`, `openai`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`, and one `acp-<agent>` provider per installed ACP agent (see [External agents](#external-agents)).

@@ -11,6 +11,20 @@ use lumen_i18n::Arg;
 const GOAL_CHARS: usize = 600;
 
 impl State {
+    /// The fast switch of the selected agent: `None` when it offers no speed option.
+    #[must_use]
+    pub fn fast_switch(&self) -> Option<bool> {
+        lumen_provider::fast_switch(&self.models.provider)
+    }
+
+    /// Run the selected agent fast, or not, from the next turn on.
+    pub fn set_fast_switch(&mut self, fast: bool) {
+        let provider = &self.models.provider;
+        if let Err(err) = lumen_provider::set_fast_switch(&self.host.data_dir, provider, fast) {
+            self.status = StatusMessage::error(lumen_i18n::error_text::localize(&err.to_string()));
+        }
+    }
+
     /// The standing objective every turn of this window works toward, if one is set.
     #[must_use]
     pub fn goal(&self) -> Option<&str> {

@@ -61,6 +61,9 @@ pub(crate) struct Entry {
     pub(crate) models: Vec<CliModel>,
     #[serde(default)]
     pub(crate) commands: Vec<CliCommand>,
+    /// The agent has a speed option; `true` when its faster setting is its own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) speed: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +76,9 @@ pub(crate) struct Catalog {
     /// Context windows reported by the agent, by provider and model id.
     #[serde(default)]
     pub(crate) windows: BTreeMap<String, BTreeMap<String, u64>>,
+    /// The speed the user chose, by provider.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) fast: BTreeMap<String, bool>,
 }
 
 impl Catalog {
@@ -143,6 +149,67 @@ pub(crate) fn report_models(provider: &str, mut models: Vec<CliModel>) {
             .or_default()
             .models = models;
     }
+}
+
+/// Remember whether an agent offers a speed option and where it is set.
+pub(crate) fn report_speed(provider: &str, speed: Option<bool>) {
+    let mut live = reported();
+    if speed.is_some() || live.providers.contains_key(provider) {
+        live.providers.entry(provider.to_owned()).or_default().speed = speed;
+    }
+}
+
+/// The fast switch of `provider`: `None` when its agent has no speed option, else whether the
+/// next turn runs fast.
+#[must_use]
+pub fn fast_switch(provider: &str) -> Option<bool> {
+    let live = reported();
+    let default = live.providers.get(provider)?.speed?;
+    Some(live.fast.get(provider).copied().unwrap_or(default))
+}
+
+/// The speed the user chose for `provider`.
+pub(crate) fn chosen_speed(provider: &str) -> Option<bool> {
+    reported().fast.get(provider).copied()
+}
+
+/// Keep the user's fast switch for `provider`.
+pub fn set_fast_switch(data_dir: &Path, provider: &str, fast: bool) -> io::Result<()> {
+    reported().fast.insert(provider.to_owned(), fast);
+    update(data_dir, |catalog| {
+        catalog.fast.insert(provider.to_owned(), fast);
+    })
+    .map(|_| ())
+}
+
+/// Cache what an ACP agent answered before any session. An agent that could not say keeps the
+/// models turns reported, and is not asked again until it changes or the answer ages.
+pub(crate) fn record_probe(
+    data_dir: &Path,
+    provider: &str,
+    stamp: String,
+    models: Vec<CliModel>,
+    speed: Option<bool>,
+) -> bool {
+    let answered = !models.is_empty() || speed.is_some();
+    if answered {
+        report_speed(provider, speed);
+    }
+    let saved = update(data_dir, |catalog| {
+        let entry = catalog.providers.entry(provider.to_owned()).or_default();
+        entry.stamp = stamp;
+        entry.fetched = now_secs();
+        if answered {
+            entry.models = models;
+            entry.speed = speed;
+        }
+    });
+    answered && saved.unwrap_or(false)
+}
+
+/// Whether the cached answer of `provider` is from this build and recent.
+pub(crate) fn is_fresh(data_dir: &Path, provider: &str, stamp: &str) -> bool {
+    read(data_dir).fresh(provider, stamp, now_secs())
 }
 
 /// Remember the slash commands an agent offered during a turn.
@@ -222,6 +289,10 @@ pub(crate) fn load(data_dir: &Path) -> Catalog {
         if known.commands.is_empty() {
             known.commands.clone_from(&entry.commands);
         }
+        known.speed = known.speed.or(entry.speed);
+    }
+    for (provider, fast) in &catalog.fast {
+        live.fast.entry(provider.clone()).or_insert(*fast);
     }
     catalog
 }
@@ -235,7 +306,9 @@ fn merge(into: &mut Catalog, from: &Catalog) {
         if !entry.commands.is_empty() {
             target.commands.clone_from(&entry.commands);
         }
+        target.speed = entry.speed.or(target.speed);
     }
+    into.fast.extend(from.fast.clone());
     for (provider, models) in &from.windows {
         into.windows.entry(provider.clone()).or_default().extend(
             models
@@ -305,6 +378,7 @@ pub(crate) fn refresh(data_dir: &Path, sources: &Sources) -> bool {
         fetched: now,
         models,
         commands,
+        speed: None,
     };
     if let Some(path) = &sources.claude {
         let stamp = binary_stamp(path);

@@ -71,7 +71,9 @@ pub use claude::BUDGET_STOP;
 #[cfg(any(test, feature = "test-support"))]
 pub use config::use_data_dir_for_tests;
 pub use config::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
-pub use discovery::{CliCommand, CliModel, agent_commands, is_model_id, save_reported};
+pub use discovery::{
+    CliCommand, CliModel, agent_commands, fast_switch, is_model_id, save_reported, set_fast_switch,
+};
 pub use images::{
     MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE, attachment_from_bytes, attachment_from_path,
     base64_encode, image_media_type, is_image_path,

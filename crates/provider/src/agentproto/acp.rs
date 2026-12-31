@@ -11,6 +11,7 @@
 //! the kept lines and answers what the agent still waits for.
 
 mod caps;
+mod config_options;
 mod fs;
 mod requests;
 mod session_config;
@@ -34,6 +35,7 @@ use updates::whole_file;
 use updates::{content_text, decoded, outcome, pick};
 
 mod hosted_turn;
+mod out_of_turn;
 
 mod sessions;
 mod subagents;
@@ -256,6 +258,8 @@ struct Turn<'a> {
     /// The reported context compactions, by id.
     compactions: HashMap<String, sessions::Compaction>,
     session_info: Value,
+    /// The `configOptions` of the open session, as last reported.
+    config: Value,
     /// The app is closing and the host keeps the agent: nothing more is said to it.
     left: bool,
     pipeline: Pipeline,

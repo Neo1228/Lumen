@@ -116,9 +116,9 @@ pub struct ProviderRegistry {
     codex_path: Option<PathBuf>,
     claude_path: Option<PathBuf>,
     /// Where the model catalog (CLI-reported models, typed ids) is kept.
-    data_dir: PathBuf,
+    pub(crate) data_dir: PathBuf,
     /// Installed ACP agents (`acp-<id>` providers).
-    acp_agents: Vec<crate::agentproto::catalog::ResolvedAgent>,
+    pub(crate) acp_agents: Vec<crate::agentproto::catalog::ResolvedAgent>,
     agent: ureq::Agent,
     /// Separate agent for streamed answers: per-read idle timeout, no total body budget.
     stream_agent: ureq::Agent,
