@@ -465,9 +465,8 @@ mod tests {
     #[test]
     fn the_estimates_wrap_keys_are_the_views() {
         let text = "intro\n\n```rust\nfn a() {}\n```\n\n- item\n\n```\nplain\n\nblock\n```\n";
-        let state = crate::state::State::new_with_data_dir(
-            std::env::temp_dir().join("lumen-estimate-keys"),
-        );
+        let dir = lumen_common::testutil::temp_dir("estimate-keys");
+        let state = crate::state::State::new_with_data_dir(dir.to_path_buf());
         let want: Vec<String> = state
             .markdown_blocks(text)
             .iter()

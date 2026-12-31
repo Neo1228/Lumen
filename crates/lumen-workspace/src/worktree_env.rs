@@ -117,8 +117,11 @@ pub fn port_block(data_dir: &Path, worktree: &Path) -> u16 {
         .find(|port| !blocks.values().any(|used| used == port))
         .unwrap_or(FIRST_PORT + preferred * PORT_BLOCK);
     blocks.insert(wanted, port);
-    // A store that cannot be written still yields the hashed block.
-    let _ = write_map(data_dir, PORT_FILE, &blocks);
+    // A store that cannot be written still yields the hashed block. A data folder that is gone
+    // is not made again: this also runs on threads that outlive what removed it.
+    if data_dir.is_dir() {
+        let _ = write_map(data_dir, PORT_FILE, &blocks);
+    }
     port
 }
 

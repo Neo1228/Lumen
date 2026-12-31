@@ -119,7 +119,8 @@ mod tests {
 
     #[test]
     fn answered_prompt_stays_hidden_until_the_worker_moves_on() {
-        let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-prompt-state"));
+        let dir = lumen_common::testutil::temp_dir("prompt-state");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         apply_live_snapshot(
             &mut state,
             snapshot(1, Some(prompt(1, PagePromptKind::Prompt))),
@@ -151,7 +152,8 @@ mod tests {
 
     #[test]
     fn password_is_masked_in_view_and_kept_in_state() {
-        let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-prompt-pass"));
+        let dir = lumen_common::testutil::temp_dir("prompt-pass");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.browser_prompt_set_pass("abc");
         assert_eq!(state.preview.browser_ui.prompt_pass_shown(), "•••");
         state.browser_prompt_set_pass("•••d");
@@ -160,7 +162,8 @@ mod tests {
 
     #[test]
     fn retry_navigates_to_the_failed_address_and_clears_the_page() {
-        let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-prompt-retry"));
+        let dir = lumen_common::testutil::temp_dir("prompt-retry");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         super::super::actions::SUPPRESS_BROWSER_OPS.with(|flag| flag.set(true));
         state.preview.browser_ui.load_failure = Some(LoadFailure {
             url: "http://localhost:3000/".into(),

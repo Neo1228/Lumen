@@ -54,7 +54,7 @@ Desktop windows are separate processes sharing one data directory. Each desktop 
 
 ## `sessions.json` schema
 
-`Store<'a, S>` in `persist/store.rs` declares reads and writes once. Field order is disk order, pinned byte-for-byte by `tests/persist_golden.rs`.
+`Store<'a, S>` in `persist/store.rs` declares reads and writes once. Field order is disk order, pinned byte-for-byte by `crates/lumen-state/src/tests/persist_golden.rs`.
 
 ### Versions
 

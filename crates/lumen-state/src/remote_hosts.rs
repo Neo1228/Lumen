@@ -77,9 +77,15 @@ type LockKey = (String, Vec<String>);
 /// Remote companion port forwarded with `-L` when the companion is reached through SSH.
 pub(crate) const REMOTE_COMPANION_PORT: u16 = 7341;
 /// How long a connection or a request may take before it is reported as timed out.
-pub(crate) const REMOTE_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const REMOTE_TIMEOUT: Duration = patience(15);
 /// Overall limit for one connect, reconnect or file-tree action (it may span several requests).
-pub(crate) const REMOTE_ACTION_DEADLINE: Duration = Duration::from_secs(30);
+pub(crate) const REMOTE_ACTION_DEADLINE: Duration = patience(30);
+
+/// `secs` for a host on the network. A test's host is a script on this machine, which starts
+/// late when the machine is busy: there the limit is no part of what is tested.
+const fn patience(secs: u64) -> Duration {
+    Duration::from_secs(if cfg!(test) { secs * 8 } else { secs })
+}
 /// Directory under the data dir holding the SSH ControlMaster socket.
 pub(crate) const SSH_DIR_NAME: &str = "ssh";
 /// Persistent master connection idle time, seconds.

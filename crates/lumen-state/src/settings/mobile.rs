@@ -489,7 +489,7 @@ esac"#,
     fn fake_mdns(dir: &std::path::Path) -> PathBuf {
         let path = dir.join("dns-sd");
         let body = format!(
-            "printf '%s\\n' \"$@\" > \"{}/mdns.args.tmp\"\nmv \"{}/mdns.args.tmp\" \"{}/mdns.args\"\nsleep 30",
+            "printf '%s\\n' \"$@\" > \"{}/mdns.args.tmp\"\nmv \"{}/mdns.args.tmp\" \"{}/mdns.args\"\nexec sleep 30",
             dir.display(),
             dir.display(),
             dir.display()
@@ -610,15 +610,11 @@ esac"#,
             "{:?}",
             mobile.mdns_banner()
         );
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
         let mut args = String::new();
-        while Instant::now() < deadline {
+        lumen_common::testutil::wait_for("the advertiser's arguments", || {
             args = std::fs::read_to_string(dir.join("mdns.args")).unwrap_or_default();
-            if !args.is_empty() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+            !args.is_empty()
+        });
         let lines: Vec<&str> = args.lines().collect();
         assert!(
             lines.starts_with(&["-R", "Lumen", "_lumen._tcp", "local"]),

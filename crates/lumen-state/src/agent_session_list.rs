@@ -171,8 +171,9 @@ mod tests {
     use lumen_agent_history::workspace_sessions::AgentSessionEntry;
 
     fn listed(count: usize) -> State {
-        let dir = std::env::temp_dir().join(format!("lumen-session-list-{}", std::process::id()));
-        let mut state = State::new_with_data_dir(dir);
+        // The state keeps the folder until it is dropped.
+        let dir = lumen_common::testutil::temp_dir("session-list");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.set_inspector_tab(InspectorTab::Agents);
         state.set_agent_sessions_for_scene(
             (0..count)

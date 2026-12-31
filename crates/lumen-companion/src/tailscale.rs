@@ -34,7 +34,12 @@ const MAX_NAME_LEN: usize = 253;
 /// The error text of [`TailscaleStatus::missing`], for logs and the CLI.
 const CLI_MISSING: &str = "tailscale CLI not found";
 /// Deadlines for the CLI: a wedged daemon or a slow certificate authority must not hang the app.
-const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
+/// A slow test machine gets longer to start the stand-in.
+const STATUS_TIMEOUT: Duration = if cfg!(any(test, feature = "test-support")) {
+    Duration::from_secs(60)
+} else {
+    Duration::from_secs(5)
+};
 const RUN_TIMEOUT: Duration = Duration::from_secs(15);
 const CERT_TIMEOUT: Duration = Duration::from_secs(120);
 

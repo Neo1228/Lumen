@@ -7,9 +7,13 @@
 //! into the closure (such as a language server child process) are dropped
 //! on the worker thread, so cancelling or quitting never waits for them.
 
+#[cfg(any(test, feature = "test-support"))]
+use std::panic::Location;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -23,6 +27,84 @@ static WORKER_START_DELAY_MICROS: AtomicU64 = AtomicU64::new(0);
 pub fn set_worker_start_delay(delay: Duration) {
     let micros = u64::try_from(delay.as_micros()).unwrap_or(u64::MAX);
     WORKER_START_DELAY_MICROS.store(micros, Ordering::Relaxed);
+}
+
+/// Jobs started while this is set wait before they run their closure.
+#[cfg(any(test, feature = "test-support"))]
+static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Hold back every job started from now on, or let the held ones go: a test decides what
+/// happens before they run.
+#[cfg(any(test, feature = "test-support"))]
+pub fn hold_workers(hold: bool) {
+    HELD.store(hold, Ordering::SeqCst);
+}
+
+/// Where each job thread of this process that has not ended was started.
+#[cfg(any(test, feature = "test-support"))]
+static RUNNING: (Mutex<Vec<(u64, &Location<'_>)>>, Condvar) =
+    (Mutex::new(Vec::new()), Condvar::new());
+
+/// Counts a job thread while it lives, also one that panics.
+#[cfg(any(test, feature = "test-support"))]
+struct Running(u64);
+
+#[cfg(any(test, feature = "test-support"))]
+impl Running {
+    fn new(from: &'static Location<'static>) -> Self {
+        let id = STARTED.load(Ordering::Relaxed);
+        let mut running = RUNNING.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let id = running.last().map_or(id, |(last, _)| id.max(last + 1));
+        running.push((id, from));
+        Self(id)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(id, _)| *id != self.0);
+        RUNNING.1.notify_all();
+    }
+}
+
+/// Wait, at most `limit`, until no job thread runs; the error names where those that still do
+/// were started. Jobs write into data folders and are never joined, so a test waits here before
+/// its folder goes.
+#[cfg(any(test, feature = "test-support"))]
+pub fn wait_idle(limit: Duration) -> Result<(), String> {
+    let running = RUNNING.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let (running, _) = RUNNING
+        .1
+        .wait_timeout_while(running, limit, |running| !running.is_empty())
+        .unwrap_or_else(PoisonError::into_inner);
+    if running.is_empty() {
+        return Ok(());
+    }
+    let from: Vec<String> = running.iter().map(|(_, from)| from.to_string()).collect();
+    Err(format!(
+        "still running after {limit:?}: {}",
+        from.join(", ")
+    ))
+}
+
+/// `thread::spawn` for a thread that writes into a data folder: a `State` under test waits for
+/// it as for a job (see `wait_idle`). The app never waits.
+#[track_caller]
+pub fn spawn_counted<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> JoinHandle<T> {
+    #[cfg(any(test, feature = "test-support"))]
+    let running = Running::new(Location::caller());
+    thread::spawn(move || {
+        #[cfg(any(test, feature = "test-support"))]
+        let _running = running;
+        work()
+    })
 }
 
 /// How the window host is woken when a worker has a result waiting.
@@ -85,13 +167,22 @@ pub enum JobPoll<T> {
 }
 
 impl<T: Send + 'static> Job<T> {
+    #[track_caller]
     pub fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
         STARTED.fetch_add(1, Ordering::Relaxed);
+        #[cfg(any(test, feature = "test-support"))]
+        let running = Running::new(Location::caller());
         thread::spawn(move || {
+            #[cfg(any(test, feature = "test-support"))]
+            let _running = running;
             let delay = WORKER_START_DELAY_MICROS.load(Ordering::Relaxed);
             if delay > 0 {
                 thread::sleep(Duration::from_micros(delay));
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            while HELD.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(1));
             }
             // A closed receiver means the job was cancelled; the value drops here.
             let _ = tx.send(work());

@@ -30,6 +30,10 @@ rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", 
 ring = "0.17.14"
 ureq.workspace = true
 
+[features]
+# A longer limit for the `tailscale` stand-ins of other crates' tests. Never enable in release builds.
+test-support = []
+
 [dev-dependencies]
 lumen-common = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }

@@ -1,0 +1,270 @@
+name: tests
+
+# The test suite on one system: compile once, run the binaries in slices.
+#
+# `build` compiles the workspace and hands one archive to the slices, which need no compiler, so
+# "Re-run failed jobs" repeats one slice without compiling. A pull request runs the tests of the
+# crates its changes can reach (scripts/ci/test_plan.py); every other run tests everything.
+# `stress` repeats the tests a pull request adds or changes; `report` says what failed.
+on:
+  workflow_call:
+    inputs:
+      system:
+        description: linux, windows or macos
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+      slices:
+        description: JSON list of the slice numbers, from 1
+        type: string
+        required: true
+      profile:
+        description: The nextest profile
+        type: string
+        default: ci
+      filter:
+        description: The nextest filter
+        type: string
+        default: all()
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # No debuginfo in CI: faster compile and link, smaller caches. Panic messages
+  # keep file:line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: -D warnings
+  # Cargo sets it from .cargo/config.toml; the slices run without cargo.
+  LC_ALL: en_US.UTF-8
+  LUMEN_FONTS: bundled
+  # Python reads files and Git output as UTF-8 on Windows too.
+  PYTHONUTF8: "1"
+  # The tests that take seconds each. The slices deal them out apart from the rest, so that
+  # each gets its share; .config/nextest.toml starts the longest first. A test missing here
+  # only unbalances the slices: the two parts are this expression and its complement.
+  SLOW_TESTS: >-
+    (package(lumen) & test(/^view::tests::(determinism|ko_coverage|sweeps|layout_geometry|geometry|pressables|transcript::estimate|settings_fit|settings_panes|robustness)::/))
+    | (package(lumen-state) & test(/^git::scm::/))
+    | (package(lumen-common) & test(/^secrets::scan::/))
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    outputs:
+      any: ${{ steps.plan.outputs.any }}
+      filter: ${{ steps.plan.outputs.filter }}
+      stress: ${{ steps.stress.outputs.filter }}
+    steps:
+      # Fixtures and golden files are compared byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+      - name: What has to run
+        id: plan
+        env:
+          FILTER: ${{ inputs.filter }}
+          # A pull request is checked out as its merge with the base branch: the first parent.
+          SINCE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: python3 scripts/ci/test_plan.py plan --since "$SINCE" --filter "$FILTER"
+      - name: New and changed tests
+        id: stress
+        if: github.event_name == 'pull_request' && inputs.system != 'macos'
+        run: python3 scripts/ci/stress_changed.py select HEAD^1 HEAD
+      - name: Linux system packages
+        if: steps.plan.outputs.any == 'true' && inputs.system == 'linux'
+        uses: ./.github/actions/system-packages
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.plan.outputs.any == 'true'
+        with:
+          shared-key: ${{ inputs.system == 'windows' && 'windows-test' || format('{0}-nextest', inputs.system) }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        if: steps.plan.outputs.any == 'true'
+        with:
+          tool: cargo-nextest@0.9.154
+      - name: Compile the tests
+        if: steps.plan.outputs.any == 'true'
+        run: cargo nextest archive --locked --workspace --timings --archive-file tests.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.any == 'true'
+        with:
+          name: timings-${{ inputs.system }}
+          path: target/cargo-timings/
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.any == 'true'
+        with:
+          name: tests-${{ inputs.system }}
+          path: tests.tar.zst
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  run:
+    name: run (${{ matrix.slice }}/${{ strategy.job-total }})
+    needs: build
+    if: needs.build.outputs.any == 'true'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: ${{ fromJSON(inputs.slices) }}
+    steps:
+      - run: git config --global core.autocrlf false
+      # TEMP defaults to C:, which is 2-6x slower than D: for many small files
+      # (https://superci.dev/blog/github-actions-windows-runners, 2026-12). The
+      # tests write their scratch repositories there. The workspace and target
+      # directory are on D: already.
+      - name: Temporary files on D
+        if: inputs.system == 'windows'
+        run: |
+          echo "TEMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+          echo "TMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux system packages
+        if: inputs.system == 'linux'
+        uses: ./.github/actions/system-packages
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-nextest@0.9.154
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests-${{ inputs.system }}
+      # Outside macOS the text-fit suites cannot fail and render nothing. At night they render every
+      # scene in English and Korean and only report, so that a crash still shows.
+      - name: Render the layout suites too
+        if: github.event_name == 'schedule'
+        run: echo "LUMEN_LAYOUT_REPORT=$RUNNER_TEMP/layout-report" >> "$GITHUB_ENV"
+      # The archive unpacks into ./target, where the paths compiled into the tests point.
+      # The guard fails the slice when a test writes into HOME or starts an installed tool; it
+      # knows no Windows.
+      # Two runs over one unpacked archive: the slow tests, then all the others.
+      - name: Tests
+        env:
+          FILTER: ${{ needs.build.outputs.filter }}
+          RUNNER_PREFIX: ${{ inputs.system == 'windows' && 'cargo nextest run' || 'scripts/ci/host_guard.sh' }}
+        run: |
+          # shellcheck disable=SC2086
+          part() {
+            $RUNNER_PREFIX "${@:2}" --workspace-remap . --profile ${{ inputs.profile }} \
+              --no-fail-fast --no-tests pass \
+              --partition slice:${{ matrix.slice }}/${{ strategy.job-total }} -E "$1"
+          }
+          report=target/nextest/${{ inputs.profile }}
+          status=0
+          part "($FILTER) & ($SLOW_TESTS)" \
+            --archive-file tests.tar.zst --extract-to . --extract-overwrite || status=1
+          if [ -f "$report/junit.xml" ]; then mv "$report/junit.xml" "$report/junit-slow.xml"; fi
+          part "($FILTER) - ($SLOW_TESTS)" \
+            --binaries-metadata target/nextest/binaries-metadata.json \
+            --cargo-metadata target/nextest/cargo-metadata.json --target-dir-remap target || status=1
+          exit "$status"
+      # The guard can fail a slice whose report names no failed test; the marker holds what it found.
+      - name: Mark a failed slice
+        if: failure()
+        run: |
+          mkdir -p target/nextest/${{ inputs.profile }}
+          { cat target/host-guard-findings.txt 2>/dev/null || true; } > target/nextest/${{ inputs.profile }}/slice-failed
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-${{ inputs.system }}-${{ matrix.slice }}-try${{ github.run_attempt }}
+          path: |
+            target/nextest/${{ inputs.profile }}/junit*.xml
+            target/nextest/${{ inputs.profile }}/slice-failed
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  # The tests a pull request adds or changes, again and again on a busy machine.
+  stress:
+    needs: build
+    if: needs.build.outputs.any == 'true' && needs.build.outputs.stress != ''
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    steps:
+      - run: git config --global core.autocrlf false
+      # TEMP defaults to C:, which is 2-6x slower than D: for many small files
+      # (https://superci.dev/blog/github-actions-windows-runners, 2026-12). The
+      # tests write their scratch repositories there. The workspace and target
+      # directory are on D: already.
+      - name: Temporary files on D
+        if: inputs.system == 'windows'
+        run: |
+          echo "TEMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+          echo "TMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux system packages
+        if: inputs.system == 'linux'
+        uses: ./.github/actions/system-packages
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-nextest@0.9.154
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests-${{ inputs.system }}
+      # Not the slow ones: 90 s hold one round of them, which the slices run anyway.
+      - name: Repeat them for 90 seconds
+        env:
+          FILTER: ${{ needs.build.outputs.filter }}
+          STRESS: ${{ needs.build.outputs.stress }}
+          RUNNER_PREFIX: ${{ inputs.system == 'windows' && 'cargo nextest run' || 'scripts/ci/host_guard.sh' }}
+        run: |
+          # shellcheck disable=SC2086
+          python3 scripts/ci/stress_changed.py run --seconds 90 -- \
+            $RUNNER_PREFIX --archive-file tests.tar.zst --extract-to . --extract-overwrite \
+            --workspace-remap . --profile ${{ inputs.profile }} --no-tests pass -E "(($FILTER) & ($STRESS)) - ($SLOW_TESTS)"
+      # The guard can fail a slice whose report names no failed test; the marker holds what it found.
+      - name: Mark a failed slice
+        if: failure()
+        run: |
+          mkdir -p target/nextest/${{ inputs.profile }}
+          { cat target/host-guard-findings.txt 2>/dev/null || true; } > target/nextest/${{ inputs.profile }}/slice-failed
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-${{ inputs.system }}-0-try${{ github.run_attempt }}
+          path: |
+            target/nextest/${{ inputs.profile }}/junit*.xml
+            target/nextest/${{ inputs.profile }}/slice-failed
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  # What failed and how to repeat it, and where the test time went.
+  report:
+    needs: [build, run, stress]
+    if: ${{ !cancelled() && needs.build.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: junit-${{ inputs.system }}-*
+          path: reports
+      - env:
+          SLICES: ${{ needs.run.result }} ${{ needs.stress.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 scripts/ci/failure_report.py reports --run-url "$RUN_URL" --results "$SLICES"
+          python3 scripts/ci/test_time.py reports --limit 120

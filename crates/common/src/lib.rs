@@ -35,6 +35,7 @@ pub mod proc;
 pub mod random;
 pub mod safe_mode;
 pub mod sandbox;
+pub mod scratch;
 pub mod secret_paths;
 pub mod secrets;
 pub mod store_file;

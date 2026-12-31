@@ -1,0 +1,1670 @@
+<p align="left">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/lumen-mark-dark.svg"><img src="assets/lumen-mark.svg" width="48" height="48" alt="Lumen mark"></picture>
+</p>
+
+# Lumen
+
+**A native GPU coding-agent workspace written in Rust.**
+
+Lumen is a desktop workspace built on its own retained UI framework and renderer. It brings agent chat, parallel sessions, file browsing and editing, terminal panes, Git, LSP and DAP tooling, a workspace browser, forge integrations, plugins, hooks, MCP, and a local companion app into one application. The same state runtime runs headlessly for PNG snapshots, accessibility trees, and input scripts.
+
+[![CI](https://github.com/Neo1228/Lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/Neo1228/Lumen/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+[![Rust](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](https://www.rust-lang.org)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#project-status)
+[![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](#contributing)
+[![Docs](https://img.shields.io/badge/docs-website-blue.svg)](https://neo1228.github.io/Lumen/)
+
+[Documentation](https://neo1228.github.io/Lumen/) · [Install](docs/getting-started/install.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+![Lumen workspace](docs/screenshots/home.png)
+
+## Features
+
+- **Agent chat.** Streaming replies and tool timelines, per-hunk diff approval, checkpoints, Plan / Build / Full modes and parallel subagents. See [Agent chat](docs/guide/agent-chat.md).
+- **Your agents and models.** Claude Code and Codex CLI logins, provider API keys or a local Ollama server, plus a catalog of 47 agent launch modes. No model is preset. See [Agent CLIs](docs/guide/agent-clis.md).
+- **Editor and files.** Multi-cursor and split editing, Vim mode, LSP, debugging, workspace search and rich previews. See [Editor](docs/guide/editor-vim.md) and [Files](docs/guide/files.md).
+- **Terminal and Git.** PTY panes, source control with history, stashes and branches, a diff viewer with review notes, and worktree workspaces. See [Git](docs/guide/git-source-control.md).
+- **Forges and tasks.** GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Linear and Jira. See [Forge integrations](docs/guide/forge.md).
+- **Remote and mobile.** SSH hosts, a headless daemon and a phone web app with Web Push. See [Remote](docs/guide/remote-companion.md).
+- **Extensible.** Plugins, hooks, MCP, bots, automations and multi-agent orchestration. See [Plugins](docs/guide/plugins.md).
+- **Native UI.** Its own GPU renderer, keyboard-first navigation, accessibility tree, custom themes and 11 interface languages.
+
+## Screenshots
+
+| Workspace | Chat with background tasks |
+| --- | --- |
+| ![Workspace](docs/screenshots/home.png) | ![Chat with background tasks](docs/screenshots/chat.png) |
+
+| Diff approval | Editor tabs |
+| --- | --- |
+| ![Diff approval](docs/screenshots/approval-diff.png) | ![Editor tabs](docs/screenshots/editor-tabs.png) |
+
+| Terminal | Settings |
+| --- | --- |
+| ![Terminal](docs/screenshots/terminal.png) | ![Settings](docs/screenshots/settings.png) |
+
+| Usage and cost | Workspace board |
+| --- | --- |
+| ![Usage and cost](docs/screenshots/stats.png) | ![Workspace board](docs/screenshots/board.png) |
+
+| Live browser | Chat beside a diff |
+| --- | --- |
+| ![Live browser](docs/screenshots/browser-live.png) | ![Chat beside a diff](docs/screenshots/split-diff.png) |
+
+| Chat on a remote host | Regex search and replace |
+| --- | --- |
+| ![Chat on a remote host](docs/screenshots/remote-chat.png) | ![Workspace search with a regular expression and a replacement preview](docs/screenshots/search.png) |
+
+| Parallel subagents | Who wrote each changed line |
+| --- | --- |
+| ![Three subagents working at the same time](docs/screenshots/subagents.png) | ![Diff with agent, own and unknown line markers](docs/screenshots/diff-authors.png) |
+
+| One task in several repositories | Orchestration |
+| --- | --- |
+| ![Task dialog for three repositories](docs/screenshots/tasks.png) | ![Orchestration task graph with gates and messages](docs/screenshots/orchestration.png) |
+
+| Settings managed by an administrator | |
+| --- | --- |
+| ![Mobile settings locked by the administrator](docs/screenshots/managed-settings.png) | |
+
+The screenshots are rendered at 2x from deterministic scenes with `scripts/screenshots.sh`.
+
+## Quick start
+
+Lumen builds from source with Rust 1.100 or newer on macOS, Linux and Windows. macOS is the verified interactive target; see [Project status](#project-status). Prebuilt archives are described in [Install and build](docs/getting-started/install.md).
+
+```sh
+git clone https://github.com/Neo1228/Lumen.git
+cd Lumen
+cargo run -p lumen
+```
+
+On first launch a three-step setup asks for a provider, a project folder and an approval policy ([First run](docs/getting-started/first-run.md)). Lumen offers the providers it finds: a signed-in Claude Code or Codex CLI, an API key such as `OPENGATEWAY_API_KEY`, or a running Ollama server.
+
+The same binary runs headlessly:
+
+```sh
+cargo run -p lumen -- status --json
+cargo run -p lumen -- ask --workspace /path/to/repo --new "summarize this repository"
+cargo run -p lumen -- --snap out.png --size 1568x1005 --scale 2
+```
+
+See the [CLI reference](docs/reference/cli.md).
+
+## Security defaults
+
+- New profiles start with the `ask` approval policy. Build-mode mutating tools wait for a per-call decision in an approval card.
+- Workspace `.lumen/hooks.json` and `.lumen/mcp.json` do not run until content-hash trust is granted with `/hooks trust` or `/mcp trust`.
+- The file viewer, editor, and agent tools block `.env`, `.git`, `.ssh`, key files, and credential files.
+- `lumen remote`, `lumen companion`, and `lumen serve` bind to loopback by default. Plain HTTP on a non-loopback address is refused without an explicit flag.
+- Telemetry and crash reporting are local-first and opt-in. Nothing is sent until you opt in; if an upload endpoint is configured, opted-in events/reports may be sent to it. Telemetry lives under `telemetry/` (`events.jsonl`, `outbox.jsonl`, `settings.json`), crash reports under `crashes/` (`reports.json`, `breadcrumbs.json`, up to 5 redacted reports) with `crashes/settings.json` for the optional endpoint; `crash.json` is the local panic record.
+
+## Project status
+
+Lumen is in early development (0.x).
+
+- The verified interactive target is macOS. CI tests macOS, Linux and Windows; the release workflow builds and verifies the Windows archive; interactive Windows support is not yet verified.
+- On macOS and Linux a background daemon keeps terminal shells running after the app quits. On Windows they stop by default, and restored tabs show as `restored-stopped`.
+- LSP covers diagnostics, definition, references, symbols, formatting, and rename; DAP covers breakpoints, stack, variables, and evaluation. Advanced debug visualizations and large multi-root editing remain outside scope.
+- Cloud sync, hosted review webhooks, and native mobile shells are not implemented.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). The [architecture overview](docs/architecture/README.md) shows where things live. Ask questions in [Discussions](https://github.com/Neo1228/Lumen/discussions), and report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+Lumen is dual-licensed under either of
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT license](LICENSE-MIT)
+
+at your option. Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in Lumen by you, as defined in the Apache-2.0 license, is dual-licensed as above, without any additional terms or conditions.
+
+Bundled assets keep their own licenses, and every package ships the notices:
+
+- Fonts (SIL Open Font License 1.1) under `assets/fonts/`: Geist, JetBrains Mono, Pretendard and a Noto Sans SC Han subset.
+- Lucide icons (ISC, with MIT portions from Feather) under `assets/icons/`.
+- Provider brand marks (MIT, from LobeHub icons) under `assets/brand-icons/`. The marks are trademarks of their owners.# Data flow
+
+## Input → state → view → scene → render
+
+```mermaid
+sequenceDiagram
+  participant OS as OS / winit
+  participant FW as lumen-framework
+  participant ST as lumen-state
+  participant VIEW as apps/lumen/view
+  participant UI as lumen-ui Runtime
+  participant REN as lumen-render
+  participant SURF as Window surface / PNG
+
+  OS->>FW: keys, pointer, wheel, IME, resize, file drop
+  FW->>ST: AppSpec callbacks (on_key, on_chord, on_pointer_*, on_scroll, on_file_drop)
+  ST->>ST: intent handling (state change, save() request, spawn_task())
+  FW->>ST: on_tick → State::tick()
+  ST-->>FW: dirty flag, idle_poll_interval, wants_frames
+  FW->>UI: commit(view) → El tree
+  VIEW->>ST: read views, getters, intent methods
+  VIEW-->>UI: El
+  UI->>UI: layout, spring integration, hit targets, Scene
+  UI-->>REN: Scene
+  REN->>SURF: instanced SDF + glyph atlas (or offscreen readback)
+```
+
+### 1. Window host
+
+`AppSpec` carries the title, logical size, state factory, view, scene list, and optional callbacks. `lumen-framework::run` parses arguments and starts either headless mode (`--snap`, `--tree`, `--script`, `--scene`, `--size`, `--scale`, `--at`, `--a11y`) or a native window.
+
+- Keyboard: `AppSpec::on_chord` gets the first chance and returns consumed; otherwise the event goes through `KeyInput`. While `wants_text_input` is true, Space, Enter, and Escape go to text input and never activate a focused button.
+- Pointer: `on_pointer_down`/`on_pointer_down_ext` (modifiers, click count), `on_pointer_up`, `on_pointer_move_changed`, `on_hover`, and `on_context` map to state methods.
+- Wheel and scroll: `on_scroll`/`on_scroll_at` find the scroll container at the pointer and move it.
+- Text input and IME: `wants_ime`, `ime_cursor_area`, `wants_text_input`, `wants_raw_tab`, `wants_raw_ctrl`, and `wants_raw_escape` gate host behavior.
+- Window: `custom_titlebar`, `window_radius`, `window_outline`, `ui_zoom`, `theme_dark` control the macOS borderless rounded window and zoom.
+- Tick: `on_tick(State::tick)` polls registered job slots; `busy`/`idle_poll` decide whether to keep drawing and how long to sleep.
+
+### 2. State mutation
+
+`State` owns all application state. Intent methods produce three side effects.
+
+- Persistence request: `save()` records a debounce timestamp (400 ms on desktop). The `save_worker` slot on `tick` performs the write, and `Drop` flushes the last request.
+- Job spawn: `spawn_task` validates, runs the blocking part on a worker thread, and caps concurrent tasks at 16.
+- Status message: in-flight commands show `Working… <label>`; a one-off status returns to `Ready` after 8 seconds.
+
+### 3. View assembly
+
+The view (`apps/lumen/src/view/`) reads `State` and returns an `El` tree. Layout constants and pointer-to-caret geometry are shared between `lumen-core::layout` and the view's `metrics.rs` modules. The chat transcript and large file viewer build only visible rows.
+
+- Chat: per-message height model (`view/chat/estimate.rs`). Exact measurement up to 48 messages; long sessions use estimates anchored to the scroll position.
+- Viewer: cached row index (`extents.rs`) builds only visible rows. Reads are capped at 8 MiB.
+- Markdown: per-message cache with a byte cap.
+- Pickers: Quick Open ranking, Jump, command palette. Context-menu and picker keyboard navigation share `menu_nav`.
+
+### 4. Runtime and scene
+
+`lumen-ui::Runtime` owns plain state, the view function, logical viewport, theme, retained tree, scene, clock, motion tracks, and pressed target.
+
+- `commit`: reruns the view only when state or layout is dirty. Collects keyed absolute and motion targets and retargets springs without resetting velocity.
+- `frame(dt)`: advances the clock by real elapsed time (springs step at most 0.05 s), then rebuilds layout, hits, and scene from the retained tree without rerunning the view.
+- Caret blink is paint-only (`El::blink`, `Scene::blinkers`) and does not rebuild the view.
+- Hit targets are emitted in paint order and the topmost wins. Hit testing honors rounded clips and scroll offsets.
+- `Scene::render_hash` lets the window host skip rendering when painted content did not change, unless a frame is forced.
+
+### 5. Render
+
+`lumen-render::Renderer` renders backdrop layers into an offscreen texture, blurs them with a 9-tap pass, then draws normal rectangles as 24-float instances (geometry, clip, per-corner radii) in one instanced SDF draw. Text is shaped by cosmic-text/glyphon and cached in a glyph atlas.
+
+- Glyph colors are sRGB bytes: `ColorMode::Web` on non-sRGB targets, `ColorMode::Accurate` on sRGB targets.
+- Rounded clips multiply coverage by a second SDF in the fragment shader; text is split into pixel-row bands that follow the arc.
+- Headless rendering uses the same pipeline into an offscreen texture and reads back 256-byte aligned rows to write PNG.
+- The window uses `CompositeAlphaMode::PreMultiplied` with a shape pass to cut rounded corners and draw a 1 logical px outline.
+
+## Chat turns
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant ST as State
+  participant PR as lumen-provider
+  participant NET as OpenGateway / CLI / local
+  participant TOOL as Tools and approval
+  participant PS as persist
+
+  U->>ST: Enter / Cmd+Enter
+  ST->>PS: save() debounce request
+  ST->>PR: streaming request (worker thread)
+  PR->>NET: SSE / JSONL / HTTP
+  NET-->>PR: text deltas, tool calls, usage
+  PR-->>ST: ChatEvent channel (512 per turn)
+  ST->>ST: turn_events slot applies on tick
+  alt tool call
+    ST->>TOOL: policy evaluation → approval card when Ask
+    TOOL-->>ST: approve, deny, or auto-run result
+    ST->>PR: result passed into the next turn context
+  end
+  ST->>PS: save() and log delta on turn completion
+  ST->>ST: inbox, notification, hook events
+```
+
+- The model context keeps the latest 24 messages; older messages are dropped with a truncation marker.
+- Provider streams use typed `ProviderError` (status, `Retry-After`, transport, parse). A 429 waits `max(backoff, Retry-After)` capped at 30 s.
+- Each model request gets 4 attempts on 429, 5xx, transport errors and cut streams; tools that ran are not run again. When text was already shown, the model is asked to go on from it. The gateway's first request is retried by its key and base rotation instead.
+- A stream that ends with no terminal marker (`[DONE]`, finish reason, `message_stop`) is an error. A length stop gets one continue round, then a notice; a safety stop is shown. Calls of a cut answer are not run.
+- Requests are read on their own thread, so Stop returns while the server is silent.
+- Codex and Claude CLI providers are discovered on `PATH`. Ollama discovers the local API.
+- On failure the last good key is tried first, and error wording follows the cause: usage limit, rate limit, sign-in, busy, or a quoted failure.
+
+## Tool calls and approval
+
+```mermaid
+flowchart TD
+  A["Agent tool call"] --> B["Policy evaluation (mode, rules)"]
+  B -->|Deny| C["Record denial, no side effect"]
+  B -->|Ask| D["Create PendingApproval"]
+  D --> E{"User decision"}
+  E -->|Approve| F["Path and command validation"]
+  E -->|Deny| C
+  F -->|Out of scope| C
+  F -->|Pass| G["Run on worker"]
+  G --> H["Record result and status"]
+  B -->|Allow| F
+```
+
+- Modes: `Plan` (read and search only), `Build` (workspace tools), `Full` (unrestricted).
+- Approval policy: `/approvals auto|ask|deny`. Default `ask`.
+- `write_file` and `replace_in_file` support an `expected_hash` optimistic concurrency check.
+- Shell commands run with a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and output and read caps. `.git` writes are blocked outside `Full`.
+- `lumen ask` runs non-interactively with `--approvals deny` by default.
+
+## Background jobs
+
+```mermaid
+flowchart TD
+  CMD["Command handler"] --> VAL["Validate input"]
+  VAL --> SPAWN["spawn_task<br/>max 16"]
+  SPAWN --> W["Worker thread<br/>git, files, forge, browser, LSP, DAP"]
+  W --> CH["mpsc result channel"]
+  CH --> SLOT["tick job slot"]
+  SLOT --> CONT["UI-thread continuation"]
+  CONT --> ORIG["Report to issuing session and workspace"]
+```
+
+A task remembers the session and workspace that issued it. Its continuation runs with that session active and restores the user's current session afterward. Workspace-dependent continuations check `task_workspace_is_current()` or use `task_workspace()`.
+
+## Headless path
+
+- `--snap PATH`: render the same runtime to an offscreen texture and write PNG.
+- `--tree PATH`: print or write the element tree, layout rects, keys, roles, labels, and handlers.
+- `--script FILE.json`: replay `click`, `wait`, `frames`, and `snap` on a virtual clock.
+- `--a11y`: print the deterministic accessibility tree.
+- `--scene`: apply a named state builder from `lumen-state/src/scenes.rs`. `scripts/regression_gate.sh` renders every scene in that table.
+
+The same `Runtime` drives the window and headless runs, so tests exercise real layout, hit testing, handlers, and springs.# Security model
+
+## Principles
+
+1. Fail closed: an unknown tool runs nothing, the built-in agent refuses a change nobody can approve, and an unreadable administrator policy blocks what it could restrict.
+2. Explicit trust: repository files that run programs (hooks, MCP servers, plugins) require a user trust grant bound to the target path and content hash.
+3. Private by default: secret files are 0600, the data directory is 0700, and writes are atomic.
+4. Loopback by default: the companion server, daemon, and SSH server bind to local loopback unless explicitly opted out.
+5. Credentials stay out of logs: API keys and tokens travel only in request headers and never appear in logs or `Debug` output.
+
+## Trust gates
+
+`lumen_common::trust` gates workspace hooks and MCP configuration.
+
+| Target | File | Grant key |
+| --- | --- | --- |
+| Hooks | `.lumen/hooks.json` | `hooks:<canonical workspace path>` |
+| Workspace MCP | `.lumen/mcp.json`, `mcp.json` | `mcp:<canonical workspace path>` |
+| Repository settings | `.lumen/repo.json` | `repo-trust.json`, keyed by canonical repository root and file SHA-256 |
+
+- Paths are canonical: symlinks and `..` are resolved. A look-alike path or a symlink to a trusted workspace gets no trust of its own.
+- The grant stores the SHA-256 of the file contents. Editing the file (such as a `git pull` that changes a hook) revokes trust and prompts again.
+- `read` returns the verified bytes, so parsing uses exactly what was trusted with no check-then-read race.
+- Grants live in `<data dir>/workspace-trust.json`, mode 0600, rewritten atomically under a lock. Max 1 MiB, lock wait 3 s, stale lock 20 s.
+- Manage with `/hooks trust|untrust` and `/mcp trust|untrust`. Default is `Ask`.
+- `.lumen/repo.json` trust is separate: its setup script runs only after the user trusts the exact bytes from **Settings → Repository** or `lumen worktree trust --repo PATH`; edits withdraw the grant. Repository settings grants live in `<data dir>/repo-trust.json` (0600, atomic), keyed by the canonical repository root and bound to the SHA-256 of the file.
+
+### Plugin trust
+
+- `.lumen/plugins/<name>/lumen-plugin.json` or `<data dir>/plugins/<name>/`.
+- Fingerprint: manifest SHA-256 plus the rest of the plugin directory, plus the repository path for repository plugins.
+- Trust and enabling are separate. Only active plugins contribute command aliases, hooks, and MCP servers.
+- Manage with `/plugin trust|enable|disable|reload`.
+
+## Tool approval
+
+| Policy | Behavior |
+| --- | --- |
+| `ask` (default) | Per-call approval card for mutating tools such as writes and shell execution |
+| `auto` | Mutating tools run without asking |
+| `deny` | Mutating tools are denied |
+
+- Switch with `/approvals auto|ask|deny`; stored as a deliberate choice from store version 4. The old `auto` default in earlier stores resets to `ask`.
+- Modes: `Plan` (read and search only), `Build` (workspace tools), `Full` (unrestricted).
+- `Stop` denies all pending approval requests.
+- `lumen ask` is non-interactive and defaults to `--approvals deny`. `--approvals auto` allows every tool call for that invocation.
+- When the sandbox refuses an approved call, the approval is recorded as `Denied` rather than consumed and left `AwaitingApproval` forever.
+- Built-in `write_file`/`replace_in_file` perform an `expected_hash` optimistic concurrency check. Shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and output caps. `.git` writes are blocked outside `Full`.
+
+Which code decides each call, and the planned consolidation: [tool-call policy](policy.md).
+
+## Command sandbox
+
+`lumen_common::sandbox` confines agent-run shell commands when the user chooses a level; it is off by default. See the [user guide](../guide/agent-chat.md#command-sandbox) for levels and the per-system matrix.
+
+- Mechanisms are helper programs (`/usr/bin/sandbox-exec`; `bwrap` from system folders only, never `PATH`), so no `unsafe` code is involved. A level that cannot be enforced refuses the command.
+- The macOS profile denies by default. Writable: the workspace, temporary folders and Lumen's scratch folders. Denied again afterwards: credential paths, the data folder, `.git/config` and `.git/hooks`.
+- A linked worktree's shared git directory becomes writable only when it links back to the workspace and owns the named `worktrees` entry, so a rewritten `.git` file opens nothing.
+- Workspace gate hooks run under the same policy, rooted in the folder they run in, unless their trusted entry says `"sandbox": false`.
+- Network access for one command is an explicit approval (`ApprovalContext::network`), and so is running outside the sandbox in the "ask to leave" mode. That mode marks other commands `ApprovalContext::contained`; only the desktop `ask` and `accept edits` hooks approve them unasked, so `deny` policies and other hosts keep their answer.
+- The host list (`common/src/sandbox/proxy.rs`, macOS only) opens one loopback port in the profile. Its limits: the proxy trusts the host name a client sends (domain fronting and uploads to a listed host are possible), any local process may use the port while the command runs, and a listed `localhost` reaches every local TCP service.
+- One-click approval (`approval_risk::allows_one_click`) reads a small subset of the shell and refuses the rest. It is a reading aid: a plain command still runs whatever the named program does.
+- Running unasked inside the sandbox (macOS only) protects the machine outside the workspace, not the workspace: commands may delete or rewrite project files. Entries that programs run by themselves (`macos.rs` `RUN_LATER`, and `.git/config` and `.git/hooks`) stay closed; build files, nested repositories and settings below the top folder do not.
+- Limits: reads outside the credential list are allowed; environment variables given to a command are readable by it; Linux at the Workspace level shares the network namespace; a kernel or `sandbox-exec` flaw is outside this model. Landlock is not used: it can only allow paths, so it cannot hide a credential folder inside a readable tree, and it does not control pathname Unix sockets.
+
+## Secrets typed for a command
+
+A value entered for [`request_secret`](../guide/agent-chat.md#secrets-and-steps-by-hand) is not part of the approval decision: the card hands it to the waiting call directly. It is held in memory only, set in the environment of one `run_command` (or a mode 0600 temporary file), masked in that command's output before anything is buffered or saved, masked again in every later tool result of the turn, and overwritten when the turn ends. A command that receives it is always shown for approval. Unattended hooks cannot supply a value, and a phone can send one only over an encrypted or loopback connection, never through the file-based approvals queue. Masking cannot follow a value a command transforms or transmits.
+
+## What an approval shows
+
+Commands, paths, tool arguments, source lines and diffs can carry characters that are not drawn: direction overrides and isolates, zero-width characters, control characters, tag characters. A right-to-left override can make a program whose name ends in `.exe` read as a text file, and other characters can hide part of a command. Lumen draws each one as `‹U+202E›` and the approval card says so. Only the display changes: what runs, opens or is copied by a code block's copy button keeps the original characters.
+
+Ordinary writing is left alone: emoji sequences and flags, Persian and Indic joiners, variation selectors and decomposed Hangul. Sentences on a card in right-to-left scripts keep their direction marks, but not overrides. Chat prose outside code is shown as written.
+
+The same applies to tool rows, file names in the explorer and Source Control, tooltips and code blocks. The editor itself shows the file as written.
+
+## Remote content
+
+Text from a model or a file never fetches anything by being shown:
+
+- Markdown images are not loaded.
+- Mermaid diagrams are drawn by `mmdc` in a browser with no network. A diagram that names remote images or styles offers **Load remote content**, which draws that one diagram again with network access.
+- The JSON and YAML language servers download no schemas unless **Settings → Editor → Download JSON and YAML schemas** is on. Local `file:` schemas always work.
+
+## What child processes inherit
+
+| Process | Environment |
+| --- | --- |
+| Terminal panes | Yours, unchanged. Only a status-hook token or SSH prompt channel inherited from an outer Lumen is dropped; each pane gets the ones meant for it |
+| Agent CLIs and the commands they start through ACP | Yours, with provider keys, minus `LUMEN_REMOTE_PASSWORD`, `LUMEN_GITEA_TOKEN` and the two inherited values above |
+| Built-in agent tool commands, MCP servers | A scrubbed environment |
+
+Keys Lumen reads from its provider config or the credential store are never put into a child's environment. `LUMEN_IPC_TOKEN` stays, because the `lumen` command an agent runs signs in with it. API keys held by the provider layer are wrapped in a type that prints nothing and is overwritten when dropped.
+
+## Path confinement
+
+- File commands (`/newfile`, `/newdir`, `/mv`, `/rm [-r]`, `/undelete`) and `:w <file>` reject paths outside the workspace.
+- `/export` defaults to the data directory's `exports/`.
+- `.worktreeinclude` accepts relative paths only and ignores `.git`.
+- Notes stay inside workspace `.lumen/notes/`.
+
+## Credentials and transport
+
+### URL transport policy
+
+`lumen_common::url_policy::transport_problem` checks base URLs that receive API keys or tokens.
+
+- `https://` allowed.
+- `http://` allowed only for loopback (`localhost`, `127.0.0.0/8`, `::1`).
+- Non-loopback `http://` requires `LUMEN_ALLOW_INSECURE_HTTP=1` (or `true`/`yes`).
+- Other schemes and missing schemes are rejected.
+
+### Secret files
+
+| File | Protection |
+| --- | --- |
+| Remote host key, password | 0600, owner-only from temp-file creation. Loading rejects group/other-accessible permissions |
+| Remote `authorized_keys` | Written by the user. Loading rejects a file that group or others can write; the server does not start |
+| Companion device tokens | Stored as SHA-256 hashes, constant-time compare, one-time migration from legacy FNV form |
+| MCP, gateway, remote config | `Debug` output masks secrets |
+| Editor temp files | `.lumen-edit-<pid>-<nanos>-<counter>.tmp` then atomic replace |
+| Session store, settings, hook trust, plugin state | `write_private`/`write_atomic` |
+
+### Secret scanning
+
+One scanner (`lumen_common::secrets::scan`) serves the git gates, shares and the phone, logs and crash reports, MCP server messages, bot replies and the diff sent for a commit message or pull request draft. Certain shapes (key prefixes, private keys, webhook addresses) stop or are removed; `name = value` guesses only warn. Ordinary tool output is not rewritten, since the agent edits from it. An ACP agent's `fs/read_text_file` of a secret path asks first.
+
+## Companion server (PWA)
+
+Shared HTTP surface of `lumen companion` and `lumen serve`.
+
+| Item | Rule |
+| --- | --- |
+| Default bind | `127.0.0.1:7341` |
+| Non-loopback bind | Built-in HTTPS with a local CA (`<data dir>/companion-tls/`, files `0600`); `--insecure-http` forces plain HTTP with a warning |
+| Pairing | One-time six-digit code printed at startup. Exchanged via `POST /api/pair` JSON body; never in a URL query |
+| Pairing code lifetime | Short TTL from startup (minutes constant); burned on success |
+| Brute-force guard | Every wrong guess counts, against every live code (start-up code, `lumen pair new` code, QR secret), compared in constant time. After 10 failures in 60 s, all pairing requests get 429 until the window ends. A code that has had 30 wrong guesses is burned and then answers 403 |
+| What the phone can read | Diffs and tool output are redacted: credential-shaped values are masked, and a credential file (`.env`, keys, `.ssh/`, the same list the viewer blocks) shows no content. This limits screenshots and shoulder-surfing only: a paired phone can type into a shell |
+| Device token | At most 256 bytes; cookie `lumen_device`, `HttpOnly; SameSite=Strict; Path=/`, `Max-Age=30 days`, no `Domain` |
+| TLS | Cookie gains `Secure` in built-in HTTPS mode, with `--tls-proxy` or with `X-Forwarded-Proto: https`; leaf fingerprint is served by `/api/tls` and encoded in the pairing QR |
+| CSRF | A state-changing request with `Origin` must match `Host`; otherwise 403 |
+| Basic auth | Only on loopback or with `--insecure-http` |
+| Security headers | `nosniff`, CSP, frame denial |
+| Error responses | 500 body leaks no paths or internals; oversized headers close with 431 |
+
+- `/pair` serves the page without any code in the URL. Device list and revoke APIs never expose `token_hash`.
+- The event stream re-requests every 2 s with `Last-Event-ID` for partial resume.
+- TLS is built in for network binds (local CA + leaf, fingerprint verification on the pair page); a reverse proxy or `tailscale serve` still works with `--tls-proxy`. See [companion-tls.md](companion-tls.md).
+- `lumen serve` holds `serve.lock` (one per data directory) and defaults approval to `ask`. Run it instead of the desktop app on the same data directory.
+
+## Remote SSH clients and discovery
+
+- Remote workspaces spawn the system `ssh` with the user's configuration; Lumen passes `ControlMaster=auto`, `ControlPath=<data dir>/ssh/cm-%C.sock` and `ControlPersist=600` and never sets `StrictHostKeyChecking=no` or replaces `UserKnownHostsFile`. Host key failures and changed keys stop the connection with an actionable message.
+- `lumen remote --stdio` paths are canonicalized and must stay inside the active workspace (`..` and escaping symlinks refused); file reads are capped at 256 KiB; prompts reuse the REPL command allow-list and run with approvals denied.
+- mDNS advertisement is a child process (`dns-sd` or `avahi-publish-service`) ended with the companion; TXT records carry only `path`, `proto` and an optional hex leaf fingerprint.
+- A `tailscale cert` pair lives under `<data dir>/companion-tailscale/` in a `0700` directory and is only served on a non-loopback bind without `--insecure-http`/`--tls-proxy`.
+
+## Remote SSH server
+
+`lumen remote` (`lumen-remote`).
+
+- Default bind `127.0.0.1:2222`; network exposure requires an explicit `--bind`.
+- Creates and keeps an Ed25519 host key in the data directory. Existing keys must be 0600.
+- Auth: public keys from `authorized_keys` or a generated data-directory password (fixed by `LUMEN_REMOTE_PASSWORD`). An empty password means no password and never allows a blank login.
+- An `authorized_keys` line with options the server cannot enforce (`from=`, `command=`, ...) is ignored, so that key cannot log in. `restrict` and the `no-*` options are accepted.
+- One connection may hold at most 4 channels.
+- The REPL handles an allowlist only. `!cmd` lines and unlisted slash commands are refused, never forwarded to the model or a shell.
+- Channel queues are bounded (output 256 chunks, input 1024).
+- A connection that does not authenticate within 30 s is dropped; idle connections close after 24 h.
+
+## Local data and contention
+
+- Telemetry and crash reporting are local-first and opt-in. Events stay under `telemetry/` and redacted crash reports under `crashes/`; an optional upload endpoint is used only after opt-in, while `crash.json` remains the local panic record.
+- `sessions.lock`, `workspace-trust.json`, and `plugin-state.lock` coordinate concurrent writers.
+- Corrupt files leave a `.corrupt` copy before overwrite.
+
+## Open risks and unverified areas
+
+- Some `lumen-state` APIs still return `Result<_, String>`.
+- Companion built-in HTTPS is tested with a rustls client and an opt-in headless Chrome run; a physical phone and an external TLS reverse proxy are still unverified.
+- Windows and Linux permission, sandbox and terminal-daemon paths are not verified at runtime outside CI.
+
+### Outbound fetch DNS pinning
+
+`web_fetch` and the integrations readable-fetch helper validate a URL by resolving its host once, checking every resolved address against the blocked ranges in `lumen_common::web_policy`, and then connecting only to those validated socket addresses through a pinned ureq resolver. The original host name is still sent as `Host` and used for TLS SNI, so a DNS answer that changes between validation and connect cannot reach another address. Redirects repeat the resolve-validate-pin step per hop. `run_command` snapshots workspace file hashes and bounded contents before and after the command for checkpoints; `.git`, `.lumen`, dependency and build folders are excluded.
+
+
+## Platform services
+
+The control endpoint is a private Unix socket (or loopback TCP) guarded by capability tokens, the MCP server is read-only unless the operator grants more, updates are verified (Ed25519/minisign signature or checksum) and installed only on a click, telemetry and crash upload are opt-in and need a user-configured https endpoint. See [MCP server](../guide/mcp-server.md).# Threading and job model
+
+## Principles
+
+- The UI thread solely owns `State`, the runtime tree, and the scene. Other threads never touch `State`.
+- Blocking work runs on worker threads and returns results over channels. The UI thread polls channels in `State::tick` and runs only continuations.
+- Worker threads are per-job. Long-lived streams use dedicated threads and bounded channels.
+- `panic = "abort"` is not set; worker jobs rely on unwinding.
+
+## `JobSlot` registry
+
+`JOBS` in `crates/lumen-state/src/tick/jobs/mod.rs` is the ordered list `State::tick` runs. Each slot declares:
+
+| Field | Purpose |
+| --- | --- |
+| `name` | Stable identifier for diagnostics and the registration test |
+| `covers_fields` | Source fields the slot owns |
+| `covers_polls` | `poll_*` functions the slot drives |
+| `pending` | `is_pending` function; true while work a poll notices finishing is in flight |
+| `poll` | Advance once; returns whether something visible changed |
+| `settle` | Whether `settle_background_jobs` waits for this slot |
+
+Slots with `pending = None` are excluded from `has_pending_io`, `idle_poll_interval`, and `settle_background_jobs`. `settle = true` marks one-shot work (not long-lived streams or timers) that `settle_background_jobs(max)` waits for during scenes, scripts, and tests.
+
+A registration test scans the source and fails when a worker field or `poll_*` function is missing from the registry. Add one slot when adding a job.
+
+### Registered slots (39)
+
+| Group | Slots |
+| --- | --- |
+| Saving | `workbench_save`, `save_worker`, `flush_save`, `autosave_draft` |
+| Files and extensions | `file_jobs`, `hydrate_cold`, `evict_cold`, `editor_disk`, `extensions_load`, `notes_save` |
+| Input and UI | `status_age`, `tooltip`, `approval_gate`, `settings_ui`, `nav`, `pet` |
+| External queues | `external_queues` (CLI queue, companion approvals, external session merge) |
+| Editor tools | `format_job`, `lsp_job`, `debug`, `dap` |
+| Search | `quick_job`, `grep_job`, `search_panel` |
+| Workspace | `automation_job`, `automations`, `workspace_info`, `scm`, `diff` |
+| Terminal | `terminal_restore`, `terminal_session` |
+| Agents | `turn_events`, `agents`, `agent_launch` |
+| Other | `async_io`, `notes`, `tasks`, `hook_failures`, `keepawake` |
+
+### State queries
+
+| Method | Meaning |
+| --- | --- |
+| `State::tick()` | Poll every slot in order; return whether anything visible changed |
+| `State::has_pending_io()` | Whether any slot with `pending` is in flight |
+| `State::settle_background_jobs(max)` | Poll `settle` slots every 5 ms until done or `max` elapsed (never starts new work) |
+| `State::wants_frames()` | True while a tooltip, image or scroll glide needs frames; a snapshot run also waits for turns and pending I/O |
+| `State::idle_poll_interval()` | Sleep until the next idle tick |
+
+## Idle polling and wakeups
+
+A thread that queues something for the UI thread calls `lumen_core::jobs::notify_completion()` after the push: the PTY reader (local and daemon-held shells), chat turn and remote link threads, approval requests, the language server and debug adapter readers, the IPC server and the agent hook server. A new source must do the same, or it is seen only at the next poll.
+
+The window host (`framework/src/window`) merges wakes until a frame starts. A wake within 8 ms of the last frame waits out the rest of that gap; a later one draws at once.
+
+Intervals from `crates/lumen-state/src/host.rs`.
+
+| State | Interval |
+| --- | --- |
+| Visible terminal with output in the last 500 ms | 40 ms (`TERMINAL_POLL`): exit reaping, synchronized-update and prediction timeouts, selection autoscroll |
+| Visible terminal, quiet | 200 ms (`TERMINAL_IDLE_POLL`): the same, plus bell flash and screen snapshot |
+| Work with no wake or a short timer (pending I/O, save request, recent hidden terminal output, tooltip, view jobs) | 180 ms (`IDLE_POLL`) |
+| Running turn or agent | 250 ms (`ACTIVE_TURN_POLL`): elapsed seconds, stop grace, stall notice |
+| Otherwise, editor open | 500 ms (file stamp recheck) |
+| Otherwise, including an idle language server or debug adapter | External session poll period (`EXTERNAL_SESSION_POLL`); 2 s while the window is unfocused |
+| Floor | 10 ms (`MIN_WAKE`) |
+
+Caret blink and spinner steps are runtime timers independent of state polling. A running turn asks for no frames by itself; animations on screen do.
+
+### Measuring
+
+Use a release build, one window, on AC power.
+
+- Idle wakeups (macOS): leave the window alone for 30 s in the state under test (idle chat; one LSP file open; a silent `sleep 300` tool call), then run `top -l 11 -s 1 -stats pid,idlew -pid <pid>`. `idlew` is cumulative: subtract the second sample from the last and divide by 9.
+- Key to echo: run Typometer against a Lumen terminal running `cat` with predictive echo off, 200 characters with a 1500 ms delay (so each key follows silence) and again with 30 ms. Compare medians and maxima with the previous build.
+
+## `spawn_task`: slow commands
+
+`crates/lumen-state/src/tasks.rs`.
+
+- A command handler validates input, spawns the blocking part with `spawn_task(label, work, done)`, and returns.
+- Concurrent task cap: `MAX_TASKS = 16`. Beyond that, the status reads "Too many background commands running; not started: <label>" and the command does not run.
+- While running, the status line reads `Working… <label>`.
+- Each task stores the issuing session ID and workspace path in `TaskOrigin`. Its continuation runs with the issuing session active, then restores the user's current session.
+- Workspace-dependent continuations check `task_workspace_is_current()` or use `task_workspace()`. View-only effects are gated by `task_in_foreground()`.
+- Targets: `/run`, `/git*`, forge, browser, project status, git diff viewer, hooks, skills install / update / update check / import preview, and SSH remote actions (connect, reconnect, tree, workspace open, prompt). Commands that once blocked the UI for 15–30 s return in tens of microseconds.
+
+- SSH remote actions: the worker owns the stdio transport while an action runs (`RemoteSession::busy`); an action that arrives meanwhile is dropped, Disconnect abandons it. Each action has one overall deadline and reconnects at most once, not once per directory.
+- `scripts/ci/ui_thread_guard.sh` fails when a `crates/lumen-state` file gains a blocking call.
+
+## Job utilities
+
+`crates/lumen-core/src/jobs.rs`.
+
+- `Job<T>`: runs a closure on a thread and receives the result over `mpsc::Receiver<T>`. `poll()` returns `Pending`, `Done(T)`, or `Lost` (worker panicked).
+- Dropping a `Job` detaches the worker. The worker still finishes and its result is discarded. Values moved into the closure (such as a language server child process) drop on the worker thread, so cancel and quit never wait for them.
+- `join_within(handle, limit)`: join if the thread ends within `limit`; otherwise detach. Prevents a grandchild holding a pipe from blocking the UI.
+
+## Processes and terminals
+
+- Process helpers live in `lumen-common::proc` (re-exported as `lumen_core::proc`): `read_bounded`, `spawn_group`, `wait_bounded`, `capture`, `capture_until`, `kill_tree`, `kill_process_tree`, `kill_groups`, `read_capped`.
+- Commands whose output exceeds the cap still drain the excess to avoid SIGPIPE or blocking.
+- On Unix, process groups and a `ps` snapshot kill descendants with a pid-reuse guard. Windows uses `taskkill /T /F` (runtime unverified).
+- A PTY session owns `portable-pty` and its own event loop. It leaves a snapshot when closing. In-process sessions end with the app; on macOS and Linux, shells held by the background terminal daemon keep running and the next launch joins them again (see [Terminal](../guide/terminal.md)). The daemon holds the agents of ACP chat turns the same way, as pipe sessions with a sequenced log and one client at a time; the provider thread is the client, and it replays the log when it joins (see [Turns that outlive the app](../guide/agent-chat.md#turns-that-outlive-the-app)).
+- Restore jobs such as `terminal_restore` run off the UI thread.
+
+## Stream and queue bounds
+
+| Stream or queue | Bound |
+| --- | --- |
+| Provider turn event channel | 512 |
+| Remote SSH output queue | 256 chunks |
+| Remote SSH input queue | 1024 |
+| MCP reader queue | 64 |
+| CLI child stdout line | 4 MiB cap; invalid UTF-8 kept lossily |
+| Companion approvals and transcripts | Bounded |
+| `JobSlot external_queues` | Poll of CLI queue files, companion approvals, external session stamps |
+
+## Write threads
+
+- Session save: desktop debounces for 400 ms, then the `save_worker` slot tries the lock. If unavailable it retries for up to 5 s (`STORE_LOCK_TIMEOUT`). The writer thread (`persist/writer.rs`) performs the write.
+- Draft save: 650 ms after editing stops, a worker writes `draft.json`.
+- Cold transcript spill: cached session JSON is written to `transcripts/<pid>/`.
+- File operations (create, rename, delete, undelete, duplicate, plugin trust/enable/reload), extension discovery, and `/export` run on workers.
+
+## Shutdown and contention
+
+- Normal exit (`Drop`) flushes pending session saves.
+- SIGINT, SIGTERM and SIGHUP set a flag that the tick and server loops poll, so they exit normally and flush. A second signal ends the process at once and can lose the last change in the 400 ms desktop debounce window; atomic replace keeps the store consistent.
+- `lumen serve` holds one advisory lock on `<data dir>/serve.lock` for its lifetime; a second daemon exits with a clear error.
+- The desktop app allows multiple processes. Concurrent writers take `sessions.lock` and merge sessions on save, so they do not overwrite each other's turns.# Git and source control
+
+The Source Control panel and diff viewer cover staging, commits, branch work, review notes, and merge conflicts without leaving Lumen. Commands run bounded `git` subprocesses in the workspace.
+
+## Open Source Control
+
+- Toggle the panel with `Cmd/Ctrl+Shift+G`, `/git panel` (alias `/git scm`), or the command palette **Show Source Control**.
+- The panel appears in the right inspector with sections in this order:
+
+| Section | Contents |
+| --- | --- |
+| Conflicts | Unmerged paths |
+| Staged | Index changes |
+| Changes | Working tree changes |
+| Untracked | New untracked files |
+| Committed on Branch | Commits on this branch since the comparison base |
+
+Stage, unstage, and discard paths or sections from row controls. Discarding asks for confirmation first. In the tree view, hovering a folder row shows **Stage folder**, **Unstage folder** and **Discard folder** (the discard asks first). Right-click a file row for **View Changes**, **Open File**, **Stage** or **Unstage**, **Discard Changes**, **Copy Path**, **Copy Relative Path** and the file-manager reveal; a folder row offers the path actions. Row names are cut in the middle so the extension stays visible, and hovering a row shows the full path. Choose the comparison base branch from the base picker to change the **Committed on Branch** range.
+
+## Views: Changes, History, Stashes, Branches
+
+A switcher under the branch row picks the view of the tab.
+
+- **Changes** is the file list and commit box described above.
+- **History** shows the recent commits (120 per page, **Load more** for the next) with a lane graph: vertical runs for branches, elbows where a branch forks or merges, a ring for a merge commit and a ringed node for `HEAD`. Ref chips mark `HEAD`, branches, remote branches and tags. The scope pill switches between all branches (every branch, remote and tag) and the current branch. Click a commit to open its page: author, date, full message, the changed files with line counts, and a copy-hash button. A file opens its diff against the first parent (a merge commit is shown against its first parent; a root commit against nothing).
+- **Stashes** lists saved stashes with branch and age. The field above the list names a new stash; **Stash** saves tracked and untracked changes. **Apply** keeps the stash, **Pop** applies and removes it, **Drop** asks first.
+- **Branches** lists local and remote branches (current first, ahead/behind counts). Click a row or its arrow to switch (a remote branch gets a tracking local branch), use the pencil to rename, the bin to delete. **New** opens the name field; names git would reject are refused before anything runs. Deleting asks first; a branch with unmerged commits asks a second time before it is force-deleted.
+
+## Selecting several files
+
+Hovering a changed file shows a checkbox where its icon is. Click it, or Cmd/Ctrl-click a row, to add the file to the selection; Shift-click selects the range from the last click. While files are selected a bar above the list shows the count with **Stage**, **Unstage**, **Discard** and **Clear**. Discarding the selection asks first and removes only the selected files. Files that leave the list (committed, reverted outside Lumen) drop out of the selection.
+
+## Undo, rebase and unfinished operations
+
+The commit menu adds **Stash changes**, **Undo last commit**, **Rebase onto base** and **Create pull request…**. Undo asks first, then soft-resets: the commit's changes stay staged and its message returns to the commit box. Rebase replays the branch onto the comparison base; if it stops, a banner names the operation (merge, rebase, cherry-pick or revert) with **Continue** (blocked while conflicts remain), **Skip** and **Abort**.
+
+## Failed push or pull
+
+A failed push, pull, sync or fetch keeps the git output in the notice and adds a recovery card that names the cause and offers the fix: **Pull** or **Force push (with lease)** after a rejected push, **Publish branch** when there is no upstream, **Open conflicts** after a conflicted pull, **Stash changes** when local changes block a pull, **Try again** for credentials and network failures. **Fix with AI** sends the failure, the branch and its upstream to the active agent. Nothing runs without a click.
+
+## Pull request dialog
+
+**Create pull request…** opens a dialog with title, description, reviewers and **Open as draft**. The title and description are generated from the branch's commits and changed files against the base (**Regenerate** rebuilds them). **Draft with AI** asks the agent to write them from the branch's diff. **Create** pushes the branch first when it is not published, then runs `gh pr create` (or `glab mr create` for GitLab remotes) with the reviewers, draft flag and base; the link appears in the dialog with **Copy link**. `Cmd/Ctrl+Enter` creates, `Esc` closes.
+
+## Commit and remote actions
+
+The commit box supports **Generate commit message with agent**, which sends the staged diff (up to 60 KB) to the active agent and fills the commit box with the reply when the turn ends.
+
+The commit menu exposes:
+
+- Commit, commit and push, commit and sync
+- Amend
+- Pull, fetch, push, sync, force push
+
+Each action is checked against the current branch state and reports failure text in the panel notice.
+
+## Slash commands
+
+```text
+/git status                    short branch and working tree status
+/git panel                     show Source Control
+/git diff [staged] [path]      open diff in the viewer (alias /diff)
+/git log                       last 8 commits on one line
+/git stage [path]              stage a path, or all changes without a path
+/git unstage [path]            unstage a path, or all staged changes
+/git commit <message>          commit staged changes
+/git amend [message]           amend the last commit
+/git push | force-push         push, or push with force-with-lease
+/git pull | fetch | sync       remote operations
+/git pr <title>                create a pull request with gh
+```
+
+Commit, stage, and diff tasks run off the UI thread. A diff that finishes after the workspace changed is discarded with a notice.
+
+## Secrets
+
+Commit, push and pull request (title and description) are scanned first, from the panel, the slash commands and a task's buttons. Commit looks at the staged lines and the message; push at every commit the push remote does not have yet, with their messages, up to 16 MB. Files git treats as binary are read unless they hold a NUL byte.
+
+- A provider key, a private key or a webhook address stops the action and shows file, line and rule, never the value. **Cancel**, or go on with **Commit anyway** / **Push anyway**. A commit you let through is asked about again at push.
+- A `name = value` guess only warns.
+- Placeholders pass, and so does a line with a `gitleaks:allow` comment.
+- An agent's `git commit` or `git push` with a finding is asked about in every mode that asks, with the finding on the card.
+
+A commit from a remote client is refused with the finding; commit it from the desktop app or a terminal. Commits made in a terminal are not scanned.
+
+## Diff viewer
+
+Open a diff from the panel or `/diff [staged] [path]`.
+
+- Syntax-colored unified diff in the right pane, up to 3,000 lines or 300 KB; larger diffs are truncated with a notice.
+- Split and inline layouts, wrap toggle, and fold expansion. Long lines scroll sideways and changed words are marked.
+- **Ignore whitespace changes** hides whitespace-only edits, and **Show all changed files** reviews every changed file in one diff.
+- Hunk actions stage, unstage, or discard individual hunks where allowed.
+- Line selection supports review notes. Shift-click the `+` of a second line (or Shift-click after clicking a line) to make one note cover a range: the lines get a rule in the gutter and the card quotes up to four lines of the code. Notes sent to the agent carry `Lines: a-b` and a `Quote:` block.
+- **Send notes** hands the unsent notes to the workspace's agent: the agent CLI running in a terminal tab when it is newer than the chat conversation, otherwise the chat. While a chat turn runs, the notes are queued and sent after it.
+- `/note <text>` sends the selected viewer line to the chat as a review note.
+- A note card has **Edit note** and **Delete note**. Editing turns the card into the draft with its text filled in; saving replaces the text and marks the note unsent again.
+- Review notes are stored per repository under `review-notes/<hash>.json` in the data directory.
+
+## Who wrote each line
+
+Changed lines in the diff viewer can say whether the agent or you wrote them. Each marker has its own shape, so colour is not needed to tell them apart, and hovering it names the author:
+
+- A robot: written by the agent.
+- A person: changed by you.
+- A question mark: unknown.
+
+When a diff has at least one known line, the header adds an **All / Agent / Mine** filter and a count per author. Filtering hides the hunks without a matching line and fades the other changed lines in the hunks that remain.
+
+![Diff view with the All, Agent and Mine filter, a count per author and a marker on each changed line](../screenshots/diff-authors.png)
+
+Lumen records authorship at the moment of a write and never guesses afterwards:
+
+| Write | Marked as |
+|---|---|
+| A file tool of the built-in agent, a subagent, or a CLI agent running a chat | Agent |
+| Claude Code in a terminal tab, with [agent status hooks](agent-clis.md) turned on (`Write`, `Edit` and `MultiEdit`) | Agent |
+| Saving in the editor, and workspace search and replace | Mine |
+| What a formatter rewrites during format on save | Unknown |
+| Shell commands, other editors, git commands, and anything written before tracking began | Unknown |
+
+Authors follow the content. Staging, committing and moving a file keep them. Undo, discard, checkpoint restore and switching branches bring back the authors that the content had before. Removed lines are marked in working tree, staged and last-turn diffs only. In commit, branch and range diffs a file is marked only if Lumen saw exactly that content.
+
+Turn it off with **Settings → Line authorship in diffs**. What is stored is described in [File formats](../reference/file-formats.md).
+
+## Merge conflicts
+
+Conflict files open in the conflict view with each block labeled by branch side and optional base. Each block offers **Accept Ours**, **Accept Theirs**, and **Accept Both** in place. Resolving the last block stages the file and clears the **Conflicts** section. You can also edit the file manually in the editor and stage it. **Resolve with agent** hands the conflicted files to the workspace's agent.
+
+## Related pages
+
+- [Workspaces and worktrees](workspaces-worktrees.md)
+- [Forge integrations](forge.md)
+- [Files and viewer](files.md)
+- [Slash commands reference](../reference/slash-commands.md)# Terminal
+
+Lumen embeds a PTY terminal with its own screen model, scrollback, search, and tabs. Open it with `/terminal`, the terminal rail button, or a new terminal tab.
+
+## Open and manage terminals
+
+| Task | Command or shortcut |
+| --- | --- |
+| Open terminal | `/terminal`, rail terminal button |
+| New terminal tab | `Cmd/Ctrl+T`, `/terminal new` |
+| Next or previous terminal tab | `/terminal next`, `/terminal prev` |
+| Rename terminal tab | `/terminal rename <title>`, or **Set title…** in the terminal context menu (inline field) |
+| Restart session | `/terminal restart` |
+| Close tab | `/terminal close` or tab close button |
+| Clear or reset screen | `/terminal clear`, `/terminal reset` |
+| Print working directory | `/terminal cwd` |
+| Split right | `Cmd+D` (macOS), `Cmd/Ctrl+Shift+D` (other) |
+| Split down | `Mod+Shift+D` (macOS), `Ctrl+Shift+\` (other) |
+| Command history picker | `Cmd+R` (macOS), `Ctrl+Shift+R` (other), toolbar History button, `/terminal history` |
+| Toggle split | `/split [on|off]`, `/split axis` |
+| Broadcast input toggle | Toolbar **Broadcast** button, `/terminal broadcast [on|off|toggle]` |
+| Open terminal in split | `/split vertical` or `/split horizontal` |
+| Interrupt foreground process | `Cmd/Ctrl+.` |
+| Equalize pane sizes | Terminal context menu **Equalize pane sizes** while split |
+| Expand or collapse pane | Terminal context menu **Expand pane** / **Collapse pane** while split |
+| Close split pane | `/split off`, command palette |
+
+`/terminal tab close` and `/terminal tab new` address the active tab explicitly.
+
+## Terminal behavior
+
+- The session runs through `portable-pty` and renders through an `alacritty_terminal` screen model.
+- Supports SGR styling (including curly underline, strikethrough, dim), 256-color and truecolor, alternate screen, scroll regions, wide and combining characters, reflow on resize, bracketed paste, mouse reporting, focus events, and cursor shapes.
+- xterm key encodings cover modifiers, function keys, and Alt as Meta.
+- Mouse wheel scrolls with a scrollbar and a jump-to-bottom chip.
+- `Cmd/Ctrl+F` opens terminal search. `Enter`, `n`, and `N` cycle matches with highlights and a match count. The **All tabs** toggle searches every terminal tab in the pane: the count covers all tabs, and stepping onto a hit in another tab switches to that tab and reveals the line. Case-sensitive and regular-expression toggles apply to both modes. The current hit is painted in orange and all other visible hits in yellow; the scrollbar and summary show the current position (`3 of 12`, `1000+ matches` on the per-tab cap or `5000+` across tabs).
+- Mouse drag selects; double-click selects a word; triple-click selects a line. `Cmd/Ctrl+C` copies a selection, or sends Ctrl-C when there is no selection.
+- URLs, OSC 8 hyperlinks (the label opens the OSC 8 target, never the visible text), and printed `path:line` or `path:line:column` references open with `Cmd/Ctrl+click`; hovering underlines the link. A path opens in the viewer at that line, resolved against the shell's working directory when relative. `ssh:` and other program-chosen schemes are refused.
+- Multi-line pastes are held behind a confirmation card showing the line count and a short preview: **Paste** or `Enter` sends the text sanitised and bracketed as the program asked, **Cancel** or `Esc` discards it. Single-line pastes go straight through. Pasting from the context menu or the window follows the same rule.
+- Split panes own their terminal session and tab list: splitting the terminal starts a fresh shell in the new pane, each pane keeps its own tabs, focus follows the pointer and keys, resize follows the drawn grid, closing a pane stops its shells, and saved snapshots restore per pane. Each dock split seam can be dragged (or moved from the keyboard when focused) and every split's ratio persists independently in the dock tree.
+- **Broadcast** in the toolbar (visible when more than one terminal pane exists) selects a pane for broadcast input. While the typed-in pane is also selected, keystrokes, pastes and picked history commands go to every selected terminal pane; deselecting the source stops fan-out. A bell rings the pane's border briefly and flashes a yellow overlay; when the terminal pane is not focused (or the window is unfocused) it also raises a **Terminal bell** inbox entry, in-app toast and, when allowed, a desktop notification.
+- **Set title…** in the context menu turns the toolbar title into an inline field with the current name selected: typing edits it, `Enter` applies it and `Esc` discards it without touching the composer. `/terminal rename` still works from the command line.
+- While the dock is split, the terminal context menu also offers **Equalize pane sizes**, which resets every split ratio to a 50/50 split, and **Expand pane**, which paints the focused pane across the whole dock card with the seams hidden; the same row reads **Collapse pane** to restore the split. Closing the split clears an expanded pane.
+- The bottom hint row shows a **Shell integration** indicator (filled dot) when the shell has emitted OSC 133 prompt markers, or **No integration** when it has not; the indicator hides in panes narrower than 420 px. See [Shell integration and commands](#shell-integration-and-commands).
+- A terminal tab with no shell session yet shows a centered empty state with a **Restart** button that starts the shell.
+- The toolbar reserves its right-hand controls first and shortens the title and tab strip to the pane width; below 420 px it folds History, Copy, Restart and Broadcast into the context menu while keeping New tab, Find and the pane controls. Exited tabs carry a red dot. Hovering a shortened title, tab label, working directory, hint, find query or find summary shows the full text in a tooltip.
+- The find bar drops the **All tabs** toggle and match summary when the pane is too narrow for them, keeping the query field and navigation usable.
+- When the shell exits, an exit banner offers **Restart**.
+- Closing a terminal tab stops its shell process tree. A background daemon keeps the other shells and agent CLIs running after the app quits, and the next launch joins them again. It talks over a private Unix socket on macOS and Linux. On Windows it is opt-in (`LUMEN_WINDOWS_TERMINAL_DAEMON=1`): it then uses a named pipe and runs from a copy of `lumen.exe` in the data folder so that updates can replace the original. Without it, in headless runs, or when the daemon cannot start, shells stop with the app and saved screens show as `restored-stopped`.
+
+## Shell integration and commands
+
+Lumen reads OSC 133 shell integration markers (`A` prompt start, `B` prompt end, `C` command start, `D;<exit>` command finish) and the OSC 7 working directory from the PTY stream. New shells emit them without setup:
+
+| Shell | How the integration is added |
+| --- | --- |
+| zsh | `ZDOTDIR` points at a `.zshenv` that restores yours, runs it, and adds the hooks at the first prompt. Your other startup files are read as usual. |
+| bash (3.2 and later) | `--init-file` runs your startup files, then adds the hooks. A login shell reads `/etc/profile`, your profile and, on `exit` or `logout`, `~/.bash_logout`. `shopt -q login_shell` reads false; turning Shell integration off restores a plain login shell. |
+| fish | A `vendor_conf.d` file found through `XDG_DATA_DIRS` adds what your fish does not write itself. |
+| PowerShell | Loaded after your profiles. Commands are marked when PSReadLine is loaded. A script execution policy that blocks the file leaves the shell unchanged. |
+
+No startup file of yours is edited; the scripts live in `shell-integration` in the data folder. Only interactive shells get them: programs, `-c` commands and agent CLIs do not. A prompt or hook that already writes OSC 133 keeps its own marks, and Lumen adds none. Turn it off with **Settings → Terminal → Shell integration**; the change applies to new shells. Other shells, `cmd.exe`, WSL (including its `bash.exe`) and remote hosts need their own integration; on Windows, bash gets it only when the shell is the full path of a Git Bash or MSYS2 `bash.exe`.
+
+Shells that emit the markers get:
+
+- `Cmd+Up` and `Cmd+Down` jump to the previous and next prompt while the view is in the scrollback.
+- Finished commands show a small exit badge at the right edge of their last row; a non-zero exit is red.
+- The terminal context menu's **Copy last command output** copies the output between the last command's `C` and `D` markers.
+- The command history picker (toolbar History button, `Cmd+R` / `Ctrl+Shift+R`, **Command history…** in the context menu, `/terminal history`) lists the finished commands of this session newest first: the command line the shell reported with its `C` mark (zsh, fish, PowerShell), else the text between the `B` and `C` marks. Typing filters case-insensitively, `Up`/`Down` select, `Enter` pastes and runs the command (broadcast when active), and `Esc` closes. The picker reports when no commands with marks have finished yet.
+
+## Shell and appearance
+
+Configure terminal preferences in **Settings → Terminal** or `preferences.json`.
+
+| Preference | Default | Notes |
+| --- | --- | --- |
+| Shell | Account shell from `$SHELL` (or `COMSPEC` on Windows) | Empty uses the account shell |
+| Terminal font size | 14 px | Range 9–24 px, step 0.5 |
+| Terminal line height | 1.36 × font size (19 px at 14 px) | Range 1.0–2.4, step 0.05; the row height in pixels is font size times the multiple |
+| Terminal font family | Built-in | Built-in, Menlo, SF Mono, Monaco, JetBrains Mono, Fira Code, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono. A missing face falls back to the built-in monospace face |
+| Terminal bell notifications | On | Flash on every bell; inbox entry, toast and desktop banner when unfocused |
+| Scrollback | 5,000 rows | Choices in Settings: 5,000, 10,000, 25,000, 50,000. Clamped to 1,000–50,000; the terminal memory budget (40 MiB, at most 10,000 rows) caps the effective history |
+| Copy on select | Off | Copy a mouse selection as soon as the button releases |
+| Colour scheme | Midnight | Named palettes: Midnight, Paper, Tundra, Ember, Slate, Orchid. Sets foreground, background and the sixteen ANSI colours |
+
+**Theme library.** Settings → Terminal → *Theme library* lists the 30 bundled colour schemes as cards that preview the background, a foreground text and the eight ANSI colours; pressing a card applies it to every terminal at once (it is stored as `terminal_scheme` and wins over the named palette; the first card, *Palette*, returns to the palette). Importing iTerm2, Alacritty, Ghostty, Kitty and Warp (`.yaml`) files is under *Import colour scheme*.
+
+**Pasted image chips.** Images pasted into or dropped on the terminal are saved as `0600` PNG files under `<data dir>/pasted-images` (64 MiB cap, oldest removed first), the quoted path is typed at the prompt, and up to four recent images stay as chips under the terminal toolbar with a thumbnail and the file name; pressing a chip opens the image. *Settings → Terminal → Image previews in pane headers* turns the row off.
+
+Changing the colour scheme, scrollback, font family or line height applies immediately. The font size and line height drive the grid metrics and cell advance used by the view and by the PTY-size estimate before the first frame and while the terminal is hidden.
+
+Workspace directory (`cwd`) is the shell startup directory unless the terminal session changed directories.
+
+## Quick commands
+
+Save reusable terminal command snippets from the command palette **Quick commands**. They live in `quick-commands.json` in the data directory, up to 40 entries, and can be edited or removed from the manage view.
+
+A quick command can also be an agent preset. In the add or edit form, turn on **Start an agent with these instructions**, then choose the agent, model and permission mode. Choosing **Agent setting** keeps what the agent is set to. One press in the quick menu starts the agent in the terminal with those instructions. An administrator policy still limits the permission mode.
+
+## Related pages
+
+- [Settings keys and panes](../reference/settings.md)
+- [File formats and data layout](../reference/file-formats.md)
+- [Shortcuts and keymap](../reference/shortcuts.md)
+- [Documentation index](../README.md)## Flags by command
+
+### `status`, `sessions`
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--json` | — | Machine-readable output on stdout |
+
+`sessions --json` returns an array of objects with `index`, `id`, `parent_id`, `title`, `messages`, and `updated`.
+
+### `ask`
+
+```text
+lumen ask [--workspace DIR] [--new] [--approvals auto|deny] [--json] <prompt>
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `-w`, `--workspace` | `DIR` | Workspace directory. Must exist |
+| `--new` | — | Start a new session for this prompt |
+| `--approvals` | `auto\|deny` | `deny` (default) refuses mutating tools; `auto` allows every tool call. `ask` is rejected headlessly |
+| `--json` | — | Machine-readable output on stdout |
+
+- `lumen ask` runs a headless state with external polling disabled and session-only persistence. It does not inherit the desktop approval policy.
+- The prompt is passed to the model as text. `!cmd` and `/cmd` lines are not executed as shell or app commands.
+- Wall-clock limit is 300 seconds. Exit code 1 applies when the answer is an error or empty.
+- The prompt can begin with `-` after `--`.
+
+### `session send`, `file open`
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `-w`, `--workspace` | `DIR` | Workspace directory |
+| `--json` | — | Machine-readable output on stdout |
+
+- `session send <prompt>` writes a request to `cli-queue.json` in the data directory. The running desktop app or `lumen serve` consumes it. With `--json` the output contains `queued`, `file`, `prompt`, and `workspace`.
+- `file open <path>` resolves the path inside the workspace (or current directory when `--workspace` is omitted), refuses paths outside the workspace, non-regular files, and files over 512 KiB, and asks the running app to open it as a tab without printing file contents. `--line`, `--column` and `--focus` are forwarded when live; a live error is returned instead of falling back to the queue, which is used only when no app answers.
+
+### `worktree`
+
+| Subcommand | Flags | Description |
+| --- | --- | --- |
+| `worktree list` | `--repo PATH`, `--json` | List Git worktrees as porcelain entries with sleeping/archived state in JSON and `[sleeping]`/`[archived]` tags in text |
+| `worktree create` | `--repo PATH`, `--name NAME`, `--branch B`, `--base REF`, `--fetch`, `--sparse PRESET\|PATHS`, `--link ITEM`, repeatable `--prompt TEXT`, `--setup-script CMD`, `--setup-timeout SECONDS`, `--no-setup`, `--json` | Create a worktree next to the repository |
+| `worktree remove` | `--repo PATH`, `--name NAME`, `--path DIR`, `--delete-branch`, `-f`/`--force`, `--json` | Remove a linked worktree. `--force` allows removal with local changes |
+| `worktree sleep` | `--repo PATH`, `--name NAME`, `--path DIR`, `--wake`, `--json` | Sleep a linked worktree, or wake it with `--wake` |
+| `worktree archive` | `--repo PATH`, `--name NAME`, `--path DIR`, `--restore`, `--json` | Archive a linked worktree, or restore it with `--restore` |
+| `worktree group create` | `--name NAME`, repeatable `--repo PATH`, `--base REF`, `--branch-prefix P`, `--fetch`, `--no-setup`, `--json` | Create the same branch in several repositories as one task. A partial failure exits with an error and says how to retry or remove |
+| `worktree group list` | `--json` | List tasks across repositories |
+| `worktree group status` | `--name NAME`, `--json` | Show each repository's state, changed files and commits |
+| `worktree group resume` | `--name NAME`, `--no-setup`, `--json` | Create the worktrees still missing |
+| `worktree group remove` | `--name NAME`, `-f`/`--force`, `--json` | Remove the task's worktrees. Refuses to delete uncommitted or ignored files without `--force` |
+| `worktree settings` | `--repo PATH`, `--base REF`, `--branch-prefix P`, `--setup-script CMD`, `--setup-timeout SECONDS`, `--include-globs LIST`, `--json` | Read or update `.lumen/repo.json` |
+| `worktree trust` | `--repo PATH`, `--hooks`, `--untrust`, `--json` | Trust or untrust `.lumen/repo.json` (or `.lumen/hooks.json` with `--hooks`) |
+
+`--repo` defaults to the current directory. `worktree create` copies `.worktreeinclude` entries and `includeGlobs` from `.lumen/repo.json`, uses `defaultBase` when `--base` is omitted, applies sparse-checkout presets or comma-separated paths, and runs trusted `on_worktree_created` hooks plus the trusted repository setup script (or an explicit `--setup-script`, bounded by `--setup-timeout`); `--no-setup` skips setup. `--fetch` fetches the base ref from the remote first. `--link` reads an issue or pull request (`#42`, a forge URL or `owner/repo#42`) and fills the name, branch, base and prompt; with `--prompt` flags, prompts run headlessly in order after creation, otherwise the linked prompt is printed or returned in JSON. Invalid branch names, existing destinations, and Git failures exit with code 1; bad arguments exit with code 2. `worktree sleep` and `worktree archive` update `workspace-nav.json` in the data directory, so automations skip hidden workspaces.
+
+### `remote`
+
+```text
+lumen remote [--bind ADDR] [--workspace DIR] [--show-password]
+lumen remote --stdio [--data-dir DIR] [--workspace DIR]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `-b`, `--bind` | `ADDR` | Listen address (default `127.0.0.1:2222`) |
+| `-w`, `--workspace` | `DIR` | Workspace directory. Must exist |
+| `--show-password` | — | Print the generated login password once |
+| `--stdio` | — | Serve the line-delimited JSON protocol on stdin/stdout for an SSH remote workspace; conflicts with `--bind` and `--show-password` |
+| `--data-dir` | `DIR` | Data directory for `--stdio` (default: the Lumen data dir) |
+
+`--stdio` requests are one JSON object per line with `id` and `op`: `hello`, `list_workspaces` (`root`), `open_workspace` (`path`), `list_dir` (`path`), `read_file` (`path`), `prompt` (`text`), `quit`. Replies are `{"id":N,"ok":true,...}` or `{"id":N,"ok":false,"error":"..."}`. Paths escaping the active workspace and the same remote-restricted slash commands as the REPL are refused; prompts run on the remote headless state with tool approvals denied.
+
+Default builds include the `ssh` feature. Without it, `lumen remote` exits 2 with a feature message. See [Remote, serve, and companion](../guide/remote-companion.md).
+
+### `companion`
+
+```text
+lumen companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]
+                [--tailscale] [--tailscale-cert] [--no-mdns] [--any-tailnet-user]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `-b`, `--bind` | `ADDR` | Listen address (default `127.0.0.1:7341`) |
+| `-w`, `--workspace` | `DIR` | Workspace directory |
+| `--insecure-http` | — | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
+| `--tls-proxy` | — | An HTTPS reverse proxy on loopback ends TLS; the device cookie is `Secure` |
+| `--tailscale` | — | Run `tailscale serve --bg <port>` and listen on loopback behind it (`--tls-proxy` cookies, MagicDNS URL) |
+| `--tailscale-cert` | — | Fetch a certificate with `tailscale cert` into `<data dir>/companion-tailscale/`, bind `0.0.0.0`, and serve it directly |
+| `--no-mdns` | — | Do not advertise `_lumen._tcp` with `dns-sd`/`avahi-publish-service` |
+| `--any-tailnet-user` | — | With `--tailscale`, answer every tailnet account, not only this computer's owner |
+
+A non-loopback bind serves HTTPS with a local CA by default, or with the `tailscale cert` certificate when present (see [companion TLS](../architecture/companion-tls.md)). `--tls-proxy` on a non-loopback bind without `--insecure-http` exits 2. `--tailscale` requires the CLI, a loopback bind and a MagicDNS name; `--tailscale-cert` cannot be combined with `--tailscale`, `--tls-proxy` or `--insecure-http` and refuses a loopback bind.
+
+### `serve`
+
+```text
+lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insecure-http] [--tls-proxy] [--tailscale] [--any-tailnet-user] [--port PORT] [--no-pairing] [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `-b`, `--bind` | `ADDR` | Listen address (default `127.0.0.1:7341`) |
+| `-w`, `--workspace` | `DIR` | Workspace directory |
+| `--approvals` | `ask\|auto\|deny` | Tool approvals (default `ask`: a paired device answers) |
+| `--insecure-http` | — | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
+| `--tls-proxy` | — | An HTTPS reverse proxy on loopback ends TLS |
+| `--tailscale` | — | Publish the loopback listener on your tailnet with `tailscale serve` |
+| `--any-tailnet-user` | — | With `--tailscale`, answer every tailnet account, not only this computer's owner |
+| `--port` | `PORT` | Listen on `127.0.0.1:PORT` |
+| `--no-pairing` | — | Do not print a pairing code |
+
+When a phone can reach the address (tailnet or non-loopback bind), the banner shows a QR code of the pair page. `lumen pair new` issues another pairing code while the server runs.
+
+A non-loopback bind serves HTTPS with a local CA by default. `--tls-proxy` on a non-loopback bind without `--insecure-http` exits 2. The daemon holds `serve.lock` in the data directory; only one daemon runs per data directory. It is a full writer of the data directory, so run it instead of the desktop app.
+
+### `completions`
+
+```text
+lumen completions <bash|zsh|fish>
+```
+
+Prints a completion script generated from the command table. Source it from your shell profile or write it to the shell's completion directory. An unknown shell exits 2.
+---
+title: 설정과 데이터 디렉터리
+description: 데이터 디렉터리 우선순위, 워크스페이스별 파일, 제공자 설정 순서, 설정이 저장되는 곳
+editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/configuration.mdx
+translationOf: docs/getting-started/configuration.md
+sourceSha256: d3c5ccae4847
+sidebar:
+  order: 4
+---
+
+Lumen은 데이터 디렉터리 하나와 워크스페이스마다 `.lumen/` 디렉터리 하나를 씁니다. 데스크톱 앱, CLI, 컴패니언 서버는 같은 경로 규칙을 따릅니다.
+
+## 데이터 디렉터리를 찾는 순서
+
+| 순서 | 조건 | 경로 |
+| --- | --- | --- |
+| 1 | `LUMEN_HOME`이 설정됨 | `$LUMEN_HOME` |
+| 2 | `XDG_DATA_HOME`이 설정됨 | `$XDG_DATA_HOME/lumen/lumen` |
+| 3 | macOS | `~/.lumen` |
+| 4 | Windows (`APPDATA`) | `%APPDATA%\lumen\lumen` |
+| 5 | 그 밖 (Linux) | `~/.local/share/lumen/lumen` |
+
+이 표의 디렉터리가 없고 이전 릴리스가 남긴 디렉터리가 있으면, Lumen은 이전 디렉터리를 그 자리에서 계속 씁니다. [환경 변수](../../reference/environment/)(영문)의 `LUMEN_HOME` 항목을 보세요.
+
+실행을 따로 분리하려면 `LUMEN_HOME`을 임시 디렉터리로 지정합니다. 새 데이터 디렉터리에 시작 대화를 넣으려면 `LUMEN_SEED_DATA=1`을 함께 지정합니다.
+
+## 데이터 디렉터리의 내용
+
+| 파일 또는 디렉터리 | 용도 |
+| --- | --- |
+| `sessions.json` | 세션, 탭, 레이아웃, 설정 스냅숏 (스키마 v4) |
+| `sessions.log.jsonl` | 세션 증분 저널: 헤더, 복구 체크포인트, 변경분 |
+| `sessions.lock` | 세션 저장소 잠금 |
+| `transcripts/` | 오래된 대화 기록 보관 |
+| `draft.json` | 아직 보내지 않은 입력창 초안 |
+| `preferences.json` | 언어, 알림, 글꼴 크기, 줄 바꿈, 터미널 환경설정 |
+| `keybindings.json` | 사용자 단축키 변경 |
+| `mcp.json` | 사용자 MCP 서버 정의 |
+| `workspace-trust.json` | 워크스페이스 훅과 MCP 신뢰 승인 |
+| `mcp-tools.json` | 승인한 MCP 도구 정의 |
+| `plugin-state.json` | 플러그인 신뢰와 사용 여부 |
+| `automations.json`, `automations.runs.jsonl` | 자동화 정의와 실행 기록 |
+| `projects.json` | 여러 저장소를 묶은 프로젝트 |
+| `onboarding.json` | 온보딩 완료 표시 |
+| `updates.json` | 업데이트 릴리스 URL |
+| `companion.json`, `companion-state.json` | 컴패니언 페어링과 스냅숏 |
+| `cli-queue.json` | 데스크톱 앱에 전달할 CLI 요청 대기열 |
+| `terminals.json`, `debug-state.json` | 터미널 스냅숏, 중단점, 디버그 상태 |
+| `workspace-nav.json`, `quick-commands.json` | 워크스페이스 목록 환경설정과 빠른 명령 |
+| `crash.json` | 로컬 패닉 기록 |
+| `browser-screenshots/`, `browser-history.json`, `design-annotations.json` | 브라우저 캡처, 방문 기록, Design Mode 주석 |
+| `usage.jsonl` | 통계 페이지용 턴별 사용량 기록 (크기 제한 있음) |
+| `provider.json` | `LUMEN_PROVIDER_CONFIG`가 없을 때 쓰는 계정 프로필과 사용 중인 제공자 블록 (0600) |
+| `model-catalog.json`, `tool-oauth.json` | 보고된 모델과 명령, MCP 로그인 토큰 (0600) |
+| `skills-state.json` | 스킬 페이지에서 끈 스킬과 명령 |
+| `content-pins.json` | 승인한 스킬, 명령, 프로젝트 지침 파일의 내용 |
+| `exports/` | `/export`의 Markdown 출력과 사용량 CSV 내보내기 |
+
+각 항목의 필드는 [파일 형식과 데이터 구조](../../reference/file-formats/)(영문)에 있습니다.
+
+## 워크스페이스별 `.lumen/`
+
+| 경로 | 용도 |
+| --- | --- |
+| `.lumen/hooks.json` | 라이프사이클 훅 명령. 신뢰하기 전에는 실행하지 않음 |
+| `.lumen/mcp.json` | 워크스페이스 MCP 서버. 신뢰하기 전에는 시작하지 않음 |
+| `.lumen/plugins/<id>/lumen-plugin.json` | 저장소 플러그인 매니페스트 |
+| `.lumen/notes/*.md` | Markdown 노트 |
+| `.lumen/todos.json` | `todo` 도구가 쓰고 채팅 패널에 보여 주는 워크스페이스 할 일 목록 |
+| `.lumen/launch.json`, `.lumen/tasks.json` | 디버그 실행 구성과 작업 (없으면 `.vscode/` 사용) |
+| `.worktreeinclude` | 새 워크트리에 복사할 상대 경로 |
+
+`mcp.json`은 워크스페이스 루트에서도 읽습니다.
+
+## 제공자 설정 우선순위
+
+OpenGateway API 키는 다음 순서로 합치고 중복은 뺍니다.
+
+1. 환경 변수 `OPENGATEWAY_API_KEYS`, `OPENGATEWAY_API_KEY`
+2. `LUMEN_PROVIDER_CONFIG` 파일의 `opengateway.api_keys`
+3. `~/.omp/agent/.env`의 같은 변수
+
+기본 URL은 `LUMEN_OPENGATEWAY_BASE_URL` → 제공자 설정의 `opengateway.base_url` → 내장 기본 URL → `LUMEN_OPENGATEWAY_FALLBACK_URLS` 순서로 정합니다. 루프백이 아닌 `http://` URL은 `LUMEN_ALLOW_INSECURE_HTTP=1`이 없으면 무시합니다. API 키가 암호화되지 않은 채 네트워크로 나가기 때문입니다.
+
+모델 목록은 다음 순서로 찾습니다.
+
+1. `LUMEN_PROVIDER_CONFIG` 파일의 `opengateway.models`
+2. `LUMEN_MODELS_FILE`
+3. `$XDG_CONFIG_HOME/lumen/models.yml`
+4. `~/.config/lumen/models.yml`
+5. `~/.omp/agent/models.yml`
+
+재시도 대기의 기본 시간은 `LUMEN_PROVIDER_RETRY_BASE_MS`(기본 150 ms)입니다. 사용자 메시지 하나에서 Lumen Native가 주고받는 횟수는 `LUMEN_NATIVE_MAX_TURNS`(1–200, 기본 50)로 제한합니다.
+
+직접 연결하는 API 제공자도 같은 방식으로 키와 주소를 읽습니다.
+
+| 제공자 | 환경 변수 | 제공자 설정 항목 | 기본 URL |
+| --- | --- | --- | --- |
+| `anthropic` | `ANTHROPIC_API_KEYS`, `ANTHROPIC_API_KEY`, `LUMEN_ANTHROPIC_BASE_URL` | `anthropic.api_keys` / `api_key`, `base_url`, `models` | `https://api.anthropic.com` |
+| `gemini` | `GEMINI_API_KEYS`, `GEMINI_API_KEY`, `LUMEN_GEMINI_BASE_URL` | `gemini.api_keys` / `api_key`, `base_url`, `models` | `https://generativelanguage.googleapis.com` |
+
+키는 환경 변수, 제공자 설정 항목, `~/.omp/agent/.env` 순서로 합칩니다. 루프백이 아닌 `http://` 기본 URL은 `LUMEN_ALLOW_INSECURE_HTTP=1`이 없으면 무시합니다. `models` 목록이 없으면 Anthropic은 Claude Sonnet 4.5, Claude Haiku 4.5, Claude Opus 4.1을, Gemini는 Gemini 2.5 Pro와 Gemini 2.5 Flash를 보여 줍니다.
+
+## 설정이 저장되는 곳
+
+- 화면 설정은 **설정** 화면에서 바꿉니다. `Cmd/Ctrl+,`로 열며 여섯 묶음에 24개 패널이 있습니다. 창 전체를 차지하고, 닫으면 이전 탭으로 돌아갑니다. 바꾼 내용은 바로 저장됩니다.
+- 세션 상태, 레이아웃, 승인 정책, Vim 모드, 저장 시 서식 적용은 `sessions.json`과 저널 `sessions.log.jsonl`에 저장됩니다.
+- 언어, 알림 상세 수준, 글꼴 크기, 터미널 셸, 스크롤백, 줄 바꿈은 `preferences.json`에 저장됩니다.
+- 단축키 변경은 `keybindings.json`에 저장합니다. 단축키 패널에서 직접 눌러 기록할 수도 있습니다.
+
+## 관련 문서
+
+- [환경 변수](../../reference/environment/) (영문)
+- [파일 형식과 데이터 구조](../../reference/file-formats/) (영문)
+- [설정 키와 패널](../../reference/settings/) (영문)
+- [보안 모델](../../architecture/security/) (영문)
+- [문서 개요](../../) (영문)---
+title: 첫 실행과 온보딩
+description: 첫 실행 설정, 모델 제공자 연결, 워크스페이스 선택, 승인 정책, 첫 프롬프트
+editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/first-run.mdx
+translationOf: docs/getting-started/first-run.md
+sourceSha256: 86f9af26e428
+sidebar:
+  order: 2
+---
+
+Lumen은 처음 실행하면 데이터 디렉터리를 준비하고 3단계 온보딩 화면을 엽니다. 완료 여부는 데이터 디렉터리의 `onboarding.json`에 기록됩니다. 언어와 테마는 운영체제 설정을 따릅니다.
+
+## 온보딩 3단계
+
+| 단계 | 내용 |
+| --- | --- |
+| 제공자 | 이 컴퓨터에서 찾은 Claude Code, Codex CLI와 제공자 중에서 고릅니다 |
+| 폴더 | 프로젝트 폴더를 고릅니다 |
+| 승인 | 도구 승인 정책을 고릅니다: `ask`, `auto`, `deny` |
+
+선택 항목(언어와 테마, 채팅이나 터미널, GitHub와 Linear, 알림과 연동)은 사이드바의 **시작하기** 체크리스트 단계입니다. 온보딩 화면은 이 둘뿐이며 제품 투어는 없습니다.
+
+제공자 단계에서 메시지를 보낼 수 없는 행에는 필요한 작업을 하는 버튼이 있습니다. **설치**는 CLI 설치 명령을 보여 주고, 확인하면 터미널에서 실행합니다. **로그인**은 CLI의 로그인 명령을 터미널에서 실행합니다. **키 추가**는 **설정 → AI 계정**을 열고 키 입력란에 커서를 둡니다. 터미널이나 입력 양식이 앞에 있는 동안 온보딩 카드는 옆으로 물러납니다. **설정 안내로 돌아가기**를 누르면 카드로 돌아와 상태를 다시 확인합니다. 모델 선택기에서 쓸 수 없는 행에도 같은 버튼이 나타납니다.
+
+카드 위의 진행 막대는 버튼입니다. 원하는 막대를 누르면 그 단계로 바로 이동하고, **뒤로**는 이전 단계로 돌아갑니다. 기본 버튼에는 `↵` 키 표시가 있습니다. `Enter`는 모든 단계에서 다음으로 넘어가며, 폴더 단계에서는 폴더를 엽니다. 나중에 명령 팔레트(`Cmd/Ctrl+K`)의 **온보딩 표시**로 온보딩을 다시 열 수 있습니다.
+
+## 모델 제공자 연결
+
+Dock, Finder, Linux 런처로 실행한 앱은 셸의 환경 변수를 받지 못합니다. 그래서 Lumen은 시작할 때 로그인 셸에 환경을 한 번 물어봅니다. 덕분에 터미널에서처럼 `PATH`의 CLI(`gh`, `glab`, `node` 포함)를 찾고, 내보낸 제공자 키를 씁니다. 창은 셸의 응답을 기다리지 않고 바로 열립니다. 에이전트, 터미널 등 Lumen이 실행하는 프로그램은 응답을 기다렸다가 시작하고, 응답이 오면 제공자 목록을 다시 읽습니다. 10초(5초씩 두 번) 안에 답하지 않는 셸은 포기하고 상태 표시줄에 알립니다. 이때는 셸 시작 파일(`.zprofile`, `.zshrc`, `.bash_profile`)에 오래 기다리는 명령이 있는지 확인하세요.
+
+Lumen은 미리 정해 둔 모델이 없습니다. `PATH`에 있는 Claude Code와 Codex CLI(각각 로그인 여부 포함), API 키가 있는 제공자, 실행 중인 Ollama 서버를 보여 줍니다. 저장한 선택은 그대로 유지됩니다. 저장한 선택이 없으면 사용 가능한 첫 항목을 씁니다(Claude Code, Codex, 그다음 나머지 순서). 아무것도 연결되지 않았으면 입력창과 모델 선택기에 **제공자 연결**이 나타납니다.
+
+API 키를 쓰려면 **설정 → AI 계정**에서 제공자(OpenGateway, OpenAI 호환, Anthropic, Gemini 또는 Ollama 서버 주소)를 고르고 키를 저장하거나, 환경 변수로 내보내세요. 예를 들어 OpenGateway는 다음과 같습니다.
+
+```sh
+export OPENGATEWAY_API_KEY="..."
+lumen
+```
+
+JSON 제공자 설정 파일을 쓸 수도 있습니다.
+
+```json
+{
+  "opengateway": {
+    "base_url": "https://apis.opengateway.ai/v1",
+    "api_keys": ["key-one", "key-two"],
+    "models": [
+      { "id": "deepseek/deepseek-v4.1-flash-eco", "name": "DeepSeek V4.1 Flash Eco" },
+      { "id": "amazon/ergo-1.0-ultrafast", "name": "Amazon Ergo 1.0 Ultrafast" }
+    ]
+  }
+}
+```
+
+```sh
+export LUMEN_PROVIDER_CONFIG="$HOME/.config/lumen/provider.json"
+```
+
+연결된 제공자가 없어도 온보딩은 끝낼 수 있습니다. 나중에 설정이나 `/provider`, `/model` 명령으로 제공자를 바꿀 수 있습니다. `models.yml`과 제공자 설정에 모델이 없으면 내장 모델 두 개를 계속 쓸 수 있습니다. 탐색 순서와 변수는 [환경 변수](../../reference/environment/)와 [파일 형식](../../reference/file-formats/)(영문)에 있습니다.
+
+## 승인 정책
+
+| 정책 | 동작 |
+| --- | --- |
+| `ask` (기본값) | Build 모드에서 변경을 일으키는 도구(`write_file`, `replace_in_file`, `run_command`)는 승인 카드에서 결정할 때까지 기다립니다 |
+| `auto` | 변경 도구를 묻지 않고 실행합니다 |
+| `deny` | 변경 도구 호출을 거부합니다 |
+
+하네스 모드와 승인 정책은 서로 다른 설정입니다.
+
+| 모드 | 범위 |
+| --- | --- |
+| Plan | 읽기와 검색 도구만 |
+| Build | 워크스페이스 도구. 변경 도구는 승인 정책을 따름 |
+| Full | 제한 없는 도구 |
+
+`Tab` 또는 `/mode <plan|build|full>`로 모드를 바꾸고, `/approvals <auto|ask|deny>`로 승인 정책을 바꿉니다.
+
+## 워크스페이스 고르기
+
+폴더 단계는 세션의 작업 디렉터리(`cwd`)를 정하고, 그 폴더를 git 저장소 여부와 관계없이 프로젝트로 추가합니다. 홈 디렉터리, 파일 시스템의 루트, 저장소 안의 하위 폴더가 아닌 곳에서 Lumen을 실행하면 그 폴더가 프로젝트로 나열됩니다. 프로젝트를 지운 뒤에는 다시 나타나지 않습니다. 프로젝트가 없는 홈 화면에서는 **“이름” 폴더를 프로젝트로 열기**로 실행 폴더를 같은 방식으로 추가할 수 있습니다. 나중에 바꾸려면 `/workspace <path>`(별칭 `/cd`), 점프 팔레트(`Cmd/Ctrl+J`), 최근 워크스페이스 목록을 쓰세요.
+
+## 첫 프롬프트 보내기
+
+1. 입력창에 요청을 씁니다.
+2. `Enter` 또는 `Cmd/Ctrl+Enter`로 보냅니다.
+3. 도구 호출이 승인을 요청하면 승인 카드에서 **거부** 또는 **허용**을 고릅니다.
+4. `Cmd/Ctrl+.` 또는 `/stop`으로 턴을 중단합니다.
+
+## 다음 단계
+
+- [에이전트 채팅](../../guide/agent-chat/) (영문)
+- [설정과 데이터 디렉터리](../configuration/)
+- [설정 키](../../reference/settings/) (영문)
+- [문서 개요](../../) (영문)---
+title: 설치와 빌드
+description: 릴리스 압축 파일로 설치하거나 Lumen을 소스에서 빌드하는 방법
+editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/install.mdx
+translationOf: docs/getting-started/install.md
+sourceSha256: 417247bd1760
+sidebar:
+  order: 1
+---
+
+Lumen은 플랫폼별 릴리스 압축 파일로 설치하거나 소스에서 빌드할 수 있습니다. 바이너리 하나로 데스크톱 앱, 헤드리스 렌더러, CLI를 모두 실행합니다.
+
+## 요구 사항
+
+| 항목 | 요구 사항 |
+| --- | --- |
+| Rust | `1.100` 이상, edition 2024 (소스 빌드에만 필요) |
+| 플랫폼 | macOS, Linux, Windows (대화형 사용을 검증한 곳은 macOS) |
+| 그래픽 | wgpu를 지원하는 GPU. 헤드리스 스냅샷도 오프스크린 wgpu를 씁니다 |
+| 선택 도구 | `git`, `rg`(ripgrep, 워크스페이스 검색을 빠르게 함), `gh` 또는 `glab`, 언어 서버, 디버그 어댑터, Chrome 또는 Chromium |
+
+Linux에서 실행하려면 `.deb`가 선언한 런타임 라이브러리가 필요합니다. AppImage에는 이 라이브러리가 들어 있지 않으므로, 기본 설치 상태의 시스템이라면 Vulkan/EGL/Mesa, X11/XCB/Wayland, xkbcommon, fontconfig, ALSA 라이브러리를 먼저 설치하세요.
+
+소스에서 빌드하는 Linux에는 다음 개발 패키지가 필요합니다.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev \
+  libwayland-dev libxcb1-dev libasound2-dev
+```
+
+## 릴리스 압축 파일로 설치
+
+`v*` 태그를 푸시하면 GitHub 릴리스 페이지에 체크섬과 플랫폼별 압축 파일이 올라갑니다. `LUMEN_UPDATE_KEY` 비밀 값을 설정했을 때만 체크섬에 서명합니다. 그렇지 않으면 `SHA256SUMS`는 체크섬만 제공하며, 업데이터도 그렇게 표시합니다. 수동 워크플로 실행은 릴리스를 만들지 않고 같은 파일을 업로드합니다.
+
+| 플랫폼 | 압축 파일 | 내용 |
+| --- | --- | --- |
+| macOS (Apple silicon과 Intel) | `Lumen-<version>-macos-universal.app.zip` | `Lumen.app` (유니버설 바이너리) |
+| macOS 디스크 이미지 | `Lumen-<version>-macos-universal.dmg` | `Lumen.app`과 응용 프로그램 끌어 놓기 대상 |
+| Linux (x86_64) | `Lumen-<arch>-<version>.tar.gz` | `AppRun`, `usr/bin/lumen`, 데스크톱 항목, 아이콘이 든 `Lumen.AppDir/` |
+| Linux Debian 패키지 | `Lumen-<arch>-<version>.deb` | `/usr/bin/lumen`, 데스크톱 항목, 아이콘 |
+| Linux AppImage | `Lumen-<arch>-<version>.AppImage` | 파일 하나로 된 실행 파일 |
+| Windows (x86_64) | `Lumen-<version>-windows-x86_64.zip` | `lumen.exe`, `lumen.png`, `version.txt`, `lumen.cmd`, `register-associations.ps1`, `unregister-associations.ps1`, `licenses/` |
+| 체크섬 | `SHA256SUMS` | 모든 파일의 SHA-256 해시 |
+
+버전과 기본 주소를 정한 뒤 플랫폼에 맞는 압축 파일을 내려받으세요.
+
+```sh
+VERSION=0.1.0
+BASE="https://github.com/Neo1228/Lumen/releases/download/v${VERSION}"
+curl -fLO "${BASE}/SHA256SUMS"
+```
+
+### 체크섬 확인
+
+내려받은 파일이 있는 폴더에서 확인합니다.
+
+```sh
+# Linux
+sha256sum -c --ignore-missing SHA256SUMS
+
+# macOS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+Windows에서는 `Get-FileHash .\<압축 파일> -Algorithm SHA256`의 결과를 `SHA256SUMS`의 같은 파일 줄과 비교하세요.
+
+### macOS
+
+```sh
+curl -fLO "${BASE}/Lumen-${VERSION}-macos-universal.app.zip"
+shasum -a 256 -c --ignore-missing SHA256SUMS
+unzip -q "Lumen-${VERSION}-macos-universal.app.zip"
+mkdir -p ~/Applications
+rm -rf ~/Applications/Lumen.app
+mv Lumen.app ~/Applications/
+~/Applications/Lumen.app/Contents/MacOS/lumen --version
+```
+
+`~/Applications/Lumen.app`을 열거나 `/Applications`로 끌어다 놓으세요. 저장소 비밀 값을 설정한 릴리스는 Developer ID로 서명하고 공증과 staple을 거칩니다. 그렇지 않으면 ad-hoc 서명이라 처음 실행할 때 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 눌러야 합니다. 우클릭 후 **열기**는 macOS 15 이전에만 동작합니다.
+
+디스크 이미지는 `open "Lumen-${VERSION}-macos-universal.dmg"`로 마운트한 뒤 `Lumen.app`을 응용 프로그램 폴더로 끌어다 놓아 설치합니다.
+
+### Linux
+
+관리자 권한 없이 압축 파일로 설치하는 방법입니다.
+
+```sh
+ARCH="$(uname -m)"
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.tar.gz"
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.desktop"
+curl -fLO "${BASE}/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications \
+  ~/.local/share/icons/hicolor/512x512/apps
+tar -xzf "Lumen-${ARCH}-${VERSION}.tar.gz" -C ~/.local/opt
+ln -sf ~/.local/opt/Lumen.AppDir/usr/bin/lumen ~/.local/bin/lumen
+cp ~/.local/opt/Lumen.AppDir/usr/share/applications/lumen.desktop ~/.local/share/applications/
+cp ~/.local/opt/Lumen.AppDir/usr/share/icons/hicolor/512x512/apps/lumen.png \
+  ~/.local/share/icons/hicolor/512x512/apps/lumen.png
+update-desktop-database ~/.local/share/applications
+~/.local/bin/lumen --version
+```
+
+Debian 패키지는 `apt`가 의존성을 해결하도록 설치합니다.
+
+```sh
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.deb"
+sha256sum -c --ignore-missing SHA256SUMS
+sudo apt install "./Lumen-${ARCH}-${VERSION}.deb"
+lumen --version
+```
+
+AppImage는 내려받은 뒤 실행 권한을 주고 바로 실행합니다.
+
+```sh
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.AppImage"
+sha256sum -c --ignore-missing SHA256SUMS
+chmod +x "Lumen-${ARCH}-${VERSION}.AppImage"
+./Lumen-${ARCH}-${VERSION}.AppImage --version
+```
+
+### Windows
+
+Source Control을 쓰려면 [Git for Windows](https://gitforwindows.org/)가 필요합니다. Lumen은 번들된 `sh.exe`로 Git 스크립트를 실행합니다.
+
+zip을 풉니다. 필요하면 `register-associations.ps1`(PowerShell, 사용자별, 기존 설정을 지우지 않음)을 실행해 Markdown, CSV, TSV의 연결 프로그램 항목과 `lumen://` 프로토콜을 추가할 수 있습니다. 이 항목만 지우려면 `unregister-associations.ps1`을 실행하세요. `lumen.cmd`는 cmd 세션에서 받은 인수를 `lumen.exe`에 넘깁니다. `licenses/` 폴더에는 프로젝트와 번들 글꼴의 라이선스가 있습니다.
+
+```powershell
+$Version = "0.1.0"
+$Base = "https://github.com/Neo1228/Lumen/releases/download/v$Version"
+$Zip = "Lumen-$Version-windows-x86_64.zip"
+Invoke-WebRequest "$Base/$Zip" -OutFile $Zip
+Invoke-WebRequest "$Base/SHA256SUMS" -OutFile SHA256SUMS
+(Get-FileHash $Zip -Algorithm SHA256).Hash
+Expand-Archive $Zip -DestinationPath "$env:LOCALAPPDATA\Programs\Lumen" -Force
+& "$env:LOCALAPPDATA\Programs\Lumen\lumen.exe" --version
+```
+
+터미널에서 `lumen`을 실행하려면 `%LOCALAPPDATA%\Programs\Lumen`을 `PATH`에 추가하세요. 파일 연결, `lumen://` URL 프로토콜, MSI와 `winget` 설치 안내는 [패키징](../../development/packaging/#windows) 문서(영문)에 있습니다.
+
+## 소스에서 빌드
+
+저장소를 로컬 폴더에 받은 뒤 빌드합니다.
+
+```sh
+cd lumen
+cargo build -p lumen
+```
+
+| 작업 | 명령 |
+| --- | --- |
+| 디버그 빌드 | `cargo build -p lumen` |
+| 릴리스 빌드 | `cargo build -p lumen --release` |
+| 데스크톱 앱 실행 | `cargo run -p lumen` |
+| CLI 도움말 | `cargo run -p lumen -- help` |
+| 전체 테스트 | `cargo test --workspace` |
+
+프로젝트의 `.local/` 도구 모음과 오프라인 캐시가 있으면 오프라인으로 빌드할 수 있습니다.
+
+```sh
+CARGO_HOME="$PWD/.local/cargo" PATH="$PWD/.local/cargo/bin:$PWD/.local/toolchain/bin:$PATH" \
+  cargo build --offline -p lumen
+```
+
+## 선택 도구
+
+Lumen은 아래 도구를 `PATH`에서 찾습니다. 도구가 없어도 앱은 실행되며, 해당 기능만 꺼집니다.
+
+| 도구 | 용도 | 설치 방법 |
+| --- | --- | --- |
+| `git` | 워크스페이스, worktree, Source Control, diff | 시스템 패키지 관리자 |
+| `gh`, `glab` | GitHub와 GitLab의 pull request, issue | GitHub CLI, GitLab CLI |
+| `rust-analyzer` | Rust LSP | `rustup component add rust-analyzer` |
+| `typescript-language-server`, `pyright-langserver`, `gopls`, `clangd` | 언어 서버 | 언어별 패키지 관리자 |
+| `lldb-dap`, `debugpy`, `dlv`, `js-debug-adapter`, `codelldb` | DAP 디버깅 | LLVM, `pip install debugpy`, Go 도구, npm 패키지 |
+| Chrome 또는 Chromium 계열 | `/browser` 내장 브라우저 | 시스템 브라우저 또는 `LUMEN_BROWSER` |
+| `codex`, `claude` | 해당 CLI를 모델 제공자로 사용 | CLI 설치 |
+
+탐색 결과는 **Settings → Advanced → Environment doctor**에서 확인하거나 `/lsp servers`, `/debug` 명령으로 확인합니다. 제공자 설정은 [첫 실행](../first-run/)과 [환경 변수](../../reference/environment/)(영문)를 보세요.
+
+## 릴리스 패키지 만들기
+
+릴리스 묶음은 저장소의 스크립트로 만듭니다.
+
+```sh
+scripts/package_macos.sh   # Lumen.app, Lumen-<version>.dmg (UNIVERSAL=1이면 arm64와 x86_64를 합침)
+scripts/package_linux.sh   # Lumen.AppDir, Lumen-<arch>-<version>.tar.gz, .desktop, .deb, 가능하면 AppImage
+scripts/package_windows.sh # target/release/bundle/windows/Lumen/ (Git Bash에서 실행, 릴리스 워크플로가 zip으로 묶음)
+```
+
+스크립트는 `OFFLINE=1`과 `SKIP_BUILD=1`을 받습니다. macOS와 Linux 스크립트는 `REPRODUCIBLE=0`도 받습니다. macOS 서명은 `CODESIGN_IDENTITY`를 씁니다. Developer ID를 지정하면 hardened runtime과 보안 타임스탬프가 켜집니다. 서명을 건너뛰려면 `SKIP_CODESIGN=1`, DMG 만들기를 건너뛰려면 `SKIP_DMG=1`을 씁니다. Linux에서 `.deb`를 건너뛰려면 `SKIP_DEB=1`, AppImage 만들기 전에 멈추려면 `SKIP_APPIMAGE=1`을 씁니다.
+
+`v*` 태그를 푸시하면 `.github/workflows/release.yml`이 실행되어 macOS 유니버설 앱 zip과 DMG, Linux tar.gz, 데스크톱 항목, `.deb`, AppImage, Windows zip, `SHA256SUMS`를 만듭니다. 수동 실행은 기본으로 드라이런(`dry_run=true`)이며 릴리스를 만들지 않고 아티팩트만 업로드합니다. 서명 비밀 값과 아티팩트 검증은 [패키징](../../development/packaging/)(영문)을 보세요.
+
+## 빌드 확인
+
+```sh
+scripts/check.sh --quick
+```
+
+`--quick`은 `cargo fmt --all --check`와 `cargo clippy --workspace --all-targets -- -D warnings`만 실행합니다. 전체 테스트와 픽셀 검사는 [테스트](../../development/testing/)(영문)에 있습니다.
+
+## 관련 문서
+
+- [첫 실행](../first-run/)
+- [설정과 데이터 디렉터리](../configuration/)
+- [CLI 레퍼런스](../../reference/cli/) (영문)
+- [패키징](../../development/packaging/) (영문)
+- [문서 개요](../../) (영문)---
+title: "튜토리얼: 첫 에이전트 작업"
+description: 처음 실행부터 에이전트에게 작업을 맡기고, 변경을 허용하고, 되돌리기까지
+editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/guide/first-agent-task.mdx
+translationOf: docs/guide/first-agent-task.md
+sourceSha256: ba47f7937233
+sidebar:
+  order: 3
+---
+
+이 튜토리얼에서는 에이전트에게 작은 일을 맡깁니다. 에이전트가 파일을 바꾸기 전에 허용하고, 한 번 더 바꾼 뒤 그 변경을 되돌립니다. 10분쯤 걸립니다. 새로 만든 빈 폴더에서 하므로 기존 파일은 건드리지 않습니다.
+
+## 준비물
+
+- Lumen이 [설치](../../getting-started/install/)되어 있어야 합니다.
+- 로그인한 Claude Code나 Codex CLI, 또는 모델 제공자의 API 키가 필요합니다.
+
+## 1. 연습 폴더 만들기
+
+터미널에서 다음 명령을 실행합니다.
+
+```sh
+mkdir ~/lumen-tutorial
+```
+
+## 2. Lumen 시작하기
+
+Lumen을 엽니다. 처음 실행하면 **Lumen에 오신 것을 환영합니다** 카드가 뜨고, 세 단계를 안내합니다.
+
+1. **제공자 연결.** 로그인한 CLI나 API 키를 넣은 제공자를 고릅니다. 그 줄에 **설치**, **로그인**, **키 추가** 같은 버튼이 있으면 먼저 눌러서 마칩니다. 그다음 **다음**을 누릅니다.
+2. **폴더 열기.** **폴더 경로**에 `~/lumen-tutorial`을 입력하고 **폴더 열기**를 누릅니다.
+3. **승인 모드 선택.** **도구 실행 전에 묻기**를 그대로 두고 **완료**를 누릅니다.
+
+Lumen을 써 본 적이 있으면 환영 카드가 나오지 않습니다. 메시지 입력창에 `/workspace ~/lumen-tutorial`을 쓰고 `Enter`를 누른 다음, `/approvals ask`를 쓰고 `Enter`를 누르세요.
+
+## 3. 에이전트에게 일 맡기기
+
+메시지 입력창을 클릭합니다. 입력창에는 *무엇이든 물어보세요. @로 파일 언급, /로 명령 실행*이라고 적혀 있습니다. 다음 문장을 입력하고 `Enter`를 누릅니다.
+
+```text
+책상 정리에 필요한 짧은 할 일 세 개를 담은 todo.md 파일을 만들어 줘.
+```
+
+에이전트가 일을 시작합니다. 파일을 쓰기 전에 멈추고, 추가하려는 내용과 함께 허용할지 묻는 카드를 보여 줍니다. 아직 아무것도 저장되지 않았습니다.
+
+내용을 읽고 **허용**을 누릅니다.
+
+Lumen이나 에이전트가 이 폴더를 신뢰하는지 먼저 물으면 그렇다고 답하세요. 방금 직접 만든 빈 폴더입니다.
+
+## 4. 바뀐 내용 확인하기
+
+답변이 끝나면 답변 아래에 `todo.md`를 담은 **변경된 파일 1개** 카드가 생깁니다. 그 줄 끝의 화살표를 눌러 바뀐 줄을 펼쳐 보세요.
+
+## 5. 한 번 더 바꾸기
+
+다음 문장을 입력하고 `Enter`를 누릅니다.
+
+```text
+todo.md에 네 번째 할 일로 "화분에 물 주기"를 추가해 줘.
+```
+
+승인 카드에서 **허용**을 누릅니다. 새 답변 아래에 **변경된 파일 1개** 카드가 하나 더 생기고, `todo.md`의 할 일은 네 개가 됩니다.
+
+## 6. 되돌리기
+
+**두 번째** 답변 아래의 카드에서 **변경 되돌리기**를 누릅니다. 파일이 그 답변 이전 상태로 돌아갑니다.
+
+카드에 파일마다 어떻게 바뀌는지 나오고 **이번 턴의 변경을 되돌릴까요?**라고 묻습니다. **되돌리기 확인**을 누릅니다.
+
+카드에서 `todo.md`를 눌러 파일을 엽니다. 할 일이 세 개이고 네 번째는 없습니다. 대화는 그대로 남아 있으므로 다시 요청할 수 있습니다.
+
+## 지금까지 한 일
+
+에이전트에게 일을 맡기고, 변경이 일어나기 전에 하나씩 결정하고, 결과를 확인한 뒤 하나를 되돌렸습니다.
+
+## 다음에 볼 것
+
+- [에이전트 채팅](../agent-chat/) (영문): 모드, 승인, 계획 카드, 체크포인트를 자세히 설명합니다.
+- [첫 실행과 온보딩](../../getting-started/first-run/): 환영 카드의 모든 선택지를 설명합니다.
+- [세션과 기록](../sessions/) (영문): 대화까지 함께 되돌리는 `/undo`와 `/rewind`를 설명합니다.
+- [Git과 소스 제어](../git-source-control/) (영문): 남길 변경을 커밋하는 방법입니다.---
+title: 휴대폰 앱
+description: 컴퓨터가 제공하는 Lumen 웹 앱을 iPhone 홈 화면에 추가해 세션을 보고 승인하는 방법
+editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/guide/phone-app.mdx
+translationOf: docs/guide/phone-app.md
+sourceSha256: 012d9359033c
+sidebar:
+  order: 1
+---
+
+휴대폰 앱은 컴퓨터가 제공하는 Lumen 웹 앱입니다. iPhone 홈 화면에 추가해 쓸 수 있습니다. 페이지와 데이터는 컴퓨터가 제공합니다. 인터넷에 공개되는 것은 없고, 유료 계정이나 앱 스토어도 필요하지 않습니다.
+
+휴대폰 앱에서는 세션을 실행 중인 것과 확인이 필요한 것으로 묶어 보고, 세션을 따라가며 답하고, 도구 승인에 응답하고, 작업을 시작하고, 바뀐 파일과 diff를 보고, 알림을 받을 수 있습니다.
+
+## iPhone에 설치하기
+
+iOS 16.4 이상이 필요합니다. **you** 표시가 있는 단계는 사용자의 계정과 기기로 직접 해야 합니다. Lumen은 그 단계를 대신하지 않습니다.
+
+1. **you:** Mac에 [tailscale.com/download](https://tailscale.com/download)에서 Tailscale을 설치하고 로그인합니다.
+2. **you:** iPhone에 App Store에서 Tailscale을 설치하고 같은 계정으로 로그인한 뒤 VPN 구성 프로파일을 허용하고 켭니다.
+3. **you:** Tailscale 관리 콘솔에서 **DNS**를 열고 **MagicDNS**를 켠 다음, *HTTPS Certificates*에서 **Enable HTTPS**를 선택합니다. 먼저 아래의 기기 이름 안내를 읽으세요.
+4. Lumen에서 **설정 → 모바일**을 엽니다. **Tailscale** 아래에서 **Check**를 누른 뒤 **Serve on tailnet**을 누릅니다. Tailscale이 Serve 승인을 요청하면 안내하는 링크를 따라가세요. 그러면 페이지에 `https://<computer>.<tailnet>.ts.net/pair` 주소와 QR 코드가 나타납니다. 코드가 없으면 **Generate QR code**를 누르세요.
+5. **you:** iPhone 카메라로 QR 코드를 스캔하고 링크를 엽니다. 휴대폰은 스스로 페어링하므로 입력할 것이 없습니다.
+6. **you:** Safari에서 주소창 옆 메뉴(또는 공유 버튼)를 누르고 **공유**를 고릅니다. 보이면 **더 보기**를 누르고 **홈 화면에 추가**, **추가** 순서로 누릅니다. 페어링된 화면에도 이 단계가 나옵니다.
+7. **you:** 홈 화면에서 **Lumen**을 엽니다. 이미 로그인되어 있습니다.
+8. **you:** **더 보기 → 알림**을 열고 **알림 켜기**를 누른 뒤 허용합니다.
+
+따라서 스캔 뒤에 할 일은 두 가지입니다. 앱을 홈 화면에 추가하고, 그 앱을 여는 것입니다.
+
+QR 코드는 한 번만 쓸 수 있고 10분 동안 유효합니다. 다시 만들려면 **New code**를 누르세요. 홈 화면 앱이 코드를 물으면(iOS 17.2 이전이거나 페어링 전에 추가한 앱), 컴퓨터에서 **New code**를 누르고 여섯 자리 숫자를 입력하세요.
+
+### QR 코드에 담긴 것
+
+코드에는 `#` 뒤에 한 번만 쓰는 비밀 값이 붙은 페어링 주소가 들어 있습니다. 브라우저는 `#` 뒤의 내용을 서버로 보내지 않습니다. 페어링 페이지는 다른 것을 불러오기 전에 주소창과 기록에서 이 부분을 지웁니다. Lumen은 이 값을 QR 코드 안에만 표시합니다. 코드를 먼저 스캔한 사람이 페어링되므로 QR 코드 사진을 공유하지 마세요.
+
+iOS는 앱을 추가할 때 Safari의 쿠키만 복사합니다([WebKit: Safari 17.2](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/), iOS 18.6.2에서 [OpenPWA](https://openpwa.net/lab/behaviour/storage-isolation-and-cookie-copy/)가 확인). 그래서 Safari 탭과 앱은 페어링된 기기 하나를 공유합니다. 한쪽을 제거하면 둘 다 로그아웃됩니다. 이 동작은 실제 iPhone에서 Lumen으로 시험하지 않았습니다.
+
+데스크톱 앱 없이 쓰려면 프로젝트 폴더에서 `lumen serve --tailscale`을 실행하세요. 주소, 같은 종류의 QR 코드, 여섯 자리 코드를 출력합니다.
+
+되돌리려면 설정에서 **Stop serving**을 누르거나 `lumen serve`를 끝내세요. 직접 하려면 `tailscale serve --bg 7341`과 `tailscale serve --https=443 off` 명령을 씁니다. 휴대폰을 잃어버렸다면 설정의 **Paired devices**에서 그 기기를 제거해 접근을 끊으세요.
+
+컴퓨터가 깨어 있고 Lumen이 실행 중이어야 합니다.
+
+로그인은 페어링한 날부터 30일 동안 유지됩니다. 그 뒤에는 컴퓨터가 로그인을 거부하고, 휴대폰이 다시 페어링하라고 안내합니다. 컴퓨터는 자기 시계로 기간을 세고 휴대폰을 마지막으로 본 시각을 기억합니다. 그래서 시계를 뒤로 돌려도 로그인이 늘어나지 않고, 시계를 크게 앞으로 돌리면 로그인이 일찍 끝납니다. 컴퓨터 한 대에는 기기 16대까지 로그인할 수 있습니다. 한 대를 더 페어링하면 먼저 만료된 기기를 정리하고, 그래도 자리가 없으면 가장 오래 쓰지 않은 기기를 로그아웃시킵니다. 이때 페어링 페이지에 그 기기 이름이 표시됩니다.
+
+페어링 코드의 10분에는 컴퓨터가 잠자는 시간도 포함됩니다. 코드를 만든 시각보다 지금 시계가 이르면 그 코드도 거부합니다.
+
+## 누가 무엇을 볼 수 있나
+
+Tailscale Serve는 주소를 tailnet에 있는 기기(그리고 컴퓨터를 함께 쓰는 사람)에서만 접근하게 합니다. 그중에서도 Lumen은 컴퓨터가 로그인한 Tailscale 계정에만 응답합니다. **Who may connect through Tailscale**에서 **Whole tailnet**을 고르면 달라집니다([자세히, 영문](../tailscale/#who-can-open-the-phone-app)). 트래픽은 컴퓨터까지 암호화되고, 인증서의 개인 키는 컴퓨터에 남습니다. HTTPS를 켜면 컴퓨터 이름과 tailnet 이름이 공개 Certificate Transparency 로그에 기록됩니다([Tailscale: Enabling HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates)). 따라서 민감한 이름의 컴퓨터라면 먼저 이름을 바꾸세요.
+
+페어링된 휴대폰은 모두 승인에 응답할 수 있고 터미널에 입력할 수 있습니다. 직접 관리하는 기기만 페어링하세요.
+
+승인 목록에는 [봇](../bots/)(영문)과 [오케스트레이션](../orchestration/)(영문) 작업자가 기다리는 요청도 들어 있으며, 누가 요청했는지가 맨 위에 표시됩니다. **Approve**와 **Deny**는 기다리는 쪽으로 돌아갑니다. 요청마다 자체 시간 제한이 있고, 답하지 않은 요청은 거부됩니다.
+
+요청에는 한 번만 답할 수 있습니다. 컴퓨터에서 왔든 휴대폰에서 왔든 처음 받은 답이 유효하고, 그 뒤 모든 휴대폰에 어떻게, 어디서 답했는지가 표시됩니다. 늦게 도착한 탭, 다시 연결된 뒤 다시 보낸 탭, 다른 휴대폰에 밀린 탭은 거부되고 대신 결과가 표시됩니다. 컴퓨터가 더 이상 기다리지 않는 카드(컴퓨터가 다시 시작했거나 요청한 쪽이 멈춘 경우)를 탭하면 그렇다고 알려 주고 아무것도 승인하지 않습니다. 제때 아무도 답하지 않은 요청은 거부되고 시간 초과로 기록됩니다.
+
+알림은 Apple의 푸시 서비스를 거치며, 휴대폰까지 암호화됩니다. 기다리는 봇이나 오케스트레이션 작업자도 채팅 승인과 같은 설정에 따라 알림을 보냅니다. 알림에는 무언가 기다린다는 사실만 담기며, 명령, 경로, 대화 내용은 들어가지 않습니다. 컴퓨터의 푸시 키가 손상되면 Lumen이 새 키를 만들고, 다음에 앱을 열 때 앱이 다시 구독합니다. iPhone이 알림을 다시 켜 달라고 물을 수 있습니다.
+
+## 컴퓨터에 닿는 다른 방법
+
+2026년 12월 24일에 확인했습니다. 서비스 약관은 바뀔 수 있으니 쓰기 전에 다시 확인하세요.
+
+| 경로 | 인터넷에 공개 | 트래픽을 읽을 수 있는 주체 | 비용과 제한 | 필요한 것 |
+| --- | --- | --- | --- | --- |
+| **Tailscale Serve** (지원) | 아니요 | 사용자의 기기와 컴퓨터뿐 | 개인 요금제 무료, 최대 6명 ([요금](https://tailscale.com/pricing), [Serve](https://tailscale.com/docs/features/tailscale-serve)) | 계정, 양쪽 기기에 앱 |
+| Tailscale Funnel (거부) | 예 | TLS는 컴퓨터에서 끝나며, 누구나 접근 가능 | 무료. 443, 8443, 10000 포트만 가능 ([Funnel](https://tailscale.com/docs/features/tailscale-funnel)) | 계정 |
+| Cloudflare 빠른 터널 | 예, 무작위 주소 | Cloudflare에서 TLS가 끝나 Cloudflare가 읽을 수 있음 | 무료. 가동 시간 보장 없음, 서버 전송 이벤트 미지원 ([제한](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels)) | `cloudflared` |
+| Cloudflare 이름 있는 터널 | 예, 접근 규칙을 추가하지 않는 한 | Cloudflare에서 TLS가 끝나 Cloudflare가 읽을 수 있음 | 무료 요금제. 주소 변경을 피할 수 있음 ([라우팅](https://developers.cloudflare.com/tunnel/concepts/routing)) | 계정과 Cloudflare에 등록한 도메인 |
+| 학생 크레딧으로 호스팅 | 예 | 호스트 | 크레딧이 소진됨 ([GitHub Student Developer Pack](https://education.github.com/pack)) | 학생 인증, 보통 카드 |
+| 같은 Wi-Fi와 내장 인증서 | 아니요 | 사용자의 기기와 컴퓨터뿐 | 무료. 집 네트워크에서만 가능 | 휴대폰에 Lumen 인증서 설치 |
+
+GitHub Pages 같은 정적 호스팅은 컴패니언을 실행할 수 없으므로 컴퓨터에 닿는 방법이 아닙니다.
+
+Lumen은 Tailscale Serve만 직접 제어합니다. 다른 경로는 Lumen이 설정하거나 시험하지 않으며, Funnel로 들어온 페이지와 페어링 요청은 거부합니다. 단계가 빠졌거나 실패하면 [Tailscale](../tailscale/#when-something-is-missing)(영문)을 보세요.
+
+## iPhone에서의 제한
+
+- 알림은 홈 화면 앱에서만 동작하며, 사용자가 허용한 뒤에 동작합니다([WebKit: iOS의 웹 푸시](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)).
+- 앱을 열기 전에 Tailscale을 켜세요. 그렇지 않으면 헤더에 *Offline*이 표시되고 **Try again**이 나타납니다.
+
+함께 보면 좋은 문서: [원격, 서버, 컴패니언](../remote-companion/)(영문), [컴패니언 TLS](../../architecture/companion-tls/)(영문).---
+title: Lumen
+description: Rust로 만든 네이티브 GPU 코딩 에이전트 워크스페이스. 에이전트 채팅, 편집기, 터미널, Git, 디버깅을 한 창에서 씁니다.
+template: splash
+editUrl: false
+hero:
+  title: 코딩 에이전트를 위한 네이티브 워크스페이스
+  tagline: 에이전트 채팅, 병렬 세션, 편집기, 터미널, Git, 디버깅을 데스크톱 앱 하나에 담았습니다. 자체 GPU 렌더러를 쓰는 Rust 앱입니다. 아직 초기 개발 단계이며 macOS에서 검증했습니다.
+  actions:
+    - text: 소스에서 빌드하기
+      link: docs/getting-started/install/
+      icon: right-arrow
+    - text: 문서 보기
+      link: docs/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/Neo1228/Lumen
+      icon: external
+      variant: minimal
+    - text: English
+      link: ../
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import Feature from '../../../components/Feature.astro';
+import Shot from '../../../components/Shot.astro';
+
+<Shot name="home" alt="세션 목록, 에이전트 대화, 파일 트리가 보이는 Lumen 화면" eager />
+
+## 기능 둘러보기
+
+<Feature title="변경 사항을 hunk 단위로 승인" shot="approval-diff" alt="파일과 hunk마다 허용과 거부 버튼이 있는 승인 카드">
+	응답은 스트리밍으로 보이고 도구 실행은 타임라인으로 남습니다. diff를 hunk 단위로 승인하고 체크포인트를 씁니다. Plan, Build, Full 모드를 고를 수 있고 서브에이전트를 병렬로 돌립니다. [에이전트 채팅](docs/guide/agent-chat/) 참고.
+</Feature>
+
+<Feature title="에이전트가 일하는 자리에서 읽고 고치기" shot="editor-tabs" alt="채팅 탭 옆에 Markdown 파일이 열린 편집기 탭">
+	파일은 채팅 옆 탭으로 열립니다. 다중 커서와 분할 편집, Vim 모드, 언어 서버, 디버깅, 워크스페이스 검색, 미리보기를 지원합니다. [편집기와 Vim](docs/guide/editor-vim/), [파일](docs/guide/files/) 참고.
+</Feature>
+
+<Feature title="대화 옆에 터미널" shot="terminal" alt="채팅 창과 터미널 창이 나란히 열린 화면">
+	분할, 검색, 빠른 명령을 갖춘 PTY 창입니다. macOS와 Linux에서는 앱을 꺼도 셸이 계속 실행되고 다음 실행 때 다시 연결됩니다. [터미널](docs/guide/terminal/) 참고.
+</Feature>
+
+<Feature title="대화 옆에 diff" shot="split-diff" alt="채팅 창 옆에 편집 가능한 diff 창이 열리고 오른쪽에 Source Control 목록이 있는 화면">
+	파일, diff, 브라우저 탭을 창 가장자리로 끌면 채팅이나 터미널 옆에 열립니다. 배치는 세션과 함께 저장됩니다. [파일](docs/guide/files/) 참고.
+</Feature>
+
+<Feature title="원격 호스트에서 채팅" shot="remote-chat" alt="원격 호스트에서 실행되는 채팅과 사이드바에 보이는 호스트의 폴더">
+	저장한 SSH 호스트에서 연 채팅은 그 컴퓨터의 제공자로 에이전트 턴을 실행합니다. [원격과 컴패니언](docs/guide/remote-companion/) 참고.
+</Feature>
+
+<Feature title="모든 worktree를 보드 하나로" shot="board" alt="브랜치별 pull request와 CI 상태를 보여 주는 워크스페이스 보드">
+	worktree 워크스페이스를 만들고 에이전트, 브랜치, pull request, CI 상태를 한눈에 봅니다. Source Control은 기록, stash, 브랜치, 리뷰 메모가 달리는 diff 뷰어를 제공합니다. [워크스페이스와 worktree](docs/guide/workspaces-worktrees/), [Git](docs/guide/git-source-control/) 참고.
+</Feature>
+
+<Feature title="에이전트가 쓸 수 있는 브라우저" shot="browser-live" alt="페이지 목록, 콘솔 패널, 기기 프리셋이 있는 내장 브라우저">
+	워크스페이스에서 Chrome 또는 Chromium을 조작합니다. 콘솔과 네트워크 패널, 기기 프리셋, 스크린샷을 지원합니다. [브라우저](docs/guide/browser/) 참고.
+</Feature>
+
+<Feature title="세션 비용 확인" shot="stats" alt="일별 토큰과 모델별 비용을 보여 주는 사용량 화면">
+	토큰, 비용, 턴 수를 날짜별·모델별로 보고 CSV로 내보냅니다.
+</Feature>
+
+## 쓰던 에이전트 그대로
+
+<CardGrid>
+	<Card title="모델" icon="seti:config">
+		Claude Code나 Codex CLI 로그인, 제공자 API 키, 로컬 Ollama 서버를 씁니다. 미리 정해진 모델은 없습니다.
+	</Card>
+	<Card title="에이전트 CLI" icon="seti:shell">
+		47가지 에이전트 실행 모드로 다른 에이전트 CLI를 터미널 탭에서 돌립니다. [Agent CLIs](docs/guide/agent-clis/)
+	</Card>
+	<Card title="저장소 서비스와 작업" icon="github">
+		GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Linear, Jira를 지원합니다. [연동 안내](docs/guide/forge/)
+	</Card>
+	<Card title="원격과 모바일" icon="laptop">
+		SSH 호스트, 헤드리스 데몬, Web Push를 쓰는 휴대폰 웹 앱이 있습니다. [원격과 컴패니언](docs/guide/remote-companion/)
+	</Card>
+	<Card title="확장" icon="puzzle">
+		플러그인, 훅, MCP 서버, 봇, 자동화, 다중 에이전트 오케스트레이션을 지원합니다. [플러그인·훅·MCP](docs/guide/extensions/)
+	</Card>
+	<Card title="네이티브 UI" icon="star">
+		자체 GPU 렌더러, 키보드 중심 조작, 접근성 트리, 사용자 테마, 11개 인터페이스 언어를 제공합니다.
+	</Card>
+</CardGrid>
+
+## 설치
+
+Rust 1.100 이상으로 소스에서 빌드합니다.
+
+```sh
+git clone https://github.com/Neo1228/Lumen.git
+cd Lumen
+cargo run -p lumen
+```
+
+처음 실행하면 제공자, 프로젝트 폴더, 승인 정책을 묻는 3단계 설정이 나옵니다. Linux는 개발 패키지를 먼저 설치해야 합니다. [설치와 빌드](docs/getting-started/install/)를 보세요.
+
+## 기본값은 안전하게
+
+- 새 프로필은 `ask` 승인 정책으로 시작합니다. 파일을 바꾸는 도구는 승인을 기다립니다.
+- 워크스페이스의 훅과 MCP 서버는 내용을 신뢰하기 전에는 실행되지 않습니다.
+- 파일 뷰어, 편집기, 에이전트 도구는 `.env`, `.git`, `.ssh`, 키 파일, 자격 증명 파일을 차단합니다.
+- 원격 서버와 컴패니언 서버는 기본으로 loopback에만 바인딩합니다.
+- 텔레메트리와 충돌 보고는 로컬 우선이며 직접 켜야 동작합니다.
+
+신뢰 경계와 남은 위험은 [보안 모델](docs/architecture/security/)에 정리했습니다.
+
+## 프로젝트 상태
+
+Lumen은 초기 개발 단계(0.x)입니다.
+
+- 대화형 사용을 검증한 플랫폼은 macOS입니다. CI는 macOS, Linux, Windows를 테스트합니다. Windows에서의 대화형 사용은 아직 검증하지 않았습니다.
+- Windows에서는 앱을 끄면 데스크톱 터미널 세션이 끝납니다.
+- LSP는 진단, 정의, 참조, 심볼, 포맷, 이름 바꾸기를 지원합니다. DAP는 중단점, 스택, 변수, 식 평가를 지원합니다. 고급 디버그 시각화와 대규모 multi-root 편집은 범위 밖입니다.
+- 클라우드 동기화, 호스팅 리뷰 웹훅, 네이티브 모바일 앱은 구현되어 있지 않습니다.
+
+<CardGrid>
+	<LinkCard title="시작하기" description="설치와 첫 실행" href="docs/getting-started/install/" />
+	<LinkCard title="기여하기" description="버그 제보, 아이디어, pull request를 환영합니다" href="https://github.com/Neo1228/Lumen/blob/main/CONTRIBUTING.md" />
+</CardGrid>

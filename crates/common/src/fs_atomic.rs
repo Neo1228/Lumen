@@ -120,7 +120,30 @@ pub fn write_private_steps(target: &Path, contents: &[u8]) -> Result<(), StepErr
 /// The data could not be flushed. A filesystem that cannot flush at all is not an error: the
 /// write itself succeeded.
 pub fn sync_file(file: &std::fs::File) -> std::io::Result<()> {
+    if flush_skipped() {
+        return Ok(());
+    }
     sync_with(|| file.sync_all(), || plain_sync(file))
+}
+
+#[cfg(any(test, feature = "test-support"))]
+static SKIP_FLUSH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Test builds only: from now on [`sync_file`] and the directory flush after a rename return at
+/// once in this process. For tests that never depend on what survives a power cut; the temporary
+/// file, its permissions, the rename and every other error path stay. Off until called.
+/// `scripts/ci/arch_check.sh` keeps the feature out of builds that ship.
+#[cfg(any(test, feature = "test-support"))]
+pub fn skip_flush_for_tests() {
+    SKIP_FLUSH.store(true, Ordering::Relaxed);
+}
+
+/// Always `false` in a shipped build, which contains no way to change it.
+fn flush_skipped() -> bool {
+    #[cfg(any(test, feature = "test-support"))]
+    return SKIP_FLUSH.load(Ordering::Relaxed);
+    #[cfg(not(any(test, feature = "test-support")))]
+    false
 }
 
 fn sync_with(
@@ -246,7 +269,8 @@ fn create_tmp(path: &Path, _private: bool) -> std::io::Result<std::fs::File> {
 /// enough and a directory cannot be opened).
 fn sync_parent(target: &Path) {
     #[cfg(unix)]
-    if let Some(parent) = target.parent()
+    if !flush_skipped()
+        && let Some(parent) = target.parent()
         && let Ok(dir) = std::fs::File::open(if parent.as_os_str().is_empty() {
             Path::new(".")
         } else {

@@ -568,10 +568,14 @@ impl State {
 
     /// The workspace root could not be listed: a centred status with a Retry button.
     pub(super) fn scene_files_root_error(&mut self) {
-        // Let the real root scan land first so a late result cannot replace the error.
-        for _ in 0..200 {
+        // A change seen in the real folder would start a scan whose result replaces the error, so
+        // nothing watches it. The scans already under way land first; a busy machine takes seconds.
+        self.files.tree.watcher = None;
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(30) {
             self.tick();
-            if self.files.tree.dir_children.contains_key("") {
+            let tree = &self.files.tree;
+            if tree.pending_scans == 0 && tree.dir_children.contains_key("") {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));

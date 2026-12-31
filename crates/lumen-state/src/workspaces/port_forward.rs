@@ -675,7 +675,8 @@ mod tests {
 
     #[test]
     fn local_port_follows_the_remote_port_until_edited() {
-        let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-fwd-form"));
+        let dir = lumen_common::testutil::temp_dir("fwd-form");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.ports_open_forward(None);
         state.ports_forward_set(ForwardField::RemotePort, "80a80");
         let Some(PortsDialog::Forward(form)) = state.ports_dialog().cloned() else {

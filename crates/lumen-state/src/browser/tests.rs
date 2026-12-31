@@ -7,7 +7,6 @@ use std::fs;
 use super::apply::*;
 use super::model::*;
 use crate::State;
-use lumen_integrations::browser::ops::screenshot_stamp;
 
 #[test]
 fn addresses_are_normalised_safely() {
@@ -62,11 +61,7 @@ fn design_arguments_allow_selectors_with_spaces() {
 
 #[test]
 fn invalid_shot_options_are_rejected_without_launching() -> Result<(), String> {
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-browser-shot-parse-{}-{}",
-        std::process::id(),
-        screenshot_stamp()
-    ));
+    let dir = lumen_common::testutil::temp_dir("browser-shot-parse");
     let _ = fs::create_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.handle_browser_command("shot out.png extra");
@@ -85,11 +80,7 @@ fn invalid_shot_options_are_rejected_without_launching() -> Result<(), String> {
 
 #[test]
 fn live_snapshot_updates_page_logs_downloads_and_notice_once() {
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-browser-live-apply-{}-{}",
-        std::process::id(),
-        screenshot_stamp()
-    ));
+    let dir = lumen_common::testutil::temp_dir("browser-live-apply");
     let _ = fs::create_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.preview.browser_ui.open = true;
@@ -200,11 +191,7 @@ fn live_snapshot_updates_page_logs_downloads_and_notice_once() {
 
 #[test]
 fn page_input_routing_maps_pointer_keys_and_focus() {
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-browser-input-route-{}-{}",
-        std::process::id(),
-        screenshot_stamp()
-    ));
+    let dir = lumen_common::testutil::temp_dir("browser-input-route");
     let _ = fs::create_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.handle_resize(1440.0, 900.0);
@@ -280,11 +267,7 @@ fn page_input_routing_maps_pointer_keys_and_focus() {
 
 #[test]
 fn page_menu_rows_follow_what_the_probe_found() {
-    let dir = std::env::temp_dir().join(format!(
-        "lumen-browser-page-menu-{}-{}",
-        std::process::id(),
-        screenshot_stamp()
-    ));
+    let dir = lumen_common::testutil::temp_dir("browser-page-menu");
     let mut state = State::new_with_data_dir(dir.join("data"));
     let labels = |state: &State| -> Vec<String> {
         state

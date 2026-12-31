@@ -469,7 +469,7 @@ impl State {
                 #[cfg(not(test))]
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_secs(20));
-                    std::process::exit(0);
+                    lumen_core::scratch::exit(0);
                 });
                 true
             }

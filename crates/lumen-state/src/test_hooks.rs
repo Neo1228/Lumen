@@ -14,6 +14,30 @@ use crate::State;
 use crate::model::Session;
 use crate::types::PickerKind;
 
+/// Waits for this process's jobs and counted threads when a `State` under test goes: its folder
+/// goes next, and nothing may still be writing into it. The app does not wait, so that quitting
+/// stays immediate.
+#[derive(Debug, Default)]
+pub(crate) struct JobsEnd {
+    leave_running: bool,
+}
+
+impl State {
+    /// Quit without waiting for the job threads. The test then ends them itself.
+    pub fn quit_as_the_app_does(mut self) {
+        self.jobs_end.leave_running = true;
+    }
+}
+
+impl Drop for JobsEnd {
+    fn drop(&mut self) {
+        if !self.leave_running && !std::thread::panicking() {
+            let ended = lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING);
+            assert!(ended.is_ok(), "after its State went: {ended:?}");
+        }
+    }
+}
+
 /// Direct access to presentation fields the app only changes through input handlers. View tests
 /// set a precise state with it; it exists only with the `test-support` feature.
 #[derive(Debug)]

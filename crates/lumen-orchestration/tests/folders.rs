@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use lumen_common::testutil::{TestDir, git, init_repo};
+use lumen_common::testutil::{TestDir, git, init_repo, sh_wait_until};
 use lumen_orchestration::actor::{Actor, Caller, identify};
 use lumen_orchestration::model::{
     AgentConfig, GateSpec, OrchestrationConfig, Run, TaskSpec, TaskState,
@@ -115,10 +115,12 @@ fn two_runs_in_one_folder_never_overlap() {
 #[test]
 fn a_nested_run_in_its_parents_folder_borrows_the_hold() {
     // The parent writes down its key and waits; the child run's tasks just take turns.
-    let worker = "if [ \"$LUMEN_ORCHESTRATION_TASK_ID\" = a ]; then \
-        echo \"$LUMEN_ORCHESTRATION_DISPATCH_PROOF\" > key; \
-        while [ ! -f release ]; do sleep 0.05; done; \
-        else mkdir busy 2>/dev/null || echo overlap >> overlaps; sleep 0.2; rmdir busy; fi";
+    let worker = &format!(
+        "if [ \"$LUMEN_ORCHESTRATION_TASK_ID\" = a ]; then \
+         echo \"$LUMEN_ORCHESTRATION_DISPATCH_PROOF\" > key; {}; \
+         else mkdir busy 2>/dev/null || echo overlap >> overlaps; sleep 0.2; rmdir busy; fi",
+        sh_wait_until("[ -f release ]")
+    );
     let (_dir, mut orch, data, work) = plain("folder-nested", worker);
     let mut settings = config(worker);
     settings.max_worker_depth = 2;

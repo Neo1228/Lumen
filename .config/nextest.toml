@@ -6,10 +6,8 @@
 #                                                 # any test that fails once in 20 runs is reported
 #   cargo nextest show-config test-groups         # what runs serially, and which tests are in each group
 #
-# Measured design (docs/refactor/05-tooling.md, docs/refactor/07-flaky-tests.md): ~1,060 tests, whole suite
-# 8 s under nextest vs 16 s under `cargo test` (11 cores). Every test is its own process, so there are no
-# in-process mutexes or env-var races between tests; what remains is wall-clock sensitivity, handled by the
-# groups and timeouts below and by the fixes listed in 07-flaky-tests.md.
+# Every test is its own process, so there are no in-process mutexes or env-var races between tests; what
+# remains is wall-clock sensitivity, handled by the groups and timeouts below.
 #
 # 0.9.131 added `flaky-result`.
 nextest-version = { required = "0.9.131", recommended = "0.9.154" }
@@ -62,7 +60,7 @@ report-name = "lumen"
 store-success-output = false
 store-failure-output = true
 
-# Hosted Windows, one of ten slices (about 2 minutes of tests expected). The
+# Hosted Windows, one slice of the suite (2 to 4 minutes of tests expected). The
 # run stops here instead of idling into the job timeout.
 [profile.ci-windows]
 inherits = "ci"
@@ -127,10 +125,20 @@ filter = 'package(lumen) & test(/determinism::scenes_are_deterministic_/)'
 test-group = "render-heavy"
 slow-timeout = { period = "60s", terminate-after = 5, grace-period = "5s" }
 
-# --- tracked flaky tests (docs/refactor/07-flaky-tests.md) -------------------------------------------
-# Empty: the last two entries (`capture_times_out_kills_tree_and_keeps_partial_output`,
-# `command_diagnostics_returns_partial_output_when_the_tree_outlives_the_timeout`) were fixed in the tests
-# by a deadline predicate (`lumen_core::proc::capture_until`: "the shell has printed", not a wall-clock
-# race with its start-up). A retry here must never come back: fix the test, do not list it. To track a
-# new flake for CI only, add a `[[profile.ci.overrides]]` with `retries = 2` and `flaky-result = "pass"`
-# and delete it in the commit that fixes the test.
+# Longest first, so that no thread is left with one long test at the end (the CI slices run
+# the slow tests on their own, see SLOW_TESTS in .github/workflows/tests.yml).
+[[profile.default.overrides]]
+filter = 'package(lumen) & test(/determinism::scenes_are_deterministic_/)'
+priority = 100
+
+[[profile.default.overrides]]
+filter = 'package(lumen-common) & test(/^secrets::scan::/)'
+priority = 90
+
+[[profile.default.overrides]]
+filter = 'package(lumen) & test(/^view::tests::(ko_coverage|sweeps)::/)'
+priority = 60
+
+# --- tracked flaky tests ------------------------------------------------------------------------------
+# Empty. Fix the test (wait for a condition, not a time) instead of listing it. An override that retries
+# needs an owner and an end date: docs/development/testing.md, "Flaky tests".

@@ -10,11 +10,12 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lumen_common::ToolStatus;
+use lumen_common::scratch::{self, Folder};
 use lumen_common::secrets::Secret;
 use serde_json::{Value, json};
 use zeroize::{Zeroize, Zeroizing};
@@ -400,24 +401,20 @@ fn base64(bytes: &[u8], alphabet: &[u8; 64]) -> Zeroizing<Vec<u8>> {
 #[derive(Default)]
 pub(crate) struct Exposed {
     pub(crate) env: Vec<(String, OsString)>,
+    /// Holds `files`. One per command, so a confined command reads its own and no others.
+    folder: Option<PathBuf>,
     files: Vec<(PathBuf, usize)>,
 }
 
 impl Exposed {
     pub(crate) fn new(grants: &[Grant]) -> Result<Self, String> {
         let mut exposed = Self::default();
-        // One folder per command, so a confined command reads its own files and no others.
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let folder = lumen_common::sandbox::secret_root()
-            .join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
         for grant in grants {
             let value = if grant.as_file {
-                let path = write_private_file(&folder, grant.value.expose().as_bytes())
-                    .map_err(|err| format!("could not write the secret file: {err}"))?;
                 exposed
-                    .files
-                    .push((path.clone(), grant.value.expose().len()));
-                path.into_os_string()
+                    .write_file(grant.value.expose().as_bytes())
+                    .map_err(|err| format!("could not write the secret file: {err}"))?
+                    .into_os_string()
             } else {
                 OsString::from(grant.value.expose())
             };
@@ -426,48 +423,41 @@ impl Exposed {
         Ok(exposed)
     }
 
+    /// A new file only this user can read, in a folder only this user can enter.
+    fn write_file(&mut self, content: &[u8]) -> std::io::Result<PathBuf> {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let folder = match &mut self.folder {
+            Some(folder) => folder,
+            none => {
+                let folder = Folder::Secret
+                    .path()?
+                    .join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
+                scratch::create_folder(&folder)?;
+                none.insert(folder)
+            }
+        };
+        let path = folder.join(self.files.len().to_string());
+        let mut file = scratch::create_file(&path)?;
+        self.files.push((path.clone(), content.len()));
+        file.write_all(content)?;
+        Ok(path)
+    }
+
     /// The folder of the temporary secret files, when the command gets one.
-    pub(crate) fn folder(&self) -> Option<PathBuf> {
-        let (path, _) = self.files.first()?;
-        path.parent().map(PathBuf::from)
+    pub(crate) fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
     }
 }
 
 impl Drop for Exposed {
     fn drop(&mut self) {
         for (path, len) in &self.files {
-            let _ = std::fs::write(path, vec![0u8; *len]);
-            let _ = std::fs::remove_file(path);
+            scratch::wipe_file(path, *len);
         }
-        if let Some(folder) = self.folder() {
+        if let Some(folder) = &self.folder {
             let _ = std::fs::remove_dir(folder);
         }
     }
-}
-
-/// A new file only this user can read, in a directory only this user can enter.
-fn write_private_file(dir: &std::path::Path, content: &[u8]) -> std::io::Result<PathBuf> {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(dir)?;
-    let path = dir.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
-    // A leftover of an earlier process with this id is not reused.
-    let _ = std::fs::remove_file(&path);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(&path)?.write_all(content)?;
-    Ok(path)
 }
 
 /// A variable name a shell accepts and that does not change how the command or its loader runs.

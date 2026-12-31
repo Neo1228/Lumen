@@ -256,7 +256,14 @@ impl RemoteLink {
 }
 
 impl Forward {
-    pub(crate) fn stop(mut self) {
+    pub(crate) fn stop(self) {
+        drop(self);
+    }
+}
+
+impl Drop for Forward {
+    /// Quitting stops the forwards: the local port must not stay served after Lumen.
+    fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

@@ -1,11 +1,10 @@
 name: extended
 
 # Slow, platform-specific and opt-in checks kept out of the pull request path:
-#   push to main    -> macOS nextest (5 slices, the macOS concurrency limit)
-#   nightly on main -> macOS release budgets with their trend (the release build alone takes
+#   push to main    -> macOS nextest (4 slices; the account runs 5 macOS jobs at once)
+#   nightly on main -> every test on every system, macOS release budgets with their trend (the release build alone takes
 #                      11 minutes), line coverage, and one slice of the mutation tests
-#   manual dispatch -> macOS nextest, plus budgets, coverage, mutants, flaky hunt and real tools
-#                      by input
+#   manual dispatch -> macOS nextest, plus budgets, coverage, mutants and real tools by input
 # Pixel/structure gates and runtime e2e run locally: scripts/regression_gate.sh,
 # scripts/e2e/. They are too flaky and minutes-heavy on hosted runners.
 on:
@@ -22,6 +21,8 @@ on:
       - "!.github/ISSUE_TEMPLATE/**"
       - docs/reference/telemetry.md
       - docs/schemas/**
+      - docs/development/i18n-coverage.md
+      - crates/*/assets/**
   schedule:
     - cron: "41 18 * * *"
   workflow_dispatch:
@@ -36,10 +37,6 @@ on:
         default: false
       mutants:
         description: Run today's slice of the mutation tests
-        type: boolean
-        default: false
-      flaky_hunt:
-        description: Run the flaky-test hunt (15 iterations)
         type: boolean
         default: false
       real_tools:
@@ -57,8 +54,8 @@ env:
   RUSTFLAGS: -D warnings
 
 concurrency:
-  # The event is part of the group, so the nightly run never cancels a push run.
-  group: extended-${{ github.event_name }}-${{ github.ref }}
+  # Every commit on main keeps its own result; the nightly run never cancels a push run.
+  group: extended-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -74,50 +71,68 @@ jobs:
         with:
           tool: cargo-deny@0.22.3
       - run: cargo deny check advisories
-  # Five slices: the suite is test-time bound on the 3-core hosted runners.
-  nextest-macos-shard:
-    name: nextest-macos-shard (${{ matrix.shard }}/5)
+  # Four slices: the account runs five macOS jobs at once, and macos-lint of a pull request
+  # needs one of them.
+  macos:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5]
+    uses: ./.github/workflows/tests.yml
+    with:
+      system: macos
+      runner: macos-latest
+      slices: "[1, 2, 3, 4]"
+
+  # Every test on every system: the check on the test plan, and on what changes around us.
+  nightly-linux:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/tests.yml
+    with:
+      system: linux
+      runner: ubuntu-latest
+      slices: "[1, 2, 3, 4]"
+      filter: not test(/^view::tests::sweeps::fit_/)
+  nightly-windows:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/tests.yml
+    with:
+      system: windows
+      runner: windows-latest
+      slices: "[1, 2, 3, 4, 5, 6, 7, 8]"
+      profile: ci-windows
+      filter: not test(/^view::tests::sweeps::fit_/)
+  nightly-macos:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/tests.yml
+    with:
+      system: macos
+      runner: macos-latest
+      slices: "[1, 2, 3, 4]"
+
+  # GitHub ends a job at its time limit as cancelled, and a run without a failed job is not red.
+  # This job fails instead, so that red-main.yml sees it.
+  nightly-tests:
+    needs: [nightly-linux, nightly-windows, nightly-macos]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: macos-nextest
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
-          cache-on-failure: true
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
-        with:
-          tool: cargo-nextest@0.9.154
-      - run: scripts/ci/host_guard.sh --locked --workspace --profile ci --no-fail-fast --partition slice:${{ matrix.shard }}/5
-        env:
-          LUMEN_FONTS: bundled
-      - name: Upload test report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-macos-${{ matrix.shard }}
-          path: target/nextest/ci/junit.xml
-          if-no-files-found: ignore
-          retention-days: 7
+      - env:
+          LINUX: ${{ needs.nightly-linux.result }}
+          WINDOWS: ${{ needs.nightly-windows.result }}
+          MACOS: ${{ needs.nightly-macos.result }}
+        run: |
+          for result in "$LINUX" "$WINDOWS" "$MACOS"; do
+            test "$result" = success
+          done
 
   # One stable check for all macOS slices.
   nextest-macos:
-    needs: nextest-macos-shard
+    needs: macos
     if: ${{ always() && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
-          RESULT: ${{ needs.nextest-macos-shard.result }}
+          RESULT: ${{ needs.macos.result }}
         run: test "$RESULT" = success
 
   perf-macos:
@@ -148,20 +163,28 @@ jobs:
           LUMEN_PERF_INTERACTIVE: "1"
         run: python3 scripts/ci/perf_budget.py | tee perf.log
       - name: Previous trend
+        id: previous
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
+        # Only the runs that write a trend: a fork may have a branch of the same name, and its
+        # pull request a run with an artifact of the same name.
         run: |
           mkdir -p perf-trend
-          for run in $(gh run list --workflow extended.yml --branch "$BRANCH" --limit 20 --json databaseId --jq '.[].databaseId'); do
+          runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/extended.yml/runs" \
+            -f branch="$BRANCH" -F per_page=100 --jq '.workflow_runs[]
+              | select(.head_repository.full_name == env.GITHUB_REPOSITORY)
+              | select(.event == "schedule" or .event == "workflow_dispatch") | .id')"
+          for run in $runs; do
             if gh run download "$run" --name perf-trend --dir perf-trend 2>/dev/null; then break; fi
           done
+      # Without the earlier history these two would replace it with a single line.
       - name: Trend
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.previous.outcome == 'success' }}
         run: python3 scripts/ci/perf_trend.py perf.log perf-trend/history.jsonl "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload trend
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.previous.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-trend
@@ -177,10 +200,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+        uses: ./.github/actions/system-packages
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
@@ -222,9 +242,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config libdbus-1-dev
+        uses: ./.github/actions/system-packages
+        with:
+          packages: libssl-dev pkg-config libdbus-1-dev
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
@@ -257,30 +277,6 @@ jobs:
           path: mutants.out/
           if-no-files-found: ignore
           retention-days: 14
-
-  flaky-hunt:
-    if: github.event_name == 'workflow_dispatch' && inputs.flaky_hunt
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux-flaky
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
-        with:
-          tool: cargo-nextest@0.9.154
-      - run: LOCKED=1 OFFLINE=0 scripts/check.sh --flaky 15
 
   real-tools:
     if: github.event_name == 'workflow_dispatch' && inputs.real_tools
@@ -324,11 +320,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux system packages
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev \
-            libvulkan1 mesa-vulkan-drivers
+        uses: ./.github/actions/system-packages
+        with:
+          packages: >-
+            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev
+            libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev
+            libegl-dev libgbm-dev libvulkan1 mesa-vulkan-drivers
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1

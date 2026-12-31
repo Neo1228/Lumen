@@ -5,7 +5,7 @@
 //! The rules exclude what is not interface text: seeded scene content, code, paths, commands,
 //! identifiers, product names and deliberate Latin translations. `ko_allow.txt` holds the reviewed
 //! remainder, one text per line; it may only shrink. `KO_REPORT=<path>` writes every finding,
-//! one file per shard, instead of failing.
+//! one file per shard, instead of failing. The renders themselves run on every system.
 
 use super::*;
 use lumen_i18n::{Language, catalog, set_current};
@@ -180,9 +180,14 @@ fn record(text: &str, at: &str, names: &HashSet<String>, found: &mut BTreeSet<(S
 const SHARDS: usize = 24;
 
 fn shard(index: usize) {
+    // Every system renders every scene: a view that panics on Korean text, such as one that cuts
+    // a label inside a letter, fails here. Only the findings wait for the systems that report
+    // them, because where lines are cut depends on the platform font stack.
+    let look_for_english = pixel_checks_run("KO_REPORT");
     let names: HashSet<String> = NAMES.split_whitespace().map(str::to_lowercase).collect();
     let allow: HashSet<&str> = ALLOW.lines().filter(|line| !line.is_empty()).collect();
     let mut found = BTreeSet::new();
+    skip_disk_flush();
     let root = lumen_common::testutil::short_temp_dir();
     for (name, _) in crate::state::scenes().iter().skip(index).step_by(SHARDS) {
         let ws = root.join("ws");
@@ -206,6 +211,10 @@ fn shard(index: usize) {
         .expect("scene renders");
         // A scene that shows another language on purpose.
         if runtime.state().lang() != Language::Ko {
+            continue;
+        }
+        assert!(has_hangul(runtime.tree_text()), "{name} is not in Korean");
+        if !look_for_english {
             continue;
         }
         // Rows of a live shell are program output, which differs between machines.
@@ -252,19 +261,12 @@ fn shard(index: usize) {
         .filter(|(text, _)| !allow.contains(text.as_str()))
         .map(|(text, scene)| format!("{text:?} (scene {scene})"))
         .collect();
-    if new.is_empty() {
-        return;
-    }
-    let report = format!(
+    assert!(
+        new.is_empty(),
         "{} English text(s) on the Korean interface; route them through the catalog:\n{}",
         new.len(),
         new.join("\n")
     );
-    // Where lines are cut depends on the platform font stack.
-    if cfg!(target_os = "macos") {
-        panic!("{report}");
-    }
-    eprintln!("{report}");
 }
 
 macro_rules! shards {

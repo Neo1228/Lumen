@@ -95,6 +95,8 @@ struct Turn {
     events: Vec<ChatEvent>,
     bodies: Vec<String>,
     asked: Vec<ApprovalRequest>,
+    /// The workspace of the turn: what its commands saved stays while the turn is looked at.
+    _root: TestDir,
 }
 
 impl Turn {
@@ -159,6 +161,7 @@ fn run_turn(
         events,
         bodies,
         asked,
+        _root: root,
     }
 }
 
@@ -270,7 +273,7 @@ fn a_secret_file_is_private_and_gone_after_the_command() {
         .lines()
         .find_map(|line| line.strip_prefix("at="))
         .expect("path");
-    assert!(!std::path::Path::new(path).exists(), "{path}");
+    assert!(!Path::new(path).exists(), "{path}");
 }
 
 /// With the sandbox on, the command reads its own secret file and no other one.
@@ -283,7 +286,9 @@ fn a_confined_command_reads_its_own_secret_file_and_no_other() {
         return;
     }
     // A file another command of this process holds at the same time.
-    let other = lumen_common::sandbox::secret_root().join("other-command");
+    let other = lumen_common::sandbox::secret_root()
+        .expect("folder")
+        .join("other-command");
     std::fs::create_dir_all(&other).expect("folder");
     std::fs::write(other.join("key"), "OTHERSECRET").expect("write");
     let _level = scoped_level(Level::Workspace);

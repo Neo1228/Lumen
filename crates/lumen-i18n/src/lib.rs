@@ -41,6 +41,8 @@ mod pseudo;
 mod tests;
 mod tr;
 
+use std::{collections::HashMap, sync::LazyLock};
+
 pub use catalog::{Message, catalog, lookup};
 pub use format::{Arg, FormatError, argument_names, attach_particle, plural_selectors, render};
 pub use keys::{DesktopOs, localize_keys};
@@ -66,8 +68,18 @@ pub fn has_message(id: &str) -> bool {
 }
 
 /// The stable id of the first catalog message whose English source equals `source`.
+///
+/// Every frame asks this for many labels, most of them not in the catalog, so the sources are
+/// indexed once instead of walked per call.
 pub fn id_for_source(source: &str) -> Option<&'static str> {
-    catalog().iter().find(|m| m.source == source).map(|m| m.id)
+    static BY_SOURCE: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+        let mut index = HashMap::with_capacity(catalog().len());
+        for message in catalog() {
+            index.entry(message.source).or_insert(message.id);
+        }
+        index
+    });
+    BY_SOURCE.get(source).copied()
 }
 
 /// Wrap a thread body so messages it builds use the spawning thread's language.

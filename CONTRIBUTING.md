@@ -83,7 +83,7 @@ For UI changes, record a pixel baseline on a clean `main` with `scripts/regressi
 2. Keep one topic per pull request.
 3. Use Conventional Commit subjects: `type(scope): summary`, imperative, at most 72 characters.
 4. Fill in the pull request template. Say what you verified and what you did not.
-5. The required checks are `fmt`, `clippy`, `deps` and `nextest`. Resolve review threads before merging.
+5. The required checks are `fmt`, `clippy`, `deps`, `nextest` and `windows`. Resolve review threads before merging.
 
 Pull requests are merged with a merge commit or a rebase, so keep each commit coherent. You may use AI tools; you are responsible for the change and must understand and test it.
 

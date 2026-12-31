@@ -147,9 +147,9 @@ mod tests {
 
     #[test]
     fn the_open_workspace_is_never_archived() {
-        let data = std::env::temp_dir().join(format!("lumen-archive-{}", std::process::id()));
+        let data = lumen_common::testutil::temp_dir("archive");
         let _ = std::fs::remove_dir_all(&data);
-        let mut state = State::new_with_data_dir(data.clone());
+        let mut state = State::new_with_data_dir(data.to_path_buf());
         let current = lumen_common::paths::canonicalize(&state.ws.cwd)
             .unwrap_or_else(|_| state.ws.cwd.clone());
         let entry = |path: &std::path::Path, number| Vanished {

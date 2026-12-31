@@ -764,9 +764,8 @@ mod tests {
             std::fs::metadata(path).expect("meta").permissions().mode() & 0o077,
             0
         );
-        let long = lumen_common::testutil::temp_dir("ipc-long")
-            .join("a".repeat(90))
-            .join("b".repeat(30));
+        let root = lumen_common::testutil::temp_dir("ipc-long");
+        let long = root.join("a".repeat(90)).join("b".repeat(30));
         std::fs::create_dir_all(&long).expect("dirs");
         let server = Server::start(&long, "1.0.0").expect("start");
         assert!(

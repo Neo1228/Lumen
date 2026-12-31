@@ -183,18 +183,12 @@ mod tests {
     use crate::types::ViewerState;
 
     fn state_with_file() -> (State, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!(
-            "lumen-editor-status-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
+        let dir = lumen_common::testutil::temp_dir("editor-status");
         std::fs::create_dir_all(&dir).ok();
         let path = dir.join("notes.rs");
         std::fs::write(&path, "fn main() {\n    let x = 1;\n}\n").ok();
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.ws.cwd = dir.clone();
+        state.ws.cwd = dir.to_path_buf();
         let editor =
             lumen_editor::editor::load(&dir, "notes.rs", 1024 * 1024).expect("load notes file");
         state.code.editor = Some(editor);
@@ -218,7 +212,7 @@ mod tests {
             search_index: 0,
             selected_line: None,
         });
-        (state, dir)
+        (state, dir.to_path_buf())
     }
 
     #[test]

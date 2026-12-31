@@ -1,9 +1,9 @@
 name: ci
 
-# Pull request gate. Target wall time with warm caches: under 8 minutes.
-# The critical path is one Windows test slice. Slow, platform-specific and flaky
-# checks live in extended.yml (main push, nightly, manual).
-# Each matrix has one aggregate job with a stable name (`nextest`, `windows`), so
+# Pull request gate. Tests run through tests.yml, which compiles once per system and, on a
+# pull request, runs the crates its changes can reach (scripts/ci/test_plan.py). Slow, platform-specific and flaky checks live in
+# extended.yml (main push, nightly, manual).
+# Each system has one aggregate job with a stable name (`nextest`, `windows`), so
 # branch protection does not change with the number of slices.
 on:
   pull_request:
@@ -26,7 +26,9 @@ env:
   RUSTFLAGS: -D warnings
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # A push to a pull request replaces the run before it. On main every commit keeps its own
+  # result: a cancelled run would hide which merge broke it.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -60,6 +62,13 @@ jobs:
       - run: cargo fmt --all --check
       - name: Architecture ratchet (dependency directions, crate graph in the docs)
         run: scripts/ci/arch_check.sh
+      - name: Tests of the CI scripts, and quarantined tests
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p '*_test.py'
+          python3 scripts/ci/quarantine_check.py
+      - name: Every file a test reads is an input of the test plan
+        run: |
+          scripts/ci/test_plan.py check
 
   # Clippy, rustdoc and the documentation link check share one job and one target cache.
   # On documentation-only PRs only the static guards run, which include the link check.
@@ -77,10 +86,7 @@ jobs:
         run: scripts/retro_guards.sh
       - name: Linux system packages
         if: needs.changes.outputs.code != 'false'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+        uses: ./.github/actions/system-packages
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         if: needs.changes.outputs.code != 'false'
         with:
@@ -117,77 +123,61 @@ jobs:
       - name: macOS SBOM graph covers both architectures
         run: scripts/ci/sbom_targets_check.sh
 
-  # Linux unit/integration tests and doctests. macOS tests run in extended.yml.
-  nextest-shard:
-    name: nextest-shard (${{ matrix.shard }}/4)
+  # fit_* sweeps only report (never fail) outside macOS, so they are skipped here;
+  # extended.yml enforces them.
+  linux:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    uses: ./.github/workflows/tests.yml
+    with:
+      system: linux
+      runner: ubuntu-latest
+      slices: "[1, 2, 3, 4]"
+      filter: not test(/^view::tests::sweeps::fit_/)
+
+  # Doctests, and the launch smoke: the binary starts and answers without a window.
+  linux-smoke:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+        uses: ./.github/actions/system-packages
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: linux-nextest
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
-          cache-on-failure: true
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
-        with:
-          tool: cargo-nextest@0.9.154
-      # ci profile: no fail-fast, JUnit report, hard timeouts, retries only for the tracked list
-      # (currently empty) in .config/nextest.toml, leak after 1 s fails the test.
-      # fit_* sweeps only report (never fail) outside macOS, so they are skipped
-      # here; extended.yml enforces them.
-      # The guard fails the slice when a test writes into HOME or starts an installed tool.
-      - run: >-
-          scripts/ci/host_guard.sh --locked --workspace --profile ci --no-fail-fast
-          --partition slice:${{ matrix.shard }}/4
-          -E 'not test(/^view::tests::sweeps::fit_/)'
-        env:
-          LUMEN_FONTS: bundled
-      - if: matrix.shard == 1
-        run: cargo test --locked --workspace --doc
-      # Launch smoke: the binary starts and answers without a window.
-      - if: matrix.shard == 3
-        run: |
+          save-if: false
+      - run: scripts/ci/doctests.sh --locked
+      - run: |
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help
-      - name: Upload test report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-${{ matrix.shard }}
-          path: target/nextest/ci/junit.xml
-          if-no-files-found: ignore
-          retention-days: 7
 
-  # The required check. It passes only when every test slice passed, or when
-  # the path filter skipped them (documentation-only changes).
+  # The required check. It passes when every selected test passed, or when the path filter
+  # found no code in the change (documentation only) and so skipped them.
   nextest:
-    needs: [changes, nextest-shard]
+    needs: [changes, linux, linux-smoke]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
-          RESULT: ${{ needs.nextest-shard.result }}
-        # A failed path filter skips the slices, which must not read as a pass.
+          CODE: ${{ needs.changes.outputs.code }}
+          TESTS: ${{ needs.linux.result }}
+          SMOKE: ${{ needs.linux-smoke.result }}
+        # Only the path filter may skip the tests: any other skip must not read as a pass.
         run: |
           test "$CHANGES" = success
-          test "$RESULT" = success || test "$RESULT" = skipped
+          wanted=success
+          if [ "$CODE" = false ]; then wanted=skipped; fi
+          for result in "$TESTS" "$SMOKE"; do
+            test "$result" = "$wanted"
+          done
 
   # Windows clippy and launch smoke, beside the test slices so that neither
   # lengthens one of them.
@@ -234,61 +224,17 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-  # The whole workspace test suite on Windows, in round-robin slices. Every slice
-  # compiles for itself: one build job that archives the binaries would put the
-  # compile time in front of the tests instead of beside them.
-  windows-shard:
-    name: windows-shard (${{ matrix.shard }}/10)
+  # ci-windows adds a global timeout; fit_* sweeps only report outside macOS.
+  windows-tests:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: windows-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # Fixtures and golden files are compared byte for byte.
-      - run: git config --global core.autocrlf false
-      # TEMP defaults to C:, which is 2-6x slower than D: for many small files
-      # (https://superci.dev/blog/github-actions-windows-runners, 2026-12). The
-      # tests write their scratch repositories there. The workspace and target
-      # directory are on D: already.
-      - name: Temporary files on D
-        run: |
-          echo "TEMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
-          echo "TMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: windows-test
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
-          cache-on-failure: true
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
-        with:
-          tool: cargo-nextest@0.9.154
-      # ci-windows adds a global timeout; fit_* sweeps only report outside macOS.
-      - name: Tests
-        run: >-
-          cargo nextest run --locked --workspace --profile ci-windows --no-fail-fast
-          --partition slice:${{ matrix.shard }}/10
-          -E 'not test(/^view::tests::sweeps::fit_/)'
-        env:
-          LUMEN_FONTS: bundled
-      - name: Upload test report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: junit-windows-${{ matrix.shard }}
-          path: target/nextest/ci-windows/junit.xml
-          if-no-files-found: ignore
-          retention-days: 7
+    uses: ./.github/workflows/tests.yml
+    with:
+      system: windows
+      runner: windows-latest
+      slices: "[1, 2, 3, 4, 5, 6, 7, 8]"
+      profile: ci-windows
+      filter: not test(/^view::tests::sweeps::fit_/)
 
   # Launch smoke: the binary starts and answers without a window. Its own job,
   # so that it neither follows clippy nor lengthens one of the test slices.
@@ -322,18 +268,21 @@ jobs:
 
   # One stable check for all of Windows.
   windows:
-    needs: [changes, windows-lint, windows-shard, windows-smoke]
+    needs: [changes, windows-lint, windows-tests, windows-smoke]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
           LINT: ${{ needs.windows-lint.result }}
-          TESTS: ${{ needs.windows-shard.result }}
+          TESTS: ${{ needs.windows-tests.result }}
           SMOKE: ${{ needs.windows-smoke.result }}
         run: |
           test "$CHANGES" = success
+          wanted=success
+          if [ "$CODE" = false ]; then wanted=skipped; fi
           for result in "$LINT" "$TESTS" "$SMOKE"; do
-            test "$result" = success || test "$result" = skipped
+            test "$result" = "$wanted"
           done
