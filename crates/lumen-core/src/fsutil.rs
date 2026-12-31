@@ -7,7 +7,7 @@ pub use lumen_common::fs_atomic::{
     write_private_with_parents,
 };
 pub use lumen_common::proc::is_executable;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 
@@ -137,7 +137,13 @@ pub struct SharedFile {
     base: Value,
     /// Modification time and length of the file then.
     stamp: Option<(SystemTime, u64)>,
+    /// When `stamp` was first seen, until it is old enough to be trusted ([`STAMP_SETTLES`]).
+    unsettled: Option<Instant>,
 }
+
+/// Two writes this close together can leave the same time and length: file times advance in
+/// steps, of two seconds at worst.
+const STAMP_SETTLES: Duration = Duration::from_secs(2);
 
 impl PartialEq for SharedFile {
     fn eq(&self, _: &Self) -> bool {
@@ -173,6 +179,7 @@ impl SharedFile {
         Self {
             base: serde_json::to_value(value).unwrap_or_default(),
             stamp: file_stamp(path),
+            unsettled: Some(Instant::now()),
         }
     }
 
@@ -212,10 +219,17 @@ impl SharedFile {
         parse: impl FnOnce(&str) -> Option<T>,
     ) -> bool {
         let stamp = file_stamp(path);
-        if stamp == self.stamp {
+        if stamp != self.stamp {
+            self.stamp = stamp;
+            self.unsettled = Some(Instant::now());
+        } else if let Some(since) = self.unsettled {
+            // Read once more after the time is up: the last look covers all writes before it.
+            if since.elapsed() >= STAMP_SETTLES {
+                self.unsettled = None;
+            }
+        } else {
             return false;
         }
-        self.stamp = stamp;
         let Some(disk) = stored_object(path, cap) else {
             return false;
         };
@@ -420,6 +434,23 @@ mod tests {
         second.insert("a".to_owned(), 9);
         second_file.save(&path, 1024, &mut second, parse).unwrap();
         assert_eq!(second.get("a"), Some(&9));
+    }
+
+    #[test]
+    fn a_change_that_leaves_time_and_length_alone_is_still_seen() {
+        let dir = temp("same-stamp");
+        let path = dir.join("s.json");
+        let parse = |text: &str| serde_json::from_str::<Value>(text).ok();
+        let mut mine = serde_json::json!({"a": 1});
+        std::fs::write(&path, r#"{"a":1}"#).unwrap();
+        let mut file = SharedFile::read(&path, &mine);
+        let time = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(!file.refresh(&path, 1024, &mut mine, parse));
+        std::fs::write(&path, r#"{"a":2}"#).unwrap();
+        let written = std::fs::File::options().write(true).open(&path).unwrap();
+        written.set_modified(time).unwrap();
+        assert!(file.refresh(&path, 1024, &mut mine, parse));
+        assert_eq!(mine, serde_json::json!({"a": 2}));
     }
 
     #[test]
