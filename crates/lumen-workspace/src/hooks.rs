@@ -457,15 +457,38 @@ mod tests {
     use super::*;
     use lumen_common::testutil::TestDir;
 
-    fn test_dir(label: &str) -> TestDir {
-        TestDir::new(label)
+    /// A workspace with its trust store beside it ([`data_of`]), both removed on drop.
+    struct HookDir(TestDir);
+
+    impl std::ops::Deref for HookDir {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for HookDir {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for HookDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(data_of(&self.0));
+        }
+    }
+
+    fn test_dir(label: &str) -> HookDir {
+        HookDir(TestDir::new(label))
     }
 
     use std::fs;
 
     /// Where a test keeps its trust store: beside the workspace, never inside the repo being trusted.
     fn data_of(dir: &Path) -> PathBuf {
-        dir.join("..").join(format!(
+        // Not `dir/..`, which names nothing once a test removed its workspace.
+        dir.parent().unwrap_or(dir).join(format!(
             "{}-data",
             dir.file_name().unwrap_or_default().to_string_lossy()
         ))

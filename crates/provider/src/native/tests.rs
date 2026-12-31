@@ -187,6 +187,7 @@ pub(crate) fn recording_stub_server(
 #[cfg(unix)]
 #[test]
 fn large_command_output_does_not_stall_the_child() {
+    let _folders = lumen_common::scratch::ProcessFolders::hold();
     let result = crate::run_shell_bounded(
         &std::env::temp_dir(),
         "head -c 3000000 /dev/zero | tr '\\0' a",

@@ -9,6 +9,7 @@ pub mod http;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Upper bound for every wait in a test. A passing run returns at the first success, so the
@@ -110,34 +111,96 @@ pub fn is_pid_alive(pid: u32) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// Directory under the system temp dir, removed when the guard drops (also on panic).
+/// Directory under the system temp dir, removed when the last clone of its guard drops (also on
+/// panic). The last guard of all also removes the folders product code made for this process
+/// ([`crate::scratch`]).
+#[derive(Clone, Debug)]
+pub struct TestDir {
+    path: PathBuf,
+    _owned: Arc<Owned>,
+}
+
+/// What the clones of a [`TestDir`] remove together.
 #[derive(Debug)]
-pub struct TestDir(PathBuf);
+struct Owned {
+    path: PathBuf,
+    _folders: crate::scratch::ProcessFolders,
+}
+
+impl Drop for Owned {
+    fn drop(&mut self) {
+        // A thread of the test that still writes can make one removal fail.
+        for _ in 0..50 {
+            if std::fs::remove_dir_all(&self.path).is_ok() || !self.path.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+static LIVE: Mutex<Vec<Weak<Owned>>> = Mutex::new(Vec::new());
+
+/// The live [`TestDir`] that `path` lies in. Code under test that keeps writing until it is
+/// dropped holds this, so that the folder is removed after it, whatever order the test drops in.
+#[must_use]
+pub fn holding(path: &Path) -> Option<TestDir> {
+    let live = LIVE.lock().unwrap_or_else(PoisonError::into_inner);
+    live.iter().filter_map(Weak::upgrade).find_map(|owned| {
+        let inside = path.starts_with(&owned.path)
+            || crate::paths::canonicalize(&owned.path).is_ok_and(|real| path.starts_with(real));
+        inside.then(|| TestDir {
+            path: owned.path.clone(),
+            _owned: owned,
+        })
+    })
+}
 
 impl Deref for TestDir {
     type Target = Path;
     fn deref(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
 impl AsRef<Path> for TestDir {
     fn as_ref(&self) -> &Path {
-        &self.0
+        &self.path
     }
 }
 
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// A `sh` command that waits for `condition` (a `test` expression such as `[ -f release ]`), for
+/// stand-in programs. It gives up, failing the script, once the folder it runs in is gone or
+/// after twice [`CEILING`], so a test that dies without releasing it leaves nothing behind.
+#[must_use]
+pub fn sh_wait_until(condition: &str) -> String {
+    let polls = CEILING.as_secs() * 2 * 20;
+    format!(
+        "polls=0; until {condition}; do [ -d \"$PWD\" ] && [ $((polls=polls+1)) -le {polls} ] \
+         || exit 1; sleep 0.05; done"
+    )
 }
 
 impl TestDir {
+    /// Take over an existing directory.
+    fn own(path: PathBuf) -> Self {
+        let owned = Arc::new(Owned {
+            path: path.clone(),
+            _folders: crate::scratch::ProcessFolders::hold(),
+        });
+        let mut live = LIVE.lock().unwrap_or_else(PoisonError::into_inner);
+        live.retain(|other| other.strong_count() > 0);
+        live.push(Arc::downgrade(&owned));
+        Self {
+            path,
+            _owned: owned,
+        }
+    }
+
     /// The directory, for call sites that want an explicit `&Path`.
     #[must_use]
     pub fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
 
     /// Fresh empty directory `<prefix>-<label>-<pid>-<n>` under the system temp dir.
@@ -159,7 +222,7 @@ impl TestDir {
             "create temp dir {}",
             dir.display()
         );
-        Self(dir)
+        Self::own(dir)
     }
 
     /// Fresh empty directory under the system temp dir.
@@ -172,8 +235,8 @@ impl TestDir {
     /// root comparison sees one spelling. The guard still removes the directory.
     #[must_use]
     pub fn canonical(mut self) -> Self {
-        if let Ok(path) = crate::paths::canonicalize(&self.0) {
-            self.0 = path;
+        if let Ok(path) = crate::paths::canonicalize(&self.path) {
+            self.path = path;
         }
         self
     }
@@ -186,18 +249,23 @@ pub fn temp_dir(label: &str) -> TestDir {
 }
 
 /// Like [`temp_dir`] with a short path: a unix socket path must stay under 104 bytes on macOS.
+/// It lies in the temp dir when that path is short enough, else in `/tmp`.
 #[must_use]
 pub fn short_temp_dir() -> TestDir {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = Path::new("/tmp").join(format!("hlts-{}-{sequence}", std::process::id()));
+    let mut base = std::env::temp_dir();
+    if base.as_os_str().len() > 46 {
+        base = PathBuf::from("/tmp");
+    }
+    let dir = base.join(format!("hlts-{}-{sequence}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         std::fs::create_dir_all(&dir).is_ok(),
         "create short temp dir {}",
         dir.display()
     );
-    TestDir(dir)
+    TestDir::own(dir)
 }
 
 /// Write `body` to `path` and make it executable.

@@ -14,7 +14,7 @@ use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use lumen_common::proc::{GroupState, group_state, login_env, machine_id};
-use lumen_common::testutil::TestDir;
+use lumen_common::testutil::{TestDir, sh_wait_until};
 use lumen_orchestration::model::{
     AgentConfig, Dispatch, DispatchStatus, Event, GateSpec, OrchestrationConfig, Run, TaskSpec,
     TaskState, task_name,
@@ -206,8 +206,10 @@ fn spec(id: &str) -> TaskSpec {
 
 /// Waits to be released, then reports success.
 fn waits(dir_marker: &str) -> String {
+    let released = format!("[ -f \"$(dirname \"$0\")/{dir_marker}\" ]");
     format!(
-        "while [ ! -f \"$(dirname \"$0\")/{dir_marker}\" ]; do sleep 0.05; done\necho '{{\"status\":\"ok\",\"summary\":\"ok\"}}'"
+        "{}\necho '{{\"status\":\"ok\",\"summary\":\"ok\"}}'",
+        sh_wait_until(&released)
     )
 }
 

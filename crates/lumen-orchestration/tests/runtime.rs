@@ -9,7 +9,7 @@
 )]
 #![cfg(unix)]
 
-use lumen_common::testutil::TestDir;
+use lumen_common::testutil::{TestDir, sh_wait_until};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -229,9 +229,9 @@ fn mail_reaches_a_worker_in_its_prompt_and_after_it_exits() {
         &dir,
         "fake-worker",
         &format!(
-            "printf 'RUN\\n%s\\n' \"$LUMEN_PROMPT\" >> \"{}\"\nwhile [ ! -f \"{}\" ]; do sleep 0.05; done\necho '{{\"status\":\"ok\",\"summary\":\"ok\"}}'",
+            "printf 'RUN\\n%s\\n' \"$LUMEN_PROMPT\" >> \"{}\"\n{}\necho '{{\"status\":\"ok\",\"summary\":\"ok\"}}'",
             log.display(),
-            gate.display()
+            sh_wait_until(&format!("[ -f \"{}\" ]", gate.display()))
         ),
     );
     let mut orch = Orchestrator::open(&dir);

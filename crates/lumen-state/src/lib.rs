@@ -256,4 +256,8 @@ pub struct State {
     pub(crate) forge: forge_pages::ForgeUi,
     /// Full pages (Stats, Session history, Artifacts, Skills) and the accounts/profiles state.
     pub(crate) pages: pages::Pages,
+    /// The test folder the data directory lies in. Last, so it is removed after everything
+    /// above has written what it writes when dropped.
+    #[cfg(test)]
+    _test_dir: Option<lumen_common::testutil::TestDir>,
 }

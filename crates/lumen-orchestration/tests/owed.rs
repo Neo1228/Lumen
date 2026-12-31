@@ -12,7 +12,7 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use lumen_common::proc::{login_env, machine_id};
-use lumen_common::testutil::TestDir;
+use lumen_common::testutil::{TestDir, sh_wait_until};
 use lumen_orchestration::graph;
 use lumen_orchestration::model::{
     AgentConfig, AgentKind, Dispatch, DispatchStatus, Event, Failure, GateSpec,
@@ -31,6 +31,13 @@ struct Fixture {
     data: PathBuf,
     work: PathBuf,
     run: String,
+}
+
+impl Drop for Fixture {
+    /// End the agents and gates the run still has, also when the test failed.
+    fn drop(&mut self) {
+        let _ = Orchestrator::open(&self.data).cancel(&self.run, None);
+    }
 }
 
 fn shell(script: &str) -> AgentConfig {
@@ -204,7 +211,7 @@ fn a_gate_runs_beside_the_driver_and_a_late_result_is_dropped() {
         config(OK, OK),
         vec![spec(
             "a",
-            vec![tests_gate("while [ ! -f release ]; do sleep 0.05; done")],
+            vec![tests_gate(&sh_wait_until("[ -f release ]"))],
         )],
     );
     let mut orch = fixture.engine();

@@ -95,6 +95,8 @@ struct Turn {
     events: Vec<ChatEvent>,
     bodies: Vec<String>,
     asked: Vec<ApprovalRequest>,
+    /// The workspace of the turn: what its commands saved stays while the turn is looked at.
+    _root: TestDir,
 }
 
 impl Turn {
@@ -159,6 +161,7 @@ fn run_turn(
         events,
         bodies,
         asked,
+        _root: root,
     }
 }
 

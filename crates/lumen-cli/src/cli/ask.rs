@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn a_refused_prompt_names_the_reason_and_the_way_to_connect() {
-        let dir = std::env::temp_dir().join(format!("lumen-ask-refused-{}", std::process::id()));
+        let dir = lumen_common::testutil::temp_dir("ask-refused");
         let mut state = state_with_data_dir(Some(&dir));
         state.new_session();
         let message = not_sent(&state, 0);
@@ -194,6 +194,5 @@ mod tests {
             !state.has_connection(),
             "{message}"
         );
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

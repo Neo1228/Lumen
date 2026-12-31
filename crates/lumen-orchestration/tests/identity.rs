@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use lumen_common::testutil::TestDir;
+use lumen_common::testutil::{TestDir, sh_wait_until};
 use lumen_orchestration::actor::{
     Action, Actor, AgentId, Caller, PROOF_VAR, Surface, authorize, identify,
 };
@@ -30,6 +30,13 @@ struct Fixture {
     data: PathBuf,
     work: PathBuf,
     run: String,
+}
+
+impl Drop for Fixture {
+    /// End the agents and gates the run still has, also when the test failed.
+    fn drop(&mut self) {
+        let _ = self.engine().cancel(&self.run, None);
+    }
 }
 
 fn shell(script: &str) -> AgentConfig {
@@ -143,9 +150,13 @@ fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 /// Writes down its key, then waits to be released and prints the key.
-const KEEPS_KEY: &str = "echo \"$LUMEN_ORCHESTRATION_DISPATCH_PROOF\" > key; \
-    while [ ! -f release ]; do sleep 0.05; done; \
-    echo \"the key was $LUMEN_ORCHESTRATION_DISPATCH_PROOF\"";
+fn keeps_key() -> String {
+    format!(
+        "echo \"$LUMEN_ORCHESTRATION_DISPATCH_PROOF\" > key; {}; \
+         echo \"the key was $LUMEN_ORCHESTRATION_DISPATCH_PROOF\"",
+        sh_wait_until("[ -f release ]")
+    )
+}
 
 #[test]
 fn a_key_makes_its_holder_that_agent_and_nothing_more() {
@@ -159,7 +170,7 @@ fn a_key_makes_its_holder_that_agent_and_nothing_more() {
         .map(str::to_owned)
         .to_vec(),
     }];
-    let fixture = Fixture::new("key", config(KEEPS_KEY), vec![gated, spec("b")]);
+    let fixture = Fixture::new("key", config(&keeps_key()), vec![gated, spec("b")]);
     let mut orch = fixture.engine();
     let mut settings = orch.config().clone();
     settings.max_concurrent = 1;
@@ -310,7 +321,7 @@ fn a_detached_process_approves_nothing_a_person_decides() {
 
 #[test]
 fn a_nested_run_takes_its_place_from_its_parent_and_only_lowers_limits() {
-    let mut settings = config(KEEPS_KEY);
+    let mut settings = config(&keeps_key());
     settings.max_worker_depth = 2;
     let fixture = Fixture::new("nested", settings, vec![spec("a")]);
     let mut orch = fixture.engine();
@@ -485,7 +496,7 @@ fn a_forged_sender_is_refused_over_http_and_mcp() {
     // A task writes to its neighbours in the graph, so `b` builds on `a`.
     let mut after = spec("b");
     after.deps = vec!["a".to_owned()];
-    let fixture = Fixture::new("surfaces", config(KEEPS_KEY), vec![spec("a"), after]);
+    let fixture = Fixture::new("surfaces", config(&keeps_key()), vec![spec("a"), after]);
     let mut orch = fixture.engine();
     orch.tick(&fixture.run).expect("tick");
     let key = fixture.key();

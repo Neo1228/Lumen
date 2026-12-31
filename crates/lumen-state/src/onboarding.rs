@@ -577,8 +577,8 @@ mod tests {
 
     #[test]
     fn skip_button_confirms_and_keys_only_cancel_the_confirmation() {
-        let dir = std::env::temp_dir().join(format!("lumen-onboard-skip-{}", std::process::id()));
-        let mut state = State::new_with_data_dir(dir.clone());
+        let dir = lumen_common::testutil::temp_dir("onboard-skip");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.open_onboarding();
         state.onboarding_request_skip();
         assert!(state.onboarding().skip_confirming());

@@ -110,8 +110,8 @@ mod tests {
     #[cfg(unix)]
     fn the_reported_grid_is_where_the_primary_terminal_is_painted() {
         for size in [(1568.0, 1005.0), (1200.0, 800.0), (1000.0, 700.0)] {
-            let dir = std::env::temp_dir().join(format!("lumen-term-view-{}", std::process::id()));
-            let mut state = State::new_with_data_dir(dir.clone());
+            let dir = lumen_common::testutil::temp_dir("term-view");
+            let mut state = State::new_with_data_dir(dir.to_path_buf());
             state.handle_resize(size.0, size.1);
             assert!(
                 state.seed_live_terminal(),
@@ -121,16 +121,14 @@ mod tests {
             assert_grid_matches(&runtime, "terminal.grid");
             let grid = runtime.state().reported_terminal_grid().expect("grid");
             assert!(grid.rows >= 4 && grid.cols >= 30, "{grid:?}");
-            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
     #[test]
     #[cfg(unix)]
     fn the_reported_grid_is_where_a_split_pane_terminal_is_painted() {
-        let dir =
-            std::env::temp_dir().join(format!("lumen-term-view-split-{}", std::process::id()));
-        let mut state = State::new_with_data_dir(dir.clone());
+        let dir = lumen_common::testutil::temp_dir("term-view-split");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.handle_resize(1400.0, 900.0);
         state.split_tab(TabKind::Terminal, SplitAxis::Horizontal);
         let runtime = laid_out(state, (1400.0, 900.0));
@@ -139,7 +137,6 @@ mod tests {
             .find(|key| runtime.presented(key).is_some())
             .expect("a dock terminal grid is laid out");
         assert_grid_matches(&runtime, &grid_key);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -317,8 +314,8 @@ mod tests {
         assert!(texts.iter().any(|text| text == "echo two"), "{texts:?}");
         assert!(panel.key.as_deref() == Some("terminal.history"));
         // The paste prompt shows the line count, preview and both actions.
-        let dir = std::env::temp_dir().join(format!("lumen-paste-view-{}", std::process::id()));
-        let state = State::new_with_data_dir(dir.clone());
+        let dir = lumen_common::testutil::temp_dir("paste-view");
+        let state = State::new_with_data_dir(dir.to_path_buf());
         let prompt = lumen_state::PastePromptView {
             lines: 3,
             preview: "one\ntwo\nthree".into(),
@@ -333,7 +330,6 @@ mod tests {
         assert!(texts.iter().any(|text| text.contains("one\ntwo\nthree")));
         assert!(texts.iter().any(|text| text == "Cancel"));
         assert!(texts.iter().any(|text| text == "Paste"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
