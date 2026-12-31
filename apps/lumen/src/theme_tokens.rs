@@ -240,10 +240,6 @@ pub(crate) const RADIUS_SM: f32 = 6.0;
 pub(crate) const RADIUS_MD: f32 = 8.0;
 pub(crate) const RADIUS_LG: f32 = 10.0;
 pub(crate) const RADIUS_XL: f32 = 14.0;
-#[allow(
-    dead_code,
-    reason = "design-token step documented and covered by tests"
-)]
 pub(crate) const RADIUS_2XL: f32 = 18.0;
 pub(crate) const COMPOSER_FIELD_RADIUS: f32 = RADIUS_XL;
 pub(crate) const SHELL_CARD_RADIUS: f32 = RADIUS_MD;

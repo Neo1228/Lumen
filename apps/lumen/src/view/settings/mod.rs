@@ -247,16 +247,10 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     let content_w = outer_w - 42.0;
     let control_w = 214.0_f32;
     let stacked = content_w < control_w + 12.0 + 8.0 + 180.0;
-    let label_w = if stacked {
-        (content_w - 8.0).max(80.0)
-    } else {
-        (content_w - control_w - 12.0 - 8.0).max(120.0)
-    };
     let cols = SettingsCols {
         small: false,
         stacked,
         content_w,
-        label_w,
     };
     rows::set_content_width(content_w);
     let title = i18n::tr(pane.title());

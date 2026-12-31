@@ -29,7 +29,6 @@ pub(super) fn policy_card(state: &State, outer_w: f32, kp: &str) -> El {
     let cols = SettingsCols {
         stacked: content_w < 214.0 + 12.0 + 8.0 + 180.0,
         content_w,
-        label_w: (content_w - 214.0 - 20.0).max(120.0),
         small: true,
     };
     let policy = state
