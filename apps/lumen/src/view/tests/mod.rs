@@ -53,6 +53,7 @@ mod orchestration_results;
 mod overlays;
 mod overlays_dialogs;
 mod perf_budget;
+mod pinch;
 mod plugin_consent;
 mod pressables;
 mod queue_cards;

@@ -205,7 +205,7 @@ struct WindowState<S: 'static> {
     on_pointer_middle: Option<fn(&mut S, f32, f32, Option<String>)>,
     press_clicks: pointer::ClickCounter,
     on_pointer_up: Option<fn(&mut S, f32, f32, Option<String>)>,
-    on_pinch: Option<fn(&mut S, f32, f32, f32)>,
+    on_pinch: Option<crate::PinchHandler<S>>,
     on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
     on_keyboard_context: Option<fn(&mut S, f32, f32, Option<String>, bool)>,
     queued_key: Option<fn(&mut S) -> Option<KeyInput>>,

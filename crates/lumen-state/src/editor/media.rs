@@ -52,7 +52,7 @@ pub struct ImageView {
     /// Clockwise rotation in quarter turns (0..=3).
     rotation: u8,
     checker: bool,
-    pan: (f32, f32),
+    pub(crate) pan: (f32, f32),
     /// Current animation frame index.
     frame: usize,
     playing: bool,
@@ -62,7 +62,9 @@ pub struct ImageView {
     elapsed_ms: f32,
     last_tick: Option<Instant>,
     /// Fit scale computed by the view on the last paint (used to start wheel zoom from Fit).
-    last_fit: Cell<f32>,
+    pub(crate) last_fit: Cell<f32>,
+    /// The pan the view last painted (the stored one held inside the picture).
+    pub(crate) shown_pan: Cell<(f32, f32)>,
     /// Pan drag start: pointer position and the pan offset when the drag began.
     drag: Option<(f32, f32, f32, f32)>,
     /// Path the controls above belong to.
@@ -97,6 +99,7 @@ impl Default for ImageView {
             elapsed_ms: 0.0,
             last_tick: None,
             last_fit: Cell::new(1.0),
+            shown_pan: Cell::new((0.0, 0.0)),
             drag: None,
             path: String::new(),
             remembered: Vec::new(),
@@ -383,13 +386,6 @@ impl State {
             pan: self.preview.image_view.pan,
             frame: self.preview.image_view.frame,
             playing: self.preview.image_view.playing,
-        }
-    }
-
-    /// Fit scale the view last computed; callers start wheel zoom from it while in Fit mode.
-    pub fn image_note_fit(&self, fit: f32) {
-        if fit.is_finite() && fit > 0.0 {
-            self.preview.image_view.last_fit.set(fit);
         }
     }
 
