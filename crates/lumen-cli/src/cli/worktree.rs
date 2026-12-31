@@ -188,8 +188,7 @@ fn find_target(
 
 /// Which worktree `remove`/`sleep`/`archive` was asked for.
 enum Wanted {
-    /// `--name`: the app's sibling location, or the `.worktrees/<name>` and `.local/wt/<name>`
-    /// directories older versions of `worktree create` used.
+    /// `--name`: the app's sibling location.
     Name(String, PathBuf),
     /// `--path`: a canonical directory.
     Path(PathBuf),
@@ -205,9 +204,6 @@ impl Wanted {
                 let sibling = lumen_workspace::worktree::sibling_destination(repo, name)
                     .and_then(|path| lumen_core::paths::canonicalize(path).ok());
                 sibling.as_ref() == Some(&listed)
-                    || [".worktrees", ".local/wt"]
-                        .iter()
-                        .any(|legacy| listed == repo.join(legacy).join(name))
             }
         }
     }

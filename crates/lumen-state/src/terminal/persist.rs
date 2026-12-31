@@ -21,11 +21,6 @@ pub(super) fn workspace_prefix(workspace: &Path) -> String {
     format!("{hash:016x}")
 }
 
-/// A key written before keys carried the workspace.
-pub(super) fn is_legacy_key(key: &str) -> bool {
-    key == "main" || key.starts_with("pane-")
-}
-
 /// Whether `key` is `base` or one of its further tabs.
 fn belongs_to(key: &str, base: &str) -> bool {
     key.strip_prefix(base)
@@ -143,21 +138,6 @@ impl State {
                 base.clone()
             }
         });
-        // A session from before keys carried the workspace joins only where it was recorded.
-        let legacy = self
-            .terms
-            .term
-            .joining
-            .then(|| self.pane_name())
-            .filter(|name| {
-                let workspace = crate::persist::ws_key(&self.ws.cwd);
-                lumen_terminal::terminal_store::restore_all(&self.host.data_dir)
-                    .iter()
-                    .any(|snapshot| {
-                        &snapshot.tab_id == name
-                            && crate::persist::ws_key(Path::new(&snapshot.cwd)) == workspace
-                    })
-            });
         Some(DeferredOpen {
             data_dir: self.host.data_dir.clone(),
             base,
@@ -165,7 +145,6 @@ impl State {
             unique,
             replace,
             join: self.terms.term.joining,
-            legacy,
             held: self.held_keys(),
             run,
             launch: None,
@@ -272,9 +251,6 @@ impl State {
             plan.join = true;
             if let Some(key) = key {
                 plan.base = key;
-                plan.legacy = None;
-            } else {
-                plan.legacy = Some(self.pane_name());
             }
             let config = self.app.settings_ui.prefs().terminal_config();
             TerminalSession::open_deferred(plan, size, config).ok()
@@ -293,8 +269,7 @@ impl State {
         &mut self,
         snapshot: &lumen_terminal::terminal_store::TerminalSnapshot,
     ) -> bool {
-        let ours = belongs_to(&snapshot.tab_id, &self.pane_session_key())
-            || snapshot.tab_id == self.pane_name();
+        let ours = belongs_to(&snapshot.tab_id, &self.pane_session_key());
         if !ours
             || !self.terminal_tab_open()
             || snapshot.source != "daemon"

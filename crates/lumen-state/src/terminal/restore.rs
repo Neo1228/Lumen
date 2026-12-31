@@ -107,7 +107,6 @@ pub(crate) fn restore_first_snapshot(
     let mut snapshots = lumen_terminal::terminal_store::restore_all(data_dir);
     let prefix = persist::workspace_prefix(workspace);
     let main = format!("{prefix}-main");
-    let root = crate::persist::ws_key(workspace);
     let at = snapshots
         .iter()
         .position(|snapshot| snapshot.tab_id == main)
@@ -115,13 +114,6 @@ pub(crate) fn restore_first_snapshot(
             snapshots
                 .iter()
                 .position(|snapshot| snapshot.tab_id.starts_with(&prefix))
-        })
-        // Written before keys carried the workspace: the recorded folder decides.
-        .or_else(|| {
-            snapshots.iter().position(|snapshot| {
-                persist::is_legacy_key(&snapshot.tab_id)
-                    && crate::persist::ws_key(Path::new(&snapshot.cwd)) == root
-            })
         })?;
     Some(snapshots.swap_remove(at))
 }
