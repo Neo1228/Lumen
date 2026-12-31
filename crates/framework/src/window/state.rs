@@ -138,6 +138,7 @@ impl<S: 'static> WindowState<S> {
             on_close_request: spec.on_close_request,
             force_render: true,
             gate: Default::default(),
+            probe: super::probe::Probe::from_env(),
             chrome: super::menu::Chrome::new(spec),
             scaled_scene: None,
             window,
@@ -346,13 +347,22 @@ impl<S: 'static> WindowState<S> {
     }
 
     pub(super) fn redraw(&mut self) -> Result<(), RunError> {
+        if let Some(probe) = &mut self.probe {
+            probe.start();
+            self.runtime.mark_commits();
+        }
         let (scene_changed, busy_now) = self.advance_frame();
+        if let Some(probe) = &mut self.probe {
+            probe.marks.advanced = Instant::now();
+        }
         if !scene_changed && !self.force_render {
+            self.probe_unchanged();
             self.schedule_next(busy_now);
             return Ok(());
         }
         let hash = self.runtime.render_hash();
         if !self.gate.should_draw(hash, self.force_render) {
+            self.probe_unchanged();
             if window_debug() {
                 eprintln!(
                     "window redraw skipped: unchanged ({} so far)",
@@ -389,9 +399,19 @@ impl<S: 'static> WindowState<S> {
         if self.device_lost() {
             return self.recover_gpu();
         }
+        if let Some(probe) = &mut self.probe {
+            probe.marks.acquiring = Instant::now();
+            self.renderer.mark_submits();
+        }
         let Some(frame) = self.acquire_frame(debug, busy_now)? else {
+            if let Some(probe) = &mut self.probe {
+                probe.missed();
+            }
             return Ok(());
         };
+        if let Some(probe) = &mut self.probe {
+            probe.marks.acquired = Instant::now();
+        }
         let Some((_, _, scene)) = self.scaled_scene.as_ref() else {
             return Ok(());
         };
@@ -404,13 +424,46 @@ impl<S: 'static> WindowState<S> {
             self.config.width,
             self.config.height,
         )?;
+        if let Some(probe) = &mut self.probe {
+            probe.marks.rendered = Instant::now();
+            probe.marks.encoded = self.renderer.encoded_at().unwrap_or(probe.marks.rendered);
+        }
         self.queue.present(frame);
+        self.record_presented(scale);
         self.gate.presented(hash);
         if debug {
             eprintln!("window surface: presented");
         }
         self.schedule_next(busy_now);
         Ok(())
+    }
+
+    /// Tell the instrument this redraw shows nothing new.
+    fn probe_unchanged(&mut self) {
+        if let Some(probe) = &mut self.probe {
+            probe.unchanged(self.runtime.is_dirty());
+        }
+    }
+
+    /// Hand the instrument the frame that was just presented.
+    fn record_presented(&mut self, scale: f32) {
+        let Some(probe) = &mut self.probe else {
+            return;
+        };
+        probe.presented();
+        let (device, config) = (&self.device, &self.config);
+        probe.describe(|| {
+            let adapter = device.adapter_info();
+            format!(
+                "{} ({:?}), {}x{} px at scale {scale}, {:?}, frame latency {}",
+                adapter.name,
+                adapter.backend,
+                config.width,
+                config.height,
+                config.present_mode,
+                config.desired_maximum_frame_latency
+            )
+        });
     }
 
     /// Everything a frame does before drawing: pending resize, tick, runtime
@@ -439,6 +492,9 @@ impl<S: 'static> WindowState<S> {
         self.sync_glass();
         self.sync_zoom();
         let scene_changed = self.runtime.frame(dt);
+        if let Some(probe) = &mut self.probe {
+            probe.built(self.runtime.committed_at());
+        }
         self.sync_focus_callback();
         if let Some(read) = self.focus_read {
             let focused = self.runtime.focused_key().map(str::to_owned);

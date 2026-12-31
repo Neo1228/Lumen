@@ -88,6 +88,7 @@ impl Renderer {
             texture_evictions: 0,
             icon_buffer: icons.buffer,
             icon_capacity: INITIAL_ICON_BUFFER,
+            encoded_at: None,
         })
     }
 }
