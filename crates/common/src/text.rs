@@ -131,9 +131,37 @@ pub fn title_slug(title: &str) -> String {
     }
 }
 
+/// Where `needle` first starts in `haystack`; `None` for an empty needle.
+#[must_use]
+pub fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+/// The string under `key`, or empty when it is missing or not a string.
+#[must_use]
+pub fn str_field(value: &serde_json::Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_bytes_handles_empty_and_long_needles() {
+        assert_eq!(find_bytes(b"abcabc", b"bc"), Some(1));
+        assert_eq!(find_bytes(b"ab", b"abc"), None);
+        assert_eq!(find_bytes(b"ab", b""), None);
+    }
 
     #[test]
     fn decomposed_hangul_composes_and_everything_else_stays() {

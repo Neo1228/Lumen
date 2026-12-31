@@ -144,11 +144,18 @@ pub struct Prefs {
     pub agent_status_hooks: bool,
     /// The user accepted the agent status hooks consent dialog.
     pub agent_status_hooks_consented: bool,
+    /// The file as this window last saw it; other windows write it too.
+    #[serde(skip)]
+    pub(crate) file: lumen_core::fsutil::SharedFile,
+    /// What a newer build stored and this one does not know.
+    #[serde(flatten)]
+    pub(crate) extra: lumen_core::lenient::Extra,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         Self {
+            extra: Default::default(),
             lang: Lang::System,
             notify_turn: true,
             notify_agent: true,
@@ -224,6 +231,7 @@ impl Default for Prefs {
             confirm_force_push: true,
             agent_status_hooks: false,
             agent_status_hooks_consented: false,
+            file: Default::default(),
         }
     }
 }

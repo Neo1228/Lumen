@@ -20,6 +20,7 @@ use crate::view::theme::{
 use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
+pub(super) use crate::view::widgets::text_line as line;
 use crate::view::widgets::{
     blank, fixed_label_semibold, hairline, icon_button, is_hovered, loading_row, spacer,
 };
@@ -38,12 +39,6 @@ use details::pr_detail_sections;
 pub(super) use pr_page::{header_button, pr_page};
 
 pub(super) const LINE_H: f32 = 18.0;
-
-pub(super) fn line(text: impl Into<String>, size: f32, color: Color, height: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(height))
-}
 
 pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
     row()

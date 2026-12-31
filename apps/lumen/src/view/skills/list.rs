@@ -1,7 +1,9 @@
 //! The skills list and its filters.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::widgets::search_box;
+pub(super) use crate::view::widgets::text_line as line;
 
 /// Why the list is empty: a search that matches nothing, or nothing installed yet.
 fn empty_note(state: &State, width: f32) -> El {
@@ -14,12 +16,6 @@ fn empty_note(state: &State, width: f32) -> El {
         tr("skills.empty_new_hint")
     );
     crate::view::widgets::inline_empty(&tr("skills.empty_title"), &hint, width)
-}
-
-pub(super) fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(h))
 }
 
 pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
@@ -88,7 +84,7 @@ pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
     blocks.push(tabs);
     total_h += tabs_h + GAP;
     blocks.push(search_row(state, width));
-    total_h += SEARCH_H + GAP;
+    total_h += crate::view::widgets::SEARCH_BOX_H + GAP;
     blocks.push(toolbar(state, width, enabled, total));
     total_h += TOOLBAR_H + GAP;
     blocks.push(
@@ -133,47 +129,19 @@ pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
 }
 
 pub(super) fn search_row(state: &State, width: f32) -> El {
-    let query = state.skills_query().to_owned();
+    let query = state.skills_query();
+    let clear = (!query.is_empty()).then(|| {
+        pill_button(
+            state,
+            &tr("skills.clear"),
+            "skills.search.clear",
+            56.0,
+            false,
+        )
+        .on_press(|s: &mut State| s.skills_clear_query())
+    });
     let placeholder = tr("skills.search_placeholder");
-    let shown = if query.is_empty() {
-        placeholder.clone()
-    } else {
-        query.clone()
-    };
-    let mut el = row()
-        .key("skills.search")
-        .role("textbox")
-        .focusable(true)
-        .label(placeholder)
-        .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
-        .fill(t().input)
-        .border(t().ring, 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .on_press(|_s: &mut State| {})
-        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
-        .child(line(
-            fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
-            FS_BODY,
-            if query.is_empty() { dim() } else { fg_text() },
-            18.0,
-        ))
-        .child(spacer());
-    if !query.is_empty() {
-        el = el.child(
-            pill_button(
-                state,
-                &tr("skills.clear"),
-                "skills.search.clear",
-                56.0,
-                false,
-            )
-            .on_press(|s: &mut State| s.skills_clear_query()),
-        );
-    }
-    el
+    search_box("skills.search", placeholder, query, width, clear)
 }
 
 pub(super) fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
@@ -287,60 +255,6 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
         + OVERFLOW_W;
     let kind_w = kind_column_width();
     let text_budget = (width - 20.0 - kind_w - 8.0 - cluster_w - 4.0 * 8.0).max(12.0);
-    let changed_badge = entry
-        .review
-        .held
-        .then(|| tr("sidebar_home.pins.badge_changed"));
-    let warning_badge = (entry.review.warnings > 0).then(|| {
-        tr_args(
-            "sidebar_home.pins.badge_warnings",
-            &[("n", Arg::Usize(entry.review.warnings))],
-        )
-    });
-    let badges_w: f32 = changed_badge
-        .iter()
-        .chain(&warning_badge)
-        .map(|text| text_width_px(text, FS_TINY, false) + 6.0)
-        .sum();
-    // Names and descriptions come from files: hidden characters are shown.
-    let shown_name = lumen_core::visible::reveal_prose(&entry.name);
-    let name = fit_text(
-        &shown_name,
-        FS_BODY,
-        (text_budget - badges_w).max(40.0),
-        false,
-    );
-    let description = if entry.description.is_empty() {
-        tr("skills.no_description")
-    } else {
-        fit_text(
-            &lumen_core::visible::reveal_prose(&entry.description),
-            FS_SMALL,
-            text_budget,
-            false,
-        )
-    };
-    let badge = if installable {
-        scope_badge(entry.scope, entry.source)
-    } else {
-        scope_badge(entry.scope, &tr("sidebar_home.pins.source_project"))
-    };
-    let badge = [badge, cost_label(entry)].join(" · ");
-    let badge_w = text_width_px(&badge, FS_TINY, false);
-    let detail = if badge_w + 40.0 >= text_budget {
-        fit_text(&badge, FS_TINY, text_budget, false)
-    } else {
-        format!(
-            "{} · {}",
-            badge,
-            crate::view::inspector::fit_path::fit_middle(
-                &shown_path,
-                FS_TINY,
-                (text_budget - badge_w - 14.0).max(30.0),
-                false
-            )
-        )
-    };
     row()
         .key(format!("skills.item.{index}"))
         .role("listitem")
@@ -382,74 +296,7 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
                     15.0,
                 )),
         )
-        .child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(58.0))
-                .justify(Justify::Center)
-                .gap(SPACE_2XS)
-                .child(
-                    row()
-                        .size(Size::Grow(1.0), Size::Fixed(19.0))
-                        .align(Align::Center)
-                        .gap(SPACE_SM)
-                        .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
-                        .then_if(!entry.enabled, |el| {
-                            el.child(fixed_label(&tr("skills.disabled"), FS_TINY, yellow(), 15.0))
-                        })
-                        .then_if(changed_badge.is_some(), |el| {
-                            let text = changed_badge.as_deref().unwrap_or_default();
-                            el.child(fixed_label(text, FS_TINY, red(), 15.0))
-                        })
-                        .then_if(warning_badge.is_some(), |el| {
-                            let text = warning_badge.as_deref().unwrap_or_default();
-                            el.child(fixed_label(text, FS_TINY, yellow(), 15.0))
-                        })
-                        .then_if(!entry.argument_hint.is_empty(), |el| {
-                            el.child(fixed_label(
-                                &fit_text(
-                                    &tr_args(
-                                        "skills.args",
-                                        &[("hint", Arg::Str(&entry.argument_hint))],
-                                    ),
-                                    FS_TINY,
-                                    120.0,
-                                    false,
-                                ),
-                                FS_TINY,
-                                dim(),
-                                15.0,
-                            ))
-                        })
-                        .then_if(entry.freshness == SkillFreshness::UpdateAvailable, |el| {
-                            el.child(fixed_label(
-                                &tr("skills.freshness.update_available"),
-                                FS_TINY,
-                                yellow(),
-                                15.0,
-                            ))
-                        })
-                        .then_if(entry.freshness == SkillFreshness::UpToDate, |el| {
-                            el.child(fixed_label(
-                                &tr("skills.freshness.up_to_date"),
-                                FS_TINY,
-                                cyan(),
-                                15.0,
-                            ))
-                        }),
-                )
-                .child(line(
-                    fit_text(&description, FS_SMALL, text_budget, false),
-                    FS_SMALL,
-                    muted(),
-                    17.0,
-                ))
-                .child(fixed_label(
-                    &fit_text(&detail, FS_TINY, text_budget, false),
-                    FS_TINY,
-                    dim(),
-                    LINE_H_SMALL,
-                )),
-        )
+        .child(skill_text(entry, &shown_path, text_budget))
         .child(
             row()
                 .size(Size::Fixed(cluster_w), Size::Fixed(26.0))
@@ -504,4 +351,126 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
                 )),
         )
         .key(row_key)
+}
+
+/// Name, state badges, description and source of one entry.
+fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
+    let installable = entry.kind != SkillKind::Instructions;
+    let changed_badge = entry
+        .review
+        .held
+        .then(|| tr("sidebar_home.pins.badge_changed"));
+    let warning_badge = (entry.review.warnings > 0).then(|| {
+        tr_args(
+            "sidebar_home.pins.badge_warnings",
+            &[("n", Arg::Usize(entry.review.warnings))],
+        )
+    });
+    let badges_w: f32 = changed_badge
+        .iter()
+        .chain(&warning_badge)
+        .map(|text| text_width_px(text, FS_TINY, false) + 6.0)
+        .sum();
+    // Names and descriptions come from files: hidden characters are shown.
+    let shown_name = lumen_core::visible::reveal_prose(&entry.name);
+    let name = fit_text(
+        &shown_name,
+        FS_BODY,
+        (text_budget - badges_w).max(40.0),
+        false,
+    );
+    let description = if entry.description.is_empty() {
+        tr("skills.no_description")
+    } else {
+        fit_text(
+            &lumen_core::visible::reveal_prose(&entry.description),
+            FS_SMALL,
+            text_budget,
+            false,
+        )
+    };
+    let badge = if installable {
+        scope_badge(entry.scope, entry.source)
+    } else {
+        scope_badge(entry.scope, &tr("sidebar_home.pins.source_project"))
+    };
+    let badge = [badge, cost_label(entry)].join(" · ");
+    let badge_w = text_width_px(&badge, FS_TINY, false);
+    let detail = if badge_w + 40.0 >= text_budget {
+        fit_text(&badge, FS_TINY, text_budget, false)
+    } else {
+        format!(
+            "{} · {}",
+            badge,
+            crate::view::inspector::fit_path::fit_middle(
+                shown_path,
+                FS_TINY,
+                (text_budget - badge_w - 14.0).max(30.0),
+                false
+            )
+        )
+    };
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(58.0))
+        .justify(Justify::Center)
+        .gap(SPACE_2XS)
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(19.0))
+                .align(Align::Center)
+                .gap(SPACE_SM)
+                .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
+                .then_if(!entry.enabled, |el| {
+                    el.child(fixed_label(&tr("skills.disabled"), FS_TINY, yellow(), 15.0))
+                })
+                .then_if(changed_badge.is_some(), |el| {
+                    let text = changed_badge.as_deref().unwrap_or_default();
+                    el.child(fixed_label(text, FS_TINY, red(), 15.0))
+                })
+                .then_if(warning_badge.is_some(), |el| {
+                    let text = warning_badge.as_deref().unwrap_or_default();
+                    el.child(fixed_label(text, FS_TINY, yellow(), 15.0))
+                })
+                .then_if(!entry.argument_hint.is_empty(), |el| {
+                    el.child(fixed_label(
+                        &fit_text(
+                            &tr_args("skills.args", &[("hint", Arg::Str(&entry.argument_hint))]),
+                            FS_TINY,
+                            120.0,
+                            false,
+                        ),
+                        FS_TINY,
+                        dim(),
+                        15.0,
+                    ))
+                })
+                .then_if(entry.freshness == SkillFreshness::UpdateAvailable, |el| {
+                    el.child(fixed_label(
+                        &tr("skills.freshness.update_available"),
+                        FS_TINY,
+                        yellow(),
+                        15.0,
+                    ))
+                })
+                .then_if(entry.freshness == SkillFreshness::UpToDate, |el| {
+                    el.child(fixed_label(
+                        &tr("skills.freshness.up_to_date"),
+                        FS_TINY,
+                        cyan(),
+                        15.0,
+                    ))
+                }),
+        )
+        .child(line(
+            fit_text(&description, FS_SMALL, text_budget, false),
+            FS_SMALL,
+            muted(),
+            17.0,
+        ))
+        .child(fixed_label(
+            &fit_text(&detail, FS_TINY, text_budget, false),
+            FS_TINY,
+            dim(),
+            LINE_H_SMALL,
+        ))
 }

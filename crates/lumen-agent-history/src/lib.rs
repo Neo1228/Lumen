@@ -23,9 +23,7 @@ pub mod usage;
 pub mod util;
 pub mod workspace_sessions;
 
-pub use index::{
-    SearchHit, SearchIndex, build_index, index_path, load_index, refresh_index, save_index,
-};
+pub use index::{SearchHit, SearchIndex, build_index, index_path, load_index, refresh_index};
 pub use model::{ScanLimits, SessionMeta, Source, SourcePrefs, StoreKind};
 pub use privacy::{PREFS_FILE, load_prefs, prefs_path, save_prefs};
 pub use ratelimit::{

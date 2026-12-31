@@ -66,6 +66,7 @@ fn_params_excessive_bools = "warn"
 unused_dependencies = "deny"
 
 [workspace.dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "process", "fs"] }
 lumen-framework = { path = "crates/framework" }
 lumen-common = { path = "crates/common" }
 dunce = "1.0"
@@ -103,6 +104,13 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 # glyphon 0.12.0 (crates.io) pins wgpu 30; this is its "Upgrade wgpu to 31" commit (main, 2026-12-07). Return to the registry release once 0.13 ships.
 glyphon = { git = "https://github.com/grovesNL/glyphon", rev = "8c1c2abdac42b08a4d835022809cd0be13d7fe06" }
 png = "0.18.1"
+# Image decoding for the viewers: only the formats they open, no rayon. `moxcms` maps embedded ICC profiles.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+moxcms = "0.8"
+# File change notifications; the in-tree poller covers network drives and refused watches.
+notify = "9"
+# SIMD fuzzy match behind Quick Open.
+frizbee = "0.13"
 pollster = "1.0.3"
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 roxmltree = "0.21.3"
@@ -114,9 +122,13 @@ x11rb = { version = "0.13.2", default-features = false }
 wayland-client = "0.31.15"
 # macOS-only native NSMenu bar (framework crate, `cfg(target_os = "macos")`); no GTK feature, the other platforms keep the in-window bar
 muda = { version = "0.22.3", default-features = false }
-ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "json", "gzip", "socks-proxy"] }
+ureq = { version = "3.6.1", default-features = false, features = ["native-tls", "json", "gzip", "socks-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# CommonMark block and inline parsing for chat and hover; wiki links stay off.
+pulldown-cmark = { version = "0.13", default-features = false }
+# Ignore rules as git reads them, for the in-tree search walker.
+ignore = "0.4.35"
 regex = "1"
 # text clipboard only (get_text/set_text): drops image-data -> image, tiff, moxcms, zune-jpeg (-11 crates)
 arboard = { version = "3.7.0", default-features = false }
@@ -144,7 +156,8 @@ accesskit = "0.25.2"
 accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06"] }
 rand = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util"] }
-russh = "0.66.2"
+# `ring` as the one crypto library (rustls and rcgen already build it); the rest are russh's defaults.
+russh = { version = "0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1"] }
 toml_edit = "0.25.22"
 
 # Dependencies (wgpu, cosmic-text, png, ...) dominate debug runtime; optimise them while keeping

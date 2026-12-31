@@ -64,18 +64,31 @@ def col_to_index(line, col):
         n += units(ch)
     return len(line)
 
+def split_lines(text):
+    """(start offset, content) of every line; \r\n, \r and \n each end one, as LSP says."""
+    out, start = [], 0
+    for m in re.finditer(r"\r\n|\r|\n", text):
+        out.append((start, text[start:m.start()]))
+        start = m.end()
+    out.append((start, text[start:]))
+    return out
+
+def lines_of(text):
+    return [line for _, line in split_lines(text)]
+
 def apply_change(text, ch):
     if "range" not in ch: return ch["text"]
-    lines = text.split("\n")
+    lines = split_lines(text)
     def off(p):
-        line = lines[p["line"]] if p["line"] < len(lines) else ""
-        return sum(len(l) + 1 for l in lines[:p["line"]]) + col_to_index(line, p["character"])
+        if p["line"] >= len(lines): return len(text)
+        start, line = lines[p["line"]]
+        return start + col_to_index(line, p["character"])
     a, b = off(ch["range"]["start"]), off(ch["range"]["end"])
     return text[:a] + ch["text"] + text[b:]
 
 def diagnostics(uri):
     out = []
-    for n, line in enumerate(docs[uri].split("\n")):
+    for n, line in enumerate(lines_of(docs[uri])):
         for m in re.finditer("TODO", line):
             out.append({"range": {"start": {"line": n, "character": units(line[:m.start()])},
                                   "end": {"line": n, "character": units(line[:m.end()])}},
@@ -90,7 +103,7 @@ def location(uri, line, start, end):
     return {"uri": uri, "range": {"start": {"line": line, "character": start}, "end": {"line": line, "character": end}}}
 
 def word_at(uri, pos):
-    lines = docs[uri].split("\n")
+    lines = lines_of(docs[uri])
     line = lines[pos["line"]] if pos["line"] < len(lines) else ""
     i = col_to_index(line, pos["character"])
     a = i
@@ -150,7 +163,7 @@ while True:
         cancelled.add(msg["params"]["id"])
     elif m == "textDocument/inlayHint":
         uri = msg["params"]["textDocument"]["uri"]; out = []
-        for n, line in enumerate(docs[uri].split("\n")):
+        for n, line in enumerate(lines_of(docs[uri])):
             for mm in re.finditer(r"\blet (\w+)", line):
                 end = mm.end(1)
                 out.append({"position": {"line": n, "character": units(line[:end])},
@@ -199,7 +212,7 @@ while True:
                     toks.append((i, ln, 7)); i += ln; continue
                 i += 1
             return toks
-        for n, line in enumerate(docs[uri].split("\n")):
+        for n, line in enumerate(lines_of(docs[uri])):
             for start, length, typ in line_tokens(line):
                 u_start = units(line[:start]); u_len = units(line[start:start + length])
                 dl = n - prev_line
@@ -223,7 +236,7 @@ while True:
             send({"jsonrpc": "2.0", "id": msg["id"], "result": None})
             continue
         res = None
-        for n, line in enumerate(docs[uri].split("\n")):
+        for n, line in enumerate(lines_of(docs[uri])):
             i = line.find("def " + w)
             if w and i >= 0:
                 res = {"uri": uri, "range": {"start": {"line": n, "character": units(line[:i + 4])},
@@ -257,14 +270,14 @@ while True:
     elif m == "textDocument/rename":
         uri = msg["params"]["textDocument"]["uri"]; w = word_at(uri, msg["params"]["position"])[0]
         edits = []
-        for n, line in enumerate(docs[uri].split("\n")):
+        for n, line in enumerate(lines_of(docs[uri])):
             for mm in re.finditer(r"\b%s\b" % re.escape(w), line):
                 edits.append({"range": {"start": {"line": n, "character": units(line[:mm.start()])},
                                         "end": {"line": n, "character": units(line[:mm.end()])}}, "newText": msg["params"]["newName"]})
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"changes": {uri: edits}}})
     elif m == "textDocument/formatting":
         uri = msg["params"]["textDocument"]["uri"]; edits = []
-        for n, line in enumerate(docs[uri].split("\n")):
+        for n, line in enumerate(lines_of(docs[uri])):
             if line != line.rstrip():
                 edits.append({"range": {"start": {"line": n, "character": units(line.rstrip())},
                                         "end": {"line": n, "character": units(line)}}, "newText": ""})
@@ -273,7 +286,7 @@ while True:
         uri = msg["params"]["textDocument"]["uri"]; w = word_at(uri, msg["params"]["position"])[0]
         res = []
         for u, text in docs.items():
-            for n, line in enumerate(text.split("\n")):
+            for n, line in enumerate(lines_of(text)):
                 for mm in re.finditer(r"\b%s\b" % re.escape(w), line) if w else []:
                     res.append(location(u, n, units(line[:mm.start()]), units(line[:mm.end()])))
         send({"jsonrpc": "2.0", "id": msg["id"], "result": res})
@@ -282,14 +295,14 @@ while True:
         keyword = "impl " if m.endswith("implementation") else "type "
         res = []
         for u, text in docs.items():
-            for n, line in enumerate(text.split("\n")):
+            for n, line in enumerate(lines_of(text)):
                 i = line.find(keyword + w)
                 if w and i >= 0:
                     res.append(location(u, n, units(line[:i + len(keyword)]), units(line[:i + len(keyword) + len(w)])))
         send({"jsonrpc": "2.0", "id": msg["id"], "result": res})
     elif m == "textDocument/signatureHelp":
         uri = msg["params"]["textDocument"]["uri"]; pos = msg["params"]["position"]
-        line = docs[uri].split("\n")[pos["line"]]
+        line = lines_of(docs[uri])[pos["line"]]
         before = line[:col_to_index(line, pos["character"])]
         open_at = before.rfind("(")
         name = re.findall(r"(\w+)$", before[:open_at]) if open_at >= 0 else []
@@ -308,7 +321,7 @@ while True:
             d = {"name": name, "kind": kind, "range": r, "selectionRange": r}
             if children is not None: d["children"] = children
             return d
-        for n, line in enumerate(docs[uri].split("\n")):
+        for n, line in enumerate(lines_of(docs[uri])):
             mm = re.match(r"def (\w+)", line)
             if mm: out.append(sym(mm.group(1), 12, n, 4))
             mm = re.match(r"struct (\w+)", line)
@@ -319,7 +332,7 @@ while True:
     elif m == "workspace/symbol":
         q = msg["params"]["query"].lower(); out = []
         for u, text in docs.items():
-            for n, line in enumerate(text.split("\n")):
+            for n, line in enumerate(lines_of(text)):
                 mm = re.match(r"def (\w+)", line)
                 if mm and q in mm.group(1).lower():
                     out.append({"name": mm.group(1), "kind": 12, "containerName": "stub",

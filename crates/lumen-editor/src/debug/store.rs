@@ -93,9 +93,7 @@ fn text(v: &Value, key: &str) -> Option<String> {
 }
 
 fn read_all(data_dir: &Path) -> Map<String, Value> {
-    fs::read_to_string(data_dir.join(FILE))
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+    lumen_common::store_file::load_json::<Option<Value>>(&data_dir.join(FILE))
         .and_then(|v| v.get("workspaces").and_then(Value::as_object).cloned())
         .unwrap_or_default()
 }

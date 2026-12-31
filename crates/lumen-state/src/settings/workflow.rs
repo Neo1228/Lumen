@@ -2,6 +2,7 @@
 //! terminal commands. They live in `workflow.json` beside `preferences.json`, so the byte-for-byte
 //! preferences schema stays as it is.
 
+use crate::persist::SharedSettings;
 use std::path::Path;
 
 use lumen_integrations::forge::MergeMethod;
@@ -158,6 +159,12 @@ pub struct WorkflowPrefs {
     pub pr_auto_refresh: String,
     /// Repository roots hidden from the sidebar.
     pub hidden_repositories: Vec<String>,
+    /// The file as this window last saw it; other windows write it too.
+    #[serde(skip)]
+    pub(crate) file: lumen_core::fsutil::SharedFile,
+    /// What a newer build stored and this one does not know.
+    #[serde(flatten)]
+    pub(crate) extra: lumen_core::lenient::Extra,
 }
 
 /// Background fetch intervals offered in Settings, in minutes (0 is off).
@@ -168,6 +175,7 @@ const COMMIT_HINT_MAX: usize = 300;
 impl Default for WorkflowPrefs {
     fn default() -> Self {
         Self {
+            extra: Default::default(),
             tasks_source: "all".to_owned(),
             tasks_kind: "all".to_owned(),
             tasks_state: "open".to_owned(),
@@ -201,6 +209,7 @@ impl Default for WorkflowPrefs {
             archive_merged_workspaces: false,
             pr_auto_refresh: "default".to_owned(),
             hidden_repositories: Vec::new(),
+            file: Default::default(),
         }
     }
 }
@@ -241,19 +250,15 @@ fn method_id(method: MergeMethod) -> &'static str {
 impl WorkflowPrefs {
     fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
-        match crate::persist::read_capped_at(&path, MAX_BYTES) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
+        let mut prefs: Self = match crate::persist::read_capped_at(&path, MAX_BYTES) {
+            Ok(text) => Self::parse(&text).unwrap_or_else(|| {
                 lumen_core::fsutil::preserve_corrupt(&path);
                 Self::default()
             }),
             Err(_) => Self::default(),
-        }
-    }
-
-    pub(super) fn save(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-        lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
+        };
+        prefs.file = lumen_core::fsutil::SharedFile::read(&path, &prefs);
+        prefs
     }
 
     /// Task source the Tasks page starts on.
@@ -387,19 +392,19 @@ impl State {
 
     pub fn settings_set_tasks_source(&mut self, source: TaskSourceFilter) {
         self.app.settings_ui.workflow.tasks_source = source_id(source).to_owned();
-        self.set_tasks_source(source);
+        self.forge.set_tasks_source(source);
         self.save_workflow();
     }
 
     pub fn settings_set_tasks_kind(&mut self, kind: TaskKindFilter) {
         self.app.settings_ui.workflow.tasks_kind = kind_id(kind).to_owned();
-        self.set_tasks_kind(kind);
+        self.forge.set_tasks_kind(kind);
         self.save_workflow();
     }
 
     pub fn settings_set_tasks_state(&mut self, state: TaskStateFilter) {
         self.app.settings_ui.workflow.tasks_state = state_id(state).to_owned();
-        self.set_tasks_state_filter(state);
+        self.forge.set_tasks_state_filter(state);
         self.save_workflow();
     }
 
@@ -733,5 +738,18 @@ impl State {
             }
             Some(_) => false,
         }
+    }
+}
+
+impl SharedSettings for WorkflowPrefs {
+    const FILE: &'static str = FILE;
+    const MAX_BYTES: u64 = MAX_BYTES;
+
+    fn shared_file(&mut self) -> &mut lumen_core::fsutil::SharedFile {
+        &mut self.file
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        serde_json::from_str(text).ok()
     }
 }

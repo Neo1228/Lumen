@@ -75,7 +75,113 @@ pub(in crate::view) fn assistant_items(
     let blocks = said.as_deref().unwrap_or(blocks);
     let focus = chat.focus;
     let expanded = state.is_detail_expanded(&key);
-    let toggle_key = key.clone();
+    let process_shown = process_summary(
+        state,
+        &mut items,
+        msg,
+        (&key, chat_w),
+        (streaming, expanded),
+    );
+    // What was said before the first call introduces it, so it reads above the calls.
+    let lead = msg
+        .lead
+        .filter(|_| !msg.tools.is_empty())
+        .and_then(|lead| msg.text.get(..lead))
+        .map_or(0, |intro| {
+            state.markdown_blocks(intro).len().min(blocks.len())
+        });
+    let (intro, blocks) = blocks.split_at(lead);
+    if !intro.is_empty() {
+        let mark = select::mark();
+        let built =
+            build_markdown_items_in(state, intro, chat_w, 13.0, fg_body(), chat, items.rest());
+        select::shift(mark, items.len(), 0);
+        items.append(built);
+    }
+    // Where the answer starts in the message's plain text: after what was said before the calls.
+    let answer_start = if select::enabled() || focus.is_some() {
+        intro.iter().map(|block| plain_len(block) + 2).sum()
+    } else {
+        0
+    };
+    if process_shown && !msg.tools.is_empty() {
+        tool_run(
+            state,
+            &mut items,
+            msg,
+            (&key, chat_w),
+            (streaming, expanded),
+        );
+    }
+    decision_lines(state, &mut items, msg, (&key, chat_w));
+    if msg.text.trim().is_empty() && streaming {
+        items.push(30.0, |_| {
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .gap(SPACE_MD)
+                .align(Align::Center)
+                .child(
+                    El::text(tr("chat.working"), FS_MD, muted())
+                        .shimmer(fg_text())
+                        .fit_content()
+                        .height(Size::Fixed(20.0)),
+                )
+        });
+    } else {
+        let text_color = if msg.error && failure.is_none() {
+            red()
+        } else {
+            fg_body()
+        };
+        let mark = select::mark();
+        let built = build_markdown_items_in(
+            state,
+            blocks,
+            chat_w,
+            13.0,
+            text_color,
+            InChat {
+                first_code: intro
+                    .iter()
+                    .filter(|block| matches!(block, Block::Code { .. }))
+                    .count(),
+                plain_start: answer_start,
+                ..chat
+            },
+            items.rest(),
+        );
+        select::shift(mark, items.len(), 0);
+        items.append(built);
+    }
+    if let Some((_, lead, detail)) = failure {
+        error_items(
+            &mut items,
+            state,
+            lead,
+            detail,
+            format!("{key}:error"),
+            chat_w,
+        );
+    }
+    if !streaming {
+        let claims = state.evidence_claims(session_id, &msg.text);
+        items.extend(crate::view::evidence::claim_items(
+            state, session_id, index, &claims, chat_w,
+        ));
+    }
+    items.push(22.0, |_| blank(22.0));
+    items.finish()
+}
+
+/// The "Worked for" line and the reasoning; true while the turn's process is shown.
+fn process_summary(
+    state: &State,
+    items: &mut Column,
+    msg: &Msg,
+    (key, chat_w): (&str, f32),
+    (streaming, expanded): (bool, bool),
+) -> bool {
+    let toggle_key = key.to_owned();
     // A finished turn's process (reasoning and tool calls) is one "Worked for N" line.
     let fold = worked_fold(msg, streaming);
     if let Some(secs) = fold {
@@ -158,118 +264,110 @@ pub(in crate::view) fn assistant_items(
             items.push(6.0, |_| blank(6.0));
         }
     }
-    // What was said before the first call introduces it, so it reads above the calls.
-    let lead = msg
-        .lead
-        .filter(|_| !msg.tools.is_empty())
-        .and_then(|lead| msg.text.get(..lead))
-        .map_or(0, |intro| {
-            state.markdown_blocks(intro).len().min(blocks.len())
-        });
-    let (intro, blocks) = blocks.split_at(lead);
-    if !intro.is_empty() {
-        let mark = select::mark();
-        let built =
-            build_markdown_items_in(state, intro, chat_w, 13.0, fg_body(), chat, items.rest());
-        select::shift(mark, items.len(), 0);
-        items.append(built);
-    }
-    // Where the answer starts in the message's plain text: after what was said before the calls.
-    let answer_start = if select::enabled() || focus.is_some() {
-        intro.iter().map(|block| plain_len(block) + 2).sum()
-    } else {
-        0
-    };
-    if process_shown && !msg.tools.is_empty() {
-        // A tool left "running" by a turn that has ended reads in the past tense.
-        let live = streaming
-            || (state.turn_activity().is_some()
-                && msg
-                    .tools
-                    .iter()
-                    .any(|tool| tool_phase(&tool.status) == ToolPhase::Running));
-        // A subagent's own steps are listed under its row, not counted with the main agent's.
-        let top = subagents::top_level(&msg.tools);
-        let sentence = tool_run_sentence(&top, live);
-        // `nativeChatToolRunIconName`: the shared category's glyph, the generic wrench when mixed.
-        let run_icon = {
-            let first = icons::tool_category(&top[0].name);
-            if top
+    process_shown
+}
+
+/// The header of the turn's tool calls, and the calls while it is open.
+fn tool_run(
+    state: &State,
+    items: &mut Column,
+    msg: &Msg,
+    (key, chat_w): (&str, f32),
+    (streaming, expanded): (bool, bool),
+) {
+    let toggle_key = key.to_owned();
+    // A tool left "running" by a turn that has ended reads in the past tense.
+    let live = streaming
+        || (state.turn_activity().is_some()
+            && msg
+                .tools
                 .iter()
-                .all(|tool| icons::tool_category(&tool.name) == first)
-            {
-                first.icon()
-            } else {
-                AppIcon::Wrench
-            }
-        };
-        // `runSucceeded` after settlement: a faint check ends the header.
-        let succeeded = !live
-            && top
-                .iter()
-                .all(|tool| tool_phase(&tool.status) == ToolPhase::Completed);
-        let interrupted = top
+                .any(|tool| tool_phase(&tool.status) == ToolPhase::Running));
+    // A subagent's own steps are listed under its row, not counted with the main agent's.
+    let top = subagents::top_level(&msg.tools);
+    let sentence = tool_run_sentence(&top, live);
+    // `nativeChatToolRunIconName`: the shared category's glyph, the generic wrench when mixed.
+    let run_icon = {
+        let first = icons::tool_category(&top[0].name);
+        if top
             .iter()
-            .filter(|tool| {
-                let lower = tool.status.to_lowercase();
-                lower.contains("interrupt") || lower.contains("cancel") || lower.contains("stop")
-            })
-            .count();
-        let failed = top
-            .iter()
-            .filter(|tool| {
-                let lower = tool.status.to_lowercase();
-                tool_phase(&tool.status) == ToolPhase::Failed
-                    && !(lower.contains("interrupt")
-                        || lower.contains("cancel")
-                        || lower.contains("stop"))
-            })
-            .count();
-        let latest = if !live && top.len() > 1 {
-            top.last().and_then(|last| {
-                let target = crate::view::chat::tools::tool_row_target(
-                    icons::tool_category(&last.name),
-                    &last.name,
-                    &last.detail,
-                );
-                (!target.is_empty()).then_some(target)
-            })
+            .all(|tool| icons::tool_category(&tool.name) == first)
+        {
+            first.icon()
         } else {
-            None
-        };
-        let (header_h, header) = tool_run_header(
-            state,
-            ToolRunHeader {
-                icon: run_icon,
-                sentence: &sentence,
-                key: key.clone(),
-                detail_key: toggle_key,
-                expanded,
-                succeeded,
-                failed,
-                interrupted,
-                latest: latest.as_deref(),
-            },
-            chat_w,
-        );
-        items.push(header_h, |_| header);
-        // NativeChatToolLine.tsx: each plain 26px line owns its detail disclosure (closed by
-        // default); a tool with output gets a chevron and opens its card on press. A folded run
-        // still shows the subagents at work.
-        let (group_h, rows) =
-            subagents::tool_rows(state, &key, &msg.tools, streaming, !expanded, chat_w);
-        if expanded || !rows.is_empty() {
-            let mut group = col()
-                .size(Size::Fixed(chat_w), Size::Fixed(group_h))
-                .gap(0.0);
-            for row_el in rows {
-                group = group.child(row_el);
-            }
-            items.push(group_h, |_| group);
+            AppIcon::Wrench
         }
-        // 8px under the tool group, open or closed, so the answer never sits on the summary.
-        items.push(8.0, |_| blank(8.0));
+    };
+    // `runSucceeded` after settlement: a faint check ends the header.
+    let succeeded = !live
+        && top
+            .iter()
+            .all(|tool| tool_phase(&tool.status) == ToolPhase::Completed);
+    let interrupted = top
+        .iter()
+        .filter(|tool| {
+            let lower = tool.status.to_lowercase();
+            lower.contains("interrupt") || lower.contains("cancel") || lower.contains("stop")
+        })
+        .count();
+    let failed = top
+        .iter()
+        .filter(|tool| {
+            let lower = tool.status.to_lowercase();
+            tool_phase(&tool.status) == ToolPhase::Failed
+                && !(lower.contains("interrupt")
+                    || lower.contains("cancel")
+                    || lower.contains("stop"))
+        })
+        .count();
+    let latest = if !live && top.len() > 1 {
+        top.last().and_then(|last| {
+            let target = crate::view::chat::tools::tool_row_target(
+                icons::tool_category(&last.name),
+                &last.name,
+                &last.detail,
+            );
+            (!target.is_empty()).then_some(target)
+        })
+    } else {
+        None
+    };
+    let (header_h, header) = tool_run_header(
+        state,
+        ToolRunHeader {
+            icon: run_icon,
+            sentence: &sentence,
+            key: key.to_owned(),
+            detail_key: toggle_key,
+            expanded,
+            succeeded,
+            failed,
+            interrupted,
+            latest: latest.as_deref(),
+        },
+        chat_w,
+    );
+    items.push(header_h, |_| header);
+    // NativeChatToolLine.tsx: each plain 26px line owns its detail disclosure (closed by
+    // default); a tool with output gets a chevron and opens its card on press. A folded run
+    // still shows the subagents at work.
+    let (group_h, rows) =
+        subagents::tool_rows(state, key, &msg.tools, streaming, !expanded, chat_w);
+    if expanded || !rows.is_empty() {
+        let mut group = col()
+            .size(Size::Fixed(chat_w), Size::Fixed(group_h))
+            .gap(0.0);
+        for row_el in rows {
+            group = group.child(row_el);
+        }
+        items.push(group_h, |_| group);
     }
+    // 8px under the tool group, open or closed, so the answer never sits on the summary.
+    items.push(8.0, |_| blank(8.0));
+}
+
+/// What was allowed or denied, with the automatic decisions on one line.
+fn decision_lines(state: &State, items: &mut Column, msg: &Msg, (key, chat_w): (&str, f32)) {
     for decision in msg.decisions.iter().filter(|d| d.by.is_none()) {
         let key = if decision.allowed {
             "chat.decision.allowed"
@@ -308,6 +406,7 @@ pub(in crate::view) fn assistant_items(
                     "auto_mode" => "ui_polish.audit.auto_mode",
                     "full_access" => "ui_polish.audit.full_access",
                     "computer_setting" => "ui_polish.audit.computer_setting",
+                    "sandbox" => "ui_polish.audit.sandbox",
                     _ => "ui_polish.audit.saved_rule",
                 });
                 let call = decision_call(&decision.tool, &decision.detail);
@@ -317,63 +416,6 @@ pub(in crate::view) fn assistant_items(
             }
         }
     }
-    if msg.text.trim().is_empty() && streaming {
-        items.push(30.0, |_| {
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
-                .gap(SPACE_MD)
-                .align(Align::Center)
-                .child(
-                    El::text(tr("chat.working"), FS_MD, muted())
-                        .shimmer(fg_text())
-                        .fit_content()
-                        .height(Size::Fixed(20.0)),
-                )
-        });
-    } else {
-        let text_color = if msg.error && failure.is_none() {
-            red()
-        } else {
-            fg_body()
-        };
-        let mark = select::mark();
-        let built = build_markdown_items_in(
-            state,
-            blocks,
-            chat_w,
-            13.0,
-            text_color,
-            InChat {
-                first_code: intro
-                    .iter()
-                    .filter(|block| matches!(block, Block::Code { .. }))
-                    .count(),
-                plain_start: answer_start,
-                ..chat
-            },
-            items.rest(),
-        );
-        select::shift(mark, items.len(), 0);
-        items.append(built);
-    }
-    if let Some((_, lead, detail)) = failure {
-        error_items(
-            &mut items,
-            state,
-            lead,
-            detail,
-            format!("{key}:error"),
-            chat_w,
-        );
-    }
-    if !streaming {
-        let claims = state.evidence_claims(session_id, &msg.text);
-        items.extend(crate::view::evidence::claim_items(
-            state, session_id, index, &claims, chat_w,
-        ));
-    }
-    items.push(22.0, |_| blank(22.0));
-    items.finish()
 }
 
 #[cfg(test)]

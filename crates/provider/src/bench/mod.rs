@@ -382,6 +382,7 @@ fn turn(options: &Options, arm: &Arm, request: ChatRequest) -> Observed {
 
 /// The first check that does not hold.
 fn failed_check(options: &Options, task: &Task, dir: &Path, reply: &str) -> Option<String> {
+    // lossy-read: a bench check.
     let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap_or_default();
     task.checks.iter().find_map(|check| match check {
         Check::FileContains { path, text } => (!read(path).contains(text))
@@ -447,6 +448,7 @@ fn run_one(options: &Options, job: &Job<'_>, nonce: u64) -> Result<RunRecord, St
         mcp_servers: Vec::new(),
         budget: Default::default(),
         side: false,
+        env: Default::default(),
     };
     let started = Instant::now();
     let mut seen = turn(options, job.arm, request.clone());

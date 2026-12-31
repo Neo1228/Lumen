@@ -78,8 +78,8 @@ impl State {
             return false;
         }
         match key {
-            KeyInput::Up => self.search_move_active(-1),
-            KeyInput::Down => self.search_move_active(1),
+            KeyInput::Up => self.files.search_panel.search_move_active(-1),
+            KeyInput::Down => self.files.search_panel.search_move_active(1),
             KeyInput::Enter => self.search_open_active(),
             KeyInput::Escape => {
                 if self.files.search_panel.active.take().is_some() {
@@ -130,8 +130,8 @@ impl State {
             KeyInput::Enter => self.search_enter(field),
             KeyInput::Tab => self.search_cycle_field(field, 1),
             KeyInput::BackTab => self.search_cycle_field(field, -1),
-            KeyInput::Up => self.search_move_active(-1),
-            KeyInput::Down => self.search_move_active(1),
+            KeyInput::Up => self.files.search_panel.search_move_active(-1),
+            KeyInput::Down => self.files.search_panel.search_move_active(1),
             KeyInput::Escape => self.search_escape_field(field),
             KeyInput::Paste => {}
             _ => return false,
@@ -185,7 +185,10 @@ impl State {
 
     fn search_escape_field(&mut self, field: SearchField) {
         if !self.search_field(field).preedit().is_empty() {
-            self.search_field_mut(field).set_preedit("");
+            self.files
+                .search_panel
+                .search_field_mut(field)
+                .set_preedit("");
             return;
         }
         if field == SearchField::Replace && self.files.search_panel.replace_open {
@@ -202,7 +205,7 @@ impl State {
     /// Edit a field, then re-run the search when the field shapes the query.
     fn search_edit<R>(&mut self, field: SearchField, edit: impl FnOnce(&mut TextField) -> R) -> R {
         let before = self.files.search_panel.replacement.revision();
-        let out = edit(self.search_field_mut(field));
+        let out = edit(self.files.search_panel.search_field_mut(field));
         // A structural rewrite is computed by the scan, so its text is part of the query.
         let rewrite_changed = self.files.search_panel.structural
             && self.files.search_panel.replacement.revision() != before;
@@ -217,7 +220,7 @@ impl State {
     pub(crate) fn search_after_edit(&mut self) {
         if self.files.search_panel.query.text().trim().is_empty() {
             self.files.search_panel.scheduled = None;
-            self.cancel_search_job();
+            self.files.search_panel.cancel_search_job();
             self.files.search_panel.results.clear();
             self.files.search_panel.collapsed.clear();
             self.files.search_panel.summary = None;

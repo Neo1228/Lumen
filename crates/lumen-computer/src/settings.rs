@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// File under the data directory holding [`ToolSettings`].
 pub const SETTINGS_FILE: &str = "agent-tools.json";
-/// Sentinel file under the data directory that blocks all computer-use actions while present.
-pub const KILL_SWITCH_FILE: &str = "computer-kill-switch";
+pub use lumen_common::kill_switch::{KILL_SWITCH_FILE, engage_kill_switch, kill_switch_path};
 /// Environment variable that engages the kill switch (`1`, `true`, `on`).
 pub const KILL_SWITCH_ENV: &str = "LUMEN_COMPUTER_KILL_SWITCH";
 /// Default kill-switch chord shown in settings.
@@ -55,17 +54,7 @@ impl ToolSettings {
     #[must_use]
     pub fn load(data_dir: &Path) -> Self {
         let path = Self::path(data_dir);
-        let Ok(metadata) = fs::metadata(&path) else {
-            return Self::default();
-        };
-        if metadata.len() > MAX_BYTES {
-            return Self::default();
-        }
-        fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Self>(&text).ok())
-            .map(Self::sanitized)
-            .unwrap_or_default()
+        lumen_common::store_file::load_json_capped::<Self>(&path, MAX_BYTES).sanitized()
     }
 
     fn sanitized(mut self) -> Self {
@@ -97,11 +86,6 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-/// Path of the kill-switch sentinel file.
-pub fn kill_switch_path(data_dir: &Path) -> PathBuf {
-    data_dir.join(KILL_SWITCH_FILE)
-}
-
 /// True while the kill switch blocks computer use.
 #[must_use]
 pub fn kill_switch_engaged(data_dir: &Path) -> bool {
@@ -117,12 +101,6 @@ pub fn kill_switch_engaged(data_dir: &Path) -> bool {
         return true;
     }
     kill_switch_path(data_dir).exists()
-}
-
-/// Engage the kill switch for every agent process sharing `data_dir`.
-pub fn engage_kill_switch(data_dir: &Path) -> Result<(), String> {
-    fs::create_dir_all(data_dir).map_err(|err| format!("kill switch dir: {err}"))?;
-    write_private(&kill_switch_path(data_dir), b"engaged\n")
 }
 
 /// Release the kill switch so computer-use tools can run again.

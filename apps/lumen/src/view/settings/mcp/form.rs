@@ -1,7 +1,9 @@
 //! The add and edit form of one server.
 
 use super::*;
+use crate::view::settings::repo::repo_field_row;
 
+/// [`repo_field_row`] in this form's argument order.
 pub(super) fn field_row(
     state: &State,
     kp: &str,
@@ -11,17 +13,7 @@ pub(super) fn field_row(
     field: SettingsField,
     placeholder: &str,
 ) -> El {
-    let width = if cols.stacked {
-        (cols.content_w - 8.0).max(120.0)
-    } else {
-        232.0
-    };
-    settings_action_row(
-        cols,
-        title,
-        description,
-        vec![text_field(state, kp, field, placeholder, width)],
-    )
+    repo_field_row(state, cols, kp, title, description, field, placeholder)
 }
 
 pub(super) fn form_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> {

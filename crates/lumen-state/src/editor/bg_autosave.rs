@@ -80,6 +80,10 @@ impl State {
                                         Step::Changed
                                     }
                                     Err(err) => {
+                                        // Not tried again until the user has decided.
+                                        editor.conflict |= err == lumen_editor::editor::READ_ONLY
+                                            || err
+                                                .starts_with(lumen_editor::editor::NO_SAFETY_COPY);
                                         notice = Some(StatusMessage::error(lumen_i18n::tr_args(
                                             "state.msg.save_failed_err",
                                             &[(

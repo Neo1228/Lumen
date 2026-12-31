@@ -397,6 +397,12 @@ fn scm_confirm_copy(confirm: &ScmConfirm) -> (String, String, String) {
 /// the discard/depth confirmations replace the panel card with a modal dialog over a
 /// full-window scrim, like the reference `DaemonActionDialog` (`size="confirm"`).
 pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    // A stopped action is asked about over everything else.
+    if let Some(stop) = state.secret_stop() {
+        return Some(super::source_control_secrets::stop_overlay(
+            state, stop, width, height,
+        ));
+    }
     let (title, body, verb, danger, cancel_key, go_key, cancel, go): ConfirmOverlay =
         if let Some(confirm) = state.scm().confirm() {
             let (title, body, verb) = scm_confirm_copy(confirm);

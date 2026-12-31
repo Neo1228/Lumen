@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use super::PositionEncoding;
+use super::position::line_spans;
 
 /// Most semantic tokens kept from one answer; a server cannot grow the list without bound.
 const MAX_SEMANTIC_TOKENS: usize = 20_000;
@@ -49,28 +50,6 @@ pub struct SemanticSpan {
     pub class: SemanticClass,
 }
 
-fn line_starts(text: &str) -> Vec<usize> {
-    let mut starts = vec![0];
-    for (at, byte) in text.bytes().enumerate() {
-        if byte == b'\n' {
-            starts.push(at + 1);
-        }
-    }
-    starts
-}
-
-fn line_text<'a>(text: &'a str, starts: &[usize], line: usize) -> Option<&'a str> {
-    let start = *starts.get(line)?;
-    let end = starts
-        .get(line + 1)
-        .map_or(text.len(), |next| next.saturating_sub(1));
-    let end = end.min(text.len());
-    (start <= end).then(|| {
-        let line = &text[start..end];
-        line.strip_suffix('\r').unwrap_or(line)
-    })
-}
-
 /// Decode a `SemanticTokens` result (or a bare data array) against `token_types`, the server's
 /// `semanticTokensProvider.legend.tokenTypes` list.
 pub fn parse_semantic_tokens(
@@ -86,7 +65,7 @@ pub fn parse_semantic_tokens(
     let Some(data) = data else {
         return Vec::new();
     };
-    let starts = line_starts(text);
+    let lines = line_spans(text);
     let mut out = Vec::with_capacity((data.len() / 5).min(MAX_SEMANTIC_TOKENS));
     let mut line = 0usize;
     let mut start_col = 0u64;
@@ -108,9 +87,10 @@ pub fn parse_semantic_tokens(
         } else {
             start_col = start_col.saturating_add(delta_start);
         }
-        let Some(span_line) = line_text(text, &starts, line) else {
+        let Some(span) = lines.get(line) else {
             break;
         };
+        let span_line = &text[span.start..span.end];
         if length == 0 {
             continue;
         }
@@ -123,15 +103,15 @@ pub fn parse_semantic_tokens(
         if end_byte <= start_byte {
             continue;
         }
-        let from = span_line[..start_byte].chars().count();
-        let to = span_line[..end_byte].chars().count();
+        let from = span.column + span_line[..start_byte].chars().count();
+        let to = span.column + span_line[..end_byte].chars().count();
         let class = token_types
             .get(usize::try_from(token_type).unwrap_or(usize::MAX))
             .map_or(SemanticClass::Variable, |name| {
                 SemanticClass::from_type(name)
             });
         out.push(SemanticSpan {
-            line,
+            line: span.row,
             from,
             to,
             class,

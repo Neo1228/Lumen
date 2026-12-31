@@ -32,7 +32,6 @@ mod claude;
 mod codex;
 mod config;
 mod decide;
-mod direct;
 mod discovery;
 mod emit;
 #[cfg(any(test, feature = "test-support"))]
@@ -68,6 +67,7 @@ pub use approval_mode::ApprovalMode;
 pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio_with_prompt,
 };
+pub use claude::BUDGET_STOP;
 #[cfg(any(test, feature = "test-support"))]
 pub use config::use_data_dir_for_tests;
 pub use config::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
@@ -93,6 +93,8 @@ pub const SUBAGENT_BUDGET: &str = claude::SUBAGENT_BUDGET_ROW;
 /// The tool name of the row counting what one subagent of the built-in agent has spent; `detail`
 /// is `<input tokens> <output tokens> <cost in USD>`.
 pub const SUBAGENT_USAGE: &str = "subagent_usage";
+/// The tool name of the row saying why a reply stopped before its end; `detail` is the reason.
+pub const RESPONSE_STOPPED: &str = wire::STOP_NOTICE_ROW;
 /// Subagents the built-in agent runs at once unless the request names another number.
 pub const SUBAGENT_PARALLEL_DEFAULT: usize = 4;
 /// Most subagents the built-in agent runs at once, whatever the request asks for.

@@ -248,6 +248,20 @@ fn an_embedded_key_cannot_be_replaced_from_settings() {
 }
 
 #[test]
+fn the_unsigned_opt_in_has_no_effect_with_an_embedded_key() {
+    let server = FakeServer::start();
+    publish(&server, "0.2.0", &bundle(), None);
+    let release = available(
+        check(&server.url("/releases"), Channel::Stable, &current(), None).expect("check"),
+    );
+    assert_eq!(release.assurance, Assurance::Checksum);
+    let builtin = SecretKey::from_seed([1u8; 32]).public().to_minisign();
+    assert!(require_trusted_with("", &release, true).is_ok());
+    let refused = require_trusted_with(&builtin, &release, true).expect_err("keyed build");
+    assert!(refused.to_string().contains("not signed"), "{refused}");
+}
+
+#[test]
 fn a_corrupted_payload_is_rejected_and_deleted() {
     let server = FakeServer::start();
     let payload = bundle();

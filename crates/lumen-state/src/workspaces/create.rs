@@ -7,12 +7,13 @@ use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::textfield::TextField;
 use lumen_input::KeyInput;
 use lumen_integrations::forge::tracker_issue;
-use lumen_workspace::hooks::{self, HookOutcome, HookStream};
+use lumen_workspace::hooks::{self, HookStream};
 use lumen_workspace::repo_config::{self, RepoSettings, SparsePreset};
 use lumen_workspace::task_group::{self, Choice, Made, Problem, ProblemKind, TaskGroup};
 use lumen_workspace::worktree_scan::{self, CreateSpec, SetupSummary};
@@ -245,6 +246,7 @@ impl Created {
 struct CreateRun {
     job: Job<Result<Created, String>>,
     progress: Arc<Mutex<String>>,
+    started: Instant,
     name: String,
     branch: String,
     prompt: String,

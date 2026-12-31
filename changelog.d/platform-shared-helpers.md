@@ -1,3 +1,5 @@
-section: Changed
-- Sign-in verifiers, pairing codes and device tokens now all come from the same cryptographic random generator, including on systems without `/dev/urandom`.
-- Saved browser cookies and policy, source preferences, companion data, computer-use settings, SSH key files and workspace trust are written through one crash-safe writer.
+section: Fixed
+
+- Accounts and remotes on different IPv6 hosts are no longer treated as the same host.
+- The updater and plugin archives refuse file names that Windows would read as a device, a drive path or a different name.
+- The background tab notice no longer shows credentials from the URL.

@@ -67,30 +67,6 @@ pub(crate) fn validate_timeout(raw: &str) -> Result<u32, CliError> {
     Ok(seconds)
 }
 
-pub(crate) fn describe_failure(outcome: &lumen_workspace::hooks::HookOutcome) -> String {
-    if outcome.cancelled {
-        return format!("`{}` cancelled", outcome.command);
-    }
-    if outcome.timed_out {
-        return format!("`{}` timed out", outcome.command);
-    }
-    let reason = outcome
-        .stderr
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .or_else(|| {
-            outcome
-                .stdout
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-        })
-        .unwrap_or("failed");
-    let reason: String = reason.chars().take(120).collect();
-    format!("`{}` {reason}", outcome.command)
-}
-
 pub(crate) fn link_kind_label(kind: lumen_state::LinkKind) -> &'static str {
     match kind {
         lumen_state::LinkKind::Issue => "issue",
@@ -139,63 +115,8 @@ pub(crate) fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Resul
                 .map_err(|err| CliError::from(format!("error: link_failed: {err}")))
         })
         .transpose()?;
-    let name = match parsed.value("--name") {
-        Some(name) => name.to_owned(),
-        None => linked
-            .as_ref()
-            .map(lumen_state::LinkedItem::worktree_name)
-            .ok_or_else(|| invalid_argument("worktree create requires --name <name>"))?,
-    };
-    validate_worktree_name(&name)?;
-    let branch = match parsed.value("--branch") {
-        Some(branch) => branch.to_owned(),
-        None => linked
-            .as_ref()
-            .map(lumen_state::linked_branch_name)
-            .unwrap_or_else(|| name.clone()),
-    };
-    validate_branch(&branch)?;
-    let base = parsed
-        .value("--base")
-        .map(str::to_owned)
-        .or_else(|| {
-            linked
-                .as_ref()
-                .map(|item| item.base_ref.clone())
-                .filter(|base| !base.trim().is_empty())
-        })
-        .or_else(|| {
-            (!settings.default_base.trim().is_empty()).then(|| settings.default_base.clone())
-        });
-    if let Some(base) = &base {
-        validate_base(base)?;
-    }
-    let sparse: Vec<String> = match parsed.value("--sparse") {
-        Some(raw) => {
-            let raw = raw.trim();
-            if raw.is_empty() {
-                return Err(invalid_argument("--sparse must not be empty"));
-            }
-            if let Some(preset) = settings
-                .sparse_presets
-                .iter()
-                .find(|preset| preset.name.eq_ignore_ascii_case(raw))
-            {
-                preset.paths.clone()
-            } else {
-                raw.split(',')
-                    .map(str::trim)
-                    .filter(|path| !path.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            }
-        }
-        None => Vec::new(),
-    };
-    for path in &sparse {
-        lumen_workspace::repo_config::validates_sparse_path(path)
-            .map_err(|reason| invalid_argument(format!("--sparse: {reason}")))?;
-    }
+    let (name, branch, base) = worktree_names(&parsed, linked.as_ref(), &settings.default_base)?;
+    let sparse = sparse_paths(parsed.value("--sparse"), &settings)?;
     // Same place as the app's `/worktree new`: next to the repository, never inside it (a
     // nested checkout would show up as untracked content of the main working tree).
     // `Settings > General > Workspace folder` moves it (`general.json` of the data directory).
@@ -253,24 +174,7 @@ pub(crate) fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Resul
     for warning in &warnings {
         eprintln!("lumen: setup warning: {warning}");
     }
-    let mut answers = Vec::new();
-    for (index, prompt) in prompts.iter().enumerate() {
-        let answer = super::super::ask::ask_once(
-            prompt,
-            Some(&dest_canon),
-            data_dir,
-            lumen_state::ApprovalMode::Deny,
-            index == 0,
-        )?;
-        if json_out {
-            answers.push(json!({ "text": answer.text, "error": answer.error }));
-        } else {
-            println!("{}", answer.text);
-        }
-        if let Some(failure) = &answer.failure {
-            eprintln!("lumen: turn failed: {failure}");
-        }
-    }
+    let answers = ask_prompts(&prompts, &dest_canon, data_dir, json_out)?;
     let link_value = linked.as_ref().map(|item| {
         json!({
             "kind": link_kind_label(item.kind),
@@ -320,6 +224,103 @@ pub(crate) fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Resul
     Ok(0)
 }
 
+/// The worktree name, its branch and the base, from the flags or the linked item.
+fn worktree_names(
+    parsed: &spec::Parsed,
+    linked: Option<&lumen_state::LinkedItem>,
+    default_base: &str,
+) -> Result<(String, String, Option<String>), CliError> {
+    let name = match parsed.value("--name") {
+        Some(name) => name.to_owned(),
+        None => linked
+            .map(lumen_state::LinkedItem::worktree_name)
+            .ok_or_else(|| invalid_argument("worktree create requires --name <name>"))?,
+    };
+    validate_worktree_name(&name)?;
+    let branch = match parsed.value("--branch") {
+        Some(branch) => branch.to_owned(),
+        None => linked
+            .map(lumen_state::linked_branch_name)
+            .unwrap_or_else(|| name.clone()),
+    };
+    validate_branch(&branch)?;
+    let base = parsed
+        .value("--base")
+        .map(str::to_owned)
+        .or_else(|| {
+            linked
+                .map(|item| item.base_ref.clone())
+                .filter(|base| !base.trim().is_empty())
+        })
+        .or_else(|| (!default_base.trim().is_empty()).then(|| default_base.to_owned()));
+    if let Some(base) = &base {
+        validate_base(base)?;
+    }
+    Ok((name, branch, base))
+}
+
+/// Run each prompt in the new worktree and collect the answers for `--json`.
+fn ask_prompts(
+    prompts: &[String],
+    dest: &Path,
+    data_dir: Option<&Path>,
+    json_out: bool,
+) -> Result<Vec<Value>, CliError> {
+    let mut answers = Vec::new();
+    for (index, prompt) in prompts.iter().enumerate() {
+        let answer = super::super::ask::ask_once(
+            prompt,
+            Some(dest),
+            data_dir,
+            lumen_state::ApprovalMode::Deny,
+            index == 0,
+        )?;
+        if json_out {
+            answers.push(json!({ "text": answer.text, "error": answer.error }));
+        } else {
+            println!("{}", answer.text);
+        }
+        if let Some(failure) = &answer.failure {
+            eprintln!("lumen: turn failed: {failure}");
+        }
+    }
+    Ok(answers)
+}
+
+/// The paths a sparse checkout keeps: a named preset or a comma separated list.
+fn sparse_paths(
+    wanted: Option<&str>,
+    settings: &lumen_workspace::repo_config::RepoSettings,
+) -> Result<Vec<String>, CliError> {
+    let sparse: Vec<String> = match wanted {
+        Some(raw) => {
+            let raw = raw.trim();
+            if raw.is_empty() {
+                return Err(invalid_argument("--sparse must not be empty"));
+            }
+            if let Some(preset) = settings
+                .sparse_presets
+                .iter()
+                .find(|preset| preset.name.eq_ignore_ascii_case(raw))
+            {
+                preset.paths.clone()
+            } else {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|path| !path.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            }
+        }
+        None => Vec::new(),
+    };
+    for path in &sparse {
+        lumen_workspace::repo_config::validates_sparse_path(path)
+            .map_err(|reason| invalid_argument(format!("--sparse: {reason}")))?;
+    }
+    Ok(sparse)
+}
+
 /// Run the trusted setup hooks and setup script of `repo` inside its new worktree `dest`,
 /// printing their output to stderr; returns what went wrong. `explicit_script` replaces the
 /// repository's script.
@@ -361,7 +362,7 @@ pub(crate) fn run_setup_in(
             &mut sink,
         ) {
             if !outcome.ok {
-                warnings.push(describe_failure(&outcome));
+                warnings.push(outcome.failure_line());
             }
         }
     }
@@ -408,7 +409,7 @@ pub(crate) fn run_setup_in(
             &mut sink,
         );
         if !outcome.ok {
-            warnings.push(describe_failure(&outcome));
+            warnings.push(outcome.failure_line());
         }
     }
     warnings

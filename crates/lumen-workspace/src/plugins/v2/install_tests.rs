@@ -287,3 +287,92 @@ fn an_annotated_tag_is_compared_by_its_commit() {
         Some("bbb")
     );
 }
+
+#[test]
+#[allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
+fn an_agent_plugins_package_installs_and_keeps_paths_inside() {
+    let dir = TestDir::with_prefix("lumen-agent-package", "import");
+    let source = dir.join("source");
+    let write = |name: &str, text: &str| {
+        let path = source.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(
+        "plugin.json",
+        r#"{"$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json","name":"acme.tools","displayName":"Acme","extra":1}"#,
+    );
+    write(
+        "skills/summarize/SKILL.md",
+        "---\nname: summarize\ndescription: Sum up.\n---\nDo it.\n",
+    );
+    write("bin/run", "#!/usr/bin/env sh\n");
+    write(
+        "mcp.json",
+        r#"{"$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json","mcpServers":{
+            "ok":{"type":"stdio","command":"./bin/run","args":["--data","${PLUGIN_DATA}/x"]},
+            "out":{"type":"stdio","command":"../escape"},
+            "also-out":{"type":"stdio","command":"./bin/../../escape"},
+            "absolute":{"type":"stdio","command":"/opt/run"},
+            "cleartext":{"type":"streamable-http","url":"http://deploy.invalid/mcp"}
+        }}"#,
+    );
+    let data = dir.join("data");
+    let installed = install(
+        &data,
+        &Source::Path(source.clone()),
+        &MovedGit {
+            id: RefCell::new(String::new()),
+        },
+        &lumen(),
+    )
+    .unwrap();
+    assert_eq!(installed.id, "acme-tools");
+    let text = fs::read_to_string(installed.dir.join("lumen-plugin.json")).unwrap();
+    let manifest =
+        crate::plugins::v2::manifest::parse_text(&text, crate::plugins::v2::manifest::Format::Json)
+            .unwrap();
+    assert_eq!(
+        manifest.contributes.skills[0].path,
+        "skills/summarize/SKILL.md"
+    );
+    let servers: Vec<&str> = manifest
+        .contributes
+        .mcp_servers
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(servers, ["ok"]);
+    assert!(manifest.contributes.mcp_servers[0].args[1].contains("plugins-data"));
+    for left in ["out", "also-out", "absolute", "cleartext"] {
+        assert!(
+            manifest.description.contains(&format!("server {left}:")),
+            "{left}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+#[allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
+fn an_agent_plugins_package_with_a_link_out_is_refused() {
+    let dir = TestDir::with_prefix("lumen-agent-package", "link");
+    let source = dir.join("source");
+    fs::create_dir_all(source.join("skills")).unwrap();
+    fs::write(
+        source.join("plugin.json"),
+        r#"{"$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json","name":"linked"}"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&*dir, source.join("skills/outside")).unwrap();
+    let result = install(
+        &dir.join("data"),
+        &Source::Path(source),
+        &MovedGit {
+            id: RefCell::new(String::new()),
+        },
+        &lumen(),
+    );
+    assert!(result.is_err_and(|err| err.contains("symbolic link")));
+    assert!(!dir.join("data/plugins/linked").exists());
+}

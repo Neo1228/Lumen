@@ -96,7 +96,7 @@ Anywhere the blur cannot work, the window stays opaque and the row explains why 
 
 ## Search settings
 
-The Settings search filters the catalogue of every setting row across panes, up to 12 results at once. Select a result to jump to that pane and row. Keywords include both English and Korean labels.
+The Settings search filters the catalogue of every setting row across panes, up to 12 results at once. Select a result to jump to that pane and row. It matches each row's title, pane and description in English and in the interface language.
 
 
 ## Appearance, motion and sounds
@@ -122,6 +122,8 @@ Notification sounds play through the same worker path that raises the desktop ba
 | `mcp.json` | MCP servers (disabled entries move to `disabledMcpServers`) |
 | `workspace-trust.json` | Workspace hook and MCP trust grants |
 | `repo-trust.json` | Per-repository settings trust grants (canonical repository path and file hash) |
+
+Several windows may share one data directory. A save keeps what the others changed in `preferences.json`, `general.json`, `workflow.json` and `pane_prefs.json`, key by key (the last change to one key wins), and the other windows pick it up. Muted and recent folders, workspace notes and the inbox are shared the same way; tabs and layout belong to each window.
 
 ## Related pages
 

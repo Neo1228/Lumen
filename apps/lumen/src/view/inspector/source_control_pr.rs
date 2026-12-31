@@ -84,10 +84,6 @@ fn inactive_field(
 pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     let dialog = state.scm_depth().pr()?;
     let inner = (width - 24.0).max(160.0);
-    let branch = state
-        .scm_snapshot()
-        .and_then(|s| s.branch.clone())
-        .unwrap_or_default();
     let mut panel = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(inspector_surface())
@@ -127,6 +123,29 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
         .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
         .gap(SPACE_XS);
     y += 8.0;
+    body = base_picker(state, body, inner, &mut y);
+    body = text_fields(state, body, inner, &mut y);
+    body = body.children(draft_toggle(state, inner));
+    body = facts_and_warning(state, body, inner);
+    if let Some(error) = &dialog.error {
+        body = body.child(error_card(error, inner));
+    }
+    if let Some(url) = &dialog.created {
+        body = body.child(created_card(state, url, inner));
+    }
+    body = body.children(action_buttons(state, inner));
+    Some(panel.child(body))
+}
+
+/// The branch line; pressing it lists the base branches.
+fn base_picker(state: &State, mut body: El, inner: f32, y: &mut f32) -> El {
+    let Some(dialog) = state.scm_depth().pr() else {
+        return body;
+    };
+    let branch = state
+        .scm_snapshot()
+        .and_then(|s| s.branch.clone())
+        .unwrap_or_default();
     // Branch line: pressing it lists the base branches.
     let route = format!("{branch} → {}", dialog.base);
     let shown = fit_mono_head(&route, FS_TINY, inner - 16.0);
@@ -146,7 +165,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
             )
             .hover_wash(state),
     );
-    y += 24.0 + 4.0;
+    *y += 24.0 + 4.0;
     if dialog.base_open {
         for (index, name) in state.scm_pr_base_choices().into_iter().take(30).enumerate() {
             let key = format!("scm.pr.base.{index}");
@@ -173,15 +192,23 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                         move |s: &mut State| s.scm_pr_pick_base(&name),
                     ),
             );
-            y += 24.0 + 4.0;
+            *y += 24.0 + 4.0;
         }
     }
+    body
+}
+
+/// Title, description and reviewers.
+fn text_fields(state: &State, mut body: El, inner: f32, y: &mut f32) -> El {
+    let Some(dialog) = state.scm_depth().pr() else {
+        return body;
+    };
     // Title.
     body = body.child(label(tr("git.pr.field_title"), inner));
-    y += 16.0 + 4.0;
+    *y += 16.0 + 4.0;
     let title_active = dialog.active == PrField::Title;
     if title_active {
-        state.report_scm_field_rect(ScmField::Filter, 12.0, y, inner, FIELD_H);
+        state.report_scm_field_rect(ScmField::Filter, 12.0, *y, inner, FIELD_H);
         body = body.child(scm_filter_field_labeled(
             state,
             inner,
@@ -199,10 +226,10 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
             PrField::Title,
         ));
     }
-    y += FIELD_H + 4.0;
+    *y += FIELD_H + 4.0;
     // Description.
     body = body.child(label(tr("git.pr.field_body"), inner));
-    y += 16.0 + 4.0;
+    *y += 16.0 + 4.0;
     let (body_field, rows) = scm_text_field_rows(
         state,
         ScmField::Note,
@@ -213,9 +240,9 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
         &tr("git.pr.field_body"),
     );
     let body_h = field_height(rows, 96.0);
-    state.report_scm_field_rect(ScmField::Note, 12.0, y, inner, body_h);
+    state.report_scm_field_rect(ScmField::Note, 12.0, *y, inner, body_h);
     body = body.child(body_field);
-    y += body_h + 4.0;
+    *y += body_h + 4.0;
     let drafting = dialog.drafting.is_some();
     let draft_ai = if drafting {
         tr("review_loop.pr.drafting")
@@ -236,12 +263,12 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                 |s: &mut State| s.scm_pr_draft_with_ai(),
             )),
     );
-    y += PILL_H + 4.0;
+    *y += PILL_H + 4.0;
     // Reviewers.
     body = body.child(label(tr("git.pr.field_reviewers"), inner));
-    y += 16.0 + 4.0;
+    *y += 16.0 + 4.0;
     if dialog.active == PrField::Reviewers {
-        state.report_scm_field_rect(ScmField::Filter, 12.0, y, inner, FIELD_H);
+        state.report_scm_field_rect(ScmField::Filter, 12.0, *y, inner, FIELD_H);
         body = body.child(scm_filter_field_labeled(
             state,
             inner,
@@ -259,6 +286,11 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
             PrField::Reviewers,
         ));
     }
+    body
+}
+
+fn draft_toggle(state: &State, inner: f32) -> Option<El> {
+    let dialog = state.scm_depth().pr()?;
     // Draft.
     let draft_hover = is_hovered(state, "scm.pr.draft");
     let draft_label = tr("git.pr.draft");
@@ -278,7 +310,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     } else {
         check.border(over(t().input, inspector_surface()), 1.0)
     };
-    body = body.child(
+    Some(
         crate::view::widgets::press::Pressable::new("scm.pr.draft", draft_label.clone())
             .rest(if draft_hover {
                 mix_alpha(t().accent, 30.0, 255)
@@ -300,7 +332,128 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                     ),
                 |s: &mut State| s.scm_pr_toggle_draft(),
             ),
-    );
+    )
+}
+
+fn error_card(error: &str, inner: f32) -> El {
+    let tone = t().destructive;
+    let lines: Vec<String> = wrap_to_width(error, FS_TINY, inner - 20.0, false)
+        .into_iter()
+        .take(6)
+        .collect();
+    let mut card = col()
+        .key("scm.pr.error")
+        .size(
+            Size::Fixed(inner),
+            Size::Fixed(lines.len() as f32 * 15.0 + 16.0),
+        )
+        .fill(mix_alpha(tone, 8.0, 255))
+        .border(mix_alpha(tone, 40.0, 255), 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD));
+    for line in lines {
+        card = card.child(
+            El::text(line, FS_TINY, tone).size(Size::Fixed(inner - 20.0), Size::Fixed(15.0)),
+        );
+    }
+    card
+}
+
+/// The address of the created pull request, to open or copy.
+fn created_card(state: &State, url: &str, inner: f32) -> El {
+    let copy_label = tr("git.pr.copy");
+    let open_label = tr("nav_flows.pr.open");
+    // The actions sit below the address, so it gets the whole card width.
+    let url_w = inner - 20.0;
+    let shown = fit_mono_head(url, FS_TINY, url_w);
+
+    col()
+        .key("scm.pr.done")
+        .size(Size::Fixed(inner), Size::Fixed(PILL_H + 46.0))
+        .fill(mix_alpha(t().primary, 10.0, 255))
+        .border(mix_alpha(t().primary, 40.0, 255), 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
+        .child(
+            El::text(tr("git.pr.done"), FS_TINY, fg_text())
+                .semibold()
+                .size(Size::Fixed(url_w), Size::Fixed(15.0)),
+        )
+        .child(El::mono(shown, FS_TINY, muted()).size(Size::Fixed(url_w), Size::Fixed(15.0)))
+        .child(
+            row()
+                .size(Size::Fixed(url_w), Size::Fixed(PILL_H))
+                .gap(SPACE_SM)
+                .align(Align::Center)
+                .child(spacer())
+                .child(pill(
+                    state,
+                    "scm.pr.open",
+                    &open_label,
+                    PillTone::Plain,
+                    false,
+                    |s: &mut State| s.scm_pr_open_url(),
+                ))
+                .child(pill(
+                    state,
+                    "scm.pr.copy",
+                    &copy_label,
+                    PillTone::Plain,
+                    false,
+                    |s: &mut State| s.scm_pr_copy_url(),
+                )),
+        )
+}
+
+fn action_buttons(state: &State, inner: f32) -> Option<El> {
+    let dialog = state.scm_depth().pr()?;
+    // Buttons.
+    let regenerate = tr("git.pr.regenerate");
+    let cancel = tr("git.pr.cancel");
+    let create = if dialog.busy {
+        tr("git.pr.creating_short")
+    } else {
+        tr("git.pr.create")
+    };
+    let blocked = state.scm_pr_blocker().is_some();
+    Some(
+        row()
+            .size(Size::Fixed(inner), Size::Fixed(PILL_H + 6.0))
+            .gap(SPACE_SM)
+            .align(Align::Center)
+            .child(pill(
+                state,
+                "scm.pr.regenerate",
+                &regenerate,
+                PillTone::Plain,
+                dialog.busy || dialog.created.is_some(),
+                |s: &mut State| s.scm_pr_regenerate(),
+            ))
+            .child(spacer())
+            .child(pill(
+                state,
+                "scm.pr.cancel",
+                &cancel,
+                PillTone::Plain,
+                dialog.busy,
+                |s: &mut State| s.scm_pr_cancel(),
+            ))
+            .child(pill(
+                state,
+                "scm.pr.create",
+                &create,
+                PillTone::Primary,
+                blocked,
+                |s: &mut State| s.scm_pr_submit(),
+            )),
+    )
+}
+
+/// What the pull request holds and what stands in the way.
+fn facts_and_warning(state: &State, mut body: El, inner: f32) -> El {
+    let Some(dialog) = state.scm_depth().pr() else {
+        return body;
+    };
     // Facts.
     let facts = tr_args(
         "a11y_i18n.plural.git.pr.facts",
@@ -353,117 +506,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
             ));
         }
     }
-    if let Some(error) = &dialog.error {
-        let tone = t().destructive;
-        let lines: Vec<String> = wrap_to_width(error, FS_TINY, inner - 20.0, false)
-            .into_iter()
-            .take(6)
-            .collect();
-        let mut card = col()
-            .key("scm.pr.error")
-            .size(
-                Size::Fixed(inner),
-                Size::Fixed(lines.len() as f32 * 15.0 + 16.0),
-            )
-            .fill(mix_alpha(tone, 8.0, 255))
-            .border(mix_alpha(tone, 40.0, 255), 1.0)
-            .radius(RADIUS_MD)
-            .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD));
-        for line in lines {
-            card = card.child(
-                El::text(line, FS_TINY, tone).size(Size::Fixed(inner - 20.0), Size::Fixed(15.0)),
-            );
-        }
-        body = body.child(card);
-    }
-    if let Some(url) = &dialog.created {
-        let copy_label = tr("git.pr.copy");
-        let open_label = tr("nav_flows.pr.open");
-        // The actions sit below the address, so it gets the whole card width.
-        let url_w = inner - 20.0;
-        let shown = fit_mono_head(url, FS_TINY, url_w);
-        body = body.child(
-            col()
-                .key("scm.pr.done")
-                .size(Size::Fixed(inner), Size::Fixed(PILL_H + 46.0))
-                .fill(mix_alpha(t().primary, 10.0, 255))
-                .border(mix_alpha(t().primary, 40.0, 255), 1.0)
-                .radius(RADIUS_MD)
-                .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
-                .child(
-                    El::text(tr("git.pr.done"), FS_TINY, fg_text())
-                        .semibold()
-                        .size(Size::Fixed(url_w), Size::Fixed(15.0)),
-                )
-                .child(
-                    El::mono(shown, FS_TINY, muted()).size(Size::Fixed(url_w), Size::Fixed(15.0)),
-                )
-                .child(
-                    row()
-                        .size(Size::Fixed(url_w), Size::Fixed(PILL_H))
-                        .gap(SPACE_SM)
-                        .align(Align::Center)
-                        .child(spacer())
-                        .child(pill(
-                            state,
-                            "scm.pr.open",
-                            &open_label,
-                            PillTone::Plain,
-                            false,
-                            |s: &mut State| s.scm_pr_open_url(),
-                        ))
-                        .child(pill(
-                            state,
-                            "scm.pr.copy",
-                            &copy_label,
-                            PillTone::Plain,
-                            false,
-                            |s: &mut State| s.scm_pr_copy_url(),
-                        )),
-                ),
-        );
-    }
-    // Buttons.
-    let regenerate = tr("git.pr.regenerate");
-    let cancel = tr("git.pr.cancel");
-    let create = if dialog.busy {
-        tr("git.pr.creating_short")
-    } else {
-        tr("git.pr.create")
-    };
-    let blocked = state.scm_pr_blocker().is_some();
-    body = body.child(
-        row()
-            .size(Size::Fixed(inner), Size::Fixed(PILL_H + 6.0))
-            .gap(SPACE_SM)
-            .align(Align::Center)
-            .child(pill(
-                state,
-                "scm.pr.regenerate",
-                &regenerate,
-                PillTone::Plain,
-                dialog.busy || dialog.created.is_some(),
-                |s: &mut State| s.scm_pr_regenerate(),
-            ))
-            .child(spacer())
-            .child(pill(
-                state,
-                "scm.pr.cancel",
-                &cancel,
-                PillTone::Plain,
-                dialog.busy,
-                |s: &mut State| s.scm_pr_cancel(),
-            ))
-            .child(pill(
-                state,
-                "scm.pr.create",
-                &create,
-                PillTone::Primary,
-                blocked,
-                |s: &mut State| s.scm_pr_submit(),
-            )),
-    );
-    Some(panel.child(body))
+    body
 }
 
 /// Tooltips of the dialog's controls.

@@ -32,7 +32,7 @@ mod theme;
 #[cfg(test)]
 mod tests;
 
-pub use access::{AccessInfo, AccessTreeSpec, Live, NumericValue};
+pub use access::{AccessInfo, AccessTreeSpec, Live, NumericValue, TextLine, TextLines};
 pub use el::{El, HandlerKind, IconSpec, InputSpec, MAX_TREE_DEPTH, NodeKind, col, el, row, text};
 pub use geometry::{
     Align, Anchor, AnchorAlign, Color, Direction, Edges, Justify, Motion, Position, Rect, Side,

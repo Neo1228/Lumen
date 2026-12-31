@@ -71,7 +71,7 @@ Aliases include `/lsp status`, `/lsp problems`, `/lsp def`, `/lsp references`, `
 ## Behavior and limits
 
 - The LSP client keeps stdio servers as persistent sessions and restarts them with backoff after a crash.
-- Document sync centers on `didOpen`, diagnostics, and formatting. Servers that require full incremental sync during edits need separate verification.
+- Edits reach the server as incremental changes. `\r\n`, `\r` and `\n` each end a line in the positions exchanged with it.
 - Formatting uses the LSP server when it supports formatting, then falls back to the external formatter.
 - Debugging is a separate DAP session. See [Debugging](debugging.md).
 - The JSON and YAML servers download no schemas: not from `$schema`, not from a schema catalog. Turn on **Settings → Editor → Download JSON and YAML schemas** to allow it. Schemas in local files work either way.

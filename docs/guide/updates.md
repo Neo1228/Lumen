@@ -43,7 +43,7 @@ Feed and payload URLs must be `https://` (plain `http://` only for `localhost`).
 ## Verification
 
 * With a signing key configured, the manifest (or the release's `SHA256SUMS`) must carry a valid detached Ed25519 signature (`latest.json.minisig`, `SHA256SUMS.minisig`) or the release is refused. The signed hashes then protect every payload.
-* Without a key the hashes still come over HTTPS from the release source; the dialog labels this "Checksum only (this release is not signed)" in a warning colour and Lumen refuses to download or install it. Only `"allow_unsigned": true` in `updates.json` (a developer opt-in, off by default) lets such a release through.
+* Without a key the hashes still come over HTTPS from the release source; the dialog labels this "Checksum only (this release is not signed)" in a warning colour and Lumen refuses to download or install it. Only `"allow_unsigned": true` in `updates.json` (a developer opt-in, off by default) lets such a release through, and only in a build that embeds no release key: official builds ignore it, so an unsigned emergency release is installed by hand.
 * A release that publishes no checksum is listed but never downloaded.
 * After the download the SHA-256 of the file must match, or the file is deleted. Archives are unpacked by a bounded reader that refuses absolute paths, `..` and links that leave the destination.
 
@@ -63,6 +63,17 @@ lumen update verify --pub ./keys/lumen-update.pub dist/SHA256SUMS
 4. Verify a downloaded release with `lumen update verify --pub ./keys/lumen-update.pub SHA256SUMS`.
 
 For a local release directory, `LUMEN_UPDATE_KEY=./keys/lumen-update.key scripts/release_checksums.sh dist` packs the macOS payload, writes `SHA256SUMS` and its `.minisig`.
+
+### Provenance and SBOM
+
+Each published release carries a build provenance attestation and one CycloneDX SBOM per platform (`lumen-<platform>.cdx.json`), also attested. With the GitHub CLI:
+
+```sh
+gh attestation verify <downloaded file> --repo Neo1228/Lumen
+gh attestation verify <downloaded file> --repo Neo1228/Lumen --predicate-type https://cyclonedx.org/bom
+```
+
+This checks where a file was built. The updater does not use it; its trust root stays the signing key.
 
 ## Installing and rolling back
 

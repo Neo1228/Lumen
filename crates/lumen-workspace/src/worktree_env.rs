@@ -6,7 +6,6 @@
 //! same values, so parallel worktrees do not fight over one port.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -80,16 +79,7 @@ pub(crate) fn checkout_root(start: &Path) -> Option<PathBuf> {
 }
 
 fn read_map<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
-    let Ok(meta) = fs::metadata(path) else {
-        return T::default();
-    };
-    if meta.len() > MAX_FILE_BYTES {
-        return T::default();
-    }
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    lumen_common::store_file::load_json_capped(path, MAX_FILE_BYTES)
 }
 
 fn write_map<T: serde::Serialize>(data_dir: &Path, file: &str, map: &T) -> Result<(), String> {
@@ -217,6 +207,7 @@ mod tests {
     use super::*;
     use crate::repo_config::RepoSettings;
     use lumen_common::testutil::TestDir;
+    use std::fs;
 
     fn checkout(dir: &TestDir, name: &str) -> PathBuf {
         let root = dir.join(name);

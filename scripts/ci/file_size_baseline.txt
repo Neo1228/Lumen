@@ -1,7 +1,6 @@
 944 apps/lumen/src/view/agent_cards.rs
 908 apps/lumen/src/view/agents_catalog.rs
 884 apps/lumen/src/view/automations/list.rs
-829 apps/lumen/src/view/chat/blocks.rs
 877 apps/lumen/src/view/chat/code/languages.rs
 860 apps/lumen/src/view/composer_chrome.rs
 867 apps/lumen/src/view/inspector/diff/rows.rs
@@ -29,7 +28,6 @@
 949 crates/lumen-cli/src/cli/spec/table.rs
 874 crates/lumen-cli/src/remote.rs
 841 crates/lumen-companion/src/pwa/api.rs
-893 crates/lumen-editor/src/image_decode/jpeg.rs
 848 crates/lumen-editor/src/lsp/session/mod.rs
 969 crates/lumen-editor/src/vim/motion.rs
 961 crates/lumen-git/src/diff/mod.rs

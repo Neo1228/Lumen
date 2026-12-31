@@ -357,7 +357,7 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
         inner_w
     };
     let mut panel = surface("picker.panel", tr("picker.title.models"), width, h)
-        .child(search_row(state, inner_w))
+        .child(query_header(state, inner_w))
         .child(hairline(t().menu_border, 1.0));
     let mut listbox = col()
         .key("picker.list")
@@ -415,7 +415,7 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
     (panel, h)
 }
 
-fn search_row(state: &State, w: f32) -> El {
+fn query_header(state: &State, w: f32) -> El {
     let query = state.picker().query;
     let preedit = state.picker().preedit;
     let empty = query.is_empty() && preedit.is_empty();

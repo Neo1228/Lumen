@@ -7,7 +7,7 @@ use crate::theme_tokens::{HAIRLINE, SPACE_MD_PLUS};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::ICON_LG;
+use crate::view::theme::ICON_MD;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::SPACE_2XL;
@@ -48,7 +48,7 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
                 AppIcon::PanelRight,
                 "inspector.close",
                 &tr("inspector.files.close_inspector"),
-                ICON_LG,
+                ICON_MD,
                 muted(),
             )
             .on_press(|s: &mut State| s.toggle_inspector()),
@@ -348,6 +348,11 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
         );
         return body;
     }
+    body = body
+        .key("inspector.files.tree")
+        .role("group")
+        .label(tr("scm.tab.files"))
+        .access(lumen_framework::AccessInfo::default().with_wheel_scroll());
     let target = state.file_drag_target();
     let cursor = state.file_cursor();
     for entry in rows.iter().skip(start).take(visible) {

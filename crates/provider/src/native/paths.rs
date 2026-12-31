@@ -1,23 +1,10 @@
 use super::error::ToolError;
 use crate::config::truncate_chars;
+use lumen_common::paths::lexical_normalize;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) fn is_within(root: &Path, candidate: &Path) -> bool {
     candidate.starts_with(root)
-}
-
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 fn canonicalize_lenient(path: &Path) -> Option<PathBuf> {
@@ -58,7 +45,7 @@ pub(crate) fn resolve_tool_path(
     } else {
         root.join(raw)
     };
-    let normalized = normalize_lexical(&joined);
+    let normalized = lexical_normalize(&joined);
     let resolved =
         canonicalize_lenient(&normalized).ok_or_else(|| "unable to resolve path".to_string())?;
     if !allow_outside && !is_within(root, &resolved) {

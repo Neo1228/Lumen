@@ -126,11 +126,13 @@ impl State {
                 }
             }
         }
+        let shared = self.merge_shared_fields(&persisted);
         let changed = merge_sessions(
             &mut self.chats.sessions,
             persisted.sessions,
             &mut self.store.session_sync.synced,
-        ) || removed_cold;
+        ) || removed_cold
+            || shared;
         for (id, fingerprint) in disk_fps {
             self.store.session_sync.synced.insert(id, fingerprint);
         }

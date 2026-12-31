@@ -15,6 +15,7 @@ use lumen_core::layout::{
 use crate::State;
 use crate::model::Session;
 use crate::types::ViewerState;
+use lumen_editor::code_scan::{Carry, Syntax};
 
 /// Scrollable pages whose extent the view reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,6 +274,20 @@ impl State {
             metrics.total_rows().saturating_sub(hidden)
         };
         rows + usize::from(extra_row)
+    }
+
+    /// Characters of the longest line of `lines`, the viewer's, from the line cache.
+    pub fn viewer_widest_line(&self, lines: &[String]) -> usize {
+        self.code.tools.metrics.borrow_mut().widest_line(lines)
+    }
+
+    /// The comment and string state the viewer's line `line` starts in.
+    pub fn viewer_carry(&self, syntax: Syntax, lines: &[String], line: usize) -> Carry {
+        self.code
+            .tools
+            .metrics
+            .borrow_mut()
+            .carry_before(syntax, lines, line)
     }
 
     /// Closed folds clipped to the file's lines.

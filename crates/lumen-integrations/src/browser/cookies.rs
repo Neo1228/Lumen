@@ -17,6 +17,7 @@
 //! store under the data directory and applied to the browser with `Network.setCookies`. Values are
 //! secrets: nothing here logs them and `Debug` redacts them.
 
+use lumen_common::url_policy::authority_host;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
@@ -122,7 +123,7 @@ pub struct ParsedCookies {
     pub encrypted: usize,
 }
 
-fn now_secs() -> f64 {
+fn now_secs_f64() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |elapsed| elapsed.as_secs_f64())
@@ -186,7 +187,7 @@ fn parse_netscape(text: &str) -> ParsedCookies {
         format: Some(CookieFormat::Netscape),
         ..ParsedCookies::default()
     };
-    let now = now_secs();
+    let now = now_secs_f64();
     for (index, raw) in text.lines().enumerate() {
         let line = raw.trim_end_matches('\r');
         if line.trim().is_empty() {
@@ -354,7 +355,7 @@ fn parse_json(text: &str) -> Result<ParsedCookies, String> {
         }),
         ..ParsedCookies::default()
     };
-    let now = now_secs();
+    let now = now_secs_f64();
     for (index, row) in list.iter().enumerate() {
         let label = format!("entry {}", index + 1);
         let Some(object) = row.as_object() else {
@@ -392,7 +393,7 @@ fn parse_json(text: &str) -> Result<ParsedCookies, String> {
         let mut domain = text(&["domain", "host_key"]).unwrap_or_default();
         if domain.is_empty() {
             domain = text(&["url"])
-                .and_then(|url| host_of(&url))
+                .and_then(|url| authority_host(&url).map(str::to_owned))
                 .unwrap_or_default();
         }
         // Cookie-Editor style `hostOnly: true` means no subdomains.
@@ -414,14 +415,6 @@ fn parse_json(text: &str) -> Result<ParsedCookies, String> {
         accept(&mut out, candidate, now, &label);
     }
     Ok(out)
-}
-
-fn host_of(url: &str) -> Option<String> {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let host = rest.split(['/', '?', '#']).next()?;
-    let host = host.rsplit('@').next()?;
-    let host = host.split(':').next()?;
-    (!host.is_empty()).then(|| host.to_owned())
 }
 
 /// `expires`, `expirationDate` (seconds), `expires_utc` (microseconds since 1601), `session`.
@@ -500,7 +493,7 @@ pub fn load_store(data_dir: &Path) -> Vec<ImportedCookie> {
     {
         return Vec::new();
     }
-    let now = now_secs();
+    let now = now_secs_f64();
     serde_json::from_str::<Vec<ImportedCookie>>(&text)
         .unwrap_or_default()
         .into_iter()

@@ -154,6 +154,15 @@ pub(super) fn repository_git_rows(state: &State, cols: SettingsCols, kp: &str) -
 }
 
 pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = branch_rows(state, cols, kp);
+    rows.extend(hosted_review_rows(state, cols, kp));
+    rows.extend(commit_rows(state, cols, kp));
+    rows.extend(refresh_rows(state, cols, kp));
+    rows
+}
+
+/// Branch prefix, local base, group order and comparison base.
+fn branch_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols
@@ -293,6 +302,13 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
             ),
         ),
     ]);
+    rows
+}
+
+/// Defaults the hosted-review composer opens with.
+fn hosted_review_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.settings_ui().workflow();
+    let mut rows: Vec<El> = Vec::new();
     rows.extend([
         settings_group_marker_desc(
             "Hosted-review creation defaults",
@@ -368,6 +384,19 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 State::settings_set_archive_merged_workspaces,
             ),
         ),
+    ]);
+    rows
+}
+
+/// How commit messages are written.
+fn commit_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let field_w = if cols.stacked {
+        (cols.content_w - 8.0 - 64.0).max(80.0)
+    } else {
+        214.0 + 40.0
+    };
+    let prefs = state.settings_ui().workflow();
+    let rows = vec![
         settings_group_marker_desc("Commit message", "How commit messages are written."),
         anchored(
             state,
@@ -442,7 +471,18 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 State::settings_set_source_control_ai_enabled,
             ),
         ),
-    ]);
+    ];
+    rows
+}
+
+/// Pull request polling and the API budgets.
+fn refresh_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let prefs = state.settings_ui().workflow();
+    let mut rows: Vec<El> = Vec::new();
     let cadence = prefs.pr_auto_refresh.as_str();
     let cadence_options: Vec<(&'static str, &'static str, bool, &'static str)> = vec![
         (

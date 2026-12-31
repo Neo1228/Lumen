@@ -27,6 +27,9 @@ pub(crate) struct WorkspaceSession {
     /// The diff a split pane showed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) split_diff: Option<crate::panes::SplitDiff>,
+    /// The editor's split pane.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) split_editor: Option<crate::editor::SplitRecord>,
     /// Open editor buffers with their scroll and caret positions.
     pub(crate) open_buffers: Vec<OpenBufferRecord>,
     /// Viewer file relative to the workspace, when one was open.
@@ -80,6 +83,7 @@ impl WorkspaceSession {
             tabs: Some(state.tabs().clone()),
             dock: Some(state.dock().clone()),
             split_diff: state.split_diff_record(),
+            split_editor: state.split_editor_record(),
             open_buffers: state.open_buffer_records(),
             viewer_path,
             viewer_scroll: state.preview.viewer_scroll.max(0.0),
@@ -132,6 +136,7 @@ impl WorkspaceSession {
         if !self.open_buffers.is_empty() {
             state.seed_restore_buffers(self.open_buffers, None);
         }
+        state.restore_split_editor(self.split_editor);
     }
 }
 

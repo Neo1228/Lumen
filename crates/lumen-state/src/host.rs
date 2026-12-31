@@ -17,6 +17,10 @@ const TERMINAL_BURST: Duration = Duration::from_millis(500);
 /// (a live terminal, language server, debug adapter, background read or write).
 const IDLE_POLL: Duration = Duration::from_millis(180);
 
+/// Idle poll period of a running turn or agent. Its events wake the window, so this only moves
+/// what is counted in time: elapsed seconds, the stop grace and the stall notice.
+const ACTIVE_TURN_POLL: Duration = Duration::from_millis(250);
+
 /// First look for the result of a background read that just started.
 const READ_POLL_MIN: Duration = Duration::from_millis(4);
 
@@ -51,25 +55,29 @@ impl State {
     /// True while the host must keep ticking and redrawing even without input. A background read
     /// is not such a reason: it is awaited by [`Self::idle_poll_interval`], without frames.
     /// A snapshot run is the exception: its host pumps ticks only while this holds.
+    ///
+    /// A running turn or agent is not one either: its events wake the window, and
+    /// [`Self::idle_poll_interval`] keeps its elapsed time moving. A snapshot run still waits
+    /// for it.
     pub fn wants_frames(&self) -> bool {
         if self.waiting_on_approval_only() {
             return self.tooltip_pending()
                 || self.terminal_visible_live()
                 || self.image_animation_playing();
         }
-        self.is_active()
-            || self.tooltip_pending()
+        self.tooltip_pending()
             || self.image_animation_playing()
             || self.frame.settings_glide.is_some()
             || self.frame.viewer_glide.is_some()
-            || (self.host.scene_snap_scrolls && self.has_pending_io())
+            || (self.host.scene_snap_scrolls && (self.is_active() || self.has_pending_io()))
     }
 
     /// How long the host may sleep before the next idle tick.
     ///
     /// Event-driven where it can be: input, resize and the host's own timers redraw (and tick)
-    /// on their own. What is left are work sources that only a poll finds (`Self::has_open_source`)
-    /// and timers. With no open source the sleep runs to the next timer (`QUIET_POLL`, instead of a
+    /// on their own, and output (terminal, chat, language server, debug adapter, IPC, hooks,
+    /// remote link) wakes the window. What is left are work sources that only a poll finds
+    /// (`Self::has_polled_source`) and timers. With neither the sleep runs to the next timer (`QUIET_POLL`, instead of a
     /// fixed 180 ms); the caret blink is the runtime's own timer, not the state's.
     pub fn idle_poll_interval(&self) -> Option<Duration> {
         let read = self.background_read_wait();
@@ -85,8 +93,10 @@ impl State {
             } else {
                 TERMINAL_IDLE_POLL
             }
-        } else if self.has_open_source() {
+        } else if self.has_polled_source() {
             IDLE_POLL
+        } else if self.is_active() {
+            ACTIVE_TURN_POLL
         } else {
             self.quiet_poll_interval()
         };
@@ -129,12 +139,10 @@ impl State {
         }
     }
 
-    /// A worker, peer process or pending write that can deliver something with no timer of its
-    /// own, so the loop has to look every [`IDLE_POLL`]. Jobs counted by [`Self::has_pending_io`]
-    /// are included; the rest are the long-lived ones it leaves out.
-    pub(crate) fn has_open_source(&self) -> bool {
+    /// Work that finishes without waking the window or waits for a short timer, so the loop has
+    /// to look every [`IDLE_POLL`]. Jobs counted by [`Self::has_pending_io`] are included.
+    fn has_polled_source(&self) -> bool {
         self.has_pending_io()
-            || self.is_active()
             || self.store.save_requested.is_some()
             || self.store.save_status != SaveStatus::Idle
             || self
@@ -143,14 +151,21 @@ impl State {
                 .session
                 .as_ref()
                 .is_some_and(|t| !t.exited && t.quiet_for() < TERMINAL_BURST)
-            || self.code.tools.lsp.is_some()
-            || self.code.tools.debug.live()
-            || self.code.dap.rx.is_some()
             || self.info_reads_pending()
-            || self.fleet.agents.iter().any(|run| run.rx.is_some())
             || self.tooltip_pending()
             || self.store.spill_job.is_some()
             || crate::view_jobs::pending()
+    }
+
+    /// Anything at all that can still deliver: what a test waits out before it looks at the
+    /// quiet intervals.
+    #[cfg(test)]
+    pub(crate) fn has_open_source(&self) -> bool {
+        self.has_polled_source()
+            || self.is_active()
+            || self.code.tools.lsp.is_some()
+            || self.code.tools.debug.live()
+            || self.code.dap.rx.is_some()
     }
 }
 

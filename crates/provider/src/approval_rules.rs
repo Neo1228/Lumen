@@ -76,11 +76,8 @@ fn load(data_dir: &Path) -> Rules {
 
 fn store(data_dir: &Path, rules: &Rules) -> std::io::Result<()> {
     let text = serde_json::to_vec_pretty(rules)?;
-    let temporary = data_dir.join(format!("{RULES_FILE}.tmp"));
-    std::fs::create_dir_all(data_dir)?;
-    std::fs::write(&temporary, text)?;
     lumen_common::guarded::wrote(&data_dir.join(RULES_FILE));
-    std::fs::rename(&temporary, data_dir.join(RULES_FILE))
+    lumen_core::fsutil::write_private_with_parents(&data_dir.join(RULES_FILE), text)
 }
 
 /// The commands remembered for the project at `cwd`.

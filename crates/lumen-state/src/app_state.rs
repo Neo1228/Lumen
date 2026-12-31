@@ -143,6 +143,13 @@ impl State {
         // Snapshot, tree and script runs are tools, not an app instance: no endpoint, no crash
         // dialog, no consumed install record.
         if !platform::launched_headless() {
+            // Someone is at the window: a card waits for them.
+            state
+                .chat
+                .approval
+                .gate
+                .attended
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             state.app.settings_ui.watch_os();
             state.adopt_launch_folder();
             state.start_platform_services(true);
@@ -150,7 +157,10 @@ impl State {
             state.agent_updates_arm();
             // Installed agent CLIs are listed the first time a menu asks for them.
             state.refresh_agent_clis();
-            state.notice_unsaved_backups();
+            lumen_editor::editor::set_safety_root(
+                state.host.data_dir.join(crate::editor::recovery::DIR),
+            );
+            state.offer_recovery();
         }
         state
     }
@@ -291,6 +301,7 @@ impl State {
         } else {
             (
                 vec![Session {
+                    extra: Default::default(),
                     id: String::new(),
                     parent_id: None,
                     title: NEW_SESSION_TITLE.into(),

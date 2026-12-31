@@ -72,6 +72,17 @@ Each action is checked against the current branch state and reports failure text
 
 Commit, stage, and diff tasks run off the UI thread. A diff that finishes after the workspace changed is discarded with a notice.
 
+## Secrets
+
+Commit, push and pull request (title and description) are scanned first, from the panel, the slash commands and a task's buttons. Commit looks at the staged lines and the message; push at every commit the push remote does not have yet, with their messages, up to 16 MB. Files git treats as binary are read unless they hold a NUL byte.
+
+- A provider key, a private key or a webhook address stops the action and shows file, line and rule, never the value. **Cancel**, or go on with **Commit anyway** / **Push anyway**. A commit you let through is asked about again at push.
+- A `name = value` guess only warns.
+- Placeholders pass, and so does a line with a `gitleaks:allow` comment.
+- An agent's `git commit` or `git push` with a finding is asked about in every mode that asks, with the finding on the card.
+
+A commit from a remote client is refused with the finding; commit it from the desktop app or a terminal. Commits made in a terminal are not scanned.
+
 ## Diff viewer
 
 Open a diff from the panel or `/diff [staged] [path]`.

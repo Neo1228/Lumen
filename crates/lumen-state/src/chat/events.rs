@@ -11,11 +11,13 @@ pub(super) fn stream_events(
                 finished = true;
             }
             let _ = tx.send(event);
+            lumen_core::jobs::notify_completion();
         });
         if !finished {
             let _ = tx.send(ChatEvent::Done {
                 text: String::new(),
             });
+            lumen_core::jobs::notify_completion();
         }
     }));
     rx
@@ -49,6 +51,7 @@ impl State {
     pub fn stop(&mut self) {
         let id = self.active_session_id();
         self.chat.approval.gate.deny_unowned_turns();
+        self.halt_goal_check(&id);
         self.stop_chat_turn(&id);
         // A provider that already ended settles at once; a slow one is waited for in `tick`.
         self.cancel_chat_agents(&id);

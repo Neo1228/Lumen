@@ -4,7 +4,6 @@
 //! working directory, tracks edits and disk conflicts, and saves atomically.
 //! Cursors are byte offsets that always rest on UTF-8 character boundaries.
 
-use lumen_core::fsutil::{Step, write_atomic_steps};
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
@@ -15,9 +14,13 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::transaction::{Caret, History, Transaction};
 
 mod encoding;
+mod replace;
+mod safety;
 mod save_job;
 
 pub use encoding::{Decoded, Encoding, Eol, decode, encode};
+pub use replace::{NO_SAFETY_COPY, READ_ONLY};
+pub use safety::{Interrupted, interrupted_save, set_safety_root};
 pub use save_job::{DISK_CHANGED, SaveReceipt, SaveRequest};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -345,15 +348,25 @@ impl EditorState {
         self.save_now(cwd, true)
     }
 
+    /// Save although the old bytes cannot be kept: the user was asked.
+    pub fn save_without_copy(&mut self, cwd: &Path) -> Result<(), String> {
+        let request = self.save_request(cwd, false)?.without_copy();
+        self.finish_save(request)
+    }
+
     fn save_now(&mut self, cwd: &Path, force: bool) -> Result<(), String> {
         let request = self.save_request(cwd, force)?;
+        self.finish_save(request)
+    }
+
+    fn finish_save(&mut self, request: SaveRequest) -> Result<(), String> {
         match request.run() {
             Ok(receipt) => {
                 self.apply_save(receipt);
                 Ok(())
             }
             Err(err) => {
-                if err == DISK_CHANGED {
+                if err == DISK_CHANGED || err == READ_ONLY || err.starts_with(NO_SAFETY_COPY) {
                     self.conflict = true;
                 }
                 Err(err)
@@ -388,7 +401,11 @@ impl EditorState {
             _ => {}
         }
         let bytes = self.encoded();
-        write_atomic(&target, &bytes)?;
+        let keep = safety::Kept {
+            root: cwd.to_path_buf(),
+            path: stored.clone(),
+        };
+        replace::write(&target, &bytes, Some(&keep))?;
         Ok((stored, bytes.len()))
     }
 
@@ -579,20 +596,6 @@ fn read_document(path: &Path, max_bytes: Option<usize>) -> Result<(Decoded, Stri
     }
     let hash = hash_bytes(&bytes);
     Ok((decode(&bytes)?, hash))
-}
-
-fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
-    write_atomic_steps(target, bytes).map_err(|failed| {
-        let err = failed.error;
-        match failed.step {
-            Step::Create => format!("could not create temp file: {err}"),
-            Step::Write | Step::Flush => format!("could not write temp file: {err}"),
-            Step::Rename => format!("could not replace file: {err}"),
-        }
-    })?;
-    // The user's own save: a tool call running meanwhile did not write it.
-    lumen_core::guarded::wrote(target);
-    Ok(())
 }
 
 #[cfg(test)]

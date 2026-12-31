@@ -41,6 +41,99 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         label_w: (content_w - 226.0).max(120.0),
     };
     let mut rows: Vec<El> = Vec::new();
+    rows.push(plugin_toolbar(state, content_w, kp));
+    // Sort row and list.
+    let sort_index = if prefs.plugin_sort == "name" {
+        1_u8
+    } else {
+        0_u8
+    };
+    let mut plugins: Vec<_> = state.extensions().plugins.iter().collect();
+    match filter {
+        "installed" => plugins.retain(|p| p.enabled && p.trusted),
+        "not-installed" => plugins.retain(|p| !(p.enabled && p.trusted)),
+        _ => {}
+    }
+    if !search.is_empty() {
+        plugins.retain(|p| {
+            p.id.to_lowercase().contains(&search)
+                || p.manifest.name.to_lowercase().contains(&search)
+        });
+    }
+    if prefs.plugin_sort == "name" {
+        plugins.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+    let total = plugins.len();
+    // Nothing to sort until something is installed.
+    if total > 0 {
+        rows.push(crate::view::settings::rows::settings_select_row(
+            state,
+            cols,
+            &tr_args(
+                "settings.all_plugins_total",
+                &[("total", Arg::Usize(total))],
+            ),
+            "",
+            &[
+                (
+                    "settings.most_installed",
+                    "settings.plugins.sort.popular",
+                    sort_index == 0,
+                    0_u8,
+                ),
+                (
+                    "newws.name",
+                    "settings.plugins.sort.name",
+                    sort_index == 1,
+                    1_u8,
+                ),
+            ],
+            "plugins_sort",
+            kp,
+            State::set_plugin_sort,
+        ));
+    }
+    if plugins.is_empty() {
+        rows.extend(no_plugin_rows(state, content_w, kp));
+        return rows;
+    }
+    // One width per button column, from the longest label either state shows.
+    let column = |labels: &[&str]| {
+        crate::view::widgets::column_width(labels, |label| {
+            (crate::view::text::text_width_px(&tr(label), FS_LABEL, true) + 24.0)
+                .ceil()
+                .max(76.0)
+        })
+    };
+    let details_btn_w = column(&["plugins.row.hide", "plugins.row.details"]);
+    // Trust and enable share one width so the pair reads as one control group in every language.
+    let trust_w = column(&[
+        "settings.untrust",
+        "settings.trust",
+        "settings.disable",
+        "settings.enable",
+    ]);
+    let enable_w = trust_w;
+    for plugin in plugins {
+        rows.extend(plugin_rows(
+            state,
+            &plugin.id,
+            (content_w, trust_w, enable_w, details_btn_w),
+            kp,
+        ));
+    }
+    // The installed list ends flush; the catalog heading must not read as its last row.
+    rows.push(row().size(Size::Grow(1.0), Size::Fixed(24.0)));
+    rows.extend(crate::view::settings::plugin_detail::gallery_rows(
+        state, cols, kp, &search,
+    ));
+    rows
+}
+
+/// Filter tabs, search field and refresh on one line.
+fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
+    let prefs = state.pane_prefs();
+    let filter = prefs.plugin_filter.as_str();
     // Filter tabs, search field and refresh on one line.
     let inactive = crate::view::theme::muted();
     let mut filter_row = row()
@@ -139,224 +232,183 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         )
         .border(crate::view::theme::control_border(), 1.0),
     );
-    rows.push(anchored(state, kp, "plugins", filter_row));
-    // Sort row and list.
-    let sort_index = if prefs.plugin_sort == "name" {
-        1_u8
-    } else {
-        0_u8
+    anchored(state, kp, "plugins", filter_row)
+}
+
+/// The empty state and the gallery to install from.
+fn no_plugin_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let filter = prefs.plugin_filter.as_str();
+    let search = state
+        .settings_ui()
+        .text(SettingsField::PluginSearch)
+        .trim()
+        .to_lowercase();
+    let cols = SettingsCols {
+        small: false,
+        stacked: false,
+        content_w,
+        label_w: (content_w - 226.0).max(120.0),
     };
-    let mut plugins: Vec<_> = state.extensions().plugins.iter().collect();
-    match filter {
-        "installed" => plugins.retain(|p| p.enabled && p.trusted),
-        "not-installed" => plugins.retain(|p| !(p.enabled && p.trusted)),
-        _ => {}
-    }
-    if !search.is_empty() {
-        plugins.retain(|p| {
-            p.id.to_lowercase().contains(&search)
-                || p.manifest.name.to_lowercase().contains(&search)
-        });
-    }
-    if prefs.plugin_sort == "name" {
-        plugins.sort_by(|a, b| a.id.cmp(&b.id));
-    }
-    let total = plugins.len();
-    // Nothing to sort until something is installed.
-    if total > 0 {
-        rows.push(crate::view::settings::rows::settings_select_row(
-            state,
-            cols,
-            &tr_args(
-                "settings.all_plugins_total",
-                &[("total", Arg::Usize(total))],
-            ),
-            "",
-            &[
-                (
-                    "settings.most_installed",
-                    "settings.plugins.sort.popular",
-                    sort_index == 0,
-                    0_u8,
-                ),
-                (
-                    "newws.name",
-                    "settings.plugins.sort.name",
-                    sort_index == 1,
-                    1_u8,
-                ),
-            ],
-            "plugins_sort",
-            kp,
-            State::set_plugin_sort,
+    let mut rows: Vec<El> = Vec::new();
+    let gallery = crate::view::settings::plugin_detail::gallery_rows(state, cols, kp, &search);
+    // One empty state: the plugins that ship with Lumen are the next step, so say "none
+    // installed" only when a search or filter hides everything or nothing is offered.
+    if !search.is_empty() || filter == "installed" || state.plugin_gallery(&search).rows.is_empty()
+    {
+        rows.push(settings_group_marker(""));
+        rows.push(settings_info_row(
+            if search.is_empty() {
+                "settings_a.plugins.empty_title"
+            } else {
+                "settings.no_plugins_found"
+            },
+            if search.is_empty() {
+                tr("settings_a.plugins.empty_desc")
+            } else {
+                tr("settings.plugins_no_match")
+            },
         ));
+    } else {
+        // The gallery's heading has no card above it: keep it off the filter bar.
+        rows.push(row().size(Size::Grow(1.0), Size::Fixed(12.0)));
     }
-    if plugins.is_empty() {
-        let gallery = crate::view::settings::plugin_detail::gallery_rows(state, cols, kp, &search);
-        // One empty state: the plugins that ship with Lumen are the next step, so say "none
-        // installed" only when a search or filter hides everything or nothing is offered.
-        if !search.is_empty()
-            || filter == "installed"
-            || state.plugin_gallery(&search).rows.is_empty()
-        {
-            rows.push(settings_group_marker(""));
-            rows.push(settings_info_row(
-                if search.is_empty() {
-                    "settings_a.plugins.empty_title"
-                } else {
-                    "settings.no_plugins_found"
-                },
-                if search.is_empty() {
-                    tr("settings_a.plugins.empty_desc")
-                } else {
-                    tr("settings.plugins_no_match")
-                },
-            ));
-        } else {
-            // The gallery's heading has no card above it: keep it off the filter bar.
-            rows.push(row().size(Size::Grow(1.0), Size::Fixed(12.0)));
-        }
-        rows.extend(gallery);
-        return rows;
-    }
-    // One width per button column, from the longest label either state shows.
-    let column = |labels: &[&str]| {
-        crate::view::widgets::column_width(labels, |label| {
-            (crate::view::text::text_width_px(&tr(label), FS_LABEL, true) + 24.0)
-                .ceil()
-                .max(76.0)
-        })
+    rows.extend(gallery);
+    rows
+}
+
+/// One installed plugin, and its card when open.
+fn plugin_rows(
+    state: &State,
+    id: &str,
+    (content_w, trust_w, enable_w, details_btn_w): (f32, f32, f32, f32),
+    kp: &str,
+) -> Vec<El> {
+    let plugins = &state.extensions().plugins;
+    let Some(plugin) = plugins.iter().find(|plugin| plugin.id == id) else {
+        return Vec::new();
     };
-    let details_btn_w = column(&["plugins.row.hide", "plugins.row.details"]);
-    // Trust and enable share one width so the pair reads as one control group in every language.
-    let trust_w = column(&[
-        "settings.untrust",
-        "settings.trust",
-        "settings.disable",
-        "settings.enable",
-    ]);
-    let enable_w = trust_w;
-    for plugin in plugins {
-        let id = plugin.id.clone();
-        let id_trust = plugin.id.clone();
-        let trust_label = if plugin.trusted {
-            "settings.untrust"
-        } else {
-            "settings.trust"
-        };
-        let enable_label = if plugin.enabled {
-            "settings.disable"
-        } else {
-            "settings.enable"
-        };
-        let trust_a11y = tr_args(
-            "settings.action_plugin_id",
-            &[
-                ("action", Arg::Str(&tr(trust_label))),
-                ("id", Arg::Str(&plugin.id)),
-            ],
-        );
-        let enable_a11y = tr_args(
-            "settings.action_plugin_id",
-            &[
-                ("action", Arg::Str(&tr(enable_label))),
-                ("id", Arg::Str(&plugin.id)),
-            ],
-        );
-        let is_v2 = plugin.v2.is_some();
-        let status = if plugin.changed && is_v2 {
-            "plugins.row.changed"
-        } else if !plugin.trusted && is_v2 {
-            "plugins.row.needs_consent"
-        } else if !plugin.trusted {
-            "settings.untrusted"
-        } else if plugin.enabled {
-            "settings.active"
-        } else {
-            "settings.disabled"
-        };
-        let status_w = if is_v2 {
-            (crate::view::text::text_width_px(&tr(status), FS_LABEL, false) + 8.0)
-                .ceil()
-                .max(64.0)
-        } else {
-            64.0
-        };
-        let details_w = if is_v2 { details_btn_w + 6.0 } else { 0.0 };
-        // The list is not boxed in a card: its rows start on the headings' edge.
-        let mut line = extension_row()
-            .padding(Edges::xy(0.0, 0.0))
-            .child(extension_title(
-                &format!("{} {}", plugin.id, plugin.manifest.version),
-                (content_w - 106.0 - trust_w - enable_w - (status_w - 64.0) - details_w).max(24.0),
-            ))
-            .child(
-                El::text(
-                    tr(status),
-                    FS_LABEL,
-                    if status == "settings.active" {
-                        green()
-                    } else {
-                        dim()
-                    },
-                )
-                .size(Size::Fixed(status_w), Size::Fixed(DESC_LINE_H_PX)),
-            );
-        if is_v2 {
-            let selected = state.plugin_selected() == Some(plugin.id.as_str());
-            let details_id = plugin.id.clone();
-            line = line.child(
-                outline_button(
-                    state,
-                    &tr(if selected {
-                        "plugins.row.hide"
-                    } else {
-                        "plugins.row.details"
-                    }),
-                    &format!("{kp}settings.plugin.details.{details_id}"),
-                    details_btn_w,
-                )
-                .on_press(move |s: &mut State| s.toggle_plugin_selected(&details_id)),
-            );
-        }
-        rows.push(
-            line.child(
-                outline_button(
-                    state,
-                    &tr(trust_label),
-                    &format!("{kp}settings.plugin.trust.{id}"),
-                    trust_w,
-                )
-                .label(trust_a11y)
-                .on_press(move |s: &mut State| s.toggle_plugin_trusted(&id)),
+    let cols = SettingsCols {
+        small: false,
+        stacked: false,
+        content_w,
+        label_w: (content_w - 226.0).max(120.0),
+    };
+    let mut rows: Vec<El> = Vec::new();
+    let id = plugin.id.clone();
+    let id_trust = plugin.id.clone();
+    let trust_label = if plugin.trusted {
+        "settings.untrust"
+    } else {
+        "settings.trust"
+    };
+    let enable_label = if plugin.enabled {
+        "settings.disable"
+    } else {
+        "settings.enable"
+    };
+    let trust_a11y = tr_args(
+        "settings.action_plugin_id",
+        &[
+            ("action", Arg::Str(&tr(trust_label))),
+            ("id", Arg::Str(&plugin.id)),
+        ],
+    );
+    let enable_a11y = tr_args(
+        "settings.action_plugin_id",
+        &[
+            ("action", Arg::Str(&tr(enable_label))),
+            ("id", Arg::Str(&plugin.id)),
+        ],
+    );
+    let is_v2 = plugin.v2.is_some();
+    let status = if plugin.changed && is_v2 {
+        "plugins.row.changed"
+    } else if !plugin.trusted && is_v2 {
+        "plugins.row.needs_consent"
+    } else if !plugin.trusted {
+        "settings.untrusted"
+    } else if plugin.enabled {
+        "settings.active"
+    } else {
+        "settings.disabled"
+    };
+    let status_w = if is_v2 {
+        (crate::view::text::text_width_px(&tr(status), FS_LABEL, false) + 8.0)
+            .ceil()
+            .max(64.0)
+    } else {
+        64.0
+    };
+    let details_w = if is_v2 { details_btn_w + 6.0 } else { 0.0 };
+    // The list is not boxed in a card: its rows start on the headings' edge.
+    let mut line = extension_row()
+        .padding(Edges::xy(0.0, 0.0))
+        .child(extension_title(
+            &format!("{} {}", plugin.id, plugin.manifest.version),
+            (content_w - 106.0 - trust_w - enable_w - (status_w - 64.0) - details_w).max(24.0),
+        ))
+        .child(
+            El::text(
+                tr(status),
+                FS_LABEL,
+                if status == "settings.active" {
+                    green()
+                } else {
+                    dim()
+                },
             )
-            .child(
-                outline_button(
-                    state,
-                    &tr(enable_label),
-                    &format!("{kp}settings.plugin.toggle.{id_trust}"),
-                    enable_w,
-                )
-                .label(enable_a11y)
-                .on_press(move |s: &mut State| s.toggle_plugin_enabled(&id_trust)),
-            ),
+            .size(Size::Fixed(status_w), Size::Fixed(DESC_LINE_H_PX)),
         );
-        if state.plugin_selected() == Some(plugin.id.as_str())
-            && let Some(detail) = state.plugin_detail(&plugin.id)
-        {
-            // The open plugin's facts and controls sit in their own card under its name.
-            rows.push(settings_group_marker(&plugin.manifest.name));
-            rows.extend(crate::view::settings::plugin_detail::detail_rows(
-                state, cols, &detail, kp,
-            ));
-            rows.push(settings_bare_group_marker_desc("", ""));
-        }
+    if is_v2 {
+        let selected = state.plugin_selected() == Some(plugin.id.as_str());
+        let details_id = plugin.id.clone();
+        line = line.child(
+            outline_button(
+                state,
+                &tr(if selected {
+                    "plugins.row.hide"
+                } else {
+                    "plugins.row.details"
+                }),
+                &format!("{kp}settings.plugin.details.{details_id}"),
+                details_btn_w,
+            )
+            .on_press(move |s: &mut State| s.toggle_plugin_selected(&details_id)),
+        );
     }
-    // The installed list ends flush; the catalog heading must not read as its last row.
-    rows.push(row().size(Size::Grow(1.0), Size::Fixed(24.0)));
-    rows.extend(crate::view::settings::plugin_detail::gallery_rows(
-        state, cols, kp, &search,
-    ));
+    rows.push(
+        line.child(
+            outline_button(
+                state,
+                &tr(trust_label),
+                &format!("{kp}settings.plugin.trust.{id}"),
+                trust_w,
+            )
+            .label(trust_a11y)
+            .on_press(move |s: &mut State| s.toggle_plugin_trusted(&id)),
+        )
+        .child(
+            outline_button(
+                state,
+                &tr(enable_label),
+                &format!("{kp}settings.plugin.toggle.{id_trust}"),
+                enable_w,
+            )
+            .label(enable_a11y)
+            .on_press(move |s: &mut State| s.toggle_plugin_enabled(&id_trust)),
+        ),
+    );
+    if state.plugin_selected() == Some(plugin.id.as_str())
+        && let Some(detail) = state.plugin_detail(&plugin.id)
+    {
+        // The open plugin's facts and controls sit in their own card under its name.
+        rows.push(settings_group_marker(&plugin.manifest.name));
+        rows.extend(crate::view::settings::plugin_detail::detail_rows(
+            state, cols, &detail, kp,
+        ));
+        rows.push(settings_bare_group_marker_desc("", ""));
+    }
     rows
 }
 

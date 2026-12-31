@@ -6,9 +6,10 @@
 //! a script belongs, `cd` to nowhere) makes the command not rememberable. Scripts that a bound
 //! script calls in turn are not followed.
 
+use lumen_common::paths::lexical_normalize;
 use std::fs;
 use std::io::Read as _;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -201,20 +202,6 @@ fn split(command: &str) -> Option<Vec<Vec<Word>>> {
     Some(commands)
 }
 
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
 fn has_glob(text: &str) -> bool {
     text.contains(['*', '?', '[', '{'])
 }
@@ -295,7 +282,7 @@ impl Scan<'_> {
             if target == "-" || target.starts_with('~') || has_glob(target) {
                 return None;
             }
-            self.dir = normalize(&self.dir.join(target));
+            self.dir = lexical_normalize(&self.dir.join(target));
             return Some(());
         }
         if has_glob(first) && first != "[" && first != "{" {
@@ -404,7 +391,7 @@ impl Scan<'_> {
 
     /// Record the script `text` names: content and, through a symlink, where it really is.
     fn bind_path(&mut self, text: &str) -> Option<()> {
-        let named = normalize(&self.dir.join(text));
+        let named = lexical_normalize(&self.dir.join(text));
         let resolved = lumen_common::paths::canonicalize(&named).ok();
         let inside = |path: &Path| path.starts_with(self.root);
         // Tools of the system (`/usr/bin/env`) are not the workspace's scripts.

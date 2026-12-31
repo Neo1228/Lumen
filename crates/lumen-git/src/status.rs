@@ -223,6 +223,37 @@ fn propagate_folder_marks(marks: &mut HashMap<String, GitMark>) {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn reads_start_no_monitor_textconv_or_external_diff() {
+        use lumen_common::testutil::{TestDir, git};
+        let dir = TestDir::with_prefix("lumen-git", "config-programs");
+        let marker = dir.join("ran");
+        git(&dir, &["init", "-q"]);
+        std::fs::write(dir.join("a.bin"), "one\n").expect("writable");
+        std::fs::write(dir.join(".gitattributes"), "*.bin diff=x\n").expect("writable");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-qm", "one"]);
+        std::fs::write(dir.join("a.bin"), "two\n").expect("writable");
+        let program = format!("touch {}; false", marker.display());
+        for key in ["core.fsmonitor", "diff.external", "diff.x.textconv"] {
+            git(&dir, &["config", key, &program]);
+        }
+        let timeout = Duration::from_secs(30);
+        read_git_status(&dir, timeout);
+        let diff = crate::diff::read::read_diff(
+            &dir,
+            &crate::diff::DiffSource::Unstaged,
+            "a.bin",
+            None,
+            false,
+            false,
+            timeout,
+        );
+        assert!(diff.is_ok_and(|text| text.contains("+two")));
+        assert!(!marker.exists());
+    }
+
     use super::*;
 
     #[test]

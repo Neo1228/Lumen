@@ -11,8 +11,12 @@ use lumen_integrations::forge::{ForgeKind, PrCreate, forge_for_cwd};
 use crate::State;
 use crate::forge_pages::edit::{MAX_DIFF_BYTES, ai_pr_prompt, parse_ai_pr_reply};
 use crate::git::scm::history::DepthRead;
+use crate::git::secrets::{self, StopKind, Warnings};
 use crate::status::StatusMessage;
 use lumen_common::proc::shell_word;
+use lumen_common::secrets::outgoing::{Outgoing, Scan};
+use lumen_common::secrets::scan::Leak;
+use lumen_git::GitError;
 use lumen_git::scm::ScmArea;
 use lumen_git::scm::git_text;
 use lumen_git::scm::history::{PrDialog, PrField};
@@ -579,6 +583,11 @@ impl State {
 
     /// Create the request: push the branch when needed, then use the forge CLI or API.
     pub fn scm_pr_submit(&mut self) {
+        self.scm_pr_submit_with(Vec::new());
+    }
+
+    /// [`State::scm_pr_submit`] with findings the user let through.
+    fn scm_pr_submit_with(&mut self, accepted: Vec<Leak>) {
         if let Some(reason) = self.scm_pr_blocker() {
             self.status = StatusMessage::info(tr(reason));
             return;
@@ -608,8 +617,42 @@ impl State {
         };
         self.spawn_task(
             "pull request",
-            move || create_request(&work_root, new, publish, timeout),
-            |s, result| s.scm_pr_finished(result),
+            move || {
+                let mut warnings = Warnings::default();
+                // `create_request` names the remote only to publish a branch.
+                let gated = match &publish {
+                    Some((remote, has_upstream)) => secrets::read(
+                        &work_root,
+                        Outgoing::Push((!has_upstream).then_some(remote.as_str())),
+                    ),
+                    None => Ok(Scan::default()),
+                }
+                .and_then(|mut found| {
+                    secrets::add_request_text(&mut found, &new.title, &new.body);
+                    secrets::judge(found, &accepted, true, &mut warnings)
+                });
+                let result = match gated {
+                    Err(GitError::Secrets(blocked)) => Err(blocked),
+                    Err(err) => Ok(Err(err.to_string())),
+                    Ok(()) => Ok(create_request(&work_root, new, publish, timeout)),
+                };
+                (result, warnings)
+            },
+            |s, (result, warnings)| match result {
+                Ok(result) => {
+                    s.scm_pr_finished(result);
+                    if let Some(warning) = warnings.text() {
+                        s.status = StatusMessage::info(warning);
+                    }
+                }
+                Err(blocked) => {
+                    let text = GitError::Secrets(blocked.clone()).to_string();
+                    s.scm_pr_finished(Err(text));
+                    s.open_secret_stop(StopKind::PullRequest, blocked.leaks, |s, leaks| {
+                        s.scm_pr_submit_with(leaks);
+                    });
+                }
+            },
         );
     }
 

@@ -72,6 +72,22 @@ pub struct Message {
     /// True when delivery was held rather than handed to an active recipient.
     #[serde(default)]
     pub held: bool,
+    /// The message this one answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    /// What the sender named it, so that sending it again adds nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Said again within a few minutes: kept for the record, delivered to nobody.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repeat: bool,
+}
+
+impl Message {
+    /// The number in the id `m<n>`, which grows with every message of a run.
+    pub(crate) fn number(&self) -> Option<u64> {
+        self.id.strip_prefix('m')?.parse().ok()
+    }
 }
 
 fn default_true() -> bool {

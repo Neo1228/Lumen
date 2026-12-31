@@ -9,7 +9,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
 use std::time::{Duration, SystemTime};
 
 /// What a path to a stored text starts with.
@@ -17,23 +16,36 @@ pub const SCHEME: &str = "shake:";
 /// Hex digits of an id.
 const ID_CHARS: usize = 32;
 
-static ROOT: RwLock<Option<PathBuf>> = RwLock::new(None);
+#[cfg(not(test))]
+static ROOT: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+// Tests run side by side in one process: each test thread keeps its own folder.
+#[cfg(test)]
+thread_local! {
+    static ROOT: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
 
 /// Keep stored texts in `dir` from now on. Does no I/O.
 pub fn set_root(dir: &Path) {
+    #[cfg(not(test))]
     if let Ok(mut root) = ROOT.write() {
         *root = Some(dir.to_path_buf());
     }
+    #[cfg(test)]
+    ROOT.set(Some(dir.to_path_buf()));
 }
 
 fn root() -> Option<PathBuf> {
-    ROOT.read().ok()?.clone()
+    #[cfg(not(test))]
+    return ROOT.read().ok()?.clone();
+    #[cfg(test)]
+    return ROOT.with_borrow(Clone::clone);
 }
 
 /// The content address of `text`.
 #[must_use]
 pub fn id_of(text: &str) -> String {
-    let mut id = crate::tokens::sha256::hex_digest(text.as_bytes());
+    let mut id = lumen_common::hash::sha256_hex(text.as_bytes());
     id.truncate(ID_CHARS);
     id
 }
@@ -114,7 +126,6 @@ pub fn collect_garbage(max_age: Duration) -> usize {
 mod tests {
     use super::*;
 
-    /// One test, because the folder is process-wide.
     #[test]
     fn stored_text_is_private_resolves_only_by_exact_id_and_is_collected() {
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-spill", "store");

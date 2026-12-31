@@ -157,6 +157,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `tab switch` | — | --workspace DIR --id ID | Activate a browser tab |
 | `tab close` | — | --workspace DIR --id ID | Close a browser tab |
 | `computer capabilities` | — | — | List the computer-use actions the settings allow |
+| `computer stop` | — | — | Stop computer use in every agent until it is released in Settings |
 | `computer screenshot` | — | --out FILE | Save a desktop screenshot as PNG |
 | `computer activate` | — | --app NAME | Bring an application to the front |
 | `computer move` | — | --app NAME --x N --y N | Move the pointer |
@@ -257,7 +258,7 @@ Every listed command does its work or exits non-zero.
 - `workspace cleanup preview|run` covers the linked worktrees of `--repo`. `run` removes only worktrees that are merged, clean, fully pushed, unlocked and not the current directory, with their branches.
 - `linear` and `jira` use the accounts of Settings > Integrations (or `LINEAR_API_KEY` / `JIRA_*`).
 - `goto`, `snapshot`, `click`, `type`, `screenshot`, `eval`, `wait`, `network` and `tab` drive the open workspace browser through the agent browser tools, under the same switch and origin allow-list. `back`, `forward` and `reload` act on the desktop app's tab.
-- `computer` uses the computer-use tools and needs that switch turned on. Input commands take `--app`; coordinates are pixels of a `computer screenshot`.
+- `computer` uses the computer-use tools and needs that switch turned on; `computer stop` works either way. Input commands take `--app`; coordinates are pixels of a `computer screenshot`.
 - `terminal` commands act on the running desktop app.
 
 ## Flags by command
@@ -1656,6 +1657,14 @@ lumen tab close [--workspace DIR] [--id ID]
 
 ```text
 lumen computer capabilities
+```
+
+No command-specific flags.
+
+### `computer stop`
+
+```text
+lumen computer stop
 ```
 
 No command-specific flags.

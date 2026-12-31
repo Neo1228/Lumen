@@ -15,7 +15,6 @@ Open items that the documentation already names, collected in one place. This is
 - Run real VoiceOver, NVDA, JAWS and AT-SPI screen reader sessions, and exercise UI Automation ([accessibility limits](docs/guide/accessibility.md#limits)).
 - Report carets and selections of the editor and terminal to screen readers ([accessibility limits](docs/guide/accessibility.md#limits)).
 - Support right-to-left languages ([internationalization](docs/development/i18n.md#languages-and-coverage)).
-- Let plugin language packs cover more than Korean and English ([plugin limits](docs/guide/plugins.md#limits-of-this-build)).
 
 ## Agents, bots and tools
 

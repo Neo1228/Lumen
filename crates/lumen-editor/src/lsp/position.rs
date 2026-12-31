@@ -69,16 +69,80 @@ impl PositionEncoding {
     }
 }
 
-/// Where a document offset sits as (line, character) under `encoding`.
-pub fn offset_to_position(text: &str, offset: usize, encoding: PositionEncoding) -> (u32, u32) {
-    let mut offset = offset.min(text.len());
-    while !text.is_char_boundary(offset) {
-        offset -= 1;
+/// The line starting at byte `start`: where its content ends and where the next line starts
+/// (`None` on the last one). As LSP counts them, `\r\n`, `\r` and `\n` each end a line.
+fn line_at(text: &str, start: usize) -> (usize, Option<usize>) {
+    let bytes = text.as_bytes();
+    let Some(found) = bytes[start..]
+        .iter()
+        .position(|byte| matches!(byte, b'\n' | b'\r'))
+    else {
+        return (text.len(), None);
+    };
+    let end = start + found;
+    let len = if bytes[end..].starts_with(b"\r\n") {
+        2
+    } else {
+        1
+    };
+    (end, Some(end + len))
+}
+
+/// One line as LSP counts it, and where it starts among the editor's `\n`-only rows.
+#[derive(Debug)]
+pub struct LineSpan {
+    /// Byte range of the content, without the terminator.
+    pub start: usize,
+    pub end: usize,
+    /// Editor row holding `start`, and the characters before it on that row.
+    pub row: usize,
+    pub column: usize,
+}
+
+/// Every LSP line of `text` (an empty text has one).
+#[must_use]
+pub fn line_spans(text: &str) -> Vec<LineSpan> {
+    let mut spans = Vec::new();
+    let (mut start, mut row, mut column) = (0, 0, 0);
+    loop {
+        let (end, next) = line_at(text, start);
+        spans.push(LineSpan {
+            start,
+            end,
+            row,
+            column,
+        });
+        let Some(next) = next else {
+            return spans;
+        };
+        if text[..next].ends_with('\n') {
+            row += 1;
+            column = 0;
+        } else {
+            column += text[start..next].chars().count();
+        }
+        start = next;
     }
-    let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
-    let line = text[..line_start].matches('\n').count();
-    let character = encoding.from_byte(&text[line_start..], offset - line_start);
-    (u32::try_from(line).unwrap_or(u32::MAX), character)
+}
+
+/// Where a document offset sits as (line, character) under `encoding`. An offset inside a line
+/// terminator reads as the end of its line.
+pub fn offset_to_position(text: &str, offset: usize, encoding: PositionEncoding) -> (u32, u32) {
+    let offset = text.floor_char_boundary(offset);
+    let (mut start, mut line) = (0, 0u32);
+    loop {
+        let (end, next) = line_at(text, start);
+        match next {
+            Some(next) if next <= offset => {
+                start = next;
+                line = line.saturating_add(1);
+            }
+            _ => {
+                let character = encoding.from_byte(&text[start..end], offset.min(end) - start);
+                return (line, character);
+            }
+        }
+    }
 }
 
 /// Document offset of a (line, character) position; clamps to the document and the line.
@@ -90,12 +154,12 @@ pub fn position_to_offset(
 ) -> usize {
     let mut start = 0usize;
     for _ in 0..line {
-        match text[start..].find('\n') {
-            Some(i) => start += i + 1,
+        match line_at(text, start).1 {
+            Some(next) => start = next,
             None => return text.len(),
         }
     }
-    let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    let (end, _) = line_at(text, start);
     start + encoding.to_byte(&text[start..end], character)
 }
 
@@ -155,6 +219,29 @@ mod tests {
             position_to_offset(text, 9, 0, PositionEncoding::Utf16),
             text.len(),
             "line past the end"
+        );
+    }
+
+    #[test]
+    fn every_terminator_ends_a_line_and_no_column_reaches_into_one() {
+        let text = "a\r\nbb\rc\nd";
+        let utf16 = PositionEncoding::Utf16;
+        assert_eq!(offset_to_position(text, 2, utf16), (0, 1), "inside \\r\\n");
+        assert_eq!(offset_to_position(text, 3, utf16), (1, 0));
+        assert_eq!(
+            offset_to_position(text, 6, utf16),
+            (2, 0),
+            "after a lone \\r"
+        );
+        assert_eq!(offset_to_position(text, 8, utf16), (3, 0));
+        assert_eq!(position_to_offset(text, 0, 9, utf16), 1);
+        assert_eq!(position_to_offset(text, 1, 9, utf16), 5);
+        assert_eq!(position_to_offset(text, 2, 1, utf16), 7);
+        let spans = line_spans(text);
+        assert_eq!(
+            spans.iter().map(|s| (s.row, s.column)).collect::<Vec<_>>(),
+            [(0, 0), (1, 0), (1, 3), (2, 0)],
+            "a lone \\r does not start an editor row"
         );
     }
 

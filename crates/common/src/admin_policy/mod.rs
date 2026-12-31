@@ -20,12 +20,16 @@ mod command;
 mod load;
 #[cfg(test)]
 mod tests;
+mod url;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+
+pub(crate) use url::host_matches;
+use url::{Url, url_within, without_userinfo};
 
 pub use load::{FILE_NAME, load_from, system_path};
 
@@ -92,6 +96,9 @@ pub struct Rules {
     /// SSH hosts Lumen may connect to; an empty list allows none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_hosts: Option<Vec<String>>,
+    /// Whether the provider's own web search may be offered to the built-in agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_search: Option<bool>,
     /// The only update channel (`stable` or `beta`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_channel: Option<String>,
@@ -500,6 +507,19 @@ impl AdminPolicy {
         })
     }
 
+    /// Whether the provider's own web search may be offered.
+    ///
+    /// # Errors
+    ///
+    /// The policy turns it off, or denies the tool `web_search`.
+    pub fn check_web_search(&self) -> Result<(), Denied> {
+        self.gate(|rules| match rules.web_search {
+            Some(false) => Err("Your administrator has turned off web search.".to_owned()),
+            _ => Ok(()),
+        })?;
+        self.check_tool("web_search", None)
+    }
+
     /// Whether SSH hosts are limited to a list.
     #[must_use]
     pub fn restricts_remote_hosts(&self) -> bool {
@@ -712,16 +732,6 @@ fn wildcard(pattern: &str, text: &str) -> bool {
         .map_or(pattern == text, |prefix| text.starts_with(prefix))
 }
 
-/// `rule` is a host name, or `*.domain` for any host under it.
-fn host_matches(rule: &str, host: &str) -> bool {
-    match rule.strip_prefix("*.") {
-        Some(domain) => host
-            .strip_suffix(domain)
-            .is_some_and(|rest| rest.ends_with('.')),
-        None => rule == host,
-    }
-}
-
 /// Environment variables that change which program or code a child runs.
 fn hijacks_program(key: &str) -> bool {
     let key = key.to_ascii_uppercase();
@@ -740,83 +750,6 @@ fn hijacks_program(key: &str) -> bool {
             "RUBYOPT",
         ]
         .contains(&key.as_str())
-}
-
-struct Url {
-    scheme: String,
-    host: String,
-    port: u16,
-    path: String,
-}
-
-impl Url {
-    /// Strict: credentials, backslashes, dot segments and escapes are refused, since each can make
-    /// a URL reach somewhere other than it reads.
-    fn parse(url: &str) -> Option<Self> {
-        let (scheme, rest) = url.trim().split_once("://")?;
-        let scheme = scheme.to_ascii_lowercase();
-        let default_port = match scheme.as_str() {
-            "https" => 443,
-            "http" => 80,
-            _ => return None,
-        };
-        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-        let (authority, path) = rest.split_at(end);
-        let path = path.split(['?', '#']).next().unwrap_or_default();
-        if authority.contains(['@', '\\', '%', ' '])
-            || path.contains(['\\', '%'])
-            || path.split('/').any(|part| part == ".." || part == ".")
-        {
-            return None;
-        }
-        let (host, port) = match authority.strip_prefix('[') {
-            Some(v6) => {
-                let (host, after) = v6.split_once(']')?;
-                (host, after.strip_prefix(':'))
-            }
-            None => match authority.split_once(':') {
-                Some((host, port)) => (host, Some(port)),
-                None => (authority, None),
-            },
-        };
-        let port = match port {
-            Some(port) => port.parse().ok()?,
-            None => default_port,
-        };
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
-        (!host.is_empty()).then(|| Self {
-            scheme,
-            host,
-            port,
-            path: path.trim_end_matches('/').to_owned(),
-        })
-    }
-}
-
-/// Whether `url` is `base` or a path under it, on the same scheme, host and port.
-fn url_within(base: &str, url: &str) -> bool {
-    let (Some(base), Some(url)) = (Url::parse(base), Url::parse(url)) else {
-        return false;
-    };
-    base.scheme == url.scheme
-        && base.port == url.port
-        && host_matches(&base.host, &url.host)
-        && url
-            .path
-            .strip_prefix(&base.path)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
-fn without_userinfo(url: &str) -> String {
-    match url.split_once("://") {
-        Some((scheme, rest)) => {
-            let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-            let (authority, tail) = rest.split_at(end);
-            let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-            format!("{scheme}://{host}{tail}")
-        }
-        None => url.to_owned(),
-    }
 }
 
 #[cfg(any(test, feature = "test-support"))]

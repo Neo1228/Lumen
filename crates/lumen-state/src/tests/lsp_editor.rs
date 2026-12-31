@@ -533,3 +533,46 @@ fn a_server_that_keeps_timing_out_is_not_waited_for_until_it_publishes() {
     }));
     assert_eq!(worker.join().expect("hook").len(), 1);
 }
+
+#[test]
+fn stopping_the_server_saves_a_waiting_format_on_save_unformatted() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-fmt-stop", "let a = 1;  \n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    state.set_format_on_save(true);
+    type_text(&mut state, "x");
+    let typed = text(&state);
+    // No tick in between: the server's answer is still unread when it is stopped.
+    state.save_editor(false);
+    state.handle_command("/lsp stop");
+    assert_eq!(
+        fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default(),
+        typed
+    );
+    assert!(
+        state
+            .toasts()
+            .iter()
+            .any(|toast| toast.title == "Saved without formatting"),
+        "{:?}",
+        state.toasts()
+    );
+}
+
+#[test]
+fn a_manual_format_does_not_drop_the_waiting_save() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-fmt-manual", "let a = 1;  \n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    state.set_format_on_save(true);
+    type_text(&mut state, "x");
+    state.save_editor(false);
+    state.handle_command("/lsp format");
+    assert!(wait_until(|| {
+        state.tick();
+        fs::read_to_string(dir.join("workspace/note.rs"))
+            .is_ok_and(|saved| saved.starts_with("xlet a = 1;\n"))
+    }));
+}

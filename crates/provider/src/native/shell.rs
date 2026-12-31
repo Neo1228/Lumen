@@ -261,10 +261,14 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
         Ok(exposed) => exposed,
         Err(err) => return ToolOutcome::Error(err),
     };
-    let level = command_sandbox::level();
-    // Approval has already happened: a call that asks for the network reaches here only after
-    // a person agreed to it.
+    // Approval has already happened: a call that asks for the network or to leave the sandbox
+    // reaches here only after a person agreed to it.
+    let level = command_sandbox::level_for(args);
     let network = command_sandbox::asks_for_network(args);
+    let proxy = match command_sandbox::host_proxy(level, network) {
+        Ok(proxy) => proxy,
+        Err(err) => return ToolOutcome::Error(err),
+    };
     let (mut cmd, tmpdir) = if level == Level::Off {
         (lumen_common::proc::script_command("-c", command), None)
     } else {
@@ -278,7 +282,11 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
             "/bin/sh".as_ref(),
             &script,
             level,
-            network,
+            match &proxy {
+                Some(proxy) => command_sandbox::Network::Hosts(proxy),
+                None if network => command_sandbox::Network::Granted,
+                None => command_sandbox::Network::Closed,
+            },
             &shared,
             exposed.folder().as_deref(),
         );
@@ -379,6 +387,7 @@ fn run_command_bounded(
     if let Some(tmpdir) = tmpdir {
         cmd.env("TMPDIR", tmpdir);
     }
+    lumen_common::proc::turn_env::apply(cmd);
     // Windows: `cmd` and most programs fail to start without these.
     #[cfg(windows)]
     {

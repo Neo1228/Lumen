@@ -42,6 +42,9 @@ fn meta(id: &str) -> RunMeta {
         created_at: 10,
         depth: 0,
         config: OrchestrationConfig::default(),
+        format: lumen_orchestration::model::RUN_FORMAT,
+        parent: None,
+        base_commit: None,
     }
 }
 

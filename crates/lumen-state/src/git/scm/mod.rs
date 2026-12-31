@@ -234,6 +234,8 @@ pub struct ScmState {
     pub(crate) conflict: Option<ConflictView>,
     pub(crate) notes: ReviewNotes,
     pub(crate) ops: ops::OpQueue,
+    /// An action the secret scan stopped.
+    pub(crate) stop: Option<crate::git::secrets::SecretStop>,
     /// The review notes shelf under the list is open.
     pub(crate) notes_open: bool,
     /// Files are listed as a directory tree instead of a flat list.
@@ -365,6 +367,7 @@ impl Default for ScmState {
             conflict: None,
             notes: ReviewNotes::default(),
             ops: ops::OpQueue::default(),
+            stop: None,
             notes_open: true,
             tree_mode: false,
             collapsed_dirs: HashSet::new(),
@@ -445,6 +448,9 @@ impl State {
         self.close_forge_checks();
         if tab == InspectorTab::Agents {
             self.refresh_agent_sessions();
+        }
+        if tab == InspectorTab::Tests {
+            self.tests_refresh();
         }
         if self.scm.tab != tab {
             self.scm.tab = tab;

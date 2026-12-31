@@ -184,6 +184,10 @@ pub(super) fn client_capabilities() -> Value {
             "fs": {"readTextFile": true, "writeTextFile": true},
             "terminal": true,
             "elicitation": {"form": {}},
+            // Each of these lets the agent send updates this client handles.
+            "session": {"notices": {}, "compaction": {}},
+            "plan": {},
+            "subagents": {},
         },
         "clientInfo": {"name": "lumen", "title": "Lumen", "version": env!("CARGO_PKG_VERSION")},
     })

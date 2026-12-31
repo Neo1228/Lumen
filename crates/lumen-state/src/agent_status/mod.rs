@@ -12,7 +12,11 @@
 //! minutes on a state the program has left; titles and process presence cover the rest. The
 //! store feeds workspace card dots, notifications, the status-bar attention pill and the
 //! dashboard through their existing state.
+//!
+//! Screen rules sit beside this: they only raise a quiet row to waiting when the terminal
+//! shows its agent's dialog, and put it back when the dialog is gone.
 
+mod screen;
 #[cfg(test)]
 mod tests;
 
@@ -45,6 +49,8 @@ pub(crate) struct AgentStatusTracker {
     pub install_statuses: Vec<InstallStatus>,
     /// Title last seen per pane, so unchanged titles do not re-classify.
     pane_titles: HashMap<String, String>,
+    /// Last screen revision read per pane and what its rule said.
+    screens: HashMap<String, (u64, bool)>,
     /// Workspace directory a pane was launched in.
     pane_workspaces: HashMap<String, String>,
     last_presence: Option<std::time::Instant>,
@@ -78,6 +84,7 @@ impl AgentStatusTracker {
             server: None,
             install_statuses: Vec::new(),
             pane_titles: HashMap::new(),
+            screens: HashMap::new(),
             pane_workspaces: HashMap::new(),
             last_presence: None,
             presence_job: None,
@@ -308,7 +315,11 @@ impl State {
         }
         changed |= self.agent_status_emit_notices(now);
         // Rows also go outside this tick (a closed or hibernated pane): save without them.
-        changed |= !self.fleet.agent_status.store.drain_removed().is_empty();
+        let status = &mut self.fleet.agent_status;
+        for pane_key in status.store.drain_removed() {
+            status.screens.remove(&pane_key);
+            changed = true;
+        }
         if changed && now.saturating_sub(self.fleet.agent_status.last_persist_ms) >= 2_000 {
             self.fleet.agent_status.last_persist_ms = now;
             let path = agent_hooks_dir(&self.host.data_dir).join("last-status.json");
@@ -372,6 +383,7 @@ impl State {
                 }
             }
         }
+        changed |= self.agent_status_poll_screens(&pane_key, now);
         // Only a focused window looks: the lookup spawns `ps` twice and the answer is for a
         // person watching the terminal.
         if !self.host.headless

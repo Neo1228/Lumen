@@ -22,7 +22,9 @@ pub mod symbols;
 pub use backoff::Backoff;
 pub use caps::{CompletionCaps, ServerCaps, SignatureCaps, SyncKind};
 pub use change::{Change, incremental_change};
-pub use position::{PositionEncoding, offset_to_position, position_to_offset};
+pub use position::{
+    LineSpan, PositionEncoding, line_spans, offset_to_position, position_to_offset,
+};
 pub use results::apply_edits;
 pub use servers::{Detection, ServerSpec, detect, language_id, spec_for, specs_for};
 pub use session::{Event, Kind, Session, SessionState, is_transient_error};

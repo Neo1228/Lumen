@@ -62,9 +62,18 @@ pub(super) const AGENT_LIMITS: JobSlot = slot(
     false,
 );
 
+pub(super) const AGENT_HISTORY: JobSlot = slot(
+    "agent_history",
+    &["AgentHistoryState.scan", "AgentHistoryState.search"],
+    &["poll_agent_history"],
+    Some(history_pending),
+    poll_agent_history,
+    true,
+);
+
 pub(super) const ORCHESTRATION_RUNS: JobSlot = slot(
     "orchestration_runs",
-    &[],
+    &["ResultsUi.preview_job"],
     &["poll_orchestration"],
     Some(orchestration_pending),
     poll_orchestration,
@@ -74,7 +83,7 @@ pub(super) const ORCHESTRATION_RUNS: JobSlot = slot(
 pub(super) const AGENT_STATUS: JobSlot = slot(
     "agent_status",
     &["AgentStatusTracker.presence_job"],
-    &[],
+    &["poll_screen"],
     None,
     agent_status_tick,
     false,
@@ -106,6 +115,14 @@ fn agent_launch_pending(state: &State) -> bool {
 
 fn limits_pending(state: &State) -> bool {
     state.agent_limits_refreshing()
+}
+
+fn history_pending(state: &State) -> bool {
+    state.agent_history_busy()
+}
+
+fn poll_agent_history(state: &mut State) -> bool {
+    state.poll_agent_history()
 }
 
 fn orchestration_pending(state: &State) -> bool {

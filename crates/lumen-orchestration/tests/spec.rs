@@ -265,6 +265,9 @@ fn the_admin_policy_and_trusted_hook_gates_apply_to_check_commands() {
     let data = orch.store().data_dir().to_path_buf();
     let pending = lumen_workspace::hooks::pending_trust(&data, &workspace).expect("pending");
     lumen_workspace::hooks::trust(&data, &pending).expect("trust");
+    // Accepting in the app also records the folder review, which a run asks for.
+    let seen = lumen_workspace::folder_review::review(&data, &workspace);
+    lumen_workspace::folder_review::record(&data, &workspace, &seen).expect("review");
     let (passed, detail) = check_once(&mut orch, &workspace, &["sh", "-c", "echo > hooked"]);
     assert!(!passed && detail.contains("no touching"), "{detail}");
     assert!(!workspace.join("hooked").exists());

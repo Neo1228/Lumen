@@ -6,7 +6,8 @@ use std::sync::Arc;
 use accesskit::{Node, NodeId, Rect, Role, TreeId, TreeInfo, TreeUpdate};
 use lumen_ui::{HitTarget, Scene};
 
-use super::nodes::{Container, container_for, hit_node, push_text_runs};
+use super::lines::push_text_runs;
+use super::nodes::{Container, container_for, hit_node};
 use super::statics::{StaticRun, collect};
 
 /// Stable node id of the window root.
@@ -57,14 +58,24 @@ impl AccessTree {
         (!key.is_empty()).then_some(key)
     }
 
-    /// Queue a screen-reader announcement (shown by the next update).
-    pub(crate) fn announce(&mut self, text: &str, assertive: bool) {
+    /// Queue the screen-reader announcements of one frame (shown by the next update) as one
+    /// message: urgent ones first, so that none replaces another.
+    pub(crate) fn announce(&mut self, notes: &[lumen_ui::Announcement]) {
+        if notes.is_empty() {
+            return;
+        }
+        let (urgent, rest): (Vec<_>, Vec<_>) = notes.iter().partition(|note| note.assertive);
+        let text: Vec<&str> = urgent
+            .iter()
+            .chain(&rest)
+            .map(|n| n.text.as_str())
+            .collect();
         let flip = self.announcement.as_ref().is_none_or(|(flip, _)| !flip);
         self.announcement = Some((
             flip,
             lumen_ui::Announcement {
-                text: text.to_owned(),
-                assertive,
+                text: text.join("\n"),
+                assertive: !urgent.is_empty(),
             },
         ));
     }
@@ -168,7 +179,9 @@ impl AccessTree {
             let id = self.id_for(entry.key);
             let owns_field = field_keys.contains(entry.key);
             let mut node = hit_node(entry.hit, entry.key, scale, scene, owns_field);
-            let own = push_text_runs(self, entry.hit, entry.key, scale, &mut node, &mut out);
+            let own = push_text_runs(
+                self, scene, entry.hit, entry.key, scale, &mut node, &mut out,
+            );
             at.push(out.len());
             out.push(Built { id, node, own });
         }
@@ -214,10 +227,12 @@ impl AccessTree {
         }
         out.extend(groups);
         self.push_announcement(&mut out);
+        // A field the app draws the caret in has no runtime focus of its own.
         let focus = input
             .focused_key
-            .and_then(|key| slot_of.get(key))
-            .map_or(ROOT_NODE_ID, |slot| out[at[*slot]].id);
+            .and_then(|key| slot_of.get(key).copied())
+            .or_else(|| entries.iter().position(|entry| holds_caret(entry.hit)))
+            .map_or(ROOT_NODE_ID, |slot| out[at[slot]].id);
         self.prune(&out);
         (out, focus)
     }
@@ -434,6 +449,14 @@ fn interleave(
     }
     out.extend(pending.map(|(id, _)| id));
     out
+}
+
+/// Whether typing goes to `hit` although the runtime does not focus it.
+fn holds_caret(hit: &HitTarget) -> bool {
+    hit.access
+        .as_deref()
+        .and_then(|access| access.text_lines.as_ref())
+        .is_some_and(|text| text.holds_caret)
 }
 
 /// The parent of a list of children while grouping.

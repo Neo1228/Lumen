@@ -168,3 +168,25 @@ fn a_dragged_row_opens_the_folder_it_rests_on_after_half_a_second() {
     assert!(state.poll_file_drag());
     assert!(state.expanded_dirs_contains("sub"));
 }
+
+#[test]
+fn the_split_comes_back_after_a_restart() {
+    let (mut state, dir) = two_files("split-restore");
+    state.toggle_split_editor();
+    assert!(state.split_show_path("b.txt"));
+    state.toggle_split_scroll_sync();
+    state.focus_primary_pane();
+    state.save_now();
+    state.flush_saves();
+    drop(state);
+    let mut reopened = crate::State::new_with_data_dir(dir.join("data"));
+    wait_for(&mut reopened, |s| s.split_editor_view().is_some());
+    let split = reopened.split_editor_view().expect("split");
+    assert_eq!(split.path, "b.txt");
+    assert!(!split.editor_right);
+    assert!(reopened.split_scroll_sync());
+    assert_eq!(
+        reopened.preview.viewer.as_ref().map(|v| v.path.as_str()),
+        Some("a.txt")
+    );
+}

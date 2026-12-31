@@ -15,10 +15,16 @@ fn diff_args(
     ignore_ws: bool,
 ) -> Vec<String> {
     let context = if full_file { "-U999999" } else { "-U3" };
-    let mut args: Vec<String> = ["diff", "--no-color", "--no-ext-diff", context]
-        .iter()
-        .map(|a| (*a).to_owned())
-        .collect();
+    let mut args: Vec<String> = [
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        context,
+    ]
+    .iter()
+    .map(|a| (*a).to_owned())
+    .collect();
     if let DiffSource::Commit(id) = source {
         args = [
             "diff-tree",
@@ -30,6 +36,7 @@ fn diff_args(
             "--first-parent",
             "--no-color",
             "--no-ext-diff",
+            "--no-textconv",
             context,
         ]
         .iter()
@@ -86,6 +93,7 @@ pub fn read_diff(
         "--no-index",
         "--no-color",
         "--no-ext-diff",
+        "--no-textconv",
         context,
         "--",
         null,

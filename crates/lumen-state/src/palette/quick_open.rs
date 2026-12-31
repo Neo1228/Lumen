@@ -1,10 +1,13 @@
 //! Quick open: file indexing and the picker.
 
+use super::ranker::Ask;
 use super::*;
 
 /// Deepest subfolder scanned from the workspace root for quick-open suggestions.
 pub(super) const QUICK_SCAN_DEPTH: usize = 5;
 
+/// Rows Quick Open lists.
+const QUICK_ROWS: usize = 24;
 /// Most sessions listed in the command palette session jump list.
 /// Most files collected from a directory before sorting for quick-open suggestions.
 pub(super) const QUICK_SCAN_RESULTS: usize = 50;
@@ -16,13 +19,7 @@ pub(in super::super) struct QuickJob {
     pub(in super::super) refresh: bool,
 }
 
-pub(crate) fn quick_scan(
-    root: &Path,
-    dir: &Path,
-    query: &str,
-    depth: usize,
-    out: &mut Vec<String>,
-) {
+fn quick_scan(root: &Path, dir: &Path, query: &str, depth: usize, out: &mut Vec<String>) {
     if depth > QUICK_SCAN_DEPTH || out.len() >= QUICK_SCAN_RESULTS {
         return;
     }
@@ -153,7 +150,7 @@ impl State {
                 if indexing {
                     self.status = StatusMessage::ready();
                 }
-                self.palette.quick_index = index;
+                self.palette.quick_index = std::sync::Arc::new(index);
                 self.palette.quick_root = Some(done.root);
             }
             None => {
@@ -190,6 +187,78 @@ impl State {
         self.refresh_picker_results();
     }
 
+    /// The folder of the workspace, resolved once per change of folder and not per keystroke.
+    pub(crate) fn real_cwd(&self) -> PathBuf {
+        let mut cache = self.palette.root_cache.borrow_mut();
+        if cache.0 != self.ws.cwd || cache.1.as_os_str().is_empty() {
+            let real = lumen_common::paths::canonicalize(&self.ws.cwd)
+                .unwrap_or_else(|_| self.ws.cwd.clone());
+            *cache = (self.ws.cwd.clone(), real);
+        }
+        cache.1.clone()
+    }
+
+    fn refresh_quick_results(&mut self) {
+        let root = self.real_cwd();
+        if self.palette.quick_root.as_deref() != Some(root.as_path()) {
+            // Index this workspace off the UI thread; results arrive from `tick`.
+            self.palette.quick_results.clear();
+            self.palette.picker_index = 0;
+            self.palette.quick_refresh_attempted = false;
+            self.start_quick_job(&root, false);
+            return;
+        }
+        let query = lumen_workspace::quick::parse_location(&self.palette.picker_query).query;
+        let ranked = self.palette.quick_rank.rows(Ask {
+            root: &root,
+            index: &self.palette.quick_index,
+            query: &query,
+            recent: &self.ws.recent_files,
+            limit: QUICK_ROWS,
+        });
+        if !ranked.current {
+            // The last rows stay until the new ones are in.
+            if !ranked.rows.is_empty() {
+                self.palette.quick_results = ranked.rows;
+            }
+            return;
+        }
+        if ranked.rows.is_empty()
+            && !query.trim().is_empty()
+            && !self.palette.quick_refresh_attempted
+        {
+            // Files may have appeared since the index was built: rebuild once.
+            self.palette.quick_refresh_attempted = true;
+            self.start_quick_job(&root, true);
+        }
+        self.palette.quick_results = ranked.rows;
+        if self.palette.picker_index >= self.palette.quick_results.len() {
+            self.palette.picker_index = self.palette.quick_results.len().saturating_sub(1);
+        }
+    }
+
+    /// Take rows the ranking jobs finished. True when a surface has to repaint.
+    pub(crate) fn poll_ranking(&mut self) -> bool {
+        let quick = self.palette.quick_rank.poll();
+        if quick && self.palette.picker == PickerKind::Quick && !self.quick_symbol_mode() {
+            self.refresh_picker_results();
+        }
+        let mention = self.palette.mention_rank.poll();
+        let omnibox = self.palette.omnibox_rank.poll();
+        quick || mention || omnibox
+    }
+
+    /// Enter on the picker. Rows of an earlier query are never run.
+    pub(crate) fn picker_confirm(&mut self) {
+        if self.palette.picker == PickerKind::Quick
+            && !self.quick_symbol_mode()
+            && self.palette.quick_rank.outdated()
+        {
+            return;
+        }
+        self.picker_activate();
+    }
+
     pub(in super::super) fn refresh_picker_results(&mut self) {
         match self.palette.picker {
             PickerKind::Quick if self.quick_symbol_mode() => {
@@ -214,38 +283,7 @@ impl State {
                 }
                 self.palette.picker_index = 0;
             }
-            PickerKind::Quick => {
-                let root = lumen_common::paths::canonicalize(&self.ws.cwd)
-                    .unwrap_or_else(|_| self.ws.cwd.clone());
-                if self.palette.quick_root.as_deref() != Some(root.as_path()) {
-                    // Index this workspace off the UI thread; results arrive from `tick`.
-                    self.palette.quick_results.clear();
-                    self.palette.picker_index = 0;
-                    self.palette.quick_refresh_attempted = false;
-                    self.start_quick_job(&root, false);
-                    return;
-                }
-                let results = lumen_workspace::quick::rank(
-                    &self.palette.quick_index,
-                    &self.palette.picker_query,
-                    &self.ws.recent_files,
-                    24,
-                );
-                let path_query =
-                    lumen_workspace::quick::parse_location(&self.palette.picker_query).query;
-                if results.is_empty()
-                    && !path_query.trim().is_empty()
-                    && !self.palette.quick_refresh_attempted
-                {
-                    // Files may have appeared since the index was built: rebuild once.
-                    self.palette.quick_refresh_attempted = true;
-                    self.start_quick_job(&root, true);
-                }
-                self.palette.quick_results = results;
-                if self.palette.picker_index >= self.palette.quick_results.len() {
-                    self.palette.picker_index = self.palette.quick_results.len().saturating_sub(1);
-                }
-            }
+            PickerKind::Quick => self.refresh_quick_results(),
             PickerKind::Jump => {
                 let query = self.palette.picker_query.clone();
                 self.palette.jump_results = self.build_jump_entries(&query);

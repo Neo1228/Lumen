@@ -22,7 +22,7 @@ use std::path::Path;
 
 use lumen_core::session::{Msg, Session};
 
-use super::{MAX_STORE_BYTES, Persisted};
+use super::{Persisted, store_guard_bytes};
 
 /// A session whose JSON is longer than this is not held whole: it is parsed from the file in
 /// batches of messages on worker threads ([`parse_held_out`]) instead of from one slice, which
@@ -45,9 +45,11 @@ const MAX_PARSE_THREADS: usize = 8;
 /// Why [`parse_persisted`] returned nothing.
 #[derive(Debug)]
 pub(crate) enum LoadFailure {
-    /// The file is missing or could not be read.
+    /// There is no file.
+    Missing,
+    /// The file is there and cannot be read.
     Unreadable,
-    /// Past [`MAX_STORE_BYTES`] (by its size, or by what a file that grew while reading held).
+    /// Past [`store_guard_bytes`] (by its size, or by what a file that grew while reading held).
     TooLarge(u64),
     /// Read, but not a session store.
     Damaged,
@@ -73,26 +75,33 @@ pub(super) struct Element {
 
 /// Parse the session store at `path` (see the module notes).
 pub(crate) fn parse_persisted(path: &Path) -> Result<Persisted, LoadFailure> {
-    let file = File::open(path).map_err(|_unreadable| LoadFailure::Unreadable)?;
+    let file = File::open(path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            LoadFailure::Missing
+        } else {
+            LoadFailure::Unreadable
+        }
+    })?;
     let size = file
         .metadata()
         .map_err(|_unreadable| LoadFailure::Unreadable)?
         .len();
-    if size > MAX_STORE_BYTES {
+    let cap = store_guard_bytes();
+    if size > cap {
         return Err(LoadFailure::TooLarge(size));
     }
     // The cap is also enforced on the bytes actually read: a file that grows after the size check
     // is refused too.
-    let mut reader = file.take(MAX_STORE_BYTES + 1);
+    let mut reader = file.take(cap + 1);
     let split = parse_sessions(&mut reader, path, size, SLICE_PARSE_MAX_BYTES);
     let (rest, sessions) = match split {
         Ok(parts) => parts,
-        Err(_) if reader.limit() == 0 => return Err(LoadFailure::TooLarge(MAX_STORE_BYTES + 1)),
+        Err(_) if reader.limit() == 0 => return Err(LoadFailure::TooLarge(cap + 1)),
         Err(SplitFailure::Io) => return Err(LoadFailure::Unreadable),
         Err(SplitFailure::Damaged) => return Err(LoadFailure::Damaged),
     };
     if reader.limit() == 0 {
-        return Err(LoadFailure::TooLarge(MAX_STORE_BYTES + 1));
+        return Err(LoadFailure::TooLarge(cap + 1));
     }
     let mut persisted: Persisted =
         serde_json::from_slice(&rest).map_err(|_damaged| LoadFailure::Damaged)?;
@@ -126,7 +135,7 @@ fn apply_journal(store: &Path, persisted: &mut Persisted) {
     let Ok(file) = File::open(&journal) else {
         return;
     };
-    let max_line = usize::try_from(MAX_STORE_BYTES).unwrap_or(usize::MAX);
+    let max_line = usize::try_from(store_guard_bytes()).unwrap_or(usize::MAX);
     let Ok(lines) = super::log::ReverseLines::new(file, max_line) else {
         return;
     };
@@ -686,6 +695,7 @@ mod tests {
 
     fn session(id: &str, messages: usize) -> Session {
         Session {
+            extra: Default::default(),
             id: id.into(),
             parent_id: None,
             title: format!("title of {id}"),
@@ -878,7 +888,7 @@ mod tests {
         let missing = std::env::temp_dir().join("lumen-read-missing/none.json");
         assert!(matches!(
             parse_persisted(&missing),
-            Err(LoadFailure::Unreadable)
+            Err(LoadFailure::Missing)
         ));
     }
 

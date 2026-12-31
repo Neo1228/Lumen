@@ -120,7 +120,7 @@ pub(crate) struct Store<'a, S> {
     pub(crate) keepawake: Cow<'a, str>,
     #[serde(default)]
     pub(crate) notify: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lumen_core::lenient::or_default")]
     pub(crate) tabs: Option<Cow<'a, TabModel>>,
     #[serde(default = "default_true")]
     pub(crate) theme_dark: bool,
@@ -152,11 +152,22 @@ pub(crate) struct Store<'a, S> {
     pub(crate) split_terminal: bool,
     #[serde(default = "default_split_ratio")]
     pub(crate) split_ratio: f32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lumen_core::lenient::or_default")]
     pub(crate) dock: Cow<'a, SplitDock>,
     /// The diff a split pane shows, so the pane comes back with it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lumen_core::lenient::or_default"
+    )]
     pub(crate) split_diff: Option<crate::panes::SplitDiff>,
+    /// The editor's split pane.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lumen_core::lenient::or_default"
+    )]
+    pub(crate) split_editor: Option<crate::editor::SplitRecord>,
     #[serde(default)]
     pub(crate) approval: Cow<'a, str>,
     #[serde(default)]
@@ -199,6 +210,9 @@ pub(crate) struct Store<'a, S> {
     /// Saved after plain entries stopped being the default: a plain choice now was picked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) tool_models: bool,
+    /// What a newer build stored and this one does not know.
+    #[serde(flatten)]
+    pub(crate) extra: Cow<'a, lumen_core::lenient::Extra>,
 }
 
 /// A store as read from disk or the log.
@@ -370,6 +384,7 @@ struct PatchRef<'a> {
 /// Encode a patch: metadata plus the messages after the unchanged prefix.
 fn encode_patch(session: &Session, prefix: usize) -> Option<JsonText> {
     let meta = Session {
+        extra: Default::default(),
         id: session.id.clone(),
         parent_id: session.parent_id.clone(),
         title: session.title.clone(),

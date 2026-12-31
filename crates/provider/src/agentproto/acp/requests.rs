@@ -7,6 +7,8 @@ impl Turn<'_> {
         method: &str,
         params: &Value,
     ) -> Result<(), ProviderError> {
+        let scoped = self.child_request(method, params);
+        let params = scoped.as_ref().unwrap_or(params);
         if self.cancel_at.is_some() {
             match method {
                 "session/request_permission" => {
@@ -402,6 +404,21 @@ impl Turn<'_> {
                     self.reply(
                         &rpc_id,
                         Err((INVALID_PARAMS, "write denied by the user".to_string())),
+                    )
+                }
+            }
+            PendingAsk::HostRead {
+                rpc_id,
+                path,
+                line,
+                limit,
+            } => {
+                if decision.is_approved() {
+                    self.do_read(&rpc_id, &path, line, limit)
+                } else {
+                    self.reply(
+                        &rpc_id,
+                        Err((INVALID_PARAMS, "read denied by the user".to_string())),
                     )
                 }
             }

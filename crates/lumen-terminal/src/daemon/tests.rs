@@ -742,12 +742,15 @@ fn a_full_log_holds_the_agent_back_and_keeps_the_pinned_start() {
         ..fast()
     };
     let server = daemon(&dir, config);
-    let script = "read go; i=0; while [ $i -lt 2000 ]; do echo \"line $i\"; i=$((i+1)); done; \
-                  echo end; read stay";
+    // The flood waits for the second line, sent after the pin: started by "go" itself it could
+    // evict that delivered line before the daemon had read the pin.
+    let script = "read go; read flood; i=0; while [ $i -lt 2000 ]; do echo \"line $i\"; \
+                  i=$((i+1)); done; echo end; read stay";
     let mut first = start_agent(&dir, "acp-full", script, &[]);
     assert_eq!(next(&mut first), AgentEvent::Live);
     say(&mut first, "go");
     first.control.pin();
+    say(&mut first, "flood");
     first.control.close();
     wait_detached(&dir, "acp-full");
 
@@ -764,6 +767,8 @@ fn a_full_log_holds_the_agent_back_and_keeps_the_pinned_start() {
     loop {
         match next(&mut second) {
             AgentEvent::Live => {}
+            // Logged after the pin, so it may or may not have been dropped by now.
+            AgentEvent::Line { client: true, text } if text == "flood" => {}
             AgentEvent::Line { text, .. } if text == "end" => break,
             AgentEvent::Line { text, .. } => {
                 let number: u32 = text["line ".len()..].parse().expect("a numbered line");

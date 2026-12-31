@@ -359,16 +359,39 @@ impl State {
         self.skills_import_preview_done(result)
     }
 
-    /// [`State::skills_import_preview_submit`] with the fetch on a worker thread.
+    /// [`State::skills_import_preview_submit`] with the fetch on a worker thread. One fetch at
+    /// a time; nothing is installed until the preview is trusted.
     pub fn skills_import_preview_task(&mut self) {
+        if self.pages.skills.fetching.is_some() {
+            return;
+        }
         let (source, staging, now) = self.skills_import_inputs();
+        self.pages.skills.fetches += 1;
+        let fetch = self.pages.skills.fetches;
+        self.pages.skills.fetching = Some(fetch);
+        self.pages.skills.import_error = None;
         self.spawn_task(
             "skills",
             move || import_from(&HttpFetcher, &SystemGit, &source, &staging, now),
-            |state, result| {
-                state.skills_import_preview_done(result);
+            move |state, result| {
+                if state.pages.skills.fetching == Some(fetch) {
+                    state.pages.skills.fetching = None;
+                    state.skills_import_preview_done(result);
+                }
             },
         );
+    }
+
+    /// Whether the dialog is fetching a source.
+    #[must_use]
+    pub const fn skills_import_fetching(&self) -> bool {
+        self.pages.skills.fetching.is_some()
+    }
+
+    /// Why the last fetch or submit of the dialog failed.
+    #[must_use]
+    pub fn skills_import_error(&self) -> Option<&str> {
+        self.pages.skills.import_error.as_deref()
     }
 
     fn skills_import_inputs(&self) -> (ImportSource, PathBuf, u64) {
@@ -476,6 +499,7 @@ impl State {
     pub fn skills_import_cancel(&mut self) {
         self.pages.skills.import_preview = None;
         self.pages.skills.import_error = None;
+        self.pages.skills.fetching = None;
         self.pages.skills.install_open = false;
         self.status = StatusMessage::info(lumen_i18n::tr("state.msg.skill_import_cancelled"));
     }
@@ -587,6 +611,37 @@ mod tests {
 
 #[cfg(test)]
 mod import_tests {
+    #[test]
+    fn a_fetch_runs_once_reports_in_the_dialog_and_is_dropped_on_close() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-skill", "fetch");
+        let (data, cwd, source) = (dir.join("d"), dir.join("w"), dir.join("src/review"));
+        std::fs::create_dir_all(&data).expect("data");
+        std::fs::create_dir_all(&cwd).expect("cwd");
+        std::fs::create_dir_all(&source).expect("source");
+        std::fs::write(source.join("SKILL.md"), "---\nname: review\n---\nbody\n").expect("skill");
+        let mut state = crate::State::new_with_data_dir(data);
+        state.set_workspace(&cwd);
+        let wait = std::time::Duration::from_secs(30);
+
+        state.skills_install_open();
+        state.skills_install_set_source(&dir.join("missing").display().to_string());
+        state.skills_install_submit();
+        state.skills_install_submit();
+        assert!(state.skills_import_fetching());
+        assert_eq!(state.pages.skills.fetches, 1, "the second press is ignored");
+        state.settle_background_jobs(wait);
+        assert!(!state.skills_import_fetching());
+        assert!(state.skills_import_error().is_some());
+        assert!(state.skills_install_is_open());
+
+        state.skills_install_set_source(&source.display().to_string());
+        state.skills_install_submit();
+        state.skills_install_close();
+        state.settle_background_jobs(wait);
+        assert!(state.skills_import_preview().is_none());
+        assert!(!cwd.join(".lumen/skills/review").exists());
+    }
+
     #[test]
     fn importing_over_a_skill_of_the_same_name_warns_and_keeps_it() {
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-skill", "replace");

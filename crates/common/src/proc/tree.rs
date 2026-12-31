@@ -124,6 +124,18 @@ pub fn kill_groups(pgids: &[i32]) {
     sigkill(&targets);
 }
 
+/// `kill -TERM` a whole process group, so that it can end by itself; ids 0 and 1 are refused.
+#[cfg(unix)]
+pub(super) fn terminate_group(pgid: i32) {
+    if pgid > 1 {
+        let _ = quiet(crate::proc::login_env::system_command("kill").args([
+            "-TERM",
+            "--",
+            &(-pgid).to_string(),
+        ]));
+    }
+}
+
 /// Kill the tree of the unreaped process `root_pid` (`foreground` is a process group to take
 /// down too when `ps` is unavailable, e.g. a pty's foreground group).
 #[cfg(unix)]

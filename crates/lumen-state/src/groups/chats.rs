@@ -180,6 +180,7 @@ mod tests {
 
     fn session(id: String) -> Session {
         Session {
+            extra: Default::default(),
             id,
             parent_id: None,
             title: String::new(),

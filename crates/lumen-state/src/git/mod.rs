@@ -4,12 +4,14 @@ use std::time::Duration;
 
 use crate::State;
 
+pub(crate) mod agent_review;
 mod commands;
 mod diff_actions;
 pub(crate) use scm::ops::create_request;
 mod notes;
 mod review;
 mod scm;
+pub(crate) mod secrets;
 mod worktree;
 
 pub use notes::ReviewNotes;
@@ -20,6 +22,7 @@ pub use scm::{
     SECTION_H, ScmAction, ScmBusy, ScmConfirm, ScmDepth, ScmField, ScmLoad, ScmMenu, ScmMenuItem,
     ScmNotice, ScmPrimary, ScmRow, ScmState, ScopeFiles,
 };
+pub use secrets::{SecretStop, StopKind};
 
 use lumen_git::{GitError, git_command, run_shell_in};
 

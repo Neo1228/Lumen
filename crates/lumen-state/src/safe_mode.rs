@@ -73,6 +73,7 @@ struct Boot {
 }
 
 fn read(data_dir: &Path) -> Boot {
+    // lossy-read: a boot counter.
     fs::read(data_dir.join(BOOT_FILE))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -172,6 +173,9 @@ impl State {
     pub fn close_requested(&mut self) -> bool {
         let approved = self.code.tools.exit.close_approved();
         let allowed = self.allow_close();
+        if allowed {
+            self.orchestration_note_quit();
+        }
         restart().on_close(approved, allowed);
         allowed
     }

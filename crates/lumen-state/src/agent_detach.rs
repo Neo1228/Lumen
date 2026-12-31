@@ -60,10 +60,7 @@ fn key(session: &str) -> String {
 }
 
 fn load(data_dir: &Path) -> Vec<HeldTurn> {
-    std::fs::read_to_string(data_dir.join(STORE_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    lumen_common::store_file::load_json(&data_dir.join(STORE_FILE))
 }
 
 fn store(data_dir: &Path, turns: &[HeldTurn]) {
@@ -447,6 +444,7 @@ impl State {
             agent_session: slot,
             side: false,
             diagnostics: Some(self.diagnostics_hook()),
+            env: Default::default(),
         };
         self.checkpoint_begin_turn(&turn.session, turn.message, &turn.cwd);
         let rx = crate::chat::spawn_joined_turn(Arc::clone(&self.models.providers), request);

@@ -11,6 +11,7 @@ use crate::view::theme::{
     FS_LABEL, FS_MD, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, SPACE_3XL, SPACE_LG, SPACE_MD,
     SPACE_SM, SPACE_XS, divider, edges, fg_body, fg_text, muted, yellow,
 };
+use crate::view::widgets::fitted_line as line;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, small_button,
 };
@@ -21,11 +22,6 @@ const NOTE_H: f32 = 28.0;
 const ROW_H: f32 = 68.0;
 const BUTTON_W: f32 = 84.0;
 const CHANGE_W: f32 = 600.0;
-
-fn line(text: &str, size: f32, color: Color, width: f32, height: f32) -> El {
-    El::text(fit_text(text, size, width, false), size, color)
-        .size(Size::Fixed(width), Size::Fixed(height))
-}
 
 /// The section's blocks with their heights, in order.
 pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El, f32)> {

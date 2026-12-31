@@ -196,8 +196,9 @@ impl State {
         let symbols = self.outline_symbols_arc();
         let symbol = enclosing_symbol(&symbols, top_line)?;
         if let Some((_, end)) = self
-            .editor_fold_ranges()
-            .into_iter()
+            .editor_fold_ranges_shared()
+            .iter()
+            .copied()
             .find(|(first, _)| *first == symbol.line)
             && top_line > end
         {

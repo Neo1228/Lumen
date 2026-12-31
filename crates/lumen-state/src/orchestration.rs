@@ -9,7 +9,19 @@ pub use catalog::{
     orchestration_next_agent,
 };
 mod driver;
+mod fixture;
+mod money;
+mod plan_review;
+mod results;
+mod results_scene;
+mod start;
+mod waits;
 use driver::*;
+pub use money::{ORCHESTRATION_BUDGET_STEP, orchestration_out_of_budget};
+pub use plan_review::{PlanCommand, PlanTaskReview};
+pub use results::{orchestration_conflicted, orchestration_holds};
+pub use start::{ORCHESTRATION_GOAL_KEY, ORCHESTRATION_TASK_KEY, OrchestrationStart};
+pub(crate) use waits::ORCHESTRATION_PANE;
 mod state;
 
 use crate::approval_reading::permission_subject;
@@ -36,6 +48,8 @@ use crate::status::StatusMessage;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrchestrationNumber {
     Concurrency,
+    Agents,
+    Budget,
     Retries,
     Timeout,
     Depth,
@@ -59,6 +73,10 @@ pub(crate) struct OrchestrationUi {
     pub(crate) engine: Option<lumen_orchestration::Orchestrator>,
     /// Background schedulers of the runs this app started or recovered, by run id.
     drivers: BTreeMap<String, Driver>,
+    /// Resumes running in the background, by run id: ending a leftover process takes seconds.
+    resumes: BTreeMap<String, JoinHandle<Result<Vec<String>, String>>>,
     /// When the drivers were last looked at.
     driven_at: Option<Instant>,
+    results: results::ResultsUi,
+    start: start::StartForm,
 }

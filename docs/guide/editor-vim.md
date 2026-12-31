@@ -21,7 +21,9 @@ Open a file in the viewer, then enter in-place editing with **Edit** or `/edit`.
 | `/find <query>` | Find inside the viewer or editor |
 
 - External formatting covers Rust (`rustfmt --edition <edition> --emit stdout`) and JSON (`python3 -m json.tool --no-ensure-ascii`). Rust edition comes from `rustfmt.toml` or `Cargo.toml`.
-- Formatting runs on a worker. If the buffer changed when the result lands, Lumen discards it. The limit is 10 seconds and 1 MiB of output.
+- Formatting runs on a worker. If the buffer changed when the result lands, Lumen discards it, and a waiting save is cancelled with an error. The limit is 10 seconds and 1 MiB of output.
+- Saving again while a format runs keeps that save. Stopping or switching the language server saves the file unformatted and says so.
+- Sending a message first saves the unsaved buffers in the turn's folder, without formatting, and lists them. Buffers in conflict with the disk and new files that were never saved stay unsaved. A save already running is waited for, up to 10 seconds, before the turn starts.
 - Secret paths (`.env`, `.ssh`, key files, and similar) are blocked from opening and editing.
 
 ## Buffers, multi-cursor, breadcrumbs and Go to Symbol
@@ -91,6 +93,9 @@ These editor-scoped actions are fixed and cannot be rebound in `keybindings.json
 | Default indentation | Keep language default (0), 2, 4, or 8 | 0 |
 | Vim mode | `/vim`, Settings Editor pane | Off |
 | Format on save | `/format-on-save`, Settings Editor pane | Off |
+| Save files before sending | Settings Editor pane | On |
+
+A split editor comes back after a restart. Both panes use the editor font, highlighting and diagnostics underlines; the second pane does not wrap long lines.
 
 ## Related pages
 

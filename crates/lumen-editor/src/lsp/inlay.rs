@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use super::PositionEncoding;
+use super::position::line_spans;
 
 /// Most hints kept from one answer; a server cannot grow the list without bound.
 const MAX_INLAY_HINTS: usize = 2_000;
@@ -17,29 +18,6 @@ pub struct InlayHintSpan {
     pub padding_right: bool,
 }
 
-/// Line start byte offsets of `text` (an empty text has one line).
-fn line_starts(text: &str) -> Vec<usize> {
-    let mut starts = vec![0];
-    for (at, byte) in text.bytes().enumerate() {
-        if byte == b'\n' {
-            starts.push(at + 1);
-        }
-    }
-    starts
-}
-
-fn line_text<'a>(text: &'a str, starts: &[usize], line: usize) -> Option<&'a str> {
-    let start = *starts.get(line)?;
-    let end = starts
-        .get(line + 1)
-        .map_or(text.len(), |next| next.saturating_sub(1));
-    let end = end.min(text.len());
-    (start <= end).then(|| {
-        let line = &text[start..end];
-        line.strip_suffix('\r').unwrap_or(line)
-    })
-}
-
 /// Parse an `InlayHint[]` result. Labels made of parts are joined; positions count characters in
 /// `text` under the server's encoding. Hints are sorted by (line, column).
 pub fn parse_inlay_hints(
@@ -50,7 +28,7 @@ pub fn parse_inlay_hints(
     let Some(items) = result.as_array() else {
         return Vec::new();
     };
-    let starts = line_starts(text);
+    let lines = line_spans(text);
     let mut out = Vec::with_capacity(items.len().min(MAX_INLAY_HINTS));
     for item in items {
         if out.len() >= MAX_INLAY_HINTS {
@@ -87,13 +65,14 @@ pub fn parse_inlay_hints(
         if label.is_empty() {
             continue;
         }
-        let Some(line_text) = line_text(text, &starts, line) else {
+        let Some(span) = lines.get(line) else {
             continue;
         };
+        let line_text = &text[span.start..span.end];
         let byte = encoding.to_byte(line_text, character).min(line_text.len());
-        let col = line_text[..byte].chars().count();
+        let col = span.column + line_text[..byte].chars().count();
         out.push(InlayHintSpan {
-            line,
+            line: span.row,
             col,
             label,
             padding_left: item

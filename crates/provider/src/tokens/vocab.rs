@@ -12,8 +12,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
 
 use super::bpe::BpeVocab;
-use super::{TokenEncoding, TokenError, sha256};
+use super::{TokenEncoding, TokenError};
 use crate::model_table::{ModelFamily, family_for};
+use lumen_common::hash::sha256_hex;
 
 /// Subdirectory of Lumen's data directory holding tokenizer vocabularies.
 const TOKENIZER_DIR: &str = "tokenizers";
@@ -205,7 +206,7 @@ pub(crate) fn download_to(
 }
 
 fn install_bytes(dest: &Path, bytes: &[u8], expected_sha256: &str) -> Result<(), TokenError> {
-    let actual = sha256::hex_digest(bytes);
+    let actual = sha256_hex(bytes);
     if actual != expected_sha256 {
         return Err(TokenError::new(format!(
             "vocabulary sha256 mismatch: expected {expected_sha256}, got {actual}"
@@ -324,7 +325,7 @@ mod tests {
     fn download_verifies_sha256_and_rejects_corruption() {
         let dir = temp_dir("download");
         let bytes = fixture_vocab();
-        let hash = sha256::hex_digest(&bytes);
+        let hash = sha256_hex(&bytes);
         let dest = vocab_path(TokenEncoding::Cl100k, &dir);
         let err = install_bytes(&dest, &bytes, "deadbeef").expect_err("mismatch must fail");
         assert!(err.to_string().contains("mismatch"), "{err}");

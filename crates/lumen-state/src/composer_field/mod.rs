@@ -320,7 +320,11 @@ impl State {
         if self.side_confirm_open() {
             return false;
         }
-        if self.scm_input_active() || self.search_input_active() || self.approval_field_focused() {
+        if self.scm_input_active()
+            || self.search_input_active()
+            || self.approval_field_focused()
+            || self.orchestration_field_focused()
+        {
             return true;
         }
         if self.app.onboarding.active()

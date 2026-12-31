@@ -1,4 +1,4 @@
-//! Include/exclude glob patterns and `.gitignore` rules for the in-tree walker.
+//! Include/exclude glob patterns a user types.
 //!
 //! Patterns are compiled to the editor's regular expressions, so no glob crate is needed and the
 //! matcher behaves the same on every platform.
@@ -12,10 +12,6 @@ const MAX_BRACE_EXPANSIONS: usize = 64;
 struct Rule {
     regex: Regex,
     negated: bool,
-    /// Matches only directory paths (`.gitignore` trailing slash).
-    dir_only: bool,
-    /// Path relative to the rule's base directory (`/` separated, no leading slash) for gitignore.
-    base: String,
     /// Pattern without a slash matches a basename at any depth.
     basename: bool,
 }
@@ -37,12 +33,10 @@ impl GlobSet {
                 None => (false, token.as_str()),
             };
             for expanded in expand_user_glob(rest) {
-                if let Some(regex) = compile_glob(&expanded, true) {
+                if let Some(regex) = compile_glob(&expanded) {
                     rules.push(Rule {
                         regex,
                         negated,
-                        dir_only: false,
-                        base: String::new(),
                         basename: !expanded.contains('/'),
                     });
                 }
@@ -55,7 +49,7 @@ impl GlobSet {
     pub(crate) fn matches(&self, path: &str) -> bool {
         let mut result = self.default;
         for rule in &self.rules {
-            if rule.matches_root(path) {
+            if rule.matches(path) {
                 result = !rule.negated;
             }
         }
@@ -78,101 +72,18 @@ pub(crate) fn matches_any(patterns: &[String], path: &str) -> bool {
 }
 
 impl Rule {
-    fn matches_root(&self, path: &str) -> bool {
-        if self.base.is_empty() {
-            if self.basename {
-                let name = path.rsplit('/').next().unwrap_or(path);
-                return full_match(&self.regex, name);
-            }
-            return full_match(&self.regex, path);
-        }
-        let Some(relative) = path.strip_prefix(&self.base) else {
-            return false;
+    fn matches(&self, path: &str) -> bool {
+        let text = if self.basename {
+            path.rsplit('/').next().unwrap_or(path)
+        } else {
+            path
         };
-        let relative = relative.strip_prefix('/').unwrap_or(relative);
-        if relative.is_empty() {
-            return false;
-        }
-        if self.basename {
-            let name = relative.rsplit('/').next().unwrap_or(relative);
-            return full_match(&self.regex, name);
-        }
-        full_match(&self.regex, relative)
+        full_match(&self.regex, text)
     }
 }
 
 fn full_match(regex: &Regex, text: &str) -> bool {
     matches!(regex.find_at(text, 0), Some(found) if found.start == 0 && found.end == text.len())
-}
-
-/// One gitignore file with its directory (empty for the workspace root).
-#[derive(Clone, Debug, Default)]
-pub(crate) struct IgnoreRules {
-    rules: Vec<Rule>,
-}
-
-impl IgnoreRules {
-    pub(crate) fn parse(content: &str, base: &str) -> Self {
-        let mut rules = Vec::new();
-        for raw in content.lines() {
-            let line = raw.trim_end_matches('\r');
-            if line.trim().is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let mut pat = line.trim_end().to_owned();
-            if pat.is_empty() {
-                continue;
-            }
-            let negated = pat.starts_with('!');
-            if negated {
-                pat.remove(0);
-            }
-            let dir_only = pat.ends_with('/');
-            if dir_only {
-                pat.pop();
-            }
-            let anchored = pat.starts_with('/');
-            if anchored {
-                pat.remove(0);
-            }
-            if pat.is_empty() {
-                continue;
-            }
-            let basename = !pat.contains('/');
-            let normalized = normalize_glob(&pat);
-            let Some(regex) = compile_glob(&normalized, anchored || !basename) else {
-                continue;
-            };
-            rules.push(Rule {
-                regex,
-                negated,
-                dir_only,
-                base: base.to_owned(),
-                basename: basename && !anchored,
-            });
-        }
-        Self { rules }
-    }
-
-    pub(crate) fn extend(&mut self, other: Self) {
-        self.rules.extend(other.rules);
-    }
-
-    /// Whether `path` (relative to the root) is ignored; `is_dir` matters for trailing-slash rules.
-    pub(crate) fn ignored(&self, path: &str, is_dir: bool) -> bool {
-        let mut ignored = false;
-        for rule in &self.rules {
-            if rule.dir_only && !is_dir {
-                // A trailing-slash rule also hides everything under the directory, which the
-                // walker prunes when it visits the directory itself.
-                continue;
-            }
-            if rule.matches_root(path) {
-                ignored = !rule.negated;
-            }
-        }
-        ignored
-    }
 }
 
 /// Split a comma-separated pattern list, keeping commas inside braces, classes and escapes.
@@ -396,34 +307,11 @@ fn split_alternatives(inner: &str) -> Vec<String> {
     out
 }
 
-fn normalize_glob(pattern: &str) -> String {
-    let mut out = String::with_capacity(pattern.len());
-    let mut prev_slash = false;
-    for ch in pattern.chars() {
-        if ch == '/' {
-            if !prev_slash {
-                out.push('/');
-            }
-            prev_slash = true;
-        } else {
-            out.push(ch);
-            prev_slash = false;
-        }
-    }
-    out
-}
-
-fn compile_glob(pattern: &str, anchored: bool) -> Option<Regex> {
+fn compile_glob(pattern: &str) -> Option<Regex> {
     if pattern.is_empty() {
         return None;
     }
-    let body = glob_to_regex(pattern);
-    let rendered = if anchored || pattern.contains('/') {
-        body
-    } else {
-        body.replacen('^', "^(?:.*/)?", 1)
-    };
-    Regex::new(&rendered, false).ok()
+    Regex::new(&glob_to_regex(pattern), false).ok()
 }
 
 fn regex_escape_char(ch: char) -> String {
@@ -464,21 +352,5 @@ mod tests {
         assert!(exclude.matches("web/app.min.js"));
         assert!(exclude.matches("dist/bundle.js"));
         assert!(!exclude.matches("src/app.js"));
-    }
-
-    #[test]
-    fn gitignore_rules_respect_base_negation_and_dir_only() {
-        let root = IgnoreRules::parse("*.log\n!keep.log\nbuild/\n", "");
-        assert!(root.ignored("a.log", false));
-        assert!(!root.ignored("keep.log", false));
-        assert!(root.ignored("build", true));
-        assert!(
-            !root.ignored("build", false),
-            "dir-only rule skips files directly"
-        );
-        let nested = IgnoreRules::parse("/local.txt\n*.tmp\n", "src");
-        assert!(nested.ignored("src/local.txt", false));
-        assert!(!nested.ignored("local.txt", false));
-        assert!(nested.ignored("src/x.tmp", false));
     }
 }

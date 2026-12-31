@@ -145,6 +145,10 @@ fn tune_malloc() {
 
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
+    // Before anything opens files, for the window, the CLI and the daemons alike.
+    if let Err(err) = lumen_core::open_files::raise_limit() {
+        eprintln!("lumen: could not raise the open-file limit: {err}");
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Started by `ssh` to ask the running window for a passphrase or a confirmation.
     if let Some(code) = state::askpass_helper(&args) {
@@ -378,6 +382,15 @@ fn app_spec() -> AppSpec<State> {
         .window_translucent_at_launch(State::window_translucency_at_launch)
         .on_window_glass(State::set_window_glass_active)
         .on_window_glass_status(State::set_window_glass_status)
+        .on_startup_failure(|cause| {
+            (
+                lumen_i18n::tr("editor_files.gpu.title"),
+                lumen_i18n::tr_args(
+                    "editor_files.gpu.body",
+                    &[("cause", lumen_i18n::Arg::Str(cause))],
+                ),
+            )
+        })
         .on_tick(State::tick)
         .busy(State::wants_frames)
         .settle(State::settle_for_snapshot)

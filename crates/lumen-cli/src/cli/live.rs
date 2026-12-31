@@ -1,6 +1,7 @@
 //! Live and registry-backed commands: open windows, projects, notes, runs, sessions, browser
 //! and quitting the running app.
 
+use super::control::find;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -15,18 +16,6 @@ fn data_dir(dir: Option<&Path>) -> std::path::PathBuf {
 fn print_json(value: &Value) -> Result<(), CliError> {
     println!("{}", super::json_result(value)?);
     Ok(())
-}
-
-fn find(path: &[&str]) -> Result<&'static spec::Command, CliError> {
-    let owned: Vec<String> = path.iter().map(|word| (*word).to_owned()).collect();
-    spec::find(&owned)
-        .map(|(command, _)| command)
-        .ok_or_else(|| {
-            CliError::from(format!(
-                "internal: `{}` is missing from the command table",
-                path.join(" ")
-            ))
-        })
 }
 
 fn runtime_error(err: impl std::fmt::Display) -> CliError {

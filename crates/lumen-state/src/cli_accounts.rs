@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::State;
 use crate::status::StatusMessage;
 use crate::util::split_tokens;
+use lumen_core::fsutil::Loaded;
 use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// Index file in the data directory.
@@ -111,6 +112,8 @@ struct Watch {
 #[derive(Debug, Default)]
 pub(crate) struct CliAccountsState {
     loaded: bool,
+    /// The index on disk could not be read: nothing is written.
+    unreadable: bool,
     index: Index,
     sign_in: BTreeMap<String, SignIn>,
     watch: Option<Watch>,
@@ -191,10 +194,14 @@ impl State {
         }
         self.pages.cli_accounts.loaded = true;
         let path = self.host.data_dir.join(CLI_ACCOUNTS_FILE);
-        let mut index = crate::persist::read_capped_at(&path, MAX_BYTES)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Index>(&text).ok())
-            .unwrap_or_default();
+        let loaded = lumen_core::fsutil::load_store(&path, MAX_BYTES, |bytes| {
+            serde_json::from_slice::<Index>(bytes).ok()
+        });
+        self.pages.cli_accounts.unreadable = matches!(loaded, Loaded::Corrupt);
+        if self.pages.cli_accounts.unreadable {
+            self.cli_accounts_report_unreadable();
+        }
+        let mut index = loaded.or_default();
         index
             .accounts
             .retain(|account| CliKind::from_id(&account.cli).is_some() && valid_id(&account.id));
@@ -206,6 +213,30 @@ impl State {
         });
         self.pages.cli_accounts.index = index;
         self.cli_accounts_refresh();
+    }
+
+    /// An index that could not be read stays untouched: saving would forget its accounts, and
+    /// a new account could reuse the folder of one of them.
+    fn cli_accounts_report_unreadable(&mut self) {
+        let path = self.host.data_dir.join(CLI_ACCOUNTS_FILE);
+        self.status = StatusMessage::error(tr_args(
+            "settings_a.accounts.cli_unreadable",
+            &[("path", Arg::Str(&display_arg(&path.display())))],
+        ));
+    }
+
+    /// Whether the index may be written: it was readable at load and still is.
+    fn cli_accounts_writable(&mut self) -> bool {
+        let path = self.host.data_dir.join(CLI_ACCOUNTS_FILE);
+        let readable = |bytes: &[u8]| serde_json::from_slice::<Index>(bytes).ok();
+        self.pages.cli_accounts.unreadable |= matches!(
+            lumen_core::fsutil::load_store(&path, MAX_BYTES, readable),
+            Loaded::Corrupt
+        );
+        if self.pages.cli_accounts.unreadable {
+            self.cli_accounts_report_unreadable();
+        }
+        !self.pages.cli_accounts.unreadable
     }
 
     fn cli_accounts_refresh(&mut self) {
@@ -229,6 +260,9 @@ impl State {
             ));
             false
         };
+        if !self.cli_accounts_writable() {
+            return false;
+        }
         let Ok(text) = serde_json::to_string_pretty(&self.pages.cli_accounts.index) else {
             return fail(self, "serialize");
         };
@@ -354,6 +388,9 @@ impl State {
     /// Index a new account of `kind` with its own private folder: `(id, name, folder)`.
     fn cli_account_insert(&mut self, kind: CliKind) -> Option<(String, String, PathBuf)> {
         self.cli_accounts_ensure_loaded();
+        if !self.cli_accounts_writable() {
+            return None;
+        }
         let count = self
             .pages
             .cli_accounts

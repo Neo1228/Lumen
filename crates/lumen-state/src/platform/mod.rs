@@ -44,6 +44,8 @@ const TICK_EVERY: Duration = Duration::from_millis(100);
 
 pub(crate) struct PlatformState {
     pub(crate) ipc: Option<Server>,
+    /// Forwarded calls their workers have not finished.
+    pub(crate) ipc_workers: Vec<lumen_core::jobs::Job<ipc_calls::Served>>,
     pub(crate) telemetry: Telemetry,
     pub(crate) flow: UpdateFlow,
     pub(crate) crash_store: crash::Store,
@@ -75,6 +77,7 @@ impl PlatformState {
     pub(crate) fn new(data_dir: &Path) -> Self {
         Self {
             ipc: None,
+            ipc_workers: Vec::new(),
             telemetry: Telemetry::open(data_dir),
             flow: UpdateFlow::default(),
             crash_store: crash::Store::new(data_dir),

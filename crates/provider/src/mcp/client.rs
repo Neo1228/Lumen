@@ -3,11 +3,9 @@
 
 use super::error::McpError;
 use super::jsonrpc::RequestId;
+use crate::mcp::catalog::{Catalog, Offered};
 use crate::mcp::config::McpServerConfig;
-use crate::mcp::content::{
-    McpPrompt, McpResource, extract_prompt_messages, extract_resource_contents, parse_prompt,
-    parse_resource,
-};
+
 use crate::mcp::jsonrpc::{
     Incoming, MAX_MESSAGE_BYTES, SUPPORTED_VERSIONS, encode_line, extract_tool_result,
     initialize_params, initialized_notification, match_response, notification_message,
@@ -17,6 +15,7 @@ use crate::mcp::manager::{McpTool, parse_tool};
 use crate::mcp::modern::{self, Era, Freshness, Interaction, MODERN_VERSION, Session};
 use crate::mcp::pages::{self, Listing};
 use crate::mcp::redact::redact;
+use crate::mcp::skills;
 use serde_json::{Value, json};
 use std::io::{BufReader, Read, Write};
 use std::path::Path;
@@ -193,6 +192,10 @@ pub(super) struct McpClient {
     pub(super) offers_tools: bool,
     pub(super) offers_resources: bool,
     pub(super) offers_prompts: bool,
+    /// Prompts proper and the skills extension; either makes `offers_prompts`.
+    has_prompts: bool,
+    has_skills: bool,
+    skills: Vec<skills::Skill>,
     tools_dirty: bool,
     resources_dirty: bool,
     prompts_dirty: bool,
@@ -220,6 +223,7 @@ impl McpClient {
         for (key, value) in server_env(&config.env) {
             cmd.env(key, value);
         }
+        lumen_common::proc::turn_env::apply(&mut cmd);
         lumen_common::host::isolate(&mut cmd);
         cmd.current_dir(cwd)
             .stdin(Stdio::piped())
@@ -230,7 +234,13 @@ impl McpClient {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        let secrets: Vec<String> = config.env.values().cloned().collect();
+        let turn = lumen_common::proc::turn_env::current();
+        let secrets: Vec<String> = config
+            .env
+            .values()
+            .cloned()
+            .chain(turn.vars().map(|(_, value)| value.to_owned()))
+            .collect();
         let mut child = cmd.spawn().map_err(|err| {
             redact(
                 &format!("failed to spawn '{}': {err}", config.command),
@@ -286,6 +296,9 @@ impl McpClient {
             offers_tools: false,
             offers_resources: false,
             offers_prompts: false,
+            has_prompts: false,
+            has_skills: false,
+            skills: Vec::new(),
             tools_dirty: false,
             resources_dirty: false,
             prompts_dirty: false,
@@ -334,28 +347,6 @@ impl McpClient {
         self.protocol_version = MODERN_VERSION.to_string();
         let params = modern::with_meta(json!({}), json!({}));
         self.request("server/discover", params, timeout)
-    }
-
-    fn adopt_capabilities(&mut self, result: &Value) {
-        self.offers_tools = result
-            .pointer("/capabilities/tools")
-            .is_some_and(Value::is_object);
-        self.offers_resources = result
-            .pointer("/capabilities/resources")
-            .is_some_and(Value::is_object);
-        self.offers_prompts = result
-            .pointer("/capabilities/prompts")
-            .is_some_and(Value::is_object);
-    }
-
-    /// A list request: the answer is final.
-    fn list(&mut self, method: &str, params: Value) -> Result<Value, McpError> {
-        let params = self.addressed(params, json!({}));
-        let result = self.request(method, params, LIST_TIMEOUT)?;
-        if !self.is_modern() {
-            return Ok(result);
-        }
-        modern::complete(method, result)
     }
 
     /// `params` with the metadata a modern server wants on every request.
@@ -561,60 +552,34 @@ impl McpClient {
         extract_tool_result(&result)
             .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
     }
+}
 
-    pub(super) fn list_resources(&mut self) -> Result<Vec<McpResource>, McpError> {
-        let listed = pages::collect(
-            self,
-            Listing::RESOURCES,
-            Self::list,
-            |_, item| parse_resource(item),
-            |resource| &resource.uri,
-        )?;
-        if self.is_modern() {
-            self.resources_fresh.record(listed.ttl_ms);
+impl Catalog for McpClient {
+    fn catalog(&mut self) -> Offered<'_> {
+        Offered {
+            offers_tools: &mut self.offers_tools,
+            offers_resources: &mut self.offers_resources,
+            offers_prompts: &mut self.offers_prompts,
+            has_prompts: &mut self.has_prompts,
+            has_skills: &mut self.has_skills,
+            skills: &mut self.skills,
+            resources_fresh: &mut self.resources_fresh,
+            prompts_fresh: &mut self.prompts_fresh,
         }
-        Ok(listed.items)
     }
 
-    pub(super) fn read_resource(
-        &mut self,
-        uri: &str,
-        interaction: &mut Interaction<'_>,
-    ) -> Result<String, McpError> {
-        let params = crate::mcp::content::resources_read_params(uri);
-        let result = modern::drive(self, "resources/read", params, interaction)?;
-        extract_resource_contents(&result)
-            .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
-    }
-
-    pub(super) fn list_prompts(&mut self) -> Result<Vec<McpPrompt>, McpError> {
-        let listed = pages::collect(
-            self,
-            Listing::PROMPTS,
-            Self::list,
-            |_, item| parse_prompt(item),
-            |prompt| &prompt.name,
-        )?;
-        if self.is_modern() {
-            self.prompts_fresh.record(listed.ttl_ms);
+    /// A list request: the answer is final.
+    fn list(&mut self, method: &str, params: Value) -> Result<Value, McpError> {
+        let params = self.addressed(params, json!({}));
+        let result = self.request(method, params, LIST_TIMEOUT)?;
+        if !self.is_modern() {
+            return Ok(result);
         }
-        Ok(listed.items)
-    }
-
-    pub(super) fn get_prompt(
-        &mut self,
-        name: &str,
-        arguments: &std::collections::BTreeMap<String, String>,
-        interaction: &mut Interaction<'_>,
-    ) -> Result<String, McpError> {
-        let params = crate::mcp::content::prompts_get_params(name, arguments);
-        let result = modern::drive(self, "prompts/get", params, interaction)?;
-        extract_prompt_messages(&result)
-            .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
+        modern::complete(method, result)
     }
 
     /// Redact `text` with this server's configured secrets.
-    pub(super) fn redacted(&self, text: &str) -> String {
+    fn redacted(&self, text: &str) -> String {
         redact(text, &self.secrets)
     }
 }

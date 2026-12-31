@@ -2,6 +2,7 @@
 //! session's own folder without switching workspace or selecting the session, and what became
 //! of each request is published back to the phone.
 
+use lumen_common::paths::folder_name;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -55,13 +56,6 @@ fn load_homes(data_dir: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn folder_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.to_string_lossy().into_owned(),
-        |name| name.to_string_lossy().into_owned(),
-    )
-}
-
 impl State {
     fn session_homes(&self) -> &BTreeMap<String, String> {
         self.app
@@ -95,7 +89,7 @@ impl State {
     pub(crate) fn phone_workspaces(&self) -> Vec<serde_json::Value> {
         let mut seen: Vec<String> = vec![self.ws.cwd.to_string_lossy().into_owned()];
         for recent in &self.ws.recent_workspaces {
-            if !seen.contains(recent) {
+            if !seen.contains(recent) && !self.store.session_sync.adopted_recent.contains(recent) {
                 seen.push(recent.clone());
             }
         }

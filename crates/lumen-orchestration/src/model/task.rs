@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AcceptanceSpec, CriterionResult, Dispatch, DispatchStatus, GateSpec};
+use super::{
+    AcceptanceSpec, CriterionResult, Dispatch, DispatchStatus, GateRun, GateSpec, SpecVerifier,
+    TaskResult,
+};
 
 /// What a task is doing right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,8 +47,50 @@ impl TaskState {
     }
 }
 
-/// One node of the task graph.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
+/// Why a task waits, and until when if that is known. Without a time it waits for a person.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Blocked {
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+    /// Every task of the same agent program waits too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub program_wide: bool,
+}
+
+/// Said on a task the budget holds.
+pub const BUDGET_REACHED: &str = "the budget is reached: add to it for the run to go on";
+
+/// The name of a task's branch and folder: its id made safe for both, and a short hash of the
+/// exact id, so that ids which clean to the same text or differ only in case stay apart.
+#[must_use]
+pub fn task_name(id: &str) -> String {
+    let clean: String = id
+        .chars()
+        .take(48)
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let mut hash = lumen_common::hash::sha256_hex(id.as_bytes());
+    hash.truncate(8);
+    format!("{clean}-{hash}")
+}
+
+/// One node of the task graph.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Task {
     pub id: String,
     pub title: String,
@@ -57,6 +102,9 @@ pub struct Task {
     pub agent: String,
     #[serde(default)]
     pub gates: Vec<GateSpec>,
+    /// Who wrote the gate commands; see [`super::CommandOrigin`].
+    #[serde(default, skip_serializing_if = "super::CommandOrigin::is_person")]
+    pub command_origin: super::CommandOrigin,
     #[serde(default)]
     pub gate_index: u32,
     #[serde(default = "default_task_retries")]
@@ -89,6 +137,45 @@ pub struct Task {
     /// close the run.
     #[serde(default)]
     pub retried: bool,
+    /// The gate command running now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_run: Option<GateRun>,
+    /// What keeps the task from being dispatched that no retry changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<Blocked>,
+    /// What the last failed attempt is remembered by, for the next one's prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<String>,
+    /// No process starts for the task before this time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_before: Option<u64>,
+    /// Infrastructure failures in a row.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub infra_failures: u32,
+    /// Processes of the task that ended without a result.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub interruptions: u32,
+    /// Its gate failed and then passed on the same commit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flaky: bool,
+    /// The commit the task's worktree started from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_commit: Option<String>,
+    /// What the latest work of the task came to in git.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<TaskResult>,
+    /// Files in which the results this task builds on conflict.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<String>,
+    /// A person asked for the task's agent to resolve those conflicts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resolve_conflicts: bool,
+    /// Times the task was started again for mail that arrived while it ran.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mail_relaunches: u32,
+    /// Times an agent of the task was stopped at its share of the budget.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cap_stops: u32,
 }
 
 fn default_task_retries() -> u32 {
@@ -113,11 +200,23 @@ impl Task {
         }
     }
 
+    /// Whether the run's budget holds the task, before or after an agent was started for it.
+    #[must_use]
+    pub fn waits_for_budget(&self) -> bool {
+        self.error.as_deref() == Some(BUDGET_REACHED)
+            || self
+                .blocked
+                .as_ref()
+                .is_some_and(|blocked| blocked.reason == BUDGET_REACHED)
+    }
+
     /// The task waits for a person alone: no process works on it, so it takes no slot, cannot
     /// time out and survives a restart as it is.
     pub fn waits_for_person(&self) -> bool {
         self.state == TaskState::Review
-            && self.current_spec().is_some()
+            && self
+                .current_spec()
+                .is_some_and(|spec| spec.verify == SpecVerifier::Person)
             && self.active_dispatch().is_none()
     }
 

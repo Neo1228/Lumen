@@ -201,6 +201,9 @@ impl State {
             let unfinished = std::mem::take(&mut self.store.purge_in_flight);
             self.store.purge_requested.extend(unfinished);
         }
+        if !matches!(done, Written { .. }) {
+            self.store.session_sync.writing_shared = None;
+        }
         match done {
             Written {
                 main,
@@ -254,6 +257,9 @@ impl State {
                 if wrote {
                     let stamp = self.store_stamp();
                     self.mark_sessions_synced(stamp);
+                    if let Some(written) = self.store.session_sync.writing_shared.take() {
+                        self.store.session_sync.shared = written;
+                    }
                 }
                 self.store.save_backoff = Duration::ZERO;
                 if self.status.kind() == StatusKind::SaveFailed {
@@ -371,6 +377,7 @@ impl State {
             split_ratio: self.dock().root_ratio(),
             dock: Cow::Borrowed(self.dock()),
             split_diff: self.split_diff_record(),
+            split_editor: self.split_editor_record(),
             approval: Cow::Borrowed(self.chat.approval_mode.label()),
             focus: Cow::Borrowed(focus),
             viewer_path: Cow::Borrowed(viewer_path),
@@ -392,6 +399,7 @@ impl State {
             hide_turn_diffs: self.transcript.hide_turn_diffs,
             remote_schemas: self.code.remote_schemas,
             tool_models: self.models.chat_only_picked && self.models.provider == "opengateway",
+            extra: Cow::Borrowed(&self.store.extra),
         }
     }
 
@@ -533,6 +541,7 @@ impl State {
         }
         job.delta = Some(delta);
         if !self.store.session_only_writer {
+            self.store.session_sync.writing_shared = Some(shared::SharedFields::of(self));
             job.companion = self.encode_companion();
         }
         self.submit_write(job, asynchronous);

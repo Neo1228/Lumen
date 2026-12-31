@@ -535,6 +535,7 @@ fn a_conversation_resumed_from_history_is_an_agent_tab_in_its_own_folder() {
     state.set_agent_cli_status_for_test("claude", installed(&claude, "2.1.0"));
     state.agent_history_test_home(home);
     state.set_agent_history_source(lumen_agent_history::Source::Claude, true);
+    state.settle_background_jobs(std::time::Duration::from_secs(30));
     assert!(state.resume_agent_history_session(0));
     assert_eq!(
         state.ws.cwd,

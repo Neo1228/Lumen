@@ -1,8 +1,68 @@
 //! Event topics and the queries subscribers read.
 
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_platform::ipc::Call;
+
 use super::*;
 
-/// Resident set size of this process in bytes, from `/proc` (Linux) or `ps` (macOS/Unix).
+/// A forwarded call a worker answered, for the event published on the window thread.
+pub(crate) struct Served {
+    method: String,
+    ok: bool,
+    /// What the reply leaves the window thread to carry on.
+    after: Option<Box<After>>,
+}
+
+pub(crate) type After = dyn FnOnce(&mut State) + Send;
+
+/// Hand `call` to a worker, which computes the answer and replies.
+pub(super) fn serve_on_worker(
+    call: Call,
+    work: impl FnOnce() -> Reply + Send + 'static,
+) -> Job<Served> {
+    serve_then(call, move || (work(), None))
+}
+
+/// [`serve_on_worker`] for a change the window has to follow up on.
+pub(super) fn serve_then(
+    call: Call,
+    work: impl FnOnce() -> (Reply, Option<Box<After>>) + Send + 'static,
+) -> Job<Served> {
+    Job::spawn(move || {
+        let (reply, after) = work();
+        let served = Served {
+            method: call.method.clone(),
+            ok: reply.is_ok(),
+            after,
+        };
+        call.reply(reply);
+        served
+    })
+}
+
+/// What `diagnostics.memory` reads from the state; the process size is added by
+/// [`MemoryFacts::reply`].
+pub(super) struct MemoryFacts {
+    sessions: usize,
+    pending_approvals: usize,
+    pending_io: bool,
+}
+
+impl MemoryFacts {
+    /// Runs `ps` where `/proc` is missing, so the window thread never calls it: a forwarded
+    /// call runs this on a worker.
+    pub(super) fn reply(self) -> Reply {
+        Ok(json!({
+            "pid": std::process::id(),
+            "rss_bytes": process_rss_bytes(),
+            "sessions": self.sessions,
+            "pending_approvals": self.pending_approvals,
+            "pending_io": self.pending_io,
+            "version": env!("CARGO_PKG_VERSION"),
+        }))
+    }
+}
+
 /// Event topic for a mutating IPC method.
 pub(super) fn event_topic(method: &str) -> &'static str {
     let prefix = method.split('.').next().unwrap_or("");
@@ -29,7 +89,8 @@ pub(super) fn event_topic(method: &str) -> &'static str {
     }
 }
 
-pub(super) fn process_rss_bytes() -> u64 {
+/// Resident set size of this process in bytes, from `/proc` (Linux) or `ps` (macOS/Unix).
+fn process_rss_bytes() -> u64 {
     if let Ok(statm) = std::fs::read_to_string("/proc/self/statm")
         && let Some(pages) = statm
             .split_whitespace()
@@ -48,6 +109,7 @@ pub(super) fn process_rss_bytes() -> u64 {
     let Ok(mut child) = command.spawn() else {
         return 0;
     };
+    // Off the window thread: see `MemoryFacts::reply`.
     let captured = lumen_core::proc::capture(
         &mut child,
         lumen_core::proc::CaptureLimits {
@@ -64,6 +126,49 @@ pub(super) fn process_rss_bytes() -> u64 {
 }
 
 impl State {
+    pub(super) fn memory_facts(&self) -> MemoryFacts {
+        MemoryFacts {
+            sessions: self.chats.sessions.len(),
+            pending_approvals: self.pending_approvals().len(),
+            pending_io: self.has_pending_io(),
+        }
+    }
+
+    /// Publish the events of the calls whose workers have replied.
+    pub(crate) fn poll_ipc_workers(&mut self) -> bool {
+        let mut done = Vec::new();
+        self.app
+            .platform
+            .ipc_workers
+            .retain(|job| match job.poll() {
+                JobPoll::Pending => true,
+                JobPoll::Done(served) => {
+                    done.push(served);
+                    false
+                }
+                JobPoll::Lost => false,
+            });
+        let changed = !done.is_empty();
+        for served in &mut done {
+            if let Some(after) = served.after.take() {
+                after(self);
+            }
+        }
+        if let Some(server) = &self.app.platform.ipc {
+            for served in done {
+                server.publish(
+                    event_topic(&served.method),
+                    json!({
+                        "method": served.method,
+                        "ok": served.ok,
+                        "time": lumen_core::timeutil::now_secs(),
+                    }),
+                );
+            }
+        }
+        changed
+    }
+
     /// The read-only methods; `None` when `method` is not one of them.
     pub(super) fn ipc_query(&mut self, method: &str, params: &Value) -> Option<Reply> {
         Some(match method {

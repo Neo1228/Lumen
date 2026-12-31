@@ -187,6 +187,9 @@ pub struct AppSpec<S: 'static> {
     /// Headless command-line runs only: why the scene could not be built (a file that never
     /// opened). The run then fails instead of writing an image of the wrong screen.
     pub scene_failure: Option<fn(&S) -> Option<String>>,
+    /// Title and message, in the user's language, of the native alert shown when no graphics
+    /// setup works; the argument is the cause. Without it the alert is in English.
+    pub startup_failure: Option<fn(&str) -> (String, String)>,
 }
 
 /// Something the system asked a running app to open.
@@ -292,6 +295,7 @@ impl<S: 'static> AppSpec<S> {
             before_scene: None,
             after_scene: None,
             scene_failure: None,
+            startup_failure: None,
         }
     }
 
@@ -560,6 +564,12 @@ impl<S: 'static> AppSpec<S> {
         self
     }
 
+    /// Localize the graphics failure alert; see [`AppSpec::startup_failure`].
+    pub const fn on_startup_failure(mut self, text: fn(&str) -> (String, String)) -> Self {
+        self.startup_failure = Some(text);
+        self
+    }
+
     /// Callback for a file dropped on the window with the pointer position.
     pub const fn on_file_drop_at(
         mut self,
@@ -712,4 +722,5 @@ fn run_inner<S: 'static>(spec: &AppSpec<S>) -> Result<(), RunError> {
         return run_headless(spec, &options);
     }
     crate::window::run_window(spec, options.size, options.scene.as_deref())
+        .inspect_err(|error| crate::startup_alert::show(spec, error))
 }

@@ -430,3 +430,18 @@ fn an_untrusted_workspace_config_spawns_nothing_until_the_user_trusts_it() {
         changed.warnings
     );
 }
+
+#[test]
+fn a_servers_skill_is_listed_with_its_prompts_and_loaded_verified() {
+    let fx = Fixture::new("skills");
+    let mut manager = fx.manager(&[]);
+    let listed = manager.list_all_prompts();
+    assert!(
+        listed
+            .iter()
+            .any(|(_, prompt)| prompt.name == "skill-acme-refunds"),
+        "{listed:?}"
+    );
+    let text = manager.get_prompt("stub", "skill-acme-refunds", &BTreeMap::new());
+    assert!(text.is_ok_and(|text| text.contains("Ask for the order.")));
+}

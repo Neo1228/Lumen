@@ -2,6 +2,7 @@
 //! launches with, which CLI is the default, folder trust, chat resume, account switching and the
 //! pull request defaults. They live in `pane_prefs.json` beside `preferences.json`.
 
+use crate::persist::SharedSettings;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -89,10 +90,13 @@ impl PanePrefs {
         lumen_integrations::browser::set_shared_profile(self.browser_profile_new_tabs == 0);
     }
 
-    fn save(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-        lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
+    /// Hand the settings that live outside this record to their owners.
+    pub(crate) fn apply_runtime(&self, dir: &Path) {
+        lumen_provider::set_shared_processes(self.mcp_share_process);
+        lumen_provider::set_deferred_mcp_tools(self.mcp_defer_tools);
+        self.apply_browser_runtime();
+        self.apply_http_proxy();
+        self.sync_emulator_settings(dir);
     }
 
     /// The permission `agent` launches with.
@@ -140,6 +144,19 @@ pub fn valid_branch_template(text: &str) -> bool {
             && text.chars().all(|c| {
                 c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '{' | '}')
             }))
+}
+
+impl SharedSettings for PanePrefs {
+    const FILE: &'static str = FILE;
+    const MAX_BYTES: u64 = MAX_BYTES;
+
+    fn shared_file(&mut self) -> &mut lumen_core::fsutil::SharedFile {
+        &mut self.file
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        Self::parse(text)
+    }
 }
 
 #[cfg(test)]

@@ -134,6 +134,7 @@ impl State {
         let serial = self.chats.next_serial();
         let badge = (b'A' + ((serial % 26) as u8)) as char;
         let session = Session {
+            extra: Default::default(),
             id: fresh_session_id(serial),
             parent_id: None,
             title: NEW_SESSION_TITLE.into(),
@@ -178,6 +179,7 @@ impl State {
         let serial = self.chats.next_serial();
         let badge = (b'A' + ((serial % 26) as u8)) as char;
         let session = Session {
+            extra: Default::default(),
             id: fresh_session_id(serial),
             parent_id: None,
             title: NEW_SESSION_TITLE.into(),
@@ -222,6 +224,7 @@ impl State {
             .unwrap_or_else(|| format!("{} (fork)", shorten(&source.title, 48)));
         let fork_id = fresh_session_id(serial);
         let fork = Session {
+            extra: Default::default(),
             id: fork_id.clone(),
             parent_id: Some(source.id.clone()),
             title: new_title.clone(),
@@ -639,6 +642,7 @@ impl State {
 
     pub(crate) fn delete_current_now(&mut self, batch: bool) {
         self.stop_turn_here();
+        self.halt_goal_check(&self.active_session_id());
         let index = self.active_index();
         if self.chats.sessions.len() <= 1 {
             if let Some(kept) = self.active_session().cloned()

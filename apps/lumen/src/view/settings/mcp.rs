@@ -6,7 +6,6 @@ use crate::view::i18n::{lang, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
     action_button, action_button_width, muted_line, named_button, status_word, status_word_width,
-    text_field,
 };
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};

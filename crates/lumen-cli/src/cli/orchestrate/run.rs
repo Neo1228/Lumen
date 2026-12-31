@@ -1,5 +1,7 @@
 //! Starting and driving a run.
 
+use lumen_orchestration::actor::PROOF_VAR;
+
 use super::*;
 
 /// Call one IPC method when the desktop app is running; `None` when no app answers.
@@ -7,6 +9,13 @@ pub(crate) fn live(dir: &Path, method: &str, params: Value) -> Result<Option<Val
     let Ok(mut client) = Client::connect(dir) else {
         return Ok(None);
     };
+    let mut params = params;
+    // The app answers for an agent as an agent.
+    if let Ok(proof) = lumen_common::proc::login_env::var(PROOF_VAR)
+        && !proof.is_empty()
+    {
+        params["proof"] = json!(proof);
+    }
     client
         .call(method, params)
         .map(Some)
@@ -106,6 +115,8 @@ pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result
         "recover" => cmd_recover(rest, &dir),
         "wait" => cmd_wait(rest, &dir),
         "config" => cmd_config(rest, &dir),
+        "budget" => cmd_budget(rest, &dir),
+        "trust" => cmd_trust(rest, &dir),
         "serve" => cmd_serve(rest, &dir),
         "api" => cmd_api(rest, &dir),
         "mcp" => cmd_mcp(&dir),
@@ -240,7 +251,7 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         "--parent-run",
         "--parent-task",
     ];
-    let switches = ["--json", "--recover", "--no-recover"];
+    let switches = ["--json", "--recover", "--no-recover", plan_commands::ALLOW];
     let args = Args::parse(rest, &valued, &switches)?;
     let goal = args
         .value("--goal")
@@ -261,7 +272,8 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
                 .ok()
                 .and_then(|raw| raw.parse::<u32>().ok())
                 .unwrap_or(0);
-            parent.saturating_add(1)
+            // An agent's depth is already one deeper than its run.
+            parent
         }
     };
     let goal_text = if goal.trim().is_empty() {
@@ -269,6 +281,7 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
     } else {
         goal.to_owned()
     };
+    let actor = permit(dir, None, Action::Start)?;
     // The desktop app runs in its own folder, so the request names this one.
     let mut live_params =
         json!({ "goal": goal_text, "depth": depth, "workspace": cwd.to_string_lossy() });
@@ -287,7 +300,16 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         let started = live_run(value)?;
         let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
         let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
-        let run = if drive {
+        // The app holds them: only its window can say yes.
+        let held = !started.unapproved_commands().is_empty();
+        let how = if plan_file.is_some() {
+            "the running app cannot know the plan file is yours: look at the Lumen window and \
+             approve them there"
+        } else {
+            "approve them in the Lumen window"
+        };
+        plan_commands::say_waiting(&started, how);
+        let run = if drive && !held {
             let recover = !args.switch("--no-recover");
             drive_live(dir, &started.meta.id, timeout, poll, recover)?
         } else {
@@ -304,6 +326,10 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         return Ok(if run.state == RunState::Failed { 1 } else { 0 });
     }
     let mut orchestrator = Orchestrator::open(dir);
+    if let Actor::Agent(agent) = &actor {
+        orchestrator.nest_under(agent.clone());
+        orchestrator.on_an_agents_behalf();
+    }
     let run = orchestrator
         .start(
             &goal_text,
@@ -314,7 +340,11 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         )
         .map_err(runtime)?;
     let run_id = run.meta.id.clone();
-    let run = if drive {
+    let allow = args.switch(plan_commands::ALLOW);
+    let may_start =
+        plan_commands::allow_commands(&mut orchestrator, &run_id, &actor, allow, drive)?;
+    let run = if drive && may_start {
+        permit(dir, Some(&run_id), Action::Drive)?;
         let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
         let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
         let recover = !args.switch("--no-recover");
@@ -332,7 +362,11 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
             println!("{}", task_line(task));
         }
     }
-    Ok(if run.state == RunState::Failed { 1 } else { 0 })
+    Ok(match run.state {
+        RunState::Failed => 1,
+        _ if drive && !may_start => 2,
+        _ => 0,
+    })
 }
 
 pub(crate) fn parse_u64(value: Option<&str>, default: u64, flag: &str) -> Result<u64, CliError> {
@@ -376,6 +410,7 @@ pub(crate) fn cmd_add_task(rest: &[String], dir: &Path) -> Result<i32, CliError>
     let args = Args::parse(rest, &valued, &["--json"])?;
     let run_id = args.required("--run")?;
     let spec = task_spec_from_args(&args)?;
+    let actor = permit(dir, Some(run_id), Action::Change)?;
     let live_params = json!({
         "run": run_id,
         "spec": serde_json::to_value(&spec).map_err(runtime)?,
@@ -391,6 +426,10 @@ pub(crate) fn cmd_add_task(rest: &[String], dir: &Path) -> Result<i32, CliError>
         return Ok(0);
     }
     let mut orchestrator = Orchestrator::open(dir);
+    if let Actor::Agent(agent) = actor {
+        orchestrator.nest_under(agent);
+        orchestrator.on_an_agents_behalf();
+    }
     let task = orchestrator.add_task(run_id, spec).map_err(runtime)?;
     if args.json() {
         print_json(&json!(task))?;

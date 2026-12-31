@@ -6,7 +6,8 @@
 //! every payload. Without a key the hashes still come over HTTPS from the release source, which
 //! the UI labels "checksum only": such a release is shown but [`prepare`] refuses to download
 //! it unless the user opted in to unsigned updates. A release without any hash is never
-//! downloaded. A build that embeds a release key ignores any key from settings.
+//! downloaded. A build that embeds a release key ignores any key from settings, and the
+//! opt-in too.
 
 pub mod channel;
 pub mod download;
@@ -162,11 +163,16 @@ pub struct Prepared {
     pub assurance: Assurance,
 }
 
-/// Refuse a release whose hashes are not covered by a signature, unless the user opted in.
+/// Refuse a release whose hashes are not covered by a signature, unless the user opted in and
+/// the build embeds no release key (`updates.json` must not be able to weaken a keyed build).
 pub fn require_trusted(release: &Release, allow_unsigned: bool) -> Result<()> {
+    require_trusted_with(BUILTIN_PUBLIC_KEY, release, allow_unsigned)
+}
+
+fn require_trusted_with(builtin: &str, release: &Release, allow_unsigned: bool) -> Result<()> {
     match release.assurance {
         Assurance::Signed => Ok(()),
-        Assurance::Checksum if allow_unsigned => Ok(()),
+        Assurance::Checksum if allow_unsigned && builtin.trim().is_empty() => Ok(()),
         Assurance::Checksum => Err(PlatformError::Verify(
             "the release is not signed with a trusted key, refusing to install it".to_owned(),
         )),
@@ -177,7 +183,7 @@ pub fn require_trusted(release: &Release, allow_unsigned: bool) -> Result<()> {
 }
 
 /// Download, verify and unpack the payload of `release` for `target`. A release that is not
-/// signed is refused unless `allow_unsigned` is set.
+/// signed is refused unless [`require_trusted`] accepts the opt-in.
 pub fn prepare(
     data_dir: &Path,
     release: &Release,

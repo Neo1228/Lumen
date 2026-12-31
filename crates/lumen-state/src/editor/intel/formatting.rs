@@ -1,5 +1,7 @@
 //! Language-server formatting requests and the fallback to the external formatter.
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 
 use lumen_editor::lsp::Kind;
@@ -20,7 +22,7 @@ impl State {
     /// `/lsp format`.
     pub(crate) fn lsp_format_command(&mut self) {
         if self.lsp_require("formatting", |c| c.formatting).is_some() {
-            self.lsp_format(None);
+            self.start_format_job(None);
         }
     }
 
@@ -36,6 +38,7 @@ impl State {
             session.request(Kind::Format, &path, 0, options, token);
         }
         self.code.tools.lsp_format_wait = Some(FormatWait {
+            target: path,
             token,
             save_after,
             deadline: self.store.clock.now() + FORMAT_WAIT,
@@ -45,33 +48,55 @@ impl State {
 
     /// The server did not answer in time: carry on with the external formatter.
     pub(crate) fn poll_lsp_format_deadline(&mut self) -> bool {
-        let Some(wait) = self.code.tools.lsp_format_wait else {
+        let now = self.store.clock.now();
+        let Some(wait) = self
+            .code
+            .tools
+            .lsp_format_wait
+            .take_if(|wait| now >= wait.deadline)
+        else {
             return false;
         };
-        if self.store.clock.now() < wait.deadline {
-            return false;
-        }
-        self.code.tools.lsp_format_wait = None;
         if let Some(session) = self.code.tools.lsp.as_mut() {
             session.cancel_kind(Kind::Format);
         }
         self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.the_language_server_did_not_answer_formatting_using_the_d0e3f97",
         ));
-        self.start_external_format(wait.save_after);
+        self.format_externally_after(&wait.target, wait.save_after);
         true
+    }
+
+    /// The server could not format `target`: the external formatter takes over, unless another
+    /// buffer is in front by now.
+    pub(super) fn format_externally_after(&mut self, target: &Path, save_after: Option<bool>) {
+        if self.editor_abs_path().as_deref() == Some(target) {
+            self.start_external_format(save_after);
+        } else if let Some(force) = save_after {
+            self.save_unformatted(target, force);
+        }
     }
 
     pub(super) fn finish_lsp_format(&mut self, token: u64, value: &Value) {
         let Some(wait) = self.code.tools.lsp_format_wait.take() else {
             return;
         };
+        if self.editor_abs_path().as_deref() != Some(wait.target.as_path()) {
+            if let Some(force) = wait.save_after {
+                self.save_unformatted(&wait.target, force);
+            }
+            return;
+        }
         if wait.token != token || token != self.rev_token() {
-            self.status = StatusMessage::from(if wait.save_after.is_some() {
-                lumen_i18n::tr("state.msg.save_cancelled_buffer_changed_while_formatting")
+            self.status = if wait.save_after.is_some() {
+                StatusMessage::error(lumen_i18n::tr(
+                    "state.msg.save_cancelled_buffer_changed_while_formatting",
+                ))
             } else {
-                lumen_i18n::tr("state.msg.lsp_format_discarded_buffer_changed")
-            });
+                StatusMessage::info(lumen_i18n::tr(
+                    "state.msg.lsp_format_discarded_buffer_changed",
+                ))
+            };
             return;
         }
         let edits: Vec<TextEdit> = value
@@ -98,7 +123,7 @@ impl State {
                         "state.msg.lsp_format_failed_err",
                         &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ));
-                    self.start_external_format(wait.save_after);
+                    self.format_externally_after(&wait.target, wait.save_after);
                     return;
                 }
             }

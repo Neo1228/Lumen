@@ -397,6 +397,13 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
         summary: "List the computer-use actions the settings allow",
     },
     Command {
+        path: &["computer", "stop"],
+        aliases: &[],
+        positional: "",
+        flags: &[],
+        summary: "Stop computer use in every agent until it is released in Settings",
+    },
+    Command {
         path: &["computer", "screenshot"],
         aliases: &[],
         positional: "",

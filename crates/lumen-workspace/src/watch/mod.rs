@@ -1,12 +1,12 @@
-//! Stat-based polling watcher for the workspace tree.
+//! Workspace change watching: system notifications (`native`), with a stat-based poller where
+//! there are none.
 //!
 //! Every tick stats what the app shows (visible tree rows and open files) and the repository's
 //! own state files, then a bounded slice of the rest of the workspace: directories whose mtime
 //! changed are re-listed (cheap add/remove detection) and known files are stat-checked
 //! round-robin for content edits. Work is capped per tick so a large repository never blocks the
 //! UI thread, and a forced rescan recovers from missed events. Uses only `std::fs` metadata, so
-//! it behaves the same on macOS, Linux and Windows with no extra dependency; the platform
-//! change APIs (`FSEvents`, inotify, `ReadDirectoryChangesW`) need one, or `unsafe`.
+//! it behaves the same on macOS, Linux and Windows and on network drives.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::ffi::OsString;
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
+mod native;
 mod poll;
 mod refs;
 mod thread;
@@ -625,3 +626,6 @@ mod thread_tests {
         assert_eq!(watcher.root(), root.as_path());
     }
 }
+
+#[cfg(test)]
+mod native_tests;

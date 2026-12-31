@@ -15,6 +15,7 @@
 mod error;
 pub use error::WorkspaceError;
 pub mod automations;
+mod build_cache;
 pub mod clipboard_files;
 pub mod command_binding;
 pub mod content_pins;
@@ -34,6 +35,7 @@ pub mod repo_config;
 pub mod search;
 pub mod skills;
 pub mod task_group;
+pub mod testing;
 pub mod tool_pipeline;
 pub mod watch;
 pub mod worktree;

@@ -1,6 +1,76 @@
 //! Default model, permission and reasoning of new chats.
 
 use super::*;
+use crate::view::settings::rows::settings_switch_row_ex;
+
+/// The sandbox choices; running unasked inside it is offered only where it can be enforced.
+fn sandbox_choices(state: &State) -> Vec<(&'static str, &'static str, (Level, bool))> {
+    let mut choices = vec![
+        ("chat_agents.sandbox.off", "off", (Level::Off, false)),
+        (
+            "chat_agents.sandbox.workspace",
+            "workspace",
+            (Level::Workspace, false),
+        ),
+        (
+            "chat_agents.sandbox.offline",
+            "offline",
+            (Level::Offline, false),
+        ),
+    ];
+    if state.command_sandbox_offers_leave() {
+        choices.push(("chat_agents.sandbox.leave", "leave", (Level::Offline, true)));
+    }
+    choices
+}
+
+/// The command sandbox and, where it applies, the hosts it still reaches.
+fn sandbox_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = Vec::new();
+    rows.push(anchored(
+        state,
+        kp,
+        "command-sandbox",
+        settings_toggle_row(
+            state,
+            cols,
+            "chat_agents.sandbox.title",
+            state.command_sandbox_explanation(),
+            &choice_options(state.command_sandbox_choice(), &sandbox_choices(state)),
+            kp,
+            State::set_command_sandbox_choice,
+        ),
+    ));
+    if state.command_sandbox_takes_hosts() {
+        rows.push(anchored(
+            state,
+            kp,
+            "command-sandbox-hosts",
+            settings_action_row(
+                cols,
+                "chat_agents.sandbox.hosts",
+                "chat_agents.sandbox.hosts_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::SandboxHosts,
+                        "crates.io, *.github.com", // i18n-ignore
+                        232.0_f32.min(cols.content_w - 8.0),
+                    ),
+                    action_button(
+                        state,
+                        kp,
+                        "sandbox.hosts.save",
+                        "settings.save",
+                        State::save_sandbox_hosts,
+                    ),
+                ],
+            ),
+        ));
+    }
+    rows
+}
 
 /// Model, reasoning effort, mode and approval policy for new chats.
 pub(in super::super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -174,29 +244,21 @@ pub(in super::super) fn chat_defaults_rows(state: &State, cols: SettingsCols, kp
             State::set_keepawake_mode,
         ),
     ));
+    rows.extend(sandbox_rows(state, cols, kp));
     rows.push(anchored(
         state,
         kp,
-        "command-sandbox",
-        settings_toggle_row(
+        "web-search",
+        settings_switch_row_ex(
             state,
             cols,
-            "chat_agents.sandbox.title",
-            state.command_sandbox_explanation(),
-            &choice_options(
-                state.command_sandbox_level(),
-                &[
-                    ("chat_agents.sandbox.off", "off", Level::Off),
-                    (
-                        "chat_agents.sandbox.workspace",
-                        "workspace",
-                        Level::Workspace,
-                    ),
-                    ("chat_agents.sandbox.offline", "offline", Level::Offline),
-                ],
-            ),
-            kp,
-            State::set_command_sandbox_level,
+            None,
+            "chat_agents.web_search.title",
+            "chat_agents.web_search.desc",
+            state.web_search_on(),
+            &format!("{kp}settings.web-search"),
+            state.web_search_locked(),
+            State::set_web_search,
         ),
     ));
     rows.push(anchored(

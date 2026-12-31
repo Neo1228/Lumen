@@ -136,7 +136,7 @@ Settings → **Usage & history** reads local session stores from Claude Code, Co
 | Continue a chat in a terminal | **Continue in Terminal** in the menu of a chat tab resumes the chat's Claude Code or Codex session id in a terminal tab |
 | Continue a terminal session in a chat | **Continue in Chat** in the menu of an agent terminal opens a chat with the transcript, bound to the same session id. The terminal keeps running |
 | Copy resume command | **Copy** puts the shell-quoted command on the clipboard |
-| Full-text search | Session titles and message text are indexed into `<data dir>/agent-index/index.json` (bounded postings map, mode 0600); `State::set_agent_history_query` refreshes ranked hits |
+| Full-text search | Finds sessions that hold every word you type, inside longer words too, so `빌드` finds `빌드가`. Matches in the title come first, then the newest. The index is `<data dir>/agent-index/index.db` (SQLite, mode 0600); of a very long session it holds the beginning and the end |
 | Token usage and cost | Enabled sources roll up tokens (input, output, cache read, cache write), active days, cache share and estimated cost per model from the built-in Claude and Codex price tables; models without a price are listed as unpriced |
 
 Usage preferences live in `<data dir>/agent-history.json` (mode 0600). Token scan checkpoints are cached in `<data dir>/usage-cache/usage.json`; rate-limit readings are cached in `<data dir>/usage-cache/rate-limits.json` (mode 0600). Both settings and caches can be deleted at any time; the next scan rebuilds them.

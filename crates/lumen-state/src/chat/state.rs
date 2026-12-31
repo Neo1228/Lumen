@@ -295,6 +295,8 @@ impl State {
             Some((_, system)) => system.clone(),
             None => self.folder_system_prompt(&cwd, mode, phone),
         };
+        // The prompt may inline files, and the agent reads them from disk.
+        let after_save = self.save_before_turn(&cwd);
         let content = sent_prompt(&raw, &cwd);
         // Images have no text estimate; reserve a conservative allowance.
         let sent = estimate_tokens_for_model(&provider, &model, &content)
@@ -353,9 +355,16 @@ impl State {
             agent_session,
             side: false,
             diagnostics: Some(self.diagnostics_hook()),
+            env: Default::default(),
         };
         self.hold_agent_turn(&session_id, &request, placeholder_index);
-        let extras = self.turn_extras(session_index, &request.provider, content, context.spills);
+        let mut extras =
+            self.turn_extras(session_index, &request.provider, content, context.spills);
+        if after_save.is_some() {
+            // Mentioned files are read again on the worker, after the save has landed.
+            extras.content = None;
+            extras.after_save = after_save;
+        }
         let prep = TurnPrep {
             models: self.turn_started(&session_id, &raw, &request.provider, &request.model),
             base_system,
@@ -453,6 +462,7 @@ impl State {
                 .unwrap_or_default(),
             content: Some(content),
             spills,
+            after_save: None,
         }
     }
 

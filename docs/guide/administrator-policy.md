@@ -57,6 +57,7 @@ The file is JSON, at most 256 KiB. Only `version` is required. A key that is abs
     { "name": "docs", "url": "https://docs.corp.internal/mcp" }
   ],
   "companion": false,
+  "webSearch": false,
   "remoteHosts": ["build.corp.internal", "*.dev.corp.internal"],
   "updateChannel": "stable"
 }
@@ -71,6 +72,7 @@ The file is JSON, at most 256 KiB. Only `version` is required. A key that is abs
 | `baseUrls` | Where model, dictation and token-count requests may go. Scheme, host and port must match; the path must be the listed one or under it. `*.` matches subdomains. |
 | `mcpServers` | Servers that may start. Name and `command` with `args`, or name and `url`, must all match. `[]` allows none. |
 | `companion` | `false` turns the phone companion off. |
+| `webSearch` | `false` stops the built-in agent from using a provider's web search. |
 | `remoteHosts` | Hosts Lumen may reach with `ssh`. `*.` matches subdomains. `[]` allows none. |
 | `updateChannel` | The only channel Lumen checks: `stable` or `beta`. |
 

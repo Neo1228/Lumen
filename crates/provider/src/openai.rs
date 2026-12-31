@@ -2,17 +2,18 @@
 
 pub(crate) mod responses;
 
-use std::io::BufReader;
+use crate::wire::push_cut_text;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{emit_response_headers, is_success, send_json, status_error};
+use crate::http::{cut_stream, emit_response_headers, exchange, is_success, parse_event};
 use crate::model_table::{ModelPricing, model_info};
+use crate::native::{Answer, Reply, Transport, Wire, drive};
 use crate::openai_compat::cost_with_cache_write;
-use crate::sse::{SseReader, parse_sse_payload};
+use crate::sse::parse_sse_payload;
 use crate::types::{ChatEvent, ChatRequest, ProviderError};
-use crate::wire::messages_json;
+use crate::wire::{Stop, messages_json, stop_of};
 
 pub(crate) const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -82,30 +83,153 @@ pub(crate) fn send_opengateway(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
-    check_cancel(request, emit)?;
-    match stream_completion(agent, base, key, request, emit) {
-        Err(ProviderError::Cancelled) => cancelled(emit),
-        Err(err) => fail(emit, err),
-        Ok(()) => Ok(()),
+    let transport = Transport {
+        agent: agent.clone(),
+        base: base.to_owned(),
+        key: key.to_owned(),
+        open: Plain::open,
+    };
+    drive(&transport, request, emit)
+}
+
+/// Chat completions without tools: one reply, which the agent loop retries and continues.
+struct Plain<'a> {
+    transport: Transport,
+    request: &'a ChatRequest,
+    messages: Vec<Value>,
+    responses: bool,
+}
+
+impl Plain<'_> {
+    fn open<'a>(
+        transport: Transport,
+        request: &'a ChatRequest,
+        _root: &Path,
+    ) -> Box<dyn Wire + 'a> {
+        let mut messages = messages_json(&request.system, &request.messages);
+        let responses =
+            responses::applies(&request.provider, &transport.base, &request.model, false);
+        if !responses {
+            responses::strip_items(&mut messages);
+        }
+        Box::new(Plain {
+            transport,
+            request,
+            messages,
+            responses,
+        })
     }
 }
 
-fn stream_completion(
+impl Wire for Plain<'_> {
+    fn agentic(&self) -> bool {
+        false
+    }
+
+    fn limits_provider(&self) -> &'static str {
+        crate::NATIVE_ID
+    }
+
+    fn history(&mut self) -> &mut Vec<Value> {
+        &mut self.messages
+    }
+
+    fn prepare(&mut self, _tools: Vec<Value>) {}
+
+    fn prefix(&self) -> Option<(&Value, &[Value])> {
+        Some((&Value::Null, &self.messages))
+    }
+
+    fn send(
+        &mut self,
+        _turn: usize,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<Reply, ProviderError> {
+        let Transport {
+            agent, base, key, ..
+        } = &self.transport;
+        let mut text = String::new();
+        let mut outcome = if self.responses {
+            respond(
+                agent,
+                base,
+                key,
+                self.request,
+                &self.messages,
+                &mut text,
+                emit,
+            )
+        } else {
+            chat_round(
+                agent,
+                base,
+                key,
+                self.request,
+                &self.messages,
+                &mut text,
+                emit,
+            )
+        };
+        if let Err(error) = &outcome
+            && self.responses
+            && text.is_empty()
+            && responses::note_missing(base, &self.request.model, error)
+        {
+            self.responses = false;
+            responses::strip_items(&mut self.messages);
+            outcome = chat_round(
+                agent,
+                base,
+                key,
+                self.request,
+                &self.messages,
+                &mut text,
+                emit,
+            );
+        }
+        Ok(Reply {
+            stop: outcome?,
+            text,
+            calls: Vec::new(),
+            used: None,
+            echo: Value::Null,
+        })
+    }
+
+    fn explain(&self, error: ProviderError) -> ProviderError {
+        responses::explain(&self.transport.base, &self.request.model, error)
+    }
+
+    /// With nothing shown, the caller's key and base rotation asks again.
+    fn rotates(&self) -> bool {
+        true
+    }
+
+    fn push_cut(&mut self, text: &str) {
+        push_cut_text(&mut self.messages, text);
+    }
+
+    // A wire without tools has no stop checks and no calls.
+    fn push_feedback(&mut self, _reply: Reply, _feedback: String) {}
+
+    fn push_calls(&mut self, _reply: &Reply) {}
+
+    fn push_results(&mut self, _answers: Vec<Answer>) {}
+
+    fn after_round(&mut self, _start: usize) {}
+}
+
+/// One chat completions request; what it shows is also collected in `text`.
+fn chat_round(
     agent: &ureq::Agent,
     base: &str,
     key: &str,
     request: &ChatRequest,
+    messages: &[Value],
+    text: &mut String,
     emit: &mut dyn FnMut(ChatEvent),
-) -> Result<(), ProviderError> {
+) -> Result<Stop, ProviderError> {
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
-    let mut messages = messages_json(&request.system, &request.messages);
-    if responses::applies(&request.provider, base, &request.model, false) {
-        match respond(agent, base, key, request, &messages, emit) {
-            Err(error) if responses::note_missing(base, &request.model, &error) => {}
-            answered => return answered,
-        }
-    }
-    responses::strip_items(&mut messages);
     let mut body = json!({
         "model": request.model,
         "messages": messages,
@@ -115,43 +239,65 @@ fn stream_completion(
     if let Some(effort) = crate::openai_compat::reasoning_effort(request) {
         body["reasoning_effort"] = json!(effort);
     }
-    if let Some(prefix) = crate::prefix::PrefixWatch::new(request) {
-        let wire = body["messages"].as_array().map_or(&[][..], Vec::as_slice);
-        prefix.observe(request, &Value::Null, wire, emit);
-    }
     let builder = agent
         .post(&url)
         .header("Authorization", &format!("Bearer {key}"))
         .header("Content-Type", "application/json")
         .header("Accept", "text/event-stream");
-    let mut resp = send_json(builder, &body)?;
-    emit_response_headers(resp.headers(), emit);
-    let status = resp.status().as_u16();
-    if !is_success(status) {
-        let error = status_error(&mut resp, status);
-        return Err(responses::explain(base, &request.model, error));
+    let mut resp = exchange(
+        builder,
+        &body,
+        &request.cancel,
+        MAX_RESPONSE_BYTES as u64,
+        None,
+    )?;
+    emit_response_headers(&resp.headers, emit);
+    if !is_success(resp.status) {
+        return Err(resp.failure());
     }
     let mut state = StreamState {
         pricing: model_info(&request.provider, &request.model).pricing,
         ..StreamState::default()
     };
-    let mut events = SseReader::new(BufReader::new(resp.body_mut().as_reader()));
-    while let Some(payload) = events.next_payload()? {
-        if is_cancelled(request) {
-            return Err(ProviderError::Cancelled);
+    let mut reason = None;
+    let ended = loop {
+        let payload = match resp.next() {
+            Ok(Some(payload)) => payload,
+            Ok(None) => break Ok(()),
+            Err(error) => break Err(error),
+        };
+        if let Some(found) = finish_reason_of(&payload) {
+            reason = Some(found);
         }
-        if process_sse_payload(payload, &mut state, emit)? {
-            break;
+        // Half an event is what a dropped connection leaves.
+        if !payload.ends_with(['}', ']'])
+            && let Err(error @ ProviderError::StreamRead(_)) = parse_event(&payload)
+        {
+            break Err(error);
         }
+        match process_sse_payload(&payload, &mut state, emit) {
+            Ok(false) => {}
+            Ok(true) => break Ok(()),
+            Err(error) => break Err(error),
+        }
+    };
+    text.push_str(&state.text);
+    ended?;
+    if !state.done && reason.is_none() {
+        return Err(cut_stream("stream ended before the answer was complete"));
     }
-    if is_cancelled(request) {
-        return Err(ProviderError::Cancelled);
+    Ok(stop_of(reason.as_deref()))
+}
+
+/// The finish reason of one chunk; most chunks carry none and are not parsed again.
+fn finish_reason_of(payload: &str) -> Option<String> {
+    if !payload.contains("\"finish_reason\"") {
+        return None;
     }
-    if !state.done {
-        emit(ChatEvent::Status("stream ended without [DONE]".to_string()));
-    }
-    emit(ChatEvent::Done { text: state.text });
-    Ok(())
+    let chunk: Value = serde_json::from_str(payload).ok()?;
+    chunk["choices"][0]["finish_reason"]
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// The same turn without tools, for a model served only by `/responses`.
@@ -161,13 +307,10 @@ fn respond(
     key: &str,
     request: &ChatRequest,
     messages: &[Value],
+    text: &mut String,
     emit: &mut dyn FnMut(ChatEvent),
-) -> Result<(), ProviderError> {
-    if let Some(prefix) = crate::prefix::PrefixWatch::new(request) {
-        prefix.observe(request, &Value::Null, messages, emit);
-    }
+) -> Result<Stop, ProviderError> {
     let mut headers = None;
-    let mut text = String::new();
     let (answer, streamed) = responses::post(
         responses::Target {
             agent,
@@ -181,6 +324,7 @@ fn respond(
             tools: None,
             prompt_cache_key: None,
             reasoning_effort: crate::openai_compat::reasoning_effort(request),
+            web_search: false,
         },
         &mut headers,
         &mut |piece| {
@@ -192,7 +336,7 @@ fn respond(
         emit(ChatEvent::ResponseHeaders(headers));
     }
     if !streamed {
-        text = crate::wire::content_text(answer.pointer("/choices/0/message/content"));
+        *text = crate::wire::content_text(answer.pointer("/choices/0/message/content"));
         if !text.is_empty() {
             emit(ChatEvent::Delta(text.clone()));
         }
@@ -213,11 +357,13 @@ fn respond(
             cost_usd: cost_with_cache_write(pricing, &numbers, usage),
         });
     }
-    if let Some(status) = responses::early_stop(&answer) {
+    let stop = stop_of(responses::finish_reason(&answer));
+    if stop == Stop::Complete
+        && let Some(status) = responses::early_stop(&answer)
+    {
         emit(ChatEvent::Status(status));
     }
-    emit(ChatEvent::Done { text });
-    Ok(())
+    Ok(stop)
 }
 
 #[cfg(test)]

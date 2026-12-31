@@ -8,6 +8,7 @@ mod actions;
 mod app_roles;
 mod hierarchy;
 mod incremental;
+mod lines;
 mod roles;
 mod signature;
 mod statics;

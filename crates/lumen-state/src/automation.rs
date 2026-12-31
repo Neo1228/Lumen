@@ -1,6 +1,8 @@
 //! Automations: scheduling, running and the /automations command.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::timeutil::now_secs;
@@ -15,6 +17,8 @@ use crate::workspaces::AgentMarkState;
 const INFLIGHT_IDLE_GIVE_UP_SECS: u64 = 600;
 /// How long any launched run stays watched.
 const INFLIGHT_MAX_SECS: u64 = 24 * 3600;
+/// A CLI agent that printed this recently is still working (the workspace cards' rule).
+const TERMINAL_QUIET: Duration = Duration::from_secs(4);
 
 /// A launched automation run the state watches until its agent finishes.
 #[derive(Clone, Debug)]
@@ -25,6 +29,8 @@ pub(crate) struct InflightRun {
     workspace: String,
     /// The agent was seen working (or waiting), so a later quiet means it finished.
     saw_activity: bool,
+    /// The terminal process of a CLI agent run.
+    process: Option<u32>,
 }
 
 impl State {
@@ -174,8 +180,12 @@ impl State {
         )?;
         let mut run = run;
         if run.status == RunStatus::Dispatching {
+            let mut process = None;
             let (status, detail) = match self.dispatch_automation_run(automation, &run) {
-                Ok(()) => (RunStatus::Dispatched, run.detail.clone()),
+                Ok(launched) => {
+                    process = launched;
+                    (RunStatus::Dispatched, run.detail.clone())
+                }
                 Err(reason) => (RunStatus::DispatchFailed, reason),
             };
             run = lumen_workspace::automations::record_outcome(
@@ -201,6 +211,7 @@ impl State {
                     .to_string_lossy()
                     .into_owned(),
                 saw_activity: false,
+                process,
             });
         }
         Ok(lumen_i18n::tr_args(
@@ -233,7 +244,7 @@ impl State {
         &mut self,
         automation: &lumen_workspace::automations::Automation,
         run: &lumen_workspace::automations::AutomationRun,
-    ) -> Result<(), String> {
+    ) -> Result<Option<u32>, String> {
         let workspace = PathBuf::from(lumen_workspace::automations::workspace_for_run(
             automation,
             &run.detail,
@@ -258,18 +269,45 @@ impl State {
                 )],
             ));
         }
+        let mut launched = None;
         if automation.agent.trim().is_empty() {
             self.start_background_automation_chat(&target, &automation.prompt)?;
-        } else if !self.launch_agent_cli_in_background(
-            &target,
-            &automation.agent,
-            &automation.prompt,
-        ) {
-            return Err(self.status.to_string());
+        } else {
+            let before: HashSet<u32> = self.terminal_processes().map(|(pid, _)| pid).collect();
+            if !self.launch_agent_cli_in_background(&target, &automation.agent, &automation.prompt)
+            {
+                return Err(self.status.to_string());
+            }
+            launched = self
+                .terminal_processes()
+                .map(|(pid, _)| pid)
+                .find(|pid| !before.contains(pid));
         }
         // The run is watched through the folder's workspace card.
         self.remember_workspace(&target);
-        Ok(())
+        Ok(launched)
+    }
+
+    /// Every terminal of every pane and parked workspace, with whether it printed just now.
+    fn terminal_processes(&self) -> impl Iterator<Item = (u32, bool)> + '_ {
+        let parked = self
+            .terms
+            .parked_terminals
+            .workspaces
+            .values()
+            .flat_map(|panes| panes.values());
+        std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
+            .chain(parked)
+            .flat_map(|pane| {
+                pane.session
+                    .iter()
+                    .chain(pane.tabs.iter().filter_map(|tab| tab.session.as_ref()))
+            })
+            .filter_map(|session| {
+                let working = session.exit_info().is_none() && session.quiet_for() < TERMINAL_QUIET;
+                session.process_id().map(|pid| (pid, working))
+            })
     }
 
     /// A new chat working in `folder`, started without switching to it. Every refusal is checked
@@ -325,21 +363,30 @@ impl State {
             if age > INFLIGHT_MAX_SECS || (!run.saw_activity && age > INFLIGHT_IDLE_GIVE_UP_SECS) {
                 return false;
             }
-            let Some(row) = cards
+            let row = cards
                 .groups
                 .iter()
                 .flat_map(|group| group.rows.iter())
-                .find(|row| row.path == run.workspace)
-            else {
+                .find(|row| row.path == run.workspace);
+            // A CLI tab in the shown folder has no card mark: ask its terminal too.
+            let terminal = run.process.and_then(|process| {
+                self.terminal_processes()
+                    .find(|(pid, _)| *pid == process)
+                    .map(|(_, working)| working)
+            });
+            if row.is_none() && terminal.is_none() {
                 return true;
-            };
-            let active = row.busy
-                || row.needs_you
-                || row.marks.iter().any(|mark| {
-                    matches!(
-                        mark.state,
-                        AgentMarkState::Working | AgentMarkState::Waiting
-                    )
+            }
+            let active = terminal == Some(true)
+                || row.is_some_and(|row| {
+                    row.busy
+                        || row.needs_you
+                        || row.marks.iter().any(|mark| {
+                            matches!(
+                                mark.state,
+                                AgentMarkState::Working | AgentMarkState::Waiting
+                            )
+                        })
                 });
             if active {
                 run.saw_activity = true;
@@ -348,10 +395,11 @@ impl State {
             if !run.saw_activity {
                 return true;
             }
-            let failed = row
-                .marks
-                .iter()
-                .any(|mark| mark.state == AgentMarkState::Failed);
+            let failed = row.is_some_and(|row| {
+                row.marks
+                    .iter()
+                    .any(|mark| mark.state == AgentMarkState::Failed)
+            });
             let status = if failed {
                 RunStatus::Failed
             } else {
@@ -636,7 +684,15 @@ impl State {
             self.host.external.automation_cursor_minute,
             now,
         );
-        if let Some(id) = due.first().cloned() {
+        // A run still in flight does not start another; its slots wait behind the held cursor.
+        let next = due.iter().find(|id| {
+            !self
+                .automation
+                .automation_inflight
+                .iter()
+                .any(|run| run.automation_id == **id)
+        });
+        if let Some(id) = next.cloned() {
             match self.run_automation(&id) {
                 Ok(message) => self.status = StatusMessage::from(message),
                 Err(err) => {
@@ -648,7 +704,9 @@ impl State {
             }
             return true;
         }
-        self.host.external.automation_cursor_minute = now_minute;
+        if due.is_empty() {
+            self.host.external.automation_cursor_minute = now_minute;
+        }
         false
     }
 }
@@ -656,6 +714,89 @@ impl State {
 /// Scheduled runs need the process that owns them, a free slot and a normal start.
 const fn may_run_due(job_running: bool, owns_services: bool, safe_mode: bool) -> bool {
     !job_running && owns_services && !safe_mode
+}
+
+#[cfg(all(test, unix))]
+mod overlap_tests {
+    use std::time::{Duration, Instant};
+
+    use crate::AgentCliStatus;
+    use crate::tests::support::fresh_state;
+
+    fn runs(state: &crate::State) -> usize {
+        lumen_workspace::automations::history(&state.host.data_dir, 20).len()
+    }
+
+    fn poll(state: &mut crate::State) {
+        state.host.external.last_automation_check = 0;
+        state.poll_automations();
+        state.poll_automation_job();
+    }
+
+    #[test]
+    fn a_cli_run_in_flight_holds_back_the_catch_up_backlog() {
+        let (mut state, dir) = fresh_state("automation-overlap");
+        let script = dir.join("fake-claude");
+        let quiet = dir.join("quiet");
+        lumen_common::testutil::write_script(
+            &script,
+            &format!(
+                "#!/bin/sh\nwhile [ ! -f '{}' ]; do echo working; sleep 0.2; done\nsleep 60\n",
+                quiet.display()
+            ),
+        );
+        state.set_agent_cli_status_for_test(
+            "claude",
+            AgentCliStatus::Installed {
+                path: script.to_string_lossy().into_owned(),
+                version: Some("2.1.0".to_owned()),
+            },
+        );
+        let folder = state.ws.cwd.to_string_lossy().into_owned();
+        let item = lumen_workspace::automations::add_with_options(
+            &mut state.automation.automations,
+            "backlog",
+            "CATCHUP=all * * * * *",
+            &folder,
+            "audit",
+            "",
+            false,
+        )
+        .expect("added");
+        state.automation.automations.items[0].agent = "claude".to_owned();
+        lumen_workspace::automations::set_enabled(
+            &mut state.automation.automations,
+            &item.id,
+            true,
+        )
+        .expect("enabled");
+        let behind = lumen_core::timeutil::now_secs() - 600;
+        std::fs::write(
+            state.host.data_dir.join("automations.cursor.json"),
+            format!("{{\"{}\":{behind}}}", item.id),
+        )
+        .expect("cursor");
+
+        poll(&mut state);
+        assert_eq!(runs(&state), 1, "{}", state.status);
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(300));
+            poll(&mut state);
+        }
+        assert_eq!(runs(&state), 1, "the first run is still working");
+
+        std::fs::write(&quiet, "").expect("quiet");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while runs(&state) < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(200));
+            poll(&mut state);
+        }
+        assert_eq!(
+            runs(&state),
+            2,
+            "the next slot runs once the agent is quiet"
+        );
+    }
 }
 
 #[cfg(test)]

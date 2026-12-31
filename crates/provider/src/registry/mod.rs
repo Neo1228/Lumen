@@ -483,7 +483,7 @@ impl ProviderRegistry {
         request: &ChatRequest,
         emit: &mut dyn FnMut(ChatEvent),
     ) -> Result<(), ProviderError> {
-        self.send_inner(request, emit)
+        request.env.scope(|| self.send_inner(request, emit))
     }
 
     fn send_inner(

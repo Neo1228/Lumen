@@ -29,6 +29,8 @@ pub struct PollWatcher {
     pub(super) pending_events: VecDeque<WatchEvent>,
     pub(super) last_tick: Option<Instant>,
     pub(super) interval: Duration,
+    /// Off beside system notifications: only the repository's state is checked then.
+    pub(super) walk_tree: bool,
     pub(super) baseline_queue: VecDeque<PathBuf>,
     pub(super) baseline_active: bool,
     pub(super) baseline_entries: usize,
@@ -54,6 +56,7 @@ impl PollWatcher {
             pending_events: VecDeque::new(),
             last_tick: None,
             interval: POLL_INTERVAL,
+            walk_tree: true,
             baseline_queue: VecDeque::new(),
             baseline_active: false,
             baseline_entries: 0,
@@ -61,6 +64,14 @@ impl PollWatcher {
             hot_files: Vec::new(),
             repo_files: Vec::new(),
             refs: None,
+        }
+    }
+
+    /// Whether ticks walk the tree, or only check the repository's state.
+    pub(super) fn walk_tree(&mut self, walk: bool) {
+        self.walk_tree = walk;
+        if !walk {
+            self.baseline_repo();
         }
     }
 
@@ -162,6 +173,14 @@ impl PollWatcher {
 
     pub(super) fn scan_step(&mut self) -> Vec<WatchEvent> {
         let mut events: Vec<WatchEvent> = Vec::new();
+        if !self.walk_tree {
+            self.scan_repo(&mut events);
+            // `git init` while watching: start following the new repository's state.
+            if self.repo_files.is_empty() && self.root.join(".git").exists() {
+                self.baseline_repo();
+            }
+            return events;
+        }
         if self.baseline_active {
             self.baseline_step(DIR_BUDGET);
             return events;

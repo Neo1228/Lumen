@@ -13,6 +13,7 @@ const LEGACY_V4: &str = include_str!("golden/store_v4.json");
 
 fn big_session(id: &str, messages: usize, bytes: usize) -> Session {
     let mut session = Session {
+        extra: Default::default(),
         id: id.into(),
         parent_id: None,
         title: "Big session".into(),

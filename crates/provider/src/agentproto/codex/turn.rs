@@ -114,7 +114,7 @@ impl Turn<'_> {
     ) -> Result<(), ProviderError> {
         let mut params = json!({"threadId": thread_id, "input": input});
         if let Some(object) = params.as_object_mut() {
-            object.insert("effort".to_string(), json!(effort_arg(self.request.effort)));
+            object.insert("effort".to_string(), json!(self.request.effort.as_str()));
             let model = self.request.model.trim();
             if !model.is_empty() && model != "default" {
                 object.insert("model".to_string(), json!(model));

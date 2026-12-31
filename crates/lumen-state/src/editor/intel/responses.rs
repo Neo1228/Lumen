@@ -214,7 +214,16 @@ impl State {
                     &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 if let Some(wait) = wait {
-                    self.start_external_format(wait.save_after);
+                    // The fallback's progress line replaces the status; the card stays.
+                    let failed = self.status.to_string();
+                    self.push_toast(
+                        crate::notify::ToastKind::Error,
+                        &failed,
+                        &wait.target.display().to_string(),
+                        "",
+                        None,
+                    );
+                    self.format_externally_after(&wait.target, wait.save_after);
                 }
             }
             // The server dropped the request (document moved on, workspace still loading): not an

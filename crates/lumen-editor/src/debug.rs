@@ -303,6 +303,7 @@ fn report_eof(tx: &SyncSender<Value>, stop: &AtomicBool, connect_failed: bool) {
     } else {
         let _ = tx.send(message);
     }
+    lumen_core::jobs::notify_completion();
 }
 
 /// Read framed messages from `source` into `tx` until it closes, the client stops, or the queue
@@ -329,6 +330,7 @@ fn read_loop(mut source: impl Read, tx: &SyncSender<Value>, stop: &AtomicBool) {
                             if tx.send(value).is_err() {
                                 return;
                             }
+                            lumen_core::jobs::notify_completion();
                         }
                         None if buffer.len() == before => break,
                         None => {}

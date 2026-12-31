@@ -12,7 +12,7 @@ use crate::model::{ScanLimits, SessionMeta, Source, StoreKind};
 use crate::scanners::sqlite::{column_exists, open_read_only, table_exists};
 use crate::scanners::walk_files;
 use crate::util::{
-    content_text, json_lines, millis_to_secs, parse_iso_secs, prompt_title, read_capped, str_any,
+    content_text, json_lines, millis_to_secs, parse_iso_secs, prompt_title, read_prefix, str_any,
     str_of, title_text, u64_of,
 };
 
@@ -56,7 +56,7 @@ pub(crate) fn discover(home: &Path, limits: &ScanLimits) -> Vec<SessionMeta> {
 pub(crate) fn load(meta: &SessionMeta, limits: &ScanLimits) -> Option<Vec<Msg>> {
     match meta.store {
         StoreKind::File => {
-            let bytes = read_capped(&meta.path, limits.max_file_bytes)?;
+            let bytes = read_prefix(&meta.path, limits.max_file_bytes)?;
             Some(messages_from_bytes(&bytes))
         }
         StoreKind::Sqlite => sqlite_messages(&meta.path, &meta.id, limits),
@@ -77,7 +77,7 @@ fn thread_titles(codex_home: &Path) -> HashMap<String, String> {
 }
 
 fn parse_meta(path: &Path, modified: u64, limits: &ScanLimits) -> Option<SessionMeta> {
-    let bytes = read_capped(path, limits.max_file_bytes)?;
+    let bytes = read_prefix(path, limits.max_file_bytes)?;
     let mut id = path
         .file_stem()
         .and_then(|stem| stem.to_str())

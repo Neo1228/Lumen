@@ -123,15 +123,18 @@ pub(super) fn panel(key: &str) -> El {
 }
 
 pub(super) fn title_block(title: &str, description: &str, width: f32) -> (El, f32) {
+    let title = fit_text(title, TITLE_FS_PX, width, true);
+    let title_w = text_width_px(&title, TITLE_FS_PX, true) + 1.0;
     let description = fit_text(description, FS_BODY, width, false);
     (
         col()
             .size(Size::Grow(1.0), Size::Fixed(TITLE_BLOCK_H_PX))
             .gap(SPACE_XS)
-            .child(El::text(title, TITLE_FS_PX, fg_text()).semibold().size(
-                Size::Fixed(text_width_px(title, TITLE_FS_PX, true) + 1.0),
-                Size::Fixed(TITLE_LINE_H_PX),
-            ))
+            .child(
+                El::text(title, TITLE_FS_PX, fg_text())
+                    .semibold()
+                    .size(Size::Fixed(title_w), Size::Fixed(TITLE_LINE_H_PX)),
+            )
             .child(fixed_label(&description, FS_BODY, muted(), LINE_H_BODY)),
         TITLE_BLOCK_H_PX,
     )
@@ -243,7 +246,7 @@ pub(super) fn footer(buttons: Vec<El>) -> (El, f32) {
     DialogFooter::grow().buttons(buttons).build()
 }
 
-pub(super) fn nav_error(message: &str, width: f32) -> (El, f32) {
+pub(in crate::view) fn nav_error(message: &str, width: f32) -> (El, f32) {
     (
         crate::view::widgets::surfaces::Banner::new("nav.error", message, width).build(),
         32.0,

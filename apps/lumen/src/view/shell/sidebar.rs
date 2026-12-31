@@ -38,6 +38,10 @@ pub(in crate::view) const SECTION_HEAD_H: f32 = 32.0;
 
 pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     let mut side = col()
+        .key("sidebar.scroll")
+        .role("group")
+        .label(tr("settings.sidebar"))
+        .access(lumen_framework::AccessInfo::default().with_wheel_scroll())
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(crate::view::glass::chrome(sidebar_surface()))
         .padding(edges(0.0, SPACE_MD, 0.0, SPACE_MD))

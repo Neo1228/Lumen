@@ -25,6 +25,7 @@ pub(super) struct History(Vec<HostedEvent>);
 fn launch_of(command: &mut Command, cwd: &Path) -> AgentLaunch {
     lumen_common::proc::apply_cwd_env(command);
     lumen_common::proc::withhold_lumen_secrets(command);
+    lumen_common::proc::turn_env::apply(command);
     lumen_common::host::isolate(command);
     let mut env: BTreeMap<String, String> = lumen_common::proc::login_env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
@@ -235,6 +236,8 @@ impl Turn<'_> {
 
     /// What an earlier answer still means for the rest of the turn.
     fn replay_answer(&mut self, method: &str, params: &Value, result: &Value) {
+        let scoped = self.child_request(method, params);
+        let params = scoped.as_ref().unwrap_or(params);
         match method {
             "fs/write_text_file" => {
                 // Already reported as a change by the run that wrote it.

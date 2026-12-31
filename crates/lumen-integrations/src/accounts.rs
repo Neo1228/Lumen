@@ -2,6 +2,7 @@
 //! live here; they are filed in the secret store under [`secret_account`]. Several accounts per provider
 //! are allowed; one per provider is "selected" and used when a remote does not name a host.
 
+use lumen_common::url_policy::authority_host;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock, RwLock};
@@ -192,14 +193,7 @@ impl Account {
 /// Lower-cased host of a URL or bare host name, without credentials, port or path.
 #[must_use]
 pub fn host_of(url: &str) -> String {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let authority = authority.rsplit('@').next().unwrap_or(authority);
-    authority
-        .split(':')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase()
+    authority_host(url).unwrap_or_default().to_ascii_lowercase()
 }
 
 /// Name of the secret holding `account`'s token.
@@ -661,5 +655,11 @@ mod tests {
         );
         assert!(sent.body.contains("client_id=client-1"), "{}", sent.body);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ipv6_accounts_do_not_share_a_host() {
+        assert_eq!(host_of("https://u:p@[::1]:3000/x"), "[::1]");
+        assert_ne!(host_of("https://[fd00::1]"), host_of("https://[fd00::2]"));
     }
 }

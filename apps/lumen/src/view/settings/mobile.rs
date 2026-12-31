@@ -1,6 +1,10 @@
 //! Mobile pane: start the companion, read the pairing code or scan its QR code, copy the address,
 //! and list or revoke paired devices.
 
+mod pairing;
+
+use pairing::{pairing_rows, push_paired_device_rows};
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -509,98 +513,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         ),
     ];
     if running {
-        let now_instant = std::time::Instant::now();
-        let (code_text, hint) = match mobile.code() {
-            Some(code) => {
-                let minutes = mobile.minutes_left(now_instant).unwrap_or(0);
-                (
-                    grouped(code),
-                    tr_args(
-                        "settings.type_this_code_on_the_phone_it_works_once_for_minutes_more_min",
-                        &[("minutes", Arg::Usize(minutes as usize))],
-                    ),
-                )
-            }
-            None => (
-                "— — —".to_owned(),
-                tr("settings.used_or_expired_press_new_code_for_another"),
-            ),
-        };
-        let code_w = 112.0;
-        let mut controls = vec![
-            El::mono(code_text, 18.0, fg_text())
-                .semibold()
-                .size(Size::Fixed(code_w), Size::Fixed(26.0)),
-        ];
-        if mobile.code().is_some() {
-            controls.push(action_button(
-                state,
-                kp,
-                "mobile.copy.code",
-                "settings.copy",
-                |s| {
-                    s.mobile_copy_code();
-                },
-            ));
-        }
-        controls.push(action_button(
-            state,
-            kp,
-            "mobile.newcode",
-            "settings.new_code",
-            |s| {
-                s.mobile_new_code();
-            },
-        ));
-        rows.push(anchored(
-            state,
-            kp,
-            "pairing",
-            settings_action_row(cols, "settings.pairing_code", &hint, controls),
-        ));
-        // A QR code a phone cannot open would only look ready.
-        if let Some(target) = mobile.phone_url() {
-            if let Some(matrix) = cached_qr(&target) {
-                rows.push(anchored(
-                    state,
-                    kp,
-                    "pairing-qr",
-                    pairing_qr_row(&matrix, &target, cols, kp, "qr"),
-                ));
-            }
-        } else {
-            rows.push(anchored(
-                state,
-                kp,
-                "pairing-qr",
-                settings_action_row(
-                    cols,
-                    "settings.pairing_qr_code",
-                    "phone.only_this_computer",
-                    vec![action_button(
-                        state,
-                        kp,
-                        "mobile.allow-network",
-                        "phone.allow_network",
-                        |s| s.mobile_set_network(true),
-                    )],
-                ),
-            ));
-        }
-        if let Some(url) = mobile.tailscale_url().or_else(|| mobile.pair_url()) {
-            rows.push(settings_action_row(
-                cols,
-                "settings.pairing_address",
-                &url,
-                vec![action_button(
-                    state,
-                    kp,
-                    "mobile.copy.url",
-                    "settings.copy",
-                    State::mobile_copy_pair_url,
-                )],
-            ));
-        }
+        rows.extend(pairing_rows(state, cols, kp));
     }
     if let Some(mode) = mobile.tls_mode() {
         let mode_text = if mobile.tailscale_cert() && mobile.network() {
@@ -636,39 +549,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     }
     rows.extend(tailscale_rows(state, cols, kp));
     rows.extend(discovery_rows(state, kp));
-    rows.push(settings_group_marker(""));
-    let device_count = mobile.devices().len();
-    if device_count == 0 {
-        rows.push(anchored(
-            state,
-            kp,
-            "devices",
-            settings_info_row(
-                "settings_b.mobile.connected_devices",
-                tr("settings_b.mobile.no_devices"),
-            ),
-        ));
-    } else {
-        rows.push(anchored(
-            state,
-            kp,
-            "devices",
-            settings_info_row(
-                "settings_b.mobile.connected_devices",
-                tr_args("settings.paired", &[("n", Arg::Usize(device_count))]),
-            ),
-        ));
-        let now = lumen_core::timeutil::now_secs();
-        for device in mobile.devices() {
-            rows.push(device_row(
-                state,
-                kp,
-                cols,
-                (&device.id, &device.name, device.last_seen_unix),
-                now,
-            ));
-        }
-    }
+    push_paired_device_rows(&mut rows, state, cols, kp);
     let auto_restore = state.settings_ui().workflow().mobile_auto_restore.as_str();
     let size_options: [(&'static str, &'static str, bool, &'static str); 4] = [
         (

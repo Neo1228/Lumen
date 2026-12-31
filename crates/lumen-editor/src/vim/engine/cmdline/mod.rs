@@ -424,77 +424,9 @@ impl Vim {
                 let (flags, count) = ex::parse_sub_flags(&arg)?;
                 self.repeat_with(flags, count, true, first, last, cx)?;
             }
-            "delete" | "yank" => {
-                let (register, count) = register_and_count(&arg);
-                let (first, last) = match count {
-                    Some(n) => (last, last + n.saturating_sub(1)),
-                    None => (first, last),
-                };
-                let span = line_span(cx.buf, first, last);
-                self.pending.register = register;
-                let op = if name == "delete" {
-                    Op::Delete
-                } else {
-                    Op::Yank
-                };
-                self.run_op(op, span, cx.buf.cursor, cx);
-                self.pending = Pending::default();
-            }
-            "put" => {
-                if last != usize::MAX && range != RangeSpec::None {
-                    cx.buf.cursor = cx.buf.offset_of_line(last);
-                }
-                let register = arg.chars().next();
-                let Some(content) = self.regs.get(register, cx.host, self.opts.unnamed_plus) else {
-                    return Err("E353: Nothing in register".into());
-                };
-                let line = if range == RangeSpec::None {
-                    cx.buf.line_of(cx.buf.cursor)
-                } else {
-                    last
-                };
-                let lines = Reg::lines(content.text);
-                if line == usize::MAX {
-                    cx.buf.cursor = 0;
-                    ops::paste_content(cx.buf, &lines, true, 1, false);
-                } else {
-                    cx.buf.cursor = cx
-                        .buf
-                        .offset_of_line(line.min(cx.buf.line_count().saturating_sub(1)));
-                    ops::paste_content(cx.buf, &lines, bang, 1, false);
-                }
-                let pasted = lines.text.matches('\n').count();
-                let line = cx.buf.line_of(cx.buf.cursor) + pasted.saturating_sub(1);
-                let start = cx.buf.offset_of_line(line);
-                cx.buf.cursor = cx.buf.first_nonblank(start);
-            }
-            "join" => {
-                let (first, last, typed) = match arg.trim().parse::<usize>() {
-                    Ok(n) if n > 0 => (
-                        last,
-                        (last + n - 1).min(cx.buf.line_count().saturating_sub(1)),
-                        2,
-                    ),
-                    _ => (first, last, usize::from(range != RangeSpec::None)),
-                };
-                if first == last && typed >= 2 {
-                    return Ok(());
-                }
-                let (a, b) = if first == last {
-                    if last + 1 >= cx.buf.line_count() {
-                        return Ok(());
-                    }
-                    (first, first + 1)
-                } else {
-                    (first, last)
-                };
-                cx.buf.cursor = cx.buf.offset_of_line(a);
-                self.pending.count = Some(b - a + 1);
-                self.join_lines(!bang, cx);
-                self.pending = Pending::default();
-                let start = cx.buf.line_start(cx.buf.cursor);
-                cx.buf.cursor = cx.buf.first_nonblank(start);
-            }
+            "delete" | "yank" => self.ex_delete_or_yank(name, &arg, first, last, cx)?,
+            "put" => self.ex_put(&range, &arg, bang, last, cx)?,
+            "join" => self.ex_join(&range, &arg, bang, (first, last), cx)?,
             ">" | "<" => {
                 let marker = if name == ">" { '>' } else { '<' };
                 let extra = arg.chars().take_while(|c| *c == marker).count();
@@ -579,31 +511,143 @@ impl Vim {
                 });
             }
             "fold" => cx.buf.fold_create(first, last),
-            "foldopen" | "foldclose" => {
-                let opening = name == "foldopen";
-                let mut done = false;
-                let mut line = first;
-                while line <= last {
-                    let mut next = line;
-                    // One level at a time: the next fold starts after the one just handled.
-                    if !bang && let Some(fold) = cx.buf.closed_fold(line) {
-                        next = fold.1;
-                    }
-                    let (changed, _) = cx.buf.fold_set(line, opening, bang);
-                    done |= changed;
-                    if !opening
-                        && !bang
-                        && let Some(fold) = cx.buf.closed_fold(line)
-                    {
-                        next = fold.1;
-                    }
-                    line = next + 1;
-                }
-                if !done {
-                    return Err("E490: No fold found".into());
-                }
-            }
+            "foldopen" | "foldclose" => self.ex_fold_set(name, bang, first, last, cx)?,
             other => return Err(format!("E492: Not an editor command: {other}")),
+        }
+        Ok(())
+    }
+
+    /// `:delete` and `:yank`, with an optional register and count.
+    fn ex_delete_or_yank(
+        &mut self,
+        name: &str,
+        arg: &str,
+        first: usize,
+        last: usize,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), String> {
+        let (register, count) = register_and_count(arg);
+        let (first, last) = match count {
+            Some(n) => (last, last + n.saturating_sub(1)),
+            None => (first, last),
+        };
+        let span = line_span(cx.buf, first, last);
+        self.pending.register = register;
+        let op = if name == "delete" {
+            Op::Delete
+        } else {
+            Op::Yank
+        };
+        self.run_op(op, span, cx.buf.cursor, cx);
+        self.pending = Pending::default();
+        Ok(())
+    }
+
+    /// `:put`: a register as whole lines.
+    fn ex_put(
+        &mut self,
+        range: &RangeSpec,
+        arg: &str,
+        bang: bool,
+        last: usize,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), String> {
+        if last != usize::MAX && *range != RangeSpec::None {
+            cx.buf.cursor = cx.buf.offset_of_line(last);
+        }
+        let register = arg.chars().next();
+        let Some(content) = self.regs.get(register, cx.host, self.opts.unnamed_plus) else {
+            return Err("E353: Nothing in register".into());
+        };
+        let line = if *range == RangeSpec::None {
+            cx.buf.line_of(cx.buf.cursor)
+        } else {
+            last
+        };
+        let lines = Reg::lines(content.text);
+        if line == usize::MAX {
+            cx.buf.cursor = 0;
+            ops::paste_content(cx.buf, &lines, true, 1, false);
+        } else {
+            cx.buf.cursor = cx
+                .buf
+                .offset_of_line(line.min(cx.buf.line_count().saturating_sub(1)));
+            ops::paste_content(cx.buf, &lines, bang, 1, false);
+        }
+        let pasted = lines.text.matches('\n').count();
+        let line = cx.buf.line_of(cx.buf.cursor) + pasted.saturating_sub(1);
+        let start = cx.buf.offset_of_line(line);
+        cx.buf.cursor = cx.buf.first_nonblank(start);
+        Ok(())
+    }
+
+    /// `:join`, over the range or a count of lines.
+    fn ex_join(
+        &mut self,
+        range: &RangeSpec,
+        arg: &str,
+        bang: bool,
+        (first, last): (usize, usize),
+        cx: &mut Cx<'_>,
+    ) -> Result<(), String> {
+        let (first, last, typed) = match arg.trim().parse::<usize>() {
+            Ok(n) if n > 0 => (
+                last,
+                (last + n - 1).min(cx.buf.line_count().saturating_sub(1)),
+                2,
+            ),
+            _ => (first, last, usize::from(*range != RangeSpec::None)),
+        };
+        if first == last && typed >= 2 {
+            return Ok(());
+        }
+        let (a, b) = if first == last {
+            if last + 1 >= cx.buf.line_count() {
+                return Ok(());
+            }
+            (first, first + 1)
+        } else {
+            (first, last)
+        };
+        cx.buf.cursor = cx.buf.offset_of_line(a);
+        self.pending.count = Some(b - a + 1);
+        self.join_lines(!bang, cx);
+        self.pending = Pending::default();
+        let start = cx.buf.line_start(cx.buf.cursor);
+        cx.buf.cursor = cx.buf.first_nonblank(start);
+        Ok(())
+    }
+
+    /// `:foldopen` and `:foldclose`.
+    fn ex_fold_set(
+        &mut self,
+        name: &str,
+        bang: bool,
+        first: usize,
+        last: usize,
+        cx: &mut Cx<'_>,
+    ) -> Result<(), String> {
+        let opening = name == "foldopen";
+        let mut done = false;
+        let mut line = first;
+        while line <= last {
+            let mut next = line;
+            // One level at a time: the next fold starts after the one just handled.
+            if !bang && let Some(fold) = cx.buf.closed_fold(line) {
+                next = fold.1;
+            }
+            let (changed, _) = cx.buf.fold_set(line, opening, bang);
+            done |= changed;
+            if !opening
+                && !bang
+                && let Some(fold) = cx.buf.closed_fold(line)
+            {
+                next = fold.1;
+            }
+            line = next + 1;
+        }
+        if !done {
+            return Err("E490: No fold found".into());
         }
         Ok(())
     }

@@ -657,6 +657,7 @@ impl State {
                     self.switch_editor_tab(index);
                     self.code.tools.tabs.quiet_centre = false;
                 }
+                self.apply_pending_split();
                 self.sync_centre_tabs();
             }
             return None;

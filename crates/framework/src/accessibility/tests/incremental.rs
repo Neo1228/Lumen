@@ -24,6 +24,38 @@ fn rows(count: usize) -> Scene {
 }
 
 #[test]
+fn an_urgent_announcement_survives_others_of_the_same_frame() {
+    let note = |text: &str, assertive| lumen_ui::Announcement {
+        text: text.to_owned(),
+        assertive,
+    };
+    let mut tree = AccessTree::default();
+    let scene = rows(1);
+    let mut said = |notes: &[lumen_ui::Announcement]| {
+        tree.announce(notes);
+        let update = tree.update(&input(&scene, None, (100, 100), 1.0));
+        update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == accesskit::Role::Status)
+            .map(|(id, node)| (*id, node.label().map(str::to_owned), node.live()))
+    };
+    let both = said(&[note("Responding", false), note("Approval needed", true)]);
+    let Some((first, label, live)) = both else {
+        panic!("nothing announced");
+    };
+    assert_eq!(label.as_deref(), Some("Approval needed\nResponding"));
+    assert_eq!(live, Some(accesskit::Live::Assertive));
+
+    // The next frame is its own live region, and as polite as what it says.
+    let next = said(&[note("Done", false)]);
+    assert!(next.is_some_and(|(id, label, live)| {
+        id != first && label.as_deref() == Some("Done") && live == Some(accesskit::Live::Polite)
+    }));
+    assert_eq!(said(&[]), None);
+}
+
+#[test]
 fn only_changed_nodes_are_sent_and_ids_do_not_move() {
     let mut tree = AccessTree::default();
     let mut scene = rows(50);

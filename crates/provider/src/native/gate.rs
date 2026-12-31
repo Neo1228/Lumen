@@ -685,6 +685,14 @@ pub(crate) fn screening(
     let mode = request.mode;
     let hook: ApprovalHook = Arc::new(move |mut asked| {
         let tool_call = matches!(asked.kind, ApprovalKind::Tool);
+        // An agent CLI's commit or push that would carry a key is named on its card.
+        if tool_call
+            && let Some(reason) =
+                crate::approval_risk::secret_reason_for_request(&asked.tool, &asked.detail, &root)
+        {
+            asked.context.explicit = true;
+            asked.context.reason = Some(reason);
+        }
         // A question about a protected file already belongs to a person: no gate answers it.
         if tool_call
             && !asked.context.explicit

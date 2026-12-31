@@ -99,6 +99,9 @@ pub(in crate::native) fn tool_search_files(
         .get("ignore_case")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    if args.get("ranked").and_then(Value::as_bool) == Some(true) {
+        return ranked_files(root, &target, query, args);
+    }
     let max_results = args
         .get("max_results")
         .and_then(Value::as_u64)
@@ -140,4 +143,39 @@ pub(in crate::native) fn tool_search_files(
         text.push_str("\n… [more matches truncated]");
     }
     ToolOutcome::Done(truncate_bytes(&text, LIST_LIMIT))
+}
+
+/// Files under `target` by how well they match the words of `query`, each with its best line.
+fn ranked_files(root: &Path, target: &Path, query: &str, args: &Value) -> ToolOutcome {
+    if !fs::symlink_metadata(target).is_ok_and(|meta| meta.is_dir()) {
+        return ToolOutcome::Error("ranked search takes a directory".to_string());
+    }
+    let limit = args
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .unwrap_or(RANKED_RESULTS)
+        .clamp(1, MAX_SEARCH_RESULTS as u64) as usize;
+    let cancel = super::super::cancel::current().unwrap_or_default();
+    let found = rank_files(target, query, limit, &cancel);
+    if cancel.load(Ordering::Relaxed) {
+        return ToolOutcome::Error("search_files stopped before it finished".to_string());
+    }
+    if found.is_empty() {
+        return ToolOutcome::Done("(no matches)".to_string());
+    }
+    let prefix = target.strip_prefix(root).unwrap_or(target);
+    let lines: Vec<String> = found
+        .into_iter()
+        .map(|file| {
+            let path = prefix.join(file.path).to_string_lossy().replace('\\', "/");
+            match file.line {
+                Some((number, text)) => format!(
+                    "{path}:{number}: {}",
+                    truncate_chars(&text, MAX_SEARCH_LINE_CHARS)
+                ),
+                None => path,
+            }
+        })
+        .collect();
+    ToolOutcome::Done(truncate_bytes(&lines.join("\n"), LIST_LIMIT))
 }

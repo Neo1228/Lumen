@@ -2,22 +2,33 @@
 //! deadline waits and tree kill.
 
 mod env_policy;
+mod git;
 #[cfg(all(test, unix))]
 mod git_env_tests;
+mod identity;
 #[cfg(windows)]
 mod job;
 pub mod login_env;
 mod posix;
 mod shell_env;
 mod tree;
+pub mod turn_env;
 
 pub use env_policy::{
-    APP_SECRET_VARS, INJECTED_SECRET_VARS, helper_environment, withhold_lumen_secrets,
+    APP_SECRET_VARS, INJECTED_SECRET_VARS, ORCHESTRATION_VARS, helper_environment,
+    withhold_lumen_secrets,
+};
+pub use git::{LOCATION_ENV, clear_location_env, run_git_bounded};
+pub use identity::{
+    GroupState, ProcessStart, TERM_GRACE, ancestry, end_child, end_group, group_state, live_groups,
+    machine_id, process_start,
 };
 #[cfg(windows)]
 pub use job::{Containment, contain};
 pub use login_env::command;
-pub use posix::{Ends, run_posix_bounded, run_user_shell_bounded, shell_quote, shell_word};
+pub use posix::{
+    Ends, run_posix_bounded, run_posix_cancellable, run_user_shell_bounded, shell_quote, shell_word,
+};
 pub use shell_env::{
     IMPORTED_VARS, common_install_dirs, launch_environment, merge_path, parse_env_dump,
     probe_shell_env, shell_environment,
@@ -169,6 +180,30 @@ pub fn resolve_program(program: &str) -> PathBuf {
 pub fn git_command() -> Command {
     let mut command = command(resolve_program("git"));
     withhold_lumen_secrets(&mut command);
+    // Inside a hook, or with `GIT_DIR` set, git would otherwise act on another repository.
+    clear_location_env(&mut command);
+    // Git's default prints a path outside ASCII as octal escapes in quotes.
+    command.args(["-c", "core.quotepath=false"]);
+    command
+}
+
+/// Where git looks for hooks in an [`engine_git`] command: a path that cannot hold any, so
+/// nothing can be planted there.
+const NO_HOOKS: &str = if cfg!(windows) {
+    "core.hooksPath=NUL"
+} else {
+    "core.hooksPath=/dev/null"
+};
+
+/// [`git_command`] for what Lumen's engine does by itself: no hook and no file-system monitor
+/// of the repository or the user runs, and line endings never stop it. The settings pass on to
+/// the git processes it starts. Filters and merge drivers from the git configuration still run.
+#[must_use]
+pub fn engine_git() -> Command {
+    let mut command = git_command();
+    for setting in [NO_HOOKS, "core.fsmonitor=false", "core.safecrlf=false"] {
+        command.args(["-c", setting]);
+    }
     command
 }
 

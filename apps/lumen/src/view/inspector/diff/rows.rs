@@ -3,7 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_2XL, SPACE_4XL, SPACE_MD, SPACE_XS};
 
-pub(super) fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
+pub(in crate::view::inspector) fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .padding(edges(SPACE_2XL, SPACE_4XL, SPACE_2XL, 0.0))

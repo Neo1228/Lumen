@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::model::{ScanLimits, SessionMeta, Source, StoreKind};
 use crate::scanners::walk_files;
-use crate::util::{content_text, json_lines, prompt_title, read_capped, str_of, title_text};
+use crate::util::{content_text, json_lines, prompt_title, read_prefix, str_of, title_text};
 
 /// Discover Cursor Agent sessions under an explicit home directory.
 pub(crate) fn discover(home: &Path, limits: &ScanLimits) -> Vec<SessionMeta> {
@@ -26,7 +26,7 @@ pub(crate) fn discover(home: &Path, limits: &ScanLimits) -> Vec<SessionMeta> {
 
 /// Parse a Cursor transcript into Lumen messages.
 pub(crate) fn load(meta: &SessionMeta, limits: &ScanLimits) -> Option<Vec<Msg>> {
-    let bytes = read_capped(&meta.path, limits.max_file_bytes)?;
+    let bytes = read_prefix(&meta.path, limits.max_file_bytes)?;
     let jsonl = meta.path.extension().is_some_and(|ext| ext == "jsonl");
     Some(messages_from_bytes(&bytes, jsonl))
 }
@@ -58,7 +58,7 @@ fn is_transcript_path(path: &Path) -> bool {
 }
 
 fn parse_meta(path: &Path, modified: u64, limits: &ScanLimits) -> Option<SessionMeta> {
-    let bytes = read_capped(path, limits.max_file_bytes)?;
+    let bytes = read_prefix(path, limits.max_file_bytes)?;
     let records = records_from_bytes(&bytes, path.extension().is_some_and(|ext| ext == "jsonl"));
     let id_from_path = session_id_from_path(path);
     if id_from_path.is_empty() {

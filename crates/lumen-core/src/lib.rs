@@ -14,6 +14,7 @@
 
 pub use lumen_common::guarded;
 pub use lumen_common::host;
+pub use lumen_common::open_files;
 pub use lumen_common::proc;
 pub use lumen_common::visible;
 
@@ -25,10 +26,12 @@ pub mod git;
 pub mod hash;
 pub mod jobs;
 pub mod layout;
+pub mod lenient;
 pub mod markdown;
 pub mod natural;
 pub mod paths;
 pub mod prefs;
+pub mod pricing;
 pub mod program_status;
 pub mod qr;
 pub mod session;

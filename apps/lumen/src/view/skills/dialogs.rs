@@ -39,10 +39,19 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
         return import_preview_dialog(state, preview, width, height);
     }
     let dialog_w = 480.0_f32.min(width - 48.0);
-    let dialog_h = 196.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
+    let error = state
+        .skills_import_error()
+        .map(|message| crate::view::shell::dialogs::nav_error(message, inner));
+    let dialog_h = 196.0 + error.as_ref().map_or(0.0, |(_, h)| h + DIALOG_GAP);
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
-    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
+    let fetching = state.skills_import_fetching();
+    let confirm = tr(if fetching {
+        "plugins.gallery.installing"
+    } else {
+        "skills.install_confirm"
+    });
     let placeholder = tr("skills.install_placeholder");
     let field_key = "skills.field.install";
     let field_body = state.skills_install_field().clone();
@@ -102,6 +111,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
             dim(),
             16.0,
         )))
+        .children(error.map(|(line, _)| line))
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(32.0))
@@ -119,9 +129,9 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
                 .child(footer_button(
                     state,
                     "skills.install.confirm",
-                    &tr("skills.install_confirm"),
+                    &confirm,
                     ButtonVariant::Primary,
-                    true,
+                    !fetching,
                     |s: &mut State| s.skills_install_submit(),
                 )),
         );

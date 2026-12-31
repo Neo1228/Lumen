@@ -351,3 +351,26 @@ fn vttest_pending_wrap_at_the_last_column() {
     let e = emu(3, 5, "abcde\x1b[1Dx");
     assert_eq!(rows(&e)[0], "abcxe");
 }
+
+/// Where the process group cannot be asked (Windows), the marks say a tab is busy.
+#[test]
+fn shell_marks_tell_when_a_command_runs() {
+    let prompt = "\x1b]133;A\x07PS> \x1b]133;B\x07";
+    let mut e = emu(5, 40, prompt);
+    assert!(!e.command_running(), "waiting at the prompt");
+    e.feed(b"\x1b]133;C\x07");
+    assert!(e.command_running(), "no output yet");
+    e.feed(b"one\r\n\x1b[?1049h full screen \x1b[?1049l");
+    assert!(e.command_running(), "through a full-screen program");
+    e.feed(b"\x1b]133;D;0\x07");
+    assert!(!e.command_running(), "finished");
+    e.feed(prompt.as_bytes());
+    e.feed(b"\x1b]133;C\x07");
+    e.feed(prompt.as_bytes());
+    assert!(!e.command_running(), "a new prompt without D ends it");
+}
+
+#[test]
+fn a_shell_without_marks_is_never_busy() {
+    assert!(!emu(5, 40, "C:\\> ping host\r\nreply\r\n").command_running());
+}

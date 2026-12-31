@@ -2,6 +2,7 @@
 //! indentation and the terminal shell. They live in `preferences.json` beside the session store so
 //! the store's byte-for-byte schema stays as it is.
 
+use crate::persist::SharedSettings;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
@@ -18,6 +19,7 @@ use lumen_i18n::Arg;
 pub use lumen_platform::NotifySound;
 
 mod model;
+mod shared;
 mod state_setters;
 mod store;
 mod types;

@@ -8,23 +8,39 @@
 /// Environment variable that accepts plain `http://` base URLs for non-loopback hosts.
 pub const ALLOW_INSECURE_ENV: &str = "LUMEN_ALLOW_INSECURE_HTTP";
 
-/// The host part of `http(s)://host[:port]/...`, without credentials, port or IPv6 brackets.
-fn host_of(url: &str) -> Option<&str> {
-    let rest = url.split_once("://")?.1;
+/// The host of a URL or bare authority, without credentials, port, path, query or fragment. An
+/// IPv6 address keeps its brackets. `None` when there is no host, or when the authority holds
+/// a backslash or text after the closing bracket, which other parsers read differently.
+#[must_use]
+pub fn authority_host(url: &str) -> Option<&str> {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.contains('\\') {
+        return None;
+    }
     let authority = authority
         .rsplit_once('@')
         .map_or(authority, |(_, host)| host);
-    let host = match authority.strip_prefix('[') {
-        Some(bracketed) => bracketed.split(']').next()?,
-        None => authority
+    let host = if authority.starts_with('[') {
+        let end = authority.find(']')? + 1;
+        let tail = &authority[end..];
+        (tail.is_empty() || tail.starts_with(':')).then(|| &authority[..end])?
+    } else {
+        authority
             .rsplit_once(':')
-            .map_or(authority, |(host, _)| host),
+            .map_or(authority, |(host, _)| host)
     };
     (!host.is_empty()).then_some(host)
 }
 
-fn is_loopback_host(host: &str) -> bool {
+/// Whether `host` is `localhost` or a loopback address literal, bracketed or not. A trailing
+/// dot and an IPv4-mapped IPv6 address do not count.
+#[must_use]
+pub fn is_loopback_host(host: &str) -> bool {
+    let host = host
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host);
     host.eq_ignore_ascii_case("localhost")
         || host
             .parse::<std::net::IpAddr>()
@@ -40,7 +56,7 @@ pub fn transport_problem(url: &str, what: &str) -> Option<String> {
     match scheme.as_deref() {
         Some("https") => None,
         Some("http") => {
-            let loopback = host_of(url).is_some_and(is_loopback_host);
+            let loopback = authority_host(url).is_some_and(is_loopback_host);
             (!loopback).then(|| {
                 format!(
                     "{what} {url} uses plain http:// to another machine, so credentials would travel unencrypted. \
@@ -67,6 +83,49 @@ pub fn insecure_allowed() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosts_drop_credentials_and_refuse_ambiguous_authorities() {
+        for (url, host) in [
+            ("https://u:p@Host.test:8/x@y", Some("Host.test")),
+            ("git@host.test", Some("host.test")),
+            ("http://[::1]:3000/o", Some("[::1]")),
+            ("http://localhost@evil.test", Some("evil.test")),
+            ("http://[::1]evil.test", None),
+            ("http://evil.test\\@localhost", None),
+            ("http://[::1", None),
+            ("http://:80", None),
+        ] {
+            assert_eq!(authority_host(url), host, "{url}");
+        }
+    }
+
+    #[test]
+    fn loopback_is_localhost_or_a_loopback_literal() {
+        for yes in [
+            "localhost",
+            "LOCALHOST",
+            "127.0.0.1",
+            "127.9.9.9",
+            "::1",
+            "[::1]",
+        ] {
+            assert!(is_loopback_host(yes), "{yes}");
+        }
+        for no in [
+            "localhost.",
+            "a.localhost",
+            "127.0.0.1.evil.test",
+            "::ffff:127.0.0.1",
+            "[::1",
+            "[[::1]]",
+            "2130706433",
+            "0.0.0.0",
+            "",
+        ] {
+            assert!(!is_loopback_host(no), "{no}");
+        }
+    }
 
     #[test]
     fn https_and_loopback_http_are_fine() {

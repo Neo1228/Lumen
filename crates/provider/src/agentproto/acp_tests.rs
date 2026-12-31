@@ -111,7 +111,12 @@ fn streams_text_tools_plan_and_usage() {
             json!({"sessionUpdate": "usage_update", "used": 53000,
             "size": 200000, "cost": {"amount": 0.045, "currency": "USD"}}),
         );
-        end_turn(&mut agent, &prompt, "end_turn");
+        answer(
+            &mut agent,
+            &prompt["id"],
+            json!({"stopReason": "end_turn",
+                "usage": {"inputTokens": 900, "outputTokens": 120, "totalTokens": 1020}}),
+        );
     });
     let mut events = Vec::new();
     let req = request(HarnessMode::Build, None);
@@ -136,7 +141,7 @@ fn streams_text_tools_plan_and_usage() {
     assert!(read[2].result.contains("Found 3 configuration files"));
     let plan = tools.iter().find(|t| t.name == "plan").unwrap();
     assert!(plan.result.contains("[ ] Check for syntax errors"));
-    assert!(events.iter().any(|e| matches!(e, ChatEvent::Usage { input_tokens: 53000, cost_usd, .. } if (*cost_usd - 0.045).abs() < 1e-9)));
+    assert!(events.iter().any(|e| matches!(e, ChatEvent::Usage { input_tokens: 900, output_tokens: 120, cost_usd, .. } if (*cost_usd - 0.045).abs() < 1e-9)));
     assert!(
         matches!(events.last(), Some(ChatEvent::Done { text }) if text == "I'll analyze your code.")
     );
@@ -545,4 +550,51 @@ fn one_approval_covers_one_command_only() {
     run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
     assert_eq!(seen.lock().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn reading_a_secret_path_asks_first() {
+    let root = lumen_common::testutil::temp_dir("acp-secret-read");
+    std::fs::write(root.join(".env"), "A=1\n").unwrap();
+    let path = root.join(".env").to_string_lossy().to_string();
+    let wire = connect(move |mut agent| {
+        let session = handshake(&mut agent, json!({}));
+        let prompt = agent.expect_method("session/prompt");
+        for (id, allowed) in [(101, false), (102, true)] {
+            agent.send(
+                json!({"jsonrpc": "2.0", "id": id, "method": "fs/read_text_file",
+                "params": {"sessionId": session, "path": path}}),
+            );
+            let reply = loop {
+                let message = agent.read().unwrap();
+                if message.get("id") == Some(&json!(id)) {
+                    break message;
+                }
+            };
+            if allowed {
+                assert_eq!(reply["result"]["content"], "A=1\n", "{reply}");
+            } else {
+                assert!(reply["error"].is_object(), "{reply}");
+            }
+        }
+        end_turn(&mut agent, &prompt, "end_turn");
+    });
+    let answers = Mutex::new(vec![ApprovalDecision::Approve, ApprovalDecision::Deny]);
+    let (hook, seen) = recording_hook(move |_| {
+        answers
+            .lock()
+            .ok()
+            .and_then(|mut list| list.pop())
+            .unwrap_or(ApprovalDecision::Deny)
+    });
+    let mut req = request(HarnessMode::Full, Some(hook));
+    req.cwd = root.to_path_buf();
+    let mut events = Vec::new();
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "even full access asks");
+    assert!(
+        seen.iter()
+            .all(|r| r.detail == ".env" && r.context.explicit)
+    );
 }

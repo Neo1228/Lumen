@@ -72,12 +72,39 @@ pub(super) fn terminal_toolbar(
     let icon_w = 14.0;
     let title_budget =
         (left_budget - icon_w - 6.0 - if tabs.len() > 1 { 6.0 } else { 0.0 }).max(0.0);
+    toolbar = toolbar.children(title_parts(
+        state,
+        key_prefix,
+        (label, named_by_tab),
+        rename,
+        title_budget,
+    ));
+    // The floating panel shows the tabs in its own header strip.
+    let floating = key_prefix == "floating.";
+    if rename.is_none() && tabs.len() > 1 && !floating {
+        toolbar = toolbar.children(tab_cells(state, key_prefix, title_budget));
+    }
+    toolbar_buttons(state, toolbar, (key_prefix, card_w), floating)
+}
+
+/// The glyph and, while there is room, the pane's name or its rename field.
+fn title_parts(
+    state: &State,
+    key_prefix: &str,
+    (label, named_by_tab): (String, bool),
+    rename: Option<&RenameView>,
+    title_budget: f32,
+) -> Vec<El> {
+    let tabs = state.terminal_tab_info();
+    let icon_w = 14.0;
+    let left_budget = title_budget + icon_w + 6.0 + if tabs.len() > 1 { 6.0 } else { 0.0 };
+    let mut parts = Vec::new();
     if rename.is_some() {
-        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
+        parts.push(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
         let field_w = (left_budget - icon_w - 6.0).clamp(80.0, 260.0);
         let rename = rename.filter(|_| field_w >= 80.0);
         if let Some(rename) = rename {
-            toolbar = toolbar.child(
+            parts.push(
                 crate::view::widgets::inline_edit::InlineEdit {
                     key: &format!("{key_prefix}terminal.rename.field"),
                     label: &tr("terminal.rename_placeholder"),
@@ -89,7 +116,7 @@ pub(super) fn terminal_toolbar(
             );
         }
     } else if tabs.len() <= 1 {
-        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
+        parts.push(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
         if title_budget >= 36.0 && !named_by_tab {
             let title_key = format!("{key_prefix}terminal.title");
             let hovered = is_hovered(state, &title_key);
@@ -126,96 +153,110 @@ pub(super) fn terminal_toolbar(
                     s.terminal_rename_open();
                 },
             );
-            toolbar = toolbar.child(title_row);
+            parts.push(title_row);
         }
     } else {
-        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
+        parts.push(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
     }
+    parts
+}
+
+/// One cell per open tab, narrowed or dropped to fit.
+fn tab_cells(state: &State, key_prefix: &str, title_budget: f32) -> Vec<El> {
+    let tabs = state.terminal_tab_info();
     let tab_budget = title_budget;
-    // The floating panel shows the tabs in its own header strip.
-    let floating = key_prefix == "floating.";
-    if rename.is_none() && tabs.len() > 1 && !floating {
-        let gap = 6.0;
-        let natural: Vec<f32> = tabs
-            .iter()
-            .map(|tab| {
-                (text_width_px(&tab.title, FS_SMALL, false)
-                    + 26.0
-                    + if tab.exited { 8.0 } else { 0.0 })
+    let mut cells = Vec::new();
+    let gap = 6.0;
+    let natural: Vec<f32> = tabs
+        .iter()
+        .map(|tab| {
+            (text_width_px(&tab.title, FS_SMALL, false) + 26.0 + if tab.exited { 8.0 } else { 0.0 })
                 .clamp(44.0, 140.0)
-            })
-            .collect();
-        let total_natural: f32 =
-            natural.iter().sum::<f32>() + gap * tabs.len().saturating_sub(1) as f32;
-        let mut widths = natural.clone();
-        let mut shown = vec![true; tabs.len()];
-        if total_natural > tab_budget {
-            let per = ((tab_budget - gap * tabs.len().saturating_sub(1) as f32)
-                / tabs.len() as f32)
-                .floor();
-            if per >= 44.0 {
-                widths = natural.iter().map(|w| w.min(per).max(44.0)).collect();
-            } else {
-                let active = tabs.iter().position(|tab| tab.active).unwrap_or(0);
-                shown = vec![false; tabs.len()];
-                if tab_budget >= 44.0 {
-                    shown[active] = true;
-                    widths[active] = tab_budget.min(140.0);
-                }
+        })
+        .collect();
+    let total_natural: f32 =
+        natural.iter().sum::<f32>() + gap * tabs.len().saturating_sub(1) as f32;
+    let mut widths = natural.clone();
+    let mut shown = vec![true; tabs.len()];
+    if total_natural > tab_budget {
+        let per =
+            ((tab_budget - gap * tabs.len().saturating_sub(1) as f32) / tabs.len() as f32).floor();
+        if per >= 44.0 {
+            widths = natural.iter().map(|w| w.min(per).max(44.0)).collect();
+        } else {
+            let active = tabs.iter().position(|tab| tab.active).unwrap_or(0);
+            shown = vec![false; tabs.len()];
+            if tab_budget >= 44.0 {
+                shown[active] = true;
+                widths[active] = tab_budget.min(140.0);
             }
-        }
-        for (index, tab) in tabs.iter().enumerate() {
-            if !shown[index] {
-                continue;
-            }
-            let w = widths[index];
-            let label_budget = (w - 16.0 - if tab.exited { 9.0 } else { 0.0 }).max(12.0);
-            let label = fit_text(&tab.title, FS_SMALL, label_budget, false);
-            let key = format!("{key_prefix}terminal.tab.{index}");
-            let hovered = is_hovered(state, &key);
-            let mut cell = crate::view::widgets::press::Pressable::new(
-                key,
-                tr_args("terminal.tab_aria", &[("title", Arg::Str(&tab.title))]),
-            )
-            .rest(if tab.active {
-                crate::theme_tokens::fg_u8(ALPHA_SOFT)
-            } else if hovered {
-                crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER)
-            } else {
-                Color::TRANSPARENT
-            })
-            .build(
-                row()
-                    .size(Size::Fixed(w), Size::Fixed(24.0))
-                    .padding(Edges::xy(SPACE_MD, 0.0))
-                    .gap(SPACE_XS_PLUS)
-                    .radius(RADIUS_SM)
-                    .align(Align::Center),
-                move |s: &mut State| {
-                    s.focus_terminal();
-                    s.terminal_select_tab(index);
-                },
-            );
-            if tab.active {
-                cell = cell.border(crate::theme_tokens::fg_u8(ALPHA_FADED), 1.0);
-            }
-            if tab.exited {
-                cell = cell.child(
-                    row()
-                        .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                        .radius(RADIUS_CHIP)
-                        .fill(red()),
-                );
-            }
-            cell = cell.child(El::text(
-                label,
-                FS_SMALL,
-                if tab.active { t().foreground } else { muted() },
-            ));
-            toolbar = toolbar.child(cell);
         }
     }
-    toolbar = toolbar
+    for (index, tab) in tabs.iter().enumerate() {
+        if !shown[index] {
+            continue;
+        }
+        let w = widths[index];
+        let label_budget = (w - 16.0 - if tab.exited { 9.0 } else { 0.0 }).max(12.0);
+        let label = fit_text(&tab.title, FS_SMALL, label_budget, false);
+        let key = format!("{key_prefix}terminal.tab.{index}");
+        let hovered = is_hovered(state, &key);
+        let mut cell = crate::view::widgets::press::Pressable::new(
+            key,
+            tr_args("terminal.tab_aria", &[("title", Arg::Str(&tab.title))]),
+        )
+        .rest(if tab.active {
+            crate::theme_tokens::fg_u8(ALPHA_SOFT)
+        } else if hovered {
+            crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(24.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_XS_PLUS)
+                .radius(RADIUS_SM)
+                .align(Align::Center),
+            move |s: &mut State| {
+                s.focus_terminal();
+                s.terminal_select_tab(index);
+            },
+        );
+        if tab.active {
+            cell = cell.border(crate::theme_tokens::fg_u8(ALPHA_FADED), 1.0);
+        }
+        if tab.exited {
+            cell = cell.child(
+                row()
+                    .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                    .radius(RADIUS_CHIP)
+                    .fill(red()),
+            );
+        }
+        cell = cell.child(El::text(
+            label,
+            FS_SMALL,
+            if tab.active { t().foreground } else { muted() },
+        ));
+        cells.push(cell);
+    }
+    cells
+}
+
+/// New and close tab, then the actions on the right.
+fn toolbar_buttons(
+    state: &State,
+    toolbar: El,
+    (key_prefix, card_w): (&str, f32),
+    floating: bool,
+) -> El {
+    let tabs = state.terminal_tab_info();
+    let compact = card_w < 520.0;
+    let tight = card_w < 340.0;
+    let broadcast_available = !compact && state.terminal_broadcast_available();
+    let toolbar = toolbar
         .then_if(!floating, |row_el| {
             row_el.child(
                 icon_button(
@@ -246,7 +287,7 @@ pub(super) fn terminal_toolbar(
             )
         })
         .child(spacer());
-    toolbar = toolbar
+    toolbar
         .then_if(!compact, |row_el| {
             row_el
                 .child(crate::view::shell::popovers::quick_commands_button(
@@ -350,8 +391,7 @@ pub(super) fn terminal_toolbar(
                 muted(),
             )
             .on_press(|s: &mut State| s.open_terminal_more_menu()),
-        );
-    toolbar
+        )
 }
 
 /// The words behind each glyph of the terminal header, by the key suffix its button carries (a

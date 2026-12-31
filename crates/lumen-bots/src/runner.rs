@@ -219,6 +219,7 @@ impl AgentRunner for ProviderRunner {
             agent_session: None,
             diagnostics: None,
             side: false,
+            env: Default::default(),
         };
         let mut streamed = String::new();
         let mut done: Option<String> = None;

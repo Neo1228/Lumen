@@ -308,7 +308,8 @@ impl BotManager {
     /// List `note` in the activity log and keep it in the bot's home chat under `label`.
     pub fn note_home(&self, bot: &Bot, kind: EventKind, label: &str, note: &str, now: u64) {
         let log = home::chat_log_path(&self.deps.store.home_dir(bot), HOME_CHAT);
-        chatlog::append(&log, &format!("[{label}]"), note, now);
+        let user = format!("[{label}]");
+        chatlog::record(&self.deps.hub, &bot.id, &log, &user, note, now);
         self.deps.hub.note(&bot.id, kind, note);
     }
 
@@ -507,6 +508,7 @@ fn scheduled(
             saved = Some(format!("reports/look-around-{now}.md"));
         }
     }
-    chatlog::append(&log, &format!("[{label}] {prompt}"), &text, now);
+    let user = format!("[{label}] {prompt}");
+    chatlog::record(&deps.hub, &bot.id, &log, &user, &text, now);
     Ok((text, saved))
 }

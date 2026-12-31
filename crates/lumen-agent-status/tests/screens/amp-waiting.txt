@@ -1,0 +1,6 @@
+  Run this command?
+  cargo build
+
+  ▸ Approve [y]
+    Allow all for this session [a]
+    Deny with feedback [n]

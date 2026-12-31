@@ -76,10 +76,6 @@ fn protocol_for(scheme: &str) -> Option<ProxyProtocol> {
     })
 }
 
-fn percent_decode(raw: &str) -> String {
-    String::from_utf8_lossy(&crate::percent::decode_lenient(raw)).into_owned()
-}
-
 fn parse(url: &str) -> Result<Parsed, ProxyUrlError> {
     let url = url.trim();
     if url.len() > URL_MAX_LEN {
@@ -111,8 +107,11 @@ fn parse(url: &str) -> Result<Parsed, ProxyUrlError> {
     };
     let (username, password) = match userinfo {
         Some(info) => match info.split_once(':') {
-            Some((user, pass)) => (Some(percent_decode(user)), Some(percent_decode(pass))),
-            None => (Some(percent_decode(info)), None),
+            Some((user, pass)) => (
+                Some(crate::percent::decode_lossy(user, false)),
+                Some(crate::percent::decode_lossy(pass, false)),
+            ),
+            None => (Some(crate::percent::decode_lossy(info, false)), None),
         },
         None => (None, None),
     };
@@ -325,11 +324,18 @@ mod tests {
                 .timeout_global(Some(std::time::Duration::from_secs(5)))
                 .build(),
         );
-        // A remote host goes to the proxy as a CONNECT request.
-        let remote = std::thread::spawn(move || first_line(&proxy_listener));
+        // Plain HTTP to a remote host is forwarded: the proxy gets the absolute URL. HTTPS is
+        // tunnelled with CONNECT, so the proxy never sees the request.
+        let remote =
+            std::thread::spawn(move || (first_line(&proxy_listener), first_line(&proxy_listener)));
         let _ = agent.get("http://upstream.invalid/x").call();
-        let line = remote.join().expect("proxy thread");
-        assert!(line.starts_with("CONNECT upstream.invalid:80 "), "{line}");
+        let _ = agent.get("https://upstream.invalid/x").call();
+        let (plain, tls) = remote.join().expect("proxy thread");
+        assert!(
+            plain.starts_with("GET http://upstream.invalid/x "),
+            "{plain}"
+        );
+        assert!(tls.starts_with("CONNECT upstream.invalid:443 "), "{tls}");
         // Loopback never does: the origin sees the request itself.
         let (origin, origin_port) = listener();
         let direct = std::thread::spawn(move || first_line(&origin));

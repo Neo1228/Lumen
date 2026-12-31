@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::codex::run;
 use super::testkit::{FakeAgent, collect, connect, deltas, recording_hook, request};
-use crate::types::{AgentSession, ApprovalDecision, ChatEvent, HarnessMode, ProviderError};
+use crate::types::{AgentSession, ApprovalDecision, ChatEvent, Effort, HarnessMode, ProviderError};
 use lumen_common::ToolStatus;
 
 fn respond(agent: &mut FakeAgent, id: &Value, result: Value) {
@@ -616,4 +616,19 @@ fn subagent_threads_are_grouped_and_capped() {
             ..
         }
     )));
+}
+
+#[test]
+fn the_chosen_effort_is_sent_as_it_is() {
+    for effort in [Effort::Max, Effort::Ultra, Effort::Persistent] {
+        let wire = connect(move |mut agent| {
+            let turn = start(&mut agent);
+            assert_eq!(turn["effort"], effort.as_str());
+            completed(&mut agent, "completed");
+        });
+        let mut req = request(HarnessMode::Build, None);
+        req.effort = effort;
+        let mut events = Vec::new();
+        run(wire, &req, &mut collect(&mut events)).unwrap();
+    }
 }

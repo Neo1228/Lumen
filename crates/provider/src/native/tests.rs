@@ -635,3 +635,145 @@ fn read_file_reads_a_shaken_text_back_and_nothing_else_by_that_name() {
         );
     }
 }
+
+mod stream_recovery {
+    use super::temp_root;
+    use crate::types::{ChatEvent, ChatMessage, ChatRequest, HarnessMode, ProviderError, Role};
+    use lumen_common::testutil::http;
+    use serde_json::{Value, json};
+    use std::sync::mpsc;
+
+    fn sse(chunks: &[Value], done: bool) -> String {
+        let mut body: String = chunks
+            .iter()
+            .map(|chunk| format!("data: {chunk}\n\n"))
+            .collect();
+        if done {
+            body.push_str("data: [DONE]\n\n");
+        }
+        http::http_reply("200 OK", "text/event-stream", &[], &body)
+    }
+
+    fn said(text: &str, finish: Option<&str>) -> Value {
+        json!({"choices": [{"delta": {"content": text}, "finish_reason": finish}]})
+    }
+
+    fn call(finish: &str) -> Value {
+        json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1",
+            "function": {"name": "list_dir", "arguments": "{\"path\":\".\"}"}}]},
+            "finish_reason": finish}]})
+    }
+
+    fn run(replies: Vec<String>) -> (Result<(), ProviderError>, Vec<ChatEvent>, Vec<Value>) {
+        let (tx, rx) = mpsc::channel();
+        let base = http::serve_replies(replies, move |request| {
+            let (_, body) = http::split_http_request(&request);
+            let _ = tx.send(serde_json::from_slice::<Value>(body).unwrap_or_default());
+        });
+        let dir = temp_root("recovery");
+        // No key rotation behind it: the loop retries its first request too.
+        let request = ChatRequest {
+            provider: "openai".into(),
+            mode: HarnessMode::Full,
+            cwd: dir.to_path_buf(),
+            messages: vec![ChatMessage {
+                role: Role::User,
+                content: "go".into(),
+                images: Vec::new(),
+                rounds: Vec::new(),
+            }],
+            ..ChatRequest::for_test()
+        };
+        let agent = crate::http::new_agent(|config| {
+            config.timeout_global(Some(std::time::Duration::from_secs(20)))
+        });
+        let mut events = Vec::new();
+        let result =
+            super::super::agent_loop::send_native(&agent, &base, "k", &request, &mut |e| {
+                events.push(e);
+            });
+        (result, events, rx.try_iter().collect())
+    }
+
+    fn deltas(events: &[ChatEvent]) -> String {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                ChatEvent::Delta(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn ran(events: &[ChatEvent]) -> usize {
+        events
+            .iter()
+            .filter(|event| matches!(event, ChatEvent::ToolRound(_)))
+            .count()
+    }
+
+    #[test]
+    fn a_rate_limit_and_a_reset_after_a_tool_repeat_only_the_request() {
+        let limited = http::http_reply("429 Too Many Requests", "application/json", &[], "{}");
+        let (result, events, requests) = run(vec![
+            sse(&[call("tool_calls")], true),
+            limited,
+            // Closed without a byte: a reset.
+            String::new(),
+            sse(&[said("done", Some("stop"))], true),
+        ]);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(requests.len(), 4);
+        assert_eq!(ran(&events), 1);
+        assert_eq!(deltas(&events), "done");
+    }
+
+    #[test]
+    fn a_cut_stream_keeps_its_text_and_the_model_goes_on_from_it() {
+        let (result, events, requests) = run(vec![
+            sse(&[said("Hel", None)], false),
+            sse(&[said("lo", Some("stop"))], true),
+        ]);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(deltas(&events), "Hello");
+        assert_eq!(
+            requests[1]["messages"].as_array().map(|all| {
+                all.iter()
+                    .any(|m| m["role"] == "assistant" && m["content"] == "Hel")
+            }),
+            Some(true)
+        );
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, ChatEvent::Done { text } if text == "Hello"))
+        );
+    }
+
+    #[test]
+    fn a_stream_that_is_cut_every_time_is_an_error_after_four_attempts() {
+        let cut = sse(&[], false);
+        let (result, _, requests) = run(vec![cut.clone(), cut.clone(), cut.clone(), cut]);
+        assert!(
+            matches!(result, Err(ProviderError::StreamRead(_))),
+            "{result:?}"
+        );
+        assert_eq!(requests.len(), 4);
+    }
+
+    #[test]
+    fn a_length_stop_continues_once_then_says_so_and_runs_no_cut_call() {
+        let (result, events, requests) = run(vec![
+            sse(&[said("a", None), call("length")], true),
+            sse(&[said("b", None), call("length")], true),
+        ]);
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(ran(&events), 0);
+        assert_eq!(deltas(&events), "ab");
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ChatEvent::Tool(row) if row.name == crate::wire::STOP_NOTICE_ROW
+        )));
+    }
+}

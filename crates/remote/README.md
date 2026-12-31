@@ -5,7 +5,7 @@ Native SSH remote access for Lumen: transport, authentication, host keys, channe
 ## Public surface
 
 - `serve_blocking`, `RemoteConfig`, `RemoteChannel`, `PtySize`, `OUTPUT_QUEUE_CHUNKS`
-- Key and password files: `ensure_host_key`, `ensure_password_file`, `add_authorized_key`, `load_authorized_keys`
+- Key and password files: `ensure_host_key`, `ensure_password_file`, `load_authorized_keys`
 - `RemoteError`
 
 ## Dependencies

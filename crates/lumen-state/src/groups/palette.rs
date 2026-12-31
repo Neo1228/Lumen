@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use crate::palette;
 use crate::palette::QuickJob;
+use crate::palette::ranker::Ranker;
 use crate::palette_sources::JumpFilter;
 use crate::types::JumpEntry;
 use crate::types::PickerKind;
@@ -28,7 +29,12 @@ pub(crate) struct Palette {
     pub(crate) jump_filter: JumpFilter,
     /// The Jump palette's Filter menu is open.
     pub(crate) jump_filter_open: bool,
-    pub(crate) quick_index: lumen_workspace::quick::QuickIndex,
+    pub(crate) quick_index: std::sync::Arc<lumen_workspace::quick::QuickIndex>,
+    /// The workspace root as the file system names it, for the folder it was asked for.
+    pub(crate) root_cache: std::cell::RefCell<(PathBuf, PathBuf)>,
+    pub(crate) quick_rank: Ranker,
+    pub(crate) mention_rank: Ranker,
+    pub(crate) omnibox_rank: Ranker,
     pub(crate) quick_root: Option<PathBuf>,
     pub(crate) quick_refresh_attempted: bool,
 }
@@ -50,7 +56,11 @@ impl Palette {
             jump_results: Vec::new(),
             jump_filter: JumpFilter::All,
             jump_filter_open: false,
-            quick_index: lumen_workspace::quick::QuickIndex::default(),
+            quick_index: std::sync::Arc::default(),
+            root_cache: std::cell::RefCell::default(),
+            quick_rank: Ranker::default(),
+            mention_rank: Ranker::default(),
+            omnibox_rank: Ranker::default(),
             quick_root: None,
             quick_refresh_attempted: false,
         }

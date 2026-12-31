@@ -7,6 +7,8 @@ mod events;
 mod git;
 mod workspace;
 use events::*;
+pub(crate) use events::{After, Served};
+use git::GitRead;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -33,6 +35,13 @@ fn str_param<'a>(params: &'a Value, name: &str) -> Result<&'a str, RpcError> {
         .ok_or_else(|| RpcError::invalid(format!("{name} is required")))
 }
 
+fn unavailable(method: &str) -> RpcError {
+    RpcError::new(
+        "not_implemented",
+        format!("{method} is not available in this build"),
+    )
+}
+
 impl State {
     /// Answer up to a few forwarded calls per tick.
     pub(crate) fn serve_ipc_calls(&mut self) -> bool {
@@ -47,12 +56,39 @@ impl State {
         let mut published = Vec::new();
         for call in calls {
             let method = call.method.clone();
-            let reply = self.ipc_dispatch(&method, &call.params);
-            let ok = reply.is_ok();
             lumen_platform::crash::crumb(
                 "ipc",
                 &format!("{} by {}", call.method, call.principal.label),
             );
+            // Git can take seconds: a worker runs it, replies and reports back for the event.
+            if let Some(read) = GitRead::parse(&self.ws.cwd, &method, &call.params) {
+                let job = serve_on_worker(call, move || read.run());
+                self.app.platform.ipc_workers.push(job);
+                continue;
+            }
+            // A report keeps the task's work in git, which takes as long as the worktree is big.
+            if method == "orchestration.done" {
+                match self.orchestration_done_job(&call.params) {
+                    Ok(work) => {
+                        let job = serve_then(call, work);
+                        self.app.platform.ipc_workers.push(job);
+                    }
+                    Err(refusal) => {
+                        call.reply(Err(refusal));
+                        published.push((event_topic(&method).to_owned(), method, false));
+                    }
+                }
+                continue;
+            }
+            // The process size needs `ps` on some systems.
+            if method == "diagnostics.memory" {
+                let facts = self.memory_facts();
+                let job = serve_on_worker(call, move || facts.reply());
+                self.app.platform.ipc_workers.push(job);
+                continue;
+            }
+            let reply = self.ipc_dispatch(&method, &call.params);
+            let ok = reply.is_ok();
             call.reply(reply);
             published.push((event_topic(&method).to_owned(), method, ok));
         }
@@ -69,10 +105,6 @@ impl State {
 
     /// Run one control method against this state. The endpoint has already authenticated the
     /// caller; the headless MCP fallback calls this directly for its read-only subset.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one flat match keeps the method table and its handlers easy to audit"
-    )]
     pub fn ipc_dispatch(&mut self, method: &str, params: &Value) -> Result<Value, RpcError> {
         if let Some(reply) = self.ipc_query(method, params) {
             return reply;
@@ -80,8 +112,233 @@ impl State {
         if let Some(reply) = self.ipc_orchestration(method, params) {
             return reply;
         }
+        if let Some(read) = GitRead::parse(&self.ws.cwd, method, params) {
+            return read.run();
+        }
         match method {
             "workspaces.create" => self.ipc_create_workspace(params),
+            "approvals.resolve" => {
+                let id = params.get("id").and_then(Value::as_u64).or_else(|| {
+                    params
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .and_then(|text| text.parse().ok())
+                });
+                let id = id.ok_or_else(|| RpcError::invalid("id must be an approval id"))?;
+                let decision = match str_param(params, "decision")? {
+                    "approve" => lumen_provider::ApprovalDecision::Approve,
+                    "deny" => lumen_provider::ApprovalDecision::Deny,
+                    _ => return Err(RpcError::invalid("decision must be approve or deny")),
+                };
+                let Some(asked) = self
+                    .pending_approvals()
+                    .into_iter()
+                    .find(|approval| approval.id == id)
+                else {
+                    return Err(RpcError::new("not_found", "no such pending approval"));
+                };
+                // No card stands behind a script: a yes to anything long has to name what
+                // was printed.
+                let seen = params.get("seen").and_then(Value::as_str);
+                let without_viewing =
+                    params.get("without_viewing").and_then(Value::as_bool) == Some(true);
+                if decision.is_approved() {
+                    if let Some(why) = self.script_unread(&asked, seen) {
+                        return Err(RpcError::new("unread", why));
+                    }
+                    if let Some(why) = self.script_unviewed(&asked, seen, without_viewing) {
+                        return Err(RpcError::new("unread", why));
+                    }
+                }
+                self.decide_approval_from(id, decision, "local");
+                Ok(json!({ "resolved": true }))
+            }
+            "notes.add" => {
+                let text = str_param(params, "text")?;
+                if text.chars().count() > MAX_USER_TEXT {
+                    return Err(RpcError::invalid(format!(
+                        "text is longer than {MAX_USER_TEXT} characters"
+                    )));
+                }
+                self.ipc_add_note(text)
+            }
+            "diagnostics.memory" => self.memory_facts().reply(),
+            _ if method.starts_with("fs.") => self.ipc_files(method, params),
+            _ if method.starts_with("settings.") => self.ipc_settings(method, params),
+            _ if method.starts_with("automations.")
+                || method.starts_with("bots.")
+                || method.starts_with("plugins.") =>
+            {
+                self.ipc_extensions(method, params)
+            }
+            _ if method.starts_with("open.") || method.starts_with("prompt.") => {
+                self.ipc_open(method, params)
+            }
+            _ if method.starts_with("terminal.") => self.ipc_terminal(method, params),
+            _ if method.starts_with("browser.") => self.ipc_browser(method, params),
+            _ if method.starts_with("telemetry.")
+                || method.starts_with("update.")
+                || method.starts_with("notifications.") =>
+            {
+                self.ipc_service(method, params)
+            }
+            _ if method.starts_with("window.") || method.starts_with("app.") => {
+                self.ipc_window(method, params)
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// Files inside the workspace.
+    fn ipc_files(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
+            "fs.read" => self.ipc_fs_read(params),
+            "fs.list" => self.ipc_fs_list(params),
+            "fs.write" => self.ipc_fs_write(params),
+            "fs.search" => self.ipc_fs_search(params),
+            "fs.watch" => {
+                let path = self.confined_path(params, "path", true)?;
+                let meta = std::fs::metadata(&path);
+                match meta {
+                    Err(_) => Ok(json!({
+                        "path": path.display().to_string(),
+                        "exists": false,
+                    })),
+                    Ok(meta) => {
+                        let bytes = read_head(&path, MAX_READ_BYTES).unwrap_or_default();
+                        let cap = bytes.len().min(MAX_READ_BYTES);
+                        let digest = lumen_core::hash::fnv1a64(&bytes[..cap]);
+                        let modified = meta
+                            .modified()
+                            .ok()
+                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map_or(0, |elapsed| elapsed.as_secs());
+                        Ok(json!({
+                            "path": path.display().to_string(),
+                            "exists": meta.is_file(),
+                            "dir": meta.is_dir(),
+                            "size": meta.len(),
+                            "modified": modified,
+                            "digest": format!("{digest:016x}"),
+                        }))
+                    }
+                }
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// Read the settings, and change the few a script may.
+    fn ipc_settings(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
+            "settings.get" => {
+                let settings = self.settings();
+                Ok(json!({
+                    "theme_dark": settings.theme_dark,
+                    "vim_mode": settings.vim_mode,
+                    "format_on_save": settings.format_on_save,
+                    "notifications": settings.notifications,
+                    "keepawake_mode": format!("{:?}", settings.keepawake_mode),
+                    "provider": settings.provider,
+                    "model": settings.model,
+                    "effort": format!("{:?}", settings.effort),
+                    "mode": format!("{:?}", settings.mode),
+                    "pet_enabled": settings.pet_enabled,
+                }))
+            }
+            "settings.set" => {
+                let key = str_param(params, "key")?;
+                let value = params
+                    .get("value")
+                    .ok_or_else(|| RpcError::invalid("value is required"))?;
+                let bool_value = value
+                    .as_bool()
+                    .ok_or_else(|| RpcError::invalid("value must be a boolean for this key"))?;
+                match key {
+                    "theme_dark" => self.app.theme_dark = bool_value,
+                    "vim_mode" => self.code.vim_mode = bool_value,
+                    "format_on_save" => self.code.format_on_save = bool_value,
+                    "notifications" => self.attention.notifications = bool_value,
+                    "pet_enabled" => self.set_pet_enabled(bool_value),
+                    _ => {
+                        return Err(RpcError::invalid(format!(
+                            "unknown setting {key:?}; writable: theme_dark, vim_mode, format_on_save, notifications, pet_enabled"
+                        )));
+                    }
+                }
+                self.save_now();
+                Ok(json!({ "key": key, "value": bool_value }))
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// Automations, bots and plugins.
+    fn ipc_extensions(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
+            "automations.list" => {
+                let rows: Vec<Value> = self
+                    .automation
+                    .automations
+                    .items
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "id": item.id, "name": item.name, "schedule": item.schedule,
+                            "workspace": item.workspace, "enabled": item.enabled,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "automations": rows }))
+            }
+            "automations.run" => {
+                let id = str_param(params, "id")?.to_owned();
+                if !self
+                    .automation
+                    .automations
+                    .items
+                    .iter()
+                    .any(|item| item.id == id)
+                {
+                    return Err(RpcError::new("not_found", "no such automation"));
+                }
+                self.run_automation_now(&id);
+                Ok(json!({ "requested": true, "id": id }))
+            }
+            "bots.list" => {
+                let rows: Vec<Value> = self
+                    .bots_list()
+                    .iter()
+                    .map(|bot| json!({ "id": bot.id, "name": bot.name }))
+                    .collect();
+                Ok(json!({ "bots": rows }))
+            }
+            "plugins.list" => {
+                let rows: Vec<Value> = self
+                    .ext
+                    .plugins
+                    .iter()
+                    .map(|plugin| {
+                        json!({
+                            "id": plugin.id,
+                            "name": plugin.manifest.name,
+                            "version": plugin.manifest.version,
+                            "enabled": plugin.enabled,
+                            "trusted": plugin.trusted,
+                            "changed": plugin.changed,
+                            "source": plugin.source,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "plugins": rows }))
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// Open things and send prompts, as if typed on the command line.
+    fn ipc_open(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
             "open.file" => {
                 let path = str_param(params, "path")?.to_owned();
                 if path.contains('\0') {
@@ -141,71 +398,13 @@ impl State {
                 });
                 Ok(json!({ "queued": true }))
             }
-            "approvals.resolve" => {
-                let id = params.get("id").and_then(Value::as_u64).or_else(|| {
-                    params
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .and_then(|text| text.parse().ok())
-                });
-                let id = id.ok_or_else(|| RpcError::invalid("id must be an approval id"))?;
-                let decision = match str_param(params, "decision")? {
-                    "approve" => lumen_provider::ApprovalDecision::Approve,
-                    "deny" => lumen_provider::ApprovalDecision::Deny,
-                    _ => return Err(RpcError::invalid("decision must be approve or deny")),
-                };
-                let Some(asked) = self
-                    .pending_approvals()
-                    .into_iter()
-                    .find(|approval| approval.id == id)
-                else {
-                    return Err(RpcError::new("not_found", "no such pending approval"));
-                };
-                // No card stands behind a script: a yes to anything long has to name what
-                // was printed.
-                let seen = params.get("seen").and_then(Value::as_str);
-                let without_viewing =
-                    params.get("without_viewing").and_then(Value::as_bool) == Some(true);
-                if decision.is_approved() {
-                    if let Some(why) = self.script_unread(&asked, seen) {
-                        return Err(RpcError::new("unread", why));
-                    }
-                    if let Some(why) = self.script_unviewed(&asked, seen, without_viewing) {
-                        return Err(RpcError::new("unread", why));
-                    }
-                }
-                self.decide_approval_from(id, decision, "local");
-                Ok(json!({ "resolved": true }))
-            }
-            "notes.add" => {
-                let text = str_param(params, "text")?;
-                if text.chars().count() > MAX_USER_TEXT {
-                    return Err(RpcError::invalid(format!(
-                        "text is longer than {MAX_USER_TEXT} characters"
-                    )));
-                }
-                self.ipc_add_note(text)
-            }
-            "browser.navigate" => {
-                let url = str_param(params, "url")?;
-                if !(url.starts_with("http://") || url.starts_with("https://")) {
-                    return Err(RpcError::invalid("url must be http or https"));
-                }
-                self.browser_navigate_to(url);
-                Ok(json!({ "requested": true }))
-            }
-            "app.quit" => {
-                self.request_window_command(lumen_input::WindowCommand::Close);
-                Ok(json!({ "requested": true }))
-            }
-            "fs.read" => self.ipc_fs_read(params),
-            "fs.list" => self.ipc_fs_list(params),
-            "fs.write" => self.ipc_fs_write(params),
-            "fs.search" => self.ipc_fs_search(params),
-            "git.status" => self.ipc_git(&["status", "--porcelain=v1", "-b"]),
-            "git.diff" => self.ipc_git_diff(params),
-            "git.branches" => self.ipc_git(&["branch", "-a", "--no-color"]),
-            "git.log" => self.ipc_git_log(params),
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// The terminal tabs and the viewport a phone may lease.
+    fn ipc_terminal(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
             "terminal.list" => Ok(json!({
                 "tabs": self.terminal_tab_info().iter().map(|tab| json!({
                     "title": tab.title, "active": tab.active, "exited": tab.exited,
@@ -265,6 +464,21 @@ impl State {
                 self.terminal_select_tab(index);
                 Ok(json!({ "selected": index, "tabs": self.terminal_tab_count() }))
             }
+            "terminal.rename" => {
+                let title = params.get("title").and_then(Value::as_str).unwrap_or("");
+                self.terminal_set_title(title);
+                Ok(json!({ "title": title }))
+            }
+            _ if method.ends_with("iewport") || method == "terminal.resize" => {
+                self.ipc_viewport(method, params)
+            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// The viewport a phone may lease from the desktop.
+    fn ipc_viewport(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
             "terminal.resize" => {
                 let cols = params
                     .get("cols")
@@ -313,6 +527,21 @@ impl State {
                     "restoring": restoring.is_some(),
                 }))
             }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// The browser pane.
+    fn ipc_browser(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
+            "browser.navigate" => {
+                let url = str_param(params, "url")?;
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    return Err(RpcError::invalid("url must be http or https"));
+                }
+                self.browser_navigate_to(url);
+                Ok(json!({ "requested": true }))
+            }
             "browser.tab_create" => {
                 let url = params
                     .get("url")
@@ -355,21 +584,13 @@ impl State {
                 self.browser_reload();
                 Ok(json!({ "requested": true }))
             }
-            "settings.get" => {
-                let settings = self.settings();
-                Ok(json!({
-                    "theme_dark": settings.theme_dark,
-                    "vim_mode": settings.vim_mode,
-                    "format_on_save": settings.format_on_save,
-                    "notifications": settings.notifications,
-                    "keepawake_mode": format!("{:?}", settings.keepawake_mode),
-                    "provider": settings.provider,
-                    "model": settings.model,
-                    "effort": format!("{:?}", settings.effort),
-                    "mode": format!("{:?}", settings.mode),
-                    "pet_enabled": settings.pet_enabled,
-                }))
-            }
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// Telemetry, updates and notifications.
+    fn ipc_service(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
             "telemetry.status" => {
                 let pane = self.telemetry_pane();
                 Ok(json!({
@@ -457,16 +678,16 @@ impl State {
                 self.clear_toasts();
                 Ok(json!({ "cleared": true }))
             }
-            "diagnostics.memory" => {
-                let rss = process_rss_bytes();
-                Ok(json!({
-                    "pid": std::process::id(),
-                    "rss_bytes": rss,
-                    "sessions": self.chats.sessions.len(),
-                    "pending_approvals": self.pending_approvals().len(),
-                    "pending_io": self.has_pending_io(),
-                    "version": env!("CARGO_PKG_VERSION"),
-                }))
+            other => Err(unavailable(other)),
+        }
+    }
+
+    /// The application and its windows.
+    fn ipc_window(&mut self, method: &str, params: &Value) -> Reply {
+        match method {
+            "app.quit" => {
+                self.request_window_command(lumen_input::WindowCommand::Close);
+                Ok(json!({ "requested": true }))
             }
             "window.list" => {
                 let rows: Vec<Value> = crate::window_registry::live_windows(&self.host.data_dir)
@@ -486,104 +707,11 @@ impl State {
                     .map_err(|err| RpcError::new("io", err))?;
                 Ok(json!({ "focused": id }))
             }
-            "automations.list" => {
-                let rows: Vec<Value> = self
-                    .automation
-                    .automations
-                    .items
-                    .iter()
-                    .map(|item| {
-                        json!({
-                            "id": item.id, "name": item.name, "schedule": item.schedule,
-                            "workspace": item.workspace, "enabled": item.enabled,
-                        })
-                    })
-                    .collect();
-                Ok(json!({ "automations": rows }))
-            }
-            "automations.run" => {
-                let id = str_param(params, "id")?.to_owned();
-                if !self
-                    .automation
-                    .automations
-                    .items
-                    .iter()
-                    .any(|item| item.id == id)
-                {
-                    return Err(RpcError::new("not_found", "no such automation"));
-                }
-                self.run_automation_now(&id);
-                Ok(json!({ "requested": true, "id": id }))
-            }
-            "bots.list" => {
-                let rows: Vec<Value> = self
-                    .bots_list()
-                    .iter()
-                    .map(|bot| json!({ "id": bot.id, "name": bot.name }))
-                    .collect();
-                Ok(json!({ "bots": rows }))
-            }
             "app.badge" => Ok(json!({ "count": self.badge_count() })),
             "app.set_badge" => {
                 let count = params.get("count").and_then(Value::as_u64).unwrap_or(0);
                 let supported = self.set_badge_count(count as usize);
                 Ok(json!({ "count": count, "supported": supported }))
-            }
-            "settings.set" => {
-                let key = str_param(params, "key")?;
-                let value = params
-                    .get("value")
-                    .ok_or_else(|| RpcError::invalid("value is required"))?;
-                let bool_value = value
-                    .as_bool()
-                    .ok_or_else(|| RpcError::invalid("value must be a boolean for this key"))?;
-                match key {
-                    "theme_dark" => self.app.theme_dark = bool_value,
-                    "vim_mode" => self.code.vim_mode = bool_value,
-                    "format_on_save" => self.code.format_on_save = bool_value,
-                    "notifications" => self.attention.notifications = bool_value,
-                    "pet_enabled" => self.set_pet_enabled(bool_value),
-                    _ => {
-                        return Err(RpcError::invalid(format!(
-                            "unknown setting {key:?}; writable: theme_dark, vim_mode, format_on_save, notifications, pet_enabled"
-                        )));
-                    }
-                }
-                self.save_now();
-                Ok(json!({ "key": key, "value": bool_value }))
-            }
-            "fs.watch" => {
-                let path = self.confined_path(params, "path", true)?;
-                let meta = std::fs::metadata(&path);
-                match meta {
-                    Err(_) => Ok(json!({
-                        "path": path.display().to_string(),
-                        "exists": false,
-                    })),
-                    Ok(meta) => {
-                        let bytes = read_head(&path, MAX_READ_BYTES).unwrap_or_default();
-                        let cap = bytes.len().min(MAX_READ_BYTES);
-                        let digest = lumen_core::hash::fnv1a64(&bytes[..cap]);
-                        let modified = meta
-                            .modified()
-                            .ok()
-                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-                            .map_or(0, |elapsed| elapsed.as_secs());
-                        Ok(json!({
-                            "path": path.display().to_string(),
-                            "exists": meta.is_file(),
-                            "dir": meta.is_dir(),
-                            "size": meta.len(),
-                            "modified": modified,
-                            "digest": format!("{digest:016x}"),
-                        }))
-                    }
-                }
-            }
-            "terminal.rename" => {
-                let title = params.get("title").and_then(Value::as_str).unwrap_or("");
-                self.terminal_set_title(title);
-                Ok(json!({ "title": title }))
             }
             "window.close" | "window.minimize" | "window.maximize" => {
                 if let Some(id) = params.get("id").and_then(Value::as_str)
@@ -615,29 +743,7 @@ impl State {
                     .map_err(|err| RpcError::new("io", err.to_string()))?;
                 Ok(json!({ "relaunching": true, "pid": child.id() }))
             }
-            "plugins.list" => {
-                let rows: Vec<Value> = self
-                    .ext
-                    .plugins
-                    .iter()
-                    .map(|plugin| {
-                        json!({
-                            "id": plugin.id,
-                            "name": plugin.manifest.name,
-                            "version": plugin.manifest.version,
-                            "enabled": plugin.enabled,
-                            "trusted": plugin.trusted,
-                            "changed": plugin.changed,
-                            "source": plugin.source,
-                        })
-                    })
-                    .collect();
-                Ok(json!({ "plugins": rows }))
-            }
-            other => Err(RpcError::new(
-                "not_implemented",
-                format!("{other} is not available in this build"),
-            )),
+            other => Err(unavailable(other)),
         }
     }
 }

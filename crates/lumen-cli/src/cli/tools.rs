@@ -49,7 +49,7 @@ fn call_tools(
     Ok(content)
 }
 
-fn text_of(content: &[Value]) -> String {
+fn joined_text(content: &[Value]) -> String {
     content
         .iter()
         .filter_map(|c| c["text"].as_str())
@@ -58,7 +58,7 @@ fn text_of(content: &[Value]) -> String {
 }
 
 fn finish(out: Out, content: &[Value], parsed: &spec::Parsed) -> Result<i32, CliError> {
-    let text = text_of(content);
+    let text = joined_text(content);
     if let Some(image) = content.iter().find(|c| c["type"] == "image") {
         let file = needed(parsed, "--out", "screenshot")?;
         let bytes =
@@ -222,6 +222,15 @@ pub(super) fn run_computer(
     dir: &Path,
     out: Out,
 ) -> Result<i32, CliError> {
+    // Stopping needs no workspace and works with computer use switched off. There
+    // is deliberately no verb that releases it: an agent could run that.
+    if sub == "stop" {
+        lumen_common::kill_switch::engage_kill_switch(dir)
+            .map_err(|err| CliError::coded("io", err))?;
+        return out.emit(&json!({"stopped": true}), || {
+            println!("computer use stopped; release it in Settings > Browser & computer use");
+        });
+    }
     let root = workspace(parsed)?;
     let mut args = Map::new();
     let point = [("--x", "x", true), ("--y", "y", true)];

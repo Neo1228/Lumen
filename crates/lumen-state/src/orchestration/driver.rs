@@ -12,6 +12,8 @@ pub(super) struct Driver {
     pub(super) stop: Arc<AtomicBool>,
     pub(super) thread: Option<JoinHandle<Result<(), String>>>,
     pub(super) queue: Arc<Mutex<DriverQueue>>,
+    /// Only runs the gates a report left owed; it dispatches no worker.
+    pub(super) settles: bool,
 }
 
 /// Gates the UI recorded a result for and hands to the driver to run.
@@ -60,8 +62,16 @@ pub(super) fn drive(
                 if !running && engine.idle(run_id) {
                     let mut queue = lock_queue(queue);
                     if queue.gates.is_empty() {
-                        queue.closed = true;
-                        break Ok(());
+                        match engine.leave(run_id) {
+                            Ok(true) => {
+                                queue.closed = true;
+                                break Ok(());
+                            }
+                            // Work was added as the run ended.
+                            Ok(false) => running = true,
+                            Err(err) if err.is_transient() => {}
+                            Err(err) => break Err(err.to_string()),
+                        }
                     }
                     continue;
                 }
@@ -89,20 +99,19 @@ impl State {
     }
 
     /// Hand the gates `next` owes to the run's driver: a tests gate can run for minutes and
-    /// must not do so on the UI thread.
+    /// must not do so on the UI thread. A run this app does not drive stays as recorded until
+    /// it is resumed.
     pub(crate) fn orchestration_resume(&mut self, next: Continuation) {
-        let run_id = next.run_id().to_owned();
-        if let Some(driver) = self.fleet.orchestration.drivers.get(&run_id) {
+        let run_id = next.run_id();
+        if let Some(driver) = self.fleet.orchestration.drivers.get(run_id) {
             let mut queue = lock_queue(&driver.queue);
             if !queue.closed {
                 queue.gates.push(next);
                 if let Some(thread) = &driver.thread {
                     thread.thread().unpark();
                 }
-                return;
             }
         }
-        self.orchestration_spawn_driver(&run_id, vec![next]);
     }
 
     pub(super) fn orchestration_spawn_driver(&mut self, run_id: &str, gates: Vec<Continuation>) {
@@ -122,6 +131,33 @@ impl State {
                 stop,
                 thread: Some(thread),
                 queue,
+                settles: false,
+            },
+        );
+    }
+
+    /// Carry on after a worker's report. A run this app drives takes the gates over; a run
+    /// nobody drives gets them run here, off the UI thread, without resuming its workers.
+    pub(crate) fn orchestration_reported(&mut self, next: Continuation) {
+        let run_id = next.run_id().to_owned();
+        if self.orchestration_driving(&run_id) {
+            self.orchestration_resume(next);
+            return;
+        }
+        let dir = self.data_dir().to_path_buf();
+        let thread = std::thread::spawn(move || {
+            lumen_orchestration::Orchestrator::open(&dir)
+                .resume(next)
+                .map(drop)
+                .map_err(|err| err.to_string())
+        });
+        self.fleet.orchestration.drivers.insert(
+            run_id,
+            Driver {
+                stop: Arc::new(AtomicBool::new(false)),
+                thread: Some(thread),
+                queue: Arc::default(),
+                settles: true,
             },
         );
     }
@@ -133,7 +169,8 @@ impl State {
             .drivers
             .get(run_id)
             .is_some_and(|driver| {
-                !lock_queue(&driver.queue).closed
+                !driver.settles
+                    && !lock_queue(&driver.queue).closed
                     && driver
                         .thread
                         .as_ref()
@@ -141,14 +178,95 @@ impl State {
             })
     }
 
+    /// Recover `run_id` off this thread, then drive it. A no-op while that is under way.
+    pub(crate) fn orchestration_start_resume(&mut self, run_id: &str) {
+        if self.fleet.orchestration.resumes.contains_key(run_id) {
+            return;
+        }
+        let dir = self.data_dir().to_path_buf();
+        let id = run_id.to_owned();
+        let thread = std::thread::spawn(move || {
+            lumen_orchestration::Orchestrator::open(&dir)
+                .recover(&id)
+                .map_err(|err| err.to_string())
+        });
+        self.fleet
+            .orchestration
+            .resumes
+            .insert(run_id.to_owned(), thread);
+    }
+
+    /// Say what each finished resume did and drive what it left to do.
+    fn orchestration_finish_resumes(&mut self) {
+        let done: Vec<String> = self
+            .fleet
+            .orchestration
+            .resumes
+            .iter()
+            .filter(|(_, thread)| thread.is_finished())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in done {
+            let Some(thread) = self.fleet.orchestration.resumes.remove(&id) else {
+                continue;
+            };
+            // A thread that panicked changed nothing worth reporting beyond its end.
+            let Ok(recovered) = thread.join() else {
+                continue;
+            };
+            self.orchestration_resumed(&id, recovered);
+        }
+    }
+
+    fn orchestration_resumed(&mut self, id: &str, recovered: Result<Vec<String>, String>) {
+        match recovered {
+            Ok(recovered) => {
+                self.fleet.orchestration.recovered = recovered;
+                if !self.fleet.orchestration.recovered.is_empty() {
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
+                        "fixup.orchestration.recover_done",
+                        &[(
+                            "n",
+                            lumen_i18n::Arg::Usize(self.fleet.orchestration.recovered.len()),
+                        )],
+                    ));
+                    self.orchestration_drive(id);
+                } else if Store::new(self.data_dir()).driver_held(id) {
+                    self.status =
+                        StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_live"));
+                } else {
+                    self.status =
+                        StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_nothing"));
+                    // Recorded answers and ready tasks may still be owed.
+                    self.orchestration_drive(id);
+                }
+            }
+            Err(err) => self.status = StatusMessage::error(err),
+        }
+    }
+
+    /// The app is closing on purpose: the agents its drivers have running count against no
+    /// task when they are gone.
+    pub(crate) fn orchestration_note_quit(&self) {
+        let store = Store::new(self.data_dir());
+        for (run_id, driver) in &self.fleet.orchestration.drivers {
+            if !driver.settles {
+                // Without the note the next driver only counts one interruption.
+                let _ = store.note_quit(run_id);
+            }
+        }
+    }
+
     /// True while any orchestration work started by this app is in flight.
     pub(crate) fn orchestration_pending(&self) -> bool {
         !self.fleet.orchestration.drivers.is_empty()
+            || !self.fleet.orchestration.resumes.is_empty()
+            || self.orchestration_results_busy()
     }
 
     /// Reload the dashboard while runs advance and report scheduler errors.
     pub(crate) fn poll_orchestration(&mut self) -> bool {
-        if self.fleet.orchestration.drivers.is_empty()
+        if !self.orchestration_pending()
             || self
                 .fleet
                 .orchestration
@@ -175,6 +293,8 @@ impl State {
         if let Some(err) = errors.pop() {
             self.status = StatusMessage::error(err);
         }
+        self.orchestration_finish_resumes();
+        self.orchestration_finish_results();
         self.orchestration_refresh();
         true
     }
@@ -203,5 +323,6 @@ impl State {
                     .map(|run| run.id.clone())
             });
         self.fleet.orchestration.run = shown.and_then(|id| store.load_run(&id).ok());
+        self.orchestration_note_run();
     }
 }

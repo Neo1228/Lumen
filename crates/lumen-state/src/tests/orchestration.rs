@@ -244,3 +244,143 @@ fn a_done_report_is_answered_before_its_tests_gate_has_run() {
     }
     assert_eq!(task_state(), Some(TaskState::Passed));
 }
+
+#[cfg(unix)]
+#[test]
+fn resume_and_cancel_end_a_stubborn_leftover_off_the_ui_thread() {
+    use lumen_common::proc::{GroupState, group_state, machine_id, process_start};
+    use lumen_orchestration::model::{Dispatch, DispatchStatus, Event, TaskSpec, TaskState};
+
+    for verb in ["orchestration.recover", "orchestration.cancel"] {
+        let (mut state, dir) = fresh_state("orch-stubborn");
+        let mut engine = lumen_orchestration::Orchestrator::open(state.data_dir());
+        let spec = TaskSpec {
+            id: "a".to_owned(),
+            title: "a".to_owned(),
+            prompt: "a".to_owned(),
+            deps: Vec::new(),
+            agent: "true".to_owned(),
+            gates: Vec::new(),
+            max_retries: Some(0),
+            timeout_secs: None,
+        };
+        let run_id = engine
+            .start_with_specs("goal", None, None, vec![spec], dir.to_path_buf())
+            .expect("run")
+            .meta
+            .id;
+        // The leftover ends only once the test releases it: a call that waited for its end
+        // would come back after the kill, with the process gone.
+        let (ready, release) = (dir.join("ready"), dir.join("release"));
+        let mut command = lumen_common::proc::command("/bin/sh");
+        command.args([
+            "-c",
+            &format!(
+                "trap 'while [ ! -f \"{release}\" ]; do sleep 0.05; done; exit 0' TERM; : > \"{ready}\"; \
+                 while :; do sleep 0.05; done",
+                release = release.display(),
+                ready = ready.display()
+            ),
+        ]);
+        let mut leftover = lumen_common::proc::spawn_group(&mut command).expect("spawn");
+        let pid = leftover.id();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !ready.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let started = process_start(pid);
+        engine
+            .store()
+            .with_lock(|store| {
+                let mut task = store.load_run(&run_id)?.tasks[0].clone();
+                task.state = TaskState::Running;
+                task.attempts = 1;
+                task.dispatches = vec![Dispatch {
+                    id: "d-left".to_owned(),
+                    task_id: "a".to_owned(),
+                    status: DispatchStatus::Running,
+                    pid: Some(pid),
+                    pid_started: started.clone(),
+                    host: machine_id().to_owned(),
+                    ..Dispatch::default()
+                }];
+                store.append_event(&run_id, &Event::TaskUpdated { task })
+            })
+            .expect("record");
+        let waiter = std::thread::spawn(move || leftover.wait());
+
+        let reply = state.ipc_dispatch(verb, &serde_json::json!({ "run": run_id }));
+        assert!(reply.is_ok(), "{reply:?}");
+        state.tick();
+        assert_eq!(
+            group_state(pid, started.as_ref()),
+            GroupState::Running,
+            "{verb} or the tick waited for the process"
+        );
+        std::fs::write(&release, "").expect("release");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while group_state(pid, started.as_ref()) != GroupState::Gone && Instant::now() < deadline {
+            state.tick();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            group_state(pid, started.as_ref()),
+            GroupState::Gone,
+            "{verb}"
+        );
+        assert!(waiter.join().is_ok());
+    }
+}
+
+/// A report over the endpoint keeps the task's work in git, so a worker records it and the
+/// window thread only carries on from the answer.
+#[cfg(unix)]
+#[test]
+fn a_report_over_the_endpoint_is_recorded_off_the_window_thread() {
+    use lumen_platform::ipc::{Client, Server};
+
+    let dir = lumen_common::testutil::short_temp_dir();
+    let data = dir.join("d");
+    let work = dir.join("w");
+    std::fs::create_dir_all(&work).expect("workspace");
+    let mut state = State::new_with_data_dir(data);
+    state.app.platform.ipc = Server::start(&state.host.data_dir, "9.9.9").ok();
+    let data = state.host.data_dir.clone();
+    let mut task = lumen_orchestration::TaskSpec {
+        id: "a".to_owned(),
+        title: "a".to_owned(),
+        prompt: "a".to_owned(),
+        deps: Vec::new(),
+        agent: String::new(),
+        gates: Vec::new(),
+        max_retries: None,
+        timeout_secs: None,
+    };
+    task.prompt.push_str(" by hand");
+    let run_id = lumen_orchestration::Orchestrator::open(&data)
+        .start_with_specs("goal", None, None, vec![task], work)
+        .expect("run")
+        .meta
+        .id;
+    let client = std::thread::spawn(move || {
+        let mut client = Client::connect(&data).expect("connect");
+        client
+            .call(
+                "orchestration.done",
+                serde_json::json!({ "run": run_id, "task": "a", "ok": true }),
+            )
+            .expect("done")
+    });
+    let started = Instant::now();
+    let mut on_worker = false;
+    while !client.is_finished() || !state.app.platform.ipc_workers.is_empty() {
+        state.serve_ipc_calls();
+        on_worker |= !state.app.platform.ipc_workers.is_empty();
+        state.poll_ipc_workers();
+        assert!(started.elapsed() < Duration::from_secs(30), "no reply");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let reply = client.join().expect("client thread");
+    assert!(on_worker, "answered on the window thread");
+    assert_eq!(reply["tasks"][0]["state"], "passed", "{reply}");
+}

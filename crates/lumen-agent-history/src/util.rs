@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::Value;
 
 /// Read at most `cap` bytes from the head of `path`.
-pub(crate) fn read_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
+pub(crate) fn read_prefix(path: &Path, cap: u64) -> Option<Vec<u8>> {
     let file = fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
     file.take(cap).read_to_end(&mut bytes).ok()?;

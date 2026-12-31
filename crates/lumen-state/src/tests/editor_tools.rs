@@ -1,6 +1,8 @@
 //! State tests: editor, format-on-save and language server.
 
 use std::fs;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::support::*;
 use crate::*;
@@ -126,6 +128,36 @@ fn format_on_save_cancels_when_buffer_changes_while_formatting() {
 }
 
 #[test]
+fn a_save_during_a_running_format_is_not_lost() {
+    let (mut state, dir) = editing_state("fmt-join", "let a = 1;\n");
+    state.code.tools.format_runner = slow_upper;
+    state.handle_command("/format");
+    state.set_format_on_save(true);
+    state.save_editor(false);
+    state.settle_background_jobs(CEILING);
+    assert_eq!(
+        fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default(),
+        "LET A = 1;\n"
+    );
+}
+
+#[test]
+fn a_save_after_typing_supersedes_the_older_format() {
+    let (mut state, dir) = editing_state("fmt-again", "let a = 1;\n");
+    state.code.tools.format_runner = slow_upper;
+    state.set_format_on_save(true);
+    state.save_editor(false);
+    state.handle_key(KeyInput::Text("x".into()));
+    state.save_editor(false);
+    state.settle_background_jobs(CEILING);
+    let written = fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default();
+    assert!(
+        written.contains('X') && written.contains("LET"),
+        "{written:?}"
+    );
+}
+
+#[test]
 fn opening_another_file_while_editor_dirty_is_blocked() {
     let dir = fresh_dir("dirty-open-block");
     let _ = fs::remove_dir_all(&dir);
@@ -228,5 +260,137 @@ fn saving_keeps_the_buffer_the_caret_and_the_undo_history() {
         state.code.editor.as_ref().map(|e| e.text.as_str()),
         Some("one\n"),
         "undo reaches back past the save"
+    );
+}
+
+/// A state editing `note.rs` with an unsaved `x`, and a fake model whose turns record what the
+/// file on disk held when they ran.
+fn turn_state(tag: &str) -> (State, TestDir, Arc<Mutex<Vec<String>>>) {
+    let (mut state, dir) = editing_state(tag, "one\n");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&seen);
+    let file = dir.join("workspace/note.rs");
+    assert!(
+        state.add_fake_model("fake", "fake-save", move |_request, emit| {
+            if let Ok(mut list) = sink.lock() {
+                list.push(fs::read_to_string(&file).unwrap_or_default());
+            }
+            emit(lumen_provider::ChatEvent::Done { text: "ok".into() });
+        })
+    );
+    state.models.provider = "fake".into();
+    state.models.model = "fake-save".into();
+    state.handle_key(KeyInput::Text("x".into()));
+    (state, dir, seen)
+}
+
+fn send(state: &mut State) {
+    state.composer.draft = "go".into();
+    state.submit();
+    wait_for(state, |s| !s.busy());
+}
+
+#[test]
+fn unsaved_buffers_are_on_disk_before_the_turn_runs() {
+    let (mut state, _dir, seen) = turn_state("turn-save");
+    send(&mut state);
+    assert_eq!(
+        seen.lock().map(|s| s.clone()).unwrap_or_default(),
+        ["xone\n"]
+    );
+    assert!(
+        state.toasts().iter().any(|t| t.body == "note.rs"),
+        "it says what it saved: {:?}",
+        state.toasts()
+    );
+}
+
+#[test]
+fn a_conflicted_buffer_and_the_setting_turned_off_leave_the_disk_alone() {
+    let (mut state, dir, seen) = turn_state("turn-conflict");
+    let file = dir.join("workspace/note.rs");
+    let _ = fs::write(&file, "changed outside\n");
+    send(&mut state);
+    assert_eq!(
+        fs::read_to_string(&file).unwrap_or_default(),
+        "changed outside\n"
+    );
+    assert!(
+        state
+            .toasts()
+            .iter()
+            .any(|t| t.title.starts_with("Not saved")),
+        "{:?}",
+        state.toasts()
+    );
+    drop(seen);
+
+    let (mut state, dir, _seen) = turn_state("turn-off");
+    state.set_save_before_turn(false);
+    send(&mut state);
+    assert_eq!(
+        fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default(),
+        "one\n"
+    );
+}
+
+#[test]
+fn sending_does_not_create_a_never_saved_file() {
+    let (mut state, dir) = fresh_state("turn-new");
+    state.open_unsaved_file("new.rs", "draft\n".into());
+    state.save_before_turn(&state.ws.cwd.clone());
+    assert!(!dir.join("workspace/new.rs").exists());
+}
+
+#[test]
+fn a_turn_waits_for_the_running_save_and_the_text_typed_since() {
+    let (mut state, dir, seen) = turn_state("turn-slow-save");
+    let big = "line\n".repeat(60_000);
+    if let Some(editor) = state.code.editor.as_mut() {
+        editor.text = format!("first {big}");
+        editor.cursor = 0;
+        editor.dirty = true;
+    }
+    state.save_editor(false);
+    assert!(state.editor_save_in_flight());
+    state.handle_key(KeyInput::Text("second ".into()));
+    state.composer.draft = "go".into();
+    state.submit();
+    // The save cannot land before a tick, so the turn is held all this while.
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(seen.lock().is_ok_and(|seen| seen.is_empty()));
+    wait_for(&mut state, |s| !s.busy() && !s.editor_save_in_flight());
+    let expected = state.code.editor.as_ref().map(|e| e.text.clone());
+    assert_eq!(seen.lock().ok().and_then(|s| s.first().cloned()), expected);
+    assert!(
+        !state
+            .toasts()
+            .iter()
+            .any(|t| t.title.starts_with("Not saved")),
+        "{:?}",
+        state.toasts()
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("workspace/note.rs")).ok(),
+        expected
+    );
+}
+
+#[test]
+fn a_turn_sees_the_text_of_a_save_still_being_formatted() {
+    let (mut state, dir, seen) = turn_state("turn-formatting");
+    state.code.tools.format_runner = gated_upper;
+    state.set_format_on_save(true);
+    state.save_editor(false);
+    send(&mut state);
+    assert_eq!(
+        seen.lock().map(|s| s.clone()).unwrap_or_default(),
+        ["xone\n"]
+    );
+    release(&dir.join("workspace"));
+    state.settle_background_jobs(CEILING);
+    assert_eq!(
+        fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default(),
+        "XONE\n"
     );
 }

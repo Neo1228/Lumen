@@ -1,5 +1,6 @@
 //! Permission requests and gates.
 
+use super::mail::engine_message;
 use super::*;
 
 impl Orchestrator {
@@ -52,6 +53,25 @@ impl Orchestrator {
             if run.task(task_id).is_none() {
                 return Err(unknown_task(task_id));
             }
+            // The process that follows a parked one asks again: the decision is for exactly
+            // that request, and only for that process.
+            let answered = run.task(task_id).and_then(|task| {
+                let previous = task.dispatches.len().checked_sub(2)?;
+                let asked = task.dispatches.get(previous)?.asked.as_deref()?;
+                run.permissions.iter().find(|request| {
+                    request.id == asked
+                        && request.action == action
+                        && request.status != PermissionStatus::Pending
+                })
+            });
+            if let Some(request) = answered {
+                let waiter = if waits {
+                    Some(store.hold_permission_waiter(run_id, &request.id)?)
+                } else {
+                    None
+                };
+                return Ok((request.clone(), waiter));
+            }
             let waiting = run.permissions.iter().filter(|request| {
                 request.status == PermissionStatus::Pending
                     && !store.is_abandoned(run_id, &request.id)
@@ -72,20 +92,14 @@ impl Orchestrator {
             };
             if let Some(why) = refusal {
                 // Otherwise only the worker learns of it, as a plain denial.
-                let message = Message {
-                    id: run.next_message_id(),
-                    run_id: run_id.to_owned(),
-                    from: task_id.to_owned(),
-                    to: "coordinator".to_owned(),
-                    kind: MessageKind::Note,
-                    subject: truncate(&format!("permission refused: {action}"), 200),
-                    body: why.clone(),
-                    task_id: Some(task_id.to_owned()),
-                    created_at: now_secs(),
-                    read: false,
-                    delivered: true,
-                    held: false,
-                };
+                let message = engine_message(
+                    &run,
+                    task_id.to_owned(),
+                    "coordinator".to_owned(),
+                    MessageKind::Note,
+                    truncate(&format!("permission refused: {action}"), 200),
+                    why.clone(),
+                );
                 store.append_event(run_id, &Event::MessageAdded { message })?;
                 return Err(why.into());
             }
@@ -129,20 +143,14 @@ impl Orchestrator {
                          orchestrate_permissions before answering.)",
                     );
                 }
-                let message = Message {
-                    id: run.next_message_id(),
-                    run_id: run_id.to_owned(),
-                    from: task_id.to_owned(),
-                    to: "coordinator".to_owned(),
-                    kind: MessageKind::Question,
-                    subject: truncate(&subject, 200),
+                let message = engine_message(
+                    &run,
+                    task_id.to_owned(),
+                    "coordinator".to_owned(),
+                    MessageKind::Question,
+                    truncate(&subject, 200),
                     body,
-                    task_id: Some(task_id.to_owned()),
-                    created_at: now_secs(),
-                    read: false,
-                    delivered: true,
-                    held: false,
-                };
+                );
                 store.append_event(run_id, &Event::MessageAdded { message })?;
             }
             Ok((request, waiter))
@@ -234,23 +242,17 @@ impl Orchestrator {
                     at,
                 },
             )?;
-            let message = Message {
-                id: run.next_message_id(),
-                run_id: run_id.to_owned(),
-                from: by.label().to_owned(),
-                to: request.task_id.clone(),
-                kind: MessageKind::Answer,
-                subject: format!(
+            let message = engine_message(
+                &run,
+                by.label().to_owned(),
+                request.task_id.clone(),
+                MessageKind::Answer,
+                format!(
                     "permission {id} {}",
                     if allow { "allowed" } else { "denied" }
                 ),
-                body: reason.clone(),
-                task_id: Some(request.task_id.clone()),
-                created_at: at,
-                read: false,
-                delivered: true,
-                held: false,
-            };
+                reason.clone(),
+            );
             store.append_event(run_id, &Event::MessageAdded { message })?;
             let mut decided = request.clone();
             decided.status = if allow {
@@ -310,6 +312,20 @@ impl Orchestrator {
             let Some(task) = run.task_mut(task_id) else {
                 return Err(unknown_task(task_id));
             };
+            if task.state == TaskState::Passed
+                && let Some(result) = task.result.as_mut()
+                && result.holds().is_some()
+            {
+                if !approved {
+                    return Err(OrchestrationError::Invalid(format!(
+                        "the result of task '{task_id}' is kept: cancel the tasks that depend \
+                         on it to refuse it"
+                    )));
+                }
+                result.accepted = true;
+                store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
+                return Ok(Outcome::Idle);
+            }
             if !matches!(task.state, TaskState::Review | TaskState::Verifying) {
                 return Err(OrchestrationError::Invalid(format!(
                     "task '{task_id}' is not waiting on a gate ({})",
@@ -350,7 +366,7 @@ impl Orchestrator {
             if judged.is_some() {
                 name_failed_criteria(&mut run, task_id);
             }
-            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
+            Self::persist_outcome(store, run_id, &mut run, task_id)?;
             Ok(outcome)
         })?;
         if let Some((spec, results)) = judged {

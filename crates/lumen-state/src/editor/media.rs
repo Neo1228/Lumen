@@ -182,7 +182,7 @@ impl Default for ImageViewSnapshot {
 }
 
 impl State {
-    /// True when the open file's image bytes are a PNG (decoded by the in-tree PNG decoder).
+    /// True when the open file's image bytes are a PNG (decoded by the PNG decoder).
     pub fn viewer_image_is_png(&self) -> bool {
         self.preview
             .viewer

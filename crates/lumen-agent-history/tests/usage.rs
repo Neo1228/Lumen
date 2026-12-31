@@ -157,3 +157,26 @@ fn rollup_groups_by_day_model_session_and_provider() {
     assert!((report.cache_share - 0.25).abs() < 1e-9);
     assert!((report.cost_usd - 0.0213).abs() < 1e-9);
 }
+
+#[test]
+fn current_models_are_priced_for_external_usage() {
+    let tokens = TokenCounts {
+        input: 1_000_000,
+        ..TokenCounts::default()
+    };
+    for (model, usd) in [
+        ("claude-sonnet-5-6", 2.0),
+        ("claude-opus-5-6", 4.0),
+        ("claude-fable-5-2", 8.0),
+        ("claude-sonnet-4-20250514", 6.0),
+        ("gpt-6.3-astra", 8.0),
+    ] {
+        let estimate = estimate_codex_cost(model, &tokens);
+        assert!(estimate.priced, "{model}");
+        assert!(
+            (estimate.usd - usd).abs() < 1e-9,
+            "{model} {}",
+            estimate.usd
+        );
+    }
+}

@@ -3,6 +3,16 @@
 //! "always allow". This is a reading aid, not a sandbox: a program can still do any of these in
 //! ways a command line does not show.
 
+mod lexer;
+mod plain;
+
+use lexer::{Command, lex};
+
+use std::path::{Path, PathBuf};
+
+use lumen_common::secrets::outgoing::{COMMIT_MESSAGE, Outgoing, named_remote, scan};
+use lumen_common::secrets::scan::{Leak, Tier, scan_text};
+
 use crate::types::{ApprovalContext, ApprovalPreview, ChangeKind};
 
 /// Deepest `sh -c "sh -c ..."` nesting that is still read.
@@ -40,6 +50,30 @@ impl ApprovalRisk {
     }
 }
 
+/// Whether a call of the tool `name`, in lowercase, runs a shell command.
+fn is_shell_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "bash" | "shell" | "run_command" | "exec_command" | "execute"
+    )
+}
+
+/// Whether the request is a shell command that may be approved without reading it on its card:
+/// every word is literal and nothing in it is high-risk.
+#[must_use]
+pub fn allows_one_click(tool: &str, detail: &str) -> bool {
+    let name = tool.to_ascii_lowercase();
+    if !is_shell_tool(&name) {
+        return false;
+    }
+    let body = detail
+        .strip_prefix(tool)
+        .and_then(|rest| rest.strip_prefix([' ', ':']))
+        .unwrap_or(detail);
+    // Not unescaped: a line break or tab shown as a backslash cannot be told.
+    plain::is_plain(body) && classify(tool, detail).is_none()
+}
+
 /// Risk of a call to `tool` whose request reads `detail`.
 #[must_use]
 pub fn classify(tool: &str, detail: &str) -> Option<ApprovalRisk> {
@@ -74,16 +108,157 @@ pub fn classify(tool: &str, detail: &str) -> Option<ApprovalRisk> {
                 .then_some(ApprovalRisk::SecretFile)
         }
         _ => {
-            // The built-in harness shows line breaks and tabs escaped.
-            let script = if name == "run_command" && detail.starts_with("run_command ") {
-                body.replace("\\n", "\n").replace("\\t", "\t")
-            } else {
-                body.to_owned()
-            };
+            let script = shell_script(&name, detail, body);
             let cut =
                 script.ends_with("…[truncated]") || script.ends_with("more characters not shown]");
-            script_risk(&script, 0).or(cut.then_some(ApprovalRisk::Unseen))
+            let mut risk = script_risk(&script, 0);
+            // A Windows path keeps its backslashes, which a POSIX reading takes for escapes.
+            if matches!(risk, None | Some(ApprovalRisk::Unseen))
+                && (script.contains(":\\") || script.contains(".\\"))
+                && script_risk(&script.replace('\\', "/"), 0) == Some(ApprovalRisk::Delete)
+            {
+                risk = Some(ApprovalRisk::Delete);
+            }
+            risk.or(cut.then_some(ApprovalRisk::Unseen))
         }
+    }
+}
+
+/// The command line a request's detail shows.
+fn shell_script(name: &str, detail: &str, body: &str) -> String {
+    // The built-in harness shows line breaks and tabs escaped.
+    if name == "run_command" && detail.starts_with("run_command ") {
+        body.replace("\\n", "\n").replace("\\t", "\t")
+    } else {
+        body.to_owned()
+    }
+}
+
+/// The reason an approval card gives when the command of a request for `tool` would commit or
+/// push certain secrets from `cwd`. Reads the repository: not for the UI thread.
+pub(crate) fn secret_reason_for_request(tool: &str, detail: &str, cwd: &Path) -> Option<String> {
+    let name = tool.to_ascii_lowercase();
+    if !is_shell_tool(&name) {
+        return None;
+    }
+    let body = detail
+        .strip_prefix(tool)
+        .and_then(|rest| rest.strip_prefix([' ', ':']))
+        .unwrap_or(detail);
+    secret_reason(&shell_script(&name, detail, body), cwd)
+}
+
+/// [`secret_reason_for_request`] for a command line that is at hand unshortened.
+pub(crate) fn secret_reason(script: &str, cwd: &Path) -> Option<String> {
+    let mut leaks = Vec::new();
+    let mut staging = false;
+    script_leaks(script, &mut cwd.to_path_buf(), 0, &mut staging, &mut leaks);
+    leaks.retain(|leak| leak.tier == Tier::Certain);
+    leaks.dedup();
+    if leaks.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = leaks.iter().take(5).map(Leak::label).collect();
+    Some(lumen_i18n::tr_with(
+        "git.secrets.command",
+        &[("list", &list.join(", "))],
+    ))
+}
+
+/// Scan what each `git commit` and `git push` of `script` would take, following `cd` and `-C`.
+fn script_leaks(
+    script: &str,
+    dir: &mut PathBuf,
+    depth: usize,
+    staging: &mut bool,
+    out: &mut Vec<Leak>,
+) {
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    for command in lex(script) {
+        let mut words = command.words.as_slice();
+        while words.first().is_some_and(|w| {
+            is_assignment(w) || matches!(program(w), "env" | "command" | "nohup" | "time" | "sudo")
+        }) {
+            words = &words[1..];
+        }
+        let Some((first, rest)) = words.split_first() else {
+            continue;
+        };
+        match program(first) {
+            "cd" => {
+                if let Some(to) = rest.first() {
+                    dir.push(to);
+                }
+            }
+            "sh" | "bash" | "zsh" | "dash" => {
+                if let Some(at) = rest
+                    .iter()
+                    .position(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('c'))
+                    && let Some(inner) = rest.get(at + 1)
+                {
+                    script_leaks(inner, &mut dir.clone(), depth + 1, staging, out);
+                }
+            }
+            "git" => git_leaks(rest, dir, staging, out),
+            _ => {}
+        }
+    }
+}
+
+fn git_leaks(args: &[String], cwd: &Path, staging: &mut bool, out: &mut Vec<Leak>) {
+    let mut dir = cwd.to_path_buf();
+    let mut args = args;
+    while let Some(first) = args.first().filter(|a| a.starts_with('-')) {
+        let valued = matches!(first.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree");
+        if first == "-C"
+            && let Some(to) = args.get(1)
+        {
+            dir.push(to);
+        }
+        args = args.get(if valued { 2 } else { 1 }..).unwrap_or_default();
+    }
+    let Some((verb, rest)) = args.split_first() else {
+        return;
+    };
+    let what = match verb.as_str() {
+        // The index changes before the commit runs.
+        "add" | "rm" | "mv" => {
+            *staging = true;
+            return;
+        }
+        "push" if !rest.iter().any(|a| a == "--delete" || a == "-d") => {
+            Outgoing::Push(named_remote(rest.iter().map(String::as_str)))
+        }
+        "rebase" | "cherry-pick" | "revert" | "merge" if rest.iter().any(|a| a == "--continue") => {
+            Outgoing::WorkTree
+        }
+        "commit" => {
+            let mut all = *staging;
+            let mut words = rest.iter();
+            while let Some(word) = words.next() {
+                let short = word.starts_with('-') && !word.starts_with("--");
+                if word == "--all" || (short && word.contains('a')) || !word.starts_with('-') {
+                    all = true;
+                }
+                if (word == "--message" || (short && word.ends_with('m')))
+                    && let Some(message) = words.next()
+                {
+                    scan_text(COMMIT_MESSAGE, 1, message, out);
+                }
+            }
+            if all {
+                Outgoing::WorkTree
+            } else {
+                Outgoing::Staged
+            }
+        }
+        _ => return,
+    };
+    // A repository git cannot read has nothing to publish: the command fails by itself.
+    if let Ok(found) = scan(&dir, what) {
+        out.extend(found.leaks);
     }
 }
 
@@ -141,161 +316,20 @@ fn is_secret_path(path: &str) -> bool {
     .any(|part| rooted.contains(part))
 }
 
-/// One simple command of a shell line.
-#[derive(Default)]
-struct Command {
-    words: Vec<String>,
-    /// Reads the output of the command before it.
-    piped: bool,
-    /// Scripts of its `$(...)`, backtick and `<(...)` substitutions.
-    substitutions: Vec<String>,
-}
-
-#[derive(Default)]
-struct Lexer {
-    commands: Vec<Command>,
-    current: Command,
-    word: String,
-    in_word: bool,
-}
-
-impl Lexer {
-    fn push(&mut self, ch: char) {
-        self.word.push(ch);
-        self.in_word = true;
-    }
-
-    fn end_word(&mut self) {
-        if std::mem::take(&mut self.in_word) {
-            self.current.words.push(std::mem::take(&mut self.word));
-        }
-    }
-
-    fn end_command(&mut self, next_is_piped: bool) {
-        self.end_word();
-        let next = Command {
-            piped: next_is_piped,
-            ..Command::default()
-        };
-        let done = std::mem::replace(&mut self.current, next);
-        if !done.words.is_empty() || !done.substitutions.is_empty() {
-            self.commands.push(done);
-        }
-    }
-
-    /// Keep a substitution both as text of the word and as a script to read.
-    fn substitution(&mut self, open: &str, inner: String, close: char) {
-        self.word.push_str(open);
-        self.word.push_str(&inner);
-        self.word.push(close);
-        self.in_word = true;
-        self.current.substitutions.push(inner);
-    }
-}
-
-/// Text up to the `)` that closes an already opened `(`, skipping quoted parentheses.
-fn balanced(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
-    let mut out = String::new();
-    let mut depth = 1usize;
-    let mut quote = None;
-    while let Some(ch) = chars.next() {
-        match (quote, ch) {
-            (Some(open), _) if ch == open => quote = None,
-            (None | Some('"'), '\\') => {
-                out.push(ch);
-                out.extend(chars.next());
-                continue;
-            }
-            (Some(_), _) => {}
-            (None, '\'' | '"') => quote = Some(ch),
-            (None, '(') => depth += 1,
-            (None, ')') => {
-                depth -= 1;
-                if depth == 0 {
-                    break;
-                }
-            }
-            (None, _) => {}
-        }
-        out.push(ch);
-    }
-    out
-}
-
-fn lex(script: &str) -> Vec<Command> {
-    let mut lexer = Lexer::default();
-    let mut chars = script.chars().peekable();
-    let mut double = false;
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\\' => match chars.next() {
-                Some('\n') | None => {}
-                Some(next) => {
-                    if double && !matches!(next, '"' | '\\' | '$' | '`') {
-                        lexer.push('\\');
-                    }
-                    lexer.push(next);
-                }
-            },
-            '"' => {
-                double = !double;
-                lexer.in_word = true;
-            }
-            '$' if chars.peek() == Some(&'(') => {
-                chars.next();
-                let inner = balanced(&mut chars);
-                lexer.substitution("$(", inner, ')');
-            }
-            '`' => {
-                let inner: String = chars.by_ref().take_while(|c| *c != '`').collect();
-                lexer.substitution("`", inner, '`');
-            }
-            _ if double => lexer.push(ch),
-            '\'' => {
-                lexer.in_word = true;
-                for quoted in chars.by_ref().take_while(|c| *c != '\'') {
-                    lexer.word.push(quoted);
-                }
-            }
-            '#' if !lexer.in_word => while chars.next_if(|c| *c != '\n').is_some() {},
-            '|' => {
-                let or = chars.next_if_eq(&'|').is_some();
-                chars.next_if_eq(&'&');
-                lexer.end_command(!or);
-            }
-            '\n' | ';' | '&' | '(' | ')' => lexer.end_command(false),
-            '<' | '>' => {
-                lexer.end_word();
-                if chars.next_if_eq(&'(').is_some() {
-                    let inner = balanced(&mut chars);
-                    lexer.substitution("<(", inner, ')');
-                } else {
-                    // `>&2` and `>|file` belong to the redirection.
-                    while chars
-                        .next_if(|c| matches!(c, '>' | '<' | '&' | '|'))
-                        .is_some()
-                    {}
-                }
-            }
-            ch if ch.is_whitespace() => lexer.end_word(),
-            ch => lexer.push(ch),
-        }
-    }
-    lexer.end_command(false);
-    lexer.commands
-}
-
 fn script_risk(script: &str, depth: usize) -> Option<ApprovalRisk> {
     if depth >= MAX_DEPTH {
         return Some(ApprovalRisk::Unseen);
     }
-    lex(script).iter().find_map(|command| {
-        command
+    let mut unseen = None;
+    for command in lex(script) {
+        let found = command
             .substitutions
             .iter()
-            .find_map(|inner| script_risk(inner, depth + 1))
-            .or_else(|| command_risk(command, &command.words, depth))
-            .or_else(|| {
+            .map(|inner| script_risk(inner, depth + 1))
+            .chain(std::iter::once_with(|| {
+                command_risk(&command, &command.words, depth)
+            }))
+            .chain(std::iter::once_with(|| {
                 command
                     .words
                     .iter()
@@ -305,8 +339,92 @@ fn script_risk(script: &str, depth: usize) -> Option<ApprovalRisk> {
                             .any(is_secret_path)
                     })
                     .then_some(ApprovalRisk::SecretFile)
-            })
-    })
+            }));
+        for risk in found.flatten() {
+            if risk != ApprovalRisk::Unseen {
+                return Some(risk);
+            }
+            unseen = Some(risk);
+        }
+    }
+    unseen
+}
+
+/// The program a command word names, as Windows shells also spell it.
+fn verb(word: &str) -> String {
+    // PowerShell writes `{del` for a block; `{` alone stays the group keyword.
+    let word = word
+        .strip_prefix('{')
+        .filter(|rest| !rest.is_empty())
+        .unwrap_or(word);
+    let name = program(word).replace('^', "").to_ascii_lowercase();
+    name.strip_suffix(".exe").map(str::to_owned).unwrap_or(name)
+}
+
+/// Whether the program a command runs cannot be read off its word: a variable, a substitution,
+/// a pattern or a list the shell fills in.
+fn unreadable(word: &str, has_args: bool) -> bool {
+    let name = program(word);
+    let wrapped = |open: &str, close: char| {
+        word.len() > open.len() && word.starts_with(open) && word.ends_with(close)
+    };
+    if wrapped("$(", ')') || wrapped("`", '`') {
+        return true;
+    }
+    if name.contains(['$', '`']) {
+        // PowerShell reads a property: `$_.Name`, `$true`, `$files.Count`.
+        return !(name.starts_with("$_")
+            || matches!(name, "$true" | "$false" | "$null")
+            || (!has_args && name.contains('.')));
+    }
+    let listed =
+        name.contains('{') && name.contains('}') && (name.contains(',') || name.contains(".."));
+    // A lone pattern is a `case` label; `?` and `%` alone are PowerShell aliases.
+    let pattern = has_args
+        && name.len() > 1
+        && (name.contains(['*', '?'])
+            || (!name.starts_with('[') && name.contains('[') && name.contains(']')));
+    // cmd's `%NAME%` and `!NAME!`.
+    let expanded = name.len() > 2
+        && ((name.starts_with('%') && name.ends_with('%'))
+            || (name.starts_with('!') && name.ends_with('!')));
+    listed || pattern || expanded
+}
+
+/// The command line `powershell` or `pwsh` is given.
+fn powershell_risk(command: &Command, args: &[String], depth: usize) -> Option<ApprovalRisk> {
+    let mut at = 0;
+    while let Some(arg) = args.get(at) {
+        let Some(option) = arg.strip_prefix(['-', '/']).filter(|o| !o.is_empty()) else {
+            return script_risk(&args[at..].join(" "), depth + 1);
+        };
+        let option = option.to_ascii_lowercase();
+        if option == "ec" || "encodedcommand".starts_with(&option) {
+            return Some(ApprovalRisk::Unseen);
+        }
+        if "command".starts_with(&option) {
+            let script = args[at + 1..].join(" ");
+            if script != "-" {
+                return script_risk(&script, depth + 1);
+            }
+            break;
+        }
+        if "file".starts_with(&option) {
+            return None;
+        }
+        let valued = [
+            "executionpolicy",
+            "windowstyle",
+            "workingdirectory",
+            "version",
+        ]
+        .iter()
+        .any(|name| name.starts_with(&option))
+            || option == "ep"
+            || option == "wd";
+        at += if valued { 2 } else { 1 };
+    }
+    command.piped.then_some(ApprovalRisk::PipeToShell)
 }
 
 fn program(word: &str) -> &str {
@@ -348,20 +466,134 @@ fn command_risk(command: &Command, words: &[String], depth: usize) -> Option<App
     if is_assignment(first) {
         return again(rest);
     }
-    let fetched = || {
-        command
-            .substitutions
-            .iter()
-            .any(|inner| downloads(inner))
-            .then_some(ApprovalRisk::PipeToShell)
-    };
-    match program(first) {
+    // PowerShell's `$name = command` and `$name=value`.
+    if first.starts_with('$') {
+        if first.contains('=') {
+            return again(rest);
+        }
+        // A comparison inside `[[ ]]` or a PowerShell condition.
+        if rest
+            .first()
+            .is_some_and(|w| matches!(w.as_str(), "==" | "!=" | "=~" | "-eq" | "-ne"))
+        {
+            return None;
+        }
+        if rest.first().is_some_and(|w| w == "=") {
+            return rest
+                .get(1)
+                .filter(|value| !value.starts_with(|c: char| c == '$' || c.is_ascii_digit()))
+                .and_then(|_| again(&rest[1..]));
+        }
+    }
+    if unreadable(first, !rest.is_empty()) {
+        return again(rest).or(Some(ApprovalRisk::Unseen));
+    }
+    // cmd takes switches glued to the verb: `del/s/q`.
+    if let Some((head, switches)) = first.split_once('/')
+        && matches!(verb(head).as_str(), "del" | "erase" | "rd" | "rmdir")
+        && switches
+            .split('/')
+            .all(|s| s.len() == 1 || s.get(1..2) == Some(":"))
+    {
+        return Some(ApprovalRisk::Delete);
+    }
+    let name = verb(first);
+    match name.as_str() {
         "sudo" | "doas" | "su" | "pkexec" => Some(ApprovalRisk::Elevated),
-        "rm" | "rmdir" | "unlink" | "shred" | "srm" => Some(ApprovalRisk::Delete),
-        name if name.starts_with("mkfs") => Some(ApprovalRisk::Delete),
-        "dd" if rest.iter().any(|w| w.starts_with("of=")) => Some(ApprovalRisk::Delete),
-        "command" | "builtin" | "nohup" | "setsid" | "time" | "exec" | "then" | "do" | "else"
-        | "elif" | "if" | "while" | "until" | "!" | "{" => again(skip_options(rest, &["-a"])),
+        "cmd" | "powershell" | "pwsh" | "iex" | "invoke-expression" | "%" | "?" | "foreach"
+        | "foreach-object" | "where-object" | "invoke-command" | "icm" => {
+            windows_risk(command, &name, rest, depth)
+        }
+        "call" | "if" | "command" | "builtin" | "nohup" | "setsid" | "time" | "exec" | "then"
+        | "do" | "else" | "elif" | "while" | "until" | "!" | "{" | "nice" | "stdbuf"
+        | "timeout" | "env" | "xargs" => wrapped_risk(command, &name, rest, depth),
+        "find" => find_risk(command, rest, depth),
+        "git" => git_risk(skip_options(
+            rest,
+            &["-C", "-c", "--git-dir", "--work-tree"],
+        )),
+        "eval" | "source" | "." | "ssh" => evaluated_risk(command, &name, rest, depth),
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" => shell_risk(command, rest, depth),
+        "python" | "python3" | "perl" | "ruby" | "node" => (command.piped
+            && rest.iter().all(|w| w == "-"))
+        .then_some(ApprovalRisk::PipeToShell)
+        .or_else(|| fetched_risk(command)),
+        _ => delete_risk(&name, rest),
+    }
+}
+
+/// Removing files, or formatting what holds them.
+fn delete_risk(name: &str, rest: &[String]) -> Option<ApprovalRisk> {
+    let deletes = match name {
+        "rm" | "rmdir" | "unlink" | "shred" | "srm" | "del" | "erase" | "rd" | "deltree"
+        | "remove-item" | "ri" | "format-volume" | "clear-disk" => true,
+        // A drive or a switch: other programs named `format` take neither.
+        "format" => rest
+            .iter()
+            .any(|w| w.starts_with('/') || (w.len() <= 3 && w.get(1..2) == Some(":"))),
+        "dd" => rest.iter().any(|w| w.starts_with("of=")),
+        name => name.ends_with("]::delete") || name.starts_with("mkfs"),
+    };
+    deletes.then_some(ApprovalRisk::Delete)
+}
+
+/// `cmd`, PowerShell and the script blocks PowerShell runs.
+fn windows_risk(
+    command: &Command,
+    name: &str,
+    rest: &[String],
+    depth: usize,
+) -> Option<ApprovalRisk> {
+    match name {
+        "cmd" => {
+            let (at, glued) = rest.iter().enumerate().find_map(|(at, w)| {
+                let switch = w.trim_start_matches('/');
+                (switch.len() < w.len() && switch.starts_with(['c', 'C', 'k', 'K']))
+                    .then(|| (at, switch.get(1..).unwrap_or_default()))
+            })?;
+            let script = format!("{glued} {}", rest[at + 1..].join(" "));
+            script_risk(&script, depth + 1)
+        }
+        "powershell" | "pwsh" => powershell_risk(command, rest, depth),
+        "iex" | "invoke-expression" => {
+            if rest.is_empty() {
+                Some(if command.piped {
+                    ApprovalRisk::PipeToShell
+                } else {
+                    ApprovalRisk::Unseen
+                })
+            } else {
+                script_risk(&rest.join(" "), depth + 1)
+            }
+        }
+        // PowerShell runs the script block it is handed.
+        _ => {
+            let at = rest.iter().position(|w| w.starts_with('{'))?;
+            command_risk(command, &rest[at..], depth)
+        }
+    }
+}
+
+/// A word that only runs the command behind it, after its own options.
+fn wrapped_risk(
+    command: &Command,
+    name: &str,
+    rest: &[String],
+    depth: usize,
+) -> Option<ApprovalRisk> {
+    let again = |words: &[String]| command_risk(command, words, depth);
+    let first_is = |is: fn(&str) -> bool| rest.first().is_some_and(|w| is(w));
+    match name {
+        "call" => again(rest),
+        // cmd's `if [not] exist <path> <command>`.
+        "if" if first_is(|w| w.eq_ignore_ascii_case("exist")) => {
+            again(rest.get(2..).unwrap_or_default())
+        }
+        "if" if rest.get(1).is_some_and(|w| w.eq_ignore_ascii_case("exist")) => {
+            again(rest.get(3..).unwrap_or_default())
+        }
+        // `command -v name` only looks the name up.
+        "command" if first_is(|w| w == "-v" || w == "-V") => None,
         "nice" => again(skip_options(rest, &["-n"])),
         "stdbuf" => again(skip_options(rest, &["-i", "-o", "-e"])),
         "timeout" => again(
@@ -379,46 +611,61 @@ fn command_risk(command: &Command, words: &[String], depth: usize) -> Option<App
             rest,
             &["-n", "-I", "-P", "-L", "-d", "-s", "-E"],
         )),
-        "find" => {
-            if rest.iter().any(|w| w == "-delete") {
-                return Some(ApprovalRisk::Delete);
-            }
-            rest.iter()
-                .enumerate()
-                .filter(|(_, w)| matches!(w.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
-                .find_map(|(at, _)| again(&rest[at + 1..]))
-        }
-        "git" => git_risk(skip_options(
-            rest,
-            &["-C", "-c", "--git-dir", "--work-tree"],
-        )),
-        "eval" => fetched().or_else(|| script_risk(&rest.join(" "), depth + 1)),
-        "source" | "." => fetched(),
+        _ => again(skip_options(rest, &["-a"])),
+    }
+}
+
+/// `find` deletes by itself or through what it executes.
+fn find_risk(command: &Command, rest: &[String], depth: usize) -> Option<ApprovalRisk> {
+    if rest.iter().any(|w| w == "-delete") {
+        return Some(ApprovalRisk::Delete);
+    }
+    rest.iter()
+        .enumerate()
+        .filter(|(_, w)| matches!(w.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
+        .find_map(|(at, _)| command_risk(command, &rest[at + 1..], depth))
+}
+
+/// A substitution that downloads what is about to run.
+fn fetched_risk(command: &Command) -> Option<ApprovalRisk> {
+    command
+        .substitutions
+        .iter()
+        .any(|inner| downloads(inner))
+        .then_some(ApprovalRisk::PipeToShell)
+}
+
+/// Text handed to a shell to read: `eval`, a sourced file, a command sent over `ssh`.
+fn evaluated_risk(
+    command: &Command,
+    name: &str,
+    rest: &[String],
+    depth: usize,
+) -> Option<ApprovalRisk> {
+    match name {
+        "eval" => fetched_risk(command).or_else(|| script_risk(&rest.join(" "), depth + 1)),
         "ssh" => {
             let target = skip_options(rest, &["-i", "-p", "-o", "-l", "-L", "-R", "-J", "-F"]);
             let remote = target.get(1..).unwrap_or_default().join(" ");
             script_risk(&remote, depth + 1)
         }
-        "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish" => {
-            let inline = rest
-                .iter()
-                .position(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('c'));
-            if let Some(at) = inline {
-                let script = skip_options(&rest[at + 1..], &[]).first();
-                return fetched().or_else(|| script_risk(script?, depth + 1));
-            }
-            let from_stdin =
-                rest.iter().all(|w| w.starts_with('-')) || rest.iter().any(|w| w == "-s");
-            (command.piped && from_stdin)
-                .then_some(ApprovalRisk::PipeToShell)
-                .or_else(fetched)
-        }
-        "python" | "python3" | "perl" | "ruby" | "node" => (command.piped
-            && rest.iter().all(|w| w == "-"))
-        .then_some(ApprovalRisk::PipeToShell)
-        .or_else(fetched),
-        _ => None,
+        _ => fetched_risk(command),
     }
+}
+
+/// A POSIX shell: its `-c` script, or what it reads from a pipe.
+fn shell_risk(command: &Command, rest: &[String], depth: usize) -> Option<ApprovalRisk> {
+    let inline = rest
+        .iter()
+        .position(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('c'));
+    if let Some(at) = inline {
+        let script = skip_options(&rest[at + 1..], &[]).first();
+        return fetched_risk(command).or_else(|| script_risk(script?, depth + 1));
+    }
+    let from_stdin = rest.iter().all(|w| w.starts_with('-')) || rest.iter().any(|w| w == "-s");
+    (command.piped && from_stdin)
+        .then_some(ApprovalRisk::PipeToShell)
+        .or_else(|| fetched_risk(command))
 }
 
 fn git_risk(args: &[String]) -> Option<ApprovalRisk> {
@@ -453,8 +700,47 @@ fn git_risk(args: &[String]) -> Option<ApprovalRisk> {
 }
 
 #[cfg(test)]
+#[path = "approval_risk_cases.rs"]
+mod cases;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_commit_or_push_with_a_key_is_named_on_the_card() {
+        let dir = lumen_common::testutil::temp_dir("approval-secrets");
+        let git = |args: &[&str]| {
+            let mut command = lumen_common::proc::git_command();
+            command.args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+            command.args(["-c", "commit.gpgsign=false"]);
+            assert!(
+                command
+                    .args(args)
+                    .current_dir(&dir)
+                    .output()
+                    .is_ok_and(|o| o.status.success()),
+                "{args:?}"
+            );
+        };
+        git(&["init", "-q"]);
+        let key = format!("glpat-{}", "Ab3Cd5Ef7Gh9Jk2Lm4Np6");
+        std::fs::write(dir.join("k.txt"), format!("{key}\n")).expect("write");
+        // Nothing staged: a plain commit takes nothing.
+        assert_eq!(secret_reason("git commit -m x", &dir), None);
+        for script in [
+            "git add -A && git commit -m x",
+            "bash -lc 'git commit -am x'",
+        ] {
+            let reason = secret_reason(script, &dir).expect(script);
+            assert!(reason.contains("k.txt:1 (gitlab-token)") && !reason.contains(&key));
+        }
+        git(&["add", "-A"]);
+        assert!(secret_reason_for_request("Bash", "Bash git commit -m x", &dir).is_some());
+        git(&["commit", "-qm", "x"]);
+        assert!(secret_reason("git push origin HEAD", &dir).is_some());
+        assert_eq!(secret_reason("ls && git status", &dir), None);
+    }
 
     fn bash(script: &str) -> Option<ApprovalRisk> {
         classify("Bash", script)

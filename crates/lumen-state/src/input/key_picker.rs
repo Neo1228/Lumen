@@ -98,7 +98,7 @@ impl State {
                     self.composer.fields.picker.set_preedit(capped);
                 }
             }
-            KeyInput::Enter => self.picker_activate(),
+            KeyInput::Enter => self.picker_confirm(),
             KeyInput::Text(text) => {
                 let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
                 let filtered = lumen_core::textutil::head(&filtered, 80).to_owned();
@@ -169,7 +169,7 @@ impl State {
                 }
                 NavOutcome::Activate(index) => {
                     self.palette.picker_index = index;
-                    self.picker_activate();
+                    self.picker_confirm();
                     return;
                 }
                 NavOutcome::Close => {

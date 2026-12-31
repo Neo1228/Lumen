@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::dialog_scroll::scroll_body;
 use crate::view::theme::ICON_XL;
 
 // ---- confirmation ------------------------------------------------------------------
@@ -78,7 +79,13 @@ pub(super) fn confirm_warning_row(warning: &str, inner_w: f32) -> (El, f32) {
 
 /// The permission list of a plugin consent: one row per permission, a warning sign on the risky
 /// ones (`! ` in the dialog text) and a dot on the others (`- `).
-pub(super) fn consent_body(body: &str, width: f32, line_h: f32) -> (El, f32) {
+pub(super) fn consent_body(
+    state: &State,
+    body: &str,
+    width: f32,
+    line_h: f32,
+    window_h: f32,
+) -> (El, f32) {
     const MARK_W: f32 = ICON_XL;
     let mut column = col().gap(0.0);
     let mut height = 0.0_f32;
@@ -120,8 +127,15 @@ pub(super) fn consent_body(body: &str, width: f32, line_h: f32) -> (El, f32) {
         column = column.child(entry.child(block));
         height += h;
     }
-    (column.size(Size::Fixed(width), Size::Fixed(height)), height)
+    let column = column.size(Size::Fixed(width), Size::Fixed(height));
+    // Every command is listed in full, so the list scrolls and the buttons stay on screen.
+    let view_h = (window_h - CONSENT_CHROME_H).max(80.0).min(height);
+    let (viewport, viewport_h, _) = scroll_body(state, "confirm.consent", column, width, view_h);
+    (viewport, viewport_h)
 }
+
+/// Room the title, warning and buttons of a consent dialog take around its list.
+const CONSENT_CHROME_H: f32 = 240.0;
 
 /// Files named in a delete confirmation; a longer list ends with how many more there are.
 pub(super) const CONFIRM_FILE_ROWS: usize = 8;
@@ -164,7 +178,7 @@ pub(super) fn confirm_overlay(
     let title_h = 24.0;
     let desc_line_h = 19.5;
     let (body_el, body_h) = if matches!(confirm.kind, ConfirmKind::PluginConsent { .. }) {
-        consent_body(&confirm.body, inner_w, desc_line_h)
+        consent_body(state, &confirm.body, inner_w, desc_line_h, height)
     } else {
         wrapped_lines(&confirm.body, FS_BODY, muted(), inner_w, desc_line_h)
     };
@@ -264,26 +278,15 @@ pub(super) fn confirm_overlay(
         FS_BODY,
         |s: &mut State| s.confirm_cancel(),
     ));
-    if confirm.kind.has_save_all() {
-        let quitting = confirm.kind == ConfirmKind::QuitUnsaved;
+    if let Some(label) = confirm.kind.alt_label() {
         footer_items.push(dialog_button_sized(
             state,
             "confirm.save_all",
-            &tr(if quitting {
-                "editor_files.quit.save_all"
-            } else {
-                "editor_files.switch.save_all"
-            }),
+            &tr(label),
             ButtonTone::Primary,
             focus == ConfirmFocus::Alt,
             FS_BODY,
-            move |s: &mut State| {
-                if quitting {
-                    s.quit_saving_all();
-                } else {
-                    s.switch_saving_all();
-                }
-            },
+            |s: &mut State| s.confirm_alt(),
         ));
     }
     footer_items.push(dialog_button_sized(

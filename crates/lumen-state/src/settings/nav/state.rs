@@ -397,6 +397,16 @@ impl State {
         true
     }
 
+    fn settings_save_dictation(&mut self, field: SettingsField) {
+        let text = self.app.settings_ui.text(field).to_owned();
+        match field {
+            SettingsField::DictationEndpoint => self.set_dictation_endpoint(&text),
+            SettingsField::DictationModel => self.set_dictation_model(&text),
+            _ => self.set_dictation_whisper_model(&text),
+        }
+        self.settings_blur();
+    }
+
     pub(super) fn settings_save_endpoint(&mut self, field: SettingsField) {
         let endpoint = self.app.settings_ui.text(field).to_owned();
         if field == SettingsField::TelemetryEndpoint {
@@ -407,43 +417,9 @@ impl State {
         self.settings_blur();
     }
 
-    pub(super) fn is_bot_field(field: SettingsField) -> bool {
-        matches!(
-            field,
-            SettingsField::BotName
-                | SettingsField::BotInstructions
-                | SettingsField::BotMemoryAdd
-                | SettingsField::BotTokenA
-                | SettingsField::BotTokenB
-                | SettingsField::BotTokenC
-                | SettingsField::BotAvatarPath
-                | SettingsField::BotChats
-                | SettingsField::BotUsers
-                | SettingsField::BotScopePath
-                | SettingsField::BotCron
-                | SettingsField::BotPrompt
-                | SettingsField::BotTemplateSearch
-                | SettingsField::BotItemAdd
-                | SettingsField::BotItemTitle
-                | SettingsField::BotItemDetail
-                | SettingsField::BotItemComment
-                | SettingsField::BotItemLink
-                | SettingsField::BotItemDue
-                | SettingsField::BotLookSchedule
-                | SettingsField::BotLookPrompt
-                | SettingsField::BotRoomName
-                | SettingsField::BotRoomChat
-                | SettingsField::BotTools
-                | SettingsField::BotMcpServers
-                | SettingsField::BotPrRepos
-                | SettingsField::BotPrToken
-                | SettingsField::BotWebhookSecret
-        )
-    }
-
     #[allow(clippy::too_many_lines, reason = "one dispatch arm per SettingsField")]
     pub(super) fn settings_field_enter(&mut self, field: SettingsField) {
-        if Self::is_bot_field(field) {
+        if field.is_bot() {
             self.bots_field_enter(field);
             return;
         }
@@ -549,6 +525,7 @@ impl State {
                 self.settings_save_default_base();
                 self.settings_blur();
             }
+            SettingsField::SandboxHosts => self.save_sandbox_hosts(),
             SettingsField::RemoteLabel
             | SettingsField::RemoteHost
             | SettingsField::RemotePort
@@ -566,21 +543,9 @@ impl State {
                 self.import_shortcuts(&path);
                 self.settings_blur();
             }
-            SettingsField::DictationEndpoint => {
-                let endpoint = self.app.settings_ui.text(field).to_owned();
-                self.set_dictation_endpoint(&endpoint);
-                self.settings_blur();
-            }
-            SettingsField::DictationModel => {
-                let model = self.app.settings_ui.text(field).to_owned();
-                self.set_dictation_model(&model);
-                self.settings_blur();
-            }
-            SettingsField::DictationWhisperModel => {
-                let path = self.app.settings_ui.text(field).to_owned();
-                self.set_dictation_whisper_model(&path);
-                self.settings_blur();
-            }
+            SettingsField::DictationEndpoint
+            | SettingsField::DictationModel
+            | SettingsField::DictationWhisperModel => self.settings_save_dictation(field),
             SettingsField::TelemetryEndpoint | SettingsField::CrashEndpoint => {
                 self.settings_save_endpoint(field);
             }
@@ -681,6 +646,7 @@ impl State {
             | SettingsField::BrowserCookieFile
             | SettingsField::HttpProxyUrl
             | SettingsField::HttpProxyBypass
+            | SettingsField::SandboxHosts
             | SettingsField::GitBranchPrefix
             | SettingsField::GitCommitHint
             | SettingsField::GitCommitPrompt

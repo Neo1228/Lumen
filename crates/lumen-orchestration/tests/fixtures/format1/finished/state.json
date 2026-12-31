@@ -1,0 +1,157 @@
+{
+  "meta": {
+    "id": "r-finished",
+    "goal": "ship the parser",
+    "repo": null,
+    "base_branch": null,
+    "workspace": "/work/project",
+    "created_at": 1000,
+    "depth": 0,
+    "config": {
+      "max_concurrent": 3,
+      "max_retries": 1,
+      "timeout_secs": 1800,
+      "coordinator_prompt": "Break the goal into small, independent tasks. Return one JSON object: {\"tasks\":[{\"id\":\"t1\",\"title\":\"short title\",\"prompt\":\"what the worker must do\",\"deps\":[],\"gate\":\"tests|review|none\"}]} with acyclic dependencies.",
+      "coordinator_agent": {
+        "program": "claude",
+        "args": [
+          "-p"
+        ]
+      },
+      "worker_agent": {
+        "program": "claude",
+        "args": [
+          "-p"
+        ]
+      },
+      "reviewer_agent": {
+        "program": "claude",
+        "args": [
+          "-p"
+        ]
+      },
+      "worker_kind": "command",
+      "reviewer_kind": "command",
+      "default_tests_gate": false,
+      "test_command": [
+        "cargo",
+        "test"
+      ],
+      "default_review_gate": false,
+      "worker_auto_release": true,
+      "max_worker_depth": 4,
+      "coordinator_approvals": false
+    }
+  },
+  "state": "completed",
+  "tasks": [
+    {
+      "id": "a",
+      "title": "Task a",
+      "prompt": "do a",
+      "deps": [],
+      "agent": "",
+      "gates": [
+        {
+          "kind": "tests",
+          "command": [
+            "cargo",
+            "test"
+          ]
+        }
+      ],
+      "gate_index": 1,
+      "max_retries": 1,
+      "timeout_secs": 600,
+      "state": "passed",
+      "attempts": 1,
+      "worktree": "/work/project",
+      "branch": "",
+      "summary": "built a",
+      "error": null,
+      "gate_output": "ok",
+      "criteria": [],
+      "dispatches": [
+        {
+          "id": "d-1",
+          "task_id": "a",
+          "kind": "worker",
+          "agent": "claude",
+          "worktree": "/work/project",
+          "attempt": 1,
+          "status": "done",
+          "started_at": 1010,
+          "finished_at": 1020,
+          "exit_code": null,
+          "pid": null,
+          "result": "built a"
+        }
+      ],
+      "order": 0,
+      "retried": false
+    },
+    {
+      "id": "b",
+      "title": "Task b",
+      "prompt": "do b",
+      "deps": [
+        "a"
+      ],
+      "agent": "",
+      "gates": [],
+      "gate_index": 0,
+      "max_retries": 1,
+      "timeout_secs": 600,
+      "state": "passed",
+      "attempts": 1,
+      "worktree": "/work/project",
+      "branch": "",
+      "summary": "built b",
+      "error": null,
+      "gate_output": null,
+      "criteria": [],
+      "dispatches": [
+        {
+          "id": "d-2",
+          "task_id": "b",
+          "kind": "worker",
+          "agent": "claude",
+          "worktree": "/work/project",
+          "attempt": 1,
+          "status": "done",
+          "started_at": 1040,
+          "finished_at": 1050,
+          "exit_code": null,
+          "pid": null,
+          "result": "built b"
+        }
+      ],
+      "order": 1,
+      "retried": false
+    }
+  ],
+  "messages": [
+    {
+      "id": "m1",
+      "run_id": "r-finished",
+      "from": "coordinator",
+      "to": "*",
+      "kind": "note",
+      "subject": "note",
+      "body": "watch the tests",
+      "task_id": null,
+      "created_at": 1001,
+      "read": false,
+      "delivered": true,
+      "held": false
+    }
+  ],
+  "mailbox_reads": {
+    "a": [
+      "m1"
+    ]
+  },
+  "permissions": [],
+  "updated_at": 1050,
+  "cancelled": false
+}

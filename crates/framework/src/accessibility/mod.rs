@@ -7,6 +7,7 @@
 //! builder is pure, so it is tested without a window or platform adapter.
 
 mod actions;
+mod lines;
 mod nodes;
 mod roles;
 mod signature;
@@ -17,7 +18,7 @@ mod tree;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use actions::{apply_action, text_keys};
+pub(crate) use actions::{apply_action, text_keys, wheel_step};
 pub(crate) use signature::tree_signature;
 pub(crate) use tree::{AccessTree, TreeInput};
 

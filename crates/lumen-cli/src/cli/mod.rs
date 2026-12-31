@@ -7,6 +7,7 @@
 
 mod accounts;
 mod agent;
+mod approvals;
 mod ask;
 mod cleanup;
 mod control;
@@ -96,101 +97,14 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
     // `--help`/`-h` anywhere after the command (or `lumen help [path]`) prints help for that
     // command or group; an unknown path there fails with exit 1 and a suggestion.
     if command == "help" || spec::wants_help(args) {
-        let global = ["--json", "--help", "-h", "--version", "-v", "-V"];
-        let words: Vec<String> = if command == "help" {
-            args[1..]
-                .iter()
-                .filter(|arg| !global.contains(&arg.as_str()))
-                .cloned()
-                .collect()
-        } else {
-            args.iter()
-                .filter(|arg| !arg.starts_with('-'))
-                .cloned()
-                .collect()
-        };
-        let json = args.iter().any(|arg| arg == "--json");
-        let (text, code) = spec::resolve_help(&words)?;
-        if json {
-            if code != 0 {
-                return Err(spec::unknown_command_error(&words));
-            }
-            println!("{}", json_result(&json!({"help": text}))?);
-        } else {
-            print!("{text}");
-        }
-        return Ok(code);
+        return run_help(command, args);
     }
     match command {
-        "status" => {
-            reject_extra_args("status", &args[1..])?;
-            let json = args.iter().any(|arg| arg == "--json");
-            // A running app answers with its live state; otherwise the app is offline.
-            let live_dir = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
-            if let Some(Ok(live)) = control::try_live(&live_dir, "status", json!({})) {
-                let doc = status_result(Some(&live));
-                if json {
-                    println!("{}", status_json(&doc, true)?);
-                } else {
-                    println!("{}", readiness_lines(&doc));
-                }
-                return Ok(0);
-            }
-            // A read-only status query on a fresh data directory must not write stores.
-            let doc = status_result(None);
-            if json {
-                println!("{}", status_json(&doc, false)?);
-                return Ok(0);
-            }
-            println!("{}", readiness_lines(&doc));
-            // Reference parity: the text status reports readiness and fails while the runtime is down.
-            Ok(1)
-        }
+        "status" => run_status(args, data_dir),
         "sessions" if args.get(1).map(String::as_str) == Some("show") => {
             live::run_session_show(&args[2..], data_dir)
         }
-        "sessions" | "ls" => {
-            reject_extra_args("sessions", &args[1..])?;
-            let json = args.iter().any(|arg| arg == "--json");
-            let dir_path = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
-            if !dir_path.join(lumen_core::paths::SESSIONS_FILE).exists() {
-                if json {
-                    println!("{}", json_result(&json!([]))?);
-                } else {
-                    println!("no saved sessions");
-                }
-                return Ok(0);
-            }
-            let state = state_with_data_dir(data_dir);
-            if json {
-                let rows: Vec<_> = state
-                    .sessions()
-                    .iter()
-                    .enumerate()
-                    .map(|(index, session)| {
-                        json!({
-                            "index": index,
-                            "id": session.id,
-                            "parent_id": session.parent_id,
-                            "title": session.title,
-                            "messages": session.messages.len(),
-                            "updated": session.updated,
-                        })
-                    })
-                    .collect();
-                println!("{}", json_result(&json!(rows))?);
-            } else {
-                for (index, session) in state.sessions().iter().enumerate() {
-                    println!(
-                        "{index:02}  {}  {}  ({})",
-                        session.id,
-                        session.title,
-                        lumen_provider::count_noun(session.messages.len(), "message", "messages")
-                    );
-                }
-            }
-            Ok(0)
-        }
+        "sessions" | "ls" => run_sessions(args, data_dir),
         "ask" | "run" | "send" => ask::run_ask(&args[1..], data_dir),
         "agent" => match args.get(1).map(String::as_str) {
             Some("hooks" | "status") | None => agent::run_agent(&args[1..], data_dir),
@@ -208,7 +122,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "ipc" => control::run_ipc(&args[1..], data_dir),
         "hook" => hook::run_hook(&args[1..], data_dir),
         "workspaces" => control::run_workspaces(&args[1..], data_dir),
-        "approvals" => control::run_approvals(&args[1..], data_dir),
+        "approvals" => approvals::run_approvals(&args[1..], data_dir),
         "window" => live::run_window(&args[1..], data_dir),
         "project" => groups::run_group(args, data_dir),
         "notes" => live::run_notes(&args[1..], data_dir),
@@ -250,6 +164,104 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         }
         _ => Err(spec::unknown_command_error(std::slice::from_ref(&args[0]))),
     }
+}
+
+/// Print the help of the command or group the words name.
+fn run_help(command: &str, args: &[String]) -> Result<i32, CliError> {
+    let global = ["--json", "--help", "-h", "--version", "-v", "-V"];
+    let words: Vec<String> = if command == "help" {
+        args[1..]
+            .iter()
+            .filter(|arg| !global.contains(&arg.as_str()))
+            .cloned()
+            .collect()
+    } else {
+        args.iter()
+            .filter(|arg| !arg.starts_with('-'))
+            .cloned()
+            .collect()
+    };
+    let json = args.iter().any(|arg| arg == "--json");
+    let (text, code) = spec::resolve_help(&words)?;
+    if json {
+        if code != 0 {
+            return Err(spec::unknown_command_error(&words));
+        }
+        println!("{}", json_result(&json!({"help": text}))?);
+    } else {
+        print!("{text}");
+    }
+    Ok(code)
+}
+
+/// Readiness of the app, live when it is running.
+fn run_status(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    reject_extra_args("status", &args[1..])?;
+    let json = args.iter().any(|arg| arg == "--json");
+    // A running app answers with its live state; otherwise the app is offline.
+    let live_dir = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
+    if let Some(Ok(live)) = control::try_live(&live_dir, "status", json!({})) {
+        let doc = status_result(Some(&live));
+        if json {
+            println!("{}", status_json(&doc, true)?);
+        } else {
+            println!("{}", readiness_lines(&doc));
+        }
+        return Ok(0);
+    }
+    // A read-only status query on a fresh data directory must not write stores.
+    let doc = status_result(None);
+    if json {
+        println!("{}", status_json(&doc, false)?);
+        return Ok(0);
+    }
+    println!("{}", readiness_lines(&doc));
+    // Reference parity: the text status reports readiness and fails while the runtime is down.
+    Ok(1)
+}
+
+/// The saved chats, or one of them.
+fn run_sessions(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    reject_extra_args("sessions", &args[1..])?;
+    let json = args.iter().any(|arg| arg == "--json");
+    let dir_path = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
+    if !dir_path.join(lumen_core::paths::SESSIONS_FILE).exists() {
+        if json {
+            println!("{}", json_result(&json!([]))?);
+        } else {
+            println!("no saved sessions");
+        }
+        return Ok(0);
+    }
+    let state = state_with_data_dir(data_dir);
+    if json {
+        let rows: Vec<_> = state
+            .sessions()
+            .iter()
+            .enumerate()
+            .map(|(index, session)| {
+                json!({
+                    "index": index,
+                    "id": session.id,
+                    "parent_id": session.parent_id,
+                    "title": session.title,
+                    "messages": session.messages.len(),
+                    "updated": session.updated,
+                })
+            })
+            .collect();
+        println!("{}", json_result(&json!(rows))?);
+    } else {
+        for (index, session) in state.sessions().iter().enumerate() {
+            println!(
+                "{index:02}  {}  {}  ({})",
+                session.id,
+                session.title,
+                lumen_provider::count_noun(session.messages.len(), "message", "messages")
+            );
+        }
+    }
+    Ok(0)
 }
 
 /// `lumen policy [--json]`: the administrator policy in force. Fails when the file is invalid.

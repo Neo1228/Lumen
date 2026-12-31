@@ -7,6 +7,7 @@ use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use russh::keys::PrivateKey;
 use russh::server::{Auth, ChannelOpenHandle, Handler, Msg, Session};
 use russh::{Channel, ChannelId, Pty};
 use tokio::net::TcpListener;
@@ -75,6 +76,24 @@ const MAX_AUTH_ATTEMPTS: usize = 6;
 const KEEPALIVE_MAX: usize = 4;
 /// Back-off after an accept failure (such as out of file descriptors).
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
+/// Channels one connection may hold open. A client uses one; each extra one costs server memory.
+pub(crate) const MAX_CHANNELS: usize = 4;
+
+/// The SSH protocol settings of the server.
+pub(crate) fn server_config(host_key: PrivateKey) -> russh::server::Config {
+    // `Config` is non-exhaustive: set fields on the default.
+    let mut config = russh::server::Config::default();
+    config.keys = vec![host_key];
+    config.auth_rejection_time = AUTH_REJECTION_DELAY;
+    config.auth_rejection_time_initial = Some(Duration::ZERO);
+    config.max_auth_attempts = MAX_AUTH_ATTEMPTS;
+    config.inactivity_timeout = Some(INACTIVITY_TIMEOUT);
+    config.keepalive_interval = Some(KEEPALIVE_INTERVAL);
+    config.keepalive_max = KEEPALIVE_MAX;
+    config.max_channels = MAX_CHANNELS;
+    config.nodelay = true;
+    config
+}
 
 /// Connection limits of [`accept_loop`].
 #[derive(Clone, Copy, Debug)]
@@ -376,17 +395,7 @@ pub fn serve_blocking(
                 addr: bind.clone(),
                 source,
             })?;
-        let server_config = Arc::new(russh::server::Config {
-            keys: vec![host_key],
-            auth_rejection_time: AUTH_REJECTION_DELAY,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            max_auth_attempts: MAX_AUTH_ATTEMPTS,
-            inactivity_timeout: Some(INACTIVITY_TIMEOUT),
-            keepalive_interval: Some(KEEPALIVE_INTERVAL),
-            keepalive_max: KEEPALIVE_MAX,
-            nodelay: true,
-            ..Default::default()
-        });
+        let server_config = Arc::new(server_config(host_key));
         accept_loop(listener, server_config, auth, on_session, Limits::default()).await
     })
 }

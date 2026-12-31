@@ -5,11 +5,15 @@
 //! [`Plan`]. A plan file uses the same schema and lets callers skip the coordinator entirely.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::agent::{AgentEnv, extract_json, run_agent};
+use crate::agent::{AgentEnv, extract_json, run_agent_until};
 use crate::graph::validate_specs;
 use crate::model::{AcceptanceSpec, GateSpec, OrchestrationConfig, Plan, TaskSpec};
+
+/// What [`crate::Orchestrator::plan`] fails with once its caller stops it.
+pub const PLANNING_CANCELLED: &str = "planning was cancelled";
 
 /// Build the coordinator prompt for `goal`.
 pub fn coordinator_prompt(config: &OrchestrationConfig, goal: &str) -> String {
@@ -27,7 +31,71 @@ pub fn decompose_with_agent(
     cwd: Option<&Path>,
     run_id: &str,
 ) -> Result<Vec<TaskSpec>, String> {
+    decompose_until(config, goal, cwd, run_id, &AtomicBool::new(false))
+}
+
+/// [`decompose_with_agent`] that kills the coordinator and what it started once `stop` is set.
+pub(crate) fn decompose_until(
+    config: &OrchestrationConfig,
+    goal: &str,
+    cwd: Option<&Path>,
+    run_id: &str,
+    stop: &AtomicBool,
+) -> Result<Vec<TaskSpec>, String> {
     let prompt = coordinator_prompt(config, goal);
+    let answer = ask_coordinator(config, &prompt, cwd, run_id, stop)?;
+    let planned = |answer: &str| {
+        let tasks = parse_plan(answer, config)?;
+        check_agent_names(&tasks, config)?;
+        Ok::<_, String>(tasks)
+    };
+    match planned(&answer) {
+        Ok(tasks) => Ok(tasks),
+        // Once more, told what was wrong with the answer.
+        Err(refusal) => {
+            let again = format!(
+                "{prompt}\n\nYour last answer was refused: {refusal}\nAnswer with the whole \
+                 corrected plan."
+            );
+            planned(&ask_coordinator(config, &again, cwd, run_id, stop)?)
+        }
+    }
+}
+
+/// An agent's plan names agents, never programs: each `agent` is empty, one of the settings'
+/// or one Lumen knows.
+pub(crate) fn check_agent_names(
+    tasks: &[TaskSpec],
+    config: &OrchestrationConfig,
+) -> Result<(), String> {
+    let configured = [
+        &config.coordinator_agent.program,
+        &config.worker_agent.program,
+        &config.reviewer_agent.program,
+    ];
+    for task in tasks {
+        let name = task.agent.trim();
+        let known = name.is_empty()
+            || configured.iter().any(|program| program.as_str() == name)
+            || lumen_agents::spec(name).is_some();
+        if !known {
+            return Err(format!(
+                "task '{}' names the unknown agent '{name}': use a known agent or leave it empty",
+                task.id
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What the coordinator agent prints for `prompt`.
+fn ask_coordinator(
+    config: &OrchestrationConfig,
+    prompt: &str,
+    cwd: Option<&Path>,
+    run_id: &str,
+    stop: &AtomicBool,
+) -> Result<String, String> {
     let timeout = if config.timeout_secs == 0 {
         None
     } else {
@@ -36,8 +104,22 @@ pub fn decompose_with_agent(
     let env = AgentEnv::default()
         .set("LUMEN_ORCHESTRATION_ROLE", "coordinator")
         .set("LUMEN_ORCHESTRATION_RUN_ID", run_id)
-        .set("LUMEN_PROMPT", prompt.clone());
-    let output = run_agent(&config.coordinator_agent, &prompt, cwd, &env, timeout)?;
+        .set("LUMEN_PROMPT", prompt);
+    let stopped = || stop.load(Ordering::SeqCst);
+    if stopped() {
+        return Err(PLANNING_CANCELLED.to_owned());
+    }
+    let output = run_agent_until(
+        &config.coordinator_agent,
+        prompt,
+        cwd,
+        &env,
+        timeout,
+        stopped,
+    )?;
+    if stopped() {
+        return Err(PLANNING_CANCELLED.to_owned());
+    }
     if output.timed_out {
         return Err("coordinator agent timed out".to_owned());
     }
@@ -56,7 +138,7 @@ pub fn decompose_with_agent(
             crate::model::truncate(detail, 300)
         ));
     }
-    parse_plan(&output.stdout, config)
+    Ok(output.stdout)
 }
 
 /// Parse a plan from coordinator output or a plan file.

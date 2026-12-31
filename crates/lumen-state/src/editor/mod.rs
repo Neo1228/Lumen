@@ -39,6 +39,7 @@ pub(crate) mod multi;
 mod outline;
 mod pointer;
 mod problems;
+pub(crate) mod recovery;
 #[cfg(test)]
 mod reopen_tests;
 mod save;
@@ -50,6 +51,7 @@ mod table_edit;
 mod table_ui;
 mod table_view;
 mod tabs;
+mod turn_save;
 mod vim;
 
 pub use debug::{
@@ -70,10 +72,11 @@ pub use lumen_editor::lsp::markdown::{
 };
 use lumen_editor::metrics::{EditorMetrics, editor_plain_lines};
 pub use outline::{SymbolPicker, SymbolRow};
+pub(crate) use save_queue::SaveWait;
 pub use semantic_tokens::{SemanticClass, SemanticSpan};
 pub use status::EditorStatusPicker;
-pub(crate) use tabs::OpenBufferRecord;
 pub use tabs::{EditorTabInfo, SplitView};
+pub(crate) use tabs::{OpenBufferRecord, SplitRecord};
 
 /// Largest file the in-app editor opens or reloads; bigger ones stay read-only in the viewer
 /// (and never reach a language server).
@@ -101,6 +104,8 @@ pub(super) type FormatRunner = fn(&Path, &str, Duration) -> FormatResult;
 pub(super) struct FormatJob {
     pub(super) job: Job<FormatResult>,
     pub(super) path: String,
+    /// Absolute path of that buffer; survives a workspace switch.
+    pub(super) target: PathBuf,
     /// Buffer the formatter was given; a result only applies while the buffer still equals it.
     pub(super) text: String,
     /// `Some(force)` when the format was started by a save that must follow it.
@@ -226,11 +231,16 @@ impl State {
     /// Every indentation fold block of the open file (or viewer), outermost and nested, for the
     /// view's gutter markers. Empty in Vim mode, which has its own manual folds.
     pub fn editor_fold_ranges(&self) -> Vec<(usize, usize)> {
+        self.editor_fold_ranges_shared().to_vec()
+    }
+
+    /// The same ranges without copying them, sorted by first line.
+    pub fn editor_fold_ranges_shared(&self) -> std::sync::Arc<[(usize, usize)]> {
         if self.code.edit_mode && self.code.vim_mode {
-            return Vec::new();
+            return std::sync::Arc::default();
         }
         let Some(viewer) = self.preview.viewer.as_ref() else {
-            return Vec::new();
+            return std::sync::Arc::default();
         };
         let tab_width = self.code.tools.indent.width(4).max(1);
         let line_count = viewer.lines.len();
@@ -241,12 +251,14 @@ impl State {
             && *lines == line_count
             && *width == tab_width
         {
-            return cache.ranges.clone();
+            return std::sync::Arc::clone(&cache.ranges);
         }
         let language = language_id_for_path(Path::new(&viewer.path));
-        cache.ranges = cache.scanner.ranges(language, &viewer.lines, tab_width);
+        let mut ranges = cache.scanner.ranges(language, &viewer.lines, tab_width);
+        ranges.sort_unstable();
+        cache.ranges = ranges.into();
         cache.key = Some((viewer.path.clone(), viewer.rev, line_count, tab_width));
-        cache.ranges.clone()
+        std::sync::Arc::clone(&cache.ranges)
     }
 
     /// Fold or unfold the indentation block starting on `line` (0-based).
@@ -296,6 +308,16 @@ impl State {
         self.code.tools.after_save = None;
         if let Some(editor) = self.code.editor.as_mut() {
             editor.anchor = None;
+        }
+    }
+
+    /// Index the lines of `text`, the open buffer, unless this revision is indexed.
+    pub(super) fn sync_line_index(&self, text: &str) {
+        let rev = self.code.tools.text_rev;
+        let mut metrics = self.code.tools.metrics.borrow_mut();
+        if metrics.editor_rev() != Some(rev) {
+            let max_chars = metrics.max_chars();
+            metrics.rebuild_from_text(rev, text, max_chars);
         }
     }
 
@@ -409,19 +431,12 @@ impl State {
         }
         let editor = self.code.editor.as_ref()?;
         let text = &editor.text;
+        self.sync_line_index(text);
         let metrics = self.code.tools.metrics.borrow();
-        let current = metrics.editor_rev() == Some(self.code.tools.text_rev);
         let at = |offset: usize| {
             let offset = boundary::floor(text, offset);
-            let (line, start) = if current {
-                let line = metrics.line_of(offset);
-                (line, metrics.line_start(line))
-            } else {
-                (
-                    boundary::line_of(text, offset),
-                    boundary::line_start(text, offset),
-                )
-            };
+            let line = metrics.line_of(offset);
+            let start = metrics.line_start(line);
             (
                 line,
                 text.get(start..offset)
@@ -478,6 +493,10 @@ pub enum EditPrompt {
     Unsaved(PendingAction),
     /// The file changed on disk since it was opened.
     Conflict,
+    /// The file has no write permission.
+    ReadOnly,
+    /// The old text cannot be kept while the file is rewritten.
+    NoSafetyCopy,
 }
 
 /// What the user was doing when unsaved edits interrupted.
@@ -527,7 +546,7 @@ pub(crate) struct FoldCache {
     scanner: lumen_editor::fold::FoldScanner,
     /// What `ranges` was built for: (path, viewer revision, line count, tab width).
     key: Option<(String, u64, usize, usize)>,
-    ranges: Vec<(usize, usize)>,
+    ranges: std::sync::Arc<[(usize, usize)]>,
 }
 
 impl FoldCache {
@@ -626,6 +645,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) save_job: Option<save_queue::SaveFlight>,
     /// What the quit guard decided about unsaved buffers.
     pub(crate) exit: exit::ExitGuard,
+    /// Copies of unsaved buffers and those found from a window that is gone.
+    pub(crate) recovery: recovery::Recovery,
     /// The Markdown preview's front-matter card shows its fields.
     pub(crate) md_front_open: bool,
     pub(crate) lsp_job: Option<crate::lsp::LspJob>,
@@ -693,6 +714,7 @@ impl EditorToolsState {
             fold_path: String::new(),
             reenter_edit: false,
             exit: exit::ExitGuard::default(),
+            recovery: recovery::Recovery::default(),
             goto_after_open: None,
             nav_offset_after_open: None,
             preedit: String::new(),

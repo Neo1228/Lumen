@@ -5,6 +5,7 @@ use super::{NoticeKind, ScmNotice};
 use crate::State;
 use crate::chat_compact::SummaryOutcome;
 use crate::status::StatusMessage;
+use lumen_common::secrets::scan::redact_certain;
 use lumen_git::scm::ScmArea;
 use lumen_provider::{ChatMessage, ChatRequest, HarnessMode, Role};
 use std::sync::Arc;
@@ -49,15 +50,16 @@ fn commit_message_prompt_with(diff: &str, conventional: bool, hint: &str) -> Str
     prompt
 }
 
+/// The diff as the model sees it: keys and webhook addresses removed, then capped.
 fn staged_diff_body(diff: &str) -> String {
+    // Redact past the cap first, so a key cut in half by it is still recognised.
+    let head = lumen_core::textutil::head(diff, MAX_DIFF_BYTES + 4096);
+    let shown = redact_certain(head, "[REDACTED]");
     if diff.len() > MAX_DIFF_BYTES {
-        let mut cut = MAX_DIFF_BYTES;
-        while cut > 0 && !diff.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        format!("{}…[diff truncated]", &diff[..cut])
+        let cut = lumen_core::textutil::head(&shown, MAX_DIFF_BYTES);
+        format!("{cut}…[diff truncated]")
     } else {
-        diff.to_owned()
+        shown.into_owned()
     }
 }
 
@@ -262,6 +264,7 @@ impl State {
             agent_session: None,
             diagnostics: None,
             side: true,
+            env: Default::default(),
         };
         let side = self.routed_on(crate::RoutedWork::Side, &request.provider);
         let providers = Arc::clone(&self.models.providers);

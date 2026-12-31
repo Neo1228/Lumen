@@ -18,23 +18,33 @@ pub(crate) const MAX_RETRIES: u32 = 8;
 pub(crate) const MAX_CRITERIA: usize = 32;
 
 mod agent;
+mod commands;
 mod config;
+mod config_guard;
 mod dispatch;
 mod event;
+mod failure;
 mod gate;
 mod message;
 mod permission;
+mod result;
 mod run;
 mod task;
+mod usage;
 
 pub use agent::{AgentConfig, AgentKind, AgentRole};
+pub use commands::{CommandOrigin, command_lines, planner_commands};
 pub use config::OrchestrationConfig;
-pub use dispatch::{Dispatch, DispatchKind, DispatchStatus};
+pub use dispatch::{Dispatch, DispatchKind, DispatchStatus, GateRun};
 pub use event::{Event, apply_event};
+pub use failure::{Failure, clip};
 pub use gate::{
     AcceptanceSpec, Criterion, CriterionJudge, CriterionResult, GateSpec, SpecVerifier,
 };
+pub use lumen_core::pricing::usd;
 pub use message::{Message, MessageKind};
 pub use permission::{Decider, PermissionRequest, PermissionStatus};
-pub use run::{Run, RunMeta, RunState};
-pub use task::{Plan, Task, TaskSpec, TaskState};
+pub use result::{Combined, MAX_RESULT_FILES, TaskResult};
+pub use run::{RUN_FORMAT, Run, RunMeta, RunState};
+pub use task::{BUDGET_REACHED, Blocked, Plan, Task, TaskSpec, TaskState, task_name};
+pub use usage::{SessionRef, Spend, Usage};

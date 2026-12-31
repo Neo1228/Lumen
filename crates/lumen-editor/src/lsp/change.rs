@@ -23,6 +23,10 @@ pub fn incremental_change(old: &str, new: &str, encoding: PositionEncoding) -> O
     while !old.is_char_boundary(head) || !new.is_char_boundary(head) {
         head -= 1;
     }
+    // A position cannot name the gap inside `\r\n`, so an edit never starts or ends there.
+    if splits_crlf(old, head) || splits_crlf(new, head) {
+        head -= 1;
+    }
     let room = old.len().min(new.len()) - head;
     let mut tail = old
         .bytes()
@@ -31,7 +35,11 @@ pub fn incremental_change(old: &str, new: &str, encoding: PositionEncoding) -> O
         .take(room)
         .take_while(|(a, b)| a == b)
         .count();
-    while !old.is_char_boundary(old.len() - tail) || !new.is_char_boundary(new.len() - tail) {
+    while !old.is_char_boundary(old.len() - tail)
+        || !new.is_char_boundary(new.len() - tail)
+        || splits_crlf(old, old.len() - tail)
+        || splits_crlf(new, new.len() - tail)
+    {
         tail -= 1;
     }
     let old_end = old.len() - tail;
@@ -41,6 +49,12 @@ pub fn incremental_change(old: &str, new: &str, encoding: PositionEncoding) -> O
         end: offset_to_position(old, old_end, encoding),
         text: new[head..new_end].to_owned(),
     })
+}
+
+/// Whether byte `at` falls between the `\r` and the `\n` of one terminator.
+fn splits_crlf(text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    at > 0 && bytes[at - 1] == b'\r' && bytes.get(at) == Some(&b'\n')
 }
 
 #[cfg(test)]
@@ -84,6 +98,70 @@ mod tests {
             incremental_change("same", "same", PositionEncoding::Utf16),
             None
         );
+    }
+
+    /// Line starts as the specification counts them, independent of the code under test.
+    fn spec_offset(text: &str, (line, character): (u32, u32), encoding: PositionEncoding) -> usize {
+        let mut starts = vec![0];
+        let bytes = text.as_bytes();
+        let mut at = 0;
+        while at < bytes.len() {
+            if bytes[at] == b'\r' && bytes.get(at + 1) == Some(&b'\n') {
+                at += 1;
+                starts.push(at + 1);
+            } else if matches!(bytes[at], b'\r' | b'\n') {
+                starts.push(at + 1);
+            }
+            at += 1;
+        }
+        let start = starts[line as usize];
+        let content = text[start..].split(['\r', '\n']).next().unwrap_or_default();
+        let mut units = 0;
+        for (index, ch) in content.char_indices() {
+            if units >= character as usize {
+                return start + index;
+            }
+            units += match encoding {
+                PositionEncoding::Utf8 => ch.len_utf8(),
+                PositionEncoding::Utf16 => ch.len_utf16(),
+                PositionEncoding::Utf32 => 1,
+            };
+        }
+        start + content.len()
+    }
+
+    #[test]
+    fn changes_across_every_line_terminator_reproduce_the_new_text() {
+        const ALPHABET: [&str; 6] = ["a", "é", "\u{1F600}", "\r", "\n", "\r\n"];
+        let mut seed = 0x9e37_79b9_u64;
+        let mut next = move |bound: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % bound as u64) as usize
+        };
+        for encoding in [
+            PositionEncoding::Utf8,
+            PositionEncoding::Utf16,
+            PositionEncoding::Utf32,
+        ] {
+            let mut old = String::new();
+            for step in 0..2000 {
+                let mut chars: Vec<char> = old.chars().collect();
+                let from = next(chars.len() + 1);
+                let to = (from + next(4)).min(chars.len());
+                let insert: String = (0..next(4)).map(|_| ALPHABET[next(6)]).collect();
+                chars.splice(from..to, insert.chars());
+                let new: String = chars.into_iter().collect();
+                if let Some(change) = incremental_change(&old, &new, encoding) {
+                    let start = spec_offset(&old, change.start, encoding);
+                    let end = spec_offset(&old, change.end, encoding);
+                    let applied = format!("{}{}{}", &old[..start], change.text, &old[end..]);
+                    assert_eq!(applied, new, "{encoding:?} step {step}: {old:?} -> {new:?}");
+                }
+                old = if new.len() > 60 { String::new() } else { new };
+            }
+        }
     }
 
     #[test]

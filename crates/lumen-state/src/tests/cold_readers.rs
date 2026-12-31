@@ -21,6 +21,7 @@ fn cold_session(state: &mut State) -> String {
         })
         .collect();
     state.chats.sessions.push(Session {
+        extra: Default::default(),
         id: "cold-1".into(),
         parent_id: None,
         title: "Long session".into(),

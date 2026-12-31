@@ -7,14 +7,12 @@
 //! tool results, so the model does not reason from nothing after each call.
 
 use std::collections::VecDeque;
-use std::io::BufReader;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value, json};
 
-use crate::http::{is_success, response_headers, send_json, status_error};
-use crate::sse::SseReader;
+use crate::http::{cut_stream, exchange, is_success, parse_event, response_headers};
 use crate::types::{ProviderError, ResponseHeaders};
 use crate::wire::{content_text, error_text_from_value};
 
@@ -159,6 +157,8 @@ pub(crate) struct Turn<'a> {
     pub(crate) tools: Option<&'a Value>,
     pub(crate) prompt_cache_key: Option<&'a str>,
     pub(crate) reasoning_effort: Option<&'a str>,
+    /// Offer the provider's own web search beside the functions (`api.openai.com` only).
+    pub(crate) web_search: bool,
 }
 
 impl Turn<'_> {
@@ -180,7 +180,11 @@ impl Turn<'_> {
             .and_then(Value::as_array)
             .filter(|t| !t.is_empty())
         {
-            body["tools"] = tools.iter().map(flat_tool).collect();
+            let mut offered: Vec<Value> = tools.iter().map(flat_tool).collect();
+            if self.web_search {
+                offered.push(json!({"type": "web_search"}));
+            }
+            body["tools"] = Value::Array(offered);
             body["tool_choice"] = json!("auto");
         }
         if let Some(key) = self.prompt_cache_key {
@@ -300,6 +304,9 @@ struct Collector {
     incomplete: Option<String>,
 }
 
+/// The field of the usage that counts the searches the provider ran.
+pub(crate) const SEARCHES_KEY: &str = "web_search_requests";
+
 /// The field of the answer that says why it is not whole.
 const INCOMPLETE_KEY: &str = "incomplete";
 
@@ -310,6 +317,14 @@ pub(crate) fn early_stop(answer: &Value) -> Option<String> {
         "content_filter" => "response stopped by the content filter".to_owned(),
         reason => format!("response stopped early: {reason}"),
     })
+}
+
+/// Why an answer of [`post`] or a chat completions one stopped, under either name.
+pub(crate) fn finish_reason(answer: &Value) -> Option<&str> {
+    answer
+        .get(INCOMPLETE_KEY)
+        .or_else(|| answer.pointer("/choices/0/finish_reason"))
+        .and_then(Value::as_str)
 }
 
 fn stream_error(error: &Value) -> ProviderError {
@@ -397,10 +412,7 @@ impl Collector {
     /// The answer in the shape of a chat completions response.
     fn finish(mut self, source: &str) -> Result<Value, ProviderError> {
         if !self.finished {
-            return Err(ProviderError::Stream {
-                message: "stream ended before response.completed".to_owned(),
-                status: None,
-            });
+            return Err(cut_stream("stream ended before response.completed"));
         }
         // A call that was cut off has cut off arguments: it is never run. In a cut-off answer
         // only an item that says it is complete counts.
@@ -445,6 +457,11 @@ impl Collector {
                 })
             })
             .collect();
+        let searches = self
+            .items
+            .iter()
+            .filter(|item| item["type"] == "web_search_call")
+            .count();
         let mut message = json!({"role": "assistant", "content": content});
         if !calls.is_empty() {
             message["tool_calls"] = Value::Array(calls);
@@ -462,7 +479,7 @@ impl Collector {
                 .filter(|item| {
                     matches!(
                         item["type"].as_str(),
-                        Some("reasoning" | "message" | "function_call")
+                        Some("reasoning" | "message" | "function_call" | "web_search_call")
                     )
                 })
                 .map(|mut item| {
@@ -479,7 +496,10 @@ impl Collector {
         if let Some(reason) = self.incomplete {
             response[INCOMPLETE_KEY] = json!(reason);
         }
-        if let Some(usage) = chat_usage(&self.usage) {
+        if let Some(mut usage) = chat_usage(&self.usage) {
+            if searches > 0 {
+                usage[SEARCHES_KEY] = json!(searches);
+            }
             response["usage"] = usage;
         }
         Ok(response)
@@ -530,53 +550,44 @@ pub(crate) fn post(
             .header("Authorization", &format!("Bearer {}", target.key))
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream");
-        send_json(builder, &turn.body(&source, replay_reasoning))
+        // `response.completed` carries every output item on one line.
+        exchange(
+            builder,
+            &turn.body(&source, replay_reasoning),
+            target.cancel,
+            MAX_ITEM_BYTES as u64,
+            Some(MAX_ITEM_BYTES),
+        )
     };
     let mut resp = send(true)?;
-    let mut status = resp.status().as_u16();
-    if !is_success(status) {
-        let error = status_error(&mut resp, status);
+    if !is_success(resp.status) {
+        let error = resp.failure();
         // A key of another organisation or a rerouted gateway cannot read earlier reasoning.
-        if status != 400 || !error.to_string().contains("encrypted") {
+        if resp.status != 400 || !error.to_string().contains("encrypted") {
             return Err(error);
         }
         resp = send(false)?;
-        status = resp.status().as_u16();
-        if !is_success(status) {
-            return Err(status_error(&mut resp, status));
+        if !is_success(resp.status) {
+            return Err(resp.failure());
         }
     }
-    *headers_out = response_headers(resp.headers());
-    let is_stream = resp
-        .headers()
-        .get("content-type")
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.to_ascii_lowercase().contains("text/event-stream"));
+    *headers_out = response_headers(&resp.headers);
     let mut answer = Collector::default();
-    if !is_stream {
-        let text = crate::http::read_body_text(&mut resp, MAX_ITEM_BYTES as u64)?;
+    if !resp.is_stream {
+        let text = resp.text()?;
         answer.complete(&serde_json::from_str(&text).map_err(ProviderError::Json)?)?;
         return Ok((answer.finish(&source)?, false));
     }
-    // `response.completed` carries every output item on one line.
-    let mut events =
-        SseReader::with_line_limit(BufReader::new(resp.body_mut().as_reader()), MAX_ITEM_BYTES);
     while !answer.finished
-        && let Some(payload) = events.next_payload()?
+        && let Some(payload) = resp.next()?
     {
-        if target.cancel.load(Ordering::Relaxed) {
-            return Err(ProviderError::Cancelled);
-        }
         if payload.trim() == "[DONE]" {
             break;
         }
-        let event: Value = serde_json::from_str(payload).map_err(ProviderError::Json)?;
+        let event = parse_event(&payload)?;
         if let Some(text) = answer.push(&event)? {
             on_text(&text);
         }
-    }
-    if target.cancel.load(Ordering::Relaxed) {
-        return Err(ProviderError::Cancelled);
     }
     Ok((answer.finish(&source)?, true))
 }

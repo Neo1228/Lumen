@@ -5,17 +5,21 @@
 //! the run's permission queue and are denied when nobody answers.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::agent::AgentOutput;
-use crate::model::{AgentConfig, Decider, PermissionStatus};
+use lumen_common::proc::turn_env::TurnEnv;
+
+use crate::agent::{AgentOutput, Watch};
+use crate::model::{AgentConfig, Decider, PermissionStatus, SessionRef};
 use crate::runtime::Orchestrator;
 
-/// How long a provider agent's tool call waits for an answer before it is denied.
-pub const PERMISSION_WAIT: Duration = Duration::from_secs(300);
+/// The longest a provider agent's tool call waits for an answer before it is denied. The
+/// engine ends the agent to free its slot well before (`ask_wait_secs`), and the request then
+/// stays open, so this only bounds a run that waits on.
+pub const PERMISSION_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
 const POLL: Duration = Duration::from_millis(50);
 const PERMISSION_POLL: Duration = Duration::from_millis(100);
 
@@ -44,6 +48,14 @@ pub struct ProviderTask {
     /// Set when the task is cancelled or out of time.
     pub cancel: Arc<AtomicBool>,
     pub approve: Approve,
+    /// What tells the processes of this turn which dispatch they work for.
+    pub env: TurnEnv,
+    /// Most the turn may cost, for a backend that takes a cap; 0 is none.
+    pub cost_cap_microusd: u64,
+    /// The session of an earlier dispatch of the task, to go on in.
+    pub session: Option<SessionRef>,
+    /// The host stores the time, in Unix seconds, of every sign of life of the turn.
+    pub heard: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for ProviderTask {
@@ -61,6 +73,11 @@ impl std::fmt::Debug for ProviderTask {
 pub trait ProviderHost: Send + Sync {
     /// Run one turn to its end. `stdout` is the agent's answer; a failure has no zero code.
     fn run(&self, task: &ProviderTask) -> AgentOutput;
+
+    /// Whether the backend of `provider` stops a turn at its cost cap by itself.
+    fn takes_cost_cap(&self, _provider: &str) -> bool {
+        false
+    }
 
     /// Append already redacted record lines to the ledger at `path`.
     ///
@@ -126,6 +143,10 @@ pub(crate) fn permission_queue(
         let deadline = Instant::now() + wait;
         loop {
             if cancel.load(Ordering::SeqCst) {
+                // Ended to wait for this very answer: the request stays open.
+                if orchestrator.store().is_parked(&run_id, &request.id) {
+                    return refused("cancelled");
+                }
                 let _ = orchestrator.decide_permission(
                     &run_id,
                     &request.id,
@@ -169,27 +190,48 @@ pub(crate) fn permission_queue(
     })
 }
 
-/// Run `task` on `host`, cancelling it once `stop` returns true or `timeout` passes.
+/// Run `task` on `host`, cancelling it once `watch` says to stop or `timeout` passes, not
+/// counting the time it waits for a person. A host that has not returned `grace` after the
+/// cancel is reported once through `stuck`: the call, and so the task, is held until it does.
 pub(crate) fn run_provider(
     host: &dyn ProviderHost,
     task: &ProviderTask,
     timeout: Option<Duration>,
-    mut stop: impl FnMut() -> bool,
+    grace: Duration,
+    mut watch: impl FnMut() -> Watch,
+    stuck: impl FnOnce(),
 ) -> AgentOutput {
     let started = Instant::now();
     let mut asked = started;
+    let mut waited = Duration::ZERO;
     let mut timed_out = false;
+    let mut stuck = Some(stuck);
+    let mut cancelled_at: Option<Instant> = None;
     let output = thread::scope(|scope| {
         let turn = scope.spawn(|| host.run(task));
         while !turn.is_finished() {
-            if timeout.is_some_and(|limit| started.elapsed() >= limit) {
+            let expired =
+                timeout.is_some_and(|limit| started.elapsed().saturating_sub(waited) >= limit);
+            if let Some(at) = cancelled_at {
+                if at.elapsed() >= grace
+                    && let Some(report) = stuck.take()
+                {
+                    report();
+                }
+            } else if expired {
                 timed_out = true;
                 task.cancel.store(true, Ordering::SeqCst);
+                cancelled_at = Some(Instant::now());
             } else if asked.elapsed() >= crate::agent::STOP_POLL {
-                asked = Instant::now();
-                if stop() {
-                    task.cancel.store(true, Ordering::SeqCst);
+                match watch() {
+                    Watch::Go => {}
+                    Watch::Waiting => waited += asked.elapsed(),
+                    Watch::Stop => {
+                        task.cancel.store(true, Ordering::SeqCst);
+                        cancelled_at = Some(Instant::now());
+                    }
                 }
+                asked = Instant::now();
             }
             thread::sleep(POLL);
         }
@@ -200,6 +242,9 @@ pub(crate) fn run_provider(
         stdout: String::new(),
         stderr: "the agent turn stopped unexpectedly".to_owned(),
         timed_out: false,
+        usage: None,
+        session: None,
+        blocked: None,
     });
     if timed_out {
         output.timed_out = true;
@@ -257,6 +302,9 @@ mod tests {
                 stdout: "built".to_owned(),
                 stderr: String::new(),
                 timed_out: false,
+                usage: None,
+                session: None,
+                blocked: None,
             }
         }
 

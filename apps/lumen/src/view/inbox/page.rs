@@ -33,28 +33,7 @@ fn action_width(label: &str) -> f32 {
 
 pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
     let (mut page, content_w) = page_column(state, main_w, height);
-    let unread = state.unread_count();
-    let has_read = state.inbox().iter().any(|entry| entry.read);
-    // Visible actions with the widths `small_button` gives them (a longer label grows the pill).
-    let mut actions: Vec<El> = Vec::new();
-    if !state.inbox().is_empty() && unread > 0 {
-        let label = tr("inbox.mark_all_read");
-        let key = format!("{key_prefix}inbox.readall");
-        let w = 96.0_f32.max(action_width(&label));
-        actions.push(
-            small_button(state, &label, &key, w).on_press(|s: &mut State| s.mark_all_inbox_read()),
-        );
-    }
-    if has_read {
-        let label = tr("settings_a.inbox.clear_completed");
-        let key = format!("{key_prefix}inbox.clearread");
-        let w = 108.0_f32.max(action_width(&label));
-        actions.push(
-            small_button(state, &label, &key, w).on_press(|s: &mut State| {
-                s.clear_read_inbox();
-            }),
-        );
-    }
+    let actions = header_actions(state, key_prefix);
     // The page header carries the title and the section headers carry the counts; this row holds
     // only the actions, and is left out when there are none.
     let has_actions = !actions.is_empty();
@@ -70,30 +49,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
         page = page.child(actions_row).child(hairline(divider(), 1.0));
     }
     if !state.inbox().is_empty() {
-        let active = state.inbox_filter();
-        let labels = InboxFilter::ALL.map(|filter| lumen_i18n::tr_source(filter.label()));
-        let options: Vec<(&str, &str, bool, InboxFilter)> = InboxFilter::ALL
-            .iter()
-            .zip(&labels)
-            .map(|(filter, label)| (label.as_str(), filter.key(), active == *filter, *filter))
-            .collect();
-        // Narrow panes wrap the chips, so the row is as tall as the group.
-        let filters_h = segment_group_height(&options, content_w, true) + 8.0;
-        page = page.child(
-            row()
-                .key(format!("{key_prefix}inbox.filters"))
-                .size(Size::Grow(1.0), Size::Fixed(filters_h.max(38.0)))
-                .align(Align::Center)
-                .child(segment_group(
-                    state,
-                    &tr("inbox.filter_aria"),
-                    &options,
-                    content_w,
-                    &format!("{key_prefix}inbox.filter."),
-                    true,
-                    |s: &mut State, filter: InboxFilter| s.set_inbox_filter(filter),
-                )),
-        );
+        page = page.child(filter_row(state, content_w, key_prefix));
     }
     if state.inbox().is_empty() {
         page = page.child(empty_state(
@@ -137,16 +93,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
                 36.0,
             )),
     );
-    let entries: Vec<(usize, &crate::state::InboxEntry)> = state
-        .inbox_filtered()
-        .into_iter()
-        .filter(|(_, e)| {
-            query.is_empty()
-                || e.title.to_lowercase().contains(&query)
-                || e.body.to_lowercase().contains(&query)
-                || e.kind.to_lowercase().contains(&query)
-        })
-        .collect();
+    let entries = matching_entries(state, &query);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
@@ -168,6 +115,111 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
         body_h
     };
     let detail_h = if stacked { 222.0 } else { body_h };
+    let mut left = inbox_list(state, entries, &query, (left_w, list_h, now), key_prefix);
+    let (paired, _) = paired_clients_section(state, left_w, now);
+    left = left.child(paired);
+    let detail = detail_card(state, (right_w, detail_h), key_prefix);
+    let body = if stacked {
+        col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .gap(SPACE_MD)
+            .child(left)
+            .child(detail)
+    } else {
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .align(Align::Start)
+            .gap(SPACE_XL)
+            .child(left)
+            .child(detail)
+    };
+    page = page.child(body);
+    row()
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .align(Align::Start)
+        .justify(Justify::Center)
+        .child(page)
+}
+
+/// Mark all read and clear completed, when there is something for them to do.
+fn header_actions(state: &State, key_prefix: &str) -> Vec<El> {
+    let unread = state.unread_count();
+    let has_read = state.inbox().iter().any(|entry| entry.read);
+    // Visible actions with the widths `small_button` gives them (a longer label grows the pill).
+    let mut actions: Vec<El> = Vec::new();
+    if !state.inbox().is_empty() && unread > 0 {
+        let label = tr("inbox.mark_all_read");
+        let key = format!("{key_prefix}inbox.readall");
+        let w = 96.0_f32.max(action_width(&label));
+        actions.push(
+            small_button(state, &label, &key, w).on_press(|s: &mut State| s.mark_all_inbox_read()),
+        );
+    }
+    if has_read {
+        let label = tr("settings_a.inbox.clear_completed");
+        let key = format!("{key_prefix}inbox.clearread");
+        let w = 108.0_f32.max(action_width(&label));
+        actions.push(
+            small_button(state, &label, &key, w).on_press(|s: &mut State| {
+                s.clear_read_inbox();
+            }),
+        );
+    }
+    actions
+}
+
+/// The filter chips.
+fn filter_row(state: &State, content_w: f32, key_prefix: &str) -> El {
+    let active = state.inbox_filter();
+    let labels = InboxFilter::ALL.map(|filter| lumen_i18n::tr_source(filter.label()));
+    let options: Vec<(&str, &str, bool, InboxFilter)> = InboxFilter::ALL
+        .iter()
+        .zip(&labels)
+        .map(|(filter, label)| (label.as_str(), filter.key(), active == *filter, *filter))
+        .collect();
+    // Narrow panes wrap the chips, so the row is as tall as the group.
+    let filters_h = segment_group_height(&options, content_w, true) + 8.0;
+
+    row()
+        .key(format!("{key_prefix}inbox.filters"))
+        .size(Size::Grow(1.0), Size::Fixed(filters_h.max(38.0)))
+        .align(Align::Center)
+        .child(segment_group(
+            state,
+            &tr("inbox.filter_aria"),
+            &options,
+            content_w,
+            &format!("{key_prefix}inbox.filter."),
+            true,
+            |s: &mut State, filter: InboxFilter| s.set_inbox_filter(filter),
+        ))
+}
+
+/// The entries whose title, body or kind contain the search text.
+fn matching_entries<'a>(
+    state: &'a State,
+    query: &str,
+) -> Vec<(usize, &'a crate::state::InboxEntry)> {
+    state
+        .inbox_filtered()
+        .into_iter()
+        .filter(|(_, e)| {
+            query.is_empty()
+                || e.title.to_lowercase().contains(query)
+                || e.body.to_lowercase().contains(query)
+                || e.kind.to_lowercase().contains(query)
+        })
+        .collect()
+}
+
+/// The entries grouped by how urgent they are.
+fn inbox_list(
+    state: &State,
+    entries: Vec<(usize, &crate::state::InboxEntry)>,
+    query: &str,
+    (left_w, list_h, now): (f32, f32, u64),
+    key_prefix: &str,
+) -> El {
     let mut left = col()
         .key(format!("{key_prefix}inbox.list"))
         .role("list")
@@ -238,7 +290,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_XL, muted()))
                 .child(
                     El::text(
-                        tr_args("inbox.filter_none", &[("filter", Arg::Str(&query))]),
+                        tr_args("inbox.filter_none", &[("filter", Arg::Str(query))]),
                         FS_BODY,
                         fg_text(),
                     )
@@ -260,8 +312,11 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
                 ),
         );
     }
-    let (paired, _) = paired_clients_section(state, left_w, now);
-    left = left.child(paired);
+    left
+}
+
+/// The selected entry with its quick replies, or a prompt to pick one.
+fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str) -> El {
     let mut detail = col()
         .key(format!("{key_prefix}inbox.detail"))
         .role("region")
@@ -360,84 +415,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
                 detail = detail.child(fixed_label(&line, FS_BODY, fg_body(), 20.0));
             }
         }
-        detail = detail
-            .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
-            .child(
-                El::text(tr("settings_a.inbox.quick_replies"), FS_SMALL, muted())
-                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(17.0)),
-            )
-            .child(
-                row()
-                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(28.0))
-                    .align(Align::Center)
-                    .gap(SPACE_SM)
-                    .child({
-                        let reply = tr("settings_a.inbox.quick_ok");
-                        small_button(state, &reply, &format!("{key_prefix}inbox.quick.ok"), 96.0)
-                            .on_press(move |s: &mut State| {
-                                s.inbox_quick_reply(&reply);
-                            })
-                    })
-                    .child({
-                        let reply = tr("settings_a.inbox.quick_more");
-                        small_button(
-                            state,
-                            &reply,
-                            &format!("{key_prefix}inbox.quick.more"),
-                            128.0,
-                        )
-                        .on_press(move |s: &mut State| {
-                            s.inbox_quick_reply(&reply);
-                        })
-                    }),
-            )
-            .child(
-                row()
-                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(32.0))
-                    .align(Align::Center)
-                    .gap(SPACE_SM)
-                    .child(text_field(
-                        state,
-                        key_prefix,
-                        SettingsField::InboxReply,
-                        "settings_a.inbox.reply_placeholder",
-                        (right_w - 28.0 - 78.0).max(90.0),
-                    ))
-                    .child(
-                        crate::view::widgets::press::Pressable::new(
-                            format!("{key_prefix}inbox.reply.send"),
-                            tr("settings_a.inbox.send"),
-                        )
-                        .rest(t().primary)
-                        .build(
-                            row()
-                                .size(Size::Fixed(68.0), Size::Fixed(30.0))
-                                .radius(RADIUS_SM)
-                                .center()
-                                .child(
-                                    El::text(
-                                        tr("settings_a.inbox.send"),
-                                        FS_SMALL,
-                                        t().primary_foreground,
-                                    )
-                                    .medium(),
-                                ),
-                            |s: &mut State| s.inbox_send_reply(),
-                        ),
-                    ),
-            )
-            .child(
-                row()
-                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(30.0))
-                    .justify(Justify::End)
-                    .child(action_button(
-                        state,
-                        key_prefix,
-                        "inbox.open.session",
-                        "automations.run.open",
-                        |s| s.inbox_open_selected(),
-                    )),
-            );
+        detail = detail.children(reply_rows(state, right_w, key_prefix));
     } else {
         detail = detail
             .child(row().size(Size::Grow(1.0), Size::Grow(1.0)))
@@ -460,26 +438,83 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
             )
             .child(row().size(Size::Grow(1.0), Size::Grow(1.0)));
     }
-    let body = if stacked {
-        col()
-            .size(Size::Grow(1.0), Size::Fixed(body_h))
-            .gap(SPACE_MD)
-            .child(left)
-            .child(detail)
-    } else {
+    detail
+}
+
+/// Quick replies, the reply field and the way into the session.
+fn reply_rows(state: &State, right_w: f32, key_prefix: &str) -> Vec<El> {
+    vec![
+        row().size(Size::Grow(1.0), Size::Grow(1.0)),
+        El::text(tr("settings_a.inbox.quick_replies"), FS_SMALL, muted())
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(17.0)),
         row()
-            .size(Size::Grow(1.0), Size::Fixed(body_h))
-            .align(Align::Start)
-            .gap(SPACE_XL)
-            .child(left)
-            .child(detail)
-    };
-    page = page.child(body);
-    row()
-        .size(Size::Fixed(main_w), Size::Fixed(height))
-        .align(Align::Start)
-        .justify(Justify::Center)
-        .child(page)
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(28.0))
+            .align(Align::Center)
+            .gap(SPACE_SM)
+            .child({
+                let reply = tr("settings_a.inbox.quick_ok");
+                small_button(state, &reply, &format!("{key_prefix}inbox.quick.ok"), 96.0).on_press(
+                    move |s: &mut State| {
+                        s.inbox_quick_reply(&reply);
+                    },
+                )
+            })
+            .child({
+                let reply = tr("settings_a.inbox.quick_more");
+                small_button(
+                    state,
+                    &reply,
+                    &format!("{key_prefix}inbox.quick.more"),
+                    128.0,
+                )
+                .on_press(move |s: &mut State| {
+                    s.inbox_quick_reply(&reply);
+                })
+            }),
+        row()
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(32.0))
+            .align(Align::Center)
+            .gap(SPACE_SM)
+            .child(text_field(
+                state,
+                key_prefix,
+                SettingsField::InboxReply,
+                "settings_a.inbox.reply_placeholder",
+                (right_w - 28.0 - 78.0).max(90.0),
+            ))
+            .child(
+                crate::view::widgets::press::Pressable::new(
+                    format!("{key_prefix}inbox.reply.send"),
+                    tr("settings_a.inbox.send"),
+                )
+                .rest(t().primary)
+                .build(
+                    row()
+                        .size(Size::Fixed(68.0), Size::Fixed(30.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(
+                            El::text(
+                                tr("settings_a.inbox.send"),
+                                FS_SMALL,
+                                t().primary_foreground,
+                            )
+                            .medium(),
+                        ),
+                    |s: &mut State| s.inbox_send_reply(),
+                ),
+            ),
+        row()
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(30.0))
+            .justify(Justify::End)
+            .child(action_button(
+                state,
+                key_prefix,
+                "inbox.open.session",
+                "automations.run.open",
+                |s| s.inbox_open_selected(),
+            )),
+    ]
 }
 
 /// Chats whose turn is running now: not an inbox entry, but the first thing people look for.

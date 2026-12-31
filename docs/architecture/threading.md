@@ -46,22 +46,35 @@ A registration test scans the source and fails when a worker field or `poll_*` f
 | `State::tick()` | Poll every slot in order; return whether anything visible changed |
 | `State::has_pending_io()` | Whether any slot with `pending` is in flight |
 | `State::settle_background_jobs(max)` | Poll `settle` slots every 5 ms until done or `max` elapsed (never starts new work) |
-| `State::wants_frames()` | True while work, pending I/O, or a tooltip needs frames, unless only an approval wait remains |
+| `State::wants_frames()` | True while a tooltip, image or scroll glide needs frames; a snapshot run also waits for turns and pending I/O |
 | `State::idle_poll_interval()` | Sleep until the next idle tick |
 
 ## Idle polling and wakeups
+
+A thread that queues something for the UI thread calls `lumen_core::jobs::notify_completion()` after the push: the PTY reader (local and daemon-held shells), chat turn and remote link threads, approval requests, the language server and debug adapter readers, the IPC server and the agent hook server. A new source must do the same, or it is seen only at the next poll.
+
+The window host (`framework/src/window`) merges wakes until a frame starts. A wake within 8 ms of the last frame waits out the rest of that gap; a later one draws at once.
 
 Intervals from `crates/lumen-state/src/host.rs`.
 
 | State | Interval |
 | --- | --- |
-| Visible terminal streaming output | 40 ms (`TERMINAL_POLL`) |
-| Open source that can deliver without a timer (terminal, LSP, DAP, worker, save request, agent stream) | 180 ms (`IDLE_POLL`) |
-| No open source, editor open | 500 ms (file stamp recheck) |
-| No open source, idle | External session poll period (`EXTERNAL_SESSION_POLL`); 2 s while the window is unfocused |
+| Visible terminal with output in the last 500 ms | 40 ms (`TERMINAL_POLL`): exit reaping, synchronized-update and prediction timeouts, selection autoscroll |
+| Visible terminal, quiet | 200 ms (`TERMINAL_IDLE_POLL`): the same, plus bell flash and screen snapshot |
+| Work with no wake or a short timer (pending I/O, save request, recent hidden terminal output, tooltip, view jobs) | 180 ms (`IDLE_POLL`) |
+| Running turn or agent | 250 ms (`ACTIVE_TURN_POLL`): elapsed seconds, stop grace, stall notice |
+| Otherwise, editor open | 500 ms (file stamp recheck) |
+| Otherwise, including an idle language server or debug adapter | External session poll period (`EXTERNAL_SESSION_POLL`); 2 s while the window is unfocused |
 | Floor | 10 ms (`MIN_WAKE`) |
 
-Caret blink is a runtime timer independent of state polling. With no timers, the loop sleeps to the next timer. Wakeups in 10 s: chat 55 → 22, settings 55 → 16.
+Caret blink and spinner steps are runtime timers independent of state polling. A running turn asks for no frames by itself; animations on screen do.
+
+### Measuring
+
+Use a release build, one window, on AC power.
+
+- Idle wakeups (macOS): leave the window alone for 30 s in the state under test (idle chat; one LSP file open; a silent `sleep 300` tool call), then run `top -l 11 -s 1 -stats pid,idlew -pid <pid>`. `idlew` is cumulative: subtract the second sample from the last and divide by 9.
+- Key to echo: run Typometer against a Lumen terminal running `cat` with predictive echo off, 200 characters with a 1500 ms delay (so each key follows silence) and again with 30 ms. Compare medians and maxima with the previous build.
 
 ## `spawn_task`: slow commands
 
@@ -115,6 +128,6 @@ Caret blink is a runtime timer independent of state polling. With no timers, the
 ## Shutdown and contention
 
 - Normal exit (`Drop`) flushes pending session saves.
-- No signal handler is installed (`unsafe` forbidden, no signal crate). SIGINT/SIGTERM terminate immediately, so the last change in the 400 ms desktop debounce window can be lost. Atomic replace keeps the store consistent.
+- SIGINT, SIGTERM and SIGHUP set a flag that the tick and server loops poll, so they exit normally and flush. A second signal ends the process at once and can lose the last change in the 400 ms desktop debounce window; atomic replace keeps the store consistent.
 - `lumen serve` holds one advisory lock on `<data dir>/serve.lock` for its lifetime; a second daemon exits with a clear error.
 - The desktop app allows multiple processes. Concurrent writers take `sessions.lock` and merge sessions on save, so they do not overwrite each other's turns.

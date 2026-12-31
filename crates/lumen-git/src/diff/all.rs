@@ -113,7 +113,7 @@ pub fn read_all(
         }
         _ => args.extend(["diff", "-M", "HEAD"].map(str::to_owned)),
     }
-    args.extend(["--no-color", "--no-ext-diff", "-U3"].map(str::to_owned));
+    args.extend(["--no-color", "--no-ext-diff", "--no-textconv", "-U3"].map(str::to_owned));
     if ignore_ws {
         args.push("-w".to_owned());
     }

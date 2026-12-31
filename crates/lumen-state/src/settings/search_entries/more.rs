@@ -11,6 +11,12 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "seatbelt bubblewrap isolation confine network secrets shell",
     ),
     entry(
+        P::Agent,
+        "web-search",
+        "Web search",
+        "internet search provider queries cost",
+    ),
+    entry(
         P::General,
         "confirm-close-pinned",
         "Closing a pinned tab",
@@ -147,6 +153,12 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "markdown-default-view",
         "Default Markdown view",
         "preview source split rich",
+    ),
+    entry(
+        P::Editor,
+        "save-before-turn",
+        "Save files before sending",
+        "unsaved dirty buffers agent turn",
     ),
     entry(
         P::Editor,

@@ -1,7 +1,6 @@
 //! Host key, password and authorized_keys files.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::Path;
 
 use lumen_common::fs_atomic::write_private;
@@ -46,7 +45,7 @@ fn require_private(path: &Path, what: &str) -> Result<(), RemoteError> {
             return Err(RemoteError::Key(format!(
                 "{what} {} is accessible by other users (mode {mode:o}); run: chmod 600 {}",
                 path.display(),
-                path.display()
+                lumen_common::proc::shell_word(&path.to_string_lossy())
             )));
         }
     }
@@ -55,24 +54,31 @@ fn require_private(path: &Path, what: &str) -> Result<(), RemoteError> {
     Ok(())
 }
 
-fn private_options() -> fs::OpenOptions {
-    let mut options = fs::OpenOptions::new();
-    options.write(true);
+/// Load OpenSSH authorized_keys lines. Missing files yield an empty list.
+///
+/// # Errors
+/// [`RemoteError::Key`] when other users can write the file (they could add their own key), and
+/// [`RemoteError::Io`] when it cannot be read.
+pub fn load_authorized_keys(path: &Path) -> Result<Vec<PublicKey>, RemoteError> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err.into()),
+    };
+    // Checked on the open file, so the mode read belongs to the bytes read.
     #[cfg(unix)]
     {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        use std::os::unix::fs::PermissionsExt;
+        let mode = file.metadata()?.permissions().mode() & 0o777;
+        if mode & 0o022 != 0 {
+            return Err(RemoteError::Key(format!(
+                "authorized keys file {} can be written by other users (mode {mode:o}); run: chmod 600 {}",
+                path.display(),
+                lumen_common::proc::shell_word(&path.to_string_lossy())
+            )));
+        }
     }
-    options
-}
-
-/// Load OpenSSH authorized_keys lines. Missing files yield an empty list.
-pub fn load_authorized_keys(path: &Path) -> Result<Vec<PublicKey>, RemoteError> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(load_keys_from_text(&text)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(err) => Err(err.into()),
-    }
+    Ok(load_keys_from_text(&std::io::read_to_string(file)?))
 }
 
 fn load_keys_from_text(text: &str) -> Vec<PublicKey> {
@@ -155,37 +161,4 @@ pub fn ensure_password_file(path: &Path) -> Result<String, RemoteError> {
     let password = lumen_common::random::hex(PASSWORD_BYTES);
     write_private(path, format!("{password}\n").as_bytes())?;
     Ok(password)
-}
-
-/// Append a public key line to authorized_keys with 0600 permissions.
-///
-/// Idempotent: a key already listed is not added twice, and a file that does not end in a
-/// newline is not glued onto its last entry.
-pub fn add_authorized_key(path: &Path, public_key: &PublicKey) -> Result<(), RemoteError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let line = public_key
-        .to_openssh()
-        .map_err(|err| RemoteError::Key(format!("could not encode public key: {err}")))?;
-    let existing = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(err.into()),
-    };
-    if load_keys_from_text(&existing)
-        .iter()
-        .any(|key| key.key_data() == public_key.key_data())
-    {
-        return Ok(());
-    }
-    let mut file = private_options().create(true).append(true).open(path)?;
-    let separator = if existing.is_empty() || existing.ends_with('\n') {
-        ""
-    } else {
-        "\n"
-    };
-    write!(file, "{separator}")?;
-    writeln!(file, "{line}")?;
-    Ok(())
 }

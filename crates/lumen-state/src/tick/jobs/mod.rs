@@ -101,6 +101,7 @@ pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
         chat::ATTACH_PICKER,
         platform::PLUGIN_CALLS,
         platform::TOOLTIP,
+        platform::RECOVERY,
         chat::SLASH_POPUP,
         chat::MENTION_POPUP,
         platform::EXTERNAL_QUEUES,
@@ -110,6 +111,7 @@ pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
         editor::LSP_JOB,
         editor::DEBUG,
         editor::QUICK_JOB,
+        editor::RANKING,
         editor::GREP_JOB,
         chat::SEARCH_PANEL,
         editor::EDITOR_DISK,
@@ -153,6 +155,8 @@ pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
         agents::ORCHESTRATION_RUNS,
         editor::QUICK_SYMBOL,
         agents::AGENT_STATUS,
+        platform::IPC_WORKERS,
+        agents::AGENT_HISTORY,
     ]
 });
 

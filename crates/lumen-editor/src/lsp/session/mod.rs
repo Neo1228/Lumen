@@ -133,6 +133,7 @@ impl Session {
                                     if tx.send(value).is_err() {
                                         return;
                                     }
+                                    lumen_core::jobs::notify_completion();
                                 }
                                 None if buffer.len() == before => break,
                                 None => {}
@@ -145,6 +146,7 @@ impl Session {
             }
             // Do not block shutdown on a full inbox: poll() checks child exit itself.
             let _ = tx.try_send(json!({"__eof": true}));
+            lumen_core::jobs::notify_completion();
         });
         let mut session = Self {
             child,
@@ -402,17 +404,17 @@ impl Session {
         // entry with the current text instead of stacking changes the server cannot place.
         if self.state == SessionState::Starting {
             let uri = path_to_uri(path);
-            let language = doc.language.clone();
-            self.outbox.retain(|m| {
-                m.get("params")
-                    .and_then(|p| p.get("textDocument"))
-                    .and_then(|d| d.get("uri"))
-                    .and_then(Value::as_str)
-                    != Some(uri.as_str())
-            });
-            self.outbox.push(json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
-                "textDocument": {"uri": uri, "languageId": language, "version": version, "text": text}
-            }}));
+            let open = json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+                "textDocument": {"uri": uri, "languageId": doc.language, "version": version, "text": text}
+            }});
+            // In place: a didSave queued after it must still follow it.
+            match self.outbox.iter_mut().rfind(|message| {
+                message["method"] == "textDocument/didOpen"
+                    && message["params"]["textDocument"]["uri"] == uri.as_str()
+            }) {
+                Some(queued) => *queued = open,
+                None => self.outbox.push(open),
+            }
             return;
         }
         self.send_or_queue(
@@ -481,12 +483,8 @@ impl Session {
             Kind::Format => json!({"textDocument": {"uri": uri}, "options": extra}),
             Kind::DocumentSymbol | Kind::SemanticTokens => json!({"textDocument": {"uri": uri}}),
             Kind::InlayHint => {
-                let end_line = doc.text.matches('\n').count();
-                let last_start = doc.text.rfind('\n').map_or(0, |at| at + 1);
-                let end_character = self
-                    .caps
-                    .encoding
-                    .from_byte(&doc.text[last_start..], doc.text.len() - last_start);
+                let (end_line, end_character) =
+                    offset_to_position(&doc.text, doc.text.len(), self.caps.encoding);
                 json!({
                     "textDocument": {"uri": uri},
                     "range": {

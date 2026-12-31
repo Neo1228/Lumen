@@ -7,11 +7,9 @@
 
 use super::error::McpError;
 use super::jsonrpc::RequestId;
+use crate::mcp::catalog::{Catalog, Offered};
 use crate::mcp::config::{McpServerConfig, without_userinfo};
-use crate::mcp::content::{
-    McpPrompt, McpResource, extract_prompt_messages, extract_resource_contents, parse_prompt,
-    parse_resource,
-};
+
 use crate::mcp::jsonrpc::{
     Incoming, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, SUPPORTED_VERSIONS, extract_tool_result,
     initialize_params, match_response, notification_message, reply_to_server_request,
@@ -21,6 +19,7 @@ use crate::mcp::manager::{McpTool, parse_tool};
 use crate::mcp::modern::{self, Era, Freshness, Interaction, MODERN_VERSION, Session};
 use crate::mcp::pages::{self, Listing};
 use crate::mcp::redact::redact;
+use crate::mcp::skills;
 use crate::sse::SseReader;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -71,6 +70,10 @@ pub(super) struct McpHttpClient {
     pub(super) offers_tools: bool,
     pub(super) offers_resources: bool,
     pub(super) offers_prompts: bool,
+    /// Prompts proper and the skills extension; either makes `offers_prompts`.
+    has_prompts: bool,
+    has_skills: bool,
+    skills: Vec<skills::Skill>,
     tools_dirty: bool,
     resources_dirty: bool,
     prompts_dirty: bool,
@@ -145,6 +148,9 @@ impl McpHttpClient {
             offers_tools: false,
             offers_resources: false,
             offers_prompts: false,
+            has_prompts: false,
+            has_skills: false,
+            skills: Vec::new(),
             tools_dirty: false,
             resources_dirty: false,
             prompts_dirty: false,
@@ -173,10 +179,6 @@ impl McpHttpClient {
         std::mem::take(&mut self.prompts_dirty) | self.prompts_fresh.take_stale()
     }
 
-    pub(super) fn redacted(&self, text: &str) -> String {
-        redact(text, &self.secrets)
-    }
-
     /// Find out which protocol the server speaks: a modern `server/discover` first, the
     /// `initialize` handshake when it is not understood.
     pub(super) fn negotiate(&mut self) -> Result<(), McpError> {
@@ -197,18 +199,6 @@ impl McpHttpClient {
                 self.initialize()
             }
         }
-    }
-
-    fn adopt_capabilities(&mut self, result: &Value) {
-        self.offers_tools = result
-            .pointer("/capabilities/tools")
-            .is_some_and(Value::is_object);
-        self.offers_resources = result
-            .pointer("/capabilities/resources")
-            .is_some_and(Value::is_object);
-        self.offers_prompts = result
-            .pointer("/capabilities/prompts")
-            .is_some_and(Value::is_object);
     }
 
     pub(super) fn initialize(&mut self) -> Result<(), McpError> {
@@ -490,15 +480,6 @@ impl McpHttpClient {
         }
     }
 
-    /// A list request: the answer is final.
-    fn list(&mut self, method: &str, params: Value) -> Result<Value, McpError> {
-        if !self.is_modern() {
-            return self.request(method, params);
-        }
-        let result = self.request(method, modern::with_meta(params, json!({})))?;
-        modern::complete(method, result)
-    }
-
     pub(super) fn call_tool(
         &mut self,
         tool_name: &str,
@@ -516,56 +497,33 @@ impl McpHttpClient {
         extract_tool_result(&result)
             .map_err(|err| McpError::Message(self.redacted(&err.to_string())))
     }
+}
 
-    pub(super) fn list_resources(&mut self) -> Result<Vec<McpResource>, McpError> {
-        let listed = pages::collect(
-            self,
-            Listing::RESOURCES,
-            Self::list,
-            |_, item| parse_resource(item),
-            |resource| &resource.uri,
-        )?;
-        if self.is_modern() {
-            self.resources_fresh.record(listed.ttl_ms);
+impl Catalog for McpHttpClient {
+    fn catalog(&mut self) -> Offered<'_> {
+        Offered {
+            offers_tools: &mut self.offers_tools,
+            offers_resources: &mut self.offers_resources,
+            offers_prompts: &mut self.offers_prompts,
+            has_prompts: &mut self.has_prompts,
+            has_skills: &mut self.has_skills,
+            skills: &mut self.skills,
+            resources_fresh: &mut self.resources_fresh,
+            prompts_fresh: &mut self.prompts_fresh,
         }
-        Ok(listed.items)
     }
 
-    pub(super) fn read_resource(
-        &mut self,
-        uri: &str,
-        interaction: &mut Interaction<'_>,
-    ) -> Result<String, McpError> {
-        let params = crate::mcp::content::resources_read_params(uri);
-        let result = modern::drive(self, "resources/read", params, interaction)?;
-        extract_resource_contents(&result)
-            .map_err(|err| McpError::Message(self.redacted(&err.to_string())))
-    }
-
-    pub(super) fn list_prompts(&mut self) -> Result<Vec<McpPrompt>, McpError> {
-        let listed = pages::collect(
-            self,
-            Listing::PROMPTS,
-            Self::list,
-            |_, item| parse_prompt(item),
-            |prompt| &prompt.name,
-        )?;
-        if self.is_modern() {
-            self.prompts_fresh.record(listed.ttl_ms);
+    /// A list request: the answer is final.
+    fn list(&mut self, method: &str, params: Value) -> Result<Value, McpError> {
+        if !self.is_modern() {
+            return self.request(method, params);
         }
-        Ok(listed.items)
+        let result = self.request(method, modern::with_meta(params, json!({})))?;
+        modern::complete(method, result)
     }
 
-    pub(super) fn get_prompt(
-        &mut self,
-        name: &str,
-        arguments: &BTreeMap<String, String>,
-        interaction: &mut Interaction<'_>,
-    ) -> Result<String, McpError> {
-        let params = crate::mcp::content::prompts_get_params(name, arguments);
-        let result = modern::drive(self, "prompts/get", params, interaction)?;
-        extract_prompt_messages(&result)
-            .map_err(|err| McpError::Message(self.redacted(&err.to_string())))
+    fn redacted(&self, text: &str) -> String {
+        redact(text, &self.secrets)
     }
 }
 
@@ -604,7 +562,7 @@ fn exchange(
     let mut response = sent.map_err(|err| format!("MCP HTTP request failed: {err}"))?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
-        let body = crate::http::read_capped(response.body_mut().as_reader());
+        let body = crate::http::capped_error_text(response.body_mut().as_reader());
         let _ = tx.send(Ok(Part::Refused { status, body }));
         return Ok(());
     }

@@ -96,6 +96,8 @@ pub(crate) struct EditorTabs {
     pub(crate) next_id: u64,
     pub(crate) closed: Vec<ClosedTab>,
     pub(crate) split: Option<SplitPane>,
+    /// A restored split waiting for its file to open.
+    pub(crate) pending_split: Option<SplitRecord>,
     /// Recently focused buffer paths, newest first.
     pub(crate) recent_buffers: Vec<String>,
     /// Saved scroll/caret to apply when a buffer finishes loading from a restored session.

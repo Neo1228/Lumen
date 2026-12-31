@@ -1,14 +1,20 @@
 //! HTTP plumbing shared by the OpenAI-compatible, native and Ollama adapters.
 
-use std::io::Read;
+use lumen_common::web_policy::PinnedResolver;
+use std::io::{BufReader, Read};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
 use std::time::Duration;
 
 use ureq::config::ConfigBuilder;
 use ureq::typestate::{AgentScope, WithBody};
-use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
-use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+use ureq::unversioned::transport::DefaultConnector;
 
+use crate::registry::{
+    FailureKind, classify_error, delay_before_retry, retry_base_ms, retry_jitter, sleep_with_cancel,
+};
+use crate::sse::SseReader;
 use crate::types::{ChatEvent, ProviderError, ResponseHeaders};
 use crate::wire::extract_api_error;
 
@@ -50,31 +56,6 @@ pub(crate) fn new_agent(
         )
         .http_status_as_error(false);
     ureq::Agent::new_with_config(configure(lumen_common::net_proxy::apply(builder)).build())
-}
-
-/// Resolver that answers every name with a pre-validated address list. Built from the addresses
-/// returned by DNS validation, so a request cannot be redirected by a second lookup.
-#[derive(Debug)]
-struct PinnedResolver {
-    addrs: Vec<SocketAddr>,
-}
-
-impl Resolver for PinnedResolver {
-    fn resolve(
-        &self,
-        _uri: &ureq::http::Uri,
-        _config: &ureq::config::Config,
-        _timeout: NextTimeout,
-    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
-        let mut out = self.empty();
-        for addr in self.addrs.iter().take(16) {
-            out.push(*addr);
-        }
-        if out.is_empty() {
-            return Err(ureq::Error::HostNotFound);
-        }
-        Ok(out)
-    }
 }
 
 /// A ureq agent that connects only to `addrs` instead of resolving names again.
@@ -303,11 +284,11 @@ pub(crate) const MAX_ERROR_BODY_BYTES: u64 = 64 * 1024;
 
 /// At most [`MAX_ERROR_BODY_BYTES`] of the body as lossy UTF-8; read failures end the text.
 fn read_error_body(resp: &mut ureq::http::Response<ureq::Body>) -> String {
-    read_capped(resp.body_mut().as_reader())
+    capped_error_text(resp.body_mut().as_reader())
 }
 
 /// `reader` up to [`MAX_ERROR_BODY_BYTES`] as lossy UTF-8; an I/O error ends the text there.
-pub(crate) fn read_capped(reader: impl Read) -> String {
+pub(crate) fn capped_error_text(reader: impl Read) -> String {
     let mut bytes = Vec::new();
     let _ = reader.take(MAX_ERROR_BODY_BYTES).read_to_end(&mut bytes);
     String::from_utf8_lossy(&bytes).into_owned()
@@ -340,14 +321,235 @@ pub(crate) fn is_success(status: u16) -> bool {
     (200..300).contains(&status)
 }
 
-/// POST `body` as JSON; transport failures become [`ProviderError::Request`].
-pub(crate) fn send_json<B: serde::Serialize + ?Sized>(
+/// Attempts one model request gets before its transient failure ends the turn.
+pub(crate) const REQUEST_ATTEMPTS: u32 = 4;
+
+/// How often a waiting request looks for Stop.
+const CANCEL_POLL: Duration = Duration::from_millis(25);
+
+/// Events read ahead of the loop that consumes them.
+const READ_AHEAD: usize = 64;
+
+/// The failed attempts at one model request. Start a new one for each request: tools that ran for
+/// an earlier one are never run again.
+#[derive(Debug, Default)]
+pub(crate) struct Retries {
+    failed: u32,
+}
+
+impl Retries {
+    /// How long to wait before asking again after `err`, or `None` when asking again is over.
+    pub(crate) fn delay(&mut self, err: &ProviderError) -> Option<Duration> {
+        if self.failed + 1 >= REQUEST_ATTEMPTS || classify_error(err) != FailureKind::Transient {
+            return None;
+        }
+        let delay = delay_before_retry(
+            self.failed,
+            retry_base_ms(),
+            err.retry_after(),
+            retry_jitter(),
+        );
+        self.failed += 1;
+        Some(delay)
+    }
+
+    /// Say that the request is retried and wait for it. `false`: give up with `err`.
+    pub(crate) fn wait(
+        &mut self,
+        err: &ProviderError,
+        cancel: &AtomicBool,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<bool, ProviderError> {
+        let Some(delay) = self.delay(err) else {
+            return Ok(false);
+        };
+        emit(ChatEvent::Status(format!(
+            "Retrying ({}/{REQUEST_ATTEMPTS})…",
+            self.failed + 1
+        )));
+        if !sleep_with_cancel(delay, cancel) {
+            return Err(ProviderError::Cancelled);
+        }
+        Ok(true)
+    }
+}
+
+/// The error of an answer that stopped before saying it was finished. It is worth another try.
+pub(crate) fn cut_stream(what: &'static str) -> ProviderError {
+    ProviderError::StreamRead(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, what))
+}
+
+/// The JSON of one streamed event. Half an event is what a dropped connection leaves.
+pub(crate) fn parse_event(payload: &str) -> Result<serde_json::Value, ProviderError> {
+    serde_json::from_str(payload).map_err(|err| {
+        if err.is_eof() {
+            cut_stream("stream ended inside an event")
+        } else {
+            ProviderError::Json(err)
+        }
+    })
+}
+
+enum Part {
+    Head {
+        status: u16,
+        headers: ureq::http::HeaderMap,
+        is_stream: bool,
+    },
+    /// An SSE payload, or the whole body of a response that is not a stream.
+    Body(String),
+    Failed(ProviderError),
+    End,
+}
+
+/// A response read on its own thread, so Stop is seen while the server is silent. Dropping it
+/// abandons the thread, which only reads: it ends at its next byte or at the idle timeout.
+pub(crate) struct Exchange<'a> {
+    pub(crate) status: u16,
+    pub(crate) headers: ureq::http::HeaderMap,
+    /// A successful `text/event-stream` answer: [`Exchange::next`] yields its events.
+    pub(crate) is_stream: bool,
+    parts: Receiver<Part>,
+    cancel: &'a AtomicBool,
+}
+
+impl Exchange<'_> {
+    /// The next event payload (or the whole body), `None` at the end. A response with an error
+    /// status fails here with its typed error.
+    pub(crate) fn next(&mut self) -> Result<Option<String>, ProviderError> {
+        match receive(&self.parts, self.cancel)? {
+            Part::Body(text) => Ok(Some(text)),
+            Part::Failed(err) => Err(err),
+            Part::Head { .. } | Part::End => Ok(None),
+        }
+    }
+
+    /// The whole body of a response that is not a stream.
+    pub(crate) fn text(&mut self) -> Result<String, ProviderError> {
+        Ok(self.next()?.unwrap_or_default())
+    }
+
+    /// Why a response with an error status failed.
+    pub(crate) fn failure(&mut self) -> ProviderError {
+        match self.next() {
+            Err(err) => err,
+            Ok(_) => ProviderError::Status {
+                status: self.status,
+                message: String::new(),
+                retry_after: None,
+            },
+        }
+    }
+}
+
+fn receive(parts: &Receiver<Part>, cancel: &AtomicBool) -> Result<Part, ProviderError> {
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(ProviderError::Cancelled);
+        }
+        match parts.recv_timeout(CANCEL_POLL) {
+            Ok(part) => return Ok(part),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(ProviderError::Other(
+                    "the request ended without an answer".to_string(),
+                ));
+            }
+        }
+    }
+}
+
+/// POST `body` as JSON and return once the response headers arrived. `max_body` bounds an answer
+/// that is not a stream, `max_line` one line of a stream. The caller sets `Content-Type`.
+pub(crate) fn exchange<'a, B: serde::Serialize + ?Sized>(
     builder: ureq::RequestBuilder<WithBody>,
     body: &B,
-) -> Result<ureq::http::Response<ureq::Body>, ProviderError> {
-    builder
-        .send_json(body)
-        .map_err(|err| ProviderError::Request(Box::new(err)))
+    cancel: &'a AtomicBool,
+    max_body: u64,
+    max_line: Option<usize>,
+) -> Result<Exchange<'a>, ProviderError> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(ProviderError::Cancelled);
+    }
+    let body = serde_json::to_vec(body).map_err(ProviderError::Json)?;
+    let (out, parts) = std::sync::mpsc::sync_channel(READ_AHEAD);
+    std::thread::Builder::new()
+        .name("lumen-model-request".to_string())
+        .spawn(move || {
+            let last = match read_response(builder, &body, max_body, max_line, &out) {
+                Ok(()) => Part::End,
+                Err(err) => Part::Failed(err),
+            };
+            // Nobody listens after Stop.
+            let _ = out.send(last);
+        })
+        .map_err(|source| ProviderError::Io {
+            context: "could not start the request",
+            source,
+        })?;
+    match receive(&parts, cancel)? {
+        Part::Head {
+            status,
+            headers,
+            is_stream,
+        } => Ok(Exchange {
+            status,
+            headers,
+            is_stream,
+            parts,
+            cancel,
+        }),
+        Part::Failed(err) => Err(err),
+        Part::Body(_) | Part::End => Err(ProviderError::Other(
+            "the request ended without an answer".to_string(),
+        )),
+    }
+}
+
+fn read_response(
+    builder: ureq::RequestBuilder<WithBody>,
+    body: &[u8],
+    max_body: u64,
+    max_line: Option<usize>,
+    out: &SyncSender<Part>,
+) -> Result<(), ProviderError> {
+    let mut resp = builder
+        .send(body)
+        .map_err(|err| ProviderError::Request(Box::new(err)))?;
+    let status = resp.status().as_u16();
+    let is_stream = is_success(status)
+        && resp
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.to_ascii_lowercase().contains("text/event-stream"));
+    let head = Part::Head {
+        status,
+        headers: resp.headers().clone(),
+        is_stream,
+    };
+    if out.send(head).is_err() {
+        return Ok(());
+    }
+    if !is_success(status) {
+        return Err(status_error(&mut resp, status));
+    }
+    if !is_stream {
+        let text = read_body_text(&mut resp, max_body)?;
+        let _ = out.send(Part::Body(text));
+        return Ok(());
+    }
+    let reader = BufReader::new(resp.body_mut().as_reader());
+    let mut events = match max_line {
+        Some(limit) => SseReader::with_line_limit(reader, limit),
+        None => SseReader::new(reader),
+    };
+    while let Some(payload) = events.next_payload()? {
+        if out.send(Part::Body(payload.to_owned())).is_err() {
+            break;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

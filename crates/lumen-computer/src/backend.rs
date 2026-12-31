@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use crate::action::KeyChord;
 use crate::action::{ComputerAction, Region, TargetOs, blocked_shortcut};
 use crate::helper::{Finished, run_bounded};
+use crate::mask;
 use crate::policy::{
     Mapping, PngSize, parse_bounds, permission_steps, png_size, screencapture_region,
 };
@@ -151,6 +152,14 @@ impl FrontApp {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn is_lumen(&self) -> bool {
+        std::iter::once(&self.name)
+            .chain([&self.bundle_id])
+            .chain(&self.files)
+            .any(|name| mask::is_own_app(name))
+    }
+
     fn is(&self, app: &str) -> bool {
         let app = app.trim();
         let app = app.strip_suffix(".app").unwrap_or(app);
@@ -217,6 +226,8 @@ struct Shot {
     width: u32,
     height: u32,
     mapping: Mapping,
+    /// Lumen's own windows are masked, or none could show.
+    hidden: bool,
 }
 
 impl Computer {

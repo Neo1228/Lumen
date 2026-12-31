@@ -1,7 +1,10 @@
 //! A task's card and the card of its acceptance criteria.
 
+use super::results::cost_short;
 use super::{button_width, pill, state_color, state_label};
-use crate::state::{OrchestrationTask as Task, localized_error};
+use crate::state::{
+    OrchestrationSpend, OrchestrationTask as Task, localized_error, orchestration_out_of_budget,
+};
 use crate::theme_tokens::{SPACE_2XS_PLUS, SPACE_XL_PLUS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -13,18 +16,21 @@ use crate::view::theme::{
 use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
 use lumen_i18n::Arg;
 
-pub(super) fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> (El, f32) {
-    let pill_w = 92.0;
+pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El, f32) {
+    let state_text = state_label(task.state);
+    let pill_w = button_width(&state_text, 92.0, (width / 3.0).max(92.0));
     let inner_w = (width - 28.0 - pill_w - 12.0).max(120.0);
-    let deps = if task.deps.is_empty() {
-        tr("orchestration.no_dependencies")
-    } else {
-        tr_args(
-            "orchestration.depends_on",
-            &[("deps", Arg::Str(&task.deps.join(", ")))],
-        )
-    };
-    let meta = format!(
+    let deps = reason.unwrap_or_else(|| {
+        if task.deps.is_empty() {
+            tr("orchestration.no_dependencies")
+        } else {
+            tr_args(
+                "orchestration.depends_on",
+                &[("deps", Arg::Str(&task.deps.join(", ")))],
+            )
+        }
+    });
+    let mut meta = format!(
         "{} · {} · {}",
         deps,
         tr_args(
@@ -37,9 +43,18 @@ pub(super) fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> 
             task.agent.clone()
         }
     );
+    let mut spend = OrchestrationSpend::default();
+    for dispatch in &task.dispatches {
+        spend.add(dispatch);
+    }
+    if let Some(cost) = cost_short(spend) {
+        meta = format!("{meta} · {cost}");
+    }
     let detail = task
         .error
         .as_deref()
+        // The budget wait has its own words above.
+        .filter(|_| !orchestration_out_of_budget(task))
         .map(localized_error)
         .or_else(|| task.summary.clone())
         .or_else(|| task.gate_output.clone())
@@ -77,13 +92,7 @@ pub(super) fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> 
     } else {
         (text_width_px(&gates, FS_TINY, false) + 12.0).min(inner_w * 0.3)
     };
-    let retry_label = tr("fixup.orchestration.retry");
-    let retry_w = if retry {
-        button_width(&retry_label, 64.0, width / 3.0)
-    } else {
-        0.0
-    };
-    let taken = id_w + gates_w + retry_w + if retry { 8.0 } else { 0.0 };
+    let taken = id_w + gates_w;
     let title_w = (inner_w - taken - if gates.is_empty() { 8.0 } else { 16.0 }).max(40.0);
     let mut header_children = vec![
         fixed_label_semibold(
@@ -109,31 +118,12 @@ pub(super) fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> 
     }
     col = col.child(
         row()
-            // The Retry button needs the full 24px target.
-            .size(
-                Size::Fixed(width - 28.0),
-                Size::Fixed(if retry { 24.0 } else { 22.0 }),
-            )
+            .size(Size::Fixed(width - 28.0), Size::Fixed(22.0))
             .gap(SPACE_MD)
             .align(Align::Center)
             .children(header_children)
             .child(spacer())
-            .child(pill(
-                &state_label(task.state),
-                state_color(task.state),
-                pill_w,
-            ))
-            .children(retry.then(|| {
-                let id = task.id.clone();
-                crate::view::widgets::small_button(
-                    state,
-                    &retry_label,
-                    &format!("orchestration.task.{}.retry", task.id),
-                    retry_w,
-                )
-                .size(Size::Fixed(retry_w), Size::Fixed(24.0))
-                .on_press(move |s: &mut State| s.orchestration_retry_task(&id))
-            })),
+            .child(pill(&state_text, state_color(task.state), pill_w)),
     );
     col = col.child(fixed_label(&meta_text, FS_SMALL, muted(), 18.0));
     if !detail.is_empty() {

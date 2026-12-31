@@ -162,12 +162,24 @@ fn hash_access(mut hash: u64, access: &lumen_ui::AccessInfo) -> u64 {
         hash,
         access.popup.map_or(0, |kind| u64::from(kind.as_bytes()[0])),
     );
+    if let Some(text) = &access.text_lines {
+        hash = fnv_mix(hash, u64::from(text.font_size.to_bits()));
+        hash = fnv_mix(hash, u64::from(text.holds_caret));
+        for line in &text.lines {
+            hash = fnv_mix(hash, line.range.start as u64);
+            hash = fnv_mix(hash, line.range.end as u64);
+            for value in [line.x, line.y, line.h] {
+                hash = fnv_mix(hash, u64::from(value.to_bits()));
+            }
+        }
+    }
     let flags = u64::from(access.disabled)
         | u64::from(access.read_only) << 1
         | u64::from(access.multiline) << 2
         | u64::from(access.modal) << 3
         | u64::from(access.current) << 4
         | u64::from(access.invalid) << 5
-        | u64::from(access.required) << 6;
+        | u64::from(access.required) << 6
+        | u64::from(access.wheel_scroll) << 7;
     fnv_mix(hash, flags)
 }

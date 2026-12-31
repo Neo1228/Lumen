@@ -258,6 +258,10 @@ impl State {
     /// A plain key for the focused panel field. `true` when consumed.
     pub(crate) fn scm_key(&mut self, key: &KeyInput) -> bool {
         if matches!(key, KeyInput::Escape) {
+            if self.scm.stop.is_some() {
+                self.scm.stop = None;
+                return true;
+            }
             if self.scm.confirm.is_some() {
                 self.scm.confirm = None;
                 return true;

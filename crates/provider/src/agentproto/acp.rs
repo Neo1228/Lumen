@@ -14,9 +14,12 @@ mod caps;
 mod fs;
 mod requests;
 mod session_config;
+#[cfg(test)]
+mod sessions_tests;
 mod terminal;
 mod turn_drive;
 mod updates;
+mod usage;
 pub(super) use caps::launch_args;
 use caps::{
     AgentCaps, asking_mode, call_files, client_capabilities, env_set, gate_name, keeps_asking,
@@ -32,6 +35,7 @@ use updates::{content_text, decoded, outcome, pick};
 
 mod hosted_turn;
 
+mod sessions;
 mod subagents;
 
 use std::collections::{HashMap, HashSet};
@@ -189,6 +193,13 @@ enum PendingAsk {
         rpc_id: Value,
         params: Value,
     },
+    /// A read of a secret path.
+    HostRead {
+        rpc_id: Value,
+        path: PathBuf,
+        line: Option<u64>,
+        limit: Option<u64>,
+    },
 }
 
 enum CallErr {
@@ -230,12 +241,20 @@ struct Turn<'a> {
     written: HashSet<PathBuf>,
     cancel_at: Option<Instant>,
     replaying: bool,
-    used: u64,
+    /// Tokens the prompts of this turn measured; `None` while no answer stated any.
+    spent: Option<usage::Tokens>,
     /// Cumulative session cost the agent last reported (it counts the whole session).
     cost: Option<f64>,
     /// The turn continues a stored session, so earlier turns' cost is already counted.
     resumed: bool,
-    saw_usage: bool,
+    /// The agent stated a cost during this turn.
+    priced: bool,
+    /// Child sessions the agent announced, by session id.
+    children: HashMap<String, sessions::Child>,
+    /// Messages a child sent to the main session: message id to the child's row.
+    reports: HashMap<String, String>,
+    /// The reported context compactions, by id.
+    compactions: HashMap<String, sessions::Compaction>,
     session_info: Value,
     /// The app is closing and the host keeps the agent: nothing more is said to it.
     left: bool,

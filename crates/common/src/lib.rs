@@ -18,13 +18,17 @@
 pub mod admin_policy;
 pub mod base64;
 pub mod civil;
+pub mod cli_tool;
+pub mod evidence_switch;
 pub mod fs_atomic;
 pub mod fslock;
 pub mod guarded;
 pub mod hash;
 pub mod host;
+pub mod kill_switch;
 pub mod mcp_server;
 pub mod net_proxy;
+pub mod open_files;
 pub mod paths;
 pub mod percent;
 pub mod proc;
@@ -33,6 +37,7 @@ pub mod safe_mode;
 pub mod sandbox;
 pub mod secret_paths;
 pub mod secrets;
+pub mod store_file;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testutil;
 pub mod text;
@@ -42,5 +47,6 @@ pub mod trust;
 pub mod url_policy;
 pub mod visible;
 pub mod web_policy;
+pub mod web_search;
 
 pub use tool_status::ToolStatus;

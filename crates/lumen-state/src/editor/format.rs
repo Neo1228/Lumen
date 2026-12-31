@@ -1,13 +1,21 @@
 //! Formatter jobs: run off the UI thread, applied only while the buffer is unchanged.
 
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use lumen_core::jobs::{Job, JobPoll};
+use lumen_editor::editor::DISK_CHANGED;
 
 use super::*;
 use crate::State;
 use crate::files::path_label;
+use crate::notify::ToastKind;
 use crate::status::StatusMessage;
+
+/// Two save requests become one; a forced one stays forced.
+fn either(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    a.into_iter().chain(b).reduce(|a, b| a || b)
+}
 
 impl State {
     /// Start formatting the editor buffer on a worker thread. The result is applied by
@@ -17,6 +25,13 @@ impl State {
     }
 
     pub(super) fn start_format_job(&mut self, save_after: Option<bool>) {
+        let save_after = match self.editor_abs_path() {
+            Some(target) => match self.join_format(&target, save_after) {
+                ControlFlow::Break(()) => return,
+                ControlFlow::Continue(save_after) => save_after,
+            },
+            None => save_after,
+        };
         self.code.tools.typed_before_format = self
             .code
             .editor
@@ -30,16 +45,131 @@ impl State {
         self.start_external_format(save_after);
     }
 
+    /// A format of this very text is already running: hand it the save. One for an older text or
+    /// another file is superseded, and its save is carried over or written out unformatted.
+    fn join_format(
+        &mut self,
+        target: &Path,
+        save_after: Option<bool>,
+    ) -> ControlFlow<(), Option<bool>> {
+        let token = self.rev_token();
+        let text = self.code.editor.as_ref().map(|editor| &editor.text);
+        let tools = &mut self.code.tools;
+        let waiting = tools
+            .lsp_format_wait
+            .as_mut()
+            .filter(|wait| wait.target == target && wait.token == token)
+            .map(|wait| &mut wait.save_after);
+        let running = tools
+            .format_job
+            .as_mut()
+            .filter(|job| job.target == target && text == Some(&job.text))
+            .map(|job| &mut job.save_after);
+        if let Some(pending) = waiting.or(running) {
+            *pending = either(*pending, save_after);
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.formatting"));
+            return ControlFlow::Break(());
+        }
+        let superseded = tools
+            .lsp_format_wait
+            .take()
+            .map(|wait| (wait.target, wait.save_after))
+            .or_else(|| {
+                let job = tools.format_job.take()?;
+                Some((job.target, job.save_after))
+            });
+        ControlFlow::Continue(match superseded {
+            Some((old, earlier)) if old == target => either(earlier, save_after),
+            Some((old, Some(force))) => {
+                self.save_unformatted(&old, force);
+                save_after
+            }
+            _ => save_after,
+        })
+    }
+
+    /// The language server is going away: a save waiting on it happens now, unformatted.
+    pub(crate) fn drop_format_wait(&mut self) {
+        if let Some(wait) = self.code.tools.lsp_format_wait.take()
+            && let Some(force) = wait.save_after
+        {
+            self.save_unformatted(&wait.target, force);
+        }
+    }
+
+    /// Write the buffer of `target` (in front or resting in a tab) without formatting it, and
+    /// say so. A buffer that no longer exists had nothing left to lose.
+    pub(crate) fn save_unformatted(&mut self, target: &Path, force: bool) {
+        if self.editor_abs_path().as_deref() == Some(target) {
+            self.save_editor_now(force);
+            if self.editor_save_in_flight()
+                || self
+                    .code
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| !editor.dirty)
+            {
+                self.report_saved_unformatted(target);
+            }
+            return;
+        }
+        let cwd = self.ws.cwd.clone();
+        let Some(editor) = self
+            .code
+            .tools
+            .tabs
+            .slots
+            .iter_mut()
+            .filter_map(|slot| slot.payload.as_mut())
+            .filter_map(|payload| payload.editor.as_mut())
+            .find(|editor| editor.dirty && cwd.join(&editor.path) == target)
+        else {
+            return;
+        };
+        let result = if force {
+            editor.force_save(&cwd)
+        } else {
+            editor.save(&cwd)
+        };
+        match result {
+            Ok(()) => {
+                let path = editor.path.clone();
+                self.remote_after_save(&path);
+                self.report_saved_unformatted(target);
+            }
+            Err(err) => {
+                if err == DISK_CHANGED {
+                    editor.mark_conflict();
+                }
+                let message = lumen_i18n::tr_args(
+                    "state.msg.save_failed_err",
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
+                );
+                self.push_toast(
+                    ToastKind::Error,
+                    &message,
+                    &target.display().to_string(),
+                    "",
+                    None,
+                );
+                self.status = StatusMessage::error(message);
+            }
+        }
+    }
+
+    fn report_saved_unformatted(&mut self, target: &Path) {
+        let title = lumen_i18n::tr("editor_files.format.saved_unformatted");
+        let file = path_label(&target.display().to_string());
+        self.push_toast(ToastKind::Error, &title, &file, "", None);
+        self.status = StatusMessage::error(title);
+    }
+
     /// The formatter command (rustfmt, prettier, ...) on a worker thread.
     pub(crate) fn start_external_format(&mut self, save_after: Option<bool>) {
         let Some(editor) = self.code.editor.as_ref() else {
             self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_format"));
             return;
         };
-        if self.code.tools.format_job.is_some() {
-            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.formatting"));
-            return;
-        }
         let path = editor.path.clone();
         let text = editor.text.clone();
         let full = if Path::new(&path).is_absolute() {
@@ -62,9 +192,13 @@ impl State {
         } else {
             Job::spawn(move || runner(&full, &snapshot, timeout))
         };
+        let Some(target) = self.editor_abs_path() else {
+            return;
+        };
         self.code.tools.format_job = Some(FormatJob {
             job,
             path,
+            target,
             text,
             save_after,
         });
@@ -116,19 +250,27 @@ impl State {
         let Some(done) = self.code.tools.format_job.take() else {
             return false;
         };
-        let current = self
-            .code
-            .editor
-            .as_ref()
-            .is_some_and(|editor| editor.path == done.path && editor.text == done.text);
+        let in_front = self.editor_abs_path().as_ref() == Some(&done.target);
+        if !in_front && let Some(force) = done.save_after {
+            self.save_unformatted(&done.target, force);
+            return true;
+        }
+        let current = in_front
+            && self
+                .code
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.text == done.text);
         if !current {
-            self.status = StatusMessage::info(if done.save_after.is_some() {
-                lumen_i18n::tr("state.msg.save_cancelled_buffer_changed_while_formatting")
+            self.status = if done.save_after.is_some() {
+                StatusMessage::error(lumen_i18n::tr(
+                    "state.msg.save_cancelled_buffer_changed_while_formatting",
+                ))
             } else if self.code.editor.is_some() {
-                lumen_i18n::tr("state.msg.format_discarded_buffer_changed")
+                StatusMessage::info(lumen_i18n::tr("state.msg.format_discarded_buffer_changed"))
             } else {
-                lumen_i18n::tr("state.msg.format_discarded_editor_closed")
-            });
+                StatusMessage::info(lumen_i18n::tr("state.msg.format_discarded_editor_closed"))
+            };
             return true;
         }
         match result {
@@ -145,7 +287,7 @@ impl State {
                 ))
             }
             Err(err) => {
-                self.status = StatusMessage::info(if done.save_after.is_some() {
+                self.status = StatusMessage::error(if done.save_after.is_some() {
                     lumen_i18n::tr_args(
                         "state.msg.format_failed_save_aborted_err",
                         &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],

@@ -10,6 +10,31 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     };
     let inner = width - 36.0;
     let mut rows: Vec<El> = Vec::new();
+    rows.extend(workspace_mode_rows(state, draft.fresh_worktree, inner));
+    rows.push(hairline(divider(), 1.0));
+    rows.extend(preset_rows(state, draft.preset, inner));
+    rows.extend(time_rows(state, draft.preset, draft.field, inner));
+    if draft.preset == AutomationPreset::Weekly {
+        rows.extend(weekday_rows(state, draft.weekday, inner));
+    }
+    rows.extend(timezone_rows(state, &draft.timezone, inner));
+    rows.extend(catchup_rows(state, draft.catchup, inner));
+    // Live schedule preview.
+    let schedule_text = schedule_summary(&draft.schedule_text());
+    rows.push(hairline(divider(), 1.0));
+    rows.push(wrapped_text(&schedule_text, FS_TINY, dim(), inner, 16.0).0);
+
+    col()
+        .key("automations.editor.sidebar")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(edges(SPACE_2XL, SPACE_2XL, SPACE_2XL, SPACE_2XL))
+        .gap(SPACE_MD)
+        .children(rows)
+}
+
+/// Run in the existing workspace or in a fresh worktree.
+fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
+    let mut rows: Vec<El> = Vec::new();
     // Workspace mode (Existing workspace vs New run / fresh worktree per run).
     let existing_w = (inner - 8.0) / 2.0;
     rows.push(fixed_label_semibold(
@@ -30,7 +55,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                     state,
                     &tr("automations.editor.mode.existing"),
                     "automations.editor.mode.existing",
-                    !draft.fresh_worktree,
+                    !fresh,
                     existing_w,
                 )
                 .role("radio")
@@ -41,7 +66,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                     state,
                     &tr("automations.editor.mode.new_run"),
                     "automations.editor.mode.new_run",
-                    draft.fresh_worktree,
+                    fresh,
                     existing_w,
                 )
                 .role("radio")
@@ -69,7 +94,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         )
         .frame(row().key("automations.editor.fresh_worktree"))
         .role("checkbox")
-        .checked(draft.fresh_worktree)
+        .checked(fresh)
         .size(Size::Fixed(inner), Size::Fixed((option_h + 13.0).max(30.0)))
         .align(Align::Center)
         .gap(SPACE_MD)
@@ -77,22 +102,15 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                .fill(if draft.fresh_worktree {
+                .fill(if fresh {
                     t().primary
                 } else {
                     Color::TRANSPARENT
                 })
-                .border(
-                    if draft.fresh_worktree {
-                        Color::TRANSPARENT
-                    } else {
-                        t().input
-                    },
-                    1.0,
-                )
+                .border(if fresh { Color::TRANSPARENT } else { t().input }, 1.0)
                 .radius(RADIUS_XS)
                 .center()
-                .then_if(draft.fresh_worktree, |el| {
+                .then_if(fresh, |el| {
                     el.child(El::icon(
                         icons::svg(AppIcon::Check),
                         ICON_SM,
@@ -112,8 +130,13 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         )
         .0,
     );
-    rows.push(hairline(divider(), 1.0));
 
+    rows
+}
+
+/// How often: one chip per preset, wrapped.
+fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
+    let mut rows: Vec<El> = Vec::new();
     // Schedule preset.
     rows.push(fixed_label_semibold(
         &tr("automations.editor.schedule"),
@@ -161,7 +184,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         for (preset, label, chip_w) in line {
             let key = format!("automations.editor.preset.{}", preset.key());
             line_row = line_row.child(
-                checkable_button(state, &label, &key, draft.preset == preset, chip_w + extra)
+                checkable_button(state, &label, &key, chosen == preset, chip_w + extra)
                     .role("radio")
                     .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
             );
@@ -170,8 +193,19 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     }
     rows.push(preset_col);
 
+    rows
+}
+
+/// The cron text, or the time with its steppers.
+fn time_rows(
+    state: &State,
+    preset: AutomationPreset,
+    focused: AutomationField,
+    inner: f32,
+) -> Vec<El> {
+    let mut rows: Vec<El> = Vec::new();
     // Time field with stepper.
-    if draft.preset == AutomationPreset::Custom {
+    if preset == AutomationPreset::Custom {
         rows.push(fixed_label_semibold(
             &tr("automations.editor.cron"),
             FS_SMALL,
@@ -182,13 +216,12 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             state,
             "automation.field.custom",
             &tr("automations.editor.cron_placeholder"),
-            &draft.custom,
-            draft.field == AutomationField::Custom,
+            focused == AutomationField::Custom,
             inner,
         ));
     } else {
         rows.push(fixed_label_semibold(
-            &tr(if draft.preset == AutomationPreset::Hourly {
+            &tr(if preset == AutomationPreset::Hourly {
                 "automations.editor.minute"
             } else {
                 "automations.editor.time"
@@ -197,7 +230,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             fg_text(),
             17.0,
         ));
-        let hourly = draft.preset == AutomationPreset::Hourly;
+        let hourly = preset == AutomationPreset::Hourly;
         let step_minutes = if hourly { 5 } else { 60 };
         // Hourly edits only the minute, so its field never shows a clock time.
         let placeholder = if hourly {
@@ -228,8 +261,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                     state,
                     "automation.field.time",
                     &placeholder,
-                    &draft.time,
-                    draft.field == AutomationField::Time,
+                    focused == AutomationField::Time,
                     field_w,
                 ))
                 .child(
@@ -245,64 +277,72 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                 ),
         );
     }
-    if draft.preset == AutomationPreset::Weekly {
-        rows.push(fixed_label_semibold(
-            &tr("automations.editor.weekday"),
-            FS_SMALL,
-            fg_text(),
-            17.0,
-        ));
-        let label = weekday_label(draft.weekday);
-        rows.push(
-            row()
-                .key("automations.editor.weekday")
-                .size(Size::Fixed(inner), Size::Fixed(30.0))
-                .gap(SPACE_XS)
-                .align(Align::Center)
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::ChevronLeft,
-                        "automations.editor.weekday.prev",
-                        &tr("automations.editor.weekday.prev"),
-                        ICON_SM,
-                        muted(),
-                    )
-                    .on_press(|s: &mut State| {
-                        let next = s
-                            .automation_editor()
-                            .map_or(1, |d| if d.weekday == 0 { 6 } else { d.weekday - 1 });
-                        s.automation_editor_set_weekday(next);
-                    }),
-                )
-                .child(
-                    row()
-                        .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
-                        .fill(t().background)
-                        .border(t().input, 1.0)
-                        .radius(RADIUS_MD)
-                        .center()
-                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
-                )
-                .child(
-                    icon_button(
-                        state,
-                        AppIcon::ChevronRight,
-                        "automations.editor.weekday.next",
-                        &tr("automations.editor.weekday.next"),
-                        ICON_SM,
-                        muted(),
-                    )
-                    .on_press(|s: &mut State| {
-                        let next = s
-                            .automation_editor()
-                            .map_or(1, |d| if d.weekday >= 6 { 0 } else { d.weekday + 1 });
-                        s.automation_editor_set_weekday(next);
-                    }),
-                ),
-        );
-    }
+    rows
+}
 
+fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
+    let mut rows: Vec<El> = Vec::new();
+
+    rows.push(fixed_label_semibold(
+        &tr("automations.editor.weekday"),
+        FS_SMALL,
+        fg_text(),
+        17.0,
+    ));
+    let label = weekday_label(day);
+    rows.push(
+        row()
+            .key("automations.editor.weekday")
+            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .gap(SPACE_XS)
+            .align(Align::Center)
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ChevronLeft,
+                    "automations.editor.weekday.prev",
+                    &tr("automations.editor.weekday.prev"),
+                    ICON_SM,
+                    muted(),
+                )
+                .on_press(|s: &mut State| {
+                    let next = s
+                        .automation_editor()
+                        .map_or(1, |d| if d.weekday == 0 { 6 } else { d.weekday - 1 });
+                    s.automation_editor_set_weekday(next);
+                }),
+            )
+            .child(
+                row()
+                    .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
+                    .fill(t().background)
+                    .border(t().input, 1.0)
+                    .radius(RADIUS_MD)
+                    .center()
+                    .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
+            )
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ChevronRight,
+                    "automations.editor.weekday.next",
+                    &tr("automations.editor.weekday.next"),
+                    ICON_SM,
+                    muted(),
+                )
+                .on_press(|s: &mut State| {
+                    let next = s
+                        .automation_editor()
+                        .map_or(1, |d| if d.weekday >= 6 { 0 } else { d.weekday + 1 });
+                    s.automation_editor_set_weekday(next);
+                }),
+            ),
+    );
+    rows
+}
+
+fn timezone_rows(state: &State, zone: &str, inner: f32) -> Vec<El> {
+    let mut rows: Vec<El> = Vec::new();
     // Time zone (IANA).
     rows.push(fixed_label_semibold(
         &tr("automations.editor.timezone"),
@@ -310,7 +350,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         fg_text(),
         17.0,
     ));
-    let zone = draft.timezone.clone();
+    let zone = zone.to_owned();
     rows.push(
         row()
             .key("automations.editor.timezone")
@@ -327,6 +367,12 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                 inner,
             )),
     );
+    rows
+}
+
+/// What to do about runs missed while Lumen was closed.
+fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec<El> {
+    let mut rows: Vec<El> = Vec::new();
     // Catch-up policy.
     rows.push(fixed_label_semibold(
         &tr("automations.editor.catchup"),
@@ -347,7 +393,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                     state,
                     &tr("automations.editor.catchup.skip"),
                     "automations.editor.catchup.skip",
-                    draft.catchup == crate::state::CatchUp::Skip,
+                    chosen == crate::state::CatchUp::Skip,
                     policy_w,
                 )
                 .role("radio")
@@ -360,7 +406,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                     state,
                     &tr("automations.editor.catchup.once"),
                     "automations.editor.catchup.once",
-                    draft.catchup == crate::state::CatchUp::Once,
+                    chosen == crate::state::CatchUp::Once,
                     policy_w,
                 )
                 .role("radio")
@@ -373,7 +419,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                     state,
                     &tr("automations.editor.catchup.all"),
                     "automations.editor.catchup.all",
-                    draft.catchup == crate::state::CatchUp::All,
+                    chosen == crate::state::CatchUp::All,
                     policy_w,
                 )
                 .role("radio")
@@ -382,31 +428,20 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                 }),
             ),
     );
-    let catchup_hint = match draft.catchup {
+    let catchup_hint = match chosen {
         crate::state::CatchUp::Skip => tr("automations.editor.catchup.skip_hint"),
         crate::state::CatchUp::Once => tr("automations.editor.catchup.once_hint"),
         crate::state::CatchUp::All => tr("automations.editor.catchup.all_hint"),
     };
     rows.push(wrapped_text(&catchup_hint, FS_TINY, muted(), inner, 16.0).0);
 
-    // Live schedule preview.
-    let schedule_text = schedule_summary(&draft.schedule_text());
-    rows.push(hairline(divider(), 1.0));
-    rows.push(wrapped_text(&schedule_text, FS_TINY, dim(), inner, 16.0).0);
-
-    col()
-        .key("automations.editor.sidebar")
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_2XL, SPACE_2XL, SPACE_2XL, SPACE_2XL))
-        .gap(SPACE_MD)
-        .children(rows)
+    rows
 }
 
 pub(super) fn field_row(
     state: &State,
     field_key: &str,
     placeholder: &str,
-    field: &lumen_core::textfield::TextField,
     focused: bool,
     width: f32,
 ) -> El {
@@ -428,7 +463,6 @@ pub(super) fn field_row(
         },
         None,
     );
-    let _ = field;
     crate::view::widgets::press::Pressable::new(field_key, placeholder.to_owned())
         .rest(t().background)
         .build(

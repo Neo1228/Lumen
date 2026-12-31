@@ -2,8 +2,18 @@
 
 use super::*;
 
+/// The run a verb works on: `--run`, else the newest.
+fn target(dir: &Path, flag: Option<&str>) -> Result<String, CliError> {
+    resolve_run_id(&Orchestrator::open(dir), flag)
+}
+
 pub(crate) fn cmd_cancel(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &["--run", "--task"], &["--json"])?;
+    permit(
+        dir,
+        Some(&target(dir, args.value("--run"))?),
+        Action::Change,
+    )?;
     let mut live_params = json!({});
     if let Some(run) = args.value("--run") {
         live_params["run"] = json!(run);
@@ -36,6 +46,11 @@ pub(crate) fn cmd_cancel(rest: &[String], dir: &Path) -> Result<i32, CliError> {
 pub(crate) fn cmd_retry(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &["--run", "--task"], &["--json"])?;
     let task = args.required("--task")?;
+    permit(
+        dir,
+        Some(&target(dir, args.value("--run"))?),
+        Action::Change,
+    )?;
     let mut live_params = json!({ "task": task });
     if let Some(run) = args.value("--run") {
         live_params["run"] = json!(run);
@@ -63,6 +78,7 @@ pub(crate) fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> 
     )?;
     let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
     let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
+    permit(dir, Some(&target(dir, args.value("--run"))?), Action::Drive)?;
     let mut live_params = json!({});
     if let Some(run) = args.value("--run") {
         live_params["run"] = json!(run);
@@ -93,6 +109,9 @@ pub(crate) fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> 
     let mut orchestrator = Orchestrator::open(dir);
     let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let requeued = orchestrator.recover(&run_id).map_err(runtime)?;
+    if requeued.is_empty() && orchestrator.store().driver_held(&run_id) && !args.json() {
+        println!("live, nothing to do");
+    }
     if args.switch("--drive") {
         let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
         let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;

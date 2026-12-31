@@ -222,7 +222,9 @@ impl State {
                     Ok(n) => {
                         buffer.extend_from_slice(&chunk[..n]);
                         while let Some(message) = try_parse_message(&mut buffer) {
-                            if tx.send(message).is_err() {
+                            let sent = tx.send(message);
+                            lumen_core::jobs::notify_completion();
+                            if sent.is_err() {
                                 return;
                             }
                         }

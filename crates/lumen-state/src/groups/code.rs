@@ -19,6 +19,7 @@ pub(crate) struct CodeTools {
     pub(crate) dap: DapState,
     pub(crate) diag: DiagState,
     pub(crate) tools: EditorToolsState,
+    pub(crate) testing: crate::test_explorer::TestPanel,
 }
 
 impl CodeTools {
@@ -34,6 +35,7 @@ impl CodeTools {
             dap: DapState::default(),
             diag: DiagState::default(),
             tools: EditorToolsState::new(),
+            testing: Default::default(),
         }
     }
 }

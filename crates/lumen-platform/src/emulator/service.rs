@@ -84,12 +84,12 @@ pub struct Emulators {
     boot_poll: Duration,
 }
 
-fn home_dir() -> PathBuf {
+fn home_or_cwd() -> PathBuf {
     lumen_core::proc::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn discover_system_sdk(os: &str) -> Option<Sdk> {
-    let home = home_dir();
+    let home = home_or_cwd();
     android::discover_sdk(&SdkEnv {
         var: &|name| lumen_common::proc::login_env::var(name).ok(),
         home: &home,

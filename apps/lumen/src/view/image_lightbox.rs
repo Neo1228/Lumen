@@ -84,53 +84,7 @@ pub(in crate::view) fn image_lightbox_overlay(
         .gap(SPACE_MD)
         .align(Align::Center);
     let Some(view) = view else {
-        let message = tr("chat.lightbox.unreadable");
-        let retry_hovered = is_hovered(state, "lightbox.retry");
-        let retry_label = tr("chat.retry");
-        let retry_w = (text_width_px(&retry_label, FS_SMALL, true) + 1.0).ceil() + 16.0;
-        stage = stage
-            .justify(Justify::Center)
-            .gap(SPACE_LG)
-            .child(
-                El::text(message, FS_SMALL, ON_SCRIM)
-                    .key("lightbox.error")
-                    .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
-            )
-            .child(
-                crate::view::widgets::press::Pressable::new("lightbox.retry", retry_label.clone())
-                    .rest(if retry_hovered {
-                        t().accent
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .build(
-                        row()
-                            .size(Size::Fixed(retry_w), Size::Fixed(28.0))
-                            .radius(RADIUS_MD)
-                            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-                            .align(Align::Center)
-                            .border(ON_SCRIM_MUTED, 1.0)
-                            .child(
-                                El::text(
-                                    retry_label,
-                                    FS_SMALL,
-                                    if retry_hovered {
-                                        t().accent_foreground
-                                    } else {
-                                        ON_SCRIM
-                                    },
-                                )
-                                .medium()
-                                .size(
-                                    Size::Fixed(
-                                        text_width_px(&tr("chat.retry"), FS_SMALL, true) + 1.0,
-                                    ),
-                                    Size::Fixed(16.0),
-                                ),
-                            ),
-                        |s: &mut State| s.retry_image_lightbox(),
-                    ),
-            );
+        let stage = unreadable_stage(state, stage, avail_w);
         return Some(modal_overlay(width, height, backdrop, stage));
     };
     let decoded = decode(state, &view.bytes);
@@ -191,6 +145,68 @@ pub(in crate::view) fn image_lightbox_overlay(
             meta
         );
     }
+    let bar = lightbox_bar(state, &view, (&meta, zoom), avail_w);
+    stage = stage.child(bar);
+    Some(modal_overlay(width, height, backdrop, stage))
+}
+
+/// What the stage shows when the picture cannot be read.
+fn unreadable_stage(state: &State, stage: El, avail_w: f32) -> El {
+    let message = tr("chat.lightbox.unreadable");
+    let retry_hovered = is_hovered(state, "lightbox.retry");
+    let retry_label = tr("chat.retry");
+    let retry_w = (text_width_px(&retry_label, FS_SMALL, true) + 1.0).ceil() + 16.0;
+    stage
+        .justify(Justify::Center)
+        .gap(SPACE_LG)
+        .child(
+            El::text(message, FS_SMALL, ON_SCRIM)
+                .key("lightbox.error")
+                .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
+        )
+        .child(
+            crate::view::widgets::press::Pressable::new("lightbox.retry", retry_label.clone())
+                .rest(if retry_hovered {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(retry_w), Size::Fixed(28.0))
+                        .radius(RADIUS_MD)
+                        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+                        .align(Align::Center)
+                        .border(ON_SCRIM_MUTED, 1.0)
+                        .child(
+                            El::text(
+                                retry_label,
+                                FS_SMALL,
+                                if retry_hovered {
+                                    t().accent_foreground
+                                } else {
+                                    ON_SCRIM
+                                },
+                            )
+                            .medium()
+                            .size(
+                                Size::Fixed(text_width_px(&tr("chat.retry"), FS_SMALL, true) + 1.0),
+                                Size::Fixed(16.0),
+                            ),
+                        ),
+                    |s: &mut State| s.retry_image_lightbox(),
+                ),
+        )
+}
+
+/// Name, size and position, then zoom, rotate, fit, step and close.
+fn lightbox_bar(
+    state: &State,
+    view: &crate::state::LightboxView,
+    (meta, zoom): (&str, f32),
+    avail_w: f32,
+) -> El {
+    let total = view.position.1;
     // Bar controls: zoom out/percent/in, rotate, fit, then prev/next and close. Size the name and
     // meta columns from what the buttons actually take so the bar never overflows a narrow window.
     let button_count = 5.0 + if total > 1 { 2.0 } else { 0.0 };
@@ -225,7 +241,7 @@ pub(in crate::view) fn image_lightbox_overlay(
         .child(spacer())
         .child(
             El::text(
-                fit_text(&meta, FS_SMALL, meta_w, false),
+                fit_text(meta, FS_SMALL, meta_w, false),
                 FS_SMALL,
                 ON_SCRIM_MUTED,
             )
@@ -320,8 +336,7 @@ pub(in crate::view) fn image_lightbox_overlay(
         )
         .on_press(|s: &mut State| s.close_image_lightbox()),
     );
-    stage = stage.child(bar);
-    Some(modal_overlay(width, height, backdrop, stage))
+    bar
 }
 
 #[cfg(test)]

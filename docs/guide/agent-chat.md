@@ -30,7 +30,7 @@ Drop an image file (PNG, JPEG, GIF or WebP) on the chat, paste its path into the
 | `auto` | Approve mutating tool calls automatically |
 | `deny` | Refuse mutating tool calls |
 
-Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pending approval request is denied after 300 seconds. **Stop** denies all waiting requests.
+Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. While the desktop window is open, a pending approval waits for you. In headless, SSH and bot runs it is denied after 300 seconds, and a card for such a request shows the minutes left. **Stop**, closing the chat and quitting end waiting requests.
 
 ## Providers and models
 
@@ -47,12 +47,13 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pendin
 - `openai` is any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, LM Studio): base URL and key from **Settings → AI Accounts**, or `LUMEN_OPENAI_BASE_URL` / `OPENAI_BASE_URL` and `OPENAI_API_KEY`. Its models come from `GET /models`, and turns run through Lumen's own agent loop.
 - Ollama is at `OLLAMA_HOST`, the address saved in AI Accounts, or this computer.
 - Providers: `opengateway`, `openai`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`, and one `acp-<agent>` provider per installed ACP agent (see [External agents](#external-agents)).
-- Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset. The direct Anthropic provider sends each model family only what it accepts (see below); the direct Gemini provider maps the level to the thinking budget (2.5 names) or thinking level (Gemini 3 and later) of the model.
+- Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset; Codex offers `max`, `ultra` and `persistent` only for models that list them. The direct Anthropic provider sends each model family only what it accepts (see below); the direct Gemini provider maps the level to the thinking budget (2.5 names) or thinking level (Gemini 3 and later) of the model.
 - OpenGateway retries transient failures with bounded exponential backoff, rotates API keys and base URLs, and falls back to the next model when a request fails before producing output.
-- Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures.
+- Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures. When the tool list changes within a turn, signed thinking is left out for the models that bind it to the request prefix.
 - Direct Anthropic thinking follows the model id. Claude 4.6 and later get adaptive thinking (from `medium`; some think at every level) with the level sent as `output_config.effort`; 4.6 has no `xhigh`, so it is sent `high`. Opus 4.5 gets a thinking budget and effort up to `high`; other 4.5 models get the budget alone. An id Lumen does not know gets neither field. A model Anthropic has retired is refused before sending, with its replacement; this applies to Anthropic's own API, not to a custom base URL.
 - Without configured `models`, the direct Anthropic provider offers Claude Sonnet 5.6 (first), Opus 5.6 and Haiku 5.5, and the direct Gemini provider Gemini 3.8 Flash (first) and 3.5 Flash-Lite. A "not found" answer names the model and what to choose instead.
 - Gemini `generateContent` requests stream SSE with function declarations, inline image data and function-call loops.
+- **Web search** is off by default. Turn it on under **Settings -> Agent -> Web search** (`LUMEN_WEB_SEARCH=1` or `0` overrides it). Direct Anthropic, and `api.openai.com` models served by `/responses`, then search on the provider's side: your queries leave the computer and each search is billed, USD 10 per 1,000, on top of the tokens. It is not limited by Plan mode or the command sandbox, as `web_fetch` is not. An [administrator](administrator-policy.md) can forbid it.
 - Lumen Native and direct providers share the built-in tools: `list_dir`, `read_file`, `write_file`, `file_hash`, `replace_in_file`, `apply_patch`, `edit`, `search_files`, `glob`, `run_command`, `web_fetch`, `todo`, [`request_secret` and `wait_for_user`](#secrets-and-steps-by-hand), and `task` (native only). Write tools accept `expected_hash` for optimistic concurrency. `search_files` reads its query as a [regular expression](search.md#regular-expressions); `literal: true` searches the text as written.
 - `apply_patch` and `edit` apply diff-based changes atomically across one or more workspace files: unified diffs (`--- a/path`, `+++ b/path`, `@@ -a,b +c,d @@`, with `/dev/null` to create or delete) or search/replace blocks (`*** Update File: path` with `<<<<<<< SEARCH` / `=======` / `>>>>>>> REPLACE`, `*** Add File:`, `*** Delete File:`), plus an `edits` array. Context matching tolerates indentation and trailing whitespace drift, keeps the file's own context lines, rejects path escapes and symlink targets, and makes no writes when any file fails. Failure text names the hunk or block, shows nearby file lines, and tells the model what to fix.
 
@@ -67,6 +68,8 @@ Claude Code, Codex and every ACP agent run behind their own machine protocols, s
 | `acp-<agent>` | Agent Client Protocol (JSON-RPC 2.0 over stdio): `initialize`, `session/new` (or `session/resume` / `session/load` for a stored session), `session/prompt`, `session/update`, `session/request_permission`, `elicitation/create`, `fs/read_text_file`, `fs/write_text_file` and `terminal/*`. Built in: OMP, OpenCode, Gemini CLI, Goose, Kimi, Qwen Code, Copilot, Cursor Agent, Auggie, Cline, CodeBuddy, Kilo, MiMo, Hermes, Devin, Droid, Grok and Qoder CN; only installed ones appear in the model picker. |
 
 - **Subagents** (Claude Code's Task/Agent tool): their messages and tool calls are listed under the call that runs them, never mixed into the reply. A collapsed running task shows its latest step; **Stop this subagent** ends that task and the turn goes on.
+- **What ACP agents may report**: notices show as status lines; context compaction and plans get their own rows; a subagent session is listed with its work under its own row, and the turn stays open while one says it is still working (up to ten minutes without a message).
+- **Tokens of ACP turns** come from the agent's answer to the prompt. An agent that states none records no tokens; a cost it states is still recorded.
 - **Slash commands** that are not Lumen's go to the agent as typed (`/review`, your `~/.claude/commands`, plugin commands), and the suggestion list includes the commands the agent reports.
 - **Approvals** use the normal approval card. An agent that can remember a choice adds an **Always allow …** button; typing a reason in the composer and pressing **Deny** sends it to the agent (Claude Code and Codex). In `auto` approvals the agent's tool calls are approved but questions and plan reviews still ask you. In **Build** and **Accept edits**, Codex asks before each command and patch; Codex older than 0.149 still runs commands it considers safe without asking.
 - **Question card**: tabs per question, numbered options (press `1`–`9` while the composer is empty), multi-select, and a typed answer from the composer (Enter). A single choice moves to the next unanswered question; **Submit answers** (or Enter) sends them. Answered cards leave an `ask_user` row in the transcript.
@@ -105,6 +108,8 @@ On macOS and Linux the [terminal daemon](terminal.md) that keeps shells also kee
 
 In `ask` approvals the built-in agent's card can save a command for this project (**Always allow this exact command here**). The saved entry is bound to the exact command and arguments, the content of the workspace scripts it runs (including `Makefile`, `package.json` and `justfile` for their runners, and where a symlink points), the variables Lumen adds for the folder, and its network destinations (URLs in the command and, for git network commands, the repository's remotes). Any difference asks again and the card says what changed. Scripts that a bound script calls in turn are not followed.
 
+The dashboard card offers one-click approval only for a shell command made of literal words, joined by `;`, `&&`, `||` or `|`, with nothing high-risk in it. Quotes, escapes, variables, substitutions, patterns, redirections, several lines and every other kind of tool call are approved on the chat card, where the whole request is shown.
+
 Risky commands, commands with variables or substitutions, and commands whose script cannot be pinned down (such as a glob) are never saved. **Settings → Repository → Always-allowed commands** lists the entries with what each is bound to and **Revoke**; `/approvals rules` and `/approvals forget N` do the same. [Gate hooks](extensions.md#gate-hooks) and protected files are decided before saved commands.
 
 ## Command sandbox
@@ -116,11 +121,14 @@ Risky commands, commands with variables or substitutions, and commands whose scr
 | Off | Your account's full access | On |
 | Workspace | Writes only to the workspace and temporary folders. Key and credential folders cannot be read or written | On |
 | No network | Same as Workspace | Off. The agent can ask to allow it for one command |
+| Ask to leave | Same as Workspace | As No network. See below |
 
 It covers `run_command` of Lumen Native and the direct providers (subagents included) and the terminals Lumen starts for ACP agents. It does not cover agent CLIs that run their own commands (use their sandbox), terminal panes, `!` and `/run` commands you type, hooks, MCP servers or plugins. A [gate hook](extensions.md#gate-hooks) that runs workspace code (tests, a build) therefore runs what the agent wrote with your full access.
 
 - **Fail closed.** If the level cannot be enforced, the command is refused; it never runs unconfined. A workspace that is your home folder or holds it is refused too.
 - **Network.** Under **No network** the agent may set `network: true` on a command. The card then says so, and only a person can approve it: no mode, saved command, automatic policy or unattended run does. ACP terminals cannot ask, so their network stays off.
+- **Ask to leave.** Offered on macOS only: bubblewrap cannot keep a file that does not exist yet closed, and Windows has no sandbox. In `ask` approvals, `run_command` of Lumen Native and the direct providers runs inside the sandbox without a card, deletes included, and the chat records it as run without asking. You are asked when the agent needs the network (`network: true`) or must leave the sandbox (`outside_sandbox: true`); no mode, saved command or unattended run answers either. Commands cannot write `.claude`, `.codex`, `.agents`, `.gemini`, `.cursor`, `.lumen`, `.vscode`, `.husky`, `.mcp.json` or `.envrc` at the top of the workspace or a temporary folder, because programs run what they hold outside the sandbox. Build files (`Makefile`, `package.json`, `build.rs`) stay writable. Gate hooks, the administrator policy and typed secrets ask as before. Other tools ask as before.
+- **Allowed hosts (macOS).** Under No network you can list hosts (`crates.io, *.github.com`) that `run_command` still reaches. Lumen sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` to a proxy on loopback, and the sandbox lets the command connect to that port only. A program that ignores these variables, and every protocol other than HTTP and HTTPS tunnels, is refused. The proxy checks the host a client names and does not look inside the tunnel, so a listed host that accepts uploads, or a shared CDN behind it, can carry data out. A listed name that resolves to a private or loopback address is refused; write `localhost` or the address to reach one. Lumen's proxy connects directly, not through your HTTP proxy setting.
 - **Hidden credentials.** `.ssh`, `.aws`, `.azure`, `.gnupg`, `.kube`, `.okta`, the cloud, GitHub and Git credential files, `.netrc`, `.npmrc`, `.pypirc`, `.vault-token`, Docker, Terraform, Cargo and agent sign-in files, browser profiles, the keychain files, the places `KUBECONFIG`, `GNUPGHOME` and similar variables name, and Lumen's data folder. Other files stay readable, including `.env` files in the workspace and environment variables an ACP terminal inherits.
 - **Secrets you typed.** A command reads the [secret file](#secrets-and-steps-by-hand) made for it and no other command's.
 - **Git.** Commits work, also in linked worktrees. `.git/config` and `.git/hooks` are read-only, because git runs what they name later, outside the sandbox. Run `git init`, `git config` and `git remote add` yourself. On Linux the data of submodules (`.git/modules`) is read-only too, so commit inside a submodule yourself.
@@ -244,6 +252,8 @@ Prompt arguments map positionally, or by `key=value` for prompts with several ar
 
 For credential precedence and variables, see [Environment variables](../reference/environment.md) and [File formats](../reference/file-formats.md).
 
+A server with the Skills extension (`io.modelcontextprotocol/skills`) lists its skills as `/mcp:<server>:skill-<path>`. Picking one loads its `SKILL.md`, checked against the size and digest the server listed. The model does not pick server skills by itself, and supporting files are not fetched.
+
 ## Usage, cost and stats
 
 Every turn that reports usage appends one JSON object to `usage.jsonl` in the data directory (`ts`, `session_id`, `workspace`, `provider`, `model`, `input_tokens`, `output_tokens`, `cached_tokens`, `cost_usd`). The ledger is capped at 256 KiB and compacted to its newest rows when it would pass the cap.
@@ -303,6 +313,12 @@ The page and the skill import preview point out, with file and line:
 
 These are pattern checks to help a reading, not a guarantee. A warning does not switch anything off.
 
+## Goals with a check, and review
+
+`/goal [objective] --check <command>` lets a command decide when the goal is met. It runs after each turn. A failure is sent back to the agent, at most five times, and the loop pauses when the same failure returns, spending is paused or you press Stop. Two failures are the same when exit code and output match, ignoring only durations, times, dates, addresses and process ids, so a changed count is progress. The loop belongs to the chat where you set it; turns and Stop in other chats leave it alone. The check runs at your command sandbox level. Without `--check`, an agent with its own `/goal` receives it.
+
+`/review [focus]` has one read-only reviewer with a fresh context read the uncommitted changes. Its findings become review notes on the diff. An agent with its own `/review` receives the command instead.
+
 ## Subagents
 
 ```text
@@ -324,7 +340,7 @@ The sidebar and transcript roster show live status, elapsed time, tokens, and a 
 
 ### Subagents the built-in agent starts
 
-The built-in agent can also delegate by itself with its `task` tool, using the same four roles. When it asks for several subagents in one reply, they work at the same time:
+The built-in agent, on any of its providers (direct Anthropic and Gemini included), can also delegate by itself with its `task` tool, using the same four roles. When it asks for several subagents in one reply, they work at the same time:
 
 ![Three subagents working at the same time, each with its latest step, token and cost total and a stop button](../screenshots/subagents.png)
 

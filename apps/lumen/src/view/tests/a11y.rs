@@ -904,3 +904,127 @@ fn edit_details_buttons_work_from_the_keyboard() {
         .handle_key(lumen_framework::KeyInput::Enter);
     assert!(runtime.state().confirm_state().is_none());
 }
+
+/// The text runs of the field keyed `key`, with its node.
+fn field_runs(
+    runtime: &Runtime<State>,
+    key: &str,
+) -> (accesskit::Node, Vec<(accesskit::NodeId, accesskit::Node)>) {
+    let update = lumen_framework::accessibility::tree_update(
+        runtime.scene(),
+        runtime.focused_key(),
+        (1568, 1005),
+        1.0,
+        None,
+    );
+    let field = update
+        .nodes
+        .iter()
+        .find(|(_, node)| node.author_id() == Some(key))
+        .unwrap_or_else(|| panic!("tree node {key}"))
+        .1
+        .clone();
+    let runs = field
+        .children()
+        .iter()
+        .filter_map(|id| update.nodes.iter().find(|(node, _)| node == id))
+        .filter(|(_, node)| node.role() == accesskit::Role::TextRun)
+        .cloned()
+        .collect();
+    (field, runs)
+}
+
+#[test]
+fn composer_runs_sit_on_the_painted_lines_and_carry_the_caret() {
+    let dir = temp_dir("a11y-composer-lines");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.handle_key(lumen_framework::KeyInput::Text("first 한글\nsecond".into()));
+    let runtime = runtime_for(state, (1568.0, 1005.0));
+    let (field, runs) = field_runs(&runtime, "composer");
+    assert_eq!(runs.len(), 2);
+    for ((_, run), content) in runs.iter().zip(["first 한글", "second"]) {
+        let painted = runtime
+            .scene()
+            .texts
+            .iter()
+            .find(|text| text.content == content)
+            .expect("painted line")
+            .rect;
+        let bounds = run.bounds().expect("line box");
+        assert!(
+            (bounds.x0 - f64::from(painted.x)).abs() < 1.0,
+            "{bounds:?} {painted:?}"
+        );
+        assert!(
+            (bounds.y0 - f64::from(painted.y)).abs() < 1.0,
+            "{bounds:?} {painted:?}"
+        );
+    }
+    let caret = field.text_selection().expect("caret").focus;
+    assert_eq!((caret.node, caret.character_index), (runs[1].0, 6));
+}
+
+#[test]
+fn the_editor_is_one_text_field_with_the_caret_on_its_row() {
+    let dir = temp_dir("a11y-editor-lines");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    std::fs::write(dir.join("note.rs"), "alpha\n한글 beta\n").expect("note");
+    *state.raw().cwd = dir.to_path_buf();
+    state.open_file("note.rs");
+    for _ in 0..400 {
+        if state.inspector().viewer.is_some() {
+            break;
+        }
+        state.tick();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    state.enter_edit_mode();
+    state.handle_key(lumen_framework::KeyInput::Down);
+    state.handle_key(lumen_framework::KeyInput::Right);
+    let runtime = runtime_for(state, (1568.0, 1005.0));
+    let (field, runs) = field_runs(&runtime, "viewer.code");
+    let values: Vec<_> = runs.iter().filter_map(|(_, run)| run.value()).collect();
+    assert_eq!(values[..2], ["alpha\n", "한글 beta\n"]);
+    let caret = field.text_selection().expect("caret").focus;
+    assert_eq!((caret.node, caret.character_index), (runs[1].0, 1));
+    let row = runtime.presented("edit.1.0.7").expect("painted row");
+    let bounds = runs[1].1.bounds().expect("line box");
+    assert!(
+        (bounds.y0 - f64::from(row.y)).abs() < 1.0,
+        "{bounds:?} {row:?}"
+    );
+    let painted = runtime
+        .scene()
+        .texts
+        .iter()
+        .find(|text| text.content.starts_with("한글"))
+        .expect("code text")
+        .rect;
+    assert!(
+        (bounds.x0 - f64::from(painted.x)).abs() < 1.0,
+        "{bounds:?} {painted:?}"
+    );
+    assert!(field.supports_action(accesskit::Action::ScrollDown));
+    assert!(!field.supports_action(accesskit::Action::SetValue));
+}
+
+#[test]
+fn the_panes_the_wheel_scrolls_offer_scrolling_to_assistive_technology() {
+    let dir = temp_dir("a11y-pane-scroll");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("workspaces");
+    let runtime = runtime_for(state, (1568.0, 1005.0));
+    let update =
+        lumen_framework::accessibility::tree_update(runtime.scene(), None, (1568, 1005), 1.0, None);
+    for key in ["sidebar.scroll", "sidebar.workspaces"] {
+        let node = update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.author_id() == Some(key))
+            .unwrap_or_else(|| panic!("tree node {key}"));
+        assert!(
+            node.1.supports_action(accesskit::Action::ScrollDown),
+            "{key}"
+        );
+    }
+}

@@ -419,15 +419,7 @@ impl DiffView {
 
     /// Rows that intersect the window `[top, top + height)`.
     pub fn window(&self, top: f32, height: f32) -> Range<usize> {
-        if self.rows.is_empty() {
-            return 0..0;
-        }
-        let first = self
-            .offsets
-            .partition_point(|&y| y <= top)
-            .saturating_sub(1);
-        let last = self.offsets.partition_point(|&y| y < top + height);
-        first.min(self.rows.len())..last.min(self.rows.len())
+        crate::rows::rows_between(&self.offsets, self.rows.len(), top, top + height)
     }
 
     /// Number of change blocks.

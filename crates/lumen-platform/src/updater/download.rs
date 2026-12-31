@@ -2,6 +2,7 @@
 //! interrupted or cancelled download continues instead of restarting. Integrity is checked by
 //! the caller against the release's SHA-256 once the file is complete.
 
+use lumen_common::paths::is_portable_file_name;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -28,12 +29,8 @@ impl Progress {
 }
 
 /// A file name with no directory part, usable inside the update directory.
-pub fn safe_name(name: &str) -> Result<&str> {
-    let ok = !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.contains(['/', '\\', '\0'])
-        && !name.starts_with('.');
+pub fn checked_asset_name(name: &str) -> Result<&str> {
+    let ok = is_portable_file_name(name) && !name.starts_with('.');
     if ok {
         Ok(name)
     } else {
@@ -68,7 +65,7 @@ pub fn download(
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<PathBuf> {
-    let name = safe_name(name)?;
+    let name = checked_asset_name(name)?;
     lumen_core::fsutil::ensure_private_dir(dir)?;
     let part = part_path(dir, name);
     let target = dir.join(name);
@@ -165,9 +162,11 @@ mod tests {
 
     #[test]
     fn names_with_directories_are_refused() {
-        assert!(safe_name("Lumen-0.2.0.tar.gz").is_ok());
-        for bad in ["", "..", "a/b", "a\\b", ".hidden", "x\0y"] {
-            assert!(safe_name(bad).is_err(), "{bad:?}");
+        assert!(checked_asset_name("Lumen-0.2.0.tar.gz").is_ok());
+        for bad in [
+            "", "..", "a/b", "a\\b", ".hidden", "x\0y", "C:x", "nul.zip", "a.",
+        ] {
+            assert!(checked_asset_name(bad).is_err(), "{bad:?}");
         }
     }
 }

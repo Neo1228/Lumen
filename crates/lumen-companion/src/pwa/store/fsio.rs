@@ -1,7 +1,7 @@
 //! Private (0600) file helpers shared by the companion stores.
 
+pub(crate) use lumen_common::paths::read_within as read_capped;
 use std::fs::OpenOptions;
-use std::io::Read;
 use std::path::Path;
 
 fn private_options() -> OpenOptions {
@@ -33,16 +33,6 @@ pub(crate) fn write_private_atomic(target: &Path, contents: &[u8]) -> Result<(),
         };
         format!("io: could not {verb} {}: {}", file.display(), failed.error)
     })
-}
-
-/// Read a whole file, or `None` when it is missing, unreadable or longer than `cap` bytes.
-pub(crate) fn read_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut bytes = Vec::new();
-    file.take(cap.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= cap).then_some(bytes)
 }
 
 #[cfg(test)]

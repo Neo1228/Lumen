@@ -10,9 +10,9 @@ use crate::RunError;
 use crate::window::WindowState;
 use lumen_render::Renderer;
 use wgpu::{
-    CompositeAlphaMode, Device, DeviceDescriptor, DeviceLostReason, Instance, PowerPreference,
-    PresentMode, Queue, RequestAdapterOptions, Surface, SurfaceColorSpace, SurfaceConfiguration,
-    TextureFormat, TextureUsages,
+    Backends, CompositeAlphaMode, Device, DeviceDescriptor, DeviceLostReason, Instance,
+    PowerPreference, PresentMode, Queue, RequestAdapterOptions, Surface, SurfaceColorSpace,
+    SurfaceConfiguration, TextureFormat, TextureUsages,
 };
 
 /// A device, its queue and the surface configuration chosen for it.
@@ -28,6 +28,46 @@ pub(super) struct Gpu {
     pub(super) lost: Arc<AtomicBool>,
 }
 
+/// One way of getting a picture on screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Attempt {
+    /// Restrict the instance to these; `None` keeps its default, `WGPU_BACKEND` included.
+    pub(super) backends: Option<Backends>,
+    /// Ask for the software (fallback) adapter.
+    pub(super) software: bool,
+}
+
+/// Backends tried one at a time when the default choice does not work.
+pub(super) const OTHER_BACKENDS: &[Backends] = if cfg!(windows) {
+    &[Backends::DX12, Backends::VULKAN, Backends::GL]
+} else if cfg!(target_os = "macos") {
+    &[]
+} else {
+    &[Backends::VULKAN, Backends::GL]
+};
+
+/// What to try after `failed`: the software adapter of the same backends, then each of `others`
+/// (hardware, then software). `forced` (the user chose `WGPU_BACKEND`) never leaves that choice.
+pub(super) fn next_attempt(failed: Attempt, others: &[Backends], forced: bool) -> Option<Attempt> {
+    if !failed.software {
+        return Some(Attempt {
+            software: true,
+            ..failed
+        });
+    }
+    if forced {
+        return None;
+    }
+    let next = match failed.backends {
+        None => 0,
+        Some(tried) => others.iter().position(|other| *other == tried)? + 1,
+    };
+    others.get(next).map(|backends| Attempt {
+        backends: Some(*backends),
+        software: false,
+    })
+}
+
 /// Open the best adapter that can present to `surface` and configure the surface
 /// for `size` (physical px). `want_shape` (rounded window) and `want_glass` (translucent
 /// window) ask for a premultiplied-alpha surface; it is granted only when the surface supports it.
@@ -37,10 +77,11 @@ pub(super) fn init(
     size: (u32, u32),
     want_shape: bool,
     want_glass: bool,
+    software: bool,
 ) -> Result<Gpu, RunError> {
     let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
         power_preference: PowerPreference::HighPerformance,
-        force_fallback_adapter: false,
+        force_fallback_adapter: software,
         compatible_surface: Some(surface),
         apply_limit_buckets: false,
     }))?;
@@ -150,13 +191,17 @@ impl<S: 'static> WindowState<S> {
         eprintln!("lumen: recreating the GPU device");
         let surface = self.instance.create_surface(Arc::clone(&self.window))?;
         let size = (self.config.width, self.config.height);
-        let gpu = init(
-            &self.instance,
-            &surface,
-            size,
-            self.shaped,
-            self.vibrancy.transparent_requested(),
-        )?;
+        let open = |software| {
+            init(
+                &self.instance,
+                &surface,
+                size,
+                self.shaped,
+                self.vibrancy.transparent_requested(),
+                software,
+            )
+        };
+        let gpu = open(false).or_else(|_| open(true))?;
         let mut renderer = Renderer::new(&gpu.device, &gpu.queue, gpu.config.format)?;
         renderer.set_translucent(self.chrome.glass_active);
         self.surface = surface;
@@ -171,5 +216,40 @@ impl<S: 'static> WindowState<S> {
         self.force_render = true;
         self.window.request_redraw();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all(others: &[Backends], forced: bool) -> Vec<(Option<Backends>, bool)> {
+        std::iter::successors(Some(Attempt::default()), |failed| {
+            next_attempt(*failed, others, forced)
+        })
+        .map(|attempt| (attempt.backends, attempt.software))
+        .collect()
+    }
+
+    #[test]
+    fn software_comes_before_the_other_backends() {
+        let (vulkan, gl) = (Backends::VULKAN, Backends::GL);
+        assert_eq!(
+            all(&[vulkan, gl], false),
+            [
+                (None, false),
+                (None, true),
+                (Some(vulkan), false),
+                (Some(vulkan), true),
+                (Some(gl), false),
+                (Some(gl), true),
+            ]
+        );
+        assert_eq!(all(&[], false), [(None, false), (None, true)]);
+    }
+
+    #[test]
+    fn a_backend_the_user_chose_is_not_left() {
+        assert_eq!(all(&[Backends::GL], true), [(None, false), (None, true)]);
     }
 }

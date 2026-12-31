@@ -20,6 +20,8 @@ pub(crate) struct Fleet {
     pub(crate) worker_sheet_scroll: f32,
     pub(crate) agents: Vec<AgentRun>,
     pub(crate) selected_agent: Option<u32>,
+    /// The `/review` reviewer whose reply becomes review notes.
+    pub(crate) review: Option<crate::git::agent_review::PendingReview>,
     agent_sessions: HashMap<u32, String>,
     agent_workspaces: HashMap<u32, PathBuf>,
     /// External CLI agent catalog: detection, launch settings, sessions and failures.
@@ -40,6 +42,7 @@ impl Fleet {
             worker_sheet_scroll: 0.0,
             agents: Vec::new(),
             selected_agent: None,
+            review: None,
             agent_sessions: HashMap::new(),
             agent_workspaces: HashMap::new(),
             agent_launch: agent_launch::AgentLaunchState::new(data_dir),

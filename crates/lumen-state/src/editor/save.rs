@@ -5,6 +5,7 @@ use crate::State;
 use crate::files::path_label;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
+use lumen_editor::editor::{DISK_CHANGED, NO_SAFETY_COPY, READ_ONLY};
 
 impl State {
     // ---- mode, save, reload -------------------------------------------------------------------
@@ -266,7 +267,9 @@ impl State {
                 self.save();
                 self.run_after_save();
             }
-            Err(err) if err == "disk changed" => {
+            Err(err) if err.starts_with(NO_SAFETY_COPY) => self.ask_about_no_copy(&err),
+            Err(err) if err == READ_ONLY => self.ask_about_read_only(&editor_path),
+            Err(err) if err == DISK_CHANGED => {
                 self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.arg0_changed_on_disk_save_to_overwrite_reload_to_reload",
                     &[(
@@ -281,6 +284,60 @@ impl State {
                     "state.msg.save_failed_err",
                     &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
+            }
+        }
+    }
+
+    /// Say that the file may not be written, and offer to overwrite it.
+    pub(super) fn ask_about_read_only(&mut self, path: &str) {
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
+            "state.msg.arg0_is_read_only",
+            &[(
+                "arg0",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
+            )],
+        ));
+        self.code.tools.prompt = Some(EditPrompt::ReadOnly);
+    }
+
+    /// Say why no safety copy could be made, and offer to save without one.
+    pub(super) fn ask_about_no_copy(&mut self, err: &str) {
+        self.status = StatusMessage::error(lumen_i18n::tr_args(
+            "state.msg.save_failed_err",
+            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
+        ));
+        self.code.tools.prompt = Some(EditPrompt::NoSafetyCopy);
+    }
+
+    /// The user accepted a save that cannot be undone by a crash.
+    fn save_without_safety_copy(&mut self) {
+        let Some(editor) = self.code.editor.as_mut() else {
+            return;
+        };
+        match editor.save_without_copy(&self.ws.cwd) {
+            Ok(()) => {
+                let size = editor.text.len() as u64;
+                let lines = editor_plain_lines(&editor.text);
+                let path = editor.path.clone();
+                if let Some(viewer) = self.preview.viewer.as_mut() {
+                    viewer.lines = std::sync::Arc::new(lines);
+                    viewer.size = size;
+                }
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
+                    "state.msg.saved_arg0",
+                    &[(
+                        "arg0",
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path_label(&path))),
+                    )],
+                ));
+                self.notify_lsp_saved();
+                self.run_after_save();
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
+                    "state.msg.save_failed_err",
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
+                ));
             }
         }
     }
@@ -422,7 +479,11 @@ impl State {
             (EditPrompt::Conflict, PromptChoice::Compare) => {
                 self.compare_editor_with_disk();
             }
-            (EditPrompt::Conflict, PromptChoice::Overwrite) => {
+            (EditPrompt::NoSafetyCopy, PromptChoice::Overwrite) => {
+                self.code.tools.prompt = None;
+                self.save_without_safety_copy();
+            }
+            (EditPrompt::Conflict | EditPrompt::ReadOnly, PromptChoice::Overwrite) => {
                 self.code.tools.prompt = None;
                 self.save_editor(true);
             }

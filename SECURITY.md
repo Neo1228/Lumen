@@ -61,17 +61,49 @@ The full model is in [docs/architecture/security.md](docs/architecture/security.
 - HTTP, file, and child-process reads are bounded.
 - Agent processes and terminals inherit your environment, your provider keys included, but not Lumen's own credentials. The terminal daemon's process gets only the variables it needs to run.
 - A terminal shell may set such a variable again from its startup files: a `LUMEN_GITEA_TOKEN` exported in your profile is there in a login shell (the macOS default), and elsewhere if the shell's own rc file exports it; one that only the app's environment had is not.
-- Third-party GitHub Actions are pinned to full commit SHAs; `actions/*` and `github/*` are followed by major tag. Dependabot waits before proposing a new release, except for security updates. CodeQL scans Rust and the workflows weekly.
+- Every GitHub Action is pinned to a full commit SHA. Dependabot waits before proposing a new release, except for security updates. CodeQL scans Rust and the workflows weekly.
 - Built-in tool shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and `.git` write protection outside `Full`.
 - `lumen ask` defaults to `--approvals deny`.
 - Remote SSH REPL exposes an allowlist and refuses `!cmd` or arbitrary shell commands.
+
+## Orchestration: what is and is not protected
+
+Lumen runs command-line agents as your operating-system user. They are not isolated from your files, from Lumen's data folder, or from each other.
+
+Each command agent process gets a short-lived value in its environment that tells Lumen which task it is; the run log keeps only its hash. Where the operating system allows it (macOS and Linux), Lumen also recognises an agent, a provider agent included, by the processes a command descends from. This keeps a cooperating agent from acting as another task or approving its own work by mistake. It is not a secret boundary: other processes running as you can read environment variables, and a hostile program can drop or copy the value or leave its process tree.
+
+A process that drops the value and leaves its agent's process tree is taken for the coordinator, the agent that leads a run. Lumen has no secret for the coordinator, since a program running as you could read it too.
+
+| Such a process cannot | It can |
+| --- | --- |
+| Judge a gate that the plan gives to a person, or accept a held result | Judge the other gates of a task with no live agent |
+| Change who may approve, or review a folder | Start, change and drive runs |
+| Answer a permission request (default settings) | Answer one, if you let coordinators approve permissions |
+
+A gate that the plan gives to a person is therefore never judged by it.
+
+A plan made by an agent may name only agents Lumen knows, and its check commands, like those of tasks an agent adds, run only after a person has seen them and said yes (in the app, at a terminal, or with `--allow-plan-commands`). This does not limit what a working agent runs itself, and the flag is as good as the person or program that passes it. The yes is kept in the run's log in Lumen's data folder, so a program that can write there can also forge it.
+
+Changing what orchestration runs or who may approve, turning a check off, or raising a limit needs a person in the same way (`config --confirm` without a terminal). A program running as you can edit `orchestration/config.json` itself: these rules guard against mistakes and confused agents, not against hostile programs.
+
+Lumen cannot prove that a command typed in a terminal came from a person. An agent with a shell can create a terminal and type into it. Approvals made that way are recorded as "from a terminal, not verified", and `terminal_approvals` turns them off. Approvals made in the app window are recorded as yours, but Lumen cannot stop a program that controls your desktop or edits Lumen's files from imitating them.
+
+Before starting an agent, Lumen shows repository files that can run programs or change agent settings, and holds the task when they change. This list covers known files only. An agent CLI may load others, may change them while it runs, or may have its own trust settings that Lumen does not control. opencode runs repository plugins without asking.
+
+The Git commands of an orchestration run have hooks turned off. Filters and merge drivers configured in the repository's Git configuration can still run.
+
+Text from one agent is labelled as such when another agent reads it. A model may still follow it. No agent message can approve a permission or change a setting.
+
+For work on code you do not trust, use a virtual machine or a separate account.
 
 ## Known limitations
 
 These are known limitations, not hidden:
 
 - Policy path checks are lexical; symlink resolution belongs to the OS sandbox.
-- Remote `authorized_keys` options (`from=`, `command=`) are accepted but not enforced.
+- A remote `authorized_keys` line with an option the server cannot enforce (`from=`, `command=`) is ignored, so that key cannot sign in.
+- On macOS, keys Lumen stores in the Keychain are written with the system's `security` tool. Any program that runs as you outside a sandbox, an agent CLI included, can read them with the same tool, and macOS does not ask. Lumen's command sandbox blocks this. Use keys with a spending limit.
+- The command sandbox is off unless you turn it on. It limits writes, hides credential folders and can cut the network; it does not protect the files of the workspace. In "Ask to leave", editor and agent settings are read-only, but build files (`Makefile`, `package.json`, `build.rs`) stay writable and can carry code that you run later. Its host list trusts the host name a program sends, so a listed host can still receive data. Details: [security model](docs/architecture/security.md#command-sandbox).
 - On a non-loopback bind the companion server serves HTTPS with its own local CA; phones verify the certificate fingerprint when pairing. `--insecure-http` turns this off and `--tls-proxy` leaves TLS to a reverse proxy. See [Companion TLS](docs/architecture/companion-tls.md).
 - Real-device PWA, real TLS proxy, VoiceOver, and Windows/Linux runtime paths are not fully verified.
 - The updater trusts exactly one signing key and has no revocation list: a leaked key cannot be withdrawn from installed copies (see below).

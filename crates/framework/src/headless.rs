@@ -10,6 +10,7 @@ use lumen_ui::{Env, Runtime, Scene};
 use crate::app::AppSpec;
 use crate::input::KeyInput;
 use crate::options::{Options, TreeTarget};
+use crate::script_query::{expect, target_key};
 use crate::{RunError, ScriptError};
 
 pub(crate) fn sync_theme<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) {
@@ -288,8 +289,8 @@ fn text_event<S: 'static>(
             runtime.input_ime(&lumen_input::ImeEvent::Commit(text));
         }
         _ => {
-            let key = field("key", "focus")?;
-            runtime.request_focus(key);
+            let key = target_key(runtime, event, "focus")?;
+            runtime.request_focus(&key);
         }
     }
     Ok(())
@@ -456,17 +457,8 @@ fn context_event<S: 'static>(
     runtime: &mut Runtime<S>,
     event: &serde_json::Value,
 ) -> Result<(), ScriptError> {
-    let key =
-        event
-            .get("key")
-            .and_then(serde_json::Value::as_str)
-            .ok_or(ScriptError::MissingField {
-                event: "context",
-                needs: "a key",
-            })?;
-    let (x, y) = runtime
-        .find(key)
-        .ok_or_else(|| ScriptError::KeyNotFound(key.to_owned()))?;
+    let key = target_key(runtime, event, "context")?;
+    let (x, y) = runtime.find(&key).ok_or(ScriptError::KeyNotFound(key))?;
     runtime.pointer_move(x, y);
     let hit = runtime.hit_at(x, y).and_then(|info| info.key);
     if let Some(on_context) = spec.on_context {
@@ -500,15 +492,8 @@ pub(crate) fn run_script<S: 'static>(
             .unwrap_or_default();
         match kind {
             "click" => {
-                let key = event.get("key").and_then(serde_json::Value::as_str).ok_or(
-                    ScriptError::MissingField {
-                        event: "click",
-                        needs: "a key",
-                    },
-                )?;
-                let (x, y) = runtime
-                    .find(key)
-                    .ok_or_else(|| ScriptError::KeyNotFound(key.to_owned()))?;
+                let key = target_key(runtime, event, "click")?;
+                let (x, y) = runtime.find(&key).ok_or(ScriptError::KeyNotFound(key))?;
                 runtime.pointer_move(x, y);
                 if let Some(on_hover) = spec.on_hover {
                     let hovered = runtime.hovered().map(str::to_owned);
@@ -560,6 +545,11 @@ pub(crate) fn run_script<S: 'static>(
                 sync_theme(spec, runtime);
                 runtime.frame(0.0);
                 pump_ticks(spec, runtime);
+            }
+            // Checks the settled tree, so a script fails where the screen differs.
+            "expect" => {
+                pump_ticks(spec, runtime);
+                expect(runtime, event)?;
             }
             "wait" => {
                 let seconds = event

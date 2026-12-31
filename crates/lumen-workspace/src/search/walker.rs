@@ -1,16 +1,16 @@
-//! In-tree walker: sorted recursive scan respecting `.gitignore`, secret paths, symlinks and the
+//! In-tree walker: sorted recursive scan respecting git's ignore rules, secret paths, symlinks and the
 //! 5 MB file cap. The text search falls back to it without ripgrep; structural search and the
 //! repository map always use it.
 
 use std::fs;
 use std::io::Read;
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ignore::{DirEntry, WalkBuilder};
 use lumen_common::text_encoding::{self, Encoding};
 
-use super::glob::IgnoreRules;
 use super::{
     MAX_FILE_BYTES, Prepared, RawMatch, SearchDone, SearchEngineKind, SearchEvent, SearchMatch,
     build_match, is_secret_component,
@@ -81,21 +81,76 @@ pub(crate) fn run(
 
 /// Call `file` for every searchable file under `root` (only those below `scope`, a
 /// workspace-relative folder or file, when it is not empty), in name order, until it breaks or
-/// `cancel` is set.
+/// `cancel` is set. Ignore rules are git's (`.gitignore`, `.git/info/exclude`,
+/// `core.excludesFile` of the user's git config) plus `.ignore`; symlinks and secret paths are
+/// never entered.
 pub(crate) fn walk(
     root: &Path,
     scope: &str,
     cancel: &AtomicBool,
     file: &mut dyn FnMut(&Path, &str) -> ControlFlow<()>,
 ) {
-    let mut ignores = IgnoreRules::default();
-    read_ignores(&mut ignores, root, "");
-    let mut state = Walk {
-        scope: scope.trim_matches('/'),
-        cancel,
-        file,
+    let repo = root.ancestors().find(|dir| dir.join(".git").exists());
+    let filter = Filter {
+        root: root.to_path_buf(),
+        scope: scope.trim_matches('/').to_owned(),
     };
-    let _ = state.visit_dir(root, "", &ignores, 0);
+    let entries = WalkBuilder::new(root)
+        .hidden(false)
+        .follow_links(false)
+        // Outside a repository `.gitignore` files still count, but none from above the root.
+        .require_git(repo.is_some())
+        .parents(repo.is_some())
+        .current_dir(repo.unwrap_or(root))
+        .max_depth(Some(MAX_DEPTH + 1))
+        .sort_by_file_name(Ord::cmp)
+        .filter_entry(move |entry| filter.enters(entry))
+        .build();
+    for entry in entries.flatten() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        if entry.depth() > 0
+            && entry.file_type().is_some_and(|kind| kind.is_file())
+            && file(entry.path(), &relative(root, entry.path())).is_break()
+        {
+            break;
+        }
+    }
+}
+
+/// What the walk leaves out on top of the ignore rules.
+struct Filter {
+    root: PathBuf,
+    scope: String,
+}
+
+impl Filter {
+    fn enters(&self, entry: &DirEntry) -> bool {
+        let name = entry.file_name().to_string_lossy();
+        if name == ".git" || name == ".jj" || is_secret_component(&name) {
+            return false;
+        }
+        let Some(kind) = entry.file_type().filter(|kind| !kind.is_symlink()) else {
+            return false;
+        };
+        if self.scope.is_empty() {
+            return true;
+        }
+        let rel = relative(&self.root, entry.path());
+        under(&rel, &self.scope) || (kind.is_dir() && under(&self.scope, &rel))
+    }
+}
+
+/// `path` below `root`, `/` separated.
+fn relative(root: &Path, path: &Path) -> String {
+    let parts: Vec<_> = path
+        .strip_prefix(root)
+        .unwrap_or(path)
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect();
+    parts.join("/")
 }
 
 /// The text of a file within the size cap that does not look binary.
@@ -141,76 +196,8 @@ fn plain_text(bytes: Vec<u8>) -> Option<String> {
     })
 }
 
-/// The ignore files ripgrep reads in a directory; `.ignore` wins, so it is read last.
-fn read_ignores(ignores: &mut IgnoreRules, dir: &Path, rel_dir: &str) {
-    for name in [".gitignore", ".ignore"] {
-        if let Ok(content) = fs::read_to_string(dir.join(name)) {
-            ignores.extend(IgnoreRules::parse(&content, rel_dir));
-        }
-    }
-}
-
 /// Whether `path` is `folder` or below it.
 fn under(path: &str, folder: &str) -> bool {
     path.strip_prefix(folder)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
-struct Walk<'a> {
-    scope: &'a str,
-    cancel: &'a AtomicBool,
-    file: &'a mut dyn FnMut(&Path, &str) -> ControlFlow<()>,
-}
-
-impl Walk<'_> {
-    fn visit_dir(
-        &mut self,
-        dir: &Path,
-        rel_dir: &str,
-        inherited: &IgnoreRules,
-        depth: usize,
-    ) -> ControlFlow<()> {
-        if depth > MAX_DEPTH {
-            return ControlFlow::Continue(());
-        }
-        let mut ignores = inherited.clone();
-        if !rel_dir.is_empty() {
-            read_ignores(&mut ignores, dir, rel_dir);
-        }
-        let Ok(read) = fs::read_dir(dir) else {
-            return ControlFlow::Continue(());
-        };
-        let mut entries: Vec<_> = read.flatten().collect();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            if self.cancel.load(Ordering::Relaxed) {
-                return ControlFlow::Break(());
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name == ".git" || name == ".jj" || is_secret_component(&name) {
-                continue;
-            }
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() {
-                continue;
-            }
-            let rel = if rel_dir.is_empty() {
-                name
-            } else {
-                format!("{rel_dir}/{name}")
-            };
-            let inside = self.scope.is_empty() || under(&rel, self.scope);
-            let path = entry.path();
-            if file_type.is_dir() {
-                if (inside || under(self.scope, &rel)) && !ignores.ignored(&rel, true) {
-                    self.visit_dir(&path, &rel, &ignores, depth + 1)?;
-                }
-            } else if file_type.is_file() && inside && !ignores.ignored(&rel, false) {
-                (self.file)(&path, &rel)?;
-            }
-        }
-        ControlFlow::Continue(())
-    }
 }

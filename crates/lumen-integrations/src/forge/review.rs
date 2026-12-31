@@ -1,6 +1,7 @@
 //! Pull request review data from GitHub: changed files (`gh api .../files`, `gh pr diff`), review
 //! threads and reactions (`gh api graphql`), auto-merge and thread actions.
 
+pub(super) use lumen_common::text::str_field as text_of;
 use std::path::Path;
 use std::time::Duration;
 
@@ -128,14 +129,6 @@ pub(super) fn reactions_of(groups: Option<&Value>) -> Vec<Reaction> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-pub(super) fn text_of(value: &Value, key: &str) -> String {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned()
 }
 
 /// Parse the output of the review threads query.

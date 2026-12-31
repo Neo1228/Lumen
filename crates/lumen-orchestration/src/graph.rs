@@ -6,9 +6,19 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::model::{
-    Criterion, Dispatch, DispatchKind, DispatchStatus, GateSpec, Run, RunState, Task, TaskSpec,
-    TaskState,
+    Criterion, Dispatch, DispatchKind, DispatchStatus, GateSpec, Run, RunState, Task, TaskResult,
+    TaskSpec, TaskState, clip,
 };
+
+mod marks;
+mod owed;
+pub(crate) use self::marks::{set_in_process, set_reserved};
+pub use self::owed::{
+    FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS, MAX_DELAY_SECS, MAX_INFRA_FAILURES,
+    MAX_INTERRUPTIONS, WAITING_FOR_ANSWER, fail_task, hold_task, interrupt_task, may_start,
+    retry_delay_secs, waits,
+};
+pub(crate) use self::owed::{clear_holds, park_task};
 
 /// Why an attempt ended and what should happen next.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -167,6 +177,7 @@ pub fn task_from_spec(
         deps: spec.deps.iter().map(|dep| dep.trim().to_owned()).collect(),
         agent: spec.agent.trim().to_owned(),
         gates: spec.gates.clone(),
+        command_origin: crate::model::CommandOrigin::default(),
         gate_index: 0,
         max_retries: spec
             .max_retries
@@ -184,6 +195,19 @@ pub fn task_from_spec(
         dispatches: Vec::new(),
         order,
         retried: false,
+        gate_run: None,
+        blocked: None,
+        flaky: false,
+        start_commit: None,
+        result: None,
+        conflicts: Vec::new(),
+        resolve_conflicts: false,
+        mail_relaunches: 0,
+        cap_stops: 0,
+        feedback: None,
+        not_before: None,
+        infra_failures: 0,
+        interruptions: 0,
     }
 }
 
@@ -193,9 +217,10 @@ const DEPENDENCY_FAILED: &str = "dependency failed";
 /// Move Pending tasks whose dependencies are all Passed to Ready; cancel tasks with a failed or
 /// cancelled dependency. Returns the ids that changed.
 pub fn refresh_ready(run: &mut Run) -> Vec<String> {
-    let mut states: HashMap<String, TaskState> = HashMap::new();
+    let mut states: HashMap<String, (TaskState, Option<String>)> = HashMap::new();
     for task in &run.tasks {
-        states.insert(task.id.clone(), task.state);
+        let held = task.result.as_ref().and_then(TaskResult::holds);
+        states.insert(task.id.clone(), (task.state, held));
     }
     let mut changed = Vec::new();
     for task in &mut run.tasks {
@@ -204,11 +229,19 @@ pub fn refresh_ready(run: &mut Run) -> Vec<String> {
         }
         let mut blocked = false;
         let mut waiting = false;
+        let mut held = None;
         for dep in &task.deps {
-            match states.get(dep).copied().unwrap_or(TaskState::Failed) {
-                TaskState::Passed => {}
-                TaskState::Failed | TaskState::Cancelled => blocked = true,
-                _ => waiting = true,
+            match states.get(dep) {
+                Some((TaskState::Passed, None)) => {}
+                Some((TaskState::Passed, Some(why))) => {
+                    waiting = true;
+                    held = Some(format!(
+                        "waits for you to accept the result of {dep} ({why}): \
+                         gate --task {dep} --approve"
+                    ));
+                }
+                None | Some((TaskState::Failed | TaskState::Cancelled, _)) => blocked = true,
+                Some(_) => waiting = true,
             }
         }
         if blocked {
@@ -217,6 +250,10 @@ pub fn refresh_ready(run: &mut Run) -> Vec<String> {
             changed.push(task.id.clone());
         } else if !waiting {
             task.state = TaskState::Ready;
+            task.error = None;
+            changed.push(task.id.clone());
+        } else if held.is_some() && task.error != held {
+            task.error = held;
             changed.push(task.id.clone());
         }
     }
@@ -228,10 +265,11 @@ pub fn next_ready(run: &Run, free_slots: usize) -> Vec<String> {
     if free_slots == 0 {
         return Vec::new();
     }
+    let now = crate::store::now_secs();
     let mut ready: Vec<&Task> = run
         .tasks
         .iter()
-        .filter(|task| task.state == TaskState::Ready)
+        .filter(|task| task.state == TaskState::Ready && may_start(run, task, now))
         .collect();
     ready.sort_by_key(|task| (task.order, task.id.as_str()));
     ready
@@ -241,12 +279,13 @@ pub fn next_ready(run: &Run, free_slots: usize) -> Vec<String> {
         .collect()
 }
 
-/// Free concurrency slots: `max_concurrent` minus active tasks.
+/// Free concurrency slots: `max_concurrent` minus the tasks that are at work.
 pub fn free_slots(run: &Run, max_concurrent: u32) -> usize {
+    let now = crate::store::now_secs();
     let active = run
         .tasks
         .iter()
-        .filter(|task| task.state.is_active() && !task.waits_for_person())
+        .filter(|task| task.state.is_active() && !task.waits_for_person() && !waits(task, now))
         .count();
     usize::try_from(max_concurrent)
         .unwrap_or(usize::MAX)
@@ -269,6 +308,8 @@ pub fn start_dispatch(
     now: u64,
 ) -> Option<Dispatch> {
     let task = run.task_mut(task_id)?;
+    task.blocked = None;
+    task.not_before = None;
     if kind == DispatchKind::Worker {
         task.state = TaskState::Running;
         task.attempts = task.attempts.saturating_add(1);
@@ -294,10 +335,49 @@ pub fn start_dispatch(
         finished_at: None,
         exit_code: None,
         pid: None,
+        pid_started: None,
+        key_hash: None,
+        in_process: false,
+        asked: None,
+        quit: false,
+        usage: None,
+        reserved_microusd: 0,
+        mail: Vec::new(),
+        session: None,
+        uncapped: false,
+        heard_at: None,
+        driver: None,
+        host: lumen_common::proc::machine_id().to_owned(),
         result: None,
     };
     task.dispatches.push(dispatch.clone());
     Some(dispatch)
+}
+
+/// Start another process for the attempt of `dispatch_id`, which ends as exited: every process
+/// is its own dispatch.
+pub(crate) fn relaunch_dispatch(run: &mut Run, task_id: &str, next_id: &str, now: u64) -> bool {
+    let Some(task) = run.task_mut(task_id) else {
+        return false;
+    };
+    let Some(dispatch) = task.active_dispatch_mut() else {
+        return false;
+    };
+    let mut next = dispatch.clone();
+    dispatch.status = DispatchStatus::Exited;
+    dispatch.finished_at = Some(now);
+    next_id.clone_into(&mut next.id);
+    next.started_at = now;
+    next.pid = None;
+    next.pid_started = None;
+    next.key_hash = None;
+    next.in_process = false;
+    next.asked = None;
+    next.driver = None;
+    next.quit = false;
+    lumen_common::proc::machine_id().clone_into(&mut next.host);
+    task.dispatches.push(next);
+    true
 }
 
 /// Record that a dispatch finished with an exit outcome (called by the driver before the task
@@ -363,6 +443,10 @@ pub fn complete_worker(
         // A duplicate report for a task that already finished is ignored.
         return Outcome::Idle;
     }
+    // The agent answered: whatever failed before was not lasting.
+    task.infra_failures = 0;
+    task.not_before = None;
+    task.blocked = None;
     let final_status = if ok {
         DispatchStatus::Done
     } else {
@@ -385,6 +469,7 @@ pub fn complete_worker(
             .filter(|text| !text.trim().is_empty())
             .unwrap_or_else(|| "worker reported failure".to_owned());
         task.error = Some(crate::model::truncate(&reason, 400));
+        task.feedback = Some(clip(&reason, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS));
         return fail_attempt(task);
     }
     if let Some(text) = summary {
@@ -416,15 +501,27 @@ pub fn complete_gate(
         };
         dispatch.finished_at.get_or_insert(now);
     }
-    if let Some(text) = output {
-        task.gate_output = Some(crate::model::truncate(&text, 4_000));
+    task.infra_failures = 0;
+    task.not_before = None;
+    task.blocked = None;
+    if let Some(text) = &output {
+        task.gate_output = Some(clip(text, 1_000, 3_000));
     }
     if !passed {
         let label = task
             .gates
             .get(task.gate_index as usize)
             .map_or("gate", GateSpec::label);
-        task.error = Some(format!("{label} gate failed"));
+        let why = format!("{label} gate failed");
+        task.feedback = Some(format!(
+            "{why}\n{}",
+            clip(
+                output.as_deref().unwrap_or_default(),
+                FEEDBACK_HEAD_CHARS,
+                FEEDBACK_TAIL_CHARS
+            )
+        ));
+        task.error = Some(why);
         return fail_attempt(task);
     }
     task.gate_index = task.gate_index.saturating_add(1);
@@ -451,6 +548,7 @@ fn advance_gates(task: &mut Task) -> Outcome {
     } else {
         task.state = TaskState::Passed;
         task.error = None;
+        task.feedback = None;
         Outcome::Passed
     }
 }
@@ -506,6 +604,16 @@ pub fn refresh_run_state(run: &mut Run) -> RunState {
 /// The task is unknown, has not ended without passing, or depends on a task that still has not.
 pub fn retry_task(run: &mut Run, task_id: &str) -> Result<Vec<String>, String> {
     let ended = |state: TaskState| matches!(state, TaskState::Failed | TaskState::Cancelled);
+    if let Some(task) = run.task_mut(task_id)
+        && !ended(task.state)
+        && (task.blocked.is_some() || task.not_before.is_some())
+    {
+        // A person lifts what held it; what is done stays. Asking again for a task whose
+        // dependencies conflict asks its agent to resolve them.
+        task.resolve_conflicts |= !task.conflicts.is_empty();
+        clear_holds(task);
+        return Ok(vec![task_id.to_owned()]);
+    }
     let task = run
         .task(task_id)
         .ok_or_else(|| format!("unknown task '{task_id}'"))?;
@@ -569,6 +677,8 @@ fn reopen(task: &mut Task) {
     task.summary = None;
     task.gate_output = None;
     task.criteria.clear();
+    task.mail_relaunches = 0;
+    clear_holds(task);
 }
 
 /// Active tasks whose dispatch exceeded the task timeout.
@@ -587,29 +697,51 @@ pub fn expired(run: &Run, now: u64) -> Vec<String> {
     out
 }
 
-/// Restart recovery: a task left Running, Verifying or Review has no live process after a
-/// restart. Interrupt its dispatch, refund the attempt and put it back to Ready so the driver
-/// can dispatch it again. Returns the requeued task ids.
+/// A person resumes a run: what held a task is lifted, a worker whose process is gone is put
+/// back to Ready with its attempt, and a lost reviewer is closed so that it is asked again. Work
+/// that waits at a gate is never done again. Returns the ids that changed.
 pub fn recover(run: &mut Run, now: u64) -> Vec<String> {
-    let mut requeued = Vec::new();
+    recover_where(run, now, |_| true)
+}
+
+/// [`recover`] for the tasks `chosen` picks.
+pub(crate) fn recover_where(
+    run: &mut Run,
+    now: u64,
+    chosen: impl Fn(&Task) -> bool,
+) -> Vec<String> {
+    let mut changed = Vec::new();
     for task in &mut run.tasks {
-        if !task.state.is_active() || task.waits_for_person() {
+        // A question stays open over a resume: its answer lifts the wait.
+        let asking = task.active_dispatch().is_none()
+            && task
+                .blocked
+                .as_ref()
+                .is_some_and(|blocked| blocked.reason == WAITING_FOR_ANSWER);
+        if task.state.is_terminal() || asking || !chosen(task) {
             continue;
         }
+        let held = task.blocked.is_some() || task.not_before.is_some() || task.gate_run.is_some();
+        clear_holds(task);
+        let running = task.active_dispatch().is_some();
         if let Some(dispatch) = task.active_dispatch_mut() {
             dispatch.status = DispatchStatus::Interrupted;
             dispatch.finished_at = Some(now);
         }
-        task.state = TaskState::Ready;
-        task.gate_index = 0;
-        task.attempts = task.attempts.saturating_sub(1);
-        task.error = Some("interrupted by restart".to_owned());
-        requeued.push(task.id.clone());
+        if task.state == TaskState::Running {
+            task.state = TaskState::Ready;
+            task.gate_index = 0;
+            task.attempts = task.attempts.saturating_sub(1);
+            task.error = Some("interrupted by restart".to_owned());
+        }
+        if held || running {
+            changed.push(task.id.clone());
+        }
     }
-    if !requeued.is_empty() {
+    if !changed.is_empty() {
         refresh_run_state(run);
     }
-    requeued
+    changed
 }
 
 /// Cancel a whole run: every unfinished task becomes Cancelled.

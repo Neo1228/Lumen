@@ -81,7 +81,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (0600 in a 0700 directory) |
 | `design-annotations.json` | JSON | Design annotations keyed by workspace |
 | `browser-screenshots/` | Directory | Clipboard screenshots with generated names |
-| `command-sandbox.json` | JSON | The command sandbox level: `off`, `workspace` or `offline` |
+| `command-sandbox.json` | JSON | The command sandbox: `level` (`off`, `workspace` or `offline`), `ask` (`leave`) and `hosts` |
 
 `LUMEN_HOME` overrides the data directory. The complete lookup order is in [Configuration and data directories](../getting-started/configuration.md).
 
@@ -629,7 +629,7 @@ Destinations: file export (`<data dir>/exports/shares/*.lumenshare`, 0600), comp
 
 | Path under the data directory | Contents | Mode |
 | --- | --- | --- |
-| `updates.json` | `releases_url`, `channel` (`stable`/`beta`), `mode` (`off`/`notify`/`download`), `delay_days`, `public_key` (ignored when the build embeds a release key), `allow_unsigned` (default false), `last_check` | atomic |
+| `updates.json` | `releases_url`, `channel` (`stable`/`beta`), `mode` (`off`/`notify`/`download`), `delay_days`, `public_key` (ignored when the build embeds a release key), `allow_unsigned` (default false; ignored when the build embeds a release key), `last_check` | atomic |
 | `updates/downloads/`, `updates/staging/<version>/` | Resumable `.part` downloads and the unpacked verified version | 0700 dir |
 | `updates/backup/`, `updates/backup.json` | The previous install kept for rollback and its version | 0700 dir |
 | `updates/pending.json`, `updates/result.txt`, `updates/helper.sh` or `helper.ps1` | Install record, the helper's outcome, the helper script | 0600 / 0700 |

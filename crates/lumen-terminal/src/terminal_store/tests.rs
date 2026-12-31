@@ -172,17 +172,22 @@ fn saved_store_is_owner_readable_only() {
 }
 
 #[test]
-fn corrupt_store_is_preserved_once_before_the_next_save_overwrites_it() {
+fn each_corrupt_store_is_preserved_before_the_next_save_overwrites_it() {
     let dir = temp_dir("corrupt-copy");
     let path = store_path(&dir);
     assert!(fs::write(&path, "{broken").is_ok());
     assert!(load(&dir).snapshots.is_empty());
     let copy = lumen_core::fsutil::corrupt_copy_path(&path);
     assert_eq!(fs::read_to_string(&copy).ok().as_deref(), Some("{broken"));
-    // The first copy wins: a later, different corrupt file does not replace it.
+    // A later, different corrupt file gets a copy of its own; the older one moves back.
     assert!(fs::write(&path, "{other").is_ok());
     assert!(load(&dir).snapshots.is_empty());
-    assert_eq!(fs::read_to_string(&copy).ok().as_deref(), Some("{broken"));
+    assert_eq!(fs::read_to_string(&copy).ok().as_deref(), Some("{other"));
+    let older = path.with_file_name(format!(
+        "{}.1",
+        copy.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    assert_eq!(fs::read_to_string(older).ok().as_deref(), Some("{broken"));
     // A missing file is not corruption.
     let _ = fs::remove_dir_all(&dir);
     let empty = temp_dir("no-corrupt-copy");

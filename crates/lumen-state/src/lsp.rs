@@ -172,6 +172,7 @@ impl State {
 
     /// Drop the running session off the UI thread (shutdown waits for the process).
     pub(crate) fn lsp_stop_session(&mut self) {
+        self.drop_format_wait();
         if let Some(session) = self.code.tools.lsp.take() {
             std::thread::spawn(move || drop(session));
         }
@@ -179,7 +180,6 @@ impl State {
         self.code.tools.lsp_load.reset();
         self.clear_lsp_popups();
         self.lsp_clear_decor();
-        self.code.tools.lsp_format_wait = None;
     }
 
     /// Close the editor's document on the server (the editor is going away).

@@ -1,6 +1,7 @@
 //! Cards over the browser pane: the Design Mode note and the confirmation before deleting
 //! browser data.
 
+use crate::view::widgets::fitted_line;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use lumen_framework::Image;
 use crate::state::{BrowserClearKind, DESIGN_NOTE_KEY, DesignPick};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::Elevation;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_3XL, SPACE_MD, SPACE_XL, fg_text, muted, over,
@@ -61,8 +62,7 @@ fn button(state: &State, key: &str, label: &str, primary: bool) -> El {
 }
 
 fn line(text: &str, size: f32, color: Color, width: f32) -> El {
-    El::text(fit_text(text, size, width, false), size, color)
-        .size(Size::Fixed(width), Size::Fixed((size + 6.0).round()))
+    fitted_line(text, size, color, width, (size + 6.0).round())
 }
 
 /// The note card for the picked element, along the bottom of the pane `(x, y, w, h)`.

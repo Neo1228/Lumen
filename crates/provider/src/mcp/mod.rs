@@ -27,6 +27,7 @@
 
 mod api;
 mod auth;
+mod catalog;
 mod client;
 mod config;
 mod content;
@@ -43,6 +44,7 @@ mod pins;
 mod proxy;
 mod redact;
 mod session;
+mod skills;
 mod summary;
 
 #[cfg(test)]

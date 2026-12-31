@@ -177,9 +177,165 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
                     muted(),
                 )),
         ));
+    let filter_h = 36.0;
+    let filter_row = tree_filter_row(state, (width, filter_h), key_prefix);
+    let list_h = (height - 32.0 - 1.0 - filter_h).max(0.0);
+    let mut list = col().size(Size::Fixed(width), Size::Fixed(list_h)).clip();
+    let mut y = 0.0_f32;
+    for (count_shown, item) in rows.iter().enumerate() {
+        if y + TREE_ROW_H > list_h + TREE_ROW_H || count_shown > 200 {
+            break;
+        }
+        list = list.child(tree_row(state, item, width, key_prefix));
+        y += TREE_ROW_H;
+    }
+    col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .clip()
+        .child(header)
+        .child(hairline(divider(), 1.0))
+        .child(filter_row)
+        .child(list)
+}
+
+/// One folder or file of the tree.
+fn tree_row(state: &State, item: &PrTreeRow, width: f32, key_prefix: &str) -> El {
+    match item {
+        PrTreeRow::Dir {
+            depth,
+            name,
+            path,
+            count,
+            collapsed,
+        } => {
+            let key = format!("{key_prefix}pr.tree.dir.{path}");
+            let hovered = is_hovered(state, &key);
+            let dir_path = path.clone();
+            let row_h = TREE_ROW_H;
+            let indent = 8.0 + *depth as f32 * 12.0;
+            let name_budget = (width - indent - 14.0 - 4.0 - 12.0 - 16.0 - 8.0).max(20.0);
+            let shown = fit_text(name, FS_SMALL, name_budget, false);
+            let count_text = count.to_string();
+            let count_w = text_width(&count_text, FS_MICRO, false).ceil() + 1.0;
+
+            crate::view::widgets::press::Pressable::new(key, path.clone())
+                .rest(if hovered {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .checked(!*collapsed)
+                        .size(Size::Fixed(width), Size::Fixed(row_h))
+                        .padding(edges(indent, 0.0, SPACE_XL, 0.0))
+                        .gap(SPACE_XS)
+                        .align(Align::Center)
+                        .child(El::icon(
+                            icons::svg(if *collapsed {
+                                AppIcon::ChevronRight
+                            } else {
+                                AppIcon::ChevronDown
+                            }),
+                            ICON_SM,
+                            muted(),
+                        ))
+                        .child(El::icon(icons::svg(AppIcon::Folder), ICON_MD, muted()))
+                        .child(fixed_label(&shown, FS_SMALL, fg_text(), 16.0))
+                        .child(spacer())
+                        .child(
+                            El::text(count_text, FS_MICRO, muted())
+                                .size(Size::Fixed(count_w), Size::Fixed(14.0)),
+                        ),
+                    move |s: &mut State| s.pr_toggle_dir(&dir_path),
+                )
+        }
+        PrTreeRow::File {
+            depth,
+            name,
+            dir,
+            index,
+        } => {
+            let fle = &state.forge_pr().files.files[*index].file;
+            let _ = dir;
+            let key = format!("{key_prefix}pr.tree.file.{index}");
+            let hovered = is_hovered(state, &key);
+            let color = git_color(status_kind(&fle.status));
+            let indent = 8.0 + *depth as f32 * 12.0 + 16.0;
+            let row_h = TREE_ROW_H;
+            let letter = status_letter(&fle.status).to_string();
+            let letter_w = 14.0;
+            let full_dir = fle.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+            let hint_w = if full_dir.is_empty() {
+                0.0
+            } else {
+                text_width(full_dir, FS_TINY, false).min(76.0).ceil() + 1.0
+            };
+            let name_budget = (width
+                - indent
+                - 14.0
+                - 4.0
+                - if full_dir.is_empty() {
+                    0.0
+                } else {
+                    6.0 + hint_w
+                }
+                - letter_w
+                - 16.0)
+                .max(16.0);
+            let shown = fit_text(name, FS_SMALL, name_budget, false);
+            let shown_w = text_width(&shown, FS_SMALL, false).ceil() + 1.0;
+            let idx = *index;
+            let mut row_el = crate::view::widgets::press::Pressable::new(key, fle.path.clone())
+                .rest(if hovered {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(width), Size::Fixed(row_h))
+                        .padding(edges(indent, 0.0, SPACE_XL, 0.0))
+                        .gap(SPACE_XS)
+                        .align(Align::Center)
+                        .child(El::icon(
+                            icons::svg(pr_file_icon(&fle.path)),
+                            ICON_MD,
+                            color,
+                        ))
+                        .child(
+                            El::text(shown, FS_SMALL, fg_text())
+                                .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                        ),
+                    move |s: &mut State| s.pr_toggle_file(idx),
+                );
+            if !full_dir.is_empty() && hint_w > 8.0 {
+                let hint = fit_text(full_dir, FS_TINY, hint_w - 1.0, false);
+                let hw = text_width(&hint, FS_TINY, false).ceil() + 1.0;
+                row_el = row_el.child(
+                    El::text(hint, FS_TINY, muted()).size(Size::Fixed(hw), Size::Fixed(16.0)),
+                );
+            }
+            row_el = row_el.child(spacer()).child(
+                row()
+                    .size(Size::Fixed(letter_w), Size::Fixed(row_h))
+                    .center()
+                    .child(
+                        El::text(letter, FS_MICRO, color)
+                            .bold()
+                            .size(Size::Fixed(10.0), Size::Fixed(14.0)),
+                    ),
+            );
+            row_el
+        }
+    }
+}
+
+/// The file name filter and its clear button.
+fn tree_filter_row(state: &State, (width, filter_h): (f32, f32), key_prefix: &str) -> El {
+    let files = &state.forge_pr().files;
     // Filter row.
     let focus = files.filter_focus;
-    let filter_h = 36.0;
     let clear_w = if files.query.is_empty() {
         0.0
     } else {
@@ -238,157 +394,12 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
         )
         .border(divider(), 1.0)
     });
-    let filter_row = row()
+
+    row()
         .size(Size::Fixed(width), Size::Fixed(filter_h))
         .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(field)
-        .children(clear);
-    let list_h = (height - 32.0 - 1.0 - filter_h).max(0.0);
-    let mut list = col().size(Size::Fixed(width), Size::Fixed(list_h)).clip();
-    let mut y = 0.0_f32;
-    for (count_shown, item) in rows.iter().enumerate() {
-        if y + TREE_ROW_H > list_h + TREE_ROW_H || count_shown > 200 {
-            break;
-        }
-        match item {
-            PrTreeRow::Dir {
-                depth,
-                name,
-                path,
-                count,
-                collapsed,
-            } => {
-                let key = format!("{key_prefix}pr.tree.dir.{path}");
-                let hovered = is_hovered(state, &key);
-                let dir_path = path.clone();
-                let row_h = TREE_ROW_H;
-                let indent = 8.0 + *depth as f32 * 12.0;
-                let name_budget = (width - indent - 14.0 - 4.0 - 12.0 - 16.0 - 8.0).max(20.0);
-                let shown = fit_text(name, FS_SMALL, name_budget, false);
-                let count_text = count.to_string();
-                let count_w = text_width(&count_text, FS_MICRO, false).ceil() + 1.0;
-                list = list.child(
-                    crate::view::widgets::press::Pressable::new(key, path.clone())
-                        .rest(if hovered {
-                            t().accent
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .build(
-                            row()
-                                .checked(!*collapsed)
-                                .size(Size::Fixed(width), Size::Fixed(row_h))
-                                .padding(edges(indent, 0.0, SPACE_XL, 0.0))
-                                .gap(SPACE_XS)
-                                .align(Align::Center)
-                                .child(El::icon(
-                                    icons::svg(if *collapsed {
-                                        AppIcon::ChevronRight
-                                    } else {
-                                        AppIcon::ChevronDown
-                                    }),
-                                    ICON_SM,
-                                    muted(),
-                                ))
-                                .child(El::icon(icons::svg(AppIcon::Folder), ICON_MD, muted()))
-                                .child(fixed_label(&shown, FS_SMALL, fg_text(), 16.0))
-                                .child(spacer())
-                                .child(
-                                    El::text(count_text, FS_MICRO, muted())
-                                        .size(Size::Fixed(count_w), Size::Fixed(14.0)),
-                                ),
-                            move |s: &mut State| s.pr_toggle_dir(&dir_path),
-                        ),
-                );
-            }
-            PrTreeRow::File {
-                depth,
-                name,
-                dir,
-                index,
-            } => {
-                let fle = &state.forge_pr().files.files[*index].file;
-                let _ = dir;
-                let key = format!("{key_prefix}pr.tree.file.{index}");
-                let hovered = is_hovered(state, &key);
-                let color = git_color(status_kind(&fle.status));
-                let indent = 8.0 + *depth as f32 * 12.0 + 16.0;
-                let row_h = TREE_ROW_H;
-                let letter = status_letter(&fle.status).to_string();
-                let letter_w = 14.0;
-                let full_dir = fle.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-                let hint_w = if full_dir.is_empty() {
-                    0.0
-                } else {
-                    text_width(full_dir, FS_TINY, false).min(76.0).ceil() + 1.0
-                };
-                let name_budget = (width
-                    - indent
-                    - 14.0
-                    - 4.0
-                    - if full_dir.is_empty() {
-                        0.0
-                    } else {
-                        6.0 + hint_w
-                    }
-                    - letter_w
-                    - 16.0)
-                    .max(16.0);
-                let shown = fit_text(name, FS_SMALL, name_budget, false);
-                let shown_w = text_width(&shown, FS_SMALL, false).ceil() + 1.0;
-                let idx = *index;
-                let mut row_el = crate::view::widgets::press::Pressable::new(key, fle.path.clone())
-                    .rest(if hovered {
-                        t().accent
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .build(
-                        row()
-                            .size(Size::Fixed(width), Size::Fixed(row_h))
-                            .padding(edges(indent, 0.0, SPACE_XL, 0.0))
-                            .gap(SPACE_XS)
-                            .align(Align::Center)
-                            .child(El::icon(
-                                icons::svg(pr_file_icon(&fle.path)),
-                                ICON_MD,
-                                color,
-                            ))
-                            .child(
-                                El::text(shown, FS_SMALL, fg_text())
-                                    .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
-                            ),
-                        move |s: &mut State| s.pr_toggle_file(idx),
-                    );
-                if !full_dir.is_empty() && hint_w > 8.0 {
-                    let hint = fit_text(full_dir, FS_TINY, hint_w - 1.0, false);
-                    let hw = text_width(&hint, FS_TINY, false).ceil() + 1.0;
-                    row_el = row_el.child(
-                        El::text(hint, FS_TINY, muted()).size(Size::Fixed(hw), Size::Fixed(16.0)),
-                    );
-                }
-                row_el = row_el.child(spacer()).child(
-                    row()
-                        .size(Size::Fixed(letter_w), Size::Fixed(row_h))
-                        .center()
-                        .child(
-                            El::text(letter, FS_MICRO, color)
-                                .bold()
-                                .size(Size::Fixed(10.0), Size::Fixed(14.0)),
-                        ),
-                );
-                list = list.child(row_el);
-            }
-        }
-        y += TREE_ROW_H;
-    }
-    col()
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .clip()
-        .child(header)
-        .child(hairline(divider(), 1.0))
-        .child(filter_row)
-        .child(list)
+        .children(clear)
 }

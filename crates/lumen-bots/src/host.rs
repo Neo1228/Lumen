@@ -841,7 +841,7 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
             } else {
                 replier.say(&text);
             }
-            chatlog::append(&log, &prompt, &text, lumen_core::timeutil::now_secs());
+            chatlog::record_reply(hub, &bot.id, &log, &prompt, &text);
             hub.note(&bot.id, EventKind::Replied, clip(&text, 80));
         }
         Err(_) if cancel.load(Ordering::SeqCst) => {

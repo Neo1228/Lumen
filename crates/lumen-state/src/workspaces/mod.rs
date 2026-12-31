@@ -18,7 +18,7 @@ pub(crate) use lineage::is_project_root;
 mod auto_archive;
 mod link;
 pub use self::link::linked_branch_name;
-mod list;
+pub(crate) mod list;
 mod menu;
 mod new_tab;
 pub(crate) mod port_forward;

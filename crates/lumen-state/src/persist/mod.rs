@@ -14,16 +14,20 @@ pub(crate) mod cold;
 mod companion_tests;
 #[cfg(test)]
 mod edge_tests;
+#[cfg(test)]
+mod future_tests;
 mod journal;
 mod log;
 mod read;
 mod save;
+mod shared;
 mod store;
 mod writer;
 mod ws_state;
 
+use lumen_core::fsutil::SharedFile;
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -101,6 +105,12 @@ pub(super) struct SessionSync {
     pub(super) read: Option<ExternalRead>,
     /// What `read` runs (replaced by tests with a gated reader).
     pub(super) reader: fn(&Path) -> Option<Persisted>,
+    /// The fields windows share, as the store last held them.
+    shared: shared::SharedFields,
+    /// Those of the write in flight.
+    writing_shared: Option<shared::SharedFields>,
+    /// Recent folders only another window has opened; that window offers them to phones.
+    pub(crate) adopted_recent: HashSet<String>,
 }
 
 impl Default for SessionSync {
@@ -111,6 +121,9 @@ impl Default for SessionSync {
             last_poll: None,
             read: None,
             reader: read_persisted,
+            shared: shared::SharedFields::default(),
+            writing_shared: None,
+            adopted_recent: HashSet::new(),
         }
     }
 }
@@ -129,9 +142,29 @@ pub(super) struct ExternalRead {
     base: StoreStamp,
 }
 
-/// Largest session store or log read into memory. A bigger file (a runaway writer, a hostile
-/// replacement) is treated as damaged instead of being pulled into RAM.
-pub(crate) const MAX_STORE_BYTES: u64 = 256 * 1024 * 1024;
+/// The size a session store is comfortable at. A larger one still loads; General settings'
+/// history notice asks the person to delete chats at about three quarters of it.
+const SENSIBLE_STORE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Guard against a runaway file (a broken writer, a hostile replacement): a session store or log
+/// past this is never read into memory. Far above [`SENSIBLE_STORE_BYTES`], so a history Lumen
+/// wrote itself is not set aside for having grown.
+pub(crate) const MAX_STORE_BYTES: u64 = 8 * SENSIBLE_STORE_BYTES;
+
+#[cfg(test)]
+thread_local! {
+    /// Stands in for [`SENSIBLE_STORE_BYTES`], so size tests stay small.
+    pub(crate) static TEST_SENSIBLE_BYTES: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// [`MAX_STORE_BYTES`], scaled down by a test that set [`TEST_SENSIBLE_BYTES`].
+pub(crate) fn store_guard_bytes() -> u64 {
+    #[cfg(test)]
+    if let Some(sensible) = TEST_SENSIBLE_BYTES.get() {
+        return sensible * (MAX_STORE_BYTES / SENSIBLE_STORE_BYTES);
+    }
+    MAX_STORE_BYTES
+}
 
 /// Why [`read_capped_at`] returned nothing.
 #[derive(Debug)]
@@ -227,15 +260,18 @@ impl State {
 
     pub(super) fn load(&mut self) -> bool {
         self.sweep_stale_temps();
+        // Before anything is parsed: what follows may fail on what a newer build wrote.
+        self.keep_newer_store();
         let persisted = match parse_persisted(&self.store.path) {
             Ok(persisted) => persisted,
-            Err(LoadFailure::Unreadable) => return self.load_log_fallback(false),
+            Err(LoadFailure::Missing) => return self.load_log_fallback(false),
+            Err(LoadFailure::Unreadable) => return self.load_without_store(),
             // Too large to trust: set it aside like any damaged store.
             Err(failure) => {
                 if let LoadFailure::TooLarge(size) = failure {
                     self.host.note(lumen_i18n::tr_with(
                         "korean.msg.the_session_store_is_mib_past_the_mib_lu",
-                        &[("a1", &(size >> 20)), ("a2", &(MAX_STORE_BYTES >> 20))],
+                        &[("a1", &(size >> 20)), ("a2", &(store_guard_bytes() >> 20))],
                     ));
                 }
                 let aside = quarantine(&self.store.path);
@@ -265,20 +301,6 @@ impl State {
                 return false;
             }
         };
-        if persisted.version > PERSIST_VERSION {
-            // Written by a newer build: keep an untouched copy before the first overwrite.
-            let backup = self
-                .store
-                .path
-                .with_extension(format!("json.v{}.bak", persisted.version));
-            if !backup.exists() {
-                let _ = fs::copy(&self.store.path, &backup);
-            }
-            self.status = StatusMessage::info(lumen_i18n::tr_with(
-                "korean.msg.store_was_written_by_a_newer_lumen_v_bac",
-                &[("version", &persisted.version), ("path", &backup.display())],
-            ));
-        }
         let loaded = self.apply_persisted(persisted);
         if loaded {
             self.seed_store_cache();
@@ -286,13 +308,46 @@ impl State {
         loaded
     }
 
+    /// Keep an untouched copy of a store a newer build wrote, before the first overwrite.
+    fn keep_newer_store(&mut self) {
+        let Some(version) = stored_version(&self.store.path).filter(|v| *v > PERSIST_VERSION)
+        else {
+            return;
+        };
+        let backup = self
+            .store
+            .path
+            .with_extension(format!("json.v{version}.bak"));
+        if !backup.exists() {
+            let _ = fs::copy(&self.store.path, &backup);
+        }
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
+            "korean.msg.store_was_written_by_a_newer_lumen_v_bac",
+            &[("version", &version), ("path", &backup.display())],
+        ));
+    }
+
+    /// The store is there but cannot be read: neither it nor the log is replaced until a later
+    /// start reads it.
+    fn load_without_store(&mut self) -> bool {
+        lumen_core::fsutil::hold(&self.store.path);
+        lumen_core::fsutil::hold(&self.store.log_path);
+        let note = lumen_i18n::tr_with(
+            "state.store.unreadable",
+            &[("path", &self.store.path.display())],
+        );
+        self.status = StatusMessage::error(note.clone());
+        self.host.note(note);
+        self.load_log_fallback(false)
+    }
+
     fn load_log_fallback(&mut self, corrupt: bool) -> bool {
         let rotated = PathBuf::from(format!("{}.1", self.store.log_path.display()));
         let paths = [self.store.log_path.clone(), rotated];
         // Newest lines first, read backwards: a log of tens of MiB costs what its last
-        // checkpoint and the deltas after it cost, and a line past the store cap is skipped
-        // without being held.
-        let max_line = usize::try_from(MAX_STORE_BYTES).unwrap_or(usize::MAX);
+        // checkpoint and the deltas after it cost, and a line past the store guard is skipped
+        // without being held. A full checkpoint of a large store stays well below it.
+        let max_line = usize::try_from(store_guard_bytes()).unwrap_or(usize::MAX);
         for path in &paths {
             let Ok(lines) =
                 fs::File::open(path).and_then(|file| log::ReverseLines::new(file, max_line))
@@ -366,6 +421,7 @@ impl State {
             self.host.note(note);
         }
         self.restore_ui_prefs(&persisted);
+        self.store.extra = std::mem::take(persisted.extra.to_mut());
         self.chats.sessions = persisted.sessions;
         self.chats.active = persisted
             .active
@@ -473,6 +529,8 @@ impl State {
             let buffers = persisted.open_buffers;
             self.seed_restore_buffers(buffers, cursor);
         }
+        self.restore_split_editor(persisted.split_editor);
+        self.store.session_sync.shared = shared::SharedFields::of(self);
         // v0 -> v1 migration: assign stable ids + parent links when missing.
         self.chats.assign_missing_ids();
         true
@@ -486,6 +544,10 @@ impl Drop for State {
         self.interrupt_turn_for_exit();
         self.stop_dap_and_wait();
         self.flush_saves();
+        // A termination signal cannot ask: say what did not reach the disk.
+        if let SaveStatus::Failed(reason) = self.save_status() {
+            eprintln!("lumen: could not save: {reason}");
+        }
         self.backup_unsaved_buffers();
         if !self.store.session_only_writer {
             // Lands a background draft write and writes a draft typed after the last autosave.
@@ -493,6 +555,20 @@ impl Drop for State {
         }
         self.remove_spill_dir();
     }
+}
+
+/// The `version` a store starts with (the field is written first).
+fn stored_version(path: &Path) -> Option<u32> {
+    use std::io::Read as _;
+    let mut head = [0_u8; 32];
+    let read = fs::File::open(path).ok()?.read(&mut head).ok()?;
+    let head = std::str::from_utf8(&head[..read]).ok()?;
+    let digits = head
+        .trim_start()
+        .strip_prefix("{\"version\":")?
+        .trim_start();
+    let end = digits.find(|c: char| !c.is_ascii_digit())?;
+    digits[..end].parse().ok()
 }
 
 /// Set a damaged store aside as `<name>.corrupt-<unix seconds>` (renamed, never copied or
@@ -515,6 +591,8 @@ fn quarantine(path: &Path) -> Option<PathBuf> {
 pub(crate) struct PersistState {
     pub(crate) path: PathBuf,
     pub(crate) log_path: PathBuf,
+    /// Top-level fields of the store this build does not know, written back as they were.
+    pub(crate) extra: lumen_core::lenient::Extra,
     pub(crate) saved_digest: Cell<u64>,
     pub(crate) saved_companion_digest: Cell<u64>,
     /// This window's share of the phone snapshot.
@@ -568,6 +646,7 @@ impl PersistState {
     pub(crate) fn new(path: PathBuf, log_path: PathBuf) -> Self {
         let data_dir = path.parent().unwrap_or(Path::new("."));
         Self {
+            extra: Default::default(),
             companion: Arc::new(lumen_companion::snapshot_share::CompanionShare::new(
                 data_dir,
             )),
@@ -606,5 +685,33 @@ impl PersistState {
             save_backoff: Duration::ZERO,
             lock_timeout: STORE_LOCK_TIMEOUT,
         }
+    }
+}
+
+/// A settings file that other windows write too, kept in step through its [`SharedFile`].
+pub(crate) trait SharedSettings: serde::Serialize + Sized {
+    /// The file's name inside the data directory.
+    const FILE: &'static str;
+    /// The largest file that is read.
+    const MAX_BYTES: u64;
+
+    fn shared_file(&mut self) -> &mut SharedFile;
+
+    fn parse(text: &str) -> Option<Self>;
+
+    /// Write the settings, keeping what other windows changed since they were last read.
+    fn save(&mut self, dir: &Path) -> Result<(), String> {
+        let mut file = std::mem::take(self.shared_file());
+        let saved = file.save(&dir.join(Self::FILE), Self::MAX_BYTES, self, Self::parse);
+        *self.shared_file() = file;
+        saved.map_err(|err| err.to_string())
+    }
+
+    /// Take over what another window saved; true when something changed.
+    fn refresh(&mut self, dir: &Path) -> bool {
+        let mut file = std::mem::take(self.shared_file());
+        let changed = file.refresh(&dir.join(Self::FILE), Self::MAX_BYTES, self, Self::parse);
+        *self.shared_file() = file;
+        changed
     }
 }

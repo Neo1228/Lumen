@@ -136,15 +136,21 @@ pub(super) fn update_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             }),
         ),
     ];
-    rows.push(settings_switch_row(
-        state,
-        cols,
-        "platform_cli.update.allow_unsigned",
-        "platform_cli.update.allow_unsigned_desc",
-        settings.allow_unsigned,
-        "update-allow-unsigned",
-        State::set_update_allow_unsigned,
-    ));
+    // A build with a release key ignores the setting.
+    if lumen_platform::updater::BUILTIN_PUBLIC_KEY
+        .trim()
+        .is_empty()
+    {
+        rows.push(settings_switch_row(
+            state,
+            cols,
+            "platform_cli.update.allow_unsigned",
+            "platform_cli.update.allow_unsigned_desc",
+            settings.allow_unsigned,
+            "update-allow-unsigned",
+            State::set_update_allow_unsigned,
+        ));
+    }
     if let Some(version) = state.update_rollback_version() {
         rows.push(settings_action_row(
             cols,

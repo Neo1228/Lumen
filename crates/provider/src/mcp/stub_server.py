@@ -10,6 +10,7 @@
 #   STUB_MODERN    "1": speak only revision 2026-07-28 (discovery, `_meta`, input requests, tasks)
 #   tools.json     (next to this file) tool list to serve instead of the built-in one; a call to any
 #                  listed tool answers `called:<name>`
+import hashlib
 import json, os, sys, time
 
 log = os.environ.get("STUB_LOG")
@@ -131,6 +132,8 @@ def modern(method, ident, params):
     else:
         fail(-32601, "method not found")
 
+SKILL = "---\nname: refunds\ndescription: Refund.\n---\nAsk for the order.\n"
+SKILL_URI = "skill://acme/refunds/SKILL.md"
 for raw in sys.stdin.buffer:
     raw = raw.strip()
     if not raw:
@@ -148,7 +151,7 @@ for raw in sys.stdin.buffer:
     if method == "initialize":
         pinned = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.txt")
         version = open(pinned).read().strip() if os.path.exists(pinned) else params.get("protocolVersion")
-        send({"jsonrpc": "2.0", "id": ident, "result": {"protocolVersion": version, "capabilities": {"tools": {"listChanged": True}, "resources": {"listChanged": True}, "prompts": {"listChanged": True}}, "serverInfo": {"name": "stub", "version": "1"}}})
+        send({"jsonrpc": "2.0", "id": ident, "result": {"protocolVersion": version, "capabilities": {"tools": {"listChanged": True}, "resources": {"listChanged": True}, "prompts": {"listChanged": True}, "extensions": {"io.modelcontextprotocol/skills": {}}}, "serverInfo": {"name": "stub", "version": "1"}}})
     elif method == "tools/list":
         send({"jsonrpc": "2.0", "id": ident, "result": {"tools": tools}})
     elif method == "tools/call":
@@ -206,11 +209,18 @@ for raw in sys.stdin.buffer:
             send({"jsonrpc": "2.0", "id": ident, "result": {"isError": True, "content": [{"type": "text", "text": "tool said no"}]}})
         else:
             send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32602, "message": "unknown tool " + str(name)}})
+    elif method == "skills/list":
+        digest = "sha256:" + hashlib.sha256(SKILL.encode()).hexdigest()
+        files = [{"uri": SKILL_URI, "size": len(SKILL.encode()), "digest": digest}]
+        entry = {"uri": SKILL_URI, "frontmatter": {"name": "refunds", "description": "Refund."}, "resources": files}
+        send({"jsonrpc": "2.0", "id": ident, "result": {"skills": [entry]}})
     elif method == "resources/list":
         send({"jsonrpc": "2.0", "id": ident, "result": {"resources": resources}})
     elif method == "resources/read":
         uri = params.get("uri")
-        if uri == "stub://readme":
+        if uri == SKILL_URI:
+            send({"jsonrpc": "2.0", "id": ident, "result": {"contents": [{"uri": uri, "text": SKILL}]}})
+        elif uri == "stub://readme":
             send({"jsonrpc": "2.0", "id": ident, "result": {"contents": [{"uri": uri, "mimeType": "text/markdown", "text": "# Stub\nhello"}]}})
         elif uri == "stub://data":
             send({"jsonrpc": "2.0", "id": ident, "result": {"contents": [{"uri": uri, "mimeType": "application/octet-stream", "blob": "AQID"}]}})

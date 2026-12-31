@@ -413,7 +413,26 @@ fn plan_allowed(req: &LaunchRequest<'_>, admin_flags: &[String]) -> LaunchPlan {
         .collect();
     let mut env = merge_env(&[spec_env, preset_env, req.user_env.to_vec()]);
 
-    // Prompt.
+    let post_start = place_prompt(req, &mut args, &mut env, &mut notes);
+
+    LaunchPlan {
+        program,
+        args,
+        env,
+        post_start,
+        notes,
+        refused: None,
+    }
+}
+
+/// Put the prompt on the command line or environment, or return what to do after start.
+fn place_prompt(
+    req: &LaunchRequest<'_>,
+    args: &mut Vec<String>,
+    env: &mut Vec<(String, String)>,
+    notes: &mut Vec<PlanNote>,
+) -> Option<PostStart> {
+    let spec = req.spec;
     let prompt = req
         .prompt
         .map(str::trim)
@@ -450,7 +469,7 @@ fn plan_allowed(req: &LaunchRequest<'_>, admin_flags: &[String]) -> LaunchPlan {
         if submit {
             match spec.injection {
                 PromptInjection::Argv if fits => {
-                    push_argv_prompt(spec, &mut args, req.user_args, &prompt);
+                    push_argv_prompt(spec, args, req.user_args, &prompt);
                 }
                 PromptInjection::FlagPrompt if fits => {
                     // `opencode run` takes a positional message; `--prompt` belongs to its TUI.
@@ -472,7 +491,7 @@ fn plan_allowed(req: &LaunchRequest<'_>, admin_flags: &[String]) -> LaunchPlan {
                     args.push(prompt);
                 }
                 PromptInjection::HermesQuery if fits => {
-                    args = hermes_query_args(&args, &prompt);
+                    *args = hermes_query_args(args, &prompt);
                 }
                 PromptInjection::StdinAfterStart => post_start = Some(make_post(prompt)),
                 _ => {
@@ -484,21 +503,14 @@ fn plan_allowed(req: &LaunchRequest<'_>, admin_flags: &[String]) -> LaunchPlan {
             args.push(flag.to_owned());
             args.push(prompt);
         } else if let (Some(var), true) = (spec.draft_env, fits) {
-            env = merge_env(&[env, vec![(var.to_owned(), prompt)]]);
+            *env = merge_env(&[std::mem::take(env), vec![(var.to_owned(), prompt)]]);
         } else {
             notes.push(PlanNote::DraftByPaste);
             post_start = Some(make_post(prompt));
         }
     }
 
-    LaunchPlan {
-        program,
-        args,
-        env,
-        post_start,
-        notes,
-        refused: None,
-    }
+    post_start
 }
 
 fn push_argv_prompt(spec: &AgentSpec, args: &mut Vec<String>, user_args: &[String], prompt: &str) {

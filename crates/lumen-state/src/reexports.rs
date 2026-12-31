@@ -59,6 +59,7 @@ pub use crate::sidebar_plan::{
     BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H, TASK_SIDEBAR_ROW_H,
 };
 pub use crate::starter_tasks::Starter;
+pub use crate::test_explorer::{TestRow, TestStatus};
 pub use crate::user_input_cards::{MIN_SECRET_CHARS, secret_field_key};
 pub use crate::workspaces::port_forward::{
     ForwardError, ForwardField, ForwardForm, PortForward, PortsDialog, parse_forward,
@@ -78,12 +79,13 @@ pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use lumen_agents::{AGENTS as AGENT_CLIS, AgentSpec as AgentCliSpec, spec as agent_spec};
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
-    Decider as OrchestrationDecider, GateSpec as OrchestrationGate,
+    Decider as OrchestrationDecider, GateSpec as OrchestrationGate, OrchestrationConfig,
     PermissionRequest as OrchestrationPermission,
     PermissionStatus as OrchestrationPermissionStatus, Run as OrchestrationRun,
-    RunState as OrchestrationRunState, Task as OrchestrationTask,
-    TaskState as OrchestrationTaskState,
+    RunState as OrchestrationRunState, Spend as OrchestrationSpend, Task as OrchestrationTask,
+    TaskState as OrchestrationTaskState, usd as orchestration_usd,
 };
+pub use lumen_workspace::testing::{Runner as TestRunner, TestCase};
 /// The bot model and its parts, for the view.
 pub mod bots {
     pub use lumen_bots::connector::ConnectorStatus;
@@ -159,7 +161,7 @@ pub use crate::forge_pages::{
 pub use crate::git::{
     ChangeScope, InspectorTab, NoticeKind, PrimaryKind, ROW_H, ReviewNotes, SECTION_H, ScmAction,
     ScmBusy, ScmConfirm, ScmField, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow,
-    ScmState, ScopeFiles,
+    ScmState, ScopeFiles, SecretStop, StopKind,
 };
 pub use crate::git::{OperationKind, OperationStep, ScmDepth};
 pub use crate::history::{HistoryRange, HistoryRow};
@@ -183,8 +185,11 @@ pub use crate::notify::{
 };
 pub use crate::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use crate::orchestration::{
-    ORCHESTRATION_AGENTS, ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStarter,
-    orchestration_agent_for, orchestration_next_agent,
+    ORCHESTRATION_AGENTS, ORCHESTRATION_BUDGET_STEP, ORCHESTRATION_GOAL_KEY,
+    ORCHESTRATION_STARTERS, ORCHESTRATION_TASK_KEY, OrchestrationNumber, OrchestrationStart,
+    OrchestrationStarter, PlanCommand, PlanTaskReview, orchestration_agent_for,
+    orchestration_conflicted, orchestration_holds, orchestration_next_agent,
+    orchestration_out_of_budget,
 };
 pub use crate::os::shift_prefix;
 pub use crate::overlay_dialogs::{

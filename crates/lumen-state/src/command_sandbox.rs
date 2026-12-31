@@ -1,9 +1,10 @@
 //! The command sandbox setting ([`lumen_common::sandbox`]): how far the shell commands an agent
 //! runs are confined. It is stored in its own file, which the provider reads for every command.
 
-use lumen_common::sandbox::{self, Level, Support};
+use lumen_common::sandbox::{self, Level, Options, Support};
 
 use crate::State;
+use crate::settings::SettingsField;
 
 impl State {
     /// The level in force.
@@ -12,10 +13,69 @@ impl State {
         sandbox::load_level(&self.host.data_dir)
     }
 
-    /// Choose how far agent commands are confined, from the next command on.
-    pub fn set_command_sandbox_level(&mut self, level: Level) {
-        if let Err(err) = sandbox::save_level(&self.host.data_dir, level) {
+    /// Whether running unasked inside the sandbox can be offered on this system.
+    #[must_use]
+    pub fn command_sandbox_offers_leave(&self) -> bool {
+        sandbox::enforces_ask_to_leave()
+    }
+
+    /// Whether a host list applies to the level in force.
+    #[must_use]
+    pub fn command_sandbox_takes_hosts(&self) -> bool {
+        self.command_sandbox_level() == Level::Offline && sandbox::enforces_host_list()
+    }
+
+    /// The level in force and whether commands run unasked inside it.
+    #[must_use]
+    pub fn command_sandbox_choice(&self) -> (Level, bool) {
+        let options = sandbox::load_options(&self.host.data_dir);
+        (options.level, options.ask_only_to_leave)
+    }
+
+    /// Choose how far agent commands are confined, and whether only leaving that asks, from
+    /// the next command on.
+    pub fn set_command_sandbox_choice(&mut self, choice: (Level, bool)) {
+        let (level, ask_only_to_leave) = choice;
+        self.save_sandbox(&Options {
+            level,
+            ask_only_to_leave,
+            ..sandbox::load_options(&self.host.data_dir)
+        });
+    }
+
+    fn save_sandbox(&mut self, options: &Options) {
+        if let Err(err) = sandbox::save_options(&self.host.data_dir, options) {
             self.status = crate::StatusMessage::error(err);
+        }
+    }
+
+    /// Show the stored host list in its settings field.
+    pub(crate) fn prefill_sandbox_hosts(&mut self) {
+        let hosts = sandbox::load_options(&self.host.data_dir)
+            .allowed_hosts
+            .join(", ");
+        self.settings_set_text(SettingsField::SandboxHosts, &hosts);
+    }
+
+    /// Store the host list typed in its settings field. An entry that is no host keeps the
+    /// stored list and is named.
+    pub fn save_sandbox_hosts(&mut self) {
+        let text = self.app.settings_ui.text(SettingsField::SandboxHosts);
+        match sandbox::parse_hosts(text) {
+            Ok(allowed_hosts) => {
+                self.save_sandbox(&Options {
+                    allowed_hosts,
+                    ..sandbox::load_options(&self.host.data_dir)
+                });
+                self.prefill_sandbox_hosts();
+                self.settings_blur();
+            }
+            Err(entry) => {
+                self.status = crate::StatusMessage::error(lumen_i18n::tr_with(
+                    "chat_agents.sandbox.hosts_invalid",
+                    &[("entry", &entry)],
+                ));
+            }
         }
     }
 
@@ -32,6 +92,11 @@ impl State {
                 "chat_agents.sandbox.unavailable_desc"
             }
             Level::Workspace => "chat_agents.sandbox.workspace_desc",
+            Level::Offline
+                if self.command_sandbox_choice().1 && self.command_sandbox_offers_leave() =>
+            {
+                "chat_agents.sandbox.leave_desc"
+            }
             Level::Offline => "chat_agents.sandbox.offline_desc",
         }
     }

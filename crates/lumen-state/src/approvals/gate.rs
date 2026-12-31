@@ -130,6 +130,8 @@ pub(crate) struct ApprovalGate {
     pub(crate) external: Mutex<crate::attention_list::ExternalAttention>,
     /// Where paired phones learn how a request ended; set with the first hook.
     pub(super) data_dir: std::sync::OnceLock<std::path::PathBuf>,
+    /// The desktop window is open, so a request waits for the person instead of running out.
+    pub(crate) attended: std::sync::atomic::AtomicBool,
     /// Requests nobody answered in time, until the state writes them into the ledger.
     pub(super) ran_out: Mutex<Vec<Arc<PendingApproval>>>,
     /// Calls allowed without asking, until the state writes them into the transcript.
@@ -155,6 +157,7 @@ impl ApprovalGate {
             no_secrets: std::sync::OnceLock::new(),
             external: Mutex::default(),
             data_dir: std::sync::OnceLock::new(),
+            attended: std::sync::atomic::AtomicBool::new(false),
             ran_out: Mutex::default(),
             auto: Mutex::default(),
             #[cfg(test)]
@@ -216,6 +219,21 @@ impl ApprovalGate {
         self.next_id.fetch_add(1, Ordering::Relaxed) + 1
     }
 
+    /// [`Self::request`], except for a command that stays inside the sandbox in the mode that
+    /// asks only about leaving it.
+    pub(crate) fn request_unless_contained(
+        &self,
+        owner: Owner,
+        request: ApprovalRequest,
+    ) -> ApprovalDecision {
+        let context = &request.context;
+        if request.kind == ApprovalKind::Tool && context.contained && !context.explicit {
+            self.note_auto(Some(owner), None, &request, "sandbox");
+            return ApprovalDecision::Approve;
+        }
+        self.request(owner, request)
+    }
+
     pub(crate) fn request(&self, owner: Owner, request: ApprovalRequest) -> ApprovalDecision {
         if let (ApprovalKind::Secret(_), Some(why)) = (&request.kind, self.no_secrets.get()) {
             return ApprovalDecision::DenyWith((*why).to_owned());
@@ -259,14 +277,16 @@ impl ApprovalGate {
             preview: request.preview,
             owner,
         }));
-        let deadline = Instant::now() + timeout;
+        // The card must appear now, not at the next idle poll.
+        lumen_core::jobs::notify_completion();
+        let deadline = (!self.attended.load(Ordering::Relaxed)).then(|| Instant::now() + timeout);
         loop {
             if let Some(decision) = inner.decisions.remove(&id) {
                 return decision;
             }
             let now = Instant::now();
             // A withdrawn request takes its card with it: answering it would do nothing.
-            let ran_out = now >= deadline;
+            let ran_out = deadline.is_some_and(|deadline| now >= deadline);
             if ran_out || withdrawn.as_ref().is_some_and(|mark| mark.is_withdrawn()) {
                 let asked = inner.pending.iter().find(|item| item.id == id).cloned();
                 inner.extras.remove(&id);
@@ -282,7 +302,9 @@ impl ApprovalGate {
                 }
                 return ApprovalDecision::Deny;
             }
-            let wait = (deadline - now).min(APPROVAL_WAIT_SLICE);
+            let wait = deadline.map_or(APPROVAL_WAIT_SLICE, |deadline| {
+                (deadline - now).min(APPROVAL_WAIT_SLICE)
+            });
             match self.cond.wait_timeout(inner, wait) {
                 Ok((guard, _)) => inner = guard,
                 Err(_) => return ApprovalDecision::Deny,
@@ -379,5 +401,31 @@ impl ApprovalGate {
                 self.closed(item.id, "cancelled");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod attended_tests {
+    use super::*;
+
+    #[test]
+    fn a_window_card_waits_and_still_ends_with_its_turn() {
+        let gate = Arc::new(ApprovalGate::new());
+        let _ = gate.limit.set(Duration::from_millis(10));
+        gate.attended.store(true, Ordering::Relaxed);
+        let waiting = Arc::clone(&gate);
+        let asked = std::thread::spawn(move || {
+            waiting.request(
+                Owner::Turn(7),
+                ApprovalRequest::tool("run_command", "touch x"),
+            )
+        });
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(
+            gate.has_pending(Owner::Turn(7)),
+            "no time limit at a window"
+        );
+        gate.deny_owner(Owner::Turn(7));
+        assert_eq!(asked.join().ok(), Some(ApprovalDecision::Deny));
     }
 }

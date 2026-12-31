@@ -237,6 +237,46 @@ impl State {
             };
             entries.push((-(index as i32) * 2, entry));
         }
+        self.push_bot_jumps(&mut entries);
+        self.push_session_jumps(query, now, &mut entries);
+        self.push_task_jumps(&mut entries);
+        self.push_tab_jumps(&mut entries);
+        if self.palette.jump_filter == JumpFilter::Prompts {
+            // In chat order, so the outline reads like the chat; a query only narrows it.
+            let needle = query.trim().to_lowercase();
+            let mut prompts = self.prompt_entries();
+            prompts.retain(|entry| entry.label.to_lowercase().contains(&needle));
+            return prompts;
+        }
+        let raw = query.trim();
+        let bot_scope = raw.strip_prefix('@');
+        let needle = bot_scope.unwrap_or(raw).trim();
+        let mut filtered: Vec<(i32, JumpEntry)> = entries
+            .into_iter()
+            .filter(|(_, entry)| {
+                if bot_scope.is_some() {
+                    entry.kind() == JumpKind::Bot
+                } else {
+                    self.palette.jump_filter.matches(entry.kind())
+                }
+            })
+            .filter_map(|(base, entry)| {
+                if needle.is_empty() {
+                    return Some((base, entry));
+                }
+                let haystack = format!("{} {}", entry.label, entry.detail);
+                let score = lumen_workspace::quick::fuzzy_score(&haystack, needle)?;
+                Some((base + score, entry))
+            })
+            .collect();
+        if !needle.is_empty() {
+            filtered.sort_by_key(|a| std::cmp::Reverse(a.0));
+        }
+        filtered.into_iter().map(|(_, entry)| entry).collect()
+    }
+
+    /// One row per bot.
+    fn push_bot_jumps(&self, entries: &mut Vec<(i32, JumpEntry)>) {
         if self.bots_enabled() {
             for (index, bot) in self.bots_list().iter().enumerate() {
                 let detail = bot
@@ -270,6 +310,10 @@ impl State {
                 ));
             }
         }
+    }
+
+    /// The recent chats, previewed by the line the query matched.
+    fn push_session_jumps(&self, query: &str, now: u64, entries: &mut Vec<(i32, JumpEntry)>) {
         for (index, session) in self.chats.sessions.iter().enumerate() {
             // The line that matched the query, else what the user last asked: the agent's
             // closing sentence reads alike from one session to the next.
@@ -325,6 +369,10 @@ impl State {
                 break;
             }
         }
+    }
+
+    /// The open issues and pull requests.
+    fn push_task_jumps(&self, entries: &mut Vec<(i32, JumpEntry)>) {
         for (task_count, task) in self.forge.tasks.visible_tasks().into_iter().enumerate() {
             if task_count >= MAX_TASK_JUMPS {
                 break;
@@ -358,6 +406,10 @@ impl State {
                 },
             ));
         }
+    }
+
+    /// Every open tab, once.
+    fn push_tab_jumps(&self, entries: &mut Vec<(i32, JumpEntry)>) {
         let mut seen_tabs: Vec<TabKind> = Vec::new();
         let mut tab_index = 0i32;
         for group in self.layout.bench.dock().leaf_groups() {
@@ -388,38 +440,6 @@ impl State {
                 tab_index += 1;
             }
         }
-        if self.palette.jump_filter == JumpFilter::Prompts {
-            // In chat order, so the outline reads like the chat; a query only narrows it.
-            let needle = query.trim().to_lowercase();
-            let mut prompts = self.prompt_entries();
-            prompts.retain(|entry| entry.label.to_lowercase().contains(&needle));
-            return prompts;
-        }
-        let raw = query.trim();
-        let bot_scope = raw.strip_prefix('@');
-        let needle = bot_scope.unwrap_or(raw).trim();
-        let mut filtered: Vec<(i32, JumpEntry)> = entries
-            .into_iter()
-            .filter(|(_, entry)| {
-                if bot_scope.is_some() {
-                    entry.kind() == JumpKind::Bot
-                } else {
-                    self.palette.jump_filter.matches(entry.kind())
-                }
-            })
-            .filter_map(|(base, entry)| {
-                if needle.is_empty() {
-                    return Some((base, entry));
-                }
-                let haystack = format!("{} {}", entry.label, entry.detail);
-                let score = lumen_workspace::quick::fuzzy_score(&haystack, needle)?;
-                Some((base + score, entry))
-            })
-            .collect();
-        if !needle.is_empty() {
-            filtered.sort_by_key(|a| std::cmp::Reverse(a.0));
-        }
-        filtered.into_iter().map(|(_, entry)| entry).collect()
     }
 
     /// Folder name of the open workspace.

@@ -31,6 +31,7 @@ fn populated() -> (State, TestDir) {
     state.ws.cwd = workspace;
     state.chats.sessions = vec![
         Session {
+            extra: Default::default(),
             id: "s1-100-aaaaaa".into(),
             parent_id: None,
             title: "First".into(),
@@ -45,6 +46,7 @@ fn populated() -> (State, TestDir) {
             unread: false,
         },
         Session {
+            extra: Default::default(),
             id: "s2-200-bbbbbb".into(),
             parent_id: Some("s1-100-aaaaaa".into()),
             title: "Second".into(),
@@ -97,11 +99,13 @@ fn populated() -> (State, TestDir) {
     state.ws.workspace_meta.insert(
         "/w1".into(),
         WorkspaceMeta {
+            extra: Default::default(),
             comment: "c".into(),
             status: "s".into(),
         },
     );
     state.attention.inbox = vec![InboxEntry {
+        extra: Default::default(),
         id: 3,
         session_id: "s1-100-aaaaaa".into(),
         title: "t".into(),

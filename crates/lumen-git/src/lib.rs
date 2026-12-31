@@ -10,7 +10,9 @@ pub mod conflict;
 pub mod diff;
 mod error;
 pub mod notes;
+mod rows;
 pub mod scm;
 pub mod status;
+pub mod uncommitted;
 
-pub use error::{GitError, git_command, run_shell_in};
+pub use error::{Blocked, GitError, git_command, run_shell_in};

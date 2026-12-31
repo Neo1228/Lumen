@@ -1,6 +1,7 @@
 //! The items board: one list of work items per bot, stored in its home folder
 //! (`items.json`). Each item has a status the owner and the bot move between columns.
 
+use crate::memory::normalize;
 use lumen_common::civil::{civil_from_days, days_from_civil, days_in_month};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -394,10 +395,6 @@ impl<'a> ItemsBoard<'a> {
             && days > 0
             && now.saturating_sub(item.updated_at) >= u64::from(days) * 86_400
     }
-}
-
-fn normalize(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn clip(text: String, max: usize) -> String {

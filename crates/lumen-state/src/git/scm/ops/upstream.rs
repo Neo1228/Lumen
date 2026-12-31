@@ -173,6 +173,18 @@ impl State {
     pub fn scm_primary(&self) -> ScmPrimary {
         let scm = &self.scm;
         let make = primary;
+        // The button that started it stops it: nothing else in the panel can while it runs.
+        if scm.ops.cancel.is_some() {
+            return ScmPrimary {
+                spinning: true,
+                ..make(
+                    PrimaryKind::Cancel,
+                    "Cancel",
+                    false,
+                    "Stop the running git command",
+                )
+            };
+        }
         if let Some(busy) = scm.busy {
             let kind = match busy {
                 ScmBusy::Push => PrimaryKind::Push,
@@ -251,6 +263,9 @@ impl State {
             return;
         }
         match primary.kind {
+            PrimaryKind::Cancel => {
+                self.scm_cancel_running();
+            }
             PrimaryKind::Commit | PrimaryKind::Amend => self.scm_commit(),
             PrimaryKind::Stage => self.scm_stage_all_changes(),
             PrimaryKind::Push | PrimaryKind::Publish => self.scm_push(false),

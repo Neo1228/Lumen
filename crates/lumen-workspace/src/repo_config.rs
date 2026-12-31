@@ -354,24 +354,27 @@ pub fn main_root(start: &Path) -> PathBuf {
     }
 }
 
-/// Read the settings; defaults when the file is absent, too large or not valid JSON.
+/// Read the settings file; defaults when there is none.
+///
+/// # Errors
+///
+/// The file is there but cannot be read, is too large or is not valid JSON (with the line and
+/// column).
+pub fn read(root: &Path) -> Result<RepoSettings, String> {
+    let path = repo_file(root);
+    let Some(text) = read_settings_text(root)? else {
+        return Ok(RepoSettings::default());
+    };
+    let mut settings: RepoSettings =
+        serde_json::from_str(&text).map_err(|err| format!("{}: {err}", path.display()))?;
+    settings.normalize();
+    Ok(settings)
+}
+
+/// [`read`] for what only uses the settings: an unusable file counts as none.
 #[must_use]
 pub fn load(root: &Path) -> RepoSettings {
-    let path = repo_file(root);
-    let Ok(meta) = fs::metadata(&path) else {
-        return RepoSettings::default();
-    };
-    if meta.len() > MAX_BYTES {
-        return RepoSettings::default();
-    }
-    fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<RepoSettings>(&text).ok())
-        .map(|mut settings| {
-            settings.normalize();
-            settings
-        })
-        .unwrap_or_default()
+    read(root).unwrap_or_default()
 }
 
 /// Validate and write the settings atomically.
@@ -381,6 +384,8 @@ pub fn load(root: &Path) -> RepoSettings {
 /// Returns the validation or filesystem message.
 pub fn save(root: &Path, settings: &RepoSettings) -> Result<(), String> {
     validate(settings)?;
+    // A file with a typo holds work by hand that a save would replace with what was not read.
+    read(root)?;
     let path = repo_file(root);
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
@@ -417,16 +422,7 @@ fn trust_path(data_dir: &Path) -> PathBuf {
 }
 
 fn load_grants(data_dir: &Path) -> BTreeMap<String, String> {
-    let Ok(meta) = fs::metadata(trust_path(data_dir)) else {
-        return BTreeMap::new();
-    };
-    if meta.len() > MAX_TRUST_BYTES {
-        return BTreeMap::new();
-    }
-    fs::read_to_string(trust_path(data_dir))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    lumen_common::store_file::load_json_capped(&trust_path(data_dir), MAX_TRUST_BYTES)
 }
 
 fn save_grants(data_dir: &Path, grants: &BTreeMap<String, String>) -> Result<(), String> {
@@ -451,8 +447,10 @@ fn canonical_root(root: &Path) -> Result<PathBuf, String> {
 /// Read the settings file when it is small enough to review.
 fn read_settings_text(root: &Path) -> Result<Option<String>, String> {
     let path = repo_file(root);
-    let Ok(meta) = fs::metadata(&path) else {
-        return Ok(None);
+    let meta = match fs::metadata(&path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(format!("cannot read {}: {err}", path.display())),
     };
     if meta.len() > MAX_BYTES {
         return Err(format!(
@@ -648,6 +646,23 @@ pub fn split_globs(raw: &str) -> Vec<String> {
         out.push(trimmed.to_owned());
     }
     out
+}
+
+#[cfg(test)]
+mod broken_file_tests {
+    use super::*;
+
+    #[test]
+    fn a_file_with_a_typo_is_not_saved_over() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-repo-config", "typo");
+        let path = repo_file(&dir);
+        fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+        let typed = "{\n  \"base\": \"main\",\n}\n";
+        fs::write(&path, typed).expect("write");
+        let refused = save(&dir, &RepoSettings::default()).expect_err("refused");
+        assert!(refused.contains("line 3"), "{refused}");
+        assert_eq!(fs::read_to_string(&path).expect("read"), typed);
+    }
 }
 
 #[cfg(test)]

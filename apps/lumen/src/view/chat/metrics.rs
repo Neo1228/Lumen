@@ -9,6 +9,7 @@ use crate::view::text::{format_tokens, text_width_px};
 use crate::view::theme::ICON_LG;
 use crate::view::theme::{FS_SMALL, dim, edges};
 use crate::view::widgets::is_hovered;
+pub(in crate::view) use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
 
 /// Body line height as a multiple of the body font size (`leading-relaxed` 1.5).
@@ -98,15 +99,6 @@ pub(super) const INLINE_MIN_RUN_W_PX: f32 = 2.0;
 pub(super) const INLINE_MIN_LINE_W_PX: f32 = 20.0;
 /// Minimum wrap width as a multiple of the font size.
 pub(super) const INLINE_MIN_WRAP_EM: f32 = 2.0;
-
-/// A price in dollars, with more places below a cent.
-pub(in crate::view) fn format_usd(cost: f64) -> String {
-    if cost > 0.0 && cost < 0.01 {
-        format!("${cost:.4}")
-    } else {
-        format!("${cost:.2}")
-    }
-}
 
 /// Why requests missed the cache, in plain words.
 pub(in crate::view) fn miss_reason(cause: &str) -> String {

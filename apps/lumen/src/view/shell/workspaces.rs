@@ -86,6 +86,7 @@ pub(in crate::view) fn workspaces_section(
         ))
         .role("list")
         .label(tr("shell.workspaces.title"))
+        .access(lumen_framework::AccessInfo::default().with_wheel_scroll())
         .gap(0.0);
     let mut list_h = 0.0_f32;
     // Card keys carry the row's place in the whole list, so a scrolled list keeps them stable.

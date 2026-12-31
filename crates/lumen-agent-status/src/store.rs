@@ -3,6 +3,7 @@
 //! quiet gates. All time comes in as milliseconds, so tests drive it without a clock.
 
 mod rows;
+mod screen;
 pub use rows::{AgentPhase, AgentStatusRow};
 mod precedence;
 use precedence::*;
@@ -44,8 +45,37 @@ pub struct AgentStatusStore {
     records: HashMap<String, ProgramRecords>,
     pending_done: HashMap<String, PendingNotice>,
     pending_auth: HashMap<String, PendingNotice>,
+    /// Rows a screen rule raised to waiting, with what to put back.
+    screen_raised: HashMap<String, screen::Raised>,
     notices: Vec<StatusNotice>,
     removed: Vec<String>,
+}
+
+/// Carry identity and prompt across events that omit them.
+fn inherit_identity(payload: &mut StatusPayload, row: &AgentStatusRow) {
+    let previous = &row.payload;
+    if payload.prompt.is_none() {
+        payload.prompt.clone_from(&previous.prompt);
+    }
+    if payload.provider_session.is_none() {
+        payload
+            .provider_session
+            .clone_from(&previous.provider_session);
+    }
+    if payload.transcript_path.is_none() {
+        payload
+            .transcript_path
+            .clone_from(&previous.transcript_path);
+    }
+    if payload.model.is_none() {
+        payload.model.clone_from(&previous.model);
+    }
+    if payload.agent_type.is_none() {
+        payload.agent_type.clone_from(&previous.agent_type);
+    }
+    if payload.workspace.is_none() {
+        payload.workspace.clone_from(&row.workspace);
+    }
 }
 
 impl AgentStatusStore {
@@ -204,22 +234,7 @@ impl AgentStatusStore {
 
         // ElicitationResult restores the state the elicitation displaced.
         if update.event_name == "ElicitationResult" {
-            let row = self.rows.get_mut(&pane_key)?;
-            if row.payload.state != Some(AgentStatusState::Waiting) {
-                return row.payload.state;
-            }
-            let restored = row
-                .state_before_wait
-                .take()
-                .unwrap_or(AgentStatusState::Working);
-            row.payload.state = Some(restored);
-            row.payload.session_boundary = false;
-            row.payload.outcome = None;
-            row.state_started_at = now;
-            row.received_at = now;
-            row.evidence_observed_at = now;
-            row.state_history.push((now, restored));
-            return Some(restored);
+            return self.resume_after_elicitation(&pane_key, now);
         }
 
         // Roster-only events (subagent start/stop) merge children into the lead row.
@@ -229,47 +244,16 @@ impl AgentStatusStore {
         }
         let new_state = update.payload.state?;
 
-        let Some(row) = self.rows.get_mut(&pane_key) else {
-            let mut row = AgentStatusRow::new(
-                &pane_key,
-                StatusOrigin::Hook,
-                update.payload.clone(),
-                new_state,
-                now,
-            );
-            row.workspace = update.payload.workspace.clone();
-            self.rows.insert(pane_key.clone(), row);
-            let row = self.rows.get_mut(&pane_key)?;
-            row.turn_open = update.opens_turn;
-            let phase = row.phase();
-            let observed = next_phase(AgentPhase::Rest, phase);
-            let transition = phase_transition(AgentPhase::Rest, observed).and_then(|t| {
-                if new_state == AgentStatusState::Done {
-                    transition_outcome(row.payload.outcome, row.payload.session_boundary)
-                        .or(Some(t))
-                } else {
-                    Some(t)
-                }
-            });
-            if let Some(transition) = transition {
-                let outcome = row.payload.outcome;
-                let row = self.rows.get(&pane_key).cloned()?;
-                self.push_notice(&row, transition, outcome);
-            }
-            return Some(new_state);
-        };
+        if !self.rows.contains_key(&pane_key) {
+            return self.open_hook_row(pane_key, update, new_state, now);
+        }
+        let row = self.rows.get_mut(&pane_key)?;
 
         // Persist identity and prompt across sparse events.
-        let previous_prompt = row.payload.prompt.clone();
-        let previous_session = row.payload.provider_session.clone();
-        let previous_transcript = row.payload.transcript_path.clone();
-        let previous_model = row.payload.model.clone();
         let previous_tool = row.payload.tool_name.clone();
-        let previous_agent_type = row.payload.agent_type.clone();
         let previous_facet = row.program_status.clone();
         let previous_working_since = row.program_working_since;
         let previous_history = row.state_history.clone();
-        let previous_workspace = row.workspace.clone();
 
         let same_state = row.payload.state == Some(new_state);
         let entering_wait = new_state == AgentStatusState::Waiting
@@ -278,24 +262,7 @@ impl AgentStatusStore {
                 Some(AgentStatusState::Waiting | AgentStatusState::Blocked)
             );
         let mut payload = update.payload;
-        if payload.prompt.is_none() {
-            payload.prompt = previous_prompt;
-        }
-        if payload.provider_session.is_none() {
-            payload.provider_session = previous_session;
-        }
-        if payload.transcript_path.is_none() {
-            payload.transcript_path = previous_transcript;
-        }
-        if payload.model.is_none() {
-            payload.model = previous_model;
-        }
-        if payload.agent_type.is_none() {
-            payload.agent_type = previous_agent_type;
-        }
-        if payload.workspace.is_none() {
-            payload.workspace = previous_workspace;
-        }
+        inherit_identity(&mut payload, row);
         let is_post_tool = matches!(
             update.event_name.as_str(),
             "PostToolUse" | "PostToolUseFailure" | "PostToolBatch" | "AfterTool"
@@ -370,6 +337,62 @@ impl AgentStatusStore {
         }
         if let Some(transition) = transition {
             self.push_notice(&row_snapshot, transition, outcome);
+        }
+        Some(new_state)
+    }
+
+    /// `ElicitationResult` restores the state the elicitation displaced.
+    fn resume_after_elicitation(&mut self, pane_key: &str, now: u64) -> Option<AgentStatusState> {
+        let row = self.rows.get_mut(pane_key)?;
+        if row.payload.state != Some(AgentStatusState::Waiting) {
+            return row.payload.state;
+        }
+        let restored = row
+            .state_before_wait
+            .take()
+            .unwrap_or(AgentStatusState::Working);
+        row.payload.state = Some(restored);
+        row.payload.session_boundary = false;
+        row.payload.outcome = None;
+        row.state_started_at = now;
+        row.received_at = now;
+        row.evidence_observed_at = now;
+        row.state_history.push((now, restored));
+        Some(restored)
+    }
+
+    /// The first state event of a pane creates its row.
+    fn open_hook_row(
+        &mut self,
+        pane_key: String,
+        update: HookUpdate,
+        new_state: AgentStatusState,
+        now: u64,
+    ) -> Option<AgentStatusState> {
+        let mut row = AgentStatusRow::new(
+            &pane_key,
+            StatusOrigin::Hook,
+            update.payload.clone(),
+            new_state,
+            now,
+        );
+        row.workspace = update.payload.workspace.clone();
+        self.rows.insert(pane_key.clone(), row);
+        let row = self.rows.get_mut(&pane_key)?;
+        row.turn_open = update.opens_turn;
+        let phase = row.phase();
+        let observed = next_phase(AgentPhase::Rest, phase);
+        let transition = phase_transition(AgentPhase::Rest, observed).and_then(|t| {
+            if new_state == AgentStatusState::Done {
+                transition_outcome(row.payload.outcome, row.payload.session_boundary).or(Some(t))
+            } else {
+                Some(t)
+            }
+        });
+        if let Some(transition) = transition {
+            let outcome = row.payload.outcome;
+            let row = self.rows.get(&pane_key).cloned()?;
+            self.push_notice(&row, transition, outcome);
         }
         Some(new_state)
     }

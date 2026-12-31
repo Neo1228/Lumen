@@ -4,11 +4,17 @@
 //! their dependencies named on each card. A state pill marks pending/ready/running/verifying/
 //! review/passed/failed/cancelled; the summary row gives run totals and active dispatches.
 
+mod announce;
 mod body;
 mod cards;
 mod gates;
+mod list;
 mod permission;
+mod results;
+mod rows;
+mod start;
 
+pub(super) use announce::announcements;
 pub(super) use body::orchestration_body;
 
 use crate::state::OrchestrationTaskState as TaskState;
@@ -166,17 +172,22 @@ mod tests {
         };
         let needs = at("key=orchestration.needs_you ");
         assert!(needs < at("key=orchestration.permission.p1.allow "));
-        assert!(at("key=orchestration.permission.p1.allow ") < at(&tr("orchestration.task_graph")));
+        assert!(
+            at("key=orchestration.permission.p1.allow ") < at(&tr("orchestration.group.waiting"))
+        );
     }
 
     #[test]
     fn the_agent_kind_control_turns_checks_on_and_off() {
         let dir = TestDir::with_prefix("lumen-view-orchestration", "kind");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
+        // A computer without settings screens its agents.
+        assert!(state.orchestration_gated(OrchestrationRole::Worker));
+        state.orchestration_set_gated(OrchestrationRole::Worker, false);
         assert!(!state.orchestration_gated(OrchestrationRole::Worker));
         state.orchestration_set_gated(OrchestrationRole::Worker, true);
         assert!(state.orchestration_gated(OrchestrationRole::Worker));
-        assert!(!state.orchestration_gated(OrchestrationRole::Reviewer));
+        assert!(state.orchestration_gated(OrchestrationRole::Reviewer));
         state.orchestration_set_gated(OrchestrationRole::Worker, false);
         assert!(!state.orchestration_gated(OrchestrationRole::Worker));
     }

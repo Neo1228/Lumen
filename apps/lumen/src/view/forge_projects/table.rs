@@ -309,7 +309,7 @@ pub(super) fn table_view(
                             .fit_content()
                             .height(Size::Fixed(14.0)),
                     )
-                    .child(line(count, FS_TINY, muted(), 14.0)),
+                    .child(text_line(count, FS_TINY, muted(), 14.0)),
             );
             content_h += GROUP_H;
             for (index, project_row) in &bucket {
@@ -385,7 +385,7 @@ pub(super) fn cell_value(
             _ => project_row.assignees.clone(),
         };
         if people.is_empty() {
-            line("", FS_SMALL, dim(), 16.0)
+            text_line("", FS_SMALL, dim(), 16.0)
         } else {
             let mut stack = row()
                 .size(Size::Fixed(width), Size::Fixed(22.0))
@@ -395,7 +395,7 @@ pub(super) fn cell_value(
                 stack = stack.child(avatar(login));
             }
             if people.len() > 3 {
-                stack = stack.child(line(
+                stack = stack.child(text_line(
                     format!("+{}", people.len() - 3),
                     FS_TINY,
                     muted(),
@@ -426,14 +426,14 @@ pub(super) fn cell_value(
             _ => (String::new(), muted()),
         };
         if label.is_empty() {
-            line("-", FS_SMALL, dim(), 16.0)
+            text_line("-", FS_SMALL, dim(), 16.0)
         } else {
             option_chip(&label, color, inner_w)
         }
     } else {
         let text = field_text(project_row, field);
         if text.is_empty() {
-            line("-", FS_SMALL, dim(), 16.0)
+            text_line("-", FS_SMALL, dim(), 16.0)
         } else {
             let shown = fit_text(&text, FS_SMALL, inner_w, false);
             El::text(shown, FS_SMALL, fg_body())

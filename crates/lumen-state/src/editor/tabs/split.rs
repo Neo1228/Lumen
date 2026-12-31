@@ -2,6 +2,8 @@
 
 use super::*;
 
+use serde::{Deserialize, Serialize};
+
 /// The second editor pane: a read-only view of a buffer beside the primary pane, with its own
 /// scroll offset.
 pub(crate) struct SplitPane {
@@ -15,6 +17,17 @@ pub(crate) struct SplitPane {
     pub(crate) editor_right: bool,
     /// Height the view last reported for the split body, for scroll limits.
     pub(crate) view_h: std::cell::Cell<f32>,
+}
+
+/// The split pane as the session store keeps it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SplitRecord {
+    pub(crate) path: String,
+    pub(crate) scroll: f32,
+    /// The editable buffer sits in the right-hand pane.
+    pub(crate) right: bool,
+    pub(crate) sync: bool,
 }
 
 /// Read-only view of the split pane for the view.
@@ -65,6 +78,42 @@ impl State {
     }
 
     // ---- split pane --------------------------------------------------------------------------
+
+    /// The split pane for the session store: the open one, or the one still to come back.
+    pub(crate) fn split_editor_record(&self) -> Option<SplitRecord> {
+        let tabs = &self.code.tools.tabs;
+        match tabs.split.as_ref() {
+            Some(split) => Some(SplitRecord {
+                path: split.viewer.path.clone(),
+                scroll: split.scroll.max(0.0),
+                right: split.editor_right,
+                sync: split.scroll_sync,
+            }),
+            None => tabs.pending_split.clone(),
+        }
+    }
+
+    /// Bring a saved split back once the restored buffers are open.
+    pub(crate) fn restore_split_editor(&mut self, record: Option<SplitRecord>) {
+        self.code.tools.tabs.pending_split = record;
+    }
+
+    /// Open the waiting split, if its file came back.
+    pub(super) fn apply_pending_split(&mut self) {
+        let Some(record) = self.code.tools.tabs.pending_split.take() else {
+            return;
+        };
+        let status = self.status.clone();
+        if self.split_show_path(&record.path)
+            && let Some(split) = self.code.tools.tabs.split.as_mut()
+        {
+            split.scroll = record.scroll.max(0.0);
+            split.scroll_sync = record.sync;
+            split.editor_right = record.right;
+            split.focused = false;
+        }
+        self.status = status;
+    }
 
     /// Whether the split editor pane is open.
     pub fn split_editor_open(&self) -> bool {

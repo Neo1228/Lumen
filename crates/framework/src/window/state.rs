@@ -88,6 +88,7 @@ impl<S: 'static> WindowState<S> {
             wants_ime: spec.wants_ime,
             ime_allowed: super::ime::INITIAL_IME_ALLOWED,
             wake_at: None,
+            wake_due: None,
             scale_factor: scale,
             occluded: false,
             window_focused: true,
@@ -418,6 +419,9 @@ impl<S: 'static> WindowState<S> {
         if let Some((width, height)) = self.pending_resize.take() {
             self.resize(width, height);
         }
+        // This frame reads whatever was queued so far; output from here on raises a new wake.
+        self.wake_due = None;
+        super::WOKEN.lower();
         let now = Instant::now();
         // Real elapsed time: the runtime keeps its caret and animation clocks honest across idle
         // wakes and bounds the spring step itself (`MOTION_STEP_MAX`).

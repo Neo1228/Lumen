@@ -1,6 +1,7 @@
 //! Mouse and keyboard input.
 
 use super::*;
+use crate::guard;
 
 impl Computer {
     #[cfg(target_os = "macos")]
@@ -10,6 +11,10 @@ impl Computer {
         // A custom helper PATH means a test or a sandbox: never post to the real desktop.
         if self.path.is_some() {
             return Err("native input is disabled with a custom helper PATH".to_owned());
+        }
+        guard::check_pointer(action, mac::windows)?;
+        if types(action) {
+            self.refuse_lumen_focus()?;
         }
         let text = match action {
             ComputerAction::MouseMove { x, y } => {
@@ -46,6 +51,7 @@ impl Computer {
                     // Focus can move while a long text is typed.
                     if piece > 0 && piece % 5 == 0 {
                         self.ensure_target_front()?;
+                        self.refuse_lumen_focus()?;
                     }
                     Ok(())
                 })?;
@@ -132,6 +138,10 @@ impl Computer {
         if self.path.is_some() {
             return Err("native input is disabled with a custom helper PATH".to_owned());
         }
+        guard::check_pointer(action, desktop::windows)?;
+        if types(action) {
+            self.refuse_lumen_focus()?;
+        }
         let text = match action {
             ComputerAction::MouseMove { x, y } => {
                 desktop::move_to(*x, *y)?;
@@ -163,7 +173,8 @@ impl Computer {
                     if let Some(reason) = self.stopped() {
                         return Err(reason);
                     }
-                    self.guard_target()
+                    self.guard_target()?;
+                    self.refuse_lumen_focus()
                 })?;
                 format!("typed {} characters", text.chars().count())
             }
@@ -206,5 +217,27 @@ impl Computer {
             return Ok(());
         }
         self.ensure_target_front()
+    }
+}
+
+/// Whether `action` sends keys.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+fn types(action: &ComputerAction) -> bool {
+    matches!(
+        action,
+        ComputerAction::Type { .. } | ComputerAction::Key { .. }
+    )
+}
+
+impl Computer {
+    /// Keys go to the focused window: refuse them when it is Lumen's or unknown.
+    #[cfg(target_os = "macos")]
+    fn refuse_lumen_focus(&self) -> Result<(), String> {
+        guard::check_focus(self.front_app().ok().map(|front| front.is_lumen()))
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn refuse_lumen_focus(&self) -> Result<(), String> {
+        guard::check_focus(crate::desktop::focus_is_own())
     }
 }

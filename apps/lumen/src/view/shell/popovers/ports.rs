@@ -92,44 +92,10 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
         PORT_ROW_H * shown.len() as f32 + PORT_SECTION_H * section_count as f32 + forward_h
     };
     let panel_h = 2.0 * (PAD + 1.0) + PORTS_HEADER_H + body_h + PORTS_FOOT_H + 2.0;
-    let refresh_label = tr("terminal_browser.ports.act_refresh");
     let mut menu = menu_surface("ports.panel")
         .role("dialog")
         .label(tr("shell.popovers.ports"))
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(PORTS_HEADER_H))
-                .padding(Edges::xy(SPACE_MD, 0.0))
-                .gap(SPACE_MD)
-                .align(Align::Center)
-                .child(fixed_label_semibold(
-                    &tr("shell.popovers.ports").to_uppercase(),
-                    FS_TINY,
-                    muted(),
-                    16.0,
-                ))
-                .child(spacer())
-                .child(fixed_label(
-                    &tr_args(
-                        "shell.popovers.listening",
-                        &[("n", Arg::Usize(ports.len()))],
-                    ),
-                    FS_TINY,
-                    dim(),
-                    16.0,
-                ))
-                .child(
-                    port_action(
-                        "ports.refresh".to_owned(),
-                        refresh_label,
-                        icons::svg(AppIcon::Refresh),
-                        true,
-                        muted(),
-                    )
-                    .hover_wash(state)
-                    .on_press(|s: &mut State| s.refresh_ports()),
-                ),
-        );
+        .child(ports_header(state, ports.len()));
     if empty {
         menu = menu.child(
             col()
@@ -149,112 +115,11 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 )),
         );
     }
-    let section = |title: String| {
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
-            .padding(Edges::xy(SPACE_MD, 0.0))
-            .align(Align::Center)
-            .child(fixed_label_semibold(
-                &fit_text(&title.to_uppercase(), FS_3XS, inner - 16.0, true),
-                FS_3XS,
-                dim(),
-                14.0,
-            ))
-    };
     if !forwards.is_empty() {
-        menu = menu.child(section(tr("terminal_browser.ports.forwarded")));
+        menu = menu.child(section_row(inner, tr("terminal_browser.ports.forwarded")));
     }
     for entry in forwards {
-        let id = entry.id;
-        let open_key = format!("ports.fwd.open.{id}");
-        let edit_key = format!("ports.fwd.edit.{id}");
-        let remove_key = format!("ports.fwd.remove.{id}");
-        let reveal = is_hovered(state, &open_key)
-            || is_hovered(state, &edit_key)
-            || is_hovered(state, &remove_key);
-        let text_w = (inner - 4.0 - 13.0 - 10.0 - 3.0 * 24.0 - 6.0 - 8.0).max(40.0);
-        let head = format!(
-            "localhost:{} → {}:{}", // i18n-ignore
-            entry.local_port, entry.remote_host, entry.remote_port
-        );
-        let sub = if entry.label.is_empty() {
-            tr_args(
-                "terminal_browser.ports.fwd_via",
-                &[("host", Arg::Str(&entry.host))],
-            )
-        } else {
-            format!("{} · {}", entry.label, entry.host)
-        };
-        menu = menu.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H))
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_2XS, 0.0))
-                .gap(SPACE_2XS)
-                .align(Align::Center)
-                .fill(if reveal {
-                    fg_u8(ALPHA_TINT)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .child(
-                    row()
-                        .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 4.0))
-                        .padding(Edges::xy(SPACE_SM, 0.0))
-                        .gap(SPACE_LG)
-                        .align(Align::Center)
-                        .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
-                        .child(
-                            col()
-                                .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 8.0))
-                                .child(fixed_label_semibold(
-                                    &fit_text(&head, FS_SMALL, text_w, true),
-                                    FS_SMALL,
-                                    fg_text(),
-                                    16.0,
-                                ))
-                                .child(fixed_label(
-                                    &fit_text(&sub, FS_TINY, text_w, false),
-                                    FS_TINY,
-                                    dim(),
-                                    15.0,
-                                )),
-                        ),
-                )
-                .child(
-                    port_action(
-                        open_key,
-                        tr("terminal_browser.ports.act_open"),
-                        nav_icons::EXTERNAL_LINK,
-                        reveal,
-                        muted(),
-                    )
-                    .hover_wash(state)
-                    .on_press(move |s: &mut State| s.ports_open_forward_url(id)),
-                )
-                .child(
-                    port_action(
-                        edit_key,
-                        tr("terminal_browser.ports.act_edit"),
-                        icons::svg(AppIcon::Pencil),
-                        reveal,
-                        muted(),
-                    )
-                    .hover_wash(state)
-                    .on_press(move |s: &mut State| s.ports_edit_forward(id)),
-                )
-                .child(
-                    port_action(
-                        remove_key,
-                        tr("terminal_browser.ports.act_remove"),
-                        icons::svg(AppIcon::Close),
-                        reveal,
-                        red(),
-                    )
-                    .hover_wash(state)
-                    .on_press(move |s: &mut State| s.ports_remove_forward(id)),
-                ),
-        );
+        menu = menu.child(forward_row(state, entry, inner));
     }
     for child in remote_rows {
         menu = menu.child(child);
@@ -263,157 +128,18 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
     for (index, port) in shown {
         if previous != Some(port.current) {
             previous = Some(port.current);
-            menu = menu.child(section(if port.current {
-                tr("terminal_browser.ports.active")
-            } else {
-                tr("terminal_browser.ports.other")
-            }));
-        }
-        let port_number = port.port;
-        let label = format!(":{}", port.port);
-        let highlighted = cursor == index;
-        let open_key = format!("ports.open.{index}");
-        let openbtn_key = format!("ports.openbtn.{index}");
-        let copy_key = format!("ports.copy.{index}");
-        let kill_key = format!("ports.kill.{index}");
-        // Actions appear on hover, keyboard highlight or focus, like the reference's group hover.
-        // These listen on this computer, so there is nothing to forward.
-        let reveal = highlighted
-            || [&open_key, &openbtn_key, &copy_key, &kill_key]
-                .iter()
-                .any(|key| is_hovered(state, key));
-        let text_w = (inner - 4.0 - 13.0 - 10.0 - 3.0 * 24.0 - 6.0 - 8.0).max(40.0);
-        let label_shown = fit_text(&label, FS_SMALL, text_w * 0.4, true);
-        let process_shown = fit_text(
-            &port.process,
-            FS_SMALL,
-            (text_w - text_width_px(&label_shown, FS_SMALL, true) - 8.0).max(20.0),
-            false,
-        );
-        let owner = if port.workspace.is_empty() {
-            String::new()
-        } else {
-            fit_text(&port.workspace, FS_3XS, text_w, false)
-        };
-        let mut text = col()
-            .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 8.0))
-            .child(
-                row()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0))
-                    .gap(SPACE_MD)
-                    .align(Align::Center)
-                    .child(fixed_label_semibold(
-                        &label_shown,
-                        FS_SMALL,
-                        fg_text(),
-                        16.0,
-                    ))
-                    .child(fixed_label(&process_shown, FS_SMALL, muted(), 16.0)),
-            )
-            .child(fixed_label(
-                &fit_text(&port.address, FS_TINY, text_w, false),
-                FS_TINY,
-                dim(),
-                15.0,
-            ));
-        if !owner.is_empty() {
-            text = text.child(fixed_label(&owner, FS_3XS, dim(), 14.0));
-        }
-        let address = format!("localhost:{port_number}");
-        menu = menu.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H))
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_2XS, 0.0))
-                .gap(SPACE_2XS)
-                .align(Align::Center)
-                .fill(if highlighted || reveal {
-                    fg_u8(ALPHA_TINT)
+            menu = menu.child(section_row(
+                inner,
+                if port.current {
+                    tr("terminal_browser.ports.active")
                 } else {
-                    Color::TRANSPARENT
-                })
-                .child(
-                    row()
-                        .key(open_key)
-                        .role("button")
-                        .label(tr_args(
-                            "shell.popovers.open_port",
-                            &[("port", Arg::Str(&port_number.to_string()))],
-                        ))
-                        .focusable(true)
-                        .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 4.0))
-                        .radius(RADIUS_MD)
-                        .padding(Edges::xy(SPACE_SM, 0.0))
-                        .gap(SPACE_LG)
-                        .align(Align::Center)
-                        .on_press(move |s: &mut State| s.open_port(port_number))
-                        .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
-                        .child(text),
-                )
-                .child(
-                    port_action(
-                        openbtn_key,
-                        tr("terminal_browser.ports.act_open"),
-                        nav_icons::EXTERNAL_LINK,
-                        reveal,
-                        muted(),
-                    )
-                    .hover_wash(state)
-                    .on_press(move |s: &mut State| s.open_port(port_number)),
-                )
-                .child(
-                    port_action(
-                        copy_key,
-                        tr_args(
-                            "terminal_browser.ports.act_copy",
-                            &[("address", Arg::Str(&address))],
-                        ),
-                        icons::svg(AppIcon::Copy),
-                        reveal,
-                        muted(),
-                    )
-                    .hover_wash(state)
-                    .on_press(move |s: &mut State| s.ports_copy_address(port_number)),
-                )
-                .child(
-                    port_action(
-                        kill_key,
-                        tr("terminal_browser.ports.act_stop"),
-                        icons::svg(AppIcon::Trash),
-                        reveal,
-                        red(),
-                    )
-                    .hover_wash(state)
-                    .on_press(move |s: &mut State| s.kill_port(port_number)),
-                ),
-        );
+                    tr("terminal_browser.ports.other")
+                },
+            ));
+        }
+        menu = menu.child(port_row(state, port, (index, cursor == index), inner));
     }
-    let forward_label = tr("terminal_browser.ports.forward");
-    menu = menu.child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(PORTS_FOOT_H))
-            .padding(edges(0.0, SPACE_MD, 0.0, 0.0))
-            .align(Align::Center)
-            .child(
-                row()
-                    .key("ports.forward")
-                    .role("button")
-                    .label(forward_label.clone())
-                    .focusable(true)
-                    .size(Size::Grow(1.0), Size::Fixed(28.0))
-                    .radius(RADIUS_MD)
-                    .gap(SPACE_SM)
-                    .center()
-                    .fill(if is_hovered(state, "ports.forward") {
-                        fg_u8(ALPHA_TINT)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .on_press(|s: &mut State| s.ports_open_forward(None))
-                    .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
-                    .child(fixed_label_medium(&forward_label, FS_SMALL, muted(), 16.0)),
-            ),
-    );
+    menu = menu.child(forward_footer(state));
     // A popover of the status bar chip: it sits above its trigger, not mid-window.
     let below = if state.pane_prefs().status_bar_visible {
         state.status_bar_h()
@@ -438,6 +164,301 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
         |s: &mut State| s.close_nav_overlay(),
     );
     modal_overlay(width, height, scrim, panel)
+}
+
+/// Title, how many ports listen, and Refresh.
+fn ports_header(state: &State, listening: usize) -> El {
+    let refresh_label = tr("terminal_browser.ports.act_refresh");
+
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(PORTS_HEADER_H))
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .child(fixed_label_semibold(
+            &tr("shell.popovers.ports").to_uppercase(),
+            FS_TINY,
+            muted(),
+            16.0,
+        ))
+        .child(spacer())
+        .child(fixed_label(
+            &tr_args("shell.popovers.listening", &[("n", Arg::Usize(listening))]),
+            FS_TINY,
+            dim(),
+            16.0,
+        ))
+        .child(
+            port_action(
+                "ports.refresh".to_owned(),
+                refresh_label,
+                icons::svg(AppIcon::Refresh),
+                true,
+                muted(),
+            )
+            .hover_wash(state)
+            .on_press(|s: &mut State| s.refresh_ports()),
+        )
+}
+
+fn section_row(inner: f32, title: String) -> El {
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .align(Align::Center)
+        .child(fixed_label_semibold(
+            &fit_text(&title.to_uppercase(), FS_3XS, inner - 16.0, true),
+            FS_3XS,
+            dim(),
+            14.0,
+        ))
+}
+
+/// One forwarded port with open, edit and remove.
+fn forward_row(state: &State, entry: &crate::state::PortForward, inner: f32) -> El {
+    let id = entry.id;
+    let open_key = format!("ports.fwd.open.{id}");
+    let edit_key = format!("ports.fwd.edit.{id}");
+    let remove_key = format!("ports.fwd.remove.{id}");
+    let reveal = is_hovered(state, &open_key)
+        || is_hovered(state, &edit_key)
+        || is_hovered(state, &remove_key);
+    let text_w = (inner - 4.0 - 13.0 - 10.0 - 3.0 * 24.0 - 6.0 - 8.0).max(40.0);
+    let head = format!(
+        "localhost:{} → {}:{}", // i18n-ignore
+        entry.local_port, entry.remote_host, entry.remote_port
+    );
+    let sub = if entry.label.is_empty() {
+        tr_args(
+            "terminal_browser.ports.fwd_via",
+            &[("host", Arg::Str(&entry.host))],
+        )
+    } else {
+        format!("{} · {}", entry.label, entry.host)
+    };
+
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_2XS, 0.0))
+        .gap(SPACE_2XS)
+        .align(Align::Center)
+        .fill(if reveal {
+            fg_u8(ALPHA_TINT)
+        } else {
+            Color::TRANSPARENT
+        })
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 4.0))
+                .padding(Edges::xy(SPACE_SM, 0.0))
+                .gap(SPACE_LG)
+                .align(Align::Center)
+                .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
+                .child(
+                    col()
+                        .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 8.0))
+                        .child(fixed_label_semibold(
+                            &fit_text(&head, FS_SMALL, text_w, true),
+                            FS_SMALL,
+                            fg_text(),
+                            16.0,
+                        ))
+                        .child(fixed_label(
+                            &fit_text(&sub, FS_TINY, text_w, false),
+                            FS_TINY,
+                            dim(),
+                            15.0,
+                        )),
+                ),
+        )
+        .child(
+            port_action(
+                open_key,
+                tr("terminal_browser.ports.act_open"),
+                nav_icons::EXTERNAL_LINK,
+                reveal,
+                muted(),
+            )
+            .hover_wash(state)
+            .on_press(move |s: &mut State| s.ports_open_forward_url(id)),
+        )
+        .child(
+            port_action(
+                edit_key,
+                tr("terminal_browser.ports.act_edit"),
+                icons::svg(AppIcon::Pencil),
+                reveal,
+                muted(),
+            )
+            .hover_wash(state)
+            .on_press(move |s: &mut State| s.ports_edit_forward(id)),
+        )
+        .child(
+            port_action(
+                remove_key,
+                tr("terminal_browser.ports.act_remove"),
+                icons::svg(AppIcon::Close),
+                reveal,
+                red(),
+            )
+            .hover_wash(state)
+            .on_press(move |s: &mut State| s.ports_remove_forward(id)),
+        )
+}
+
+/// One listening port with open, copy and stop.
+fn port_row(
+    state: &State,
+    port: &crate::state::PortView,
+    (index, highlighted): (usize, bool),
+    inner: f32,
+) -> El {
+    let port_number = port.port;
+    let label = format!(":{}", port.port);
+
+    let open_key = format!("ports.open.{index}");
+    let openbtn_key = format!("ports.openbtn.{index}");
+    let copy_key = format!("ports.copy.{index}");
+    let kill_key = format!("ports.kill.{index}");
+    // Actions appear on hover, keyboard highlight or focus, like the reference's group hover.
+    // These listen on this computer, so there is nothing to forward.
+    let reveal = highlighted
+        || [&open_key, &openbtn_key, &copy_key, &kill_key]
+            .iter()
+            .any(|key| is_hovered(state, key));
+    let text_w = (inner - 4.0 - 13.0 - 10.0 - 3.0 * 24.0 - 6.0 - 8.0).max(40.0);
+    let label_shown = fit_text(&label, FS_SMALL, text_w * 0.4, true);
+    let process_shown = fit_text(
+        &port.process,
+        FS_SMALL,
+        (text_w - text_width_px(&label_shown, FS_SMALL, true) - 8.0).max(20.0),
+        false,
+    );
+    let owner = if port.workspace.is_empty() {
+        String::new()
+    } else {
+        fit_text(&port.workspace, FS_3XS, text_w, false)
+    };
+    let mut text = col()
+        .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 8.0))
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .gap(SPACE_MD)
+                .align(Align::Center)
+                .child(fixed_label_semibold(
+                    &label_shown,
+                    FS_SMALL,
+                    fg_text(),
+                    16.0,
+                ))
+                .child(fixed_label(&process_shown, FS_SMALL, muted(), 16.0)),
+        )
+        .child(fixed_label(
+            &fit_text(&port.address, FS_TINY, text_w, false),
+            FS_TINY,
+            dim(),
+            15.0,
+        ));
+    if !owner.is_empty() {
+        text = text.child(fixed_label(&owner, FS_3XS, dim(), 14.0));
+    }
+    let address = format!("localhost:{port_number}");
+
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_2XS, 0.0))
+        .gap(SPACE_2XS)
+        .align(Align::Center)
+        .fill(if highlighted || reveal {
+            fg_u8(ALPHA_TINT)
+        } else {
+            Color::TRANSPARENT
+        })
+        .child(
+            row()
+                .key(open_key)
+                .role("button")
+                .label(tr_args(
+                    "shell.popovers.open_port",
+                    &[("port", Arg::Str(&port_number.to_string()))],
+                ))
+                .focusable(true)
+                .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 4.0))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(SPACE_SM, 0.0))
+                .gap(SPACE_LG)
+                .align(Align::Center)
+                .on_press(move |s: &mut State| s.open_port(port_number))
+                .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
+                .child(text),
+        )
+        .child(
+            port_action(
+                openbtn_key,
+                tr("terminal_browser.ports.act_open"),
+                nav_icons::EXTERNAL_LINK,
+                reveal,
+                muted(),
+            )
+            .hover_wash(state)
+            .on_press(move |s: &mut State| s.open_port(port_number)),
+        )
+        .child(
+            port_action(
+                copy_key,
+                tr_args(
+                    "terminal_browser.ports.act_copy",
+                    &[("address", Arg::Str(&address))],
+                ),
+                icons::svg(AppIcon::Copy),
+                reveal,
+                muted(),
+            )
+            .hover_wash(state)
+            .on_press(move |s: &mut State| s.ports_copy_address(port_number)),
+        )
+        .child(
+            port_action(
+                kill_key,
+                tr("terminal_browser.ports.act_stop"),
+                icons::svg(AppIcon::Trash),
+                reveal,
+                red(),
+            )
+            .hover_wash(state)
+            .on_press(move |s: &mut State| s.kill_port(port_number)),
+        )
+}
+
+fn forward_footer(state: &State) -> El {
+    let forward_label = tr("terminal_browser.ports.forward");
+
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(PORTS_FOOT_H))
+        .padding(edges(0.0, SPACE_MD, 0.0, 0.0))
+        .align(Align::Center)
+        .child(
+            row()
+                .key("ports.forward")
+                .role("button")
+                .label(forward_label.clone())
+                .focusable(true)
+                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .radius(RADIUS_MD)
+                .gap(SPACE_SM)
+                .center()
+                .fill(if is_hovered(state, "ports.forward") {
+                    fg_u8(ALPHA_TINT)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_press(|s: &mut State| s.ports_open_forward(None))
+                .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
+                .child(fixed_label_medium(&forward_label, FS_SMALL, muted(), 16.0)),
+        )
 }
 
 /// Most detected remote ports listed; the rest are counted.

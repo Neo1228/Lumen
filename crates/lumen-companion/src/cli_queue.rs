@@ -79,13 +79,7 @@ pub fn queue_path(data_dir: &Path) -> PathBuf {
 
 /// The queued entries as written; a missing, oversized or corrupt file has none.
 fn read_entries(path: &Path) -> Vec<serde_json::Value> {
-    if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_QUEUE_BYTES) {
-        return Vec::new();
-    }
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    lumen_common::store_file::load_json_capped(path, MAX_QUEUE_BYTES)
 }
 
 /// An entry as a request; `None` for one this build cannot parse (such as a newer CLI

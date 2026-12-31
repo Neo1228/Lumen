@@ -71,6 +71,7 @@ fn external_agents_card_counts_indexed_sessions_once() {
     assert!(state.apply_scene("stats"));
     state.set_agent_history_home(dir.join("home"));
     state.set_agent_history_source(lumen_agent_history::Source::Claude, true);
+    state.settle_for_snapshot(std::time::Duration::from_secs(30));
     let text = runtime_for(state, (1512.0, 982.0)).tree_text().to_owned();
     assert_eq!(text.matches("sessions indexed").count(), 1, "{text}");
 }

@@ -8,6 +8,7 @@
 use flate2::Crc;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
+use lumen_common::paths::is_portable_file_name;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
@@ -46,16 +47,10 @@ struct Entry {
     is_dir: bool,
 }
 
-fn safe_name(raw: &str) -> Res<String> {
+fn checked_entry_path(raw: &str) -> Res<String> {
     let name = raw.strip_suffix('/').unwrap_or(raw);
-    let bad = name.is_empty()
-        || name.starts_with('/')
-        || name.contains('\\')
-        || name.contains(':')
-        || name.chars().any(char::is_control)
-        || name
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..");
+    let bad =
+        name.is_empty() || name.starts_with('/') || !name.split('/').all(is_portable_file_name);
     if bad {
         return Err(format!("the archive has an unsafe entry name \"{raw}\""));
     }
@@ -106,7 +101,7 @@ fn entries(bytes: &[u8]) -> Res<Vec<Entry>> {
             return Err(format!("the archive contains a symbolic link (\"{name}\")"));
         }
         let is_dir = name.ends_with('/');
-        let name = safe_name(name)?;
+        let name = checked_entry_path(name)?;
         if !seen.insert(name.to_ascii_lowercase()) {
             return Err(format!("the archive lists \"{name}\" twice"));
         }
@@ -593,7 +588,9 @@ mod tests {
                 .err()
                 .is_some_and(|e| e.contains("both a file and a folder"))
         );
-        assert_eq!(safe_name("dir/"), Ok("dir".to_owned()));
-        assert!(safe_name("CON/../x").is_err());
+        assert_eq!(checked_entry_path("dir/"), Ok("dir".to_owned()));
+        for bad in ["CON/../x", "a/nul.txt", "C:/x", "a/.. /x", "a./b", "a\\b"] {
+            assert!(checked_entry_path(bad).is_err(), "{bad}");
+        }
     }
 }

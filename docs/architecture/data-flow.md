@@ -101,6 +101,9 @@ sequenceDiagram
 
 - The model context keeps the latest 24 messages; older messages are dropped with a truncation marker.
 - Provider streams use typed `ProviderError` (status, `Retry-After`, transport, parse). A 429 waits `max(backoff, Retry-After)` capped at 30 s.
+- Each model request gets 4 attempts on 429, 5xx, transport errors and cut streams; tools that ran are not run again. When text was already shown, the model is asked to go on from it. The gateway's first request is retried by its key and base rotation instead.
+- A stream that ends with no terminal marker (`[DONE]`, finish reason, `message_stop`) is an error. A length stop gets one continue round, then a notice; a safety stop is shown. Calls of a cut answer are not run.
+- Requests are read on their own thread, so Stop returns while the server is silent.
 - Codex and Claude CLI providers are discovered on `PATH`. Ollama discovers the local API.
 - On failure the last good key is tried first, and error wording follows the cause: usage limit, rate limit, sign-in, busy, or a quoted failure.
 

@@ -343,7 +343,10 @@ impl State {
                     }
                     _ => commands.push(saved),
                 }
-                self.write_quick_commands()
+                self.ws
+                    .nav
+                    .quick
+                    .save()
                     .map_err(|err| QuickEditorError::Save(lumen_i18n::error_text::localize(&err)))
             });
         match result {
@@ -354,15 +357,6 @@ impl State {
                 }
             }
         }
-    }
-
-    fn write_quick_commands(&self) -> Result<(), String> {
-        let quick = &self.ws.nav.quick;
-        let text = serde_json::to_string_pretty(&quick.commands).map_err(|err| err.to_string())?;
-        if let Some(parent) = quick.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-        }
-        lumen_core::fsutil::write_atomic(&quick.path, text).map_err(|err| err.to_string())
     }
 
     pub fn quick_delete_ask(&mut self, index: usize) {

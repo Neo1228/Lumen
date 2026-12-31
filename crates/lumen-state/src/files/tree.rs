@@ -219,6 +219,7 @@ impl State {
     }
 
     pub(crate) fn refresh_files(&mut self) {
+        self.probe_tests();
         if self.host.headless {
             return;
         }

@@ -4,6 +4,7 @@
 //! Every action opens its own `lumen remote --stdio` session on a worker thread (they share
 //! the ssh connection), so the dialog never blocks the window or the host's file tree.
 
+use lumen_common::text::str_field as text_of;
 use std::time::Duration;
 
 use lumen_provider::{Effort, ModelSpec};
@@ -137,14 +138,6 @@ pub(crate) fn parent_folder(path: &str) -> &str {
         Some(("", _)) | None => "/",
         Some((parent, _)) => parent,
     }
-}
-
-fn text_of(value: &Value, key: &str) -> String {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
 }
 
 fn items<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {

@@ -12,7 +12,7 @@ use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialogs::dialog_frame;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::edges;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, dim, fg_body, fg_text, green,
@@ -20,6 +20,7 @@ use crate::view::theme::{
 };
 use crate::view::theme::{FS_XL, ICON_MD, ICON_SM, ICON_XL, RADIUS_LG};
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+use crate::view::widgets::paragraph as wrapped;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     spacer,
@@ -299,17 +300,6 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
         );
     }
     column
-}
-
-fn wrapped(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
-    let lines = wrap_to_width(text, size, width, false);
-    let height = lines.len().max(1) as f32 * line_h;
-    let mut block = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
-    for line in lines {
-        let w = (text_width_px(&line, size, false) + 1.0).min(width);
-        block = block.child(El::text(line, size, color).size(Size::Fixed(w), Size::Fixed(line_h)));
-    }
-    (block, height)
 }
 
 fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> El {

@@ -60,6 +60,16 @@ impl ReviewNotes {
         self.items = merged;
     }
 
+    /// Whether these are the loaded notes of `root`.
+    pub(crate) fn is_for(&self, root: &Path) -> bool {
+        self.root.as_deref() == Some(root)
+    }
+
+    /// Add a note; the caller saves.
+    pub(crate) fn push(&mut self, note: ReviewNote) {
+        self.items.push(note);
+    }
+
     pub fn all(&self) -> &[ReviewNote] {
         &self.items
     }
@@ -79,7 +89,7 @@ impl ReviewNotes {
         self.items.iter().filter(|n| !n.sent).count()
     }
 
-    fn next_id(&self) -> u64 {
+    pub(crate) fn next_id(&self) -> u64 {
         self.items.iter().map(|n| n.id).max().unwrap_or(0) + 1
     }
 
@@ -98,7 +108,7 @@ impl ReviewNotes {
 
 impl State {
     /// Write the notes off the UI thread; a second change during a write queues one more write.
-    fn notes_save(&mut self) {
+    pub(crate) fn notes_save(&mut self) {
         let Some(root) = self.scm.notes.root.clone() else {
             return;
         };

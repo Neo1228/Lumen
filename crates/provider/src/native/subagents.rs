@@ -16,6 +16,7 @@ use lumen_common::ToolStatus;
 use serde_json::Value;
 
 use crate::config::truncate_chars;
+use crate::native::agent_loop::Transport;
 use crate::native::defs::{arg_str, tool_summary};
 use crate::native::gate::Gates;
 use crate::native::paths::resolve_tool_path;
@@ -272,14 +273,6 @@ fn prepare(args: &Value, parent: &ChatRequest, root: &Path, number: usize) -> Re
     })
 }
 
-/// How a child reaches the model; cloned into its thread.
-#[derive(Clone)]
-pub(super) struct Transport {
-    pub(super) agent: ureq::Agent,
-    pub(super) base: String,
-    pub(super) key: String,
-}
-
 /// One `task` call of the model message.
 pub(super) struct TaskCall {
     /// The id of the call's row; its subagent's rows are listed under it.
@@ -376,10 +369,8 @@ fn run_child(
     let mut error: Option<crate::types::Failure> = None;
     let mut capped = false;
     let index = sibling.index;
-    let result = super::agent_loop::send_native_depth(
-        &transport.agent,
-        &transport.base,
-        &transport.key,
+    let result = super::agent_loop::drive_at(
+        transport,
         request,
         &mut |event| match event {
             ChatEvent::Done { text: done } => text = done,
@@ -676,8 +667,8 @@ fn start(
         let gates = Arc::clone(gates);
         std::thread::Builder::new()
             .name(format!("lumen-{}-{index}", job.role))
-            .spawn(super::user_input::carried(
-                lumen_common::admin_policy::carried(move || {
+            .spawn(lumen_common::proc::turn_env::carried(
+                super::user_input::carried(lumen_common::admin_policy::carried(move || {
                     let mut finish = Finish {
                         index,
                         reports: reports.clone(),
@@ -691,7 +682,7 @@ fn start(
                         &gates,
                         &reports,
                     ));
-                }),
+                })),
             ))
             .map(|_| ())
             .map_err(|err| format!("subagent failed to start: {err}"))

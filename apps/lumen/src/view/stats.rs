@@ -1,6 +1,8 @@
 //! Stats page: usage and cost by day, model and session with native bar charts, a date-range
 //! filter and CSV export.
 
+mod external;
+
 use crate::state::{DayStat, ModelStat, StatsSnapshot};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, bar, pill_toolbar};
@@ -11,7 +13,10 @@ use crate::view::theme::{
     accent, cyan, dim, divider, fg_text, green, muted, red,
 };
 use crate::view::theme::{RADIUS_LG, RADIUS_MD, RADIUS_XS};
+use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
+use external::external_usage_card;
+use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
 
 const BLOCK_GAP: f32 = 12.0;
@@ -30,12 +35,6 @@ const SUMMARY_H: f32 = 84.0;
 const TOOLBAR_H: f32 = 38.0;
 const MODEL_ROW_H: f32 = 42.0;
 const SESSION_ROW_H: f32 = 44.0;
-
-fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(h))
-}
 
 fn card(key: String, width: f32, height: f32, rows: Vec<El>) -> El {
     col()
@@ -143,11 +142,7 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
             format_tokens(snapshot.total_tokens()),
             fg_text(),
         ),
-        (
-            tr("stats.cost"),
-            format!("${}", format_cost(snapshot.cost)),
-            fg_text(),
-        ),
+        (tr("stats.cost"), format_usd(snapshot.cost), fg_text()),
         (tr("stats.turns"), snapshot.turns.to_string(), fg_text()),
         (
             tr("stats.sessions"),
@@ -186,175 +181,6 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
         );
     }
     row_el
-}
-
-fn external_usage_card(state: &State, width: f32) -> (El, f32) {
-    let inner_w = width - CARD_PAD * 2.0;
-    let usage = state.agent_history_usage();
-    let prefs = state.agent_history_prefs();
-    let sessions = state.agent_history_sessions().len();
-    let mut lines: Vec<El> = Vec::new();
-    // Height of rows that are taller than a text line.
-    let mut extra = 0.0;
-    let push = |lines: &mut Vec<El>, text: String, color: Color| {
-        lines.push(line(
-            fit_text(&text, FS_SMALL, inner_w, false),
-            FS_SMALL,
-            color,
-            18.0,
-        ));
-    };
-    if prefs.enabled.is_empty() {
-        let message = tr("stats.agent_no_sources");
-        push(&mut lines, message.clone(), muted());
-        if let Some((open, _)) = crate::view::settings::fields::open_pane_button(
-            state,
-            "stats.agent.open_pane",
-            &message,
-            24.0,
-        ) {
-            lines.push(open);
-            extra = 24.0 - 18.0;
-        }
-    } else {
-        push(
-            &mut lines,
-            tr_args(
-                "stats.agent_total",
-                &[
-                    (
-                        "tokens",
-                        Arg::Str(format_tokens(usage.totals.total()).as_str()),
-                    ),
-                    (
-                        "cost",
-                        Arg::Str(format!("${}", format_cost(usage.cost_usd)).as_str()),
-                    ),
-                ],
-            ),
-            fg_text(),
-        );
-        push(
-            &mut lines,
-            tr_args(
-                "a11y_i18n.plural.stats.agent_active_days",
-                &[("n", Arg::Usize(usage.active_days))],
-            ),
-            muted(),
-        );
-        push(
-            &mut lines,
-            tr_args(
-                "stats.agent_cache_share",
-                &[(
-                    "pct",
-                    Arg::Str(&format!("{}", (usage.cache_share * 100.0).round() as i64)),
-                )],
-            ),
-            muted(),
-        );
-        if let Some(best) = &usage.best_day {
-            push(
-                &mut lines,
-                tr_args("stats.agent_best_day", &[("day", Arg::Str(best.as_str()))]),
-                muted(),
-            );
-        }
-        for provider in &usage.providers {
-            push(
-                &mut lines,
-                format!(
-                    "{}: {}",
-                    provider.source.label(),
-                    tr_args(
-                        "stats.agent_provider_row",
-                        &[
-                            (
-                                "tokens",
-                                Arg::Str(format_tokens(provider.tokens.total()).as_str()),
-                            ),
-                            (
-                                "cost",
-                                Arg::Str(format!("${}", format_cost(provider.cost_usd)).as_str())
-                            ),
-                            ("events", Arg::Str(&provider.events.to_string())),
-                        ],
-                    )
-                ),
-                fg_text(),
-            );
-        }
-        if !usage.unpriced_models.is_empty() {
-            push(
-                &mut lines,
-                tr_args(
-                    "stats.agent_unpriced",
-                    &[("models", Arg::Str(&usage.unpriced_models.join(", ")))],
-                ),
-                muted(),
-            );
-        }
-        for limits in state.agent_history_limits() {
-            let plan = limits.plan.as_deref().unwrap_or("plan");
-            let text = if limits.status == "ok" {
-                limits
-                    .windows
-                    .iter()
-                    .map(|window| {
-                        tr_args(
-                            "shell.popovers.agent_rate",
-                            &[
-                                ("provider", Arg::Str(limits.provider.as_str())),
-                                ("plan", Arg::Str(plan)),
-                                (
-                                    "percent",
-                                    Arg::Str(&format!("{}", window.used_percent.round() as i64)),
-                                ),
-                            ],
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            } else {
-                limits.error.clone().unwrap_or_default()
-            };
-            if !text.is_empty() {
-                push(&mut lines, text, muted());
-            }
-        }
-    }
-    let count = lines.len().max(1);
-    let height = CARD_PAD_Y * 2.0 + CARD_TITLE_H + count as f32 * (18.0 + CARD_GAP) + extra;
-    let mut rows: Vec<El> = vec![
-        row()
-            .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))
-            .align(Align::Center)
-            .gap(SPACE_MD)
-            .child(fixed_label_semibold(
-                &tr("stats.agent_external"),
-                FS_LABEL,
-                fg_text(),
-                20.0,
-            ))
-            .child(spacer())
-            // A zero count next to "enable a source" says nothing.
-            .children((sessions > 0 || !prefs.enabled.is_empty()).then(|| {
-                fixed_label(
-                    &tr_args(
-                        "a11y_i18n.plural.stats.agent_sessions_indexed",
-                        &[("n", Arg::Usize(sessions))],
-                    ),
-                    FS_TINY,
-                    muted(),
-                    16.0,
-                )
-            })),
-    ];
-    rows.extend(lines);
-    (
-        card("stats.external".to_owned(), width, height, rows),
-        height,
-    )
 }
 
 fn empty_card(width: f32, height: f32) -> El {
@@ -549,12 +375,7 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         .gap(gap);
     for day in days {
         let value = if day.cost > 0.0 {
-            fit_text(
-                &format!("${}", format_cost(day.cost)),
-                FS_TINY,
-                bar_w.max(38.0),
-                false,
-            )
+            fit_text(&format_usd(day.cost), FS_TINY, bar_w.max(38.0), false)
         } else {
             String::new()
         };
@@ -705,7 +526,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                         .size(Size::Fixed(40.0), Size::Fixed(17.0))
                         .justify(Justify::End)
                         .child(fixed_label(
-                            &format!("${}", format_cost(model.cost)),
+                            &format_usd(model.cost),
                             FS_SMALL,
                             green(),
                             17.0,
@@ -781,7 +602,7 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 "stats.tok",
                 &[("value", Arg::Str(format_tokens(session.tokens).as_str()))],
             );
-            let cost_text = format!("${}", format_cost(session.cost));
+            let cost_text = format_usd(session.cost);
             let usage_text = tr_args(
                 "stats.session_usage",
                 &[
@@ -865,14 +686,4 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         }
     }
     card("stats.sessions".to_owned(), width, height, rows)
-}
-
-fn format_cost(cost: f64) -> String {
-    if cost == 0.0 {
-        "0.00".to_owned()
-    } else if cost < 0.01 {
-        format!("{cost:.4}")
-    } else {
-        format!("{cost:.2}")
-    }
 }

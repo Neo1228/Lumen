@@ -1,6 +1,7 @@
 //! Loading, saving and reading the preferences record.
 
 use super::*;
+use crate::persist::SharedSettings;
 
 pub(super) const FILE: &str = lumen_core::paths::PREFERENCES_FILE;
 
@@ -12,19 +13,13 @@ impl Prefs {
     /// aside so the user's text is not lost to the next save).
     pub(in super::super) fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
-        match crate::persist::read_capped_at(&path, MAX_BYTES) {
-            Ok(text) => match serde_json::from_str::<Self>(&text) {
-                Ok(mut prefs) => {
-                    super::super::window_chrome::apply_legacy_menu_bar(&text, &mut prefs);
-                    prefs
-                }
-                Err(_) => {
+        let mut prefs = match crate::persist::read_capped_at(&path, MAX_BYTES) {
+            Ok(text) => {
+                if serde_json::from_str::<Self>(&text).is_err() {
                     lumen_core::fsutil::preserve_corrupt(&path);
-                    let mut prefs = Self::from_json_keeping_valid_fields(&text);
-                    super::super::window_chrome::apply_legacy_menu_bar(&text, &mut prefs);
-                    prefs
                 }
-            },
+                Self::parse(&text).unwrap_or_default()
+            }
             Err(_) => {
                 // Oversized or unreadable: keep it aside too, a default must not overwrite it.
                 if path.exists() {
@@ -32,38 +27,13 @@ impl Prefs {
                 }
                 Self::default()
             }
-        }
+        };
+        prefs.file = lumen_core::fsutil::SharedFile::read(&path, &prefs);
+        prefs
     }
 
-    /// Rebuild the preferences from a file that does not parse as a whole: every field that is
-    /// valid on its own is kept, so one bad value does not reset all the other settings.
     pub(super) fn from_json_keeping_valid_fields(text: &str) -> Self {
-        let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text)
-        else {
-            return Self::default();
-        };
-        let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(Self::default())
-        else {
-            return Self::default();
-        };
-        for (key, value) in file {
-            let Some(slot) = merged.get_mut(&key) else {
-                continue;
-            };
-            let previous = std::mem::replace(slot, value);
-            let broken =
-                serde_json::from_value::<Self>(serde_json::Value::Object(merged.clone())).is_err();
-            if let (true, Some(slot)) = (broken, merged.get_mut(&key)) {
-                *slot = previous;
-            }
-        }
-        serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default()
-    }
-
-    pub(in super::super) fn save(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-        lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
+        crate::util::from_json_keeping_valid_fields(text)
     }
 
     #[must_use]
@@ -227,5 +197,21 @@ impl Prefs {
             "agent" => self.sound_agent,
             _ => self.sound_turn,
         }
+    }
+}
+
+impl SharedSettings for Prefs {
+    const FILE: &'static str = FILE;
+    const MAX_BYTES: u64 = MAX_BYTES;
+
+    fn shared_file(&mut self) -> &mut lumen_core::fsutil::SharedFile {
+        &mut self.file
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let mut prefs = serde_json::from_str::<Self>(text)
+            .unwrap_or_else(|_| Self::from_json_keeping_valid_fields(text));
+        super::super::window_chrome::apply_legacy_menu_bar(text, &mut prefs);
+        Some(prefs)
     }
 }

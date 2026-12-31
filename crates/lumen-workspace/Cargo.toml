@@ -15,10 +15,13 @@ categories = ["development-tools"]
 workspace = true
 
 [dependencies]
+frizbee.workspace = true
+ignore.workspace = true
 lumen-i18n.workspace = true
 lumen-common.workspace = true
 lumen-core.workspace = true
 lumen-editor.workspace = true
+notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -31,6 +34,7 @@ toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 # Windows ships no tz database: named schedule zones read this embedded copy (Unlicense OR MIT).
 [target.'cfg(windows)'.dependencies]
 jiff-tzdb = "1.0"
+winapi-util = "0.1"
 
 [dev-dependencies]
 jiff-tzdb = "1.0"

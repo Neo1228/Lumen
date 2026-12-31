@@ -8,6 +8,7 @@ mod check_log;
 pub(crate) mod edit;
 mod lifecycle;
 mod projects;
+mod projects_ui;
 mod review;
 mod scroll;
 mod task_page;

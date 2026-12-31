@@ -1,5 +1,7 @@
 //! Helpers for OpenAI-compatible JSON bodies shared by the provider adapters.
 
+use crate::types::{ChatEvent, ToolActivity};
+use lumen_common::ToolStatus;
 use std::collections::HashSet;
 
 use lumen_core::session::ToolRound;
@@ -233,6 +235,81 @@ pub(crate) fn usage_numbers(usage: &Value) -> UsageNumbers {
         cached_input_tokens,
         cost_usd,
     }
+}
+
+/// Why a model stopped writing, from the reason its provider gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    Complete,
+    /// The output limit: the text is cut and its tool calls may be too.
+    Length,
+    /// The provider refused to go on, with its own name for why.
+    Safety(String),
+    /// A tool the provider runs itself paused the reply: it goes back as it is.
+    Pause,
+}
+
+pub(crate) fn stop_of(reason: Option<&str>) -> Stop {
+    match reason {
+        Some(
+            "length"
+            | "max_tokens"
+            | "max_output_tokens"
+            | "MAX_TOKENS"
+            | "model_context_window_exceeded",
+        ) => Stop::Length,
+        Some(
+            raw @ ("content_filter" | "refusal" | "SAFETY" | "RECITATION" | "BLOCKLIST"
+            | "PROHIBITED_CONTENT" | "SPII" | "IMAGE_SAFETY"),
+        ) => Stop::Safety(raw.to_string()),
+        Some("pause_turn") => Stop::Pause,
+        _ => Stop::Complete,
+    }
+}
+
+/// Asks a model whose answer was cut to go on; what it wrote is sent back just before.
+pub(crate) const CONTINUE_PROMPT: &str = "Your previous reply was cut off. Continue exactly where \
+    it stopped, without repeating any of it. Make any tool call again from the start.";
+
+/// Keep a reply that was cut off and ask for the rest, for wires whose content is plain text.
+pub(crate) fn push_cut_text(messages: &mut Vec<Value>, text: &str) {
+    if !text.is_empty() {
+        messages.push(json!({"role": "assistant", "content": text}));
+    }
+    messages.push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+}
+
+/// The transcript row that says why a reply stopped early.
+pub(crate) const STOP_NOTICE_ROW: &str = "response_stopped";
+
+/// The words of a stop that the user has to be told about.
+pub(crate) fn stop_message(stop: &Stop) -> Option<String> {
+    match stop {
+        Stop::Complete | Stop::Pause => None,
+        Stop::Length => Some("response stopped at the output token limit".to_string()),
+        Stop::Safety(reason) => Some(format!(
+            "response stopped by the provider's safety filter: {reason}"
+        )),
+    }
+}
+
+/// Say on the status line and on a transcript row, which outlasts it, why the reply stopped.
+pub(crate) fn emit_stop_notice(emit: &mut dyn FnMut(ChatEvent), message: String) {
+    emit(ChatEvent::Status(message.clone()));
+    emit(ChatEvent::Tool(ToolActivity {
+        id: String::new(),
+        parent: String::new(),
+        name: STOP_NOTICE_ROW.to_string(),
+        detail: message,
+        status: ToolStatus::Done,
+        result: String::new(),
+    }));
+}
+
+/// Convert an OpenAI function definition (`{type:function, function:{name,description,parameters}}`)
+/// into its function object. Returns `None` for shapes that carry no name.
+pub(crate) fn function_object(def: &Value) -> Option<&Value> {
+    def.get("function").filter(|function| function.is_object())
 }
 
 #[cfg(test)]

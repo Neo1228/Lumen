@@ -10,6 +10,7 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, cyan, dim, divider,
     fg_text, muted,
 };
+use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, spacer};
 use lumen_i18n::Arg;
 
@@ -56,12 +57,6 @@ pub(super) fn mode_row(state: &State, width: f32) -> El {
             .checked(cli)
             .on_press(|s: &mut State| s.set_history_cli_mode(true)),
         )
-}
-
-fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(h))
 }
 
 /// Everything below the search field in CLI mode, and its height.

@@ -3,6 +3,7 @@
 
 use super::{InspectorTab, ScmLoad, ScmMenu};
 use crate::State;
+use lumen_common::secrets::scan::scan_text;
 use lumen_git::diff::{DiffLayout, DiffLoad, DiffSource, DiffView, DraftAnchor, parse_diff};
 use lumen_git::notes::{NoteSide, ReviewNote};
 use lumen_git::scm::{BranchCompare, ScmArea, ScmEntry, ScmKind, ScmSnapshot};
@@ -252,6 +253,21 @@ impl State {
     pub(crate) fn scene_scm_base_picker(&mut self) {
         self.scene_scm_base();
         self.scm.menu = Some(ScmMenu::BaseRef);
+    }
+
+    /// A commit the secret scanner stopped, over the changes panel.
+    pub(crate) fn scene_scm_secrets(&mut self) {
+        self.scene_scm_panel();
+        let mut leaks = Vec::new();
+        let key = ["ghp", "_Ab3Cd5Ef7Gh9Jk2Lm4Np6Qr8St0Uv2Wx4"].concat();
+        scan_text("crates/provider/src/backoff.rs", 42, &key, &mut leaks);
+        let hook = [
+            "https://hooks.slack.com/services/",
+            "T024BE7LD/B08N2QK4/a9Xc3LmQ7vT1pR5sW8yZ2b",
+        ]
+        .concat();
+        scan_text("deploy/notify.sh", 7, &hook, &mut leaks);
+        self.open_secret_stop(crate::git::secrets::StopKind::Commit, leaks, |_, _| {});
     }
 
     pub(crate) fn scene_scm_confirm(&mut self) {

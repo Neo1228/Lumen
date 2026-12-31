@@ -6,8 +6,10 @@
 
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::thread;
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::model::AgentConfig;
@@ -17,6 +19,9 @@ const OUTPUT_LIMIT: usize = 1024 * 1024;
 /// How often the wait loop checks for exit/timeout.
 const POLL: Duration = Duration::from_millis(15);
 
+/// Claude Code's variable for retrying without end.
+pub(crate) const RETRY_WATCHDOG: &str = "CLAUDE_CODE_RETRY_WATCHDOG";
+
 /// Result of one agent launch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentOutput {
@@ -24,6 +29,19 @@ pub struct AgentOutput {
     pub stdout: String,
     pub stderr: String,
     pub timed_out: bool,
+    /// What the backend reported; `None` for a command agent, which is not measured.
+    pub usage: Option<crate::model::Usage>,
+    /// The backend's session, where it keeps one.
+    pub session: Option<crate::model::SessionRef>,
+    /// The turn ended on a limit or a sign-in, which waits for its time or for a person.
+    pub blocked: Option<AgentBlock>,
+}
+
+/// What a limit says about when it lifts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentBlock {
+    /// Unix seconds; `None` when only a person can tell.
+    pub until: Option<u64>,
 }
 
 /// How often a running agent asks whether its task was cancelled.
@@ -69,6 +87,21 @@ pub(crate) fn run_agent_until(
     timeout: Option<Duration>,
     stop: impl FnMut() -> bool,
 ) -> Result<AgentOutput, String> {
+    let mut stop = stop;
+    Ok(
+        launch_agent(config, prompt, cwd, env)?.wait(timeout, move || {
+            if stop() { Watch::Stop } else { Watch::Go }
+        }),
+    )
+}
+
+/// Start the configured agent CLI without waiting for it.
+pub(crate) fn launch_agent(
+    config: &AgentConfig,
+    prompt: &str,
+    cwd: Option<&Path>,
+    env: &AgentEnv,
+) -> Result<Launched, String> {
     if config.program.trim().is_empty() {
         return Err("no agent program configured".to_owned());
     }
@@ -87,89 +120,145 @@ pub(crate) fn run_agent_until(
     for (key, value) in &env.vars {
         command.env(key, value);
     }
-    run_process(command, config.program.trim(), timeout, stop)
+    // With it Claude Code waits out a usage limit for as long as it takes, and the dispatch
+    // hangs; without it the limit comes back and the task waits, holding nothing.
+    command.env_remove(RETRY_WATCHDOG);
+    Launched::spawn(command)
+        .map_err(|err| format!("cannot start agent '{}': {err}", config.program.trim()))
 }
 
-/// Run a prepared `command`, named `program` in errors, to its end with captured output.
-pub(crate) fn run_process(
-    mut command: Command,
-    program: &str,
-    timeout: Option<Duration>,
-    mut stop: impl FnMut() -> bool,
-) -> Result<AgentOutput, String> {
-    command.stdin(Stdio::null());
-    command.stdout(Stdio::piped());
-    command.stderr(Stdio::piped());
-    // Own process group: a timeout takes down the agent's descendants too, which otherwise keep
-    // the output pipes open and block the reader threads forever.
-    let mut child = lumen_common::proc::spawn_group(&mut command)
-        .map_err(|err| format!("cannot start agent '{program}': {err}"))?;
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-    let stdout_handle = thread::spawn(move || capture(stdout_pipe));
-    let stderr_handle = thread::spawn(move || capture(stderr_pipe));
-    let started = Instant::now();
-    let mut timed_out = false;
-    let mut killed = false;
-    let mut asked = started;
-    let code = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.code(),
-            Ok(None) => {}
-            Err(_) => break None,
-        }
-        if let Some(limit) = timeout
-            && started.elapsed() >= limit
-        {
-            timed_out = true;
-            killed = true;
-        } else if asked.elapsed() >= STOP_POLL {
-            asked = Instant::now();
-            killed = stop();
-        }
-        if killed {
-            lumen_common::proc::kill_tree(&mut child);
-            let _ = child.wait();
-            break None;
-        }
-        thread::sleep(POLL);
-    };
-    if !killed {
-        // Background processes the agent left behind would hold the pipes open.
-        lumen_common::proc::kill_tree(&mut child);
+/// What a waiting caller says about a running process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Watch {
+    Go,
+    /// It waits for a person: its time does not run.
+    Waiting,
+    /// End it.
+    Stop,
+}
+
+/// A started process with its output being read.
+pub(crate) struct Launched {
+    child: Child,
+    stdout: JoinHandle<String>,
+    stderr: JoinHandle<String>,
+    /// When it last wrote anything, in Unix seconds.
+    heard: Arc<AtomicU64>,
+    /// Ends the process and what it started when the driver dies.
+    #[cfg(windows)]
+    _job: Option<lumen_common::proc::Containment>,
+}
+
+impl Launched {
+    /// Start `command` with captured output.
+    pub(crate) fn spawn(mut command: Command) -> std::io::Result<Self> {
+        command.stdin(Stdio::null());
+        command.stdout(Stdio::piped());
+        command.stderr(Stdio::piped());
+        // Own process group: a timeout takes down the agent's descendants too, which otherwise
+        // keep the output pipes open and block the reader threads forever.
+        let mut child = lumen_common::proc::spawn_group(&mut command)?;
+        #[cfg(windows)]
+        let job = lumen_common::proc::contain(&child);
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        let heard = Arc::new(AtomicU64::new(0));
+        let (out, err) = (Arc::clone(&heard), Arc::clone(&heard));
+        Ok(Self {
+            child,
+            stdout: thread::spawn(move || capture(stdout_pipe, &out)),
+            stderr: thread::spawn(move || capture(stderr_pipe, &err)),
+            heard,
+            #[cfg(windows)]
+            _job: job,
+        })
     }
-    let stdout = stdout_handle.join().unwrap_or_default();
-    let stderr = stderr_handle.join().unwrap_or_default();
-    Ok(AgentOutput {
-        code,
-        stdout,
-        stderr,
-        timed_out,
-    })
+
+    /// When the process last wrote anything; 0 before it has.
+    pub(crate) fn heard(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.heard)
+    }
+
+    /// The process id, which is also its process group on Unix.
+    pub(crate) fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Wait for the end, ending the tree at the `timeout`, not counting the time it waits for
+    /// a person, or once `watch` says to stop.
+    pub(crate) fn wait(
+        mut self,
+        timeout: Option<Duration>,
+        mut watch: impl FnMut() -> Watch,
+    ) -> AgentOutput {
+        let child = &mut self.child;
+        let started = Instant::now();
+        let mut timed_out = false;
+        let mut killed = false;
+        let mut asked = started;
+        let mut waited = Duration::ZERO;
+        let code = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.code(),
+                Ok(None) => {}
+                Err(_) => break None,
+            }
+            if let Some(limit) = timeout
+                && started.elapsed().saturating_sub(waited) >= limit
+            {
+                timed_out = true;
+                killed = true;
+            } else if asked.elapsed() >= STOP_POLL {
+                match watch() {
+                    Watch::Go => {}
+                    Watch::Waiting => waited += asked.elapsed(),
+                    Watch::Stop => killed = true,
+                }
+                asked = Instant::now();
+            }
+            if killed {
+                lumen_common::proc::end_child(child, lumen_common::proc::TERM_GRACE);
+                let _ = child.wait();
+                break None;
+            }
+            thread::sleep(POLL);
+        };
+        if !killed {
+            // Background processes the agent left behind would hold the pipes open.
+            lumen_common::proc::kill_tree(child);
+        }
+        AgentOutput {
+            code,
+            stdout: self.stdout.join().unwrap_or_default(),
+            stderr: self.stderr.join().unwrap_or_default(),
+            timed_out,
+            usage: None,
+            session: None,
+            blocked: None,
+        }
+    }
 }
 
-/// Read a pipe up to [`OUTPUT_LIMIT`] bytes, draining the rest.
-fn capture(pipe: Option<impl Read>) -> String {
+/// Drain a pipe, keeping the start and the end of what passes [`OUTPUT_LIMIT`] bytes: a log
+/// says why it failed at its end.
+fn capture(pipe: Option<impl Read>, heard: &AtomicU64) -> String {
     let Some(mut pipe) = pipe else {
         return String::new();
     };
-    let mut kept = Vec::new();
+    let mut kept = lumen_common::proc::Ends::new(OUTPUT_LIMIT);
     let mut buffer = [0_u8; 8_192];
     loop {
         match pipe.read(&mut buffer) {
             Ok(0) => break,
             Ok(read) => {
-                let room = OUTPUT_LIMIT.saturating_sub(kept.len());
-                if room > 0 {
-                    let take = read.min(room);
-                    kept.extend_from_slice(&buffer[..take]);
-                }
+                kept.push(&buffer[..read]);
+                heard.store(crate::store::now_secs(), Ordering::Relaxed);
             }
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
     }
-    String::from_utf8_lossy(&kept).into_owned()
+    kept.text()
 }
 
 /// Pull the first balanced JSON object or array out of agent output (which may wrap it in
@@ -266,5 +355,24 @@ mod env_secret_tests {
         let output = run_agent_until(&config, "", None, &AgentEnv::default(), None, || false)
             .expect("run sh");
         assert_clean(&output.stdout);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Test builds start no installed agent: the name is on many machines' PATH.
+    #[test]
+    fn an_installed_agent_is_not_started_by_a_test() {
+        for name in ["claude", "codex", "/usr/bin/ssh"] {
+            let config = AgentConfig {
+                program: name.to_owned(),
+                args: Vec::new(),
+            };
+            let started = run_agent(&config, "", None, &AgentEnv::default(), None);
+            let refused = started.expect_err(name);
+            assert!(refused.contains("cannot start agent"), "{name}: {refused}");
+        }
     }
 }

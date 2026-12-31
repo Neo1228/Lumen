@@ -1,4 +1,5 @@
 use super::*;
+use lumen_common::secret_paths::is_secret_path;
 
 impl Turn<'_> {
     pub(super) fn host_error(
@@ -22,13 +23,61 @@ impl Turn<'_> {
         let Some(path) = params.get("path").and_then(Value::as_str) else {
             return self.host_error(id, "missing path");
         };
-        let full = match acp_host::resolve_in_root(&self.root_for(path), path) {
+        let root = self.root_for(path);
+        let full = match acp_host::resolve_in_root(&root, path) {
             Ok(full) => full,
             Err(reason) => return self.host_error(id, reason),
         };
         let line = params.get("line").and_then(Value::as_u64);
         let limit = params.get("limit").and_then(Value::as_u64);
-        match acp_host::read_text(&full, line, limit) {
+        // Judged on the resolved path, so a link named `notes.txt` does not hide `.env`. A root
+        // that cannot be stripped is judged whole, which errs towards asking.
+        let real_root = lumen_common::paths::canonicalize(&root).unwrap_or(root);
+        if !is_secret_path(full.strip_prefix(&real_root).unwrap_or(&full)) {
+            return self.do_read(id, &full, line, limit);
+        }
+        // Keys and environment files are a person's call in every mode.
+        let Some(hook) = self.request.approval.clone() else {
+            return self.host_error(id, NO_APPROVER);
+        };
+        let rel = self.rel_path(&full);
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::HostRead {
+                rpc_id: id.clone(),
+                path: full,
+                line,
+                limit,
+            },
+        );
+        let context = ApprovalContext {
+            explicit: true,
+            ..ApprovalContext::default()
+        };
+        self.wire.ask(
+            token,
+            &gate::already_screened(&hook),
+            ApprovalRequest {
+                tool: "read_file".to_string(),
+                detail: rel,
+                preview: None,
+                kind: ApprovalKind::Tool,
+                always_label: None,
+                context,
+            },
+        );
+        Ok(())
+    }
+
+    pub(super) fn do_read(
+        &mut self,
+        id: &Value,
+        full: &Path,
+        line: Option<u64>,
+        limit: Option<u64>,
+    ) -> Result<(), ProviderError> {
+        match acp_host::read_text(full, line, limit) {
             Ok(content) => self.reply(id, Ok(json!({"content": content}))),
             Err(reason) => self.host_error(id, reason),
         }

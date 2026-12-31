@@ -33,8 +33,9 @@ fn effort_roundtrip_and_provider_lists() {
     );
     assert_eq!(Effort::for_provider("lumen-native"), og);
     let codex_efforts = Effort::for_provider("codex-cli");
-    assert!(codex_efforts.contains(&Effort::Ultra));
-    assert!(codex_efforts.contains(&Effort::Persistent));
+    // These come from the account's model list, which not every model has.
+    assert!(!codex_efforts.contains(&Effort::Ultra));
+    assert!(!codex_efforts.contains(&Effort::Persistent));
     let claude_efforts = Effort::for_provider("claude-cli");
     assert_eq!(
         claude_efforts,

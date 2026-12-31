@@ -45,6 +45,14 @@ impl FramePacer {
     }
 }
 
+/// What a new connection takes over from the one before it, or from commands in between.
+struct Carried {
+    viewport: (f32, f32),
+    pending_navigate: Option<String>,
+    ua_mode: UserAgentMode,
+    zoom_percent: u16,
+}
+
 pub(super) fn worker_loop(
     endpoint: &Endpoint,
     initial_viewport: (f32, f32),
@@ -52,11 +60,13 @@ pub(super) fn worker_loop(
     commands: Receiver<LiveCommand>,
     stopped: Arc<AtomicBool>,
 ) {
-    let mut viewport = initial_viewport;
-    let mut pending_navigate: Option<String> = None;
+    let mut carried = Carried {
+        viewport: initial_viewport,
+        pending_navigate: None,
+        ua_mode: UserAgentMode::default(),
+        zoom_percent: 100,
+    };
     // Identity and zoom outlive one connection: the next session starts with them.
-    let mut ua_mode = UserAgentMode::default();
-    let mut zoom_percent: u16 = 100;
     let mut attempts: u32 = 0;
     let mut backoff = RECONNECT_MIN;
     while !stopped.load(Ordering::Relaxed) {
@@ -109,12 +119,12 @@ pub(super) fn worker_loop(
                     profile,
                     buttons_held: 0,
                     press_clicks: 1,
-                    viewport,
+                    viewport: carried.viewport,
                     device: None,
                     original_ua: None,
-                    ua_mode: ua_mode.clone(),
+                    ua_mode: carried.ua_mode.clone(),
                     ua_overridden: false,
-                    zoom: zoom_factor(zoom_percent),
+                    zoom: zoom_factor(carried.zoom_percent),
                     tab_seq: 0,
                     probe_seq: 0,
                     main_frame: None,
@@ -126,14 +136,14 @@ pub(super) fn worker_loop(
                 let bootstrap = session
                     .bootstrap()
                     .and_then(|()| {
-                        if let Some(url) = pending_navigate.take() {
+                        if let Some(url) = carried.pending_navigate.take() {
                             session.command(LiveCommand::Navigate(url))?;
                         }
                         Ok(())
                     })
                     .and_then(|()| session.run(&commands));
-                ua_mode = session.ua_mode.clone();
-                zoom_percent = session.zoom_percent();
+                carried.ua_mode = session.ua_mode.clone();
+                carried.zoom_percent = session.zoom_percent();
                 let reason = match bootstrap {
                     Ok(()) => None,
                     Err(err) => Some(err.to_string()),
@@ -156,51 +166,68 @@ pub(super) fn worker_loop(
             }
             Err(err) => {
                 attempts = attempts.saturating_add(1);
-                let reason = err.to_string();
-                shared.update(|snapshot| {
-                    snapshot.status = match &endpoint {
-                        Endpoint::Launch { previous_port, .. } => match previous_port {
-                            Some(port) => BrowserStatus::Disconnected {
-                                port: Some(*port),
-                                reason: reason.clone(),
-                            },
-                            None => BrowserStatus::Unavailable {
-                                reason: reason.clone(),
-                            },
-                        },
-                        Endpoint::Direct { port, .. } => BrowserStatus::Disconnected {
-                            port: Some(*port),
-                            reason: reason.clone(),
-                        },
-                    };
-                    snapshot.loading = false;
-                    snapshot.progress = 0.0;
-                    snapshot.notice = Some(format!("Browser unavailable ({reason}); retrying"));
-                });
+                publish_unreachable(&shared, endpoint, &err.to_string());
             }
         }
-        // Wait out the backoff while still accepting resize/shutdown commands.
-        let deadline = Instant::now() + backoff;
-        while Instant::now() < deadline && !stopped.load(Ordering::Relaxed) {
-            let slice = deadline
-                .saturating_duration_since(Instant::now())
-                .min(Duration::from_millis(20));
-            std::thread::sleep(slice);
-            loop {
-                match commands.try_recv() {
-                    Ok(LiveCommand::Shutdown) => return,
-                    Ok(LiveCommand::Resize { width, height }) => {
-                        viewport = (width.max(80.0), height.max(80.0));
-                    }
-                    Ok(LiveCommand::Navigate(url)) => pending_navigate = Some(url),
-                    Ok(LiveCommand::SetUserAgent(mode)) => ua_mode = mode,
-                    Ok(LiveCommand::SetZoom(percent)) => zoom_percent = percent,
-                    Ok(_) => {}
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return,
-                }
-            }
+        if !wait_backoff(&commands, &stopped, backoff, &mut carried) {
+            return;
         }
         backoff = (backoff * 2).min(RECONNECT_MAX);
     }
+}
+
+fn publish_unreachable(shared: &LiveShared, endpoint: &Endpoint, reason: &str) {
+    let reason = reason.to_owned();
+    shared.update(|snapshot| {
+        snapshot.status = match endpoint {
+            Endpoint::Launch { previous_port, .. } => match previous_port {
+                Some(port) => BrowserStatus::Disconnected {
+                    port: Some(*port),
+                    reason: reason.clone(),
+                },
+                None => BrowserStatus::Unavailable {
+                    reason: reason.clone(),
+                },
+            },
+            Endpoint::Direct { port, .. } => BrowserStatus::Disconnected {
+                port: Some(*port),
+                reason: reason.clone(),
+            },
+        };
+        snapshot.loading = false;
+        snapshot.progress = 0.0;
+        snapshot.notice = Some(format!("Browser unavailable ({reason}); retrying"));
+    });
+}
+
+/// Sit out the backoff while taking commands; false when the worker should end.
+fn wait_backoff(
+    commands: &Receiver<LiveCommand>,
+    stopped: &AtomicBool,
+    backoff: Duration,
+    carried: &mut Carried,
+) -> bool {
+    // Wait out the backoff while still accepting resize/shutdown commands.
+    let deadline = Instant::now() + backoff;
+    while Instant::now() < deadline && !stopped.load(Ordering::Relaxed) {
+        let slice = deadline
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_millis(20));
+        std::thread::sleep(slice);
+        loop {
+            match commands.try_recv() {
+                Ok(LiveCommand::Shutdown) => return false,
+                Ok(LiveCommand::Resize { width, height }) => {
+                    carried.viewport = (width.max(80.0), height.max(80.0));
+                }
+                Ok(LiveCommand::Navigate(url)) => carried.pending_navigate = Some(url),
+                Ok(LiveCommand::SetUserAgent(mode)) => carried.ua_mode = mode,
+                Ok(LiveCommand::SetZoom(percent)) => carried.zoom_percent = percent,
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return false,
+            }
+        }
+    }
+    true
 }

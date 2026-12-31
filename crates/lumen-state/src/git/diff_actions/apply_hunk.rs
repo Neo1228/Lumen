@@ -56,6 +56,7 @@ impl State {
             timeout: self.ws.shell_timeout,
             done: done.to_owned(),
             effect: Effect::ReloadDiff,
+            accepted: crate::git::secrets::Accepted::default(),
         };
         self.scm_queue(op);
     }

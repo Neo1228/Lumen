@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use lumen_common::proc::{run_posix_bounded, shell_word};
+use lumen_common::secrets::scan::Leak;
 
 pub fn git_command(args: &[&str]) -> String {
     let mut parts = vec!["git".to_owned()];
@@ -14,6 +15,8 @@ pub fn git_command(args: &[&str]) -> String {
 /// Why a git or shell command run for the workspace produced no output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GitError {
+    /// The secret scan stopped a commit or push.
+    Secrets(Box<Blocked>),
     /// The shell itself could not be started.
     Shell(String),
     /// The command exited non-zero or timed out; the message is its output or exit reason.
@@ -27,6 +30,13 @@ pub enum GitError {
 impl std::fmt::Display for GitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Secrets(blocked) => {
+                let list: Vec<String> = blocked.leaks.iter().map(Leak::label).collect();
+                f.write_str(&lumen_i18n::tr_with(
+                    "git.secrets.blocked",
+                    &[("list", &list.join(", "))],
+                ))
+            }
             Self::Shell(message) | Self::Command(message) | Self::Local(message) => {
                 f.write_str(message)
             }
@@ -39,6 +49,16 @@ impl std::fmt::Display for GitError {
 }
 
 impl std::error::Error for GitError {}
+
+/// Certain findings that stopped an action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Blocked {
+    /// The push gate stopped, not the commit gate.
+    pub push: bool,
+    pub leaks: Vec<Leak>,
+    /// Index of the stopped step in a multi-step operation.
+    pub step: usize,
+}
 
 /// Run a shell command in `cwd`; stdout and stderr are merged, a failure is the output.
 pub fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Result<String, GitError> {

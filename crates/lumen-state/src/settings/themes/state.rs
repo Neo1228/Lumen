@@ -1,6 +1,7 @@
 //! State actions for themes and terminal colour schemes.
 
 use super::*;
+use crate::persist::SharedSettings;
 
 impl State {
     /// All loaded custom themes, sorted by display name.

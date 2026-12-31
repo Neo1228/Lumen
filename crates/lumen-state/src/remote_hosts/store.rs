@@ -14,6 +14,7 @@ use crate::State;
 use crate::settings::RemoteHost;
 
 const FILE: &str = "remote.json";
+const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The machine a remote item belongs to.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -136,6 +137,9 @@ pub(crate) struct RemoteStore {
     /// By path below the mirror directory, with `/` separators.
     #[serde(default)]
     pub files: BTreeMap<String, MirrorFile>,
+    /// What this window last read or wrote, so that a save keeps other windows' changes.
+    #[serde(skip)]
+    file: lumen_core::fsutil::SharedFile,
 }
 
 impl RemoteStore {
@@ -153,18 +157,18 @@ impl RemoteStore {
 
     fn load(data_dir: &Path) -> Self {
         let path = data_dir.join(FILE);
-        match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
-                lumen_core::fsutil::preserve_corrupt(&path);
-                Self::default()
-            }),
-            Err(_) => Self::default(),
-        }
+        let mut store: Self = lumen_common::store_file::load_json_capped(&path, MAX_BYTES);
+        store.file = lumen_core::fsutil::SharedFile::read(&path, &store);
+        store
     }
 
-    fn save(&self, data_dir: &Path) -> std::io::Result<()> {
-        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        lumen_core::fsutil::write_private(&data_dir.join(FILE), text)
+    fn save(&mut self, data_dir: &Path) -> std::io::Result<()> {
+        let mut shared = std::mem::take(&mut self.file);
+        let saved = shared.save(&data_dir.join(FILE), MAX_BYTES, self, |text| {
+            serde_json::from_str(text).ok()
+        });
+        self.file = shared;
+        saved
     }
 }
 

@@ -1,9 +1,11 @@
 //! Crash-safe file replacement: unique sibling temp file, fsync, rename, directory fsync.
 //! `lumen_core::fsutil` re-exports these for the stores.
 
-use std::io::Write;
+use std::collections::BTreeSet;
+use std::io::{Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 /// Unique sibling temp path so concurrent writers never share a temp file.
 fn unique_tmp_path(target: &Path) -> PathBuf {
@@ -110,6 +112,78 @@ pub fn write_private_steps(target: &Path, contents: &[u8]) -> Result<(), StepErr
     write_steps(target, true, |file| file.write_all(contents))
 }
 
+/// Flush `file` to disk. macOS `sync_all` asks the drive to flush (`F_FULLFSYNC`), which SMB, NFS
+/// and some external disks refuse; a plain `fsync` is used there, as Go and SQLite do.
+///
+/// # Errors
+///
+/// The data could not be flushed. A filesystem that cannot flush at all is not an error: the
+/// write itself succeeded.
+pub fn sync_file(file: &std::fs::File) -> std::io::Result<()> {
+    sync_with(|| file.sync_all(), || plain_sync(file))
+}
+
+fn sync_with(
+    full: impl FnOnce() -> std::io::Result<()>,
+    plain: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    match full() {
+        Err(err) if unsupported(&err) => match plain() {
+            Err(err) if unsupported(&err) => Ok(()),
+            other => other,
+        },
+        other => other,
+    }
+}
+
+/// `ENOTSUP` (SMB, NFS), `ENOTTY` (external block devices) and `EINVAL`.
+fn unsupported(err: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        use rustix::io::Errno;
+        [Errno::NOTSUP, Errno::OPNOTSUPP, Errno::NOTTY, Errno::INVAL]
+            .iter()
+            .any(|errno| err.raw_os_error() == Some(errno.raw_os_error()))
+    }
+    #[cfg(not(unix))]
+    {
+        err.kind() == std::io::ErrorKind::Unsupported
+    }
+}
+
+#[cfg(unix)]
+fn plain_sync(file: &std::fs::File) -> std::io::Result<()> {
+    rustix::fs::fsync(file).map_err(std::io::Error::from)
+}
+
+#[cfg(not(unix))]
+fn plain_sync(file: &std::fs::File) -> std::io::Result<()> {
+    file.sync_data()
+}
+
+/// Files whose content could neither be read nor copied aside, so nothing may replace them.
+static HELD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Refuse every replacement of `path` by this module until [`release`].
+pub fn hold(path: &Path) {
+    HELD.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(path.to_path_buf());
+}
+
+/// `path` was read or copied aside after all.
+pub fn release(path: &Path) {
+    HELD.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(path);
+}
+
+fn is_held(path: &Path) -> bool {
+    HELD.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(path)
+}
+
 fn write_steps(
     target: &Path,
     private: bool,
@@ -120,6 +194,16 @@ fn write_steps(
         let temp = tmp.clone();
         move |error| StepError { step, temp, error }
     };
+    if is_held(target) {
+        let why = format!(
+            "{} was not saved: what it holds could not be read or copied aside",
+            target.display()
+        );
+        return Err(at(Step::Create)(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            why,
+        )));
+    }
     let result = (|| {
         let mut file = create_tmp(&tmp, private).map_err(at(Step::Create))?;
         fill(&mut file).map_err(at(Step::Write))?;
@@ -127,7 +211,7 @@ fn write_steps(
             // Best effort: keep the mode of the file being replaced.
             let _ = file.set_permissions(meta.permissions());
         }
-        file.sync_all().map_err(at(Step::Flush))?;
+        sync_file(&file).map_err(at(Step::Flush))?;
         drop(file);
         std::fs::rename(&tmp, target).map_err(at(Step::Rename))?;
         sync_parent(target);
@@ -175,9 +259,45 @@ fn sync_parent(target: &Path) {
     let _ = target;
 }
 
+/// Whether a line-based log ends in a partial line, so the next record needs a newline first.
+///
+/// # Errors
+/// Reading the length or the last byte failed.
+pub fn ends_mid_line(file: &mut std::fs::File) -> std::io::Result<bool> {
+    if file.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    file.seek(SeekFrom::End(-1))?;
+    let mut last = [0_u8];
+    file.read_exact(&mut last)?;
+    Ok(last != *b"\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_share_that_refuses_the_full_flush_gets_a_plain_one() {
+        let failing = |errno: rustix::io::Errno| Err(std::io::Error::from(errno));
+        let mut plain = 0;
+        let done = sync_with(
+            || failing(rustix::io::Errno::NOTSUP),
+            || {
+                plain += 1;
+                Ok(())
+            },
+        );
+        assert!(done.is_ok() && plain == 1);
+        let neither = sync_with(
+            || failing(rustix::io::Errno::NOTTY),
+            || failing(rustix::io::Errno::INVAL),
+        );
+        assert!(neither.is_ok());
+        let broken = sync_with(|| failing(rustix::io::Errno::IO), || Ok(()));
+        assert!(broken.is_err());
+    }
     use crate::testutil::TestDir;
 
     #[test]
@@ -214,5 +334,17 @@ mod tests {
             let mode = std::fs::metadata(&target).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_write_replaces_a_symlink_and_leaves_its_target() {
+        let dir = TestDir::new("fs-atomic-link");
+        let (victim, link) = (dir.join("victim"), dir.join("link"));
+        std::fs::write(&victim, b"keep").unwrap();
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        write_private(&link, b"new").unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
     }
 }

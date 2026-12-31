@@ -771,7 +771,7 @@ fn item_at<'a>(items: &'a [AppMenuItem], path: &[usize]) -> Option<&'a AppMenuIt
     }
 }
 
-fn swallowed_by_menu(key: &KeyInput) -> bool {
+pub(crate) fn swallowed_by_menu(key: &KeyInput) -> bool {
     matches!(
         key,
         KeyInput::Backspace

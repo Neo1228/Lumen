@@ -84,6 +84,8 @@ pub(crate) struct ExternalAttention {
     here: Option<u64>,
     /// A painted scene: `items` stay as set.
     fixed: bool,
+    /// The minute the time left on the cards was last drawn for.
+    minute: u64,
 }
 
 impl ExternalAttention {
@@ -498,6 +500,13 @@ impl State {
         if external.fixed {
             return false;
         }
+        // A card with a limit says how long is left, to the minute.
+        let minute = lumen_core::timeutil::now_secs() / 60;
+        let ticked = external
+            .items
+            .iter()
+            .any(|(_, item)| item.expires.is_some())
+            && std::mem::replace(&mut external.minute, minute) != minute;
         let now = self.store.clock.now();
         let at = [self.keyboard_focused_key(), self.frame.hovered.as_deref()];
         let expired = external.expire(now, |id| {
@@ -570,7 +579,7 @@ impl State {
         for owner in &fresh {
             self.push_attention(owner);
         }
-        changed || expired
+        changed || expired || ticked
     }
 }
 

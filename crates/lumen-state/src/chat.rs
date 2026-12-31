@@ -11,7 +11,7 @@ use std::time::Instant;
 use lumen_provider::HarnessMode;
 use lumen_provider::{ChatEvent, ChatMessage, ChatRequest, ProviderRegistry, Role};
 
-use lumen_core::markdown::{Block, parse_blocks};
+use lumen_core::markdown::{Block, closed_bytes, parse_blocks};
 use lumen_core::timeutil::now_secs;
 
 use crate::State;
@@ -161,7 +161,7 @@ mod markdown_stream_tests {
             cache
                 .streams
                 .iter()
-                .any(|stream| stream.head.len() > text.len() / 2),
+                .any(|stream| stream.closed > text.len() / 2),
             "the head settles as the text grows"
         );
         // A text that only shares a start with a followed one is still read right.
@@ -170,8 +170,79 @@ mod markdown_stream_tests {
     }
 
     #[test]
-    fn a_fence_line_a_table_could_swallow_is_never_settled_past() {
-        let text = "intro\n\n| a |\n|---|\n``` | row\n\ntail\n";
-        assert_eq!(settled_bytes(text), "intro\n\n".len());
+    fn only_blocks_the_parser_has_closed_are_settled() {
+        assert_eq!(closed_bytes("one\n\ntwo\n"), "one\n\n".len());
+        // The next line may still join the block above, or turn it into something else.
+        assert_eq!(closed_bytes("one\n-"), 0);
+        assert_eq!(closed_bytes("- a\n\n- b\n"), 0);
+        assert_eq!(closed_bytes("````\n```\n\ntext\n"), 0);
+        assert_eq!(closed_bytes("x\n\n```\n\ny\n"), "x\n\n".len());
+        assert_eq!(closed_bytes("intro\n7. seven\n"), "intro\n".len());
+    }
+
+    /// Pieces a transcript is made of, including ones that change what the lines before mean.
+    const PIECES: [&str; 28] = [
+        "plain words ",
+        "**강조**는 ",
+        "**\"따옴표\"**는 ",
+        "`code` ",
+        "\n",
+        "\n",
+        "\n\n",
+        "\r\n",
+        "- item\n",
+        "  - nested\n",
+        "  continued\n",
+        "1. one\n",
+        "7. seven\n",
+        "> quote\n",
+        "# title\n",
+        "---\n",
+        "===\n",
+        "-",
+        "```\n",
+        "````md\n",
+        "~~~\n",
+        "| a | b |\n",
+        "|---|---|\n",
+        "    indented\n",
+        "<div>\n",
+        "[a]: https://docs.invalid\n",
+        "7",
+        ". ",
+    ];
+
+    #[test]
+    fn random_chunks_parse_to_what_the_whole_text_parses_to() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % below as u64) as usize
+        };
+        for round in 0..24 {
+            let mut text = String::new();
+            while text.len() < 3 * MARKDOWN_STREAM_BYTES {
+                text.push_str(PIECES[next(PIECES.len())]);
+                // Close what was opened now and then, so most of the text is not one fence.
+                if next(40) == 0 {
+                    text.push_str("\n````\n\n~~~\n\nclosing words\n\n");
+                }
+            }
+            let mut cache = MarkdownEntries::default();
+            let mut at = 0;
+            while at < text.len() {
+                at = (at + 1 + next(160)).min(text.len());
+                while !text.is_char_boundary(at) {
+                    at += 1;
+                }
+                assert_eq!(
+                    cache.parse(&text[..at]),
+                    parse_blocks(&text[..at]),
+                    "round {round} at {at}"
+                );
+            }
+        }
     }
 }

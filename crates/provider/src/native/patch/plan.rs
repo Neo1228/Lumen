@@ -126,19 +126,7 @@ pub(super) fn plan_patch(
             Some(old) if old != op.path => old,
             _ => &op.path,
         };
-        if !allow_outside {
-            reject_symlink_request(root, requested)?;
-        }
-        let resolved = resolve_tool_path(root, requested, allow_outside)?;
-        if !allow_outside {
-            if let Some(protected) = protected_write_target(root, requested, &resolved) {
-                return Err(format!(
-                    "apply_patch refuses to modify {protected} inside the workspace"
-                )
-                .into());
-            }
-            reject_symlink_in_path(root, &resolved)?;
-        }
+        let resolved = resolve_writable(root, requested, allow_outside)?;
         if let Some(meta) = fs::symlink_metadata(&resolved).ok()
             && meta.file_type().is_symlink()
         {
@@ -146,64 +134,18 @@ pub(super) fn plan_patch(
         }
         let key = resolved.to_string_lossy().into_owned();
         if !states.contains_key(&key) {
-            let read = read_current(&resolved, requested)?;
-            let encoding = read.as_ref().map(|(_, encoding)| *encoding);
-            let original = read.map(|(text, _)| text);
-            let encoding = encoding.unwrap_or_default();
-            let before_bytes = original
-                .as_ref()
-                .map(|text| text_encoding::encode(text, encoding));
-            states.insert(
-                key.clone(),
-                FileState {
-                    requested: requested.to_owned(),
-                    resolved: resolved.clone(),
-                    rel: workspace_relative(root, &resolved),
-                    original: original.clone(),
-                    kind: ChangeKind::Modified,
-                    encoding,
-                    before_bytes,
-                },
-            );
-            current_content.insert(key.clone(), original);
+            let state = load_state(root, resolved.clone(), requested)?;
+            current_content.insert(key.clone(), state.original.clone());
+            states.insert(key.clone(), state);
             order.push(key.clone());
         }
         // Validate protected target for the destination path too (rename/new path).
-        if !allow_outside {
-            reject_symlink_request(root, &op.path)?;
-        }
-        let dest_resolved = resolve_tool_path(root, &op.path, allow_outside)?;
-        if !allow_outside {
-            if let Some(protected) = protected_write_target(root, &op.path, &dest_resolved) {
-                return Err(format!(
-                    "apply_patch refuses to modify {protected} inside the workspace"
-                )
-                .into());
-            }
-            reject_symlink_in_path(root, &dest_resolved)?;
-        }
+        let dest_resolved = resolve_writable(root, &op.path, allow_outside)?;
         let dest_key = dest_resolved.to_string_lossy().into_owned();
         if dest_key != key && !states.contains_key(&dest_key) {
-            let read = read_current(&dest_resolved, &op.path)?;
-            let encoding = read.as_ref().map(|(_, encoding)| *encoding);
-            let original = read.map(|(text, _)| text);
-            let encoding = encoding.unwrap_or_default();
-            let before_bytes = original
-                .as_ref()
-                .map(|text| text_encoding::encode(text, encoding));
-            states.insert(
-                dest_key.clone(),
-                FileState {
-                    requested: op.path.clone(),
-                    resolved: dest_resolved.clone(),
-                    rel: workspace_relative(root, &dest_resolved),
-                    original: original.clone(),
-                    kind: ChangeKind::Modified,
-                    encoding,
-                    before_bytes,
-                },
-            );
-            current_content.insert(dest_key.clone(), original);
+            let state = load_state(root, dest_resolved.clone(), &op.path)?;
+            current_content.insert(dest_key.clone(), state.original.clone());
+            states.insert(dest_key.clone(), state);
             order.push(dest_key.clone());
         }
         let renames = dest_key != key;
@@ -223,89 +165,7 @@ pub(super) fn plan_patch(
         }
         // The content the change starts from is the source's; for a rename it lands elsewhere.
         let current = current_content.get(&key).cloned().flatten();
-        let display = &op.path;
-        let next: Option<String> = match &op.kind {
-            OpKind::Unified {
-                hunks,
-                create,
-                delete,
-            } => {
-                if *create {
-                    if current.is_some() {
-                        return Err(unified_error(
-                            display,
-                            "new-file diff targets a file that already exists",
-                        ));
-                    }
-                    let mut out = String::new();
-                    for hunk in hunks {
-                        for line in &hunk.lines {
-                            if line.kind != ChangeKindLine::Removed {
-                                out.push_str(&line.text);
-                                out.push('\n');
-                            }
-                        }
-                    }
-                    Some(out)
-                } else if *delete {
-                    let Some(existing) = current.as_deref() else {
-                        return Err(unified_error(
-                            display,
-                            "delete diff targets a file that does not exist",
-                        ));
-                    };
-                    if hunks.is_empty() {
-                        None
-                    } else {
-                        let remaining = apply_unified_hunks(existing, hunks, display)?;
-                        if remaining.trim().is_empty() {
-                            None
-                        } else {
-                            return Err(unified_error(
-                                display,
-                                "delete hunk does not remove the whole file; regenerate the diff",
-                            ));
-                        }
-                    }
-                } else {
-                    let Some(existing) = current.as_deref() else {
-                        return Err(unified_error(
-                            display,
-                            "file does not exist; use `--- /dev/null` or `*** Add File:` to create it",
-                        ));
-                    };
-                    Some(apply_unified_hunks(existing, hunks, display)?)
-                }
-            }
-            OpKind::Blocks { path, blocks } => {
-                let Some(existing) = current.as_deref() else {
-                    return Err(unified_error(
-                        path,
-                        "file does not exist; use `*** Add File:` or a unified new-file diff to create it",
-                    ));
-                };
-                Some(apply_search_blocks(existing, blocks, path)?)
-            }
-            OpKind::Create { path, content } => {
-                if current.is_some() {
-                    return Err(unified_error(
-                        path,
-                        "file already exists; use an update instead of create",
-                    ));
-                }
-                let mut content = content.clone();
-                if !content.is_empty() && !content.ends_with('\n') {
-                    content.push('\n');
-                }
-                Some(content)
-            }
-            OpKind::Delete { path } => {
-                if current.is_none() {
-                    return Err(unified_error(path, "file does not exist"));
-                }
-                None
-            }
-        };
+        let next = next_content(op, current)?;
         if renames {
             current_content.insert(key, None);
             // A file renamed twice still comes from the one on disk.
@@ -318,11 +178,179 @@ pub(super) fn plan_patch(
         current_content.insert(dest_key, next);
     }
 
+    let (files, preview_files, truncated) = planned_files(&order, states, current_content);
+    if files.is_empty() {
+        return Err("apply_patch: patch makes no changes".into());
+    }
+    // Kept only for a cut preview: the whole change is built from these when someone reads it.
+    let full = if truncated {
+        full_diff(
+            files
+                .iter()
+                .map(|file| Side {
+                    unseen: None,
+                    path: file.state.requested.clone(),
+                    kind: file.state.kind,
+                    before: file.state.original.clone(),
+                    after: file.after.clone(),
+                    before_bytes: file.state.before_bytes.clone(),
+                })
+                .collect(),
+        )
+    } else {
+        FullDiff::default()
+    };
+    Ok(PatchPlan {
+        root: root.to_path_buf(),
+        moves,
+        files,
+        preview: ApprovalPreview {
+            files: preview_files,
+            truncated,
+            full,
+        },
+    })
+}
+
+/// The path a patch may write: resolved, and unprotected unless outside writes are allowed.
+fn resolve_writable(
+    root: &Path,
+    requested: &str,
+    allow_outside: bool,
+) -> Result<PathBuf, ToolError> {
+    if !allow_outside {
+        reject_symlink_request(root, requested)?;
+    }
+    let resolved = resolve_tool_path(root, requested, allow_outside)?;
+    if !allow_outside {
+        if let Some(protected) = protected_write_target(root, requested, &resolved) {
+            return Err(
+                format!("apply_patch refuses to modify {protected} inside the workspace").into(),
+            );
+        }
+        reject_symlink_in_path(root, &resolved)?;
+    }
+    Ok(resolved)
+}
+
+/// The file as it is before the patch.
+fn load_state(root: &Path, resolved: PathBuf, requested: &str) -> Result<FileState, ToolError> {
+    let read = read_current(&resolved, requested)?;
+    let encoding = read.as_ref().map(|(_, encoding)| *encoding);
+    let original = read.map(|(text, _)| text);
+    let encoding = encoding.unwrap_or_default();
+    let before_bytes = original
+        .as_ref()
+        .map(|text| text_encoding::encode(text, encoding));
+    Ok(FileState {
+        requested: requested.to_owned(),
+        rel: workspace_relative(root, &resolved),
+        resolved,
+        original,
+        kind: ChangeKind::Modified,
+        encoding,
+        before_bytes,
+    })
+}
+
+/// What a file holds after one operation; `None` when it is gone.
+fn next_content(op: &FileOp, current: Option<String>) -> Result<Option<String>, ToolError> {
+    let display = &op.path;
+    Ok(match &op.kind {
+        OpKind::Unified {
+            hunks,
+            create,
+            delete,
+        } => {
+            if *create {
+                if current.is_some() {
+                    return Err(unified_error(
+                        display,
+                        "new-file diff targets a file that already exists",
+                    ));
+                }
+                let mut out = String::new();
+                for hunk in hunks {
+                    for line in &hunk.lines {
+                        if line.kind != ChangeKindLine::Removed {
+                            out.push_str(&line.text);
+                            out.push('\n');
+                        }
+                    }
+                }
+                Some(out)
+            } else if *delete {
+                let Some(existing) = current.as_deref() else {
+                    return Err(unified_error(
+                        display,
+                        "delete diff targets a file that does not exist",
+                    ));
+                };
+                if hunks.is_empty() {
+                    None
+                } else {
+                    let remaining = apply_unified_hunks(existing, hunks, display)?;
+                    if remaining.trim().is_empty() {
+                        None
+                    } else {
+                        return Err(unified_error(
+                            display,
+                            "delete hunk does not remove the whole file; regenerate the diff",
+                        ));
+                    }
+                }
+            } else {
+                let Some(existing) = current.as_deref() else {
+                    return Err(unified_error(
+                        display,
+                        "file does not exist; use `--- /dev/null` or `*** Add File:` to create it",
+                    ));
+                };
+                Some(apply_unified_hunks(existing, hunks, display)?)
+            }
+        }
+        OpKind::Blocks { path, blocks } => {
+            let Some(existing) = current.as_deref() else {
+                return Err(unified_error(
+                    path,
+                    "file does not exist; use `*** Add File:` or a unified new-file diff to create it",
+                ));
+            };
+            Some(apply_search_blocks(existing, blocks, path)?)
+        }
+        OpKind::Create { path, content } => {
+            if current.is_some() {
+                return Err(unified_error(
+                    path,
+                    "file already exists; use an update instead of create",
+                ));
+            }
+            let mut content = content.clone();
+            if !content.is_empty() && !content.ends_with('\n') {
+                content.push('\n');
+            }
+            Some(content)
+        }
+        OpKind::Delete { path } => {
+            if current.is_none() {
+                return Err(unified_error(path, "file does not exist"));
+            }
+            None
+        }
+    })
+}
+
+/// The files that change, with a preview cut to what a card can hold.
+fn planned_files(
+    order: &[String],
+    mut states: HashMap<String, FileState>,
+    mut current_content: HashMap<String, Option<String>>,
+) -> (Vec<PlannedFile>, Vec<PreviewFile>, bool) {
     let mut files = Vec::with_capacity(order.len());
     let mut preview_files = Vec::with_capacity(order.len());
     let mut truncated = false;
     let mut preview_lines = 0usize;
-    for key in &order {
+    for key in order {
         let Some(mut state) = states.remove(key) else {
             continue;
         };
@@ -385,37 +413,7 @@ pub(super) fn plan_patch(
         }
         files.push(entry);
     }
-    if files.is_empty() {
-        return Err("apply_patch: patch makes no changes".into());
-    }
-    // Kept only for a cut preview: the whole change is built from these when someone reads it.
-    let full = if truncated {
-        full_diff(
-            files
-                .iter()
-                .map(|file| Side {
-                    unseen: None,
-                    path: file.state.requested.clone(),
-                    kind: file.state.kind,
-                    before: file.state.original.clone(),
-                    after: file.after.clone(),
-                    before_bytes: file.state.before_bytes.clone(),
-                })
-                .collect(),
-        )
-    } else {
-        FullDiff::default()
-    };
-    Ok(PatchPlan {
-        root: root.to_path_buf(),
-        moves,
-        files,
-        preview: ApprovalPreview {
-            files: preview_files,
-            truncated,
-            full,
-        },
-    })
+    (files, preview_files, truncated)
 }
 
 /// Apply only the selected preview hunks of one file to its original content.

@@ -3,6 +3,7 @@
 mod actions;
 mod config;
 mod info;
+mod plugin;
 mod table;
 pub(crate) mod words;
 
@@ -117,6 +118,19 @@ impl State {
     /// Whether the chat's model is an agent with its own slash commands.
     fn agent_backend(&self) -> bool {
         lumen_provider::provider_traits(&self.models.provider).external_agent
+    }
+
+    /// Send `/command rest` to an agent that runs it itself. False when it does not.
+    pub(crate) fn forward_native_command(&mut self, command: &str, rest: &str) -> bool {
+        if !self.agent_runs_command(command) {
+            return false;
+        }
+        if let Some(refusal) = self.command_refusal(command) {
+            self.push_system(refusal);
+        } else {
+            self.send_prompt_text(format!("{command} {rest}").trim_end());
+        }
+        true
     }
 
     /// Whether the agent is known to run `command` (with its slash).

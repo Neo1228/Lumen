@@ -141,6 +141,9 @@ fn notes(policy: &AdminPolicy, pane: SettingsPane) -> Vec<String> {
 fn pane_notes(rules: &Rules, pane: SettingsPane, out: &mut Vec<String>) {
     match pane {
         SettingsPane::Agent | SettingsPane::Accounts => {
+            if rules.web_search == Some(false) && pane == SettingsPane::Agent {
+                out.push(tr("admin.web_search_off"));
+            }
             if let Some(modes) = &rules.permission_modes {
                 let modes: Vec<String> = MODES
                     .iter()

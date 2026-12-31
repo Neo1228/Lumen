@@ -1,6 +1,9 @@
 //! Markdown block builders (heading, paragraph, list, quote) and the block index that lets a long document be built one window at a time.
 
-use crate::icons::{self, AppIcon};
+mod list;
+
+use list::{list_items, list_shape};
+
 use crate::markdown::Block;
 use crate::view::chat::code_block::Owner;
 use crate::view::chat::code_block::code_block_items;
@@ -10,18 +13,15 @@ use crate::view::chat::inline::{
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, BLOCK_MARGIN_PX, BODY_LINE_HEIGHT_RATIO, CODE_MARGIN_PX, HEADING_H1_EM,
     HEADING_H2_EM, HEADING_H3_EM, HEADING_LINE_HEIGHT_RATIO, HEADING_MARGIN_PX,
-    HEADING_WIDTH_RATIO, LANE_INSET_PX, LANE_MIN_W_PX, LIST_ITEM_GAP_PX, LIST_MARKER_GAP_PX,
-    LIST_MARKER_W_PX, QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX, QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX,
-    QUOTE_TEXT_GAP_PX, QUOTE_TEXT_INSET_PX, QUOTE_VERTICAL_INSET_PX,
+    HEADING_WIDTH_RATIO, LANE_INSET_PX, LANE_MIN_W_PX, QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX,
+    QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX, QUOTE_TEXT_GAP_PX, QUOTE_TEXT_INSET_PX,
+    QUOTE_VERTICAL_INSET_PX,
 };
 use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::table::table_items;
 use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::prelude::*;
-use crate::view::text::text_width;
-use crate::view::theme::RADIUS_XXS;
-use crate::view::theme::{ICON_XS, SPACE_2XS_PLUS};
-use crate::view::theme::{edges, muted};
+use crate::view::theme::muted;
 use crate::view::widgets::blank;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
@@ -128,18 +128,7 @@ fn block_items(
             text: heading,
         } => heading_items(ctx, *level, heading, prev_margin, span),
         Block::Paragraph(paragraph) => paragraph_items(ctx, paragraph, span),
-        Block::Bullets(bullets) => {
-            let markers = vec!["•"; bullets.len()];
-            list_items(ctx, bullets, &markers, LIST_MARKER_W_PX, span)
-        }
-        Block::Ordered { start, items: list } => {
-            let markers: Vec<String> = (0..list.len()).map(|n| format!("{}.", start + n)).collect();
-            let marker_w = markers
-                .iter()
-                .map(|marker| text_width(marker, ctx.body_size, false).ceil())
-                .fold(LIST_MARKER_W_PX, f32::max);
-            list_items(ctx, list, &markers, marker_w, span)
-        }
+        Block::List(list) => list_items(ctx, list, span),
         Block::Quote(quote) => quote_items(ctx, quote, margin, span),
         Block::Table { headers, rows } => {
             table_items(ctx, headers, rows, block_index, margin, span)
@@ -233,8 +222,11 @@ fn block_key(kind: MemoKind, block: &Block) -> MemoKey {
         Block::Heading { text, .. } => MemoKey::new(kind, [text.as_str()], &[1]),
         Block::Paragraph(text) => MemoKey::new(kind, [text.as_str()], &[2]),
         Block::Quote(text) => MemoKey::new(kind, [text.as_str()], &[3]),
-        Block::Bullets(items) => MemoKey::new(kind, items.iter().map(String::as_str), &[4]),
-        Block::Ordered { items, .. } => MemoKey::new(kind, items.iter().map(String::as_str), &[5]),
+        Block::List(items) => MemoKey::new(
+            kind,
+            items.iter().map(|item| item.text.as_str()),
+            &list_shape(items),
+        ),
         Block::Table { headers, rows } => {
             let mut shape = vec![6, headers.len() as u64];
             shape.extend(rows.iter().map(|row| row.len() as u64));
@@ -566,171 +558,6 @@ fn paragraph_items(ctx: &MarkdownCtx<'_>, paragraph: &str, span: Span) -> Items 
             );
             rich_line(line, ctx.body_size, ctx.body_color, ctx.chat_w)
         });
-    }
-    let margin = ctx.block_margin();
-    items.push(margin, |_| blank(margin));
-    items.finish()
-}
-
-/// A GFM task item `[ ] text` / `[x] text`: whether it is done, and the text.
-fn task_item(item: &str) -> Option<(bool, &str)> {
-    let (done, rest) = if let Some(rest) = item.strip_prefix("[ ]") {
-        (false, rest)
-    } else {
-        let rest = item
-            .strip_prefix("[x]") // i18n-ignore
-            .or_else(|| item.strip_prefix("[X]"))?; // i18n-ignore
-        (true, rest)
-    };
-    let text = rest.strip_prefix(' ')?.trim_start();
-    (!text.is_empty()).then_some((done, text))
-}
-
-/// The read-only checkbox standing in for a task item's list marker.
-fn task_marker(done: bool, inset: f32, line_h: f32) -> El {
-    const BOX: f32 = 13.0;
-    let mut square = row()
-        .size(Size::Fixed(BOX), Size::Fixed(BOX))
-        .radius(RADIUS_XXS)
-        .border(if done { t().primary } else { muted() }, 1.0)
-        .center();
-    if done {
-        square = square.fill(t().primary).child(El::icon(
-            icons::svg(AppIcon::Check),
-            ICON_XS,
-            t().primary_foreground,
-        ));
-    }
-    row()
-        .size(Size::Fixed(inset), Size::Fixed(line_h))
-        .padding(edges(
-            (inset - BOX - 6.0).max(0.0),
-            ((line_h - BOX) / 2.0).round(),
-            0.0,
-            0.0,
-        ))
-        .child(square)
-}
-
-/// The wrapped lines of a whole list and, per line, its item and whether it opens it.
-struct ListLines {
-    lines: Lines,
-    owners: Vec<(usize, bool)>,
-    /// Lines of each item.
-    counts: Vec<usize>,
-}
-
-fn list_lines(ctx: &MarkdownCtx<'_>, bullets: &[String], inset: f32) -> Rc<ListLines> {
-    let soft = ctx.lane_w - inset;
-    let hard = (ctx.chat_w - 4.0 - inset).max(ctx.lane_w - inset);
-    let key = MemoKey::new(
-        MemoKind::List,
-        bullets.iter().map(String::as_str),
-        &[
-            u64::from(ctx.body_size.to_bits()),
-            u64::from(soft.to_bits()),
-            u64::from(hard.to_bits()),
-        ],
-    );
-    let cost = bullets.iter().map(|item| item.len() * 3 + 64).sum();
-    memo(key, cost, || {
-        let (mut lines, mut owners, mut counts) = (Vec::new(), Vec::new(), Vec::new());
-        for (item_index, item) in bullets.iter().enumerate() {
-            let text = task_item(item).map_or(item.as_str(), |(_, text)| text);
-            let wrapped = wrap_inline_to_width(text, ctx.body_size, soft, hard);
-            counts.push(wrapped.len());
-            for (i, line) in wrapped.into_iter().enumerate() {
-                owners.push((item_index, i == 0));
-                lines.push(line);
-            }
-        }
-        ListLines {
-            lines: Lines::new(lines),
-            owners,
-            counts,
-        }
-    })
-}
-
-/// Bulleted and numbered lists: a `marker_w` marker cell, `gap-2`, then the wrapped item text.
-fn list_items<M: AsRef<str>>(
-    ctx: &MarkdownCtx<'_>,
-    bullets: &[String],
-    markers: &[M],
-    marker_w: f32,
-    span: Span,
-) -> Items {
-    let inset = marker_w + LIST_MARKER_GAP_PX;
-    let (body_size, body_color, line_h) = (ctx.body_size, ctx.body_color, ctx.line_h);
-    let list = list_lines(ctx, bullets, inset);
-    let plain = || {
-        bullets
-            .iter()
-            .map(|item| crate::markdown::inline_plain(item))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let mut items = Column::new(span);
-    let mut n = 0usize;
-    for (item_index, &count) in list.counts.iter().enumerate() {
-        for _ in 0..count {
-            let (Some(line), Some(&(_, first))) = (list.lines.lines.get(n), list.owners.get(n))
-            else {
-                break;
-            };
-            let at = items.len();
-            items.push(line_h, |_| {
-                list.lines
-                    .record(n, plain, (at, 0.0, line_h, inset), body_size, false);
-                let task = bullets.get(item_index).and_then(|item| task_item(item));
-                let bullet = if first {
-                    markers.get(item_index).map_or(" ", AsRef::as_ref)
-                } else {
-                    " "
-                };
-                // `list-disc` / `list-decimal` outside the `ms-5` item box: the disc is 4px,
-                // centred 13px left of the text; a number ends 3px before it.
-                let marker = if let Some((done, _)) = task.filter(|_| first) {
-                    task_marker(done, inset, line_h)
-                } else if bullet == "•" && task.is_none() {
-                    row()
-                        .size(Size::Fixed(inset), Size::Fixed(line_h))
-                        .padding(edges(
-                            inset - 13.0 - 2.0,
-                            line_h / 2.0 - 2.0 + 0.5,
-                            0.0,
-                            0.0,
-                        ))
-                        .child(
-                            row()
-                                .size(Size::Fixed(4.0), Size::Fixed(4.0))
-                                .radius(RADIUS_XXS)
-                                .fill(body_color),
-                        )
-                } else {
-                    let w = text_width(bullet, body_size, false).ceil() + 1.0;
-                    row()
-                        .size(Size::Fixed(inset), Size::Fixed(line_h))
-                        .justify(Justify::End)
-                        .padding(edges(0.0, 0.0, SPACE_2XS_PLUS, 0.0))
-                        .child(
-                            El::text(bullet, body_size, body_color)
-                                .size(Size::Fixed(w), Size::Fixed(line_h)),
-                        )
-                };
-                row()
-                    .size(Size::Grow(1.0), Size::Fixed(line_h))
-                    .gap(0.0)
-                    .align(Align::Start)
-                    .child(marker)
-                    .child(rich_line(line, body_size, body_color, ctx.chat_w - inset))
-            });
-            n += 1;
-        }
-        if item_index + 1 < bullets.len() {
-            // `space-y-0.75` between items (NativeChatMarkdown.tsx:190).
-            items.push(LIST_ITEM_GAP_PX, |_| blank(LIST_ITEM_GAP_PX));
-        }
     }
     let margin = ctx.block_margin();
     items.push(margin, |_| blank(margin));

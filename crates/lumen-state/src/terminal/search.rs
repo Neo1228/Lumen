@@ -268,7 +268,6 @@ impl State {
         let options = self.terms.term.search.options;
         let all_tabs = self.terms.term.search.all_tabs;
         let active_idx = self.terms.term.active_tab_index();
-        let tab_total = self.terms.term.tab_count();
         let (active_matches, mut invalid) = match self.terms.term.session.as_ref() {
             Some(session) => match session.find_with(&query, options) {
                 Ok(matches) => (matches, false),
@@ -278,41 +277,7 @@ impl State {
         };
         let mut all_hits = Vec::new();
         if all_tabs && !query.is_empty() && !invalid {
-            for strip in 0..tab_total {
-                let hits = if strip == active_idx {
-                    active_matches.clone()
-                } else {
-                    let stash = if strip < active_idx { strip } else { strip - 1 };
-                    let Some(session) = self
-                        .terms
-                        .term
-                        .tabs
-                        .get(stash)
-                        .and_then(|tab| tab.session.as_ref())
-                    else {
-                        continue;
-                    };
-                    match session.find_with(&query, options) {
-                        Ok(hits) => hits,
-                        Err(_) => {
-                            invalid = true;
-                            break;
-                        }
-                    }
-                };
-                for hit in hits {
-                    all_hits.push(SearchHit { tab: strip, hit });
-                    if all_hits.len() >= MAX_ALL_HITS {
-                        break;
-                    }
-                }
-                if all_hits.len() >= MAX_ALL_HITS {
-                    break;
-                }
-            }
-            if invalid {
-                all_hits.clear();
-            }
+            (all_hits, invalid) = self.all_tab_hits(&query, options, &active_matches);
         }
         let total_rows = self.terms.term.session.as_ref().map_or(0, |session| {
             session.history_len() + usize::from(session.rows())
@@ -451,21 +416,78 @@ impl State {
         search.all_hits = all_hits;
         search.all_current = chosen_all;
         if jump || select_all.is_some() {
-            if let Some(hit) = chosen_hit {
-                if let Some(session) = self.terms.term.session.as_mut() {
-                    session.reveal_line(hit.hit.line);
-                    let total = session.history_len() + usize::from(session.rows());
-                    search.from_bottom = total.saturating_sub(hit.hit.line);
-                }
-            } else if let Some(index) = local_current
-                && let Some(line) = search.matches.get(index).map(|hit| hit.line)
-                && let Some(session) = self.terms.term.session.as_mut()
-            {
-                session.reveal_line(line);
+            self.reveal_search_hit(chosen_hit, local_current);
+        }
+    }
+
+    /// Scroll to the chosen hit and remember how far it is from the bottom.
+    fn reveal_search_hit(&mut self, chosen_hit: Option<SearchHit>, local_current: Option<usize>) {
+        let search = &mut self.terms.term.search;
+        if let Some(hit) = chosen_hit {
+            if let Some(session) = self.terms.term.session.as_mut() {
+                session.reveal_line(hit.hit.line);
                 let total = session.history_len() + usize::from(session.rows());
-                search.from_bottom = total.saturating_sub(line);
+                search.from_bottom = total.saturating_sub(hit.hit.line);
+            }
+        } else if let Some(index) = local_current
+            && let Some(line) = search.matches.get(index).map(|hit| hit.line)
+            && let Some(session) = self.terms.term.session.as_mut()
+        {
+            session.reveal_line(line);
+            let total = session.history_len() + usize::from(session.rows());
+            search.from_bottom = total.saturating_sub(line);
+        }
+    }
+
+    /// The hits of every tab's scrollback, and whether the query failed to compile.
+    fn all_tab_hits(
+        &self,
+        query: &str,
+        options: FindOptions,
+        active_matches: &[TerminalMatch],
+    ) -> (Vec<SearchHit>, bool) {
+        let active_idx = self.terms.term.active_tab_index();
+        let tab_total = self.terms.term.tab_count();
+        let mut invalid = false;
+        let mut all_hits = Vec::new();
+        if !query.is_empty() {
+            for strip in 0..tab_total {
+                let hits = if strip == active_idx {
+                    active_matches.to_vec()
+                } else {
+                    let stash = if strip < active_idx { strip } else { strip - 1 };
+                    let Some(session) = self
+                        .terms
+                        .term
+                        .tabs
+                        .get(stash)
+                        .and_then(|tab| tab.session.as_ref())
+                    else {
+                        continue;
+                    };
+                    match session.find_with(query, options) {
+                        Ok(hits) => hits,
+                        Err(_) => {
+                            invalid = true;
+                            break;
+                        }
+                    }
+                };
+                for hit in hits {
+                    all_hits.push(SearchHit { tab: strip, hit });
+                    if all_hits.len() >= MAX_ALL_HITS {
+                        break;
+                    }
+                }
+                if all_hits.len() >= MAX_ALL_HITS {
+                    break;
+                }
+            }
+            if invalid {
+                all_hits.clear();
             }
         }
+        (all_hits, invalid)
     }
 
     /// Called from the poll loop: new output may have moved or added hits.

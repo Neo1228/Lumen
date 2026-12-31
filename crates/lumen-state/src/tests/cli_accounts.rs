@@ -138,3 +138,24 @@ fn a_missing_cli_creates_no_account() {
             .exists()
     );
 }
+
+#[test]
+fn a_damaged_account_list_is_reported_and_never_written_over() {
+    let (mut state, dir) = fresh_state("cli-acct-damaged");
+    let data = dir.join("data");
+    let index = data.join("cli_accounts.json");
+    let login = data.join("cli-accounts/claude/claude-1/.credentials.json");
+    fs::create_dir_all(login.parent().expect("parent")).expect("home");
+    fs::write(&login, "kept").expect("login");
+    fs::write(&index, "{ torn").expect("index");
+    assert!(state.cli_account_create(CliKind::Claude).is_none());
+    assert!(!state.cli_account_add(CliKind::Claude));
+    state.cli_account_select(CliKind::Claude, None);
+    assert_eq!(fs::read_to_string(&index).expect("index"), "{ torn");
+    assert_eq!(fs::read_to_string(&login).expect("login"), "kept");
+    assert!(
+        state.status().contains("cli_accounts.json"),
+        "{}",
+        state.status()
+    );
+}

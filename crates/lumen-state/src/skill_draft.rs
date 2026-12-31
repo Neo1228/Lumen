@@ -330,6 +330,7 @@ impl State {
             agent_session: None,
             diagnostics: None,
             side: true,
+            env: Default::default(),
         };
         let side = self.routed_on(crate::RoutedWork::Side, &spec.provider);
         let providers = Arc::clone(&self.models.providers);

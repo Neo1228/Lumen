@@ -1,5 +1,6 @@
 //! Confirm and rename dialogs.
 
+use super::confirm_input::{edit_confirm_input, fresh_field};
 use super::*;
 
 /// Confirmation dialog variants: session/workspace rename and delete, and discarding edits.
@@ -64,20 +65,41 @@ pub enum ConfirmKind {
     QuitUnsaved,
     /// Quit while a shell that would not survive runs a command.
     QuitBusy,
+    /// Copies of unsaved text from a window that stopped: restore, discard, or ask later.
+    RestoreUnsaved,
     /// Switching workspace with unsaved editor buffers: save all, discard, or stay.
     SwitchUnsaved {
         path: PathBuf,
+    },
+    /// Run the command line a plugin sent.
+    PluginSlash {
+        line: String,
     },
     /// The per-plugin consent dialog for a format-2 plugin.
     PluginConsent {
         id: String,
     },
+    /// Save orchestration settings another program asked for.
+    OrchestrationSettings {
+        config: String,
+    },
 }
 
 impl ConfirmKind {
-    /// Whether the dialog offers "Save all" beside its two buttons.
+    /// The text of the second action beside Cancel and the confirming button, when there is one.
+    #[must_use]
+    pub const fn alt_label(&self) -> Option<&'static str> {
+        match self {
+            Self::QuitUnsaved => Some("editor_files.quit.save_all"),
+            Self::SwitchUnsaved { .. } => Some("editor_files.switch.save_all"),
+            Self::RestoreUnsaved => Some("editor_files.recovery.discard"),
+            _ => None,
+        }
+    }
+
+    /// Whether the dialog offers a second action beside its two buttons.
     pub fn has_save_all(&self) -> bool {
-        matches!(self, Self::QuitUnsaved | Self::SwitchUnsaved { .. })
+        self.alt_label().is_some()
     }
 }
 
@@ -171,78 +193,6 @@ pub(super) fn move_confirm_focus(confirm: &mut ConfirmState, forward: bool) {
         .unwrap_or(0);
     let step = if forward { 1 } else { order.len() - 1 };
     confirm.focus = order[(at + step) % order.len()];
-}
-
-pub(super) fn fresh_field(text: &str) -> (String, usize) {
-    let text = text.chars().take(120).collect::<String>();
-    let cursor = text.len();
-    (text, cursor)
-}
-
-pub(super) fn previous_boundary(text: &str, cursor: usize) -> usize {
-    text[..cursor.min(text.len())]
-        .char_indices()
-        .next_back()
-        .map_or(0, |(index, _)| index)
-}
-
-pub(super) fn next_boundary(text: &str, cursor: usize) -> usize {
-    let cursor = cursor.min(text.len());
-    text[cursor..]
-        .char_indices()
-        .nth(1)
-        .map_or(text.len(), |(index, _)| cursor + index)
-}
-
-/// Edit a rename input by one key. Returns true when the key was an editing key.
-pub(super) fn edit_confirm_input(input: &mut String, cursor: &mut usize, key: &KeyInput) -> bool {
-    let len = input.len();
-    *cursor = (*cursor).min(len);
-    match key {
-        KeyInput::Backspace => {
-            if *cursor > 0 {
-                let start = previous_boundary(input, *cursor);
-                input.replace_range(start..*cursor, "");
-                *cursor = start;
-            }
-            true
-        }
-        KeyInput::Delete => {
-            if *cursor < len {
-                let end = next_boundary(input, *cursor);
-                input.replace_range(*cursor..end, "");
-            }
-            true
-        }
-        KeyInput::Left => {
-            *cursor = previous_boundary(input, *cursor);
-            true
-        }
-        KeyInput::Right => {
-            *cursor = next_boundary(input, *cursor);
-            true
-        }
-        KeyInput::Home => {
-            *cursor = 0;
-            true
-        }
-        KeyInput::End => {
-            *cursor = len;
-            true
-        }
-        KeyInput::SelectAll => {
-            *cursor = len;
-            true
-        }
-        KeyInput::Text(text) if !text.chars().any(char::is_control) => {
-            if len < 240 {
-                input.insert_str(*cursor, text);
-                *cursor += text.len();
-            }
-            true
-        }
-        _ => false,
-    }
 }
 
 impl State {
@@ -670,7 +620,22 @@ impl State {
             ConfirmKind::DiscardChanges { .. } => self.reload_editor(),
             ConfirmKind::QuitUnsaved | ConfirmKind::QuitBusy => self.quit_discarding(),
             ConfirmKind::SwitchUnsaved { path } => self.switch_discarding(&path),
+            ConfirmKind::RestoreUnsaved => self.restore_unsaved(),
             ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
+            ConfirmKind::PluginSlash { line } => self.run_confirmed_slash(&line),
+            ConfirmKind::OrchestrationSettings { config } => {
+                self.save_confirmed_orchestration_settings(&config);
+            }
+        }
+    }
+
+    /// The dialog's second action ([`ConfirmKind::alt_label`]).
+    pub fn confirm_alt(&mut self) {
+        match self.confirm_state().map(|confirm| &confirm.kind) {
+            Some(ConfirmKind::QuitUnsaved) => self.quit_saving_all(),
+            Some(ConfirmKind::SwitchUnsaved { .. }) => self.switch_saving_all(),
+            Some(ConfirmKind::RestoreUnsaved) => self.discard_recovered(),
+            _ => {}
         }
     }
 
@@ -768,11 +733,7 @@ impl State {
                 _ => {}
             }
             if confirm.focus == ConfirmFocus::Alt {
-                if confirm.kind == ConfirmKind::QuitUnsaved {
-                    self.quit_saving_all();
-                } else {
-                    self.switch_saving_all();
-                }
+                self.confirm_alt();
             } else if confirm.focus == ConfirmFocus::Confirm {
                 self.confirm_accept();
             } else {

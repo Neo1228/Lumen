@@ -190,6 +190,7 @@ pub(crate) fn auto_approved_rule(
     let explicit = required
         || (name == "run_command"
             && (super::command_sandbox::asks_for_network(args)
+                || super::command_sandbox::asks_to_leave(args)
                 || !super::user_input::current().pending_names().is_empty()));
     if explicit || !requires_approval(name, args) {
         None
@@ -224,7 +225,10 @@ pub(crate) fn request_approval(
     };
     // Using the network despite the sandbox is for a person to decide, in every mode.
     let network = name == "run_command" && super::command_sandbox::asks_for_network(args);
-    let explicit = required.is_some() || !secrets.is_empty() || network;
+    // Leaving the sandbox likewise.
+    let leaves = name == "run_command" && super::command_sandbox::asks_to_leave(args);
+    let contained = name == "run_command" && super::command_sandbox::is_contained(args);
+    let explicit = required.is_some() || !secrets.is_empty() || network || leaves;
     let settled = !explicit
         && (!asks_first(mode) || !requires_approval(name, args) || computer_auto_approved(name));
     // Fail closed: unattended callers pass `auto_approve_hook`.
@@ -251,9 +255,11 @@ pub(crate) fn request_approval(
         ..ApprovalRequest::tool(name, detail)
     };
     request.context.explicit = explicit;
-    request.context.reason = required;
+    request.context.reason =
+        required.or_else(|| leaves.then(|| lumen_i18n::tr("chat_agents.sandbox.leave_ask")));
     request.context.secrets = secrets;
     request.context.network = network;
+    request.context.contained = contained && !explicit;
     match hook(request) {
         ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => Ok(None),
         ApprovalDecision::Deny => Err(format!("{name} denied by user approval").into()),

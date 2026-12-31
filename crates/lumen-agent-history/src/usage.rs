@@ -12,13 +12,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::model::{ScanLimits, Source, SourcePrefs};
-use crate::pricing::{TokenCounts, estimate_claude_cost, estimate_codex_cost};
+use crate::pricing::{CostEstimate, TokenCounts, estimate_cost, estimate_total_cost};
 use crate::scanners::claude;
 use crate::scanners::codex::{CodexUsageTracker, raw_usage};
 use crate::scanners::sqlite::{column_exists, open_read_only, table_exists};
 use crate::scanners::walk_files;
 use crate::util::{
-    json_lines, millis_to_secs, parse_iso_secs, read_capped, str_of, u64_of, utc_date,
+    json_lines, millis_to_secs, parse_iso_secs, read_prefix, str_of, u64_of, utc_date,
 };
 use lumen_core::fsutil::write_private_with_parents;
 
@@ -227,7 +227,7 @@ fn scan_claude(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
 }
 
 fn claude_file_events(path: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
-    let Some(bytes) = read_capped(path, limits.max_file_bytes) else {
+    let Some(bytes) = read_prefix(path, limits.max_file_bytes) else {
         return Vec::new();
     };
     let fallback_id = path
@@ -260,7 +260,7 @@ fn claude_file_events(path: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
             cache_write_1h,
             reasoning: 0,
         };
-        let estimate = estimate_claude_cost(&model, &tokens);
+        let estimate = estimate_cost(&model, &tokens);
         let key = claude::record_identity(&record)
             .unwrap_or_else(|| format!("{session_id}:{timestamp}:{}", tokens.total()));
         let event = UsageEvent {
@@ -284,7 +284,7 @@ fn claude_file_events(path: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
                 .tokens
                 .cache_write_1h
                 .max(event.tokens.cache_write_1h);
-            let estimate = estimate_claude_cost(&existing.model, &existing.tokens);
+            let estimate = estimate_cost(&existing.model, &existing.tokens);
             existing.cost_usd = estimate.usd;
             existing.priced = estimate.priced;
         } else {
@@ -335,7 +335,7 @@ fn scan_codex(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
 }
 
 fn codex_file_events(path: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
-    let Some(bytes) = read_capped(path, limits.max_file_bytes) else {
+    let Some(bytes) = read_prefix(path, limits.max_file_bytes) else {
         return Vec::new();
     };
     let mut session_id = path
@@ -394,7 +394,7 @@ fn codex_file_events(path: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
                     reasoning: delta.reasoning,
                 };
                 let resolved_model = str_of(payload, "model").unwrap_or(&model).to_owned();
-                let estimate = estimate_codex_cost(&resolved_model, &tokens);
+                let estimate = estimate_cost(&resolved_model, &tokens);
                 out.push(UsageEvent {
                     source: Source::Codex,
                     session_id: session_id.clone(),
@@ -433,6 +433,21 @@ fn dedupe_codex(events: Vec<UsageEvent>) -> Vec<UsageEvent> {
     }
     out.sort_by_key(|event| event.timestamp);
     out
+}
+
+/// OpenCode's recorded cost; a zero or missing one is not a price, so the table estimates it.
+/// OpenCode counts reasoning apart from output; it is billed as output.
+fn opencode_cost(model: &str, tokens: &TokenCounts, recorded: Option<f64>) -> CostEstimate {
+    match recorded {
+        Some(usd) if usd > 0.0 => CostEstimate { usd, priced: true },
+        _ => estimate_total_cost(
+            model,
+            &TokenCounts {
+                output: tokens.output + tokens.reasoning,
+                ..*tokens
+            },
+        ),
+    }
 }
 
 fn scan_opencode(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
@@ -522,8 +537,7 @@ fn scan_opencode(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
                         let timestamp = updated
                             .or(created)
                             .map_or(0, |value| millis_to_secs(value.max(0) as u64));
-                        let recorded_cost = cost.unwrap_or(0.0).max(0.0);
-                        let priced = recorded_cost > 0.0 || !model.is_empty();
+                        let estimate = opencode_cost(&model, &tokens, cost);
                         out.push(UsageEvent {
                             source: Source::OpenCode,
                             session_id: id,
@@ -532,8 +546,8 @@ fn scan_opencode(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
                             cwd: directory.map(Into::into),
                             branch: None,
                             tokens,
-                            cost_usd: recorded_cost,
-                            priced,
+                            cost_usd: estimate.usd,
+                            priced: estimate.priced,
                         });
                     }
                 }
@@ -555,7 +569,7 @@ fn scan_gemini(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
     });
     let mut out = Vec::new();
     for file in files {
-        let Some(bytes) = read_capped(&file.path, limits.max_file_bytes) else {
+        let Some(bytes) = read_prefix(&file.path, limits.max_file_bytes) else {
             continue;
         };
         let jsonl = file.path.extension().is_some_and(|ext| ext == "jsonl");
@@ -673,6 +687,7 @@ fn cached_file_events(
     source: Source,
     limits: &ScanLimits,
 ) -> Vec<UsageEvent> {
+    // lossy-read: a cache, rebuilt from the histories.
     let mut cache = fs::read_to_string(cache_path(data_dir))
         .ok()
         .and_then(|text| serde_json::from_str::<UsageCache>(&text).ok())
@@ -712,6 +727,12 @@ fn cached_file_events(
         };
         events.extend(file_events);
     }
+    // Cached events keep the price of the day they were parsed: estimate them again.
+    for event in &mut events {
+        let estimate = estimate_cost(&event.model, &event.tokens);
+        event.cost_usd = estimate.usd;
+        event.priced = estimate.priced;
+    }
     let events = match source {
         Source::Claude => dedupe_claude(events),
         _ => dedupe_codex(events),
@@ -735,4 +756,23 @@ fn cached_file_events(
         let _ = write_private_with_parents(&cache_path(data_dir), &body);
     }
     events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recorded_cost_of_zero_is_not_a_price() {
+        let tokens = TokenCounts {
+            input: 1_000_000,
+            ..TokenCounts::default()
+        };
+        let estimated = opencode_cost("claude-sonnet-5-6", &tokens, Some(0.0));
+        assert!(estimated.priced);
+        assert!((estimated.usd - 2.0).abs() < 1e-9, "{}", estimated.usd);
+        assert!(!opencode_cost("local-model", &tokens, Some(0.0)).priced);
+        let recorded = opencode_cost("local-model", &tokens, Some(0.25));
+        assert!(recorded.priced && (recorded.usd - 0.25).abs() < 1e-9);
+    }
 }

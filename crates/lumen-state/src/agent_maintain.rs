@@ -9,6 +9,7 @@
 //! Nothing runs without the confirmation, and the confirmation shows the same plan that runs:
 //! the command is rebuilt from the catalog on confirm, never read back from the dialog.
 
+use lumen_core::timeutil::now_secs;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -86,10 +87,7 @@ pub(crate) struct MaintainState {
 
 impl MaintainState {
     pub(crate) fn new(data_dir: &Path) -> Self {
-        let store = std::fs::read_to_string(data_dir.join(STORE_FILE))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let store = lumen_common::store_file::load_json(&data_dir.join(STORE_FILE));
         Self {
             dir: data_dir.to_path_buf(),
             store,
@@ -116,10 +114,6 @@ impl MaintainState {
     pub(crate) fn pending(&self) -> bool {
         self.release_job.is_some() || self.run.is_some()
     }
-}
-
-fn now_secs() -> u64 {
-    lumen_core::timeutil::now_secs()
 }
 
 impl State {

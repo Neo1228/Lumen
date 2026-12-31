@@ -287,6 +287,45 @@ pub fn parse_index(bytes: &[u8], key: Option<&str>) -> Res<Catalog> {
             "unsupported catalogVersion (this build reads {FORMAT})"
         ));
     }
+    let trust = verify_signature(&value, object, key)?;
+    let rows = object
+        .get("plugins")
+        .and_then(Value::as_array)
+        .ok_or("the catalog has no plugins list")?;
+    if rows.len() > MAX_ENTRIES {
+        return Err(format!("a catalog lists at most {MAX_ENTRIES} plugins"));
+    }
+    let mut entries: Vec<CatalogEntry> = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let entry = parse_entry(index, row, &entries)?;
+        entries.push(entry);
+    }
+    Ok(Catalog {
+        id: text_field(object, "id", 64)?,
+        name: {
+            let name = text_field(object, "name", 64)?;
+            if name.is_empty() {
+                "Catalog".to_owned()
+            } else {
+                name
+            }
+        },
+        generated: object.get("generated").and_then(Value::as_u64).unwrap_or(0),
+        trust,
+        entries,
+    })
+}
+
+fn text_field(obj: &Map<String, Value>, name: &str, max: usize) -> Res<String> {
+    match obj.get(name) {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(s)) if s.chars().count() <= max && !s.contains('\0') => Ok(s.clone()),
+        Some(_) => Err(format!("{name}: text of at most {max} characters")),
+    }
+}
+
+/// Signed by the pinned key, or unsigned when none is pinned.
+fn verify_signature(value: &Value, object: &Map<String, Value>, key: Option<&str>) -> Res<Trust> {
     let trust = match key {
         Some(text) => {
             let key = parse_key(text)?;
@@ -303,7 +342,7 @@ pub fn parse_index(bytes: &[u8], key: Option<&str>) -> Res<Catalog> {
                 .and_then(lumen_common::hash::hex_decode)
                 .and_then(|b| <[u8; 64]>::try_from(b).ok())
                 .ok_or("the catalog signature is not 128 hex characters")?;
-            let digest = canonical_digest(&value)?;
+            let digest = canonical_digest(value)?;
             key.verify_strict(&digest, &Signature::from_bytes(&raw))
                 .map_err(|_mismatch| {
                     "the catalog signature does not match its content and the pinned key".to_owned()
@@ -312,117 +351,88 @@ pub fn parse_index(bytes: &[u8], key: Option<&str>) -> Res<Catalog> {
         }
         None => Trust::Unsigned,
     };
-    let text = |obj: &Map<String, Value>, name: &str, max: usize| -> Res<String> {
-        match obj.get(name) {
-            None | Some(Value::Null) => Ok(String::new()),
-            Some(Value::String(s)) if s.chars().count() <= max && !s.contains('\0') => {
-                Ok(s.clone())
+    Ok(trust)
+}
+
+fn parse_entry(index: usize, row: &Value, entries: &[CatalogEntry]) -> Res<CatalogEntry> {
+    let at = format!("plugins[{index}]");
+    let obj = row.as_object().ok_or_else(|| format!("{at}: an object"))?;
+    let id = text_field(obj, "id", 64)?;
+    let valid_id = !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        && !id.starts_with('.');
+    if !valid_id {
+        return Err(format!("{at}.id: letters, digits, '-', '_' and '.' only"));
+    }
+    if entries.iter().any(|e| e.id == id) {
+        return Err(format!("{at}.id: \"{id}\" is listed twice"));
+    }
+    let version = text_field(obj, "version", 32)?;
+    if Version::parse(&version).is_none() {
+        return Err(format!("{at}.version: not a version number"));
+    }
+    let src = obj
+        .get("source")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{at}.source: required"))?;
+    let url = text_field(src, "url", 2048)?;
+    let source = match src.get("kind").and_then(Value::as_str) {
+        Some("archive") => {
+            if !url.starts_with("https://") {
+                return Err(format!("{at}.source.url: https:// only"));
             }
-            Some(_) => Err(format!("{name}: text of at most {max} characters")),
+            let sha256 = text_field(src, "sha256", 64)?.to_ascii_lowercase();
+            if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!("{at}.source.sha256: 64 hex characters, required"));
+            }
+            EntrySource::Archive { url, sha256 }
         }
+        Some("git") => {
+            super::install::validate_git_url(&url)
+                .map_err(|err| format!("{at}.source.url: {err}"))?;
+            let commit = text_field(src, "commit", 64)?.to_ascii_lowercase();
+            if commit.len() < 12 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!(
+                    "{at}.source.commit: at least 12 hex characters, required"
+                ));
+            }
+            let reference = Some(text_field(src, "ref", 128)?).filter(|r| !r.is_empty());
+            EntrySource::Git {
+                url,
+                reference,
+                commit,
+            }
+        }
+        _ => return Err(format!("{at}.source.kind: \"archive\" or \"git\"")),
     };
-    let rows = object
-        .get("plugins")
-        .and_then(Value::as_array)
-        .ok_or("the catalog has no plugins list")?;
-    if rows.len() > MAX_ENTRIES {
-        return Err(format!("a catalog lists at most {MAX_ENTRIES} plugins"));
-    }
-    let mut entries: Vec<CatalogEntry> = Vec::new();
-    for (index, row) in rows.iter().enumerate() {
-        let at = format!("plugins[{index}]");
-        let obj = row.as_object().ok_or_else(|| format!("{at}: an object"))?;
-        let id = text(obj, "id", 64)?;
-        let valid_id = !id.is_empty()
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-            && !id.starts_with('.');
-        if !valid_id {
-            return Err(format!("{at}.id: letters, digits, '-', '_' and '.' only"));
-        }
-        if entries.iter().any(|e| e.id == id) {
-            return Err(format!("{at}.id: \"{id}\" is listed twice"));
-        }
-        let version = text(obj, "version", 32)?;
-        if Version::parse(&version).is_none() {
-            return Err(format!("{at}.version: not a version number"));
-        }
-        let src = obj
-            .get("source")
-            .and_then(Value::as_object)
-            .ok_or_else(|| format!("{at}.source: required"))?;
-        let url = text(src, "url", 2048)?;
-        let source = match src.get("kind").and_then(Value::as_str) {
-            Some("archive") => {
-                if !url.starts_with("https://") {
-                    return Err(format!("{at}.source.url: https:// only"));
-                }
-                let sha256 = text(src, "sha256", 64)?.to_ascii_lowercase();
-                if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return Err(format!("{at}.source.sha256: 64 hex characters, required"));
-                }
-                EntrySource::Archive { url, sha256 }
-            }
-            Some("git") => {
-                super::install::validate_git_url(&url)
-                    .map_err(|err| format!("{at}.source.url: {err}"))?;
-                let commit = text(src, "commit", 64)?.to_ascii_lowercase();
-                if commit.len() < 12 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return Err(format!(
-                        "{at}.source.commit: at least 12 hex characters, required"
-                    ));
-                }
-                let reference = Some(text(src, "ref", 128)?).filter(|r| !r.is_empty());
-                EntrySource::Git {
-                    url,
-                    reference,
-                    commit,
-                }
-            }
-            _ => return Err(format!("{at}.source.kind: \"archive\" or \"git\"")),
-        };
-        let list = |name: &str| -> Vec<String> {
-            obj.get(name)
-                .and_then(Value::as_array)
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .filter(|s| s.chars().count() <= 64)
-                        .take(32)
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        let name = text(obj, "name", 64)?;
-        entries.push(CatalogEntry {
-            name: if name.is_empty() { id.clone() } else { name },
-            id,
-            version,
-            description: text(obj, "description", 400)?,
-            author: text(obj, "author", 64)?,
-            homepage: text(obj, "homepage", 512)?,
-            execution: text(obj, "execution", 16)?,
-            capabilities: list("capabilities"),
-            tags: list("tags"),
-            source,
-        });
-    }
-    Ok(Catalog {
-        id: text(object, "id", 64)?,
-        name: {
-            let name = text(object, "name", 64)?;
-            if name.is_empty() {
-                "Catalog".to_owned()
-            } else {
-                name
-            }
-        },
-        generated: object.get("generated").and_then(Value::as_u64).unwrap_or(0),
-        trust,
-        entries,
+    let list = |name: &str| -> Vec<String> {
+        obj.get(name)
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|s| s.chars().count() <= 64)
+                    .take(32)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let name = text_field(obj, "name", 64)?;
+    Ok(CatalogEntry {
+        name: if name.is_empty() { id.clone() } else { name },
+        id,
+        version,
+        description: text_field(obj, "description", 400)?,
+        author: text_field(obj, "author", 64)?,
+        homepage: text_field(obj, "homepage", 512)?,
+        execution: text_field(obj, "execution", 16)?,
+        capabilities: list("capabilities"),
+        tags: list("tags"),
+        source,
     })
 }
 

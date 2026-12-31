@@ -24,6 +24,7 @@ mod segmented;
 mod spinner;
 mod states;
 pub(in crate::view) mod surfaces;
+pub(in crate::view) mod text_area;
 pub(in crate::view) mod tooltip;
 
 pub(super) use buttons::{
@@ -33,10 +34,10 @@ pub(super) use buttons::{
     xs_button_width,
 };
 pub(super) use cards::prompt_card;
-pub(super) use forms::input_frame;
+pub(super) use forms::{SEARCH_BOX_H, input_frame, search_box, search_frame};
 pub(super) use labels::{
-    badge_pill, badge_pill_glyph, badge_pill_sized, badge_pill_width, fixed_label,
-    fixed_label_medium, fixed_label_semibold, keycap, sized_label,
+    badge_pill, badge_pill_glyph, badge_pill_sized, badge_pill_width, fitted_line, fixed_label,
+    fixed_label_medium, fixed_label_semibold, keycap, paragraph, sized_label, text_line,
 };
 pub(super) use marks::{dashed_outline, dot, worker_dock_dot_grid};
 pub(super) use overlay::{

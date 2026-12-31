@@ -52,6 +52,7 @@ pub(super) const EXTERNAL_QUEUES: JobSlot = slot(
     &[
         "poll_external_queues",
         "poll_external_sessions",
+        "poll_shared_settings",
         "poll_cli_queue",
         "poll_companion_approvals",
         "poll_secret_cards",
@@ -135,6 +136,15 @@ pub(super) const AUTOSAVE_DRAFT: JobSlot = slot(
     false,
 );
 
+pub(super) const RECOVERY: JobSlot = slot(
+    "unsaved_copies",
+    &["Worker.failed"],
+    &[],
+    Some(recovery_pending),
+    recovery_tick,
+    false,
+);
+
 pub(super) const PLATFORM: JobSlot = slot(
     "platform",
     &["UpdateFlow.job", "UpdateFlow.auto_job"],
@@ -142,6 +152,15 @@ pub(super) const PLATFORM: JobSlot = slot(
     Some(platform_pending),
     poll_platform,
     false,
+);
+
+pub(super) const IPC_WORKERS: JobSlot = slot(
+    "ipc_workers",
+    &["PlatformState.ipc_workers"],
+    &["poll_ipc_workers"],
+    Some(ipc_workers_pending),
+    poll_ipc_workers,
+    true,
 );
 
 pub(super) const PERF_NOTICES: JobSlot = slot(
@@ -277,6 +296,14 @@ fn autosave_draft(state: &mut State) -> bool {
     false
 }
 
+fn recovery_tick(state: &mut State) -> bool {
+    state.recovery_tick()
+}
+
+fn recovery_pending(state: &State) -> bool {
+    state.recovery_pending()
+}
+
 fn draft_pending(state: &State) -> bool {
     state.composer.draft_dirty || state.store.draft_write.borrow().is_some()
 }
@@ -287,6 +314,14 @@ fn platform_pending(state: &State) -> bool {
 
 fn poll_platform(state: &mut State) -> bool {
     state.platform_tick()
+}
+
+fn poll_ipc_workers(state: &mut State) -> bool {
+    state.poll_ipc_workers()
+}
+
+fn ipc_workers_pending(state: &State) -> bool {
+    !state.app.platform.ipc_workers.is_empty()
 }
 
 fn perf_notices_tick(state: &mut State) -> bool {

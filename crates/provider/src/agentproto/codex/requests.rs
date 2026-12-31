@@ -59,226 +59,10 @@ impl Turn<'_> {
         }
         let auto = self.request.approval.clone();
         match method {
-            "item/commandExecution/requestApproval" => {
-                let command = item_str(params, "command");
-                let reason = item_str(params, "reason");
-                let reason_text = if command.is_empty() {
-                    String::new()
-                } else {
-                    truncate_chars(reason, DETAIL_TEXT_CHARS)
-                };
-                let detail = if command.is_empty() { reason } else { command };
-                let call = self
-                    .command_call(params)
-                    .subagent(self.child_thread(params).is_some());
-                let required = match self.admit(&call, &self.gate_root(&[])) {
-                    Verdict::Allow => None,
-                    Verdict::Ask(why) => Some(why),
-                    Verdict::Deny(why) => {
-                        self.reply(id, json!({"decision": "decline"}))?;
-                        self.refused("command", detail, &why);
-                        return Ok(());
-                    }
-                };
-                let always_label = params
-                    .get("proposedExecpolicyAmendment")
-                    .filter(|v| !v.is_null())
-                    .map(|_| "Always allow similar commands this session".to_string());
-                let hook = match decide(
-                    self.request.mode,
-                    required.is_some(),
-                    self.unattended(),
-                    auto.is_some(),
-                ) {
-                    Decision::Ask => auto,
-                    Decision::Run => return self.reply(id, json!({"decision": "accept"})),
-                    Decision::Refuse => None,
-                };
-                let Some(hook) = hook else {
-                    return self.reply(id, json!({"decision": "decline"}));
-                };
-                let token = self.token();
-                self.asks.insert(
-                    token,
-                    PendingAsk::Command {
-                        rpc_id: id.clone(),
-                        detail: truncate_chars(detail, DETAIL_TEXT_CHARS),
-                    },
-                );
-                self.wire.ask(
-                    token,
-                    &gate::already_screened(&hook),
-                    ApprovalRequest {
-                        tool: "run_command".to_string(),
-                        // Whole: the card pages a long command, and nothing is allowed unread.
-                        detail: detail.to_string(),
-                        preview: None,
-                        kind: ApprovalKind::Tool,
-                        always_label,
-                        context: ApprovalContext {
-                            explicit: required.is_some(),
-                            reason: required
-                                .or_else(|| Some(reason_text).filter(|text| !text.is_empty())),
-                            ..ApprovalContext::default()
-                        },
-                    },
-                );
-                Ok(())
-            }
-            "item/fileChange/requestApproval" => {
-                let item_id = item_str(params, "itemId");
-                let detail = self
-                    .items
-                    .get(item_id)
-                    .map(|n| n.detail.clone())
-                    .filter(|d| !d.is_empty())
-                    .unwrap_or_else(|| item_str(params, "reason").to_string());
-                let changes = self
-                    .items
-                    .get(item_id)
-                    .map(|n| n.changes.clone())
-                    .unwrap_or_default();
-                let call = self
-                    .change_call(&changes, &detail)
-                    .subagent(self.child_thread(params).is_some());
-                let mut required = match self.admit(&call, &self.gate_root(&changes)) {
-                    Verdict::Allow => None,
-                    Verdict::Ask(why) => Some(why),
-                    Verdict::Deny(why) => {
-                        self.reply(id, json!({"decision": "decline"}))?;
-                        self.refused("file change", &detail, &why);
-                        return Ok(());
-                    }
-                };
-                // Rules on paths saw nothing: a person decides.
-                if self.gated && !call.names_files() && required.is_none() {
-                    required = Some(
-                        "Codex did not say which files this changes, so the gate hooks could \
-                         not check them."
-                            .to_string(),
-                    );
-                }
-                let hook = match decide(
-                    self.request.mode,
-                    required.is_some(),
-                    self.unattended(),
-                    auto.is_some(),
-                ) {
-                    Decision::Ask => auto,
-                    Decision::Run => return self.reply(id, json!({"decision": "accept"})),
-                    Decision::Refuse => None,
-                };
-                let Some(hook) = hook else {
-                    return self.reply(id, json!({"decision": "decline"}));
-                };
-                let token = self.token();
-                let (plans, preview) = self.file_plans(item_id);
-                // With nothing to show, a plain Allow would allow it unseen.
-                let preview = preview.or_else(|| Some(unreported_change()));
-                self.asks.insert(
-                    token,
-                    PendingAsk::FileChange {
-                        rpc_id: id.clone(),
-                        item_id: item_id.to_string(),
-                        detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
-                        plans,
-                        preview: preview.clone(),
-                    },
-                );
-                self.wire.ask(
-                    token,
-                    &gate::already_screened(&hook),
-                    ApprovalRequest {
-                        tool: "edit".to_string(),
-                        detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
-                        preview,
-                        kind: ApprovalKind::Tool,
-                        always_label: Some("Allow changes to these files this session".to_string()),
-                        context: ApprovalContext {
-                            explicit: required.is_some(),
-                            reason: required.or_else(|| {
-                                Some(truncate_chars(
-                                    item_str(params, "reason"),
-                                    DETAIL_TEXT_CHARS,
-                                ))
-                                .filter(|text| !text.is_empty())
-                            }),
-                            blocked_path: Some(item_str(params, "grantRoot").to_string())
-                                .filter(|text| !text.is_empty()),
-                            ..ApprovalContext::default()
-                        },
-                    },
-                );
-                Ok(())
-            }
-            "item/tool/requestUserInput" => {
-                let questions = ask::questions_from_codex(params);
-                let Some(hook) = auto else {
-                    return self.reply(id, json!({"answers": {}}));
-                };
-                let token = self.token();
-                self.asks.insert(
-                    token,
-                    PendingAsk::Questions {
-                        rpc_id: id.clone(),
-                        questions: questions.clone(),
-                    },
-                );
-                self.wire.ask(
-                    token,
-                    &hook,
-                    ApprovalRequest {
-                        tool: "ask_user".to_string(),
-                        detail: questions
-                            .first()
-                            .map(|q| truncate_chars(&q.question, DETAIL_TEXT_CHARS))
-                            .unwrap_or_default(),
-                        preview: None,
-                        kind: ApprovalKind::Questions(questions),
-                        always_label: None,
-                        context: Default::default(),
-                    },
-                );
-                Ok(())
-            }
-            "item/permissions/requestApproval" => {
-                let requested = params
-                    .get("permissions")
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
-                let hook = match decide(self.request.mode, false, false, auto.is_some()) {
-                    Decision::Ask => auto,
-                    Decision::Run => {
-                        let reply = json!({"permissions": requested, "scope": "turn"});
-                        return self.reply(id, reply);
-                    }
-                    Decision::Refuse => None,
-                };
-                let Some(hook) = hook else {
-                    return self.reply(id, json!({"permissions": {}, "scope": "turn"}));
-                };
-                let token = self.token();
-                self.asks.insert(
-                    token,
-                    PendingAsk::Permissions {
-                        rpc_id: id.clone(),
-                        requested: requested.clone(),
-                    },
-                );
-                self.wire.ask(
-                    token,
-                    &hook,
-                    ApprovalRequest {
-                        tool: "permissions".to_string(),
-                        detail: format!("{} {}", item_str(params, "reason"), requested),
-                        preview: None,
-                        kind: ApprovalKind::Tool,
-                        always_label: Some("Allow for this session".to_string()),
-                        context: Default::default(),
-                    },
-                );
-                Ok(())
-            }
+            "item/commandExecution/requestApproval" => self.ask_command(id, params, auto),
+            "item/fileChange/requestApproval" => self.ask_file_change(id, params, auto),
+            "item/tool/requestUserInput" => self.ask_user_input(id, params, auto),
+            "item/permissions/requestApproval" => self.ask_permissions(id, params, auto),
             "mcpServer/elicitation/request"
                 if self.screens
                     && params.pointer("/_meta/codex_approval_kind")
@@ -286,46 +70,7 @@ impl Turn<'_> {
             {
                 self.mcp_approval(id, params)
             }
-            "mcpServer/elicitation/request" => {
-                let message = item_str(params, "message");
-                let schema = params
-                    .get("requestedSchema")
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let questions = ask::questions_from_elicitation(message, &schema);
-                let form = params
-                    .get("mode")
-                    .and_then(Value::as_str)
-                    .is_none_or(|m| m == "form");
-                let Some(hook) = auto else {
-                    return self.reply(id, json!({"action": "cancel"}));
-                };
-                if questions.is_empty() || !form {
-                    return self.reply(id, json!({"action": "decline"}));
-                }
-                let token = self.token();
-                self.asks.insert(
-                    token,
-                    PendingAsk::Elicitation {
-                        rpc_id: id.clone(),
-                        schema,
-                        questions: questions.clone(),
-                    },
-                );
-                self.wire.ask(
-                    token,
-                    &hook,
-                    ApprovalRequest {
-                        tool: "ask_user".to_string(),
-                        detail: truncate_chars(message, DETAIL_TEXT_CHARS),
-                        preview: None,
-                        kind: ApprovalKind::Questions(questions),
-                        always_label: None,
-                        context: Default::default(),
-                    },
-                );
-                Ok(())
-            }
+            "mcpServer/elicitation/request" => self.ask_elicitation(id, params, auto),
             other => {
                 let message = self.builder.error(
                     id,
@@ -335,6 +80,300 @@ impl Turn<'_> {
                 self.send(&message)
             }
         }
+    }
+
+    /// Gate a command and ask for it.
+    fn ask_command(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        auto: Option<crate::ApprovalHook>,
+    ) -> Result<(), ProviderError> {
+        let command = item_str(params, "command");
+        let reason = item_str(params, "reason");
+        let reason_text = if command.is_empty() {
+            String::new()
+        } else {
+            truncate_chars(reason, DETAIL_TEXT_CHARS)
+        };
+        let detail = if command.is_empty() { reason } else { command };
+        let call = self
+            .command_call(params)
+            .subagent(self.child_thread(params).is_some());
+        let required = match self.admit(&call, &self.gate_root(&[])) {
+            Verdict::Allow => None,
+            Verdict::Ask(why) => Some(why),
+            Verdict::Deny(why) => {
+                self.reply(id, json!({"decision": "decline"}))?;
+                self.refused("command", detail, &why);
+                return Ok(());
+            }
+        };
+        let always_label = params
+            .get("proposedExecpolicyAmendment")
+            .filter(|v| !v.is_null())
+            .map(|_| "Always allow similar commands this session".to_string());
+        let hook = match decide(
+            self.request.mode,
+            required.is_some(),
+            self.unattended(),
+            auto.is_some(),
+        ) {
+            Decision::Ask => auto,
+            Decision::Run => return self.reply(id, json!({"decision": "accept"})),
+            Decision::Refuse => None,
+        };
+        let Some(hook) = hook else {
+            return self.reply(id, json!({"decision": "decline"}));
+        };
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::Command {
+                rpc_id: id.clone(),
+                detail: truncate_chars(detail, DETAIL_TEXT_CHARS),
+            },
+        );
+        self.wire.ask(
+            token,
+            &gate::already_screened(&hook),
+            ApprovalRequest {
+                tool: "run_command".to_string(),
+                // Whole: the card pages a long command, and nothing is allowed unread.
+                detail: detail.to_string(),
+                preview: None,
+                kind: ApprovalKind::Tool,
+                always_label,
+                context: ApprovalContext {
+                    explicit: required.is_some(),
+                    reason: required.or_else(|| Some(reason_text).filter(|text| !text.is_empty())),
+                    ..ApprovalContext::default()
+                },
+            },
+        );
+        Ok(())
+    }
+
+    /// Gate a file change and ask for it.
+    fn ask_file_change(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        auto: Option<crate::ApprovalHook>,
+    ) -> Result<(), ProviderError> {
+        let item_id = item_str(params, "itemId");
+        let detail = self
+            .items
+            .get(item_id)
+            .map(|n| n.detail.clone())
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| item_str(params, "reason").to_string());
+        let changes = self
+            .items
+            .get(item_id)
+            .map(|n| n.changes.clone())
+            .unwrap_or_default();
+        let call = self
+            .change_call(&changes, &detail)
+            .subagent(self.child_thread(params).is_some());
+        let mut required = match self.admit(&call, &self.gate_root(&changes)) {
+            Verdict::Allow => None,
+            Verdict::Ask(why) => Some(why),
+            Verdict::Deny(why) => {
+                self.reply(id, json!({"decision": "decline"}))?;
+                self.refused("file change", &detail, &why);
+                return Ok(());
+            }
+        };
+        // Rules on paths saw nothing: a person decides.
+        if self.gated && !call.names_files() && required.is_none() {
+            required = Some(
+                "Codex did not say which files this changes, so the gate hooks could \
+                         not check them."
+                    .to_string(),
+            );
+        }
+        let hook = match decide(
+            self.request.mode,
+            required.is_some(),
+            self.unattended(),
+            auto.is_some(),
+        ) {
+            Decision::Ask => auto,
+            Decision::Run => return self.reply(id, json!({"decision": "accept"})),
+            Decision::Refuse => None,
+        };
+        let Some(hook) = hook else {
+            return self.reply(id, json!({"decision": "decline"}));
+        };
+        let token = self.token();
+        let (plans, preview) = self.file_plans(item_id);
+        // With nothing to show, a plain Allow would allow it unseen.
+        let preview = preview.or_else(|| Some(unreported_change()));
+        self.asks.insert(
+            token,
+            PendingAsk::FileChange {
+                rpc_id: id.clone(),
+                item_id: item_id.to_string(),
+                detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
+                plans,
+                preview: preview.clone(),
+            },
+        );
+        self.wire.ask(
+            token,
+            &gate::already_screened(&hook),
+            ApprovalRequest {
+                tool: "edit".to_string(),
+                detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
+                preview,
+                kind: ApprovalKind::Tool,
+                always_label: Some("Allow changes to these files this session".to_string()),
+                context: ApprovalContext {
+                    explicit: required.is_some(),
+                    reason: required.or_else(|| {
+                        Some(truncate_chars(
+                            item_str(params, "reason"),
+                            DETAIL_TEXT_CHARS,
+                        ))
+                        .filter(|text| !text.is_empty())
+                    }),
+                    blocked_path: Some(item_str(params, "grantRoot").to_string())
+                        .filter(|text| !text.is_empty()),
+                    ..ApprovalContext::default()
+                },
+            },
+        );
+        Ok(())
+    }
+
+    /// Put the questions of the model to the user.
+    fn ask_user_input(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        auto: Option<crate::ApprovalHook>,
+    ) -> Result<(), ProviderError> {
+        let questions = ask::questions_from_codex(params);
+        let Some(hook) = auto else {
+            return self.reply(id, json!({"answers": {}}));
+        };
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::Questions {
+                rpc_id: id.clone(),
+                questions: questions.clone(),
+            },
+        );
+        self.wire.ask(
+            token,
+            &hook,
+            ApprovalRequest {
+                tool: "ask_user".to_string(),
+                detail: questions
+                    .first()
+                    .map(|q| truncate_chars(&q.question, DETAIL_TEXT_CHARS))
+                    .unwrap_or_default(),
+                preview: None,
+                kind: ApprovalKind::Questions(questions),
+                always_label: None,
+                context: Default::default(),
+            },
+        );
+        Ok(())
+    }
+
+    /// Ask for wider permissions for this turn or session.
+    fn ask_permissions(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        auto: Option<crate::ApprovalHook>,
+    ) -> Result<(), ProviderError> {
+        let requested = params
+            .get("permissions")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let hook = match decide(self.request.mode, false, false, auto.is_some()) {
+            Decision::Ask => auto,
+            Decision::Run => {
+                let reply = json!({"permissions": requested, "scope": "turn"});
+                return self.reply(id, reply);
+            }
+            Decision::Refuse => None,
+        };
+        let Some(hook) = hook else {
+            return self.reply(id, json!({"permissions": {}, "scope": "turn"}));
+        };
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::Permissions {
+                rpc_id: id.clone(),
+                requested: requested.clone(),
+            },
+        );
+        self.wire.ask(
+            token,
+            &hook,
+            ApprovalRequest {
+                tool: "permissions".to_string(),
+                detail: format!("{} {}", item_str(params, "reason"), requested),
+                preview: None,
+                kind: ApprovalKind::Tool,
+                always_label: Some("Allow for this session".to_string()),
+                context: Default::default(),
+            },
+        );
+        Ok(())
+    }
+
+    /// Put the form of an MCP server to the user.
+    fn ask_elicitation(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        auto: Option<crate::ApprovalHook>,
+    ) -> Result<(), ProviderError> {
+        let message = item_str(params, "message");
+        let schema = params
+            .get("requestedSchema")
+            .cloned()
+            .unwrap_or(Value::Null);
+        let questions = ask::questions_from_elicitation(message, &schema);
+        let form = params
+            .get("mode")
+            .and_then(Value::as_str)
+            .is_none_or(|m| m == "form");
+        let Some(hook) = auto else {
+            return self.reply(id, json!({"action": "cancel"}));
+        };
+        if questions.is_empty() || !form {
+            return self.reply(id, json!({"action": "decline"}));
+        }
+        let token = self.token();
+        self.asks.insert(
+            token,
+            PendingAsk::Elicitation {
+                rpc_id: id.clone(),
+                schema,
+                questions: questions.clone(),
+            },
+        );
+        self.wire.ask(
+            token,
+            &hook,
+            ApprovalRequest {
+                tool: "ask_user".to_string(),
+                detail: truncate_chars(message, DETAIL_TEXT_CHARS),
+                preview: None,
+                kind: ApprovalKind::Questions(questions),
+                always_label: None,
+                context: Default::default(),
+            },
+        );
+        Ok(())
     }
 
     /// Codex's question before a tool-server call, screened like every other call.

@@ -1,12 +1,10 @@
 //! One AccessKit node per scene hit target.
 
-use accesskit::{Action, Node, NodeId, Rect, Role, TextPosition, TextSelection, Toggled};
+use accesskit::{Action, Node, Rect, Role, Toggled};
 use lumen_ui::{HitTarget, Live, Scene};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::roles::{humanize_key, map_role, splitter_orientation};
-use super::text::{character_lengths, run_position, split_runs, word_starts};
-use super::tree::{AccessTree, Built};
 
 /// A parent role a child needs but the markup may not provide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +77,7 @@ pub(super) fn is_text_input(role: Role) -> bool {
     )
 }
 
-fn scaled(rect: lumen_ui::Rect, scale: f32) -> Rect {
+pub(super) fn scaled(rect: lumen_ui::Rect, scale: f32) -> Rect {
     let scale = f64::from(scale);
     Rect {
         x0: f64::from(rect.x) * scale,
@@ -175,7 +173,7 @@ pub(super) fn hit_node(
     }
     if let Some(access) = access {
         apply_access(&mut node, role, access, owns_field);
-        if access.paged_scroll {
+        if access.paged_scroll || access.wheel_scroll {
             node.add_action(Action::ScrollUp);
             node.add_action(Action::ScrollDown);
         }
@@ -204,7 +202,8 @@ fn apply_access(node: &mut Node, role: Role, access: &lumen_ui::AccessInfo, owns
             node.set_value(value.as_str());
         }
     }
-    if is_text_input(role) && !access.read_only {
+    let partial = access.text_lines.as_ref().is_some_and(|text| text.window);
+    if is_text_input(role) && !access.read_only && !partial {
         // Every editable field takes a value and replacement text (the host types them in for
         // fields the app owns); only fields the runtime edits can place the selection exactly.
         node.add_action(Action::SetValue);
@@ -273,76 +272,6 @@ fn apply_access(node: &mut Node, role: Role, access: &lumen_ui::AccessInfo, owns
 }
 
 /// The text of a password field as an assistive technology sees it: one bullet per character.
-fn mask(value: &str) -> String {
+pub(super) fn mask(value: &str) -> String {
     "\u{2022}".repeat(value.graphemes(true).count())
-}
-
-/// For a text input with a value: the text-run children that carry characters and the selection
-/// (one run per line, long lines cut into several), pushed to `out`. Returns their ids.
-pub(super) fn push_text_runs(
-    tree: &mut AccessTree,
-    hit: &HitTarget,
-    key: &str,
-    scale: f32,
-    node: &mut Node,
-    out: &mut Vec<Built>,
-) -> Vec<NodeId> {
-    let Some(access) = hit.access.as_deref() else {
-        return Vec::new();
-    };
-    let Some(value) = access.value.as_deref() else {
-        return Vec::new();
-    };
-    if !is_text_input(node.role()) {
-        return Vec::new();
-    }
-    let password = node.role() == Role::PasswordInput;
-    let ranges = split_runs(value);
-    let ids: Vec<NodeId> = (0..ranges.len()).map(|i| tree.id_for_run(key, i)).collect();
-    let whole = scaled(hit.rect, scale);
-    let count = ranges.len() as f64;
-    let band = (whole.y1 - whole.y0) / count;
-    for (index, range) in ranges.iter().enumerate() {
-        let text = &value[range.clone()];
-        let shown;
-        let text = if password {
-            shown = mask(text);
-            shown.as_str()
-        } else {
-            text
-        };
-        let mut run = Node::new(Role::TextRun);
-        // One band of the field per run: the exact line boxes belong to the layout, which does
-        // not report them; the band keeps the run inside the field and in line order.
-        run.set_bounds(Rect {
-            x0: whole.x0,
-            y0: whole.y0 + band * index as f64,
-            x1: whole.x1,
-            y1: whole.y0 + band * (index + 1) as f64,
-        });
-        run.set_value(text);
-        run.set_character_lengths(character_lengths(text));
-        if let Some(starts) = word_starts(text) {
-            run.set_word_starts(starts);
-        }
-        out.push(Built {
-            id: ids[index],
-            node: run,
-            own: Vec::new(),
-        });
-    }
-    if let Some((anchor, focus)) = access.selection {
-        let at = |offset: usize| {
-            let (run, character_index) = run_position(value, &ranges, offset);
-            TextPosition {
-                node: ids[run],
-                character_index,
-            }
-        };
-        node.set_text_selection(TextSelection {
-            anchor: at(anchor),
-            focus: at(focus),
-        });
-    }
-    ids
 }

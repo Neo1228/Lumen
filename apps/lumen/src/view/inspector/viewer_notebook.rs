@@ -1,6 +1,7 @@
 //! A Jupyter notebook as a page of cells: rendered Markdown, highlighted code, the outputs
 //! (text, errors and pictures), and the buttons that run a cell or open it in the editor.
 
+use crate::view::widgets::fitted_line;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use crate::view::chat::blocks::build_markdown_items;
 use crate::view::chat::code_block::quiet_headers;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::{
     FS_CAPTION, FS_SMALL, RADIUS_XS, SPACE_SM, SPACE_XS, divider, fg_body, muted, red,
 };
@@ -64,8 +65,7 @@ fn button(state: &State, label: &str, key: &str) -> (El, f32) {
 }
 
 fn line(text: &str, color: Color, width: f32) -> El {
-    El::text(fit_text(text, FS_SMALL, width, false), FS_SMALL, color)
-        .size(Size::Fixed(width), Size::Fixed(16.0))
+    fitted_line(text, FS_SMALL, color, width, 16.0)
 }
 
 fn clipped(text: &str) -> String {

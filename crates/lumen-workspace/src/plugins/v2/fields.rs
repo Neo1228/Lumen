@@ -1,21 +1,11 @@
 //! Strict field readers shared by the manifest, contribution and UI-tree parsers. Every error names
 //! the offending path (`contributes.commands[2].title: ...`) so an author can fix it.
 
+pub(super) use crate::plugins::manifest::kind;
 use serde_json::{Map, Value};
 
 pub(super) type Res<T> = Result<T, String>;
 pub(super) type Obj = Map<String, Value>;
-
-pub(super) fn kind(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "null",
-        Value::Bool(_) => "a boolean",
-        Value::Number(_) => "a number",
-        Value::String(_) => "a string",
-        Value::Array(_) => "an array",
-        Value::Object(_) => "an object",
-    }
-}
 
 pub(super) fn object<'a>(value: &'a Value, at: &str) -> Res<&'a Obj> {
     value

@@ -92,7 +92,7 @@ pub(super) fn trust_workspace_hooks(state: &State, workspace: &Path) {
     lumen_workspace::hooks::trust(&state.host.data_dir, &pending).expect("grant trust");
 }
 
-pub(super) fn fresh_state(tag: &str) -> (State, TestDir) {
+pub(crate) fn fresh_state(tag: &str) -> (State, TestDir) {
     let dir = fresh_dir(tag);
     let mut state = State::new_with_data_dir(dir.join("data"));
     let workspace = dir.join("workspace");

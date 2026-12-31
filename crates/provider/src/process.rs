@@ -152,6 +152,7 @@ impl StreamingChild {
     pub(crate) fn spawn(mut cmd: Command, prompt: Option<&str>) -> Result<Self, ProviderError> {
         lumen_common::proc::apply_cwd_env(&mut cmd);
         lumen_common::proc::withhold_lumen_secrets(&mut cmd);
+        lumen_common::proc::turn_env::apply(&mut cmd);
         lumen_common::host::isolate(&mut cmd);
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -184,7 +185,7 @@ impl StreamingChild {
         let reader = spawn_counted(move || {
             for_each_line(stdout, MAX_LINE_BYTES, |line| tx.send(line).is_ok());
         });
-        let stderr_handle = spawn_counted(move || read_capped(stderr, STDERR_LIMIT));
+        let stderr_handle = spawn_counted(move || drain_capped(stderr, STDERR_LIMIT));
         let stdin_handle = match (stdin, prompt) {
             (Some(mut stdin), Some(text)) => {
                 let owned = text.to_owned();
@@ -350,7 +351,7 @@ fn join_string(handle: Option<JoinHandle<String>>, timeout: Duration) -> String 
 ///
 /// The excess is drained and dropped: stopping early would close the pipe (SIGPIPE) or leave
 /// the child blocked on a full pipe until its timeout.
-pub(crate) fn read_capped(mut reader: impl Read, limit: usize) -> String {
+pub(crate) fn drain_capped(mut reader: impl Read, limit: usize) -> String {
     let mut kept: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 4096];
     while let Ok(read) = reader.read(&mut chunk) {
@@ -499,7 +500,7 @@ mod tests {
     #[test]
     fn read_capped_keeps_the_head_and_drains_the_rest() {
         let data = vec![b'x'; 100_000];
-        assert_eq!(read_capped(&data[..], 10), "x".repeat(10));
+        assert_eq!(drain_capped(&data[..], 10), "x".repeat(10));
     }
 }
 

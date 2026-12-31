@@ -166,3 +166,26 @@ fn retired_settings_move_to_the_ones_that_replaced_them() {
     assert_eq!(state.app.settings_ui.prefs.voice_model_location, 0);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn two_windows_on_one_data_folder_keep_each_others_settings() {
+    let (mut first, dir) = fresh_state("shared-settings");
+    let data = dir.join("data");
+    let mut second = State::new_with_data_dir(data.clone());
+    first.set_word_wrap(false);
+    second.set_density(Density::Compact);
+    first.set_default_agent("codex");
+    second.set_agent_permission_default(AgentPermission::Full);
+    second.poll_shared_settings();
+    first.poll_shared_settings();
+    for state in [&first, &second] {
+        assert!(!state.settings_ui().prefs().word_wrap());
+        assert!(state.settings_ui().prefs().is_compact());
+        assert_eq!(state.pane_prefs().default_agent, "codex");
+        assert_eq!(state.pane_prefs().permission, AgentPermission::Full);
+    }
+    let reloaded = State::new_with_data_dir(data);
+    assert!(!reloaded.settings_ui().prefs().word_wrap());
+    assert!(reloaded.settings_ui().prefs().is_compact());
+    assert_eq!(reloaded.pane_prefs().default_agent, "codex");
+}

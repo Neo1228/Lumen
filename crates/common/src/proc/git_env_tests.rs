@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, command, git_command, login_env, run_posix_bounded,
 };
-use crate::testutil::{TestDir, git};
+use crate::testutil::{TestDir, git, rerun_with_env};
 
 const PROBE: &str = "LUMEN_GIT_ENV_PROBE";
 
@@ -24,6 +24,45 @@ fn assert_clean(env: &str) {
     assert!(env.contains("MY_PROJECT_VAR=kept"), "no hook ran: {env}");
     for secret in INJECTED_SECRET_VARS.into_iter().chain(APP_SECRET_VARS) {
         assert!(!env.contains(secret), "{secret} reached the hook");
+    }
+}
+
+/// Started from a git hook, or with `GIT_DIR` set, Lumen must act on the folder it names.
+#[test]
+fn ambient_location_variables_do_not_move_git_to_another_repository() {
+    let dir = TestDir::with_prefix("lumen-git-env", "location");
+    let (here, other) = (dir.join("here"), dir.join("other"));
+    for repo in [&here, &other] {
+        std::fs::create_dir_all(repo).expect("folder");
+        git(repo, &["init", "-q"]);
+    }
+    let (ambient, index) = (other.join(".git"), other.join(".git/index"));
+    if rerun_with_env(
+        module_path!(),
+        "ambient_location_variables_do_not_move_git_to_another_repository",
+        &[
+            ("LUMEN_TEST_HERE", here.as_os_str()),
+            ("GIT_DIR", ambient.as_os_str()),
+            ("GIT_WORK_TREE", other.as_os_str()),
+            ("GIT_INDEX_FILE", index.as_os_str()),
+        ],
+    ) {
+        return;
+    }
+    let here = std::path::PathBuf::from(login_env::var_os("LUMEN_TEST_HERE").expect("folder"));
+    let out = git_command()
+        .arg("-C")
+        .arg(&here)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("git");
+    let script = "git rev-parse --show-toplevel";
+    let (_, shell, _) = run_posix_bounded(&here, script, Duration::from_secs(60)).expect("shell");
+    for top in [String::from_utf8_lossy(&out.stdout).into_owned(), shell] {
+        assert_eq!(
+            crate::paths::canonicalize(top.trim()).expect("top"),
+            crate::paths::canonicalize(&here).expect("here"),
+        );
     }
 }
 
@@ -80,4 +119,34 @@ fn a_git_hook_sees_no_lumen_secret() {
             run_posix_bounded(&repo, script, Duration::from_secs(60)).expect("shell");
         assert_eq!(code, Some(0), "{stderr}");
     }));
+}
+
+/// A temporary folder may lie inside a checkout, and a run started in it then made branches there.
+#[test]
+fn a_test_build_finds_no_repository_around_the_scratch_folder() {
+    let dir = TestDir::with_prefix("lumen-git-env", "ceiling");
+    let scratch = dir.join("tmp");
+    std::fs::create_dir_all(scratch.join("work")).expect("folder");
+    git(&dir, &["init", "-q"]);
+    if rerun_with_env(
+        module_path!(),
+        "a_test_build_finds_no_repository_around_the_scratch_folder",
+        &[
+            ("TMPDIR", scratch.as_os_str()),
+            ("LUMEN_TEST_HERE", scratch.as_os_str()),
+        ],
+    ) {
+        return;
+    }
+    let work = std::path::PathBuf::from(login_env::var_os("LUMEN_TEST_HERE").expect("folder"))
+        .join("work");
+    let script = "git rev-parse --show-toplevel";
+    let out = git_command()
+        .current_dir(&work)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("git");
+    assert!(!out.status.success(), "{out:?}");
+    let (code, _, _) = run_posix_bounded(&work, script, Duration::from_secs(60)).expect("shell");
+    assert_ne!(code, Some(0));
 }

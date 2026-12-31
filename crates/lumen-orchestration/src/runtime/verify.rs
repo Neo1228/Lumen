@@ -1,29 +1,57 @@
 //! The tick: finished agents, verification and dispatch.
 
+use super::capacity::Share;
 use super::*;
 
 impl Orchestrator {
     /// One driver step: collect finished agents, apply results, start gates, refresh ready tasks
     /// and dispatch new workers up to the concurrency limit.
     pub fn tick(&mut self, run_id: &str) -> Result<TickReport, OrchestrationError> {
+        if !self.hold(run_id)? {
+            // Driven elsewhere: only look.
+            return Ok(TickReport {
+                run: self.store.load_run(run_id)?,
+                dispatched: Vec::new(),
+                finished: Vec::new(),
+            });
+        }
         let finished_ids = self
             .drain_finished()?
             .into_iter()
             .filter_map(|(run, task)| (run == run_id).then_some(task))
             .collect();
 
-        // Refresh ready/terminal tasks.
+        self.refresh_and_persist(run_id)?;
+        self.settle_lost(run_id)?;
+        self.queue_owed(run_id)?;
+        self.drain_finished()?;
         self.refresh_and_persist(run_id)?;
 
         // Dispatch workers into free slots.
         let run = self.store.load_run(run_id)?;
-        let slots = graph::free_slots(&run, self.config.max_concurrent);
+        let slots = graph::free_slots(&run, self.concurrency(&run));
         let ready = graph::next_ready(&run, slots);
         let mut dispatched = Vec::new();
+        let mut held = None;
         for task_id in ready {
-            if self.dispatch_worker(run_id, &task_id)? {
-                dispatched.push(task_id);
+            match self.dispatch_worker(run_id, &task_id) {
+                Ok(true) => dispatched.push(task_id),
+                Ok(false) => {}
+                Err(err @ OrchestrationError::Full(_)) => {
+                    // Best effort: past the hard cap not even this can be written.
+                    let _ = self.note_error(run_id, &task_id, &err);
+                    held = Some(err);
+                    break;
+                }
+                Err(err) => return Err(err),
             }
+        }
+        self.leave_queue(run_id);
+        // With agents still running, the driver stays to collect them.
+        if let Some(err) = held
+            && self.idle(run_id)
+        {
+            return Err(err);
         }
         let run = self.refresh_and_persist(run_id)?;
         self.release_passed_worktrees(&run);
@@ -34,218 +62,287 @@ impl Orchestrator {
         })
     }
 
+    /// How many tasks of `run` may work at once: what it was started with, so that another
+    /// driver keeps to it. A nested run was lowered to its parent's at the start.
+    pub(super) fn concurrency(&self, run: &Run) -> u32 {
+        run.meta.config.max_concurrent
+    }
+
+    /// Say on the task why it was not dispatched. Writes nothing when it already says so.
+    fn note_error(
+        &self,
+        run_id: &str,
+        task_id: &str,
+        err: &OrchestrationError,
+    ) -> Result<(), OrchestrationError> {
+        let why = err.to_string();
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            let Some(task) = run
+                .task_mut(task_id)
+                .filter(|task| task.error.as_deref() != Some(why.as_str()))
+            else {
+                return Ok(());
+            };
+            task.error = Some(why.clone());
+            store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })
+        })
+    }
+
     /// Record what one finished agent process reported; returns the gates that follow.
     pub(super) fn handle_finished(
         &mut self,
         finished: &Finished,
     ) -> Result<Option<Continuation>, OrchestrationError> {
         let run_id = finished.run_id.as_str();
+        // Also of an attempt that no longer counts: what it used is used.
+        self.keep_report(finished)?;
         let run = self.store.load_run(run_id)?;
         let Some(task) = run.task(&finished.task_id) else {
             return Ok(None);
         };
-        if task.state == TaskState::Cancelled {
-            return Ok(None);
-        }
         // `done`, a gate answer or a recovery already closed this attempt: how its process
         // ended afterwards says nothing about the task, which may be running again.
-        if task.dispatches.iter().any(|dispatch| {
-            dispatch.id == finished.dispatch_id && dispatch.status != DispatchStatus::Running
-        }) {
+        if task.state == TaskState::Cancelled
+            || !is_active(&run, &finished.task_id, &finished.dispatch_id)
+        {
             return Ok(None);
         }
-        let kind = task
+        if finished.output.usage.is_some_and(|usage| usage.capped) {
+            self.stopped_at_cap(finished)?;
+            return Ok(None);
+        }
+        let dispatch = task
             .dispatches
             .iter()
-            .find(|dispatch| dispatch.id == finished.dispatch_id)
-            .map(|dispatch| dispatch.kind)
-            .unwrap_or(DispatchKind::Worker);
-        if kind == DispatchKind::Reviewer
-            && let Some(spec) = task.current_spec().cloned()
+            .find(|dispatch| dispatch.id == finished.dispatch_id);
+        if let Some(asked) = dispatch.and_then(|dispatch| dispatch.asked.as_deref()) {
+            return self.park(finished, asked).map(|()| None);
+        }
+        let kind = dispatch.map_or(DispatchKind::Worker, |dispatch| dispatch.kind);
+        // A limit or a sign-in is neither the work's fault nor a passing fault of the machinery.
+        if let Some(limit) = finished.output.blocked
+            && !finished.output.ok()
         {
-            return self.record_verification(finished, &spec);
+            return self.hold_for_limit(finished, limit.until);
         }
         if kind == DispatchKind::Reviewer {
-            let (approved, summary) = parse_reviewer_result(&finished.output);
-            let outcome = self.store.with_lock(|store| {
-                let mut run = store.load_run(run_id)?;
-                graph::finish_dispatch(
-                    &mut run,
-                    &finished.dispatch_id,
-                    if approved {
-                        DispatchStatus::Done
-                    } else {
-                        DispatchStatus::Failed
-                    },
-                    finished.output.code,
-                    Some(summary.clone()),
-                    now_secs(),
-                );
-                let outcome = graph::complete_gate(
-                    &mut run,
-                    &finished.task_id,
-                    approved,
-                    Some(summary),
-                    now_secs(),
-                );
-                self.persist_outcome(store, run_id, &mut run, &finished.task_id, &outcome)?;
-                Ok(outcome)
-            })?;
-            return Ok(continuation(run_id, &finished.task_id, outcome));
+            return self.handle_review(finished, task.current_spec());
         }
-        let (ok, summary) = parse_worker_result(&finished.output);
-        if ok && task.state == TaskState::Running {
+        let report = match worker_report(&finished.output, run.meta.config.worker_kind) {
+            Ok(report) => report,
+            Err(why) => return self.fail_dispatch(finished, &why),
+        };
+        let (ok, summary) = report;
+        // In a folder that is no longer reviewed the mail stays unread and no process starts.
+        let may_relaunch = graph::may_start(&run, task, now_secs())
+            && self
+                .check_trust(Path::new(&run.meta.workspace), &self.task_cwd(&run, task))
+                .is_ok();
+        // Whatever it answered, the agent had what its prompt held.
+        self.mail_was_read(run_id, &task.id, &finished.dispatch_id)?;
+        if ok
+            && task.state == TaskState::Running
+            && may_relaunch
+            && task.mail_relaunches < mail::MAX_MAIL_RELAUNCHES
+        {
             let task = task.clone();
-            let mail = self.take_mail(run_id, &task.id)?;
-            if !mail.is_empty() {
-                // Same dispatch, new process: the task stays running until the mail is handled.
-                let request = self.worker_request(&run, &task, finished.dispatch_id.clone(), &mail);
-                self.spawn_request(request)?;
+            if self.has_mail(run_id, &task.id)?
+                && self.relaunch_for_mail(finished, &task, &summary)?
+            {
                 return Ok(None);
             }
         }
-        let outcome = self.store.with_lock(|store| {
-            let mut run = store.load_run(run_id)?;
-            graph::finish_dispatch(
-                &mut run,
-                &finished.dispatch_id,
-                if finished.output.timed_out {
-                    DispatchStatus::Timeout
-                } else if ok {
-                    DispatchStatus::Exited
-                } else {
-                    DispatchStatus::Failed
-                },
-                finished.output.code,
-                Some(summary.clone()),
-                now_secs(),
-            );
-            let outcome =
-                graph::complete_worker(&mut run, &finished.task_id, ok, Some(summary), now_secs());
-            self.persist_outcome(store, run_id, &mut run, &finished.task_id, &outcome)?;
-            Ok(outcome)
+        let status = if finished.output.timed_out {
+            DispatchStatus::Timeout
+        } else if ok {
+            DispatchStatus::Exited
+        } else {
+            DispatchStatus::Failed
+        };
+        let taken = finished.taken.clone();
+        let outcome = self.close_dispatch(finished, status, Some(&summary), |run| {
+            results::report(run, &finished.task_id, ok, Some(summary.clone()), taken)
         })?;
         Ok(continuation(run_id, &finished.task_id, outcome))
     }
 
-    /// Run the bound checks of a spec gate, then decide, or ask for the approvals it still
-    /// needs.
-    pub(super) fn judge_spec(
-        &mut self,
-        run_id: &str,
-        task_id: &str,
-        spec: &AcceptanceSpec,
-    ) -> Result<Outcome, OrchestrationError> {
-        let (worktree, timeout) = {
-            let run = self.store.load_run(run_id)?;
-            let task = run.task(task_id).ok_or_else(|| unknown_task(task_id))?;
-            (self.task_cwd(&run, task), task.timeout_secs)
-        };
-        let mut results = Vec::new();
-        for (number, criterion) in spec.numbered() {
-            if criterion.check.is_empty() {
-                continue;
-            }
-            let (passed, detail) = run_check(
-                self.store.data_dir(),
-                &criterion.check,
-                &worktree,
-                timeout,
-                || self.store.cancel_requested(run_id, task_id),
-            );
-            results.push(CriterionResult {
-                number,
-                passed,
-                by: CriterionJudge::Check,
-                detail,
-                at: now_secs(),
-            });
-        }
-        let (outcome, recorded, ask_session) = self.store.with_lock(|store| {
-            let mut run = store.load_run(run_id)?;
-            let Some(task) = run.task_mut(task_id).filter(|task| {
-                task.state == TaskState::Verifying && task.current_spec() == Some(spec)
-            }) else {
-                return Ok((Outcome::Idle, false, false));
-            };
-            task.criteria.clone_from(&results);
-            let report = criteria_report(spec, &results);
-            let failed = results.iter().any(|result| !result.passed);
-            let mut ask_session = false;
-            let outcome = if failed || spec.unbound().is_empty() {
-                let outcome =
-                    graph::complete_gate(&mut run, task_id, !failed, Some(report), now_secs());
-                name_failed_criteria(&mut run, task_id);
-                outcome
-            } else {
-                task.state = TaskState::Review;
-                task.gate_output = Some(report);
-                if spec.verify == SpecVerifier::Session {
-                    let worktree = task.worktree.clone();
-                    graph::start_dispatch(
-                        &mut run,
-                        task_id,
-                        DispatchKind::Reviewer,
-                        &worktree,
-                        "",
-                        &self.config.reviewer_agent.program,
-                        &fresh_id("d"),
-                        now_secs(),
-                    );
-                    ask_session = true;
-                }
-                Outcome::Idle
-            };
-            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
-            Ok((outcome, true, ask_session))
-        })?;
-        if recorded {
-            self.record_criteria(run_id, task_id, spec, &results);
-        }
-        if ask_session {
-            let request = self.reviewer_request(run_id, task_id, |_, run, task| {
-                verifier_prompt(run, task, spec)
-            })?;
-            self.spawn_request(request)?;
-        }
-        Ok(outcome)
-    }
-
-    /// The answer of a spec gate's verification session: every criterion it was asked about has
-    /// to be approved by number.
-    pub(super) fn record_verification(
+    /// Start the task again for the mail that arrived while its agent ran. The task stays
+    /// running until the mail is handled, and every process is its own dispatch. `false` when
+    /// it cannot be: the report is then applied as it is.
+    fn relaunch_for_mail(
         &mut self,
         finished: &Finished,
-        spec: &AcceptanceSpec,
-    ) -> Result<Option<Continuation>, OrchestrationError> {
+        task: &Task,
+        summary: &str,
+    ) -> Result<bool, OrchestrationError> {
         let run_id = finished.run_id.as_str();
-        let task_id = finished.task_id.as_str();
-        let results = parse_verification(&finished.output, &spec.unbound());
-        let approved = results.iter().all(|result| result.passed);
-        let outcome = self.store.with_lock(|store| {
+        let next = fresh_id("d");
+        let kind = self.store.load_run(run_id)?.meta.config.worker_kind;
+        let in_process = kind == AgentKind::Provider;
+        let program = self.worker_agent(task).program;
+        let capped = self.takes_cost_cap(kind, &program);
+        let relaunched = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
+            if !is_active(&run, &task.id, &finished.dispatch_id)
+                || !graph::relaunch_dispatch(&mut run, &task.id, &next, now_secs())
+            {
+                return Ok(false);
+            }
             graph::finish_dispatch(
                 &mut run,
                 &finished.dispatch_id,
-                if approved {
-                    DispatchStatus::Done
-                } else {
-                    DispatchStatus::Failed
-                },
+                DispatchStatus::Exited,
                 finished.output.code,
-                None,
+                Some(summary.to_owned()),
                 now_secs(),
             );
-            let Some(task) = run.task_mut(task_id) else {
+            graph::set_in_process(&mut run, &task.id, &next, in_process);
+            let Share::Reserve(reserved) = self.share(&run, &program, capped)? else {
+                return Ok(false);
+            };
+            graph::set_reserved(&mut run, &task.id, &next, reserved, !capped);
+            if let Some(task) = run.task_mut(&task.id) {
+                task.mail_relaunches = task.mail_relaunches.saturating_add(1);
+            }
+            Self::persist_outcome(store, run_id, &mut run, &task.id)?;
+            Ok(true)
+        })?;
+        if relaunched {
+            self.step(DispatchStep::Recorded);
+            let mail = self.carry_mail(run_id, &task.id, &next)?;
+            let run = self.store.load_run(run_id)?;
+            let request = self.worker_request(&run, task, next, &mail);
+            self.spawn_request(request)?;
+        }
+        Ok(relaunched)
+    }
+
+    /// The process was ended to wait for an answer: not a result, and not a failure.
+    fn park(&self, finished: &Finished, asked: &str) -> Result<(), OrchestrationError> {
+        let (run_id, task_id) = (finished.run_id.as_str(), finished.task_id.as_str());
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            if !is_active(&run, task_id, &finished.dispatch_id) {
+                return Ok(());
+            }
+            let open = run
+                .permissions
+                .iter()
+                .any(|request| request.id == asked && request.status == PermissionStatus::Pending);
+            graph::park_task(&mut run, task_id, open, now_secs());
+            Self::persist_outcome(store, run_id, &mut run, task_id)
+        })
+    }
+
+    /// Close the dispatch that reported and apply what it means, all inside the store lock, if
+    /// it still is the task's running one.
+    fn close_dispatch(
+        &self,
+        finished: &Finished,
+        status: DispatchStatus,
+        summary: Option<&str>,
+        apply: impl FnOnce(&mut Run) -> Outcome,
+    ) -> Result<Outcome, OrchestrationError> {
+        let run_id = finished.run_id.as_str();
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            if !is_active(&run, &finished.task_id, &finished.dispatch_id) {
                 return Ok(Outcome::Idle);
+            }
+            graph::finish_dispatch(
+                &mut run,
+                &finished.dispatch_id,
+                status,
+                finished.output.code,
+                summary.map(str::to_owned),
+                now_secs(),
+            );
+            let outcome = apply(&mut run);
+            Self::persist_outcome(store, run_id, &mut run, &finished.task_id)?;
+            Ok(outcome)
+        })
+    }
+
+    /// Every task of the agent program waits for the limit's time, or for a person.
+    fn hold_for_limit(
+        &self,
+        finished: &Finished,
+        until: Option<u64>,
+    ) -> Result<Option<Continuation>, OrchestrationError> {
+        let why = finished.output.stderr.trim().to_owned();
+        self.close_dispatch(finished, DispatchStatus::Failed, Some(&why), |run| {
+            let failure = Failure::Blocked {
+                until,
+                program_wide: true,
+            };
+            graph::fail_task(run, &finished.task_id, &failure, &why, now_secs());
+            Outcome::Idle
+        })?;
+        Ok(None)
+    }
+
+    /// An agent that gave no answer: infrastructure, so the step is tried again later.
+    fn fail_dispatch(
+        &self,
+        finished: &Finished,
+        why: &str,
+    ) -> Result<Option<Continuation>, OrchestrationError> {
+        self.close_dispatch(finished, DispatchStatus::Failed, Some(why), |run| {
+            graph::fail_task(
+                run,
+                &finished.task_id,
+                &Failure::Infrastructure,
+                why,
+                now_secs(),
+            );
+            Outcome::Idle
+        })?;
+        Ok(None)
+    }
+
+    /// What a reviewer, or the verification session of a spec gate, decided. A verification
+    /// session has to approve every criterion it was asked about by number.
+    fn handle_review(
+        &mut self,
+        finished: &Finished,
+        spec: Option<&AcceptanceSpec>,
+    ) -> Result<Option<Continuation>, OrchestrationError> {
+        let (run_id, task_id) = (finished.run_id.as_str(), finished.task_id.as_str());
+        let Some(spec) = spec else {
+            let (approved, summary) = parse_reviewer_result(&finished.output);
+            let Some(approved) = approved else {
+                return self.fail_dispatch(finished, &summary);
+            };
+            let status = if approved {
+                DispatchStatus::Done
+            } else {
+                DispatchStatus::Failed
+            };
+            let outcome = self.close_dispatch(finished, status, Some(&summary), |run| {
+                let summary = Some(summary.clone());
+                graph::complete_gate(run, task_id, approved, summary, now_secs())
+            })?;
+            return Ok(continuation(run_id, task_id, outcome));
+        };
+        let Some(results) = parse_verification(&finished.output, &spec.unbound()) else {
+            return self.fail_dispatch(finished, "the verification session gave no judgement");
+        };
+        let approved = results.iter().all(|result| result.passed);
+        let status = if approved {
+            DispatchStatus::Done
+        } else {
+            DispatchStatus::Failed
+        };
+        let outcome = self.close_dispatch(finished, status, None, |run| {
+            let Some(task) = run.task_mut(task_id) else {
+                return Outcome::Idle;
             };
             merge_judgements(task, &results);
             let report = criteria_report(spec, &task.criteria);
-            let outcome =
-                graph::complete_gate(&mut run, task_id, approved, Some(report), now_secs());
-            name_failed_criteria(&mut run, task_id);
-            self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
-            Ok(outcome)
+            let outcome = graph::complete_gate(run, task_id, approved, Some(report), now_secs());
+            name_failed_criteria(run, task_id);
+            outcome
         })?;
         self.record_criteria(run_id, task_id, spec, &results);
         Ok(continuation(run_id, task_id, outcome))
@@ -277,60 +374,31 @@ impl Orchestrator {
         );
     }
 
-    /// Run tests and spec checks, launch the next reviewer, or finish. `next` advances as gates
-    /// are recorded, so a retry after a failed write repeats only the unrecorded one.
+    /// Start what `next` owes: the commands of a gate, or its reviewer.
     pub(super) fn continue_outcome(
         &mut self,
-        next: &mut Continuation,
+        next: &Continuation,
     ) -> Result<(), OrchestrationError> {
-        let run_id = next.run_id.clone();
-        let task_id = next.task_id.clone();
-        loop {
-            match &next.outcome {
-                Outcome::Gate {
-                    gate: GateSpec::Tests { command },
-                    ..
-                } => {
-                    let (worktree, timeout) = {
-                        let run = self.store.load_run(&run_id)?;
-                        let task = run.task(&task_id).ok_or_else(|| unknown_task(&task_id))?;
-                        (self.task_cwd(&run, task), task.timeout_secs)
-                    };
-                    let (passed, output) =
-                        run_check(self.store.data_dir(), command, &worktree, timeout, || {
-                            self.store.cancel_requested(&run_id, &task_id)
-                        });
-                    next.outcome = self.store.with_lock(|store| {
-                        let mut run = store.load_run(&run_id)?;
-                        let outcome = graph::complete_gate(
-                            &mut run,
-                            &task_id,
-                            passed,
-                            Some(output),
-                            now_secs(),
-                        );
-                        self.persist_outcome(store, &run_id, &mut run, &task_id, &outcome)?;
-                        Ok(outcome)
-                    })?;
-                }
-                Outcome::Gate {
-                    gate: GateSpec::Review { .. },
-                    ..
-                } => {
-                    if let Some(req) = self.spawn_for_outcome(&run_id, &task_id, &next.outcome)? {
-                        self.spawn_request(req)?;
+        let Outcome::Gate { index, gate } = &next.outcome else {
+            return Ok(());
+        };
+        match gate {
+            GateSpec::Tests { .. } => self.start_gate(&next.run_id, &next.task_id, *index),
+            GateSpec::Spec(spec) => {
+                let state = self.store.inspect_run(&next.run_id, |run| {
+                    run.task(&next.task_id).map(|task| task.state)
+                })?;
+                match state {
+                    Some(TaskState::Verifying) => {
+                        self.start_gate(&next.run_id, &next.task_id, *index)
                     }
-                    return Ok(());
+                    Some(TaskState::Review) if spec.verify == SpecVerifier::Session => {
+                        self.launch_reviewer(&next.run_id, &next.task_id, *index)
+                    }
+                    _ => Ok(()),
                 }
-                Outcome::Gate {
-                    gate: GateSpec::Spec(spec),
-                    ..
-                } => {
-                    let spec = spec.clone();
-                    next.outcome = self.judge_spec(&run_id, &task_id, &spec)?;
-                }
-                _ => return Ok(()),
             }
+            GateSpec::Review { .. } => self.launch_reviewer(&next.run_id, &next.task_id, *index),
         }
     }
 
@@ -343,72 +411,185 @@ impl Orchestrator {
         let Some(task) = run.task(task_id).cloned() else {
             return Ok(false);
         };
-        let (worktree, branch) = match self.ensure_worktree(&run, &task) {
-            Ok(pair) => pair,
-            Err(err) => {
+        if !graph::may_start(&run, &task, now_secs()) {
+            return Ok(false);
+        }
+        // Nothing of the task starts while a command of an agent's plan is unseen.
+        if self.hold_for_commands(run_id, &task)? {
+            return Ok(false);
+        }
+        // One live process per task: an earlier one has to be gone first.
+        if self.live_task(run_id, task_id) || !self.clear_to_start(run_id, &task)? {
+            return Ok(false);
+        }
+        let Some(made) = self.worktree_for(&run, &task) else {
+            self.wait_for_worktree(run_id, task_id)?;
+            return Ok(false);
+        };
+        let results::Start {
+            dir: worktree,
+            branch,
+            commit: start,
+            conflicts,
+        } = match made {
+            Ok(made) => made,
+            Err(problem) => {
+                let (failure, err, conflicted) = match problem {
+                    results::StartProblem::Conflict { why, files } => (
+                        Failure::Blocked {
+                            until: None,
+                            program_wide: false,
+                        },
+                        why,
+                        files,
+                    ),
+                    results::StartProblem::Other(why) => (Failure::Infrastructure, why, Vec::new()),
+                };
                 self.store.with_lock(|store| {
                     let mut run = store.load_run(run_id)?;
-                    let _ = graph::start_dispatch(
-                        &mut run,
-                        task_id,
-                        DispatchKind::Worker,
-                        &task.worktree,
-                        &task.branch,
-                        "",
-                        &fresh_id("d"),
-                        now_secs(),
-                    );
-                    let outcome = graph::complete_worker(
-                        &mut run,
-                        task_id,
-                        false,
-                        Some(err.clone()),
-                        now_secs(),
-                    );
-                    self.persist_outcome(store, run_id, &mut run, task_id, &outcome)?;
-                    Ok(())
+                    if run
+                        .task(task_id)
+                        .is_none_or(|task| task.state != TaskState::Ready)
+                    {
+                        return Ok(());
+                    }
+                    let now = now_secs();
+                    if let Some(task) = run.task_mut(task_id) {
+                        task.conflicts = conflicted;
+                    }
+                    graph::fail_task(&mut run, task_id, &failure, &err, now);
+                    Self::persist_outcome(store, run_id, &mut run, task_id)
                 })?;
-                let _ = err;
                 return Ok(false);
             }
         };
-        let agent = self.worker_agent(&task);
-        let dispatch_id = fresh_id("d");
-        let dispatch = self.store.with_lock(|store| {
-            let mut run = store.load_run(run_id)?;
-            if run.cancelled
-                || run
-                    .task(task_id)
-                    .is_none_or(|task| task.state != TaskState::Ready)
-            {
-                return Ok(None);
-            }
-            let dispatch = graph::start_dispatch(
-                &mut run,
-                task_id,
-                DispatchKind::Worker,
-                &worktree.to_string_lossy(),
-                &branch,
-                &agent.program,
-                &dispatch_id,
-                now_secs(),
-            );
-            if let Some(task) = run.task(task_id) {
-                store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
-            }
-            Ok(dispatch)
-        })?;
-        if dispatch.is_none() {
+        // The folder the agent starts in, which may hold what another agent left there.
+        if self
+            .check_trust(Path::new(&run.meta.workspace), &worktree)
+            .is_err()
+        {
+            // Where it would have run is kept: the review is of that folder.
+            self.hold_back(run_id, task_id, HOLD_UNTRUSTED, |task| {
+                task.worktree = worktree.to_string_lossy().into_owned();
+                task.branch.clone_from(&branch);
+            })?;
             return Ok(false);
         }
-        let mail = self.take_mail(run_id, task_id)?;
+        if !self.claim_folder(&run, task_id, &worktree)? {
+            self.wait_for_folder(run_id, task_id)?;
+            return Ok(false);
+        }
+        let Some(slot) = self.claim_slot(&run, false)? else {
+            self.wait_for_slot(run_id, task_id)?;
+            self.keep_folders(&run);
+            return Ok(false);
+        };
+        let dispatch_id = fresh_id("d");
+        let launch = WorkerLaunch {
+            dispatch_id: &dispatch_id,
+            agent: self.worker_agent(&task).program,
+            worktree: &worktree,
+            branch: &branch,
+            start,
+            conflicts,
+        };
+        match self.record_worker(run_id, task_id, launch)? {
+            Recorded::Yes => {}
+            refused => {
+                if refused == Recorded::OverBudget {
+                    self.wait_for_budget(run_id, task_id)?;
+                }
+                self.keep_folders(&self.store.load_run(run_id)?);
+                return Ok(false);
+            }
+        }
+        self.step(DispatchStep::Recorded);
+        let mail = self.carry_mail(run_id, task_id, &dispatch_id)?;
         // Reload: the dispatch above recorded the worktree the prompt names.
         let run = self.store.load_run(run_id)?;
         let Some(task) = run.task(task_id) else {
             return Ok(false);
         };
-        let request = self.worker_request(&run, task, dispatch_id, &mail);
+        let mut request = self.worker_request(&run, task, dispatch_id, &mail);
+        request.slot = Some(slot);
         self.spawn_request(request)?;
         Ok(true)
     }
+
+    /// Record the dispatch of a worker, if the task still may start and the budget allows.
+    fn record_worker(
+        &self,
+        run_id: &str,
+        task_id: &str,
+        launch: WorkerLaunch<'_>,
+    ) -> Result<Recorded, OrchestrationError> {
+        self.store.with_lock(|store| {
+            let mut run = store.load_run(run_id)?;
+            let kind = run.meta.config.worker_kind;
+            let in_process = kind == AgentKind::Provider;
+            if run.cancelled
+                || graph::free_slots(&run, self.concurrency(&run)) == 0
+                || run.task(task_id).is_none_or(|task| {
+                    task.state != TaskState::Ready || !graph::may_start(&run, task, now_secs())
+                })
+            {
+                return Ok(Recorded::No);
+            }
+            let capped = self.takes_cost_cap(kind, &launch.agent);
+            let Share::Reserve(reserved) = self.share(&run, &launch.agent, capped)? else {
+                return Ok(Recorded::OverBudget);
+            };
+            let started = graph::start_dispatch(
+                &mut run,
+                task_id,
+                DispatchKind::Worker,
+                &launch.worktree.to_string_lossy(),
+                launch.branch,
+                &launch.agent,
+                launch.dispatch_id,
+                now_secs(),
+            );
+            graph::set_in_process(&mut run, task_id, launch.dispatch_id, in_process);
+            graph::set_reserved(&mut run, task_id, launch.dispatch_id, reserved, !capped);
+            if let Some(task) = run.task_mut(task_id) {
+                task.start_commit = launch.start;
+                task.conflicts = launch.conflicts;
+                // The last attempt's result says nothing about this one.
+                task.result = None;
+                task.error = None;
+                store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
+            }
+            Ok(if started.is_some() {
+                Recorded::Yes
+            } else {
+                Recorded::No
+            })
+        })
+    }
+}
+
+/// What a worker dispatch is recorded with.
+struct WorkerLaunch<'a> {
+    dispatch_id: &'a str,
+    agent: String,
+    worktree: &'a Path,
+    branch: &'a str,
+    start: Option<String>,
+    conflicts: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Recorded {
+    Yes,
+    No,
+    OverBudget,
+}
+
+/// Whether the dispatch is the task's running one.
+fn is_active(run: &Run, task_id: &str, dispatch_id: &str) -> bool {
+    run.task(task_id).is_some_and(|task| {
+        task.dispatches.iter().any(|dispatch| {
+            dispatch.id == dispatch_id && dispatch.status == DispatchStatus::Running
+        })
+    })
 }

@@ -13,6 +13,7 @@ use crate::*;
 
 fn session(id: &str, title: &str, updated: u64) -> Session {
     Session {
+        extra: Default::default(),
         id: id.to_owned(),
         parent_id: None,
         title: title.to_owned(),

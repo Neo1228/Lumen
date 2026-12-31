@@ -1,3 +1,4 @@
+use super::chat::cache_key;
 use super::*;
 
 /// Start the MCP servers from the workspace config plus the host's extra servers.

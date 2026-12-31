@@ -1,5 +1,9 @@
 //! GitHub, Linear and Jira commands.
 
+use crate::git::secrets::{self, StopKind, Warnings};
+use lumen_common::secrets::outgoing::Scan;
+use lumen_common::secrets::scan::Leak;
+use lumen_git::GitError;
 use std::path::Path;
 
 use crate::State;
@@ -124,11 +128,49 @@ impl State {
             }
             _ => {}
         }
+        if sub == "create-pr" {
+            self.forge_create_pr(args, Vec::new());
+            return;
+        }
         let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge",
             move || forge_result(&cwd, &sub, &args),
             |s, result| s.report(result, "Forge"),
+        );
+    }
+
+    /// `/forge create-pr` behind the secret gate of its title and body.
+    fn forge_create_pr(&mut self, args: String, accepted: Vec<Leak>) {
+        let cwd = self.ws.cwd.clone();
+        self.spawn_task(
+            "forge",
+            move || {
+                let mut tokens = split_tokens(&args).into_iter();
+                let title = tokens.next().unwrap_or_default();
+                let body = FlagArgs::parse(tokens, "--body", &["--base"]).text;
+                let mut found = Scan::default();
+                secrets::add_request_text(&mut found, &title, &body);
+                let mut warnings = Warnings::default();
+                let result = secrets::judge(found, &accepted, true, &mut warnings)
+                    .map(|()| forge_result(&cwd, "create-pr", &args));
+                (args, result, warnings)
+            },
+            |s, (args, result, warnings)| {
+                if let Some(warning) = warnings.text() {
+                    s.push_system(warning);
+                }
+                match result {
+                    Ok(result) => s.report(result, "Forge"),
+                    Err(GitError::Secrets(blocked)) => {
+                        s.push_system(GitError::Secrets(blocked.clone()).to_string());
+                        s.open_secret_stop(StopKind::PullRequest, blocked.leaks, |s, ok| {
+                            s.forge_create_pr(args, ok);
+                        });
+                    }
+                    Err(err) => s.report(Err(err.to_string()), "Forge"),
+                }
+            },
         );
     }
 

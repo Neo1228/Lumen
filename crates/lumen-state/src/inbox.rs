@@ -17,7 +17,7 @@ use crate::types::{CenterTab, InboxEntry, WorkspaceMeta};
 use crate::util::shorten;
 
 /// Notification inbox entries kept (newest first).
-const INBOX_MAX: usize = 50;
+pub(crate) const INBOX_MAX: usize = 50;
 
 /// Completion side effects (user hooks, plugin hooks, desktop notification).
 struct AttentionJob {
@@ -193,6 +193,7 @@ impl State {
         self.attention.inbox.insert(
             0,
             InboxEntry {
+                extra: Default::default(),
                 id,
                 session_id: session_id.to_owned(),
                 title: title.to_owned(),
