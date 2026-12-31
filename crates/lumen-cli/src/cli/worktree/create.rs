@@ -333,8 +333,7 @@ fn created_payload(repo: &Path, dest: &Path, branch: &str) -> Value {
 
 /// Tell the plugins of `repo` about its new worktree `dest`; returns what went wrong.
 pub(crate) fn tell_plugins(data: &Path, repo: &Path, dest: &Path, branch: &str) -> Vec<String> {
-    let payload = created_payload(repo, dest, branch);
-    lumen_workspace::plugins::v2::standalone::announce(data, repo, dest, SETUP_EVENT, &payload)
+    lumen_workspace::plugins::v2::standalone::worktree_created(data, repo, dest, branch)
 }
 
 /// Run the trusted setup hooks and setup script of `repo` inside its new worktree `dest`,
