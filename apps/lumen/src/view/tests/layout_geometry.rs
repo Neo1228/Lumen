@@ -591,6 +591,10 @@ fn any_owner(identity: &str) -> String {
 }
 
 fn shard(index: usize) {
+    // Text metrics depend on the platform font stack.
+    if !pixel_checks_run("LUMEN_LAYOUT_REPORT") {
+        return;
+    }
     let mut found = Vec::new();
     for (name, _) in crate::state::scenes().iter().skip(index).step_by(SHARDS) {
         sweep_scene(name, &mut found);
@@ -622,18 +626,12 @@ fn shard(index: usize) {
         .filter(|(id, _)| !allow.contains(id.as_str()) && !allow.contains(any_owner(id).as_str()))
         .map(|(id, (context, _))| format!("{id} (e.g. {context})"))
         .collect();
-    // Text metrics depend on the platform font stack.
-    if !new.is_empty() {
-        let report = format!(
-            "{} new layout finding(s); fix them or review them into layout_allow.txt:\n{}",
-            new.len(),
-            new.join("\n")
-        );
-        if cfg!(target_os = "macos") {
-            panic!("{report}");
-        }
-        eprintln!("{report}");
-    }
+    assert!(
+        new.is_empty(),
+        "{} new layout finding(s); fix them or review them into layout_allow.txt:\n{}",
+        new.len(),
+        new.join("\n")
+    );
 }
 
 macro_rules! layout_shards {

@@ -128,6 +128,9 @@ fn check_invariants(label: &str, runtime: &Runtime<State>) {
 
 fn audit_cell(label: &str, runtime: &Runtime<State>, context: &str, out: &mut Vec<String>) {
     check_invariants(label, runtime);
+    if !pixel_checks_run("LUMEN_STRICT_FIT") {
+        return;
+    }
     let mut findings = Vec::new();
     audit_runtime(runtime, label, context, &mut findings);
     for finding in findings {
@@ -188,12 +191,7 @@ fn report(label: &str, findings: &[String]) {
         unique.len(),
         unique.join("\n")
     );
-    if cfg!(target_os = "macos")
-        || lumen_common::proc::login_env::var_os("LUMEN_STRICT_FIT").is_some()
-    {
-        panic!("{report}");
-    }
-    eprintln!("robustness (non-macOS, informational): {report}");
+    panic!("{report}");
 }
 
 // ---------------------------------------------------------------------------------------------

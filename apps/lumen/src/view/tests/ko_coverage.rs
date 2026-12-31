@@ -180,6 +180,10 @@ fn record(text: &str, at: &str, names: &HashSet<String>, found: &mut BTreeSet<(S
 const SHARDS: usize = 24;
 
 fn shard(index: usize) {
+    // Where lines are cut depends on the platform font stack.
+    if !pixel_checks_run("KO_REPORT") {
+        return;
+    }
     let names: HashSet<String> = NAMES.split_whitespace().map(str::to_lowercase).collect();
     let allow: HashSet<&str> = ALLOW.lines().filter(|line| !line.is_empty()).collect();
     let mut found = BTreeSet::new();
@@ -253,19 +257,12 @@ fn shard(index: usize) {
         .filter(|(text, _)| !allow.contains(text.as_str()))
         .map(|(text, scene)| format!("{text:?} (scene {scene})"))
         .collect();
-    if new.is_empty() {
-        return;
-    }
-    let report = format!(
+    assert!(
+        new.is_empty(),
         "{} English text(s) on the Korean interface; route them through the catalog:\n{}",
         new.len(),
         new.join("\n")
     );
-    // Where lines are cut depends on the platform font stack.
-    if cfg!(target_os = "macos") {
-        panic!("{report}");
-    }
-    eprintln!("{report}");
 }
 
 macro_rules! shards {

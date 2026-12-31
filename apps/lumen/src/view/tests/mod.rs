@@ -88,6 +88,14 @@ fn window(view_h: f32, scroll_up: f32) -> crate::view::chat::layout::SliceWindow
 /// A scratch directory removed on drop (shared guard from `lumen_common::testutil`).
 pub(super) use lumen_common::testutil::TestDir as TempDir;
 
+/// The text-fit, layout and Korean-coverage findings fail a test on macOS only, so their renders
+/// run only where they can fail: macOS, `LUMEN_STRICT_FIT=1`, or a suite's report variable.
+fn pixel_checks_run(report_var: &str) -> bool {
+    use lumen_common::proc::login_env::var_os;
+    cfg!(target_os = "macos")
+        || var_os("LUMEN_STRICT_FIT").is_some()
+        || var_os(report_var).is_some()
+}
 /// No view test reads back what survives a power cut, and every `State` set-up saves several
 /// times: skip the flush to the drive. Temporary file, rename and errors stay as shipped.
 fn skip_disk_flush() {
