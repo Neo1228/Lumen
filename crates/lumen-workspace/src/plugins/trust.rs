@@ -86,9 +86,14 @@ fn state_from(entry: &Map<String, Value>) -> PluginState {
 /// The stored states. A file that cannot be read turns every plugin on and trusts none of format
 /// 1, so it never takes a plugin that judges calls out of the way.
 pub(super) fn load_state(data_dir: &Path) -> States {
+    load_seen(data_dir).0
+}
+
+/// [`load_state`] with the bytes the states were made from.
+fn load_seen(data_dir: &Path) -> (States, Option<String>) {
     let path = data_dir.join(STATE_FILE);
     let Ok(file) = lumen_common::scratch::open_regular(&path) else {
-        return States::new();
+        return (States::new(), None);
     };
     let mut raw = String::new();
     if file
@@ -97,7 +102,7 @@ pub(super) fn load_state(data_dir: &Path) -> States {
         .is_err()
         || raw.len() as u64 > MAX_STATE_BYTES
     {
-        return States::new();
+        return (States::new(), None);
     }
     let Some(entries) = serde_json::from_str::<Value>(&raw)
         .ok()
@@ -105,15 +110,16 @@ pub(super) fn load_state(data_dir: &Path) -> States {
     else {
         // Keep the unreadable file aside: the next save would otherwise overwrite it silently.
         lumen_core::fsutil::preserve_corrupt(&path);
-        return States::new();
+        return (States::new(), Some(raw));
     };
-    entries
+    let states = entries
         .into_iter()
         .filter_map(|(key, entry)| Some((key?, state_from(&entry))))
-        .collect()
+        .collect();
+    (states, Some(raw))
 }
 
-fn write_state(data_dir: &Path, states: &States) -> Result<(), WorkspaceError> {
+fn write_state(data_dir: &Path, states: &States, sound: bool) -> Result<(), WorkspaceError> {
     fs::create_dir_all(data_dir).map_err(|err| format!("create plugin state dir: {err}"))?;
     let entries = states.iter().map(|(key, state)| {
         let fields = serde_json::json!({
@@ -126,9 +132,11 @@ fn write_state(data_dir: &Path, states: &States) -> Result<(), WorkspaceError> {
     let body = serde_json::to_string_pretty(&key::file(entries))
         .map_err(|err| format!("encode plugin state: {err}"))?;
     let path = data_dir.join(STATE_FILE);
-    lumen_common::guarded::wrote(&path);
-    Ok(lumen_core::fsutil::write_atomic(&path, body)
-        .map_err(|err| format!("write plugin state: {err}"))?)
+    lumen_common::guarded::write(&path, body.as_bytes(), sound, || {
+        lumen_core::fsutil::write_atomic(&path, &body)
+    })
+    .map_err(|err| format!("write plugin state: {err}"))?;
+    Ok(())
 }
 
 fn update_state(
@@ -145,11 +153,13 @@ fn update_state(
     let _lock =
         lumen_core::fsutil::FileLock::acquire(&data_dir.join(STATE_LOCK_FILE), STATE_LOCK_TIMEOUT)
             .ok_or_else(|| "plugin state is locked by another Lumen process".to_owned())?;
-    let mut states = load_state(data_dir);
+    let (mut states, seen) = load_seen(data_dir);
+    let seen = seen.as_deref().map(str::as_bytes);
+    let sound = lumen_common::guarded::agrees(&data_dir.join(STATE_FILE), seen);
     let mut state = state_of(&states, key);
     apply(&mut state);
     states.insert(key.clone(), state);
-    write_state(data_dir, &states)
+    write_state(data_dir, &states, sound)
 }
 
 #[cfg(test)]
@@ -254,6 +264,18 @@ mod tests {
         let plugins = discover(&cwd, &data);
         assert!(!plugins[0].trusted && plugins[0].changed);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn turning_a_plugin_off_hides_no_change_of_a_running_call() {
+        let data = test_dir("state-hide");
+        let mut count = 0;
+        lumen_common::testutil::assert_store_hides_no_change(&data.join(STATE_FILE), || {
+            count += 1;
+            let key = PluginKey::data(&format!("p{count}"));
+            assert_eq!(set_enabled(&data, &key, false), Ok(()));
+        });
+        let _ = fs::remove_dir_all(&data);
     }
 
     #[test]

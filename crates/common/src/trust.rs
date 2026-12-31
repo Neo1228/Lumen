@@ -175,14 +175,16 @@ fn update(data_dir: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Resu
             format!("cannot lock {}: {err}", lock_path.display())
         }
     })?;
-    let mut store = load(data_dir);
+    let path = data_dir.join(STORE_FILE);
+    let (mut store, seen) = crate::store_file::load_json_seen(&path, MAX_STORE_BYTES);
+    let sound = crate::guarded::agrees(&path, seen.as_deref());
     change(&mut store);
     let body = serde_json::to_string_pretty(&Value::Object(store))
         .map_err(|err| format!("cannot encode trust store: {err}"))?;
-    let path = data_dir.join(STORE_FILE);
-    crate::guarded::wrote(&path);
-    crate::fs_atomic::write_private(&path, body.as_bytes())
-        .map_err(|err| format!("cannot write {}: {err}", path.display()))
+    crate::guarded::write(&path, body.as_bytes(), sound, || {
+        crate::fs_atomic::write_private(&path, body.as_bytes())
+    })
+    .map_err(|err| format!("cannot write {}: {err}", path.display()))
 }
 
 #[cfg(test)]
@@ -233,6 +235,20 @@ mod tests {
             read(&data, &work, Kind::Hooks, &[file]),
             Ok(Access::Pending(_))
         ));
+    }
+
+    #[test]
+    fn a_grant_hides_no_change_of_a_running_call() {
+        let (data, work) = (TestDir::new("data-hide"), TestDir::new("work-hide"));
+        let file = work.join("hooks.json");
+        let mut count = 0;
+        crate::testutil::assert_store_hides_no_change(&data.join(STORE_FILE), || {
+            count += 1;
+            fs::write(&file, format!("{{\"n\":{count}}}")).expect("write");
+            let files = std::slice::from_ref(&file);
+            let ask = pending(read(&data, &work, Kind::Hooks, files));
+            grant(&data, &ask, files).expect("grant");
+        });
     }
 
     #[test]

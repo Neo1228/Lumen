@@ -395,6 +395,9 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-mcp-hosts", |state| {
         state.scene_settings_mcp_hosts();
     }),
+    ("settings-mcp-unapproved", |state| {
+        state.scene_settings_mcp_unapproved();
+    }),
     ("settings-mcp-long-hosts", |state| {
         state.scene_settings_mcp_long_hosts();
     }),
@@ -534,6 +537,13 @@ impl State {
                 ),
             ],
         );
+    }
+
+    /// Scene: a stored sign-in that is not used, because nobody approved its addresses.
+    pub(crate) fn scene_settings_mcp_unapproved(&mut self) {
+        self.scene_settings_mcp_sign_in();
+        let status = &mut self.app.settings_ui.mcp.auth.status;
+        status.insert("issues".to_owned(), crate::McpAuth::Unapproved);
     }
 
     /// Scene: the same question with the longest host names there are.

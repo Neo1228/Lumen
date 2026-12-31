@@ -18,9 +18,10 @@ use super::gate::{self, Gates};
 use super::subagent_tests::{Answer, Run, Seen, request, run, serve, workspace};
 use super::user_input::Vault;
 use crate::mcp::TEST_STORE;
-use crate::types::{ApprovalDecision, ApprovalHook, ChatRequest, HarnessMode, ProviderError};
 #[cfg(unix)]
-use crate::types::{ApprovalKind, ApprovalRequest};
+use crate::types::ApprovalKind;
+use crate::types::ApprovalRequest;
+use crate::types::{ApprovalDecision, ApprovalHook, ChatRequest, HarnessMode, ProviderError};
 
 /// A workspace and the data directory its trust lives in, for this test thread.
 struct Fixture {
@@ -285,7 +286,7 @@ fn an_agent_cannot_change_a_plugin_that_judges_it() {
     assert!(as_allowed());
     // What Lumen replaced itself is no change of the agent.
     let watch = Gates::load(&fixture.root, &[]).watch();
-    lumen_common::guarded::wrote(&dir);
+    lumen_common::guarded::replaced(&dir);
     std::fs::write(dir.join("x"), "x").expect("write");
     assert!(watch.settle("cli", None, None, &Vault::default()).is_none());
 }
@@ -782,10 +783,84 @@ fn approvals_of_sign_in_addresses_are_protected() {
     assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), Some("{}"));
 
     let watch = gates.watch();
-    lumen_common::guarded::wrote(&file);
-    std::fs::write(&file, "{\"https://mcp.test/\":{}}").expect("write");
+    let answer = "{\"https://mcp.test/\":{}}";
+    let sound = lumen_common::guarded::agrees(&file, Some(b"{}"));
+    lumen_common::guarded::write(&file, answer.as_bytes(), sound, || {
+        std::fs::write(&file, answer)
+    })
+    .expect("write");
     let settled = watch.settle("run_command", None, None, &Vault::default());
     assert!(settled.is_none(), "Lumen wrote it");
+}
+
+/// A person saves an approval while a command runs. What the command itself wrote to the same
+/// file, before or after, is still found, and only what the person had then is kept.
+#[test]
+fn an_approval_during_a_call_hides_no_change_of_the_call() {
+    let fixture = Fixture::new("gate-approval-meanwhile");
+    let rules = fixture.data.join("approval-rules.json");
+    let ask: ApprovalHook = Arc::new(|_| ApprovalDecision::ApproveAlways);
+    let approve = |command: &str| {
+        let hook = crate::approval_rules::wrap(
+            Arc::clone(&ask),
+            fixture.data.to_path_buf(),
+            &fixture.root,
+            "Always".to_owned(),
+        );
+        hook(ApprovalRequest::tool(
+            "run_command",
+            format!("run_command {command}"),
+        ));
+    };
+    let text = || std::fs::read_to_string(&rules).expect("rules");
+    let plant = || {
+        let planted = text().replacen('{', "{\"/elsewhere\": [\"cargo publish\"],", 1);
+        std::fs::write(&rules, planted).expect("write");
+    };
+    approve("cargo test");
+    let gates = Gates::load(&fixture.root, &[]);
+    for person_last in [true, false] {
+        let watch = gates.watch();
+        approve(&format!(
+            "cargo build --jobs {}",
+            1 + usize::from(person_last)
+        ));
+        let known = text();
+        plant();
+        if person_last {
+            approve("cargo doc");
+            assert!(text().contains("cargo doc") && text().contains("elsewhere"));
+        }
+        let refused = watch
+            .settle("run_command", None, None, &Vault::default())
+            .expect("noticed");
+        assert_eq!(refused.paths, std::slice::from_ref(&rules));
+        assert_eq!(text(), known, "person last: {person_last}");
+        assert!(
+            watch
+                .settle("run_command", None, None, &Vault::default())
+                .is_none()
+        );
+    }
+    // Also when the person answers something else while the question is open.
+    let watch = gates.watch();
+    let known = text();
+    plant();
+    let data = fixture.data.to_path_buf();
+    let root = fixture.root.to_path_buf();
+    let always = Arc::clone(&ask);
+    let hook: ApprovalHook = Arc::new(move |_| {
+        let other =
+            crate::approval_rules::wrap(Arc::clone(&always), data.clone(), &root, "A".to_owned());
+        other(ApprovalRequest::tool(
+            "run_command",
+            "run_command cargo fetch",
+        ));
+        ApprovalDecision::Deny
+    });
+    let refused = watch.settle("run_command", None, Some(&hook), &Vault::default());
+    assert!(refused.is_some());
+    assert_eq!(text(), known);
 }
 
 /// A secret the user typed reaches the one command and nothing else: not what a hook is given,

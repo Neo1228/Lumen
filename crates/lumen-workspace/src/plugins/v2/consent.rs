@@ -159,9 +159,11 @@ fn origin_of_old(data_dir: &Path, id: &str, entry: &Map<String, Value>) -> Origi
     }
 }
 
-/// One copy of the record; `Ok(None)` when it was never written.
-fn read_copy(data_dir: &Path, name: &str) -> Result<Option<Records>, Damaged> {
-    let file = match lumen_common::scratch::open_regular(&data_dir.join(name)) {
+/// One copy of the record with whether every running watch knows it; `Ok(None)` when it was never
+/// written.
+fn read_copy(data_dir: &Path, name: &str) -> Result<Option<(Records, bool)>, Damaged> {
+    let path = data_dir.join(name);
+    let file = match lumen_common::scratch::open_regular(&path) {
         Ok(file) => file,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(Damaged),
@@ -170,6 +172,7 @@ fn read_copy(data_dir: &Path, name: &str) -> Result<Option<Records>, Damaged> {
     if file.take(MAX_BYTES + 1).read_to_string(&mut raw).is_err() || raw.len() as u64 > MAX_BYTES {
         return Err(Damaged);
     }
+    let sound = lumen_common::guarded::agrees(&path, Some(raw.as_bytes()));
     let value = serde_json::from_str(&raw).map_err(|_damage| Damaged)?;
     let mut records = Records::new();
     // One entry that cannot be read may be the one that stops calls.
@@ -180,7 +183,7 @@ fn read_copy(data_dir: &Path, name: &str) -> Result<Option<Records>, Damaged> {
         }
         records.insert(key, record_from(&entry).ok_or(Damaged)?);
     }
-    Ok(Some(records))
+    Ok(Some((records, sound)))
 }
 
 /// What the user allowed, from the first copy that can be read.
@@ -188,13 +191,23 @@ fn read_copy(data_dir: &Path, name: &str) -> Result<Option<Records>, Damaged> {
 /// # Errors
 /// A record exists and no copy of it can be read.
 pub fn load(data_dir: &Path) -> Result<Records, Damaged> {
+    load_seen(data_dir).map(|(records, _)| records)
+}
+
+/// [`load`], and whether no running watch sees a change in what the records were read from.
+fn load_seen(data_dir: &Path) -> Result<(Records, bool), Damaged> {
     let first = read_copy(data_dir, FILE);
-    if let Ok(Some(records)) = first {
-        return Ok(records);
+    if let Ok(Some(seen)) = first {
+        return Ok(seen);
     }
+    // A first copy that was there before and is missing or damaged now is a change too.
+    let known = lumen_common::guarded::agrees(&data_dir.join(FILE), None);
     match (first, read_copy(data_dir, BACKUP)) {
-        (_, Ok(Some(records))) => Ok(records),
-        (Ok(None), Ok(None)) => Ok(Records::new()),
+        (_, Ok(Some((records, sound)))) => Ok((records, sound && known)),
+        (Ok(None), Ok(None)) => {
+            let sound = known && lumen_common::guarded::agrees(&data_dir.join(BACKUP), None);
+            Ok((Records::new(), sound))
+        }
         _ => Err(Damaged),
     }
 }
@@ -224,7 +237,8 @@ pub fn may_judge(data_dir: &Path, key: &PluginKey) -> bool {
     })
 }
 
-fn save(data_dir: &Path, records: &Records) -> Result<(), String> {
+/// `sound`: what a person chose and nothing that a running watch sees as a change.
+fn save(data_dir: &Path, records: &Records, sound: bool) -> Result<(), String> {
     let entries = records.iter().map(|(key, record)| {
         let mut entry = json!({"content_hash": record.content_hash, "fingerprint": record.fingerprint, "granted": record.granted, "at": record.at});
         if let Some(programs) = &record.programs {
@@ -243,9 +257,10 @@ fn save(data_dir: &Path, records: &Records) -> Result<(), String> {
         if read_copy(data_dir, name).is_err() {
             lumen_core::fsutil::preserve_corrupt(&path);
         }
-        lumen_common::guarded::wrote(&path);
-        lumen_core::fsutil::write_private(&path, &body)
-            .map_err(|err| format!("write consent: {err}"))?;
+        lumen_common::guarded::write(&path, body.as_bytes(), sound, || {
+            lumen_core::fsutil::write_private(&path, &body)
+        })
+        .map_err(|err| format!("write consent: {err}"))?;
     }
     Ok(())
 }
@@ -260,15 +275,15 @@ fn locked<T>(data_dir: &Path, apply: impl FnOnce() -> Result<T, String>) -> Resu
 
 fn update(data_dir: &Path, apply: impl FnOnce(&mut Records)) -> Result<(), String> {
     locked(data_dir, || {
-        let mut records = load(data_dir).map_err(|err| err.to_string())?;
+        let (mut records, sound) = load_seen(data_dir).map_err(|err| err.to_string())?;
         apply(&mut records);
-        save(data_dir, &records)
+        save(data_dir, &records, sound)
     })
 }
 
 /// Withdraw every consent, also when the record cannot be read; such a record is kept aside.
 pub fn revoke_all(data_dir: &Path) -> Result<(), String> {
-    locked(data_dir, || save(data_dir, &Records::new()))
+    locked(data_dir, || save(data_dir, &Records::new(), true))
 }
 
 /// Allow `plugin` as it is on disk: everything its manifest declares.
@@ -474,6 +489,30 @@ mod tests {
         let changed = evaluate(&data, "h2", Some(&record));
         assert_eq!(changed, ConsentState::Stale(Stale::Content));
         assert!(!evaluate(&data, "h1", Some(&record)).is_active());
+    }
+
+    #[test]
+    fn a_grant_hides_no_change_of_a_running_call() {
+        for name in [FILE, BACKUP] {
+            let dir = TestDir::new("consent-hide");
+            let m = manifest(json!([]), "command");
+            let mut count = 0;
+            let store = || {
+                count += 1;
+                let hash = format!("h{count}");
+                assert!(grant(&dir, &m, &hash, None, PluginKey::data("p")).is_ok());
+            };
+            if name == FILE {
+                lumen_common::testutil::assert_store_hides_no_change(&dir.join(name), store);
+            } else {
+                // Written from the first copy, so what was planted here is simply gone.
+                let mut store = store;
+                store();
+                let watched = lumen_common::guarded::Watched::new(&dir.join(name));
+                store();
+                assert_eq!(watched.changed(), None);
+            }
+        }
     }
 
     #[test]

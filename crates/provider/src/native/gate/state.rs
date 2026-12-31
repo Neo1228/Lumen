@@ -1,5 +1,6 @@
 //! What is at a guarded path: whether anything is, of which type, and its content.
 
+use lumen_common::guarded::Content;
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
@@ -79,7 +80,7 @@ pub(super) enum Kind {
     Other,
 }
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct State {
     /// The type, a link followed.
     pub(super) kind: Kind,
@@ -153,6 +154,31 @@ impl Trace {
 }
 
 impl State {
+    /// The part of it that [`lumen_common::guarded`] keeps.
+    pub(super) fn content(&self) -> Content {
+        Content {
+            link: self.link.clone(),
+            bytes: self.bytes.clone(),
+        }
+    }
+
+    /// The state after Lumen wrote `content` there.
+    pub(super) fn holding(&self, content: Content) -> Self {
+        let Content { link, bytes } = content;
+        Self {
+            kind: if bytes.is_some() {
+                Kind::File
+            } else {
+                Kind::Absent
+            },
+            link,
+            bytes,
+            trace: None,
+            program: self.program,
+            mode: self.mode,
+        }
+    }
+
     pub(super) fn of(path: &Path) -> Self {
         use std::io::Read as _;
         let link = std::fs::read_link(path).ok();

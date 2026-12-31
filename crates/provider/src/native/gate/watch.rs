@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lumen_common::guarded::{self, Watched};
 use lumen_workspace::tool_pipeline::Reverted;
 
 use super::keep::{Backup, Room};
@@ -17,6 +18,7 @@ use crate::types::{ApprovalContext, ApprovalHook, ApprovalRequest};
 /// Names spelled out in a question or a note; the rest are counted.
 const NAMED: usize = 8;
 
+/// A guarded file as it was.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Snapshot {
     pub(super) path: PathBuf,
@@ -24,30 +26,16 @@ pub(super) struct Snapshot {
     pub(super) identity: String,
     pub(super) state: State,
     home: Home,
-    #[serde(skip)]
-    generation: u64,
 }
 
 impl Snapshot {
     pub(super) fn of(path: PathBuf) -> Self {
         Self {
             state: State::of(&path),
-            generation: lumen_common::guarded::generation(&path),
             identity: identity(&path),
             home: Home::of(&path),
             path,
         }
-    }
-
-    /// The file or the folder it is in is not as it was, and not because Lumen wrote it.
-    fn changed(&self) -> Option<State> {
-        // The count belongs to where the file really is, so it says nothing about another place.
-        let moved = self.home.moved();
-        if !moved && lumen_common::guarded::generation(&self.path) != self.generation {
-            return None;
-        }
-        let now = State::of(&self.path);
-        (now != self.state || moved).then_some(now)
     }
 
     /// Put the file back as it was, when that is where it was.
@@ -82,6 +70,52 @@ impl Snapshot {
     }
 }
 
+/// A guarded file outside the guarded folders. What Lumen itself writes there during the call
+/// becomes the state to go back to.
+struct Single {
+    first: Snapshot,
+    watched: Watched,
+}
+
+impl Single {
+    fn of(first: Snapshot) -> Self {
+        Self {
+            watched: Watched::from(&first.path, first.state.content()),
+            first,
+        }
+    }
+
+    /// The file as the person or Lumen left it last.
+    fn known(&self) -> Snapshot {
+        let known = self.watched.known();
+        let first = &self.first;
+        Snapshot {
+            path: first.path.clone(),
+            identity: first.identity.clone(),
+            state: if known == first.state.content() {
+                first.state.clone()
+            } else {
+                first.state.holding(known)
+            },
+            home: first.home.clone(),
+        }
+    }
+
+    /// What is there now, when neither the file nor the folder it is in is as it was, and not
+    /// because Lumen wrote it.
+    fn changed(&self) -> Option<State> {
+        let now = State::of(&self.first.path);
+        // What Lumen wrote is known by where the file really is.
+        if self.first.home.moved() || self.watched.changed().is_some() {
+            return Some(now);
+        }
+        // The content is right. Its type, its permissions and what cannot be read count too.
+        let first = &self.first.state;
+        let untouched = self.watched.known() == first.content() && now.content() == first.content();
+        (untouched && now != *first).then_some(now)
+    }
+}
+
 /// Remove whatever is at `path`; a link itself, not what it names.
 pub(super) fn remove(path: &Path) -> std::io::Result<()> {
     let removed = match std::fs::symlink_metadata(path) {
@@ -107,7 +141,7 @@ pub(super) fn identity(path: &Path) -> String {
 /// The guarded files as they were before a call.
 pub(crate) struct Watch {
     data_dir: PathBuf,
-    files: Vec<Snapshot>,
+    files: Vec<Single>,
     /// Folders in which everything counts: a new file and the folder itself too.
     trees: Vec<Tree>,
 }
@@ -115,7 +149,7 @@ pub(crate) struct Watch {
 /// An exported [`Watch`].
 #[derive(serde::Serialize)]
 struct Kept<'a> {
-    files: &'a [Snapshot],
+    files: Vec<Snapshot>,
     trees: &'a [Tree],
 }
 
@@ -142,7 +176,7 @@ impl Watch {
             files: files
                 .into_iter()
                 .filter(|path| !inside(path))
-                .map(Snapshot::of)
+                .map(|path| Single::of(Snapshot::of(path)))
                 .collect(),
             trees: folders.into_iter().map(Tree::of).collect(),
         }
@@ -151,7 +185,7 @@ impl Watch {
     /// The files as they were, for a turn that may end in a later run of the app.
     pub(crate) fn export(&self) -> Option<String> {
         serde_json::to_string(&Kept {
-            files: &self.files,
+            files: self.files.iter().map(Single::known).collect(),
             trees: &self.trees,
         })
         .ok()
@@ -160,19 +194,13 @@ impl Watch {
     /// An exported watch. What Lumen itself wrote since counts as a change, because this run
     /// cannot tell it from the agent's.
     pub(crate) fn import(text: &str) -> Option<Self> {
-        let Read {
-            mut files,
-            mut trees,
-        } = serde_json::from_str(text).ok()?;
-        for file in &mut files {
-            file.generation = lumen_common::guarded::generation(&file.path);
-        }
+        let Read { files, mut trees } = serde_json::from_str(text).ok()?;
         for tree in &mut trees {
             tree.read_generation();
         }
         Some(Self {
             data_dir: crate::mcp::config_dir(),
-            files,
+            files: files.into_iter().map(Single::of).collect(),
             trees,
         })
     }
@@ -186,10 +214,10 @@ impl Watch {
         hook: Option<&ApprovalHook>,
         vault: &Vault,
     ) -> Option<Reverted> {
-        let files: Vec<(&Snapshot, State)> = self
+        let files: Vec<(&Single, State)> = self
             .files
             .iter()
-            .filter(|file| written.is_none_or(|files| files.contains(&file.identity)))
+            .filter(|file| written.is_none_or(|files| files.contains(&file.first.identity)))
             .filter_map(|file| Some((file, file.changed()?)))
             .collect();
         let trees: Vec<_> = self
@@ -201,7 +229,10 @@ impl Watch {
         if files.is_empty() && trees.is_empty() {
             return None;
         }
-        let mut asked: Vec<PathBuf> = files.iter().map(|(file, _)| file.path.clone()).collect();
+        let mut asked: Vec<PathBuf> = files
+            .iter()
+            .map(|(file, _)| file.first.path.clone())
+            .collect();
         for (_, changes) in &trees {
             asked.extend(changes.iter().map(|change| change.path.clone()));
         }
@@ -210,43 +241,49 @@ impl Watch {
         let mut room = Room::default();
         let mut lost: usize = files
             .iter()
-            .map(|(file, _)| room.would_lose(&file.path))
+            .map(|(file, _)| room.would_lose(&file.first.path))
             .sum();
         for (tree, changes) in &trees {
             lost += tree.would_lose(changes, &mut room);
         }
         if approved(what, &names, lost, hook) {
             // Accounted for: another call watching the same files does not ask about it again.
-            for (file, _) in &files {
-                lumen_common::guarded::wrote(&file.path);
+            for (file, seen) in &files {
+                guarded::accept(&file.first.path, &seen.content());
             }
             for (tree, _) in &trees {
-                lumen_common::guarded::wrote(&tree.folder);
+                guarded::replaced(&tree.folder);
             }
             return None;
         }
         let mut undone = Undone::default();
         let mut backup = Backup::new(&self.data_dir, vault);
         for (file, seen) in &files {
-            // Written again since the question: that is not what was refused.
-            if file.changed().as_ref() != Some(seen) {
-                undone.left(&file.path);
+            let Some(now) = file.changed() else {
+                // Put right meanwhile.
+                continue;
+            };
+            // Written again since the question: that is not what was refused, unless Lumen wrote
+            // on top of it.
+            if now != *seen && !guarded::is_own(&file.first.path) {
+                undone.left(&file.first.path);
                 continue;
             }
-            if file.home.check().is_ok() {
-                backup.keep(&file.path);
+            if file.first.home.check().is_ok() {
+                backup.keep(&file.first.path);
             }
-            match file.restore() {
+            let known = file.known();
+            match known.restore() {
                 Ok(()) => {
-                    lumen_common::guarded::wrote(&file.path);
-                    undone.restored.push(file.path.clone());
+                    guarded::accept(&known.path, &known.state.content());
+                    undone.restored.push(known.path);
                 }
-                Err(error) => undone.failed(&file.path, &error),
+                Err(error) => undone.failed(&file.first.path, &error),
             }
         }
         for (tree, changes) in &trees {
             tree.restore(changes, &mut backup, &mut undone);
-            lumen_common::guarded::wrote(&tree.folder);
+            guarded::replaced(&tree.folder);
         }
         Some(undone.report(&names, &backup))
     }

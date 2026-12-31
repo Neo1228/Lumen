@@ -8,7 +8,8 @@
 //! What gets put back is only what the call can have written. A file tool names its files, so an
 //! edit made beside it is not its doing. A command or a tool server can write anything, so every
 //! guarded file that changed while it ran is asked about. A file that changes again while the
-//! question is open is left alone, and so is one Lumen wrote itself.
+//! question is open is left alone. What Lumen wrote itself is what the file is compared with and
+//! put back to, unless Lumen wrote it on top of a change of the call.
 
 mod keep;
 mod state;

@@ -339,6 +339,24 @@ fn long_host_names_leave_the_answers_of_a_sign_in_on_screen() {
     }
 }
 
+#[test]
+fn settings_say_why_a_stored_sign_in_is_not_used() {
+    for (scene, said) in [
+        ("settings-mcp-unapproved", true),
+        ("settings-mcp-sign-in", false),
+    ] {
+        let (_dir, _spec, runtime) = open(scene, (1280.0, 800.0), Lang::En);
+        let tree = runtime.tree_text();
+        assert_eq!(
+            tree.contains("The stored sign-in is not used"),
+            said,
+            "{scene}"
+        );
+        let button = "settings.mcp.signin.issues";
+        assert_eq!(tree.contains(&format!("{button} ")), said, "{scene}");
+    }
+}
+
 /// Fill of a tinted diff row, and of its line-number gutter, over the card.
 fn diff_fills(kind: lumen_provider::ChangeKindLine) -> (Color, Color) {
     let (row, gutter) = crate::view::inspector::diff_preview::tint(kind);

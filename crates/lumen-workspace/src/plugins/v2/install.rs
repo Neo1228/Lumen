@@ -558,7 +558,7 @@ fn install_staged(
     }
     let backup = stage.join("previous");
     let replaced = installed_version(&dest);
-    lumen_common::guarded::wrote(&dest);
+    lumen_common::guarded::replaced(&dest);
     if dest.exists() {
         fs::rename(&dest, &backup)
             .map_err(|err| format!("cannot move the old version aside: {err}"))?;
@@ -629,7 +629,7 @@ pub fn uninstall(data_dir: &Path, id: &str, keep_data: bool) -> Res<()> {
     if fs::symlink_metadata(&dir).is_ok_and(|meta| meta.file_type().is_symlink()) {
         return Err("the plugin folder is a symbolic link; remove it by hand".into());
     }
-    lumen_common::guarded::wrote(&dir);
+    lumen_common::guarded::replaced(&dir);
     fs::remove_dir_all(&dir).map_err(|err| format!("cannot remove the plugin: {err}"))?;
     consent::revoke(data_dir, &PluginKey::data(id))?;
     lock::forget(data_dir, id)?;

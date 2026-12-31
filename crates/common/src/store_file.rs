@@ -144,6 +144,22 @@ pub fn load_json_capped<T: DeserializeOwned + Default>(path: &Path, cap: u64) ->
     load_store(path, cap, |bytes| serde_json::from_slice(bytes).ok()).or_default()
 }
 
+/// [`load_json_capped`] with the bytes it was made from, for a store that asks
+/// [`crate::guarded::agrees`] about them before it writes back.
+#[must_use]
+pub fn load_json_seen<T: DeserializeOwned + Default>(
+    path: &Path,
+    cap: u64,
+) -> (T, Option<Vec<u8>>) {
+    let mut seen = None;
+    let value = load_store(path, cap, |bytes| {
+        seen = Some(bytes.to_vec());
+        serde_json::from_slice(bytes).ok()
+    })
+    .or_default();
+    (value, seen)
+}
+
 /// The text at `path`, empty when there is none to use; anything else is preserved.
 #[must_use]
 pub fn read_text(path: &Path) -> String {
