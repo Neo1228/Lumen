@@ -5,6 +5,8 @@ mod recorder;
 #[cfg(test)]
 mod recorder_tests;
 mod retry;
+#[cfg(any(test, feature = "test-support"))]
+mod seams;
 pub(crate) mod table;
 #[cfg(test)]
 mod tests;
@@ -116,9 +118,9 @@ pub struct ProviderRegistry {
     codex_path: Option<PathBuf>,
     claude_path: Option<PathBuf>,
     /// Where the model catalog (CLI-reported models, typed ids) is kept.
-    data_dir: PathBuf,
+    pub(crate) data_dir: PathBuf,
     /// Installed ACP agents (`acp-<id>` providers).
-    acp_agents: Vec<crate::agentproto::catalog::ResolvedAgent>,
+    pub(crate) acp_agents: Vec<crate::agentproto::catalog::ResolvedAgent>,
     agent: ureq::Agent,
     /// Separate agent for streamed answers: per-read idle timeout, no total body budget.
     stream_agent: ureq::Agent,
@@ -437,12 +439,6 @@ impl ProviderRegistry {
             })
             .or_else(|| self.models.iter().find(|spec| usable(spec) && spec.agentic))
             .or_else(|| self.models.iter().find(usable))
-    }
-
-    /// Drop models a test does not want the machine it runs on to offer.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn retain_models(&mut self, keep: impl FnMut(&ModelSpec) -> bool) {
-        self.models.retain(keep);
     }
 
     /// Every network endpoint Lumen can contact with the current configuration, with whether

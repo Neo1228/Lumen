@@ -16,6 +16,17 @@ pub(crate) struct ModelCatalogState {
     again: bool,
 }
 
+/// The background refresh: save what turns reported, ask the sources that may be asked without
+/// the person, and hand back a registry when that shows something new.
+pub(crate) fn refreshed(
+    registry: &ProviderRegistry,
+    data_dir: &std::path::Path,
+) -> Option<ProviderRegistry> {
+    let reported = lumen_provider::save_reported(data_dir).unwrap_or(false);
+    let asked = registry.refresh_catalog();
+    (reported || asked).then(|| ProviderRegistry::discover_in(data_dir))
+}
+
 impl State {
     /// Ask the CLIs and endpoints for their models if the cached answers are stale, and save
     /// what recent turns reported.
@@ -30,11 +41,7 @@ impl State {
         }
         let registry = Arc::clone(&self.models.providers);
         let data_dir = self.host.data_dir.clone();
-        self.models.model_catalog.job = Some(Job::spawn(move || {
-            let reported = lumen_provider::save_reported(&data_dir).unwrap_or(false);
-            let asked = registry.refresh_catalog();
-            (reported || asked).then(|| ProviderRegistry::discover_in(&data_dir))
-        }));
+        self.models.model_catalog.job = Some(Job::spawn(move || refreshed(&registry, &data_dir)));
     }
 
     pub(crate) fn model_catalog_pending(&self) -> bool {

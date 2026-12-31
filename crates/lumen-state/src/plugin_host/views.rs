@@ -3,7 +3,14 @@
 use super::*;
 
 impl State {
-    pub(super) fn perform_plugin_effect(&mut self, effect: Effect) {
+    /// Do what a plugin asked for. Nothing it leads to counts as the person's own act.
+    pub(crate) fn perform_plugin_effect(&mut self, effect: Effect) {
+        self.ext.plugin_host.acting = true;
+        self.plugin_effect(effect);
+        self.ext.plugin_host.acting = false;
+    }
+
+    fn plugin_effect(&mut self, effect: Effect) {
         if self.perform_plugin_app_effect(&effect) {
             return;
         }

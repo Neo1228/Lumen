@@ -10,7 +10,9 @@
 //! leaves the turn running, and [`send_acp`] with a reattaching [`HostLink`] rebuilds it from
 //! the kept lines and answers what the agent still waits for.
 
+mod calls;
 mod caps;
+mod config_options;
 mod fs;
 mod requests;
 mod session_config;
@@ -20,6 +22,7 @@ mod terminal;
 mod turn_drive;
 mod updates;
 mod usage;
+pub use calls::AgentCalls;
 pub(super) use caps::launch_args;
 use caps::{
     AgentCaps, asking_mode, call_files, client_capabilities, env_set, gate_name, keeps_asking,
@@ -34,6 +37,7 @@ use updates::whole_file;
 use updates::{content_text, decoded, outcome, pick};
 
 mod hosted_turn;
+mod out_of_turn;
 
 mod sessions;
 mod subagents;
@@ -256,6 +260,8 @@ struct Turn<'a> {
     /// The reported context compactions, by id.
     compactions: HashMap<String, sessions::Compaction>,
     session_info: Value,
+    /// The `configOptions` of the open session, as last reported.
+    config: Value,
     /// The app is closing and the host keeps the agent: nothing more is said to it.
     left: bool,
     pipeline: Pipeline,

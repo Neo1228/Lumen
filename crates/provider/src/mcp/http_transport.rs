@@ -675,4 +675,70 @@ mod expiry_tests {
         assert!(!client.is_alive());
         let _ = server.join();
     }
+
+    /// Read one whole request, answer it with `reply` and return it in lower case.
+    fn serve(listener: &TcpListener, reply: &str) -> String {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut request = Vec::new();
+        let mut chunk = [0u8; 4096];
+        while !whole_request(&request) {
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => request.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let head = format!("HTTP/1.1 {reply}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let _ = stream.write_all(head.as_bytes());
+        String::from_utf8_lossy(&request).to_ascii_lowercase()
+    }
+
+    fn ask(url: &str) {
+        let config = McpServerConfig {
+            name: "remote".to_string(),
+            command: String::new(),
+            args: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+            url: Some(url.to_owned()),
+            headers: std::collections::BTreeMap::new(),
+        };
+        let mut client = McpHttpClient::connect(&config).expect("client");
+        let _ = client.request("tools/call", serde_json::json!({}));
+    }
+
+    /// A server cannot pass its token on by redirecting, and a connection to another origin
+    /// does not get it either.
+    #[test]
+    fn a_stored_token_is_attached_to_no_other_origin() {
+        let _turn = crate::mcp::TEST_SOURCE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bind = || TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let (first, other) = (bind(), bind());
+        let url = |listener: &TcpListener| {
+            format!("http://{}/mcp", listener.local_addr().expect("address"))
+        };
+        let (signed_in, elsewhere) = (url(&first), url(&other));
+        let holder = signed_in.clone();
+        crate::mcp::set_mcp_bearer_source(std::sync::Arc::new(move |url: &str| {
+            (url == holder).then(|| "stored-token".to_owned())
+        }));
+        let redirect = format!("302 Found\r\nLocation: {elsewhere}");
+        let server = std::thread::spawn(move || {
+            let asked = serve(&first, &redirect);
+            let redirected = serve(&other, "404 Not Found");
+            let direct = serve(&other, "404 Not Found");
+            (asked, redirected, direct)
+        });
+        ask(&signed_in);
+        ask(&elsewhere);
+        let (asked, redirected, direct) = server.join().expect("server");
+        assert!(
+            asked.contains("authorization: bearer stored-token"),
+            "{asked}"
+        );
+        for request in [redirected, direct] {
+            assert!(!request.contains("stored-token"), "{request}");
+            assert!(!request.contains("authorization"), "{request}");
+        }
+    }
 }

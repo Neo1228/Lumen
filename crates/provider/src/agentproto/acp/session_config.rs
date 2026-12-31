@@ -31,6 +31,7 @@ impl Turn<'_> {
             self.replaying = false;
             match attempt {
                 Ok(result) => {
+                    self.config = result["configOptions"].clone();
                     if self.screens {
                         self.session_info = result;
                     }
@@ -41,7 +42,7 @@ impl Turn<'_> {
                     let note = format!(
                         "Could not resume the {} session ({}); starting a new one",
                         self.label,
-                        truncate_chars(&err.message, 120)
+                        lumen_common::visible::foreign_line(&err.message, 120)
                     );
                     self.emit(ChatEvent::Status(note));
                 }
@@ -62,7 +63,7 @@ impl Turn<'_> {
                     return Err(ProviderError::Api(format!(
                         "{} needs you to sign in: {}",
                         self.label,
-                        truncate_chars(&err.message, 200)
+                        lumen_common::visible::foreign_line(&err.message, 200)
                     )));
                 };
                 self.call_fatal("authenticate", json!({"methodId": method}))?;
@@ -72,7 +73,7 @@ impl Turn<'_> {
                 return Err(ProviderError::Api(format!(
                     "{} rejected session/new: {}",
                     self.label,
-                    truncate_chars(&err.message, ERROR_TEXT_CHARS)
+                    lumen_common::visible::foreign_line(&err.message, ERROR_TEXT_CHARS)
                 )));
             }
             Err(CallErr::Fatal(err)) => return Err(err),
@@ -84,6 +85,7 @@ impl Turn<'_> {
             .ok_or_else(|| ProviderError::Other(format!("{} returned no sessionId", self.label)))?
             .to_string();
         report_session_models(&self.request.provider, &result);
+        self.config = result["configOptions"].clone();
         self.session_info = result;
         Ok((id, false))
     }
@@ -155,7 +157,7 @@ impl Turn<'_> {
         }
         self.apply_permission_config(session_id)?;
         let model = self.request.model.trim();
-        if !model.is_empty() && model != "default" {
+        if !model.is_empty() && model != "default" && !self.apply_model_option(session_id, model)? {
             let current = self
                 .session_info
                 .pointer("/models/currentModelId")
@@ -176,6 +178,7 @@ impl Turn<'_> {
                 )?;
             }
         }
+        self.apply_speed_option(session_id)?;
         Ok(())
     }
 
@@ -292,7 +295,7 @@ impl Turn<'_> {
                 let note = format!(
                     "{} refused the {wanted} permission level: {}",
                     self.label,
-                    truncate_chars(&err.message, 120)
+                    lumen_common::visible::foreign_line(&err.message, 120)
                 );
                 self.emit(ChatEvent::Status(note));
                 Ok(())
