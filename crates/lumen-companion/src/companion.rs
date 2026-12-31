@@ -481,6 +481,15 @@ mod tests {
             .is_err()
         );
         assert!(
+            parse_args(&args(&[
+                "--tailscale",
+                "--tailscale-cert",
+                "-w",
+                &workspace
+            ]))
+            .is_err()
+        );
+        assert!(
             parse_args(&args(&["--tailscale", "--insecure-http", "-w", &workspace])).is_ok(),
             "loopback plain HTTP with --tailscale is allowed"
         );

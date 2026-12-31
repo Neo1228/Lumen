@@ -431,7 +431,10 @@ mod tests {
     fn run_now_skips_precheck_and_appends_history() {
         let dir = temp_dir("run-skip");
         let mut store = load(&dir);
-        let auto = must_add(&mut store, "Skip Me", "@daily", "/tmp", "do work", "exit 3");
+        let workspace = dir.to_string_lossy().into_owned();
+        let auto = must_add(
+            &mut store, "Skip Me", "@daily", &workspace, "do work", "exit 3",
+        );
 
         let result = run_now_with(&mut store, &auto.id, &dir, 1_700_000_000, PATIENT_MS);
         assert!(result.is_ok(), "run_now should succeed: {result:?}");
