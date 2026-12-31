@@ -27,6 +27,17 @@ def output(*args):
     return done.stdout
 
 
+def answer(*args, none=0):
+    """What a program says about processes. Without its answer nothing may be removed.
+
+    `none` is the exit code with which it says, without a message, that there is nothing."""
+    done = subprocess.run(args, capture_output=True, text=True)
+    if done.returncode and (done.returncode != none or done.stderr.strip()):
+        said = done.stderr.strip() or f"exit code {done.returncode}"
+        sys.exit(f"{args[0]} does not say what is in use, so nothing is removed: {said}")
+    return done.stdout
+
+
 def main_checkout(root):
     """The checkout that owns .local: the one the worktrees hang from."""
     common = output("git", "-C", str(root), "rev-parse", "--git-common-dir").strip()
@@ -42,7 +53,7 @@ def build_folders(main, root):
 
 def commands():
     """The command line of every process, as one text."""
-    return output("ps", "-axwwo", "command=")
+    return answer("ps", "-axwwo", "command=")
 
 
 def locked(folder):
@@ -52,7 +63,7 @@ def locked(folder):
     if not shutil.which("lsof"):
         # Without it a build in progress cannot be ruled out.
         return True
-    return bool(output("lsof", "-t", "--", *locks).strip())
+    return bool(answer("lsof", "-t", "--", *locks, none=1).strip())
 
 
 def modified(path):

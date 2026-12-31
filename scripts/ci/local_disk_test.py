@@ -56,6 +56,23 @@ class Candidates(unittest.TestCase):
             kept = local_disk.kept_because(self.own, True, "", self.now)
         self.assertEqual(kept, "a build holds its lock")
 
+    def test_a_question_without_an_answer_stops_the_clean_up(self):
+        (self.own / "debug/.cargo-lock").touch()
+
+        def says(code, out="", err=""):
+            done = mock.Mock(returncode=code, stdout=out, stderr=err)
+            return mock.patch.object(local_disk.subprocess, "run", return_value=done)
+
+        with mock.patch.object(local_disk.shutil, "which", return_value="lsof"):
+            for code, out, held in ((1, "", False), (0, "42\n", True), (1, "42\n", True)):
+                with says(code, out):
+                    self.assertEqual(local_disk.locked(self.own), held)
+            for code, err in ((1, "lsof: status error"), (-9, "")):
+                with says(code, err=err), self.assertRaises(SystemExit):
+                    local_disk.locked(self.own)
+        with says(1), self.assertRaises(SystemExit):
+            local_disk.commands()
+
     def test_without_all_only_incremental_caches_and_old_scratch(self):
         offered = self.offered(everything=False)
         self.assertIn("target/debug/incremental", offered)
