@@ -570,7 +570,7 @@ impl State {
     pub(super) fn scene_files_root_error(&mut self) {
         // Let every scan of the real folder land first so a late result cannot replace the error;
         // a busy machine takes seconds for them.
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         while started.elapsed() < Duration::from_secs(30) {
             self.tick();
             let tree = &self.files.tree;
