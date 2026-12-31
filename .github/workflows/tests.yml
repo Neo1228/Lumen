@@ -72,6 +72,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: test-ledger.txt
+          # Written on Linux, read on every system.
+          enableCrossOsArchive: true
           key: test-ledger-${{ inputs.system }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: test-ledger-${{ inputs.system }}-
       - name: What has to run
@@ -185,6 +187,8 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: test-ledger.txt
+          # Written on Linux, read on every system.
+          enableCrossOsArchive: true
           key: test-ledger-${{ inputs.system }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: test-ledger-${{ inputs.system }}-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -198,4 +202,6 @@ jobs:
         if: ${{ hashFiles('test-ledger.txt') != '' }}
         with:
           path: test-ledger.txt
+          # Written on Linux, read on every system.
+          enableCrossOsArchive: true
           key: test-ledger-${{ inputs.system }}-${{ github.run_id }}-${{ github.run_attempt }}
