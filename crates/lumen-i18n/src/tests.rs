@@ -7,6 +7,15 @@ fn text(language: Language, id: &str) -> String {
 }
 
 #[test]
+fn a_source_is_answered_with_the_first_id_that_carries_it() {
+    for message in catalog() {
+        let first = catalog().iter().find(|m| m.source == message.source);
+        assert_eq!(id_for_source(message.source), first.map(|m| m.id));
+    }
+    assert_eq!(id_for_source("no message has this source"), None);
+}
+
+#[test]
 fn catalog_is_sorted_unique_and_complete() {
     let mut previous = "";
     for message in catalog() {

@@ -76,6 +76,7 @@ struct Render {
 /// (agents point `TMPDIR` into one) would show that repository's branch and dirty count, and
 /// start its pull-request lookup, which moves as files are edited and needs the network.
 fn scratch_dir() -> TempDir {
+    skip_disk_flush();
     lumen_common::testutil::short_temp_dir()
 }
 
