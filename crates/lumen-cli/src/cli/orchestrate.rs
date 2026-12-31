@@ -26,7 +26,7 @@ use lumen_platform::ipc::Client;
 
 use crate::error::CliError;
 
-mod actor;
+pub(crate) mod actor;
 mod args;
 mod config;
 mod gate;

@@ -71,8 +71,8 @@ pub use lumen_agent_status::{
     AgentStatusStore, ConfigStyle, DotState, GATE_EVERYWHERE, GATED_AGENTS, GateProtocol,
     GateReply, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, InstallState,
     InstallStatus, InstallerSpec, MANAGED_AGENTS, ProgramStatusFacet, StatusOrigin, StatusPayload,
-    StatusTransition, SubagentRow, agent_hooks_dir, gate_protocol, install_all, remove_all,
-    status_all, user_home,
+    StatusTransition, SubagentRow, agent_among, agent_hooks_dir, gate_protocol, install_all,
+    remove_all, status_all, user_home,
 };
 pub use lumen_agents::cli_status::AgentCliStatus;
 pub use lumen_agents::maintain::CommandKind as AgentCommandKind;

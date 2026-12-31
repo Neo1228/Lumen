@@ -15,6 +15,8 @@ pub(super) fn trust_plugin(parsed: &spec::Parsed, data: &Path) -> Result<i32, Cl
                     "this plugin asks for the capabilities listed above; run again with --yes to consent",
                 ));
             }
+            // A new consent replaces what the person allowed before.
+            approval::before(data, &plugin.key(), "trust")?;
             consent::grant_plugin(data, plugin).map_err(io_err)?;
         }
         None => plugins::set_trusted(data, &plugin.key(), true, &plugin.manifest_hash)
@@ -28,11 +30,13 @@ pub(super) fn trust_plugin(parsed: &spec::Parsed, data: &Path) -> Result<i32, Cl
 pub(super) fn untrust_plugin(parsed: &spec::Parsed, data: &Path) -> Result<i32, CliError> {
     let id = one(parsed, "untrust", "<id>")?;
     if id == "all" {
+        approval::before_all(data, "untrust")?;
         consent::revoke_all(data).map_err(io_err)?;
     } else {
         let cwd = cwd()?;
         let key =
             plugins::named(data, &cwd, &plugins::discover(&cwd, data), &id).map_err(io_err)?;
+        approval::before(data, &key, "untrust")?;
         plugins::set_trusted(data, &key, false, "").map_err(io_err)?;
         consent::revoke(data, &key).map_err(io_err)?;
     }
@@ -50,7 +54,9 @@ pub(super) fn set_plugin_enabled(
     let cwd = cwd()?;
     let found = plugins::discover(&cwd, data);
     let key = plugins::named(data, &cwd, &found, &id).map_err(io_err)?;
-    if sub == "enable" {
+    if sub == "disable" {
+        approval::before(data, &key, "disable")?;
+    } else {
         if let Some(plugin) = found.iter().find(|plugin| plugin.id == id)
             && plugin.v2.is_some()
             && !plugin.trusted

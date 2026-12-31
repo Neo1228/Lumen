@@ -19,6 +19,8 @@ use lumen_workspace::plugins::{self, Plugin, PluginKey};
 use super::{invalid_argument, spec};
 use crate::error::CliError;
 
+mod approval;
+
 mod trust;
 use trust::{set_plugin_enabled, trust_plugin, untrust_plugin};
 
@@ -114,6 +116,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
         "catalog" => catalog(&parsed, &data, json_out),
         "uninstall" => {
             let id = one(&parsed, sub, "<id>")?;
+            approval::before(&data, &PluginKey::data(&id), "uninstall")?;
             install::uninstall(&data, &id, parsed.has("--keep-data")).map_err(io_err)?;
             println!("uninstalled {id}");
             Ok(0)
@@ -339,6 +342,7 @@ fn install_plugin(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<
                 "--approve needs the approved plugin fingerprint",
             ));
         }
+        approval::before(data, &PluginKey::data(catalog_id), "install")?;
         let done = plugins::v2::catalog::install_entry(
             data,
             &lumen_state::PluginNet,
@@ -419,6 +423,7 @@ fn install_source(data: &Path, source: &Source) -> Result<install::Installed, Cl
     };
     match install(true) {
         Err(why) if why == install::JUDGES => {
+            approval::person(data, "install")?;
             install(false).map_err(io_err)
         }
         done => done.map_err(io_err),
@@ -483,6 +488,7 @@ fn update(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cli
                 }
             }
         } else {
+            approval::before(data, &PluginKey::data(&id), "update")?;
             match install::update(data, &id, &SystemGit, &lumen_version()) {
                 Ok(done) => {
                     json!({"id": id, "status": "updated", "version": done.version, "replaced": done.replaced, "needs_consent": done.needs_consent})
