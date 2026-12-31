@@ -1,0 +1,40 @@
+name: red-main
+
+# A red run on main, or a red nightly run, gets one open issue: the commit, the failed tests and
+# whether the pull request had the same files and was green. The next green run closes it
+# (scripts/ci/red_issue.py).
+on:
+  workflow_run:
+    workflows: [ci, extended]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One at a time, in order: two red runs at once would open two issues.
+concurrency:
+  group: red-main
+  cancel-in-progress: false
+
+jobs:
+  issue:
+    # `branches` matches the name of the head branch, which a fork chooses. Only runs of this
+    # repository count, and nothing of the finished run is checked out or executed: its test
+    # reports are read as data, by the script of the default branch.
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/ci/red_issue.py --run-id "$RUN_ID"

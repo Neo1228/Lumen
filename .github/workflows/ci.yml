@@ -62,9 +62,12 @@ jobs:
       - run: cargo fmt --all --check
       - name: Architecture ratchet (dependency directions, crate graph in the docs)
         run: scripts/ci/arch_check.sh
+      - name: Tests of the CI scripts, and quarantined tests
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p '*_test.py'
+          python3 scripts/ci/quarantine_check.py
       - name: Every file a test reads is an input of the test plan
         run: |
-          python3 scripts/ci/test_plan_test.py
           scripts/ci/test_plan.py check
           python3 scripts/ci/workspace_cache_test.py
 

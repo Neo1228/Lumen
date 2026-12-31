@@ -92,7 +92,8 @@ step_fmt() { cargo fmt --all --check; }
 step_guards() { scripts/ci/ui_guards.sh --static && scripts/ci/file_size_ratchet.sh && python3 scripts/ci/store_read_guard.py && scripts/ci/function_size_ratchet.sh && scripts/retro_guards.sh && scripts/ci/arch_check.sh; }
 step_portability() {
     scripts/ci/test_portability.py && scripts/ci/test_plan.py check &&
-        python3 scripts/ci/test_plan_test.py && scripts/ci/workspace_cache_test.py
+        python3 -B -m unittest discover -s scripts/ci -p '*_test.py' &&
+        python3 scripts/ci/quarantine_check.py && scripts/ci/workspace_cache_test.py
 }
 step_clippy() { cargo clippy ${FLAGS[@]+"${FLAGS[@]}"} --workspace --all-targets -- -D warnings; }
 step_rustdoc() { RUSTDOCFLAGS="-D warnings" cargo doc ${FLAGS[@]+"${FLAGS[@]}"} --workspace --no-deps; }
@@ -102,6 +103,7 @@ step_tests() {
   local run status
   need cargo-nextest || return 1
   scripts/ci/prune_build.sh
+  python3 scripts/ci/local_disk.py free --min-gb 30 || return 1
   run=$(mktemp -d "${TMPDIR:-/tmp}/lumen-run.XXXXXX") || return 1
   TMPDIR="$run" LUMEN_FONTS=bundled \
     scripts/ci/host_guard.sh ${FLAGS[@]+"${FLAGS[@]}"} --workspace --profile ci --no-fail-fast

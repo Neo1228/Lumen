@@ -27,7 +27,7 @@ cargo test --doc --workspace
 
 ## Preflight
 
-`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names). Before the long steps it runs `scripts/ci/prune_build.sh`, which drops incremental caches and older build hash folders, and the tests run under a temp root it removes afterwards. `scripts/ci/ui_guards.sh --clean-temp` removes Chrome code-signing clones older than 30 minutes.
+`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names). Before the long steps it runs `scripts/ci/prune_build.sh`, which drops incremental caches and older build hash folders; the test step stops when less than 30 GB are free, and the tests run under a temp root it removes afterwards. `scripts/clean_artifacts.sh` lists, and with `--apply` removes, the build folders of all worktrees that nothing uses. `scripts/ci/ui_guards.sh --clean-temp` removes Chrome code-signing clones older than 30 minutes.
 
 | Step | Stands in for |
 | --- | --- |
@@ -50,7 +50,7 @@ The cross steps type-check only: nothing is linked or run, so a Windows or Linux
 | --- | --- | --- |
 | `default` | Local runs | `fail-fast = false`, retries 0, `slow-timeout` 30 s × 3 (killed at 90 s, 5 s grace), `leak-timeout` 500 ms reported |
 | `ci` | `$CI` set (Linux PR CI and macOS `extended.yml`) | Slow-test kill at 180 s, leak after 1 s fails, global timeout 30 min, JUnit `target/nextest/ci/junit.xml`, retries 0 with `flaky-result = "fail"` |
-| `flaky-hunt` | `--flaky N`, manual CI dispatch | Retries 3, `flaky-result = "fail"` — a test that needs a retry fails the run |
+| `flaky-hunt` | `--flaky N` | Retries 3, `flaky-result = "fail"` — a test that needs a retry fails the run |
 
 Test groups:
 
@@ -62,7 +62,7 @@ Test groups:
 | `subprocess` | 4 concurrent | Modules that spawn `sleep`/`sh` children and assert kill or timeout latency (`proc`, `jobs`, hooks, automation runs, forge/browser processes, diagnostics, formatters, provider processes, remote/CLI tests) and `lumen-state` tests that wait on workers |
 
 - Every test runs in its own process, so there are no in-process static or environment races.
-- The tracked flaky retry list is empty. Fix a flaky test instead of retrying it (readiness handshake or capped condition instead of a wall-clock deadline).
+- The tracked flaky retry list is empty. Fix a flaky test instead of retrying it (readiness handshake or capped condition instead of a wall-clock deadline); see [Flaky tests](#flaky-tests).
 - Ignored items are opt-in timing runs and real-tool tests.
 - `cargo test --doc` runs separately because nextest does not run doctests.
 
@@ -206,7 +206,21 @@ Timing runs are ignored tests; run them in release with `-- --ignored --nocaptur
 
 Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (the tests, plus `linux-smoke` with the doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and `windows-tests` pass (profile `ci-windows`, 20 minute global timeout; the `fit_*` sweeps, which only report outside macOS, are skipped). It is not a required check. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.
 
-macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night all tests run on all three systems. The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+The `portability` step and the `fmt` job run the tests of the CI scripts themselves (`scripts/ci/*_test.py`).
+
+macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night all tests run on all three systems. The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+
+### After a run
+
+- **What failed.** The `report` job of `tests.yml` (`scripts/ci/failure_report.py`) annotates each failed test at the line that panicked and writes a job summary with its message and one command that repeats it. A test that a retry or "Re-run failed jobs" passed is shown as flaky. A slice that failed with no failed test (host guard, leftover process, crash) is named too. The JUnit files stay 7 days, the compiled tests (`tests-SYSTEM`) 3 days.
+- **Test time.** The same job prints the slowest tests and modules and fails when one test takes more than 120 s (`scripts/ci/test_time.py`). The slowest one took 80 s on hosted Windows (December 2026).
+- **Red on `main` or in the nightly run.** `.github/workflows/red-main.yml` opens one issue for each workflow, or comments on the open one: the commit, the failed jobs and tests, whether the pull request had the same files and was green, and the revert command. The next green run of that workflow closes it. Nothing is reverted by itself. It starts working once it is on `main`.
+
+### Flaky tests
+
+- **Before the merge.** The `stress` job repeats the tests a pull request adds or changes for three minutes on Linux and Windows, with half of the cores kept busy (`scripts/ci/stress_changed.py`). It does not find tests that a macro generates, or tests of which only a helper changed, and it repeats at most 200.
+- **History.** `.github/workflows/ci-health.yml` runs once a day (`scripts/ci/ci_health.py`). Its job summary shows, by month, wall, compile and test time and the share of crates a pull request selected, and the tests that passed when repeated or failed on two or more branches in the last 30 days. The history is the `ci-trend` artifact; after 90 days without a run it starts again.
+- **Quarantine.** Fix first. A test that has to be retried for a while gets its own override in `.config/nextest.toml` with `# quarantine-owner:` and `# quarantine-until: YYYY-MM-DD` (at most 30 days ahead) above it; `scripts/ci/quarantine_check.py` in the `fmt` job fails without them and after the date. Retries for a whole profile are refused.
 
 ### Keeping CI fast
 
