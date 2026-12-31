@@ -93,9 +93,12 @@ fn saved_output_is_not_written_through_a_link_an_earlier_command_left() {
 fn a_command_without_a_private_folder_does_not_run() {
     const ROOT: &str = "LUMEN_TEST_ROOT";
     if let Some(root) = lumen_common::proc::login_env::var_os(ROOT).map(PathBuf::from) {
-        let refused = run(&root, "touch ran").expect_err("no folder can be made");
-        assert!(refused.contains("the command did not run"), "{refused}");
-        assert!(!root.join("ran").exists());
+        for level in [Level::Off, Level::Workspace] {
+            let _level = lumen_common::sandbox::scoped_level(level);
+            let refused = run(&root, "touch ran").expect_err("no folder can be made");
+            assert!(refused.contains("the command did not run"), "{refused}");
+            assert!(!root.join("ran").exists());
+        }
         return;
     }
     let dir = TestDir::with_prefix("lumen-shell-folders", "none");

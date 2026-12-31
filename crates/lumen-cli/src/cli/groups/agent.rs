@@ -92,6 +92,7 @@ pub(crate) fn terminal_daemon(
     let failed = |err: String| CliError::coded("unavailable", err);
     match sub {
         "run" => {
+            lumen_core::scratch::sweep_in_background();
             lumen_state::run_terminal_daemon(dir).map_err(failed)?;
             Ok(0)
         }
