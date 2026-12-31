@@ -221,7 +221,9 @@ macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.gith
   and replaces the entry. A change to the script is proved by `scripts/ci/workspace_cache_test.py`.
 - **A passed tree is not tested again.** A pull request that passed uploads `passed-tree-<tree id>`. A push to
   `main` with that tree compiles (to seed the caches) and runs no Linux or Windows test or smoke. It happens
-  when the branch was up to date with `main` at the merge. Lint jobs and the macOS tests still run.
+  when the branch was up to date with `main` at the merge. Lint jobs and the macOS tests still run. Only the
+  `ci.yml` run of the merged pull request's own head counts (`scripts/ci/tree_proof.sh`), that is the run the
+  merge itself trusted.
 - **Smoke jobs run when their inputs changed** (`scripts/ci/test_plan.py smoke`). Integration tests and
   benchmarks are not inputs.
 - **A test that reads a file outside its crate** needs that file in the hash. `scripts/ci/test_plan.py check` (part of the `fmt` job and of `preflight.sh portability`) fails when it is not.

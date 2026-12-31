@@ -58,8 +58,8 @@ env:
   RUSTFLAGS: -D warnings
 
 concurrency:
-  # The event is part of the group, so the nightly run never cancels a push run.
-  group: extended-${{ github.event_name }}-${{ github.ref }}
+  # Every commit on main keeps its own result; the nightly run never cancels a push run.
+  group: extended-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

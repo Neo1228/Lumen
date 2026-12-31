@@ -28,7 +28,9 @@ env:
   RUSTFLAGS: -D warnings
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # A push to a pull request replaces the run before it. On main every commit keeps its own
+  # result: a cancelled run would hide which merge broke it.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -43,22 +45,18 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # The `proof` job of a pull request names the tree it passed. An artifact of a fork's
-      # run does not count, and a failed lookup runs the tests.
+      # A failed lookup leaves the tree unproven, and the tests run.
       - id: proof
         if: github.event_name == 'push'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          name="passed-tree-$(git rev-parse 'HEAD^{tree}')"
-          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" --jq \
-            '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length') || found=0
-          if [ "${found:-0}" -gt 0 ]; then echo "proven=true" >> "$GITHUB_OUTPUT"; fi
-          echo "$name: ${found:-0} passing runs"
+        run: scripts/ci/tree_proof.sh
       - id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -79,7 +77,10 @@ jobs:
       - name: Architecture ratchet (dependency directions, crate graph in the docs)
         run: scripts/ci/arch_check.sh
       - name: Every file a test reads is an input of the test plan
-        run: scripts/ci/test_plan.py check
+        run: |
+          python3 scripts/ci/test_plan_test.py
+          scripts/ci/test_plan.py check
+          python3 scripts/ci/workspace_cache_test.py
 
   # Clippy, rustdoc and the documentation link check share one job and one target cache.
   # On documentation-only PRs only the static guards run, which include the link check.
@@ -162,7 +163,7 @@ jobs:
         with:
           toolchain: 1.100.1
       - id: inputs
-        run: python3 scripts/ci/test_plan.py smoke --os "linux-$ImageOS"
+        run: python3 scripts/ci/test_plan.py smoke --context "linux-$ImageOS"
       - id: passed
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -287,7 +288,7 @@ jobs:
         with:
           toolchain: 1.100.1
       - id: inputs
-        run: python3 scripts/ci/test_plan.py smoke --os "windows-$ImageOS"
+        run: python3 scripts/ci/test_plan.py smoke --context "windows-$ImageOS"
       - id: passed
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -320,7 +321,7 @@ jobs:
   proof:
     needs: [changes, nextest, windows]
     if: >-
-      ${{ !cancelled() && github.event_name != 'push' && needs.changes.outputs.code == 'true'
+      ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
       && needs.nextest.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
