@@ -91,7 +91,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 | [Persistence](architecture/persistence.md) | Session store, settings files, recovery |
 | [Security model](architecture/security.md) | Trust gates, approvals, open risks |
 | [Extending Lumen](architecture/extending.md) | Adding a provider, agent CLI, bot connector, forge or MCP transport |
-| [Tool-call policy](architecture/policy.md) | Which code decides a tool call, and the consolidation plan |
+| [Tool-call policy](architecture/policy.md) | Which code decides whether a tool call runs |
 | [Companion TLS](architecture/companion-tls.md) | Phone web app over HTTPS |
 
 ### Development

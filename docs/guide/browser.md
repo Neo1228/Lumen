@@ -97,7 +97,7 @@ Native agents in the Lumen Native harness can drive the same workspace browser p
 - The browser profile is per workspace or one shared Default profile, as Settings → Browser → Profile for new tabs says.
 - Clear cookies, storage, and cache only for the active workspace profile.
 - The live panel works on the active page target; switching tabs reattaches to the selected target.
-- Set `LUMEN_CHROME_E2E=1` and run the ignored `real_headless_chrome_live_e2e` test to exercise the live stream and input against a real headless browser.
+- `LUMEN_CHROME_E2E=1 scripts/real-tools.sh` runs the ignored `real_browser_*` tests: tabs, identity and zoom in an installed browser.
 
 ## Related pages
 

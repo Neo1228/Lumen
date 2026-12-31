@@ -153,7 +153,7 @@ pairing port and, over built-in HTTPS, the pinned leaf fingerprint.
 
 The manifest declares `id`, `name`, `short_name`, `start_url: "/"`, `scope: "/"`, `display: "standalone"`, `prefer_related_applications: false` and 192×192 and 512×512 PNG icons served from the same origin. `/sw.js` is served as `text/javascript; charset=utf-8` with `Service-Worker-Allowed: /`; it caches only public assets and never `/api/*`, `/pair` or `/tls/*`.
 
-The server tests check the manifest fields, PNG dimensions, service-worker headers and HTTPS serving. An opt-in headless Chrome test (`LUMEN_CHROME_E2E=1 cargo test -p lumen-companion`) loads the page over HTTPS with the leaf SPKI pinned, confirms service-worker registration, the pair-page fingerprint match and mismatch, and checks `Page.getInstallabilityErrors` is empty.
+The server tests check the manifest fields, PNG dimensions, service-worker headers and HTTPS serving. Service-worker registration, the fingerprint check of the pair page and installability have no automated browser test.
 
 ## Verify
 
