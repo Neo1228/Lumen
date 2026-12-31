@@ -20,9 +20,11 @@ impl HookGate {
             gates: Vec::new(),
             data_dir: data_dir.to_path_buf(),
             broken: Some(format!(
-                "the gate hooks of this workspace cannot be applied: {reason}. Every tool call is \
-                 refused until the user reviews .lumen/hooks.json (/hooks trust) or withdraws the \
-                 trust (/hooks untrust)"
+                "the gate hooks of {folder} cannot be applied: {reason}. Every tool call is \
+                 refused until the user, with that folder open, reviews .lumen/hooks.json (/hooks \
+                 trust) or withdraws the trust (/hooks untrust, or `lumen worktree trust --repo \
+                 {folder} --hooks --untrust`)",
+                folder = cwd.display()
             )),
         };
         let file = hooks::hooks_file(cwd);
