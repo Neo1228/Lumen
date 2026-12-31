@@ -5,8 +5,8 @@
 # Usage: scripts/ci/doctests.sh [--list] [cargo test flags...]
 #
 # A package is picked when a doc comment holds code rustdoc would run: a fence with no
-# language or a Rust one, an indented block, a `/** */` fence, or a doc attribute that
-# includes a file. A wrong pick only costs time, so doubtful cases are picked.
+# language or a Rust one, an indented block, a `/** */` fence, or a doc attribute.
+# A wrong pick only costs time, so doubtful cases are picked.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -21,26 +21,31 @@ scan() {
   awk '
     function hit() { if (!(FILENAME in seen)) { seen[FILENAME] = 1; print FILENAME } }
     FNR == 1 { doc = 0; fence = 0; block = 0; blank = 0; list = 0 }
-    /^[ \t]*#!?\[(cfg_attr\(.*)?doc[ \t]*=[ \t]*include_str/ { hit() }
+    /^[ \t]*#!?\[(cfg_attr\(.*)?doc[ \t]*=/ { hit() }
     /^[ \t]*\/\*[*!]/ { block = 1 }
-    block { if (/```/) hit(); if (/\*\//) block = 0; next }
+    block { if (/```|~~~/) hit(); if (/\*\//) block = 0; next }
     !/^[ \t]*\/\/(\/|!)/ { doc = 0; fence = 0; next }
     {
       text = $0
       sub(/^[ \t]*\/\/(\/|!)/, "", text)
       if (!doc) { doc = 1; blank = 1; list = 0 }
-      if (text ~ /^[ \t]*(```|~~~)/) {
+      # A fence may stand in a list or a quote.
+      if (text ~ /^([ \t>*+-]|[0-9]+[.)])*(```|~~~)/) {
         if (fence) { fence = 0; next }
         fence = 1
         info = text
-        sub(/^[ \t]*(```+|~~~+)[ \t]*/, "", info)
+        sub(/^[^`~]*(```+|~~~+)/, "", info)
+        # Classes, comments and quotes are no language.
+        gsub(/\{[^}]*\}|\([^)]*\)|"/, " ", info)
         count = split(info, word, /[, \t]+/)
-        runs = 1
+        rust = 0; other = 0; ignored = 0
         for (i = 1; i <= count; i++) {
-          if (word[i] == "ignore") { runs = 0; break }
-          if (word[i] != "" && word[i] !~ /^(rust|no_run|should_panic|compile_fail|edition[0-9]+|E[0-9]+|test_harness)$/) runs = 0
+          if (word[i] == "ignore") ignored = 1
+          else if (word[i] ~ /^(rust[0-9]*|no_run|should_panic|compile_fail|test_harness|standalone_crate|ignore-.*)$/) rust = 1
+          else if (word[i] != "" && word[i] !~ /^edition/) other = 1
         }
-        if (runs) hit()
+        # An unknown word is another language, unless a word of rustdoc stands beside it.
+        if (!ignored && (rust || !other)) hit()
         next
       }
       if (fence) next
