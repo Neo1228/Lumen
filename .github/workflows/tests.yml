@@ -99,7 +99,8 @@ jobs:
         with:
           tool: cargo-nextest@0.9.154
       # A nightly run compiles from nothing: stale output is the one way reuse could pass what
-      # a fresh build would not. Only main saves, so no pull request can write what main reads.
+      # a fresh build would not. Pull requests save nothing. A manual run saves under its own
+      # branch, which main cannot read, so that the gain can be measured before a merge.
       - name: Workspace build output of main
         if: ${{ steps.plan.outputs.any == 'true' && github.event_name != 'schedule' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -115,10 +116,10 @@ jobs:
         if: steps.plan.outputs.any == 'true'
         run: cargo nextest archive --locked --workspace --timings --archive-file tests.tar.zst
       - name: Pack the workspace build output
-        if: ${{ steps.plan.outputs.any == 'true' && github.ref == 'refs/heads/main' }}
+        if: ${{ steps.plan.outputs.any == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
         run: python3 scripts/ci/workspace_cache.py save workspace-cache.tar
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ steps.plan.outputs.any == 'true' && github.ref == 'refs/heads/main' }}
+        if: ${{ steps.plan.outputs.any == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
         with:
           path: workspace-cache.tar
           key: workspace-${{ inputs.system }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/tests.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
