@@ -121,23 +121,11 @@ step_machete() { need cargo-machete && cargo machete; }
 step_structure() { scripts/ci/prune_build.sh && scripts/regression_gate.sh check-structure; }
 
 step_windows() {
-  # Windows finds its TLS in the system; a cross build only needs the stubbed C tools.
   scripts/ci/prune_build.sh "$CROSS" && cross_clippy "$WINDOWS" --workspace
 }
 
 step_linux() {
-  local prefix name checked=() skipped=()
-  # openssl-sys reads headers even for a type check; any OpenSSL 3 prefix serves.
-  prefix=${X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR:-}
-  if [ -z "$prefix" ]; then
-    for prefix in /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@3 /usr; do
-      [ -f "$prefix/include/openssl/opensslv.h" ] && break
-    done
-  fi
-  [ -f "$prefix/include/openssl/opensslv.h" ] || {
-    echo "no OpenSSL 3 headers: set X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR" >&2
-    return 1
-  }
+  local name checked=() skipped=()
   while IFS= read -r name; do
     # Captured first: `grep -q` would close the pipe and fail the whole pipeline.
     local tree
@@ -151,7 +139,7 @@ step_linux() {
     python3 -c 'import json,sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))')
   [ ${#checked[@]} -gt 0 ] || { echo "no crate to check" >&2; return 1; }
   echo "not checked for Linux here (need $LINUX_BLOCKERS headers): ${skipped[*]:-none}"
-  X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR="$prefix" cross_clippy "$LINUX" "${checked[@]}"
+  cross_clippy "$LINUX" "${checked[@]}"
 }
 
 STEPS=()

@@ -327,7 +327,7 @@ fn plan_mode_never_spawns_an_mcp_server() {
         mcp_servers: vec![server.clone()],
         ..ChatRequest::for_test()
     };
-    let agent = ureq::Agent::new_with_defaults();
+    let agent = lumen_common::testutil::http_agent();
     let Some(base) = crate::native::tests::stub_server(vec![reply("plan answer")]) else {
         return;
     };

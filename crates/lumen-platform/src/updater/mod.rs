@@ -78,8 +78,11 @@ fn fill_hashes(release: &mut Release, sums: &std::collections::HashMap<String, S
     }
 }
 
-fn fetch_signature(url: &str) -> Result<String> {
-    http::get_text(url, &[], FEED_TIMEOUT)
+/// The signature at `url`; `missing` says what an absent one means. A failure to fetch it (a
+/// refused certificate, no network) stays what it was.
+fn fetch_signature(url: &str, missing: &str) -> Result<String> {
+    http::get_text_if_found(url, &[], FEED_TIMEOUT)?
+        .ok_or_else(|| PlatformError::Verify(missing.to_owned()))
 }
 
 /// Ask `feed_url` (a GitHub releases API URL or a Lumen manifest URL) for the newest release on
@@ -101,11 +104,10 @@ pub fn check(
     let release = if release::looks_like_manifest(&body) {
         let mut release = release::parse_manifest(&body)?;
         if let Some(key) = key {
-            let signature = fetch_signature(&format!("{feed_url}.minisig")).map_err(|_| {
-                PlatformError::Verify(
-                    "the manifest is not signed but a signing key is configured".to_owned(),
-                )
-            })?;
+            let signature = fetch_signature(
+                &format!("{feed_url}.minisig"),
+                "the manifest is not signed but a signing key is configured",
+            )?;
             verify::verify_detached(key, body.as_bytes(), &signature)?;
             release.assurance = Assurance::Signed;
         } else if release.artifacts.iter().any(|a| a.sha256.is_some()) {
@@ -125,11 +127,10 @@ pub fn check(
                         "SHA256SUMS is not signed but a signing key is configured".to_owned(),
                     )
                 })?;
-                let signature = fetch_signature(sig_url).map_err(|_| {
-                    PlatformError::Verify(
-                        "the SHA256SUMS signature could not be fetched".to_owned(),
-                    )
-                })?;
+                let signature = fetch_signature(
+                    sig_url,
+                    "SHA256SUMS is not signed but a signing key is configured",
+                )?;
                 verify::verify_detached(key, sums.as_bytes(), &signature)?;
                 release.assurance = Assurance::Signed;
             } else {

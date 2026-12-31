@@ -65,7 +65,7 @@ Steps when the secrets exist:
 | Icon source | `assets/lumen-app-icon-512.png` |
 | Entry contents | `Exec=lumen %U`, `TryExec=lumen`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;text/csv;text/tab-separated-values;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
 | AppRun | No shell interpolation: `exec "$HERE/usr/bin/lumen" "$@"` |
-| Debian package | `Lumen-<arch>-<version>.deb` built with `dpkg-deb --root-owner-group`; installs `usr/bin/lumen`, the desktop entry, the hicolor icons, AppStream metainfo, `usr/share/lumen/version.txt` and `usr/share/doc/lumen/licenses/`; depends on `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, libssl3t64 | libssl3`; `postinst` refreshes the desktop and icon caches when those tools exist |
+| Debian package | `Lumen-<arch>-<version>.deb` built with `dpkg-deb --root-owner-group`; installs `usr/bin/lumen`, the desktop entry, the hicolor icons, AppStream metainfo, `usr/share/lumen/version.txt` and `usr/share/doc/lumen/licenses/`; depends on `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, ca-certificates`; `postinst` refreshes the desktop and icon caches when those tools exist |
 | AppImage | `appimagetool` into `Lumen-<arch>-<version>.AppImage` (embedded AppStream metainfo) |
 
 | Environment variable | Effect |

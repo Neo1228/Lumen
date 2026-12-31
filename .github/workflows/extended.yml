@@ -244,7 +244,7 @@ jobs:
       - name: Linux system packages
         uses: ./.github/actions/system-packages
         with:
-          packages: libssl-dev pkg-config libdbus-1-dev
+          packages: pkg-config libdbus-1-dev
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
@@ -323,7 +323,7 @@ jobs:
         uses: ./.github/actions/system-packages
         with:
           packages: >-
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev
+            pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev
             libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev
             libegl-dev libgbm-dev libvulkan1 mesa-vulkan-drivers
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master

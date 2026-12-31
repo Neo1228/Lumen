@@ -14,7 +14,7 @@ use rustls::sign::CertifiedKey;
 
 use super::store::fsio::{read_capped, write_private_atomic};
 use super::store::lock;
-use super::tls::{pem_to_der, private_key_der, ring_provider, sha256_hex};
+use super::tls::{pem_to_der, private_key_der, server_provider, sha256_hex};
 use crate::tailscale;
 
 const MAX_FILE_BYTES: u64 = 128 * 1024;
@@ -106,7 +106,7 @@ fn load_pair(data_dir: &Path) -> Result<Pair, String> {
     let leaf = chain.first().cloned().unwrap_or_default();
     let chain = chain.into_iter().map(CertificateDer::from).collect();
     // Refuses a key that is not the certificate's: one file of the two was replaced.
-    let key = CertifiedKey::from_der(chain, key, &ring_provider())
+    let key = CertifiedKey::from_der(chain, key, &server_provider())
         .map_err(|err| format!("tls certificate: {err}"))?;
     Ok(Pair {
         key: Arc::new(key),
