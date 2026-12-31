@@ -244,7 +244,10 @@ fn a_process_keeps_one_folder_until_it_is_lost() {
     // Another folder under the known name is not taken for ours.
     #[cfg(unix)]
     {
+        use std::os::unix::fs::PermissionsExt as _;
         fs::create_dir(&first).expect("replace");
+        // Open to others, as a folder made without care is; Linux gives it the old number.
+        fs::set_permissions(&first, fs::Permissions::from_mode(0o755)).expect("replace");
         fs::write(first.join("planted"), "").expect("replace");
     }
     assert_eq!(Folder::Sandbox.made(), None);

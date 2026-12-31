@@ -279,32 +279,45 @@ fn a_secret_after_multibyte_text_is_still_found() {
     );
 }
 
-const SMALL: usize = 64 * 1024;
-const GROWTH: usize = 8;
-/// Linear work takes about [`GROWTH`] times as long on the larger input, quadratic work about
-/// `GROWTH * GROWTH` times; the bound lies between them.
-const MAX_RATIO: u32 = 24;
+const SMALL: usize = 16 * 1024;
+/// The larger input is this many times the smaller one: linear work takes about that many times
+/// as long on it, quadratic work `GROWTH * GROWTH` times.
+const GROWTH: u32 = 64;
+/// Three times the linear ratio, so that a busy machine does not fail it and no machine needs
+/// its own figure.
+const MAX_RATIO: u32 = 3 * GROWTH;
+/// An interruption only ever adds time: the fastest run of each size counts.
+const ROUNDS: usize = 3;
 
 /// The gates run the scanner on every commit and push, so its time must grow with the size of
 /// the input and no faster. Comparing two sizes of the same input holds on a slow or busy
-/// machine, where a limit in seconds does not. Print the times with `--no-capture`.
+/// machine, where a limit in seconds does not.
+///
+/// Fails on work that grows faster than the input once that part costs about twice the linear
+/// part on the larger input, which is 3.3 % of the time on the smaller one. A scan that is
+/// quadratic throughout takes hours on the larger input: the time limit of the test run ends it
+/// before the comparison. Does not see a scanner that is slower by a constant factor: that is for
+/// the performance budgets. Print the times with `--no-capture`.
 fn grows_linearly(what: &str, input: impl Fn(usize) -> String, run: impl Fn(&str)) {
     let timed = |text: &str| {
         let started = std::time::Instant::now();
         run(text);
         started.elapsed()
     };
-    let (small, large) = (input(SMALL), input(SMALL * GROWTH));
-    // The fastest of three alternating runs: an interruption only ever adds time.
+    let (small, large) = (input(SMALL), input(SMALL * GROWTH as usize));
     let mut fastest = (std::time::Duration::MAX, std::time::Duration::MAX);
-    for _ in 0..3 {
+    for _ in 0..ROUNDS {
         fastest = (fastest.0.min(timed(&small)), fastest.1.min(timed(&large)));
+        if fastest.1 < fastest.0 * MAX_RATIO {
+            break;
+        }
     }
     let (small, large) = fastest;
-    println!("{what}: {small:?}, {GROWTH} times the size {large:?}");
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    println!("{what}: {small:?}, {GROWTH} times the size {large:?}: {ratio:.0} times as long");
     assert!(
         large < small * MAX_RATIO,
-        "{what}: {small:?}, {GROWTH} times the size {large:?}"
+        "{what}: {small:?}, {GROWTH} times the size {large:?}: {ratio:.0} times as long"
     );
 }
 

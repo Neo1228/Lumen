@@ -94,7 +94,7 @@ pub fn wait_idle(limit: Duration) -> Result<(), String> {
 }
 
 /// `thread::spawn` for a thread that writes into a data folder: a `State` under test waits for
-/// it as for a job (see [`wait_idle`]). The app never waits.
+/// it as for a job (see `wait_idle`). The app never waits.
 #[track_caller]
 pub fn spawn_counted<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
