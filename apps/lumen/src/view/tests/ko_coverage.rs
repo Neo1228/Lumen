@@ -5,7 +5,7 @@
 //! The rules exclude what is not interface text: seeded scene content, code, paths, commands,
 //! identifiers, product names and deliberate Latin translations. `ko_allow.txt` holds the reviewed
 //! remainder, one text per line; it may only shrink. `KO_REPORT=<path>` writes every finding,
-//! one file per shard, instead of failing.
+//! one file per shard, instead of failing. The renders themselves run on every system.
 
 use super::*;
 use lumen_i18n::{Language, catalog, set_current};
@@ -180,10 +180,10 @@ fn record(text: &str, at: &str, names: &HashSet<String>, found: &mut BTreeSet<(S
 const SHARDS: usize = 24;
 
 fn shard(index: usize) {
-    // Where lines are cut depends on the platform font stack.
-    if !pixel_checks_run("KO_REPORT") {
-        return;
-    }
+    // Every system renders every scene: a view that panics on Korean text, such as one that cuts
+    // a label inside a letter, fails here. Only the findings wait for the systems that report
+    // them, because where lines are cut depends on the platform font stack.
+    let look_for_english = pixel_checks_run("KO_REPORT");
     let names: HashSet<String> = NAMES.split_whitespace().map(str::to_lowercase).collect();
     let allow: HashSet<&str> = ALLOW.lines().filter(|line| !line.is_empty()).collect();
     let mut found = BTreeSet::new();
@@ -211,6 +211,10 @@ fn shard(index: usize) {
         .expect("scene renders");
         // A scene that shows another language on purpose.
         if runtime.state().lang() != Language::Ko {
+            continue;
+        }
+        assert!(has_hangul(runtime.tree_text()), "{name} is not in Korean");
+        if !look_for_english {
             continue;
         }
         // Rows of a live shell are program output, which differs between machines.
