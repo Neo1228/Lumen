@@ -183,6 +183,7 @@ fn shard(index: usize) {
     let names: HashSet<String> = NAMES.split_whitespace().map(str::to_lowercase).collect();
     let allow: HashSet<&str> = ALLOW.lines().filter(|line| !line.is_empty()).collect();
     let mut found = BTreeSet::new();
+    skip_disk_flush();
     let root = lumen_common::testutil::short_temp_dir();
     for (name, _) in crate::state::scenes().iter().skip(index).step_by(SHARDS) {
         let ws = root.join("ws");

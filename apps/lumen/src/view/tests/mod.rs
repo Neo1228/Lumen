@@ -88,7 +88,13 @@ fn window(view_h: f32, scroll_up: f32) -> crate::view::chat::layout::SliceWindow
 /// A scratch directory removed on drop (shared guard from `lumen_common::testutil`).
 pub(super) use lumen_common::testutil::TestDir as TempDir;
 
+/// No view test reads back what survives a power cut, and every `State` set-up saves several
+/// times: skip the flush to the drive. Temporary file, rename and errors stay as shipped.
+fn skip_disk_flush() {
+    lumen_common::fs_atomic::skip_flush_for_tests();
+}
 fn temp_dir(name: &str) -> TempDir {
+    skip_disk_flush();
     TempDir::with_prefix("lumen-view", name)
 }
 
