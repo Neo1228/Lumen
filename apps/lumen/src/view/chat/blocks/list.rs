@@ -119,7 +119,7 @@ fn list_lines(ctx: &MarkdownCtx<'_>, bullets: &[ListItem], inset: f32) -> Rc<Lis
     })
 }
 
-/// Bulleted and numbered lists: a marker cell, `gap-2`, then the wrapped item text; a nested
+/// Bulleted and numbered lists: a marker cell, an 8px gap, then the wrapped item text; a nested
 /// list starts under the text of its parent.
 pub(super) fn list_items(ctx: &MarkdownCtx<'_>, bullets: &[ListItem], span: Span) -> Items {
     let markers: Vec<String> = bullets
@@ -173,8 +173,8 @@ pub(super) fn list_items(ctx: &MarkdownCtx<'_>, bullets: &[ListItem], span: Span
                 } else {
                     " "
                 };
-                // `list-disc` / `list-decimal` outside the `ms-5` item box: the disc is 4px,
-                // centred 13px left of the text; a number ends 3px before it.
+                // Markers hang in the 20px indent: the disc is 4px, centred 13px left of the text;
+                // a number ends 3px before it.
                 let marker = if let Some((done, _)) = task.filter(|_| first) {
                     task_marker(done, inset, line_h)
                 } else if bullet == "•" && task.is_none() {
@@ -219,7 +219,6 @@ pub(super) fn list_items(ctx: &MarkdownCtx<'_>, bullets: &[ListItem], span: Span
             n += 1;
         }
         if item_index + 1 < bullets.len() {
-            // `space-y-0.75` between items (NativeChatMarkdown.tsx:190).
             items.push(LIST_ITEM_GAP_PX, |_| blank(LIST_ITEM_GAP_PX));
         }
     }

@@ -1,6 +1,6 @@
 //! Shared button controls: `ButtonSpec`/`Button`, `IconButtonSpec`, `DialogButton` and
-//! `DialogFooter`. Variants mirror the reference button set; sizes and semantics are explicit so
-//! call sites keep their existing pixels while sharing the state/hover/a11y logic.
+//! `DialogFooter`. Sizes and semantics are explicit so call sites keep their existing pixels while
+//! sharing the state/hover/a11y logic.
 #![allow(clippy::type_complexity, reason = "boxed press handlers")]
 
 use crate::icons::{self, AppIcon};
@@ -22,7 +22,7 @@ pub(in crate::view) enum ButtonVariant {
     #[default]
     Secondary,
     Outline,
-    /// The dialog-input outline (`bg-input/30`, `border-input`).
+    /// The outline of dialog inputs: the input border on a faint input fill.
     OutlineQuiet,
     Ghost,
     Text,
@@ -32,7 +32,7 @@ pub(in crate::view) enum ButtonVariant {
     Control,
 }
 
-/// Reference button sizes (24, 32 and 36 px high).
+/// Button sizes (24, 32 and 36 px high).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(dead_code, reason = "reference variant set, adopted per call site")]
 pub(in crate::view) enum ButtonSize {
@@ -267,8 +267,8 @@ impl<'a> Button<'a> {
             border = t().destructive;
         }
         if !enabled {
-            // The whole control fades (`disabled:opacity-50`): a full-strength primary fill under
-            // faded ink still read as pressable.
+            // The whole control fades to half: a full-strength primary fill under faded ink still
+            // read as pressable.
             fill = disabled(fill);
             border = disabled(border);
             ink = disabled(ink);
@@ -731,7 +731,7 @@ pub(in crate::view) fn row_overflow(state: &State, key: &str, name: &str) -> El 
         .access(lumen_framework::AccessInfo::default().with_menu_popup())
 }
 
-/// A dialog footer button: shared `Button` with the reference `snap4` width and 32px height.
+/// A dialog footer button: shared `Button`, 32px high, its width snapped to 4px steps.
 pub(in crate::view) struct DialogButton<'a> {
     key: &'a str,
     label: &'a str,

@@ -81,7 +81,8 @@ pub(super) fn metrics(state: &State, id: u64, chat_w: f32, more: bool) -> (f32, 
     let secret_h = content.secret.as_ref().map_or(0.0, |(_, note)| {
         8.0 + FIELD_H + 6.0 + note.len() as f32 * NOTE_H
     });
-    // border + py-3 + header + gap + context + text + field + [more waiting] + gap + buttons.
+    // Border, 12px above and below, header, gap, context, text, field, [more waiting], gap,
+    // buttons.
     let height = 2.0
         + 24.0
         + 24.0

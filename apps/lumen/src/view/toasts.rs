@@ -20,7 +20,7 @@ const TOAST_W: f32 = 416.0;
 const TOAST_RIGHT: f32 = 16.0;
 /// `1rem` of air above the status bar, or above the window edge while the bar is hidden.
 const TOAST_BOTTOM_AIR: f32 = 16.0;
-/// Card border + CSS padding (`1px + 14px` top/bottom, `1px + 16px` right).
+/// Card border and padding: 1px and 14px above and below, 1px and 16px at the right.
 const PAD_TOP: f32 = 15.0;
 const PAD_LEFT: f32 = 14.0;
 const PAD_RIGHT: f32 = SPACE_2XL;

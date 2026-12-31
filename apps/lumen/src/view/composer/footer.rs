@@ -11,7 +11,7 @@ use crate::view::theme::{FS_TINY, RADIUS_MD, dim, edges, inline_code};
 use crate::view::widgets::{ghost_hover_fill, is_hovered};
 use lumen_i18n::Arg;
 
-/// Workspace footer: 12px icon, `gap-1.5`, `px-3`.
+/// Workspace footer: 12px icon, 6px gap, 12px sides.
 const FOOTER_ICON_PX: f32 = ICON_SM;
 
 const FOOTER_GAP_PX: f32 = SPACE_SM;
@@ -21,8 +21,8 @@ const FOOTER_PAD_X_PX: f32 = SPACE_XL;
 /// A footer chip: glyph, label, copy key and value (none for the machine), monospace label.
 type FooterChip = (AppIcon, String, Option<(&'static str, String)>, bool);
 
-/// `NativeChatComposerWorkspace`: `mt-1 flex h-5.5 gap-1.5 px-3 text-2xs` under the card, faint:
-/// machine, workspace folder and branch (or detached commit). The folder and branch copy on press.
+/// The faint 22px line under the card: machine, workspace folder and branch (or detached commit).
+/// The folder and branch copy on press.
 pub(super) fn workspace_footer(state: &State, chat_w: f32) -> El {
     let folder = state
         .cwd()
@@ -108,7 +108,7 @@ pub(super) fn workspace_footer(state: &State, chat_w: f32) -> El {
         } else {
             text_width_px(label, size, false)
         };
-        // Button `xs` with an icon: `px-1.5 gap-1`; the machine is plain text.
+        // A button has 6px sides and a 4px gap after its icon; the machine is plain text.
         (icon + 4.0 + text + if copy.is_some() { 12.0 } else { 0.0 }).ceil()
     };
     while chips.len() > 1

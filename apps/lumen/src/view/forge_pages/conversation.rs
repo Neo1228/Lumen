@@ -17,7 +17,8 @@ pub(super) fn conversation_left(
     let mut total_h = 0.0_f32;
     let mut parts = 0.0_f32;
 
-    // Description card: card surface, header row (44px with its 28px edit affordance), body `p-4`.
+    // Description card: card surface, header row (44px with its 28px edit affordance), 16px body
+    // padding.
     let author = if detail.author.is_empty() {
         tr("forge.pr.unknown_author")
     } else {

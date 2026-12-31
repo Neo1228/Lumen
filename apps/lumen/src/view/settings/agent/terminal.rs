@@ -176,7 +176,7 @@ pub(super) enum ScrollbackChoice {
     Custom,
 }
 
-/// The reference rows, and the index where the Shell group ends.
+/// The fixed rows, and the index where the Shell group ends.
 pub(super) fn terminal_reference_rows(
     state: &State,
     cols: SettingsCols,
@@ -698,7 +698,7 @@ fn scroll_speed_cards(state: &State, cols: SettingsCols, kp: &str) -> El {
 pub(in crate::view) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let (mut rows, shell_end) = terminal_reference_rows(state, cols, kp);
     let (look, advanced) = terminal_rows_existing(state, cols, kp);
-    // Reference order: Terminal shell, Rendering/Appearance (typography, palette, theme library),
+    // Order: Terminal shell, Rendering/Appearance (typography, palette, theme library),
     // Interaction, Sessions, Advanced.
     let tail = rows.split_off(shell_end);
     rows.extend(look);

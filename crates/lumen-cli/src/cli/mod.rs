@@ -217,7 +217,8 @@ fn run_status(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError>
         return Ok(0);
     }
     println!("{}", readiness_lines(&doc));
-    // Reference parity: the text status reports readiness and fails while the runtime is down.
+    // The text status reports readiness and fails while the runtime is down, so that a script can
+    // test the exit code.
     Ok(1)
 }
 
@@ -290,7 +291,7 @@ pub(crate) fn help_text() -> String {
     spec::help_text()
 }
 
-/// The reference `CliStatusResult` shape: `{target, app, runtime, graph}`.
+/// The status document: `{target, app, runtime, graph}`.
 fn status_result(live: Option<&Value>) -> Value {
     match live {
         None => json!({
@@ -334,7 +335,7 @@ fn status_result(live: Option<&Value>) -> Value {
     }
 }
 
-/// The readiness report lines the reference `status` text prints.
+/// The readiness report in lines of text.
 fn readiness_lines(doc: &Value) -> String {
     let app = &doc["app"];
     let runtime = &doc["runtime"];
@@ -355,7 +356,7 @@ fn readiness_lines(doc: &Value) -> String {
     )
 }
 
-/// `status --json`: reference envelope (`id: local-status`, `_meta.runtimeId`).
+/// `status --json`: the document in the JSON envelope (`id: local-status`, `_meta.runtimeId`).
 fn status_json(result: &Value, live: bool) -> Result<String, CliError> {
     let envelope = json!({
         "id": "local-status",
@@ -370,7 +371,7 @@ fn status_json(result: &Value, live: bool) -> Result<String, CliError> {
     serde_json::to_string_pretty(&envelope).map_err(|err| CliError::from(err.to_string()))
 }
 
-/// Wrap a `--json` success in the reference envelope `{id, ok:true, result, _meta}`.
+/// Wrap a `--json` success in the envelope `{id, ok:true, result, _meta}`.
 pub(super) fn json_result(value: &Value) -> Result<String, CliError> {
     let envelope = json!({
         "id": "local",

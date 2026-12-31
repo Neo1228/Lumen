@@ -13,8 +13,8 @@ pub(in crate::view) enum ResizeOrientation {
     Horizontal,
 }
 
-/// Draggable resize seam with the reference 1px line / 2px band on a 10px hit band and
-/// separator accessibility state.
+/// Draggable resize seam: a 1px line / 2px band on a 10px hit band and separator accessibility
+/// state.
 pub(in crate::view) struct ResizeHandle<'a> {
     key: &'a str,
     label: &'a str,

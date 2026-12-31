@@ -241,7 +241,7 @@ impl TaskQuery {
     }
 }
 
-/// The query a tab opens with, as the reference's `getTaskPresetQuery`.
+/// The query a tab opens with.
 pub fn preset_query(kind: TaskKind) -> &'static str {
     match kind {
         TaskKind::PullRequest => "is:pr is:open",

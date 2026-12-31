@@ -1,7 +1,6 @@
-//! The 15 px leading glyph of a menu row (`menu-item.ts` `ROW_ICON`: `size-[15px]`, stroke 1.5,
-//! muted foreground). The menu model carries actions, not icons, so the glyph is chosen from the
-//! action the way `shortcut_hint` chooses a key chord; every action has one so labels of one menu
-//! start at the same x.
+//! The 15 px leading glyph of a menu row (stroke 1.5, muted foreground). The menu model carries
+//! actions, not icons, so the glyph is chosen from the action the way `shortcut_hint` chooses a key
+//! chord; every action has one so labels of one menu start at the same x.
 
 use std::sync::LazyLock;
 

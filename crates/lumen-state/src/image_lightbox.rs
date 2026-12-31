@@ -39,7 +39,7 @@ pub struct LightboxView {
 /// Position, name and bytes of the image on screen.
 type LightboxCurrent = (usize, String, Arc<[u8]>);
 
-/// Zoom step for `+` / `-` (`IMAGE_VIEWER_ZOOM_STEP`).
+/// Zoom step for `+` / `-`.
 pub(crate) const LIGHTBOX_ZOOM_STEP: f32 = 1.25;
 /// Zoom clamps around the fitted size.
 pub(crate) const LIGHTBOX_ZOOM_MIN: f32 = 0.25;

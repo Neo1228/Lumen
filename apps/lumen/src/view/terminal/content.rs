@@ -289,7 +289,6 @@ pub(super) fn terminal_content(
                 thumb_h,
                 top * grid_h,
             )
-            // `.xterm-slider` has a 4px radius.
             .radius(RADIUS_XS)
             .key(format!("{key_prefix}terminal.thumb"))
             .role("scrollbar")

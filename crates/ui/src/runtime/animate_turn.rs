@@ -8,7 +8,7 @@ use super::animate_spec::{Transition, transitions};
 use crate::runtime::Runtime;
 use std::collections::HashMap;
 
-/// Chevron turn: 200 ms ease-in-out (`transition-transform duration-200`).
+/// Chevron turn: 200 ms ease-in-out.
 const TURN: Transition = transitions::COLLAPSE;
 
 #[derive(Clone, Copy, Debug)]

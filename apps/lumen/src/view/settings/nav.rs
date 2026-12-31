@@ -27,14 +27,14 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-/// Width of the settings sidebar (`w-64`).
+/// Width of the settings sidebar.
 pub(in crate::view) const SIDEBAR_W: f32 = 255.0;
 /// Page header height, the same as every other page.
 pub(in crate::view) const HEADER_H: f32 = 52.0;
-/// Panes narrower than this hide the sidebar behind the header's navigation button (the
-/// reference's compact breakpoint).
+/// Panes narrower than this hide the sidebar behind the header's navigation button: the sidebar and
+/// a readable column no longer fit side by side.
 pub(in crate::view) const NARROW_W: f32 = 816.0;
-/// Width of the left navigation sheet shown on a narrow pane (`w-72`).
+/// Width of the left navigation sheet shown on a narrow pane.
 pub(in crate::view) const SHEET_W: f32 = 288.0;
 const ITEM_H: f32 = 32.0;
 
@@ -176,7 +176,7 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             height += 20.0;
         }
         first = false;
-        // `px-3 text-xs font-medium` at 65% of the sidebar foreground, then `space-y-1`.
+        // 12px medium at 65% of the sidebar foreground, then 4px to the items.
         let label = tr(group.title());
         out.push(
             row()
@@ -260,7 +260,7 @@ fn highlight_title(title: &str, query: &str, max_w: f32, color: Color, h: f32, f
         }
         segments.push((at, end, on));
     }
-    // `font-semibold text-worktree-sidebar-foreground` on the matched terms; no fill.
+    // The matched terms are semibold in the full sidebar foreground; no fill.
     for (from, to, on) in segments {
         let text = &shown[from..to];
         if on {
@@ -303,9 +303,8 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
         Color::TRANSPARENT
     };
     // Title wraps at the text column; a snippet line (one line, cut) follows when the match was
-    // outside the title. The row grows with them.
-    // The reference lists results flat: a `13px/18px` title (`py-1.5`) and, when the page
-    // differs from the title, a `text-xs` line naming the page.
+    // outside the title. The row grows with them. Results are a flat list: a 13px/18px title and,
+    // when the page differs from the title, a 12px line naming the page.
     let title_lines = wrap_to_width(&title, RESULT_TITLE_FS, text_w, false);
     let snippet = (context != title).then(|| context.clone());
     let text_h = title_lines.len() as f32 * 18.0 + if snippet.is_some() { 16.0 } else { 0.0 };
@@ -421,7 +420,7 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
     }
     for index in 0..hits.len() {
         if index > 0 {
-            // `space-y-0.5` between results.
+            // 2px between results.
             out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
             height += 2.0;
         }
@@ -598,7 +597,7 @@ pub(in crate::view) fn settings_sidebar(
                     |s: &mut State| s.settings_back(),
                 ),
         );
-    // `px-3 pt-1 pb-3` around the search box.
+    // The search box with 12px sides, 4px above and 12px below.
     let search = row()
         .size(Size::Fixed(width), Size::Fixed(ITEM_H + 16.0))
         .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XL))
@@ -609,7 +608,7 @@ pub(in crate::view) fn settings_sidebar(
     } else {
         pane_list(state, key_prefix, inner_w)
     };
-    // `pt-3 pb-4` around the list; it scrolls under the search box.
+    // The list scrolls under the search box.
     let view_h = (height - top_inset - HEADER_H - ITEM_H - 16.0).max(40.0);
     let total_h = content_h + 12.0 + 16.0;
     state.settings_ui().report_nav_extent(total_h, view_h);
@@ -642,7 +641,7 @@ pub(in crate::view) fn settings_sidebar(
             );
         }
     }
-    // The reference scrollbar stays hidden at rest: it shows while the pointer is over the list.
+    // The scrollbar stays hidden at rest: it shows while the pointer is over the list.
     let over_nav = state.input().hovered.is_some_and(|key| {
         key.starts_with(&format!("{key_prefix}settings.nav."))
             || key == format!("{key_prefix}settings.sidebar")

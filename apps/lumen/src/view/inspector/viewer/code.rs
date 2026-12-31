@@ -355,7 +355,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
         ));
     }
     if max_scroll > 0.0 {
-        // Sleek thumb in the 12px lane at the right edge, over the row track (`py-2` body).
+        // Thumb in the 12px lane at the right edge, over the row track (8px free above and below).
         let thumb_h = thumb_len(view_h, view_h, total_h);
         let thumb_y = (view_h - thumb_h) * (scroll_top / max_scroll);
         overlays.push(scroll_thumb(

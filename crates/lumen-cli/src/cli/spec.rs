@@ -73,7 +73,7 @@ const GLOBAL_HELP: Flag = switch("--help", Some("-h"), "Show help for this comma
 const WORKSPACE: Flag = valued("--workspace", Some("-w"), "DIR", "Workspace directory");
 const REPO: Flag = valued("--repo", None, "PATH", "Repository root");
 
-/// The full table: the base rows plus the additional reference-compatible command groups.
+/// The full table: the base rows plus the additional command groups.
 pub(super) static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
     let mut all = BASE_COMMANDS.to_vec();
     all.extend_from_slice(SURFACE_COMMANDS);

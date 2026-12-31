@@ -106,7 +106,7 @@ pub(super) struct Shape {
     runs: Vec<Run>,
     codes: Vec<Code>,
     tables: Vec<Table>,
-    /// Collapsed long user prompt: the body clamps at `max-h-44` and adds its fold button.
+    /// Collapsed long user prompt: the body clamps at its height cap and adds its fold button.
     foldable: bool,
     /// Blank-line body height folded into `fixed` when a user prompt is built.
     user_blank: f32,

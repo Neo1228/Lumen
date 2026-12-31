@@ -21,26 +21,26 @@ use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
 
 /// Height of the trigger (`min-height: 28px` in the settings shell).
 pub(in crate::view) const TRIGGER_H: f32 = 28.0;
-/// Width the trigger spends besides the label: `px-3` on both sides, the chevron and its gap.
-/// The chevron is painted 14px wide; the two spare pixels match the 1px border on each side.
+/// Width the trigger spends besides the label: 12px on both sides, the chevron and its gap. The
+/// chevron is painted 14px wide; the two spare pixels match the 1px border on each side.
 pub(in crate::view) const TRIGGER_CHROME_W: f32 = 12.0 + 12.0 + 16.0 + 8.0;
-/// Inner chrome around the label: `px-3`, the 14px chevron and the 8px gap.
+/// Inner chrome around the label: 12px sides, the 14px chevron and the 8px gap.
 const TRIGGER_TEXT_CHROME_W: f32 = 12.0 + 12.0 + 14.0 + 8.0;
-/// Chrome around an option label: `px-2`, the 8px gap and the 14px check slot.
+/// Chrome around an option label: 8px sides, the 8px gap and the 14px check slot.
 const OPTION_TEXT_CHROME_W: f32 = 8.0 + 8.0 + 8.0 + 14.0;
-/// Font of the trigger and its choices (`text-sm`).
+/// Font of the trigger and its choices.
 pub(in crate::view) const FS_TITLE: f32 = 14.0;
 /// Height of a select that filters a page: the height of the toolbar pills beside it.
 pub(in crate::view) const FILTER_TRIGGER_H: f32 = 26.0;
-/// Height of one choice (`py-1.5 text-sm`).
+/// Height of one choice.
 const ITEM_H: f32 = 32.0;
-/// Panel padding: `p-1` plus the 1px border.
+/// Panel padding: 4px plus the 1px border.
 const PANEL_PAD: f32 = 5.0;
 /// Gap between trigger and list.
 const OFFSET: f32 = 4.0;
-/// Reference popover width floor: `18rem`.
+/// Narrowest choice panel.
 const MIN_PANEL_W: f32 = 288.0;
-/// Reference row action dropdown width floor: `11rem`.
+/// Narrowest row action menu.
 const MENU_MIN_PANEL_W: f32 = 176.0;
 
 /// What choosing an entry does.

@@ -67,8 +67,8 @@ impl MeasureState {
     }
 }
 
-/// Shaping features with ligatures and contextual alternates off: `=>`, `->`
-/// and `!=` stay plain glyph pairs, like the reference's code font.
+/// Shaping features with ligatures and contextual alternates off: `=>`, `->` and `!=` stay plain
+/// glyph pairs, so that code reads as typed.
 pub(crate) fn plain_features() -> FontFeatures {
     let mut features = FontFeatures::new();
     for tag in [

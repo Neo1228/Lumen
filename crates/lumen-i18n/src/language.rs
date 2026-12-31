@@ -426,8 +426,7 @@ impl Language {
     )]
     pub const De: Self = Self::new(&DE);
 
-    /// Every built-in language. English and Korean lead so existing switcher positions stay
-    /// stable; the rest follow the reference language list.
+    /// Every built-in language. English and Korean lead so existing switcher positions stay stable.
     pub const ALL: [Self; 11] = [
         Self::En,
         Self::Ko,

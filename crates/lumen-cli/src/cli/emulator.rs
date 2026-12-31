@@ -1,7 +1,7 @@
 //! `lumen emulator …`: list devices, attach one to the worktree and drive it.
 //!
-//! The work is done by [`lumen_platform::emulator`]; this file parses arguments, picks the
-//! worktree key and prints the reference's result shapes (`--json` envelope or plain text).
+//! The work is done by [`lumen_platform::emulator`]; this file parses arguments, picks the worktree
+//! key and prints the result (`--json` envelope or plain text).
 
 use std::path::{Path, PathBuf};
 

@@ -1,6 +1,6 @@
-//! Enter and exit motion of the shared overlay surfaces, as the reference's overlay primitives
-//! play it: menus and popovers fade and scale in from 95% while sliding 8 px in, dialogs fade and
-//! scale in from 95%, scrims fade, and every surface plays the same motion back on its way out.
+//! Enter and exit motion of the shared overlay surfaces: menus and popovers fade and scale in from
+//! 95% while sliding 8 px in, dialogs fade and scale in from 95%, scrims fade, and every surface
+//! plays the same motion back on its way out.
 //!
 //! The runtime patches the retained scene ([`lumen_framework::El::enter`]), so none of this reruns the view.
 //! Reduced motion and the first frame show the settled surface.
@@ -137,14 +137,14 @@ fn from_side(side: Side) -> ((f32, f32), (f32, f32)) {
 /// Distance a toast rises while entering.
 pub(in crate::view) const TOAST_RISE_PX: f32 = 24.0;
 
-/// Settings shell enter: `settings-shell-enter`, 180 ms ease-out, opacity 0 and translateY(8px)
-/// to settled. One-shot on mount of the settings view shell.
+/// Settings shell enter: 180 ms ease-out from transparent and 8px down to settled. One-shot on
+/// mount of the settings view shell.
 pub(in crate::view) fn settings_shell(key: &str) -> Enter {
     Enter::fade(Enter::id_of(key), transitions::SETTINGS_SHELL)
         .with_slide(0.0, SETTINGS_SHELL_RISE_PX)
 }
 
-/// Settings shell translate distance (`translateY(8px)`).
+/// Settings shell rise, in px.
 pub(in crate::view) const SETTINGS_SHELL_RISE_PX: f32 = 8.0;
 
 /// Media stage image swap: `media-stage-crossfade`, 120 ms ease-out, opacity 0.28 to 1.
@@ -188,8 +188,8 @@ pub(in crate::view) fn board_card(key: &str) -> Enter {
         .with_scale(0.96, (0.5, 0.5))
 }
 
-/// Context menu, submenu and dropdown menu open: 150 ms CSS `ease` fade, slide 8 px from the
-/// trigger side and scale from 0.98 (`zoom-in-[0.98]`); closes at 95% (`zoom-out-95`).
+/// Context menu, submenu and dropdown menu open: 150 ms `ease` fade, slide 8 px from the trigger
+/// side and scale from 0.98; closes at 95%.
 pub(in crate::view) fn context_menu(key: &str, side: Side) -> Enter {
     let (slide, origin) = from_side(side);
     Enter::fade(Enter::id_of(key), transitions::POPOVER_IN)

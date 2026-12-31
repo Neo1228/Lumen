@@ -292,7 +292,7 @@ pub(super) static TEXT: &[ActionDef] = &[
     ),
     fixed("edit.undo", "Undo", Text, Scope::Global, &["Mod+Z"]),
     fixed("edit.redo", "Redo", Text, Scope::Global, &["Mod+Shift+Z"]),
-    // SetPanesC43: reference actions that map to existing Lumen features.
+    // Actions of the session, tab and pane strips.
     bindable(
         "worktree.navigateUp",
         "Previous workspace",
@@ -340,8 +340,8 @@ pub(super) static TEXT: &[ActionDef] = &[
         "sidebar.projects.toggleCollapse",
         "Collapse or expand projects",
         Global,
-        // Reference mac default is Mod+Alt+P; Lumen's fixed editor.problems row already
-        // uses that chord, so the mac default adds Shift to stay conflict-free.
+        // The fixed editor.problems row already uses Mod+Alt+P, so the mac default adds Shift to
+        // stay conflict-free.
         &["Mod+Alt+Shift+P"],
         &["Mod+Shift+H"],
     ),
@@ -391,7 +391,7 @@ pub(super) static TABS: &[ActionDef] = &[
         &["Ctrl+PageUp"],
         &["Ctrl+PageUp"],
     ),
-    // Reference default Ctrl+Tab: the chord model has no Tab key, so this row starts unbound.
+    // Ctrl+Tab would suit, but the chord model has no Tab key, so this row starts unbound.
     bindable(
         "tab.previousRecent",
         "Previous recent tab",
@@ -409,7 +409,6 @@ pub(super) static TABS: &[ActionDef] = &[
 ];
 
 pub(super) static WORKSPACES: &[ActionDef] = &[
-    // Reference actions for features Lumen has under another name (FeatureLeftovers57).
     bindable(
         "dashboard.toggle",
         "Toggle Agent Dashboard",
@@ -440,7 +439,7 @@ pub(super) static WORKSPACES: &[ActionDef] = &[
         &[],
         &[],
     ),
-    // Reference default Mod+N / Mod+Shift+N: those chords open a session and a window here.
+    // Mod+N and Mod+Shift+N open a session and a window, so this row starts unbound.
     bindable("workspace.create", "Create worktree", Global, &[], &[]),
     // Acts on the workspace whose context menu is open, so its Delete row can show the chord.
     bindable(
@@ -470,8 +469,8 @@ pub(super) static WORKSPACES: &[ActionDef] = &[
 pub(super) static SURFACES: &[ActionDef] = &[
     // Settings (SetPanesC43): Mod+F on the page focuses the search box via `find`.
     bindable("settings.search", "Search Settings", Settings, &[], &[]).scope(Scope::Settings),
-    // Reference actions Lumen answers with its own surfaces. A chord that another row holds
-    // by default stays unbound here; the user can bind it in Settings.
+    // A chord that another row holds by default stays unbound here; the user can bind it in
+    // Settings.
     bindable("sidebar.checks.toggle", "Show Checks", Global, &[], &[]),
     bindable(
         "sidebar.childWorkspaces.toggle",

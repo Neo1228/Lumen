@@ -202,7 +202,7 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
     }
 }
 
-/// The primary action: label plus the submit chord keycap (`ButtonKeyHint`).
+/// The primary action: label plus the submit chord keycap.
 pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
     let label = if others == 0 {
         tr("newws.create")
@@ -230,7 +230,7 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
             crate::view::theme::wash(c, (f32::from(c.a) * 0.5) as u8)
         }
     };
-    // `ButtonKeyHint`: the modifier and the return key, muted on the button.
+    // The modifier and the return key, muted on the button.
     let hint_color = fade(crate::view::theme::wash(fore, 150));
     let hint = if mac {
         row()

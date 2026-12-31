@@ -72,7 +72,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
             PromptChoice::Cancel,
         ),
     ];
-    // Reference `Button size="xs"`: 12px medium label, 8px side padding, 1px border, 24px tall.
+    // Small button: 12px medium label, 8px side padding, 1px border, 24px tall.
     let widths: Vec<f32> = actions
         .iter()
         .map(|(label, _, _)| (text_width_px(label, FS_SMALL, true) + 18.0).ceil())

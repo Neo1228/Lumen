@@ -603,7 +603,7 @@ impl Ctx<'_> {
         height: f32,
     ) -> El {
         let Some(i) = line_index else {
-            // Nothing on this side: a filler, like Monaco's blank alignment rows.
+            // Nothing on this side: a blank filler row, so that both sides stay aligned.
             return row()
                 .size(Size::Fixed(w), Size::Fixed(height))
                 .fill(fg_u8(ALPHA_ROW_HOVER));

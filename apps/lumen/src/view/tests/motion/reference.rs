@@ -1,5 +1,5 @@
-//! Time-stepped checks of the reference motion helpers: every enter, exit and keyframed flash
-//! is stepped on the runtime clock, and every scene returns to idle after its animation.
+//! Time-stepped checks of the motion helpers: every enter, exit and keyframed flash is stepped on
+//! the runtime clock, and every scene returns to idle after its animation.
 
 use crate::view::prelude::*;
 use crate::view::widgets::enter::{
@@ -130,7 +130,7 @@ fn border_alpha_is(expected: u8) -> Check {
 
 #[test]
 fn settings_shell_and_media_stage_enters_step_to_settled() {
-    // settings-shell-enter: 180 ms ease-out, opacity 0 and translateY(8px) to settled.
+    // 180 ms ease-out, from transparent and 8px down to settled.
     let mut rt = mounted(settings_shell("settings.shell"));
     let p = subject(&rt).expect("settings shell");
     assert!(near(p.rect.y, BASE.1 + 8.0), "{}", p.rect.y);

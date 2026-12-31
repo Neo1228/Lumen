@@ -20,7 +20,7 @@ use crate::view::theme::{
 use crate::view::theme::{control_border, edges, fg_text, muted, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 
-/// A one-line glyph tile for an app (28px, `rounded-md border border-border/50`).
+/// A one-line glyph tile for an app: 28px, rounded, with a faint border.
 fn app_tile(app: &OpenInApp) -> El {
     let svg = if open_in::preset_of(app).is_some() {
         crate::view::app_glyphs::open_in_glyph(&app.id)

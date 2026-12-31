@@ -3,8 +3,8 @@
 use super::*;
 use crate::theme_tokens::{SPACE_SM, SPACE_XS};
 
-/// Icon-only source tabs (`TabsList variant="line"`): the active tab carries a 1px underline
-/// clipped directly above the 1px strip rule.
+/// Icon-only source tabs: the active tab carries a 1px underline clipped directly above the 1px
+/// strip rule.
 pub(super) fn source_tabs(state: &State, active: SourceTab) -> El {
     let tab =
         |key: &'static str, label: String, on: bool, glyph: El, to: SourceTab| {

@@ -1,6 +1,6 @@
-//! The workspace dialogs: new workspace, cleanup and quick commands. They use a modal
-//! surface (`rounded-lg border p-6 gap-4`, `sm:max-w-lg`) over the same dim
-//! scrim as the pickers, with a title, a muted description, fields and a footer of buttons.
+//! The workspace dialogs: new workspace, cleanup and quick commands. They use a modal surface (24px
+//! padding, 16px gaps) over the same dim scrim as the pickers, with a title, a muted description,
+//! fields and a footer of buttons.
 
 use crate::icons::{self, AppIcon};
 use crate::state::{
@@ -42,7 +42,7 @@ pub(super) use workspace_creating::{NEW_PAD, NEW_W, new_workspace_creating};
 pub(super) const FIELD_H: f32 = 36.0;
 pub(super) const LABEL_H: f32 = 16.0;
 pub(super) const BUTTON_H: f32 = 32.0;
-/// Dialog title: 18px semibold on a 22px line above an 18px description (`ui/dialog.tsx`).
+/// Dialog title: 18px semibold on a 22px line above an 18px description.
 const TITLE_FS_PX: f32 = 18.0;
 const TITLE_LINE_H_PX: f32 = 24.0;
 const TITLE_BLOCK_H_PX: f32 = 46.0;
@@ -115,7 +115,7 @@ pub(in crate::view) fn dialog_frame(
     .build()
 }
 
-/// The panel surface: `rounded-lg border border-floating-border` with `p-6` and `gap-4`.
+/// The panel surface: floating border, 24px padding and 16px gaps.
 pub(super) fn panel(key: &str) -> El {
     dialog_surface(key)
         .padding(Edges::all(DIALOG_PAD))
@@ -212,7 +212,7 @@ pub(super) fn block_y(heights: &[f32], index: usize) -> f32 {
     DIALOG_PAD + 1.0 + content + DIALOG_GAP * index as f32
 }
 
-/// A labelled input box: 16px label, 36px bordered field (`h-9 rounded-md border`).
+/// A labelled input box: 16px label, 36px bordered field.
 pub(super) fn labelled_field(
     label: &str,
     key: &str,

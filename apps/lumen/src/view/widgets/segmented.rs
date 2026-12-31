@@ -5,10 +5,9 @@ use crate::view::prelude::*;
 use crate::view::theme::{ICON_MD, RADIUS_MD, RADIUS_XS, fg_text, muted, over, wash};
 use crate::view::widgets::is_hovered;
 
-/// Segmented control (size `md`): an inline
-/// `rounded-md border border-border bg-background/50 p-0.5` group of `px-3 py-1 text-sm`
-/// `rounded-sm` options; active = `bg-accent text-accent-foreground font-medium`, idle =
-/// `text-muted-foreground hover:text-foreground`.
+/// Segmented control (regular size): an inline bordered group with 2px padding around 14px options;
+/// the active one takes the accent colours and medium weight, idle ones are muted and turn to the
+/// foreground on hover.
 fn segment_rows<T: Copy>(
     options: &[(&str, &str, bool, T)],
     width: f32,
@@ -31,7 +30,7 @@ fn segment_rows<T: Copy>(
     rows
 }
 
-/// The group's `bg-background/50` fill over whatever surface hosts it.
+/// The group's fill: the background at half strength over whatever surface hosts it.
 fn segment_group_fill() -> Color {
     let bg = t().background;
     wash(bg, 128)
@@ -165,9 +164,9 @@ pub(in crate::view) fn segment_group_locked<T: Copy + 'static>(
     group
 }
 
-/// Switch (`ui/switch.tsx`): a 36x20 pill track with a 14px thumb, the foreground colour when on
-/// and a faint muted track when off. The 1px transparent border plus 2px padding of the CSS
-/// box are folded into a 3px inset because Lumen does not spend layout space on borders.
+/// Switch: a 36x20 pill track with a 14px thumb, the foreground colour when on and a faint muted
+/// track when off. The thumb is inset 3px: 2px of padding and the pixel of a border, which takes no
+/// layout space in Lumen.
 pub(in crate::view) const SWITCH_W: f32 = 36.0;
 const SWITCH_H: f32 = 20.0;
 /// The pointer target around the 20px track (WCAG 2.5.8).
@@ -278,7 +277,7 @@ pub(in crate::view) fn switch_control_with(
         .on_press(move |s: &mut State| action(s, !on))
 }
 
-/// `SettingsSegmentedControl` sizes: `md` is `px-3 text-sm`, `sm` is `px-2.5 py-0.5 text-xs`.
+/// Font size, horizontal padding and height of an option.
 fn segment_metrics(small: bool) -> (f32, f32, f32) {
     if small {
         (12.0, 20.0, 24.0)
@@ -373,7 +372,7 @@ fn locked_segment(label: &str, key: &str, selected: bool, small: bool) -> El {
     }
 }
 
-/// A tick box (`ui/checkbox.tsx`: 16px, `rounded-[4px]`, primary when checked).
+/// A tick box: 16px, 4px corners, primary when checked.
 pub(in crate::view) fn checkbox(checked: bool, disabled: bool) -> El {
     let opacity = |c: Color| -> Color {
         if disabled {
@@ -413,11 +412,11 @@ mod tests {
 
     #[test]
     fn segment_metrics_follow_the_two_settings_sizes() {
-        // sm: `px-2.5 py-0.5 text-xs` -> 12px text, 20px horizontal padding, 20px high.
+        // Small: 12px text, 20px horizontal padding, 20px high.
         assert_eq!(segment_metrics(true), (12.0, 20.0, 24.0));
-        // md: `px-3 py-1 text-sm` -> 14px text, 24px horizontal padding, 28px high.
+        // Regular: 14px text, 24px horizontal padding, 28px high.
         assert_eq!(segment_metrics(false), (14.0, 24.0, 28.0));
-        // One 28px row wrapped in a 2px-padded `p-0.5` group (border folded into the padding).
+        // One 28px row wrapped in a group with 2px padding (border folded into the padding).
         assert_eq!(
             segment_group_height(&[("A", "a", false, 0u8)], 400.0, false),
             32.0

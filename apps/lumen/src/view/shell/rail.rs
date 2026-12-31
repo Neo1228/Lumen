@@ -23,10 +23,9 @@ use crate::view::widgets::{
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 
-/// Titlebar over the sidebar column: the traffic-light
-/// gutter, the app name, then the sidebar toggle right after it. The `titlebar-app-name` chip is
-/// `ml-2px mr-4px px-6px` around a 12px semibold name (margins folded into padding: there is no
-/// margin in the layout model).
+/// Titlebar over the sidebar column: the traffic-light gutter, the app name, then the sidebar
+/// toggle right after it. The name chip is a 12px semibold name with 8px before it and 10px after
+/// it (margins folded into padding: there is no margin in the layout model).
 pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
     let sidebar_visible = state.panels().sidebar_width > 0.0
         && state.panels().sidebar_open
@@ -160,8 +159,8 @@ pub(in crate::view) fn sidebar_toggle_button(state: &State) -> El {
     )
     .frame(row())
     .size(Size::Fixed(32.0), Size::Fixed(24.0))
-    // main.css:2793 `.sidebar-toggle`: padding 4px 8px around a 16px glyph, radius 4px,
-    // muted at rest and foreground + --accent fill on hover.
+    // 8px by 4px of padding around a 16px glyph, muted at rest, foreground on the accent fill on
+    // hover.
     .radius(RADIUS_XS)
     .fill(if hovered {
         t().accent
@@ -194,8 +193,8 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
         })
         .gap(SPACE_XL_PLUS)
         .align(Align::Center);
-    // AppRailFrame `after:right-0`: a 1px divider on the rail's right edge (x=39), inset 10px
-    // from the top and bottom, in the worktree-sidebar border color.
+    // A 1px divider on the rail's right edge (x=39), inset 10px from the top and bottom, in the
+    // sidebar border colour.
     rail = rail.child(
         col()
             .size(Size::Fixed(1.0), Size::Fixed((height - 20.0).max(0.0)))
@@ -607,8 +606,8 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     } else {
         String::new()
     };
-    // Sidebar nav rows: `px-2 gap-2 text-[13px] font-medium` in the sidebar
-    // foreground at 60%, 16px icon; the typed query reads at full foreground.
+    // Sidebar nav rows: 13px medium in the sidebar foreground at 60%, 8px sides and gap, 16px icon;
+    // the typed query reads at full foreground.
     let fg = t().worktree_sidebar_foreground;
     let tone = if searching { fg_text() } else { wash(fg, 153) };
     // The magnifier is the sidebar foreground at 30% over the field (blended here: the icon
@@ -752,8 +751,8 @@ pub(in crate::view) fn session_row(
             .align(Align::Center),
         move |s: &mut State| s.select_session(index),
     );
-    // main.css:3272-3296 v2 card: active = worktree-sidebar-foreground 9% (dark) / 7.5% (light)
-    // (capture ~#3c3c3c); hover = 5.5% (dark) / 4.5% (light), `.worktree-sidebar-card-hover`.
+    // The active card is a 9% (dark) / 7.5% (light) wash of the sidebar foreground, a hovered one
+    // 5.5% / 4.5%: hover must stay weaker than the selection.
     let dark = t().dark;
     if selected {
         row_el = row_el.fill(fg_u8(if dark { 23 } else { 19 }));

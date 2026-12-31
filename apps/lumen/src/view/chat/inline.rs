@@ -494,8 +494,7 @@ pub(in crate::view) fn rich_line_weighted(
                             .on_press(move |s: &mut State| s.open_chat_link(&target)),
                     );
                 } else {
-                    // native-chat-markdown.css:1-8: bold stands out by weight alone, in the
-                    // surrounding text color (`--chat-bold-foreground, currentColor`).
+                    // Bold stands out by weight alone, in the surrounding text colour.
                     out = out.child(
                         El::text(piece, size, seg_color)
                             .then_if(span_bold, El::semibold)

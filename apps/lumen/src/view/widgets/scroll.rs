@@ -6,11 +6,11 @@ use crate::view::theme::{muted, wash};
 /// Which scrollbar style a thumb follows.
 #[derive(Clone, Copy)]
 pub(in crate::view) enum ScrollThumb {
-    /// `shared/styles/scrollbar-sleek.css`: 12px lane, `3px` transparent border, so a 6px square
-    /// thumb tinted `muted-foreground` at 28%.
+    /// 12px lane with 3px free on each side, so a 6px square thumb, tinted with the muted
+    /// foreground at 28%.
     Sleek,
-    /// `ui/scroll-area.tsx:46-64`: `w-3 p-px border-l`, a 9px `rounded-full` thumb at
-    /// `bg-muted-foreground/40`, track inset `py-2` (8px) top and bottom.
+    /// 12px lane with a 9px round thumb in the muted foreground at 40%, track inset 8px top and
+    /// bottom.
     Radix,
 }
 

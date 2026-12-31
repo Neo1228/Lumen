@@ -251,7 +251,7 @@ fn process_summary(
             )
         });
         if expanded && !msg.thought.trim().is_empty() {
-            // `NativeChatReasoningBody`: `mt-1 pl-5.5` faint prose at text-sm (13px / 20px).
+            // Faint prose at 13px / 20px, 4px under its row and indented to the row's text.
             items.push(4.0, |_| blank(4.0));
             for line in wrapped_plain(msg.thought.trim(), FS_BODY, chat_w - 22.0).iter() {
                 items.push(20.0, |_| {
@@ -286,7 +286,7 @@ fn tool_run(
     // A subagent's own steps are listed under its row, not counted with the main agent's.
     let top = subagents::top_level(&msg.tools);
     let sentence = tool_run_sentence(&top, live);
-    // `nativeChatToolRunIconName`: the shared category's glyph, the generic wrench when mixed.
+    // The shared category's glyph, the generic wrench when mixed.
     let run_icon = {
         let first = icons::tool_category(&top[0].name);
         if top
@@ -298,7 +298,7 @@ fn tool_run(
             AppIcon::Wrench
         }
     };
-    // `runSucceeded` after settlement: a faint check ends the header.
+    // A faint check ends the header of a settled run that succeeded.
     let succeeded = !live
         && top
             .iter()
@@ -348,9 +348,8 @@ fn tool_run(
         chat_w,
     );
     items.push(header_h, |_| header);
-    // NativeChatToolLine.tsx: each plain 26px line owns its detail disclosure (closed by
-    // default); a tool with output gets a chevron and opens its card on press. A folded run
-    // still shows the subagents at work.
+    // Each plain 26px line owns its detail disclosure (closed by default); a tool with output gets
+    // a chevron and opens its card on press. A folded run still shows the subagents at work.
     let (group_h, rows) =
         subagents::tool_rows(state, key, &msg.tools, streaming, !expanded, chat_w);
     if expanded || !rows.is_empty() {

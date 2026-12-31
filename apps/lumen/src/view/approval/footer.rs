@@ -226,7 +226,7 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
         .size(Size::Fixed(chat_w), Size::Fixed(metrics.card_h))
         .fill(dark_surface)
         .border(t().border, 1.0)
-        .radius(RADIUS_LG) // `rounded-lg`
+        .radius(RADIUS_LG)
         .gap(0.0);
     let card = if let Some(agent_kind) = agent_card_kind(state, id) {
         match agent_kind {
@@ -286,7 +286,7 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
             (badge.map(undo_badge), approval_cancel(state)),
         )
     };
-    // `px-3 pt-2 pb-1 sm:px-4` gutter: the card's border meets the composer's at every width.
+    // The gutter around the card lets its border meet the composer's at every width.
     row()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Start)

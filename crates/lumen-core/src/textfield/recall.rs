@@ -1,6 +1,5 @@
-//! Shell-style recall of sent prompts (`native-chat-sent-prompt-history.ts`): Up from an empty
-//! draft walks back, Down walks forward and clears past the newest; editing the recalled text
-//! ends recall.
+//! Shell-style recall of sent prompts: Up from an empty draft walks back, Down walks forward and
+//! clears past the newest; editing the recalled text ends recall.
 
 /// Which prompt, if any, the draft currently shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

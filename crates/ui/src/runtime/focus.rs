@@ -384,8 +384,8 @@ impl<S: 'static> Runtime<S> {
     }
 }
 
-/// Hit targets whose role is one member of a roving group, keyed by the container role that
-/// must be an ancestor. Radix roving tabindex: Tab visits the group once, arrows move inside.
+/// Hit targets whose role is one member of a roving group, keyed by the container role that must be
+/// an ancestor. Tab visits the group once, arrows move inside.
 fn roving_parent_role(role: &str) -> &'static [&'static str] {
     match role {
         "tab" => &["tablist"],

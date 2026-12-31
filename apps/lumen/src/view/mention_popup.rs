@@ -21,11 +21,11 @@ use lumen_i18n::Arg;
 
 /// One suggestion row height.
 const ROW_H: f32 = 34.0;
-/// Vertical gap between rows (`gap-0.5`).
+/// Vertical gap between rows.
 const ROW_GAP: f32 = SPACE_2XS;
-/// Status line (`px-2 py-1.5 text-xs`).
+/// Status line: 12px text with 6px above and below.
 const STATUS_H: f32 = 28.0;
-/// Panel padding (`p-1`) and border.
+/// Panel padding and border.
 const PAD: f32 = SPACE_XS;
 const BORDER: f32 = 1.0;
 /// Row side padding, glyph size and the gaps between glyph, file name and folder.
@@ -35,7 +35,7 @@ const GLYPH_GAP: f32 = SPACE_MD;
 const DIR_GAP: f32 = SPACE_SM;
 /// Narrowest a folder is still worth drawing.
 const DIR_MIN_W: f32 = 32.0;
-/// Reference list cap (`max-h-72`) in px, border and padding included.
+/// Tallest list in px, border and padding included.
 const MAX_H: f32 = 288.0;
 /// Gap between the popover and the composer card.
 const GAP: f32 = 5.0;

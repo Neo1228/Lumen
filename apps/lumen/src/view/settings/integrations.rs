@@ -22,7 +22,7 @@ use crate::view::text::fit_text;
 use crate::view::theme::{control_border, dim, fg_text, green, red};
 use crate::view::widgets::chip::{Chip as StatusChip, ChipTone};
 
-/// Height of a provider row (reference: 57px pitch including the divider).
+/// Height of a provider row, the divider included.
 const ROW_H: f32 = 57.0;
 
 /// The provider's mark; `assets/brand-marks/SOURCES.tsv` records where each one comes from.

@@ -1,6 +1,5 @@
 //! Composer popovers anchored to their chips: the combined model + effort popover over the model
-//! pill (`NativeChatSessionOptionPickers`: search, provider groups, effort slider) and the
-//! permission-mode menu over the mode chip (`NativeChatPermissionModePicker`).
+//! pill (search, provider groups, effort slider) and the permission-mode menu over the mode chip.
 
 use crate::icons::{self, AppIcon};
 use crate::state::ApprovalMode;
@@ -24,24 +23,24 @@ use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
 use lumen_provider::{Effort, HarnessMode, ModelSpec};
 
-/// Model popover: wide enough for a model name beside its badge, `rounded-xl` border.
+/// Model popover: wide enough for a model name beside its badge.
 const MODEL_W: f32 = 440.0;
 const SEARCH_H: f32 = 48.0;
 const ROW_H: f32 = 32.0;
 const HEADER_H: f32 = 24.0;
 /// A header that carries the button to connect its provider.
 const HEADER_FIX_H: f32 = 28.0;
-/// `CommandList` cap (`max-h-[233px]`) and the list's `p-1`.
+/// Tallest model list, and its padding.
 const LIST_MAX_H: f32 = 233.0;
 const LIST_PAD: f32 = 4.0;
 const FOOTER_H: f32 = 37.0;
 const SIDE_OFFSET: f32 = 4.0;
-/// Slider geometry (`NativeChatEffortSlider`): `h-7` hit area, `h-4` track, `size-5.5` thumb.
+/// Effort slider: 28px hit area, 16px track, 22px thumb.
 const SLIDER_H: f32 = 28.0;
 const TRACK_H: f32 = 16.0;
 const THUMB: f32 = 22.0;
 const STOP_GAP: f32 = 48.0;
-/// Permission menu: `w-72`.
+/// Permission menu.
 const MODE_W: f32 = 288.0;
 const MODE_ROW_H: f32 = 46.0;
 
@@ -62,7 +61,7 @@ const SPARKLES: &str = lucide!(
     r#"<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>"#
 );
 
-/// The glyph and tint of an agent / backend (`AgentIcon`): the CLIs keep their own mark.
+/// The glyph and tint of an agent / backend: the CLIs keep their own mark.
 pub(in crate::view) fn provider_glyph(provider: &str) -> (&'static str, Color) {
     // Neighbours in the rail must not look alike: the direct Anthropic API is the Claude mark
     // without the colour of the Claude Code CLI, and the two gateway entries differ.
@@ -839,7 +838,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
     slider
 }
 
-/// `PermissionChoiceRadioItem`: glyph, name over a faint description, check on the current one.
+/// The permission menu: glyph, name over a faint description, check on the current one.
 fn mode_panel(state: &State) -> (El, f32) {
     let modes = HarnessMode::ALL;
     let inner = MODE_W - 2.0 - 8.0;

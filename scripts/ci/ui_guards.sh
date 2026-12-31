@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UI parity guards: one command for the checks that caught repeated regressions.
+# UI guards: one command for the checks that caught repeated regressions.
 #   scripts/ci/ui_guards.sh            static guards + targeted fit/alignment/narrow/layout tests
 #   scripts/ci/ui_guards.sh --static   static guards only (fast, no cargo build; used by check.sh/CI)
 # Tests use the existing build cache (no full build is triggered by the script itself).

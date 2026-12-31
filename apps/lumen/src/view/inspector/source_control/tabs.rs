@@ -21,9 +21,8 @@ pub(super) fn tab_slots(count: usize, active: Option<usize>, room: f32) -> (Vec<
     (shown, true)
 }
 
-/// The tab pills of the right inspector's activity bar (`activity-bar-buttons.tsx`: a 36x36 hit
-/// area around a 28px `rounded-md` pill and a 14px icon), `room` wide at most: tabs that do not
-/// fit move into an overflow menu.
+/// The tab pills of the right inspector's activity bar (a 36x36 hit area around a 28px pill and a
+/// 14px icon), `room` wide at most: tabs that do not fit move into an overflow menu.
 pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab, room: f32) -> El {
     // `None` is the checks panel, which lies over whichever tab was showing.
     let mut tabs: Vec<(Option<InspectorTab>, String, String, AppIcon)> = Vec::new();

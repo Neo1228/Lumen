@@ -112,7 +112,7 @@ pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// Ranked suggestions within edit distance 3, sorted by distance then label (reference policy).
+/// Ranked suggestions within edit distance 3, sorted by distance then label.
 pub(crate) fn suggest_names(input: &str, candidates: &[String]) -> Vec<String> {
     let mut scored: Vec<(usize, &str)> = candidates
         .iter()

@@ -1,6 +1,6 @@
-//! Keymap actions for the surfaces the reference app binds a shortcut to: workspace delete, the
-//! sidebar toggles, markdown and agent tabs, browser address/element tools, editor context and
-//! change navigation, file explorer operations, terminal panes and bot items.
+//! Keymap actions outside the chat: workspace delete, the sidebar toggles, markdown and agent tabs,
+//! browser address/element tools, editor context and change navigation, file explorer operations,
+//! terminal panes and bot items.
 
 use lumen_core::dock::PRIMARY_GROUP;
 

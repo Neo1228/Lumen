@@ -155,8 +155,8 @@ pub(in crate::view) fn badge_pill_sized(
     row_el.child(text_el)
 }
 
-/// Compact glyph badge (`rounded-full border px-2 py-0.5 text-[10px] font-medium`): optional
-/// leading icon plus medium text fitted to `max_w`, all centred with symmetric padding.
+/// Compact glyph badge: optional leading icon plus 10px medium text fitted to `max_w`, all centred
+/// with symmetric padding.
 #[allow(clippy::too_many_arguments, reason = "shared badge geometry")]
 pub(in crate::view) fn badge_pill_glyph(
     label: &str,

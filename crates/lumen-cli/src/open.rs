@@ -24,7 +24,7 @@ pub const DESKTOP_LOCK_FILE: &str = "desktop.lock";
 /// Launch flag asking for a new window process, optionally followed by a path or URL.
 pub const NEW_WINDOW_FLAG: &str = "--new-window";
 
-/// Document extensions the OS "Open With" associations claim, matching the reference.
+/// Document extensions the OS "Open With" associations claim.
 pub const OS_DOCUMENT_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdx", "csv", "tsv"];
 
 /// Whether an OS-opened document file has one of the declared associations.
@@ -39,8 +39,8 @@ pub fn is_os_document(path: &Path) -> bool {
         })
 }
 
-/// OS "Open With" launch arguments: markdown/tabular documents only (files with other
-/// extensions are ignored, like the reference OS-open filter). A folder or routed link is kept.
+/// OS "Open With" launch arguments: markdown/tabular documents only (files with other extensions
+/// are ignored). A folder or routed link is kept.
 pub fn parse_os_open_targets(args: &[String]) -> Result<Vec<OpenTarget>, OpenError> {
     let targets = parse_open_targets(args)?;
     Ok(targets

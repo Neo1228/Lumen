@@ -1,8 +1,7 @@
 //! Skeleton bar highlight sweep: fills marked [`crate::El::sweep`] carry strips the runtime moves
-//! across the bar once per [`crate::SKELETON_PERIOD`] (1.45 s) with CSS ease-in-out, from one bar
-//! width left of the box to one bar width right of it (the reference palette skeleton bar's
-//! `translateX(-100%) -> translateX(100%)` pseudo-element). The strips are clipped to the bar's
-//! rounded outline. Reduced motion paints the plain fill.
+//! across the bar once per [`crate::SKELETON_PERIOD`] (1.45 s) with ease-in-out, from one bar width
+//! left of the box to one bar width right of it. The strips are clipped to the bar's rounded
+//! outline. Reduced motion paints the plain fill.
 
 use super::animate_enter::Xf;
 use super::animate_spec::{Easing, SKELETON_PERIOD, SWEEP_LAYERS, loop_phase};

@@ -19,14 +19,14 @@ fn with_alpha(color: Color, a: u8) -> Color {
     wash(color, scaled)
 }
 
-/// The icon tile: `bg-muted/40` under a `border-border/60` hairline.
+/// The icon tile: a faint muted wash under a hairline.
 fn tile_colors() -> (Color, Color) {
     let fill = over(with_alpha(t().secondary, 102), t().card);
     (fill, over(with_alpha(t().border, 153), fill))
 }
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 
-/// Height of a link row: `py-[9px]` around a 20px title and a 17px subtitle plus 2px between.
+/// Height of a link row: a 20px title, 2px and a 17px subtitle, 9px above and below.
 const LINK_ROW_H: f32 = 57.0;
 const TILE: f32 = 32.0;
 /// How the subtitle is drawn.
@@ -81,11 +81,11 @@ pub(in crate::view) fn link_row(
         subtitle.to_owned()
     };
     let hovered = is_hovered(state, key);
-    // Tile, gaps and chevron come off the width the label/value span may use (`gap-3.5`).
+    // Tile, two 14px gaps and the chevron come off the width the label/value span may use.
     let span_w = (cols.content_w - TILE - 14.0 - 14.0 - 16.0).max(0.0);
     // A pane too narrow for any text keeps the tile and chevron; the button label names the row.
     let narrow = span_w < 48.0;
-    // The value keeps at most 45% of the span (`@xs/nav-row:max-w-[45%] truncate`).
+    // The value keeps at most 45% of the span.
     let value_max_w = (span_w * 0.45).floor();
     let value_shown = if value.is_empty() || narrow {
         String::new()
@@ -187,7 +187,7 @@ pub(in crate::view) fn link_row(
         }
     }
     text.style.height = Size::Fixed(text_h);
-    // `py-3` around the text block; the 57px minimum keeps the one-line rhythm.
+    // Padding around the text block; the 57px minimum keeps the one-line rhythm.
     let row_h = LINK_ROW_H.max(text_h + 20.0);
     let mut item = crate::view::widgets::press::Pressable::new(key.to_owned(), title.to_owned())
         .build(
@@ -200,7 +200,6 @@ pub(in crate::view) fn link_row(
                     row()
                         .size(Size::Fixed(TILE), Size::Fixed(TILE))
                         .radius(RADIUS_LG)
-                        // `border-border/60 bg-muted/40`.
                         .fill(tile_colors().0)
                         .border(tile_colors().1, 1.0)
                         .center()

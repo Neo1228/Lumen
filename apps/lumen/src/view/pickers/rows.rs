@@ -413,7 +413,7 @@ fn quick_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) 
                 .strip_suffix(file_name)
                 .map(|prefix| prefix.trim_end_matches('/'))
                 .unwrap_or("");
-            // Filename first, directory inline after it (`QuickOpen.tsx:320-336`).
+            // Filename first, directory inline after it.
             let label_budget = (inner_w - 24.0 - 14.0 - 16.0).max(40.0);
             let label = fit_text(file_name, FS_BODY, label_budget, false);
             let name_w = text_width_px(&label, FS_BODY, false);
@@ -491,8 +491,8 @@ pub(super) fn jump_list_items(
     (items, count, headers as f32 * JUMP_SECTION_H + rows_h)
 }
 
-/// Row height by kind: chat and tab rows are 43px, workspace and task rows 48px (`py-2.5`
-/// around a 20px name line, plus the taller workspace secondary line).
+/// Row height by kind: chat and tab rows are 43px, workspace and task rows 48px (a 20px name line
+/// padded by 10px, plus the taller workspace secondary line).
 pub(super) fn jump_row_h(kind: JumpKind) -> f32 {
     match kind {
         JumpKind::Session | JumpKind::Tab | JumpKind::Bot => JUMP_ROW_H,
@@ -584,8 +584,8 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
     }
 }
 
-/// The project chip at the row's right end: `rounded-md border bg-muted px-2 py-1 text-[11px]
-/// font-semibold`, led by an 18px badge with the letter of the name.
+/// The project chip at the row's right end: 11px semibold on the muted fill with a border, led by
+/// an 18px badge with the letter of the name.
 fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     if project.is_empty() {
         return None;
@@ -623,8 +623,7 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     Some((chip, width))
 }
 
-/// One Jump palette row (`palette-row`: `rounded-lg border border-transparent px-3 py-2.5`),
-/// selected rows get the accent fill and a visible border.
+/// One Jump palette row; selected rows get the accent fill and a visible border.
 fn jump_option_row(
     state: &State,
     index: usize,
@@ -698,7 +697,7 @@ fn jump_option_row(
         .align(Align::Center)
         .border(
             if selected {
-                // `data-[selected=true]:border-border` reads 15% white on the accent fill.
+                // The selected row's border reads 15% white on the accent fill.
                 over(fg_u8(ALPHA_PRESSED), t().accent)
             } else {
                 Color::TRANSPARENT

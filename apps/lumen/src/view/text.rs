@@ -18,8 +18,8 @@ pub(super) fn tab_desired_width(title: &str, active: bool) -> f32 {
     (60.0 + tab_title_width(title, active)).clamp(TAB_MIN_W_PX, TAB_MAX_W_PX)
 }
 
-/// Flex `flex-1 max-w-max min-w-[88px]` distribution from a zero basis: short tabs keep
-/// their content width while longer tabs share the remaining width and shrink toward 88.
+/// Share the strip between the tabs from a zero basis: short tabs keep their content width while
+/// longer tabs share the remaining width and shrink toward 88.
 pub(super) fn distribute_tab_widths(desired: &[f32], available: f32) -> Vec<f32> {
     let n = desired.len();
     if n == 0 {
@@ -156,7 +156,7 @@ pub(super) fn humanize_tool(name: &str) -> String {
     if out.is_empty() { name.to_owned() } else { out }
 }
 
-/// Compact `now / 5m / 3h / 2d` age (`shared/time-format/short-time-ago.ts`).
+/// Compact `now / 5m / 3h / 2d` age.
 pub(super) fn short_time_ago(ts: u64, now: u64) -> String {
     let secs = now.saturating_sub(ts);
     if secs < 60 {
@@ -547,8 +547,7 @@ pub(super) fn tail_chars(text: &str, max: usize) -> String {
     crate::textutil::tail(text, max).to_owned()
 }
 
-/// `formatNativeChatDuration` (`shared/native-chat/transcript/turns/native-chat-duration.ts:4-26`):
-/// `45s`, `2m 5s`, `1h 3m 9s`.
+/// A run time as `45s`, `2m 5s`, `1h 3m 9s`.
 pub(super) fn format_duration(seconds: u64) -> String {
     let secs = unit("visual_fix.unit.seconds", seconds % 60);
     if seconds < 60 {

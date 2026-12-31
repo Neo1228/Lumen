@@ -41,8 +41,7 @@ use recorder::{
 
 const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");
 
-/// Page width from which the filter panel sits beside the list (`@min-[720px]` less the card
-/// border the reference measures from).
+/// Page width from which the filter panel sits beside the list.
 const WIDE_MIN_W: f32 = 700.0;
 const COL_GAP: f32 = 24.0;
 const CHIP_H: f32 = 21.0;

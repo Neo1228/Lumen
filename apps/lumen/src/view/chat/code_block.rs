@@ -279,20 +279,18 @@ pub(super) fn code_block_items(
 ) -> Items {
     let state = ctx.state;
     let code_size = CODE_FONT_PX;
-    // `NativeChatCodeBlock.tsx:100`: the wrap button flips `whitespace-pre-wrap` against
-    // `overflow-x-auto`; blocks start unwrapped (a horizontal scroller) and the state set
-    // holds the blocks switched to wrapped (`aria-pressed`).
+    // The wrap button switches between wrapped lines and a horizontal scroller; blocks start
+    // unwrapped and the state set holds the blocks switched to wrapped.
     let shared = source_state(source);
     let wrap_state = match ctx.owner {
         Some(owner) => wrap_key(owner.session, owner.message, seq),
         None => stable_key_from("code.wrap", shared.hash, lang, seq),
     };
-    // A fenced language gets a 30px header
-    // (`h-7.5 px-3`) with a 12px faint sans label and 24px icon actions, then a `<pre>`
-    // `px-3.5 pt-0.5 pb-3` with 16px rows (`--text-chat-code--line-height` 1/0.75 of
-    // 12px). No language: no header, `<pre> mr-17 p-3 pr-1.5`, actions float at
-    // `top-1.5 right-1.5`. The `<pre>` padding scrolls with its content. Lumen borders
-    // paint without taking layout space, so the 1px border is added to the insets below.
+    // A fenced language gets a 30px header with a 12px faint sans label and 24px icon actions, then
+    // the code with 14px sides, 2px above and 12px below on 16px rows. No language: no header, 12px
+    // insets, room at the right for the actions, which float 6px from the top right corner. The
+    // code padding scrolls with its content. Borders paint without taking layout space, so the 1px
+    // border is added to the insets below.
     let has_header = !lang.trim().is_empty();
     let row_h = CODE_ROW_H_PX;
     let box_w = (ctx.chat_w - BLOCK_BORDER_INSET_PX).max(CODE_MIN_W_PX);
@@ -470,7 +468,7 @@ fn code_box(lang: &str, actions: El, lines_col: El, frame: CodeFrame) -> El {
         .size(Size::Grow(1.0), Size::Fixed(code_h))
         .fill(code_bg())
         .border(over(code_border(), code_bg()), CODE_BORDER_PX)
-        .radius(RADIUS_LG) // `rounded-lg` = --radius-lg = --radius (main.css:252)
+        .radius(RADIUS_LG)
         .clip_rounded() // `overflow-hidden`
         .padding(Edges::all(CODE_BORDER_PX))
         .gap(0.0);
@@ -503,7 +501,7 @@ fn code_box(lang: &str, actions: El, lines_col: El, frame: CodeFrame) -> El {
     code_col
 }
 
-/// Copy text normalized to the platform's line endings (`platformLineEndings`).
+/// Copy text normalized to the platform's line endings.
 fn platform_line_endings(text: &str) -> String {
     let lf = text.replace("\r\n", "\n");
     if cfg!(windows) {
@@ -513,7 +511,7 @@ fn platform_line_endings(text: &str) -> String {
     }
 }
 
-/// The wrap-toggle and copy buttons of a code block (`flex items-center gap-0.5`: wrap first).
+/// The wrap-toggle and copy buttons of a code block, 2px apart, wrap first.
 fn code_block_actions(
     state: &State,
     source: Rc<str>,
@@ -526,9 +524,8 @@ fn code_block_actions(
     let copy_hovered = is_hovered(state, &copy_key);
     let wrap_hovered = is_hovered(state, &wrap_key);
     let copy_copied = state.copy_feedback(&copy_key);
-    // `can-hover:opacity-0 group-hover/code:opacity-100` (NativeChatCodeBlock.tsx:124):
-    // the floating actions of an untagged block appear while the block or a button is
-    // hovered. A hidden button stays hit-testable so hovering it keeps it shown.
+    // The floating actions of an untagged block appear while the block or a button is hovered. A
+    // hidden button stays hit-testable so hovering it keeps it shown.
     let keyboard_focus = state.keyboard_focused_key();
     let focus_within = keyboard_focus
         .is_some_and(|focused| focused == block_key || focused == copy_key || focused == wrap_key);
@@ -538,8 +535,8 @@ fn code_block_actions(
         || copy_copied
         || focus_within
         || is_hovered(state, block_key);
-    // `size-6 rounded-md` icon buttons: faint glyph, `hover:bg-accent`, and the wrap
-    // button also takes the accent fill while `aria-pressed`.
+    // 24px icon buttons: faint glyph, accent fill on hover, and the wrap button also takes the
+    // accent fill while it is on.
     let action_button =
         |key: String, label: &str, icon: AppIcon, hovered: bool, pressed: bool| -> El {
             // A hidden (untagged, not hovered) action draws nothing: no fill either.

@@ -25,7 +25,7 @@ pub(super) fn pill_w(label: &str) -> f32 {
     crate::view::widgets::badge_pill_width(label, FS_TINY, true, 10.0, false)
 }
 
-/// A bordered text pill (`h-6 rounded-md border text-xs font-medium`).
+/// A bordered text pill, 24px high with a 12px medium label.
 pub(super) fn pill(
     state: &State,
     key: &str,

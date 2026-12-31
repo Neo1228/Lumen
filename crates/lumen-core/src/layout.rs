@@ -41,12 +41,13 @@ pub const FILES_ROW_H_COMPACT: f32 = 22.0;
 
 /// Wheel step of the Inbox page, in pixels per `inbox_scroll` unit.
 pub const INBOX_SCROLL_STEP: f32 = 28.0;
-/// Inbox row: `p-1.5` card, `gap-0.5` text column, 20px title/preview lines, 11px context line.
+/// Inbox row: 6px padding, a text column with 2px gaps, 20px title/preview lines, 11px context
+/// line.
 pub const INBOX_ROW_PAD: f32 = 6.0;
 pub const INBOX_ROW_GAP: f32 = 2.0;
 pub const INBOX_LINE_H: f32 = 20.0;
 pub const INBOX_CONTEXT_H: f32 = 2.0 + 16.5;
-/// Spacer after every row (`pb-0.5`).
+/// Spacer after every row.
 pub const INBOX_ROW_SPACER_H: f32 = 2.0;
 /// Preview lines an Inbox row shows at most.
 pub const INBOX_MAX_PREVIEW_LINES: usize = 2;

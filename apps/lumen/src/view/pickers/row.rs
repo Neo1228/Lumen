@@ -3,7 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_2XL, SPACE_SM};
 
-/// Height of the centered empty/loading state: `py-6 text-center text-sm`.
+/// Height of the centered empty/loading state: one 14px line with 24px above and below.
 pub(in super::super) const PICKER_EMPTY_H: f32 = 68.0;
 
 pub(in super::super) fn picker_empty(message: &str, width: f32) -> El {

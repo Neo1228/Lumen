@@ -28,15 +28,15 @@ use crate::view::widgets::{
 /// Height of the sub-page title row.
 const TITLE_ROW_H: f32 = 32.0;
 
-/// `h-9` input of a sub-page row.
+/// Input of a sub-page row.
 pub(super) const INPUT_H: f32 = 36.0;
 
-/// Height of a `size-8` outline button and of a list row's ghost button.
+/// Height of an outline button and of a list row's ghost button.
 pub(super) const BUTTON_H: f32 = 32.0;
 
 pub(super) const ICON_BUTTON: f32 = ICON_BUTTON_H;
 
-/// Pane rows' `py-[9px]`.
+/// Padding above and below a pane row.
 pub(super) const PAD_Y: f32 = 9.0;
 
 /// The title row of a sub-page. The header's parent crumb leads back.

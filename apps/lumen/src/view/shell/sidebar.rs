@@ -227,7 +227,7 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
 }
 
 /// One section header row: a toggle (title and fold chevron) that takes the free width, then the
-/// section's actions flush right. The title is `text-xs font-semibold` in the muted tone at 80%.
+/// section's actions flush right. The title is 12px semibold in the muted tone at 80%.
 pub(in crate::view) fn section_head(
     state: &State,
     title: &str,
@@ -325,7 +325,7 @@ pub(in crate::view) fn section_head(
         .children(actions)
 }
 
-/// A 24x24 section action (plus, options) with a rounded-md hover fill.
+/// A 24x24 section action (plus, options) with a rounded hover fill.
 pub(in crate::view) fn section_action(
     state: &State,
     svg: &'static str,

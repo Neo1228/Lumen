@@ -252,7 +252,7 @@ impl<'a> MenuItem<'a> {
     }
 }
 
-/// `bg-menu-separator h-px`: a full-width line between menu groups, centred in `height`.
+/// A full-width 1px line between menu groups, centred in `height`.
 pub(in crate::view) fn menu_separator(height: f32) -> El {
     col()
         .role("separator")

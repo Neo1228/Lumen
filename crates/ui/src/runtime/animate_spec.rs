@@ -9,7 +9,7 @@ use crate::geometry::Color;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
-/// 100 ms: quick feedback (the one `duration-100` of the reference).
+/// 100 ms: quick feedback.
 pub const DURATION_FAST: f32 = 0.100;
 /// 150 ms: hover and press tint, focus ring, scrollbar thumb, popover enter and exit.
 pub const DURATION_BASE: f32 = 0.150;
@@ -21,7 +21,7 @@ pub const DURATION_SLOW: f32 = 0.300;
 /// 400 ms: a toast of the stack sliding in or out.
 const DURATION_TOAST_STACK: f32 = 0.400;
 
-/// Settings shell enter (`settings-shell-enter`: 180 ms ease-out, opacity 0 and translateY(8px)).
+/// Settings shell enter: 180 ms ease-out from transparent and 8px down.
 pub(crate) const SETTINGS_SHELL_DURATION: f32 = 0.180;
 /// Media stage image crossfade (`media-stage-crossfade`: 120 ms ease-out from opacity 0.28).
 pub(crate) const MEDIA_CROSSFADE_DURATION: f32 = 0.120;
@@ -41,7 +41,7 @@ pub(crate) const WORKER_SHEET_DURATION: f32 = 0.220;
 
 /// Loading shimmer sweep period.
 pub const SHIMMER_PERIOD: f32 = 2.0;
-/// Skeleton bar shimmer sweep period (the reference palette skeleton bar: 1.45 s).
+/// Skeleton bar shimmer sweep period.
 pub const SKELETON_PERIOD: f32 = 1.45;
 /// Strips that draw the skeleton shimmer gradient band.
 pub const SWEEP_LAYERS: usize = 8;
@@ -54,19 +54,19 @@ pub const SPIN_SMOOTH: u8 = 255;
 /// Idle time after the last scroll or pointer activity before an overlay scrollbar fades out.
 pub const SCROLLBAR_IDLE: f32 = 1.2;
 
-/// A CSS-style cubic Bézier easing curve through (0,0) and (1,1).
+/// A cubic Bézier easing curve through (0,0) and (1,1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Easing {
     /// Constant speed (spinner, shimmer).
     Linear,
-    /// `cubic-bezier(0.25, 0.1, 0.25, 1)`: the CSS `ease` keyword, the default of keyframe
-    /// animations (popover, tooltip and dialog enter and exit).
+    /// `cubic-bezier(0.25, 0.1, 0.25, 1)`: the default of keyframe animations (popover, tooltip and
+    /// dialog enter and exit).
     Ease,
     /// `cubic-bezier(0, 0, 0.2, 1)`: entering elements decelerate into place.
     EaseOut,
     /// `cubic-bezier(0.4, 0, 1, 1)`: leaving elements accelerate away.
     EaseIn,
-    /// `cubic-bezier(0.4, 0, 0.2, 1)`: state changes in place (the default of utility CSS).
+    /// `cubic-bezier(0.4, 0, 0.2, 1)`: state changes in place.
     EaseInOut,
     /// CSS keyword `ease-out`: `cubic-bezier(0, 0, 0.58, 1)` (raw keyframe animations).
     CssEaseOut,
@@ -76,7 +76,7 @@ pub enum Easing {
     Emphasized,
     /// CSS keyword `ease-in-out`: `cubic-bezier(0.42, 0, 0.58, 1)` (skeleton sweep).
     CssEaseInOut,
-    /// Tailwind `animate-pulse` curve: `cubic-bezier(0.4, 0, 0.6, 1)`.
+    /// `cubic-bezier(0.4, 0, 0.6, 1)`: the slow pulse of waiting marks.
     Pulse,
     /// Kanban sheet open curve: `cubic-bezier(0.16, 1, 0.3, 1)`.
     SwiftOut,
@@ -236,7 +236,7 @@ pub mod transitions {
     pub const KANBAN_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::SwiftIn);
     /// Determinate progress bar value change.
     pub const PROGRESS: Transition = Transition::new(DURATION_SLOW, Easing::EaseOut);
-    /// Settings view shell enter: 180 ms ease-out (opacity 0 and translateY(8px) to settled).
+    /// Settings view shell enter: 180 ms ease-out, from transparent and 8px down to settled.
     pub const SETTINGS_SHELL: Transition =
         Transition::new(super::SETTINGS_SHELL_DURATION, Easing::CssEaseOut);
     /// Media stage image swap crossfade: 120 ms ease-out.
@@ -289,7 +289,7 @@ pub struct Enter {
     pub scale: f32,
     /// Slide at the start of the enter and the end of the exit, in px.
     pub slide: (f32, f32),
-    /// Slide as a fraction of the element's own width and height (CSS `translateX(100%)`).
+    /// Slide as a fraction of the element's own width and height.
     pub slide_fraction: (f32, f32),
     /// Fixed point of the scale and the slide, as fractions of the element's box.
     pub origin: (f32, f32),

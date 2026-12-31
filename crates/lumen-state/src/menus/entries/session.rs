@@ -52,9 +52,9 @@ impl State {
         Some(rows)
     }
 
-    /// Context menu of a workspace card, in the reference order: status, read/mute, delete,
-    /// details, pin, workflow workbench rows, then the Open in / Copy / lineage submenus.
-    /// The menu of a multi-selection: status, delete and clear for all of it.
+    /// Context menu of a workspace card, in this order: status, read/mute, delete, details, pin,
+    /// workflow workbench rows, then the Open in / Copy / lineage submenus. The menu of a
+    /// multi-selection: status, delete and clear for all of it.
     pub(super) fn selection_menu_entries(&self) -> Vec<MenuEntry> {
         let count = self.workspace_selection_len();
         let status = workspace_status_items("")

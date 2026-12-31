@@ -39,8 +39,8 @@ pub(in crate::view) fn main_pane(
 ) -> El {
     let card_w = (main_w - if inspector_open { 0.0 } else { 6.0 }).max(320.0);
     let card_h = (height - crate::theme_tokens::APP_HEADER_H).max(220.0);
-    // `.app-shell-frame[data-shell-card]` paints `--shell-frame` behind the card: the wedges outside
-    // its rounded corners and the `--shell-card-inset` gap right of it are frame, not canvas.
+    // The shell frame is painted behind the card: the wedges outside its rounded corners and the
+    // gap right of it are frame, not canvas.
     let card_right = if inspector_open { 0.0 } else { 6.0 };
     col()
         .size(Size::Fixed(main_w), Size::Fixed(height))
@@ -56,9 +56,9 @@ pub(in crate::view) fn main_pane(
                 .size(Size::Fixed(main_w), Size::Fixed(card_h))
                 .align(Align::Start)
                 .child(main_card(state, card_w, card_h, inspector_open))
-                // The card's border redrawn above its panes, rounded at the bottom corners
-                // (`[data-shell-card-below-header]::after`): lifted 1px so its top edge is clipped,
-                // and 2px wider while the inspector connects so its right edge is clipped too.
+                // The card's border redrawn above its panes, rounded at the bottom corners: lifted
+                // 1px so its top edge is clipped, and 2px wider while the inspector connects so its
+                // right edge is clipped too.
                 .child(
                     col()
                         .size(Size::Fixed(card_w), Size::Fixed(card_h))
@@ -133,8 +133,8 @@ pub(in crate::view) fn main_card(
         .size(Size::Fixed(card_w), Size::Fixed(card_h))
         .fill(center_surface(state))
         .border(frame_divider(), 1.0)
-        // The card's top edge is the tab strip above it (square here); `data-shell-card-right-connected`
-        // drops the right corners where the inspector's seam meets it.
+        // The card's top edge is the tab strip above it (square here); the right corners go where
+        // the inspector's seam meets the card.
         .radius_corners([
             0.0,
             0.0,
@@ -175,8 +175,8 @@ pub(in crate::view) fn main_card(
     card = card.child(body);
     // The pane body paints over the card's own border: `main_pane()` redraws it above the panes.
     if inspector_open {
-        // main.css:1872 `data-shell-card-right-connected`: no right border where the card meets
-        // the right sidebar's own seam.
+        // No right border where the card meets the right sidebar's own seam: two rules side by side
+        // read as one thick line.
         card = card.child(
             col()
                 .size(Size::Fixed(1.0), Size::Fixed(card_h))

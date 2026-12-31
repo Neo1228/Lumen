@@ -23,11 +23,8 @@ pub(in crate::view) fn composer_offers_stop(state: &State) -> bool {
 
 /// The round send button, which turns into Stop while a turn runs.
 ///
-/// Composer action buttons: `size-8 rounded-full`;
-/// Send is `composer-primary` (`bg-primary text-primary-foreground hover:bg-primary/90`), Stop is
-/// `composer-secondary` (`bg-secondary text-secondary-foreground hover:bg-secondary/80`) with a
-/// `size-3.5 fill-current` square, and a disabled button is `bg-foreground/12 text-muted-foreground`
-/// with no border (measured flat `#373737` on the `#1e1e1e` card).
+/// Both are 32px circles. Send takes the primary fill, Stop the secondary fill with a 14px solid
+/// square, and a disabled button a flat 12% foreground wash with a muted glyph and no border.
 pub(super) fn send_button(state: &State) -> El {
     let send_hovered = is_hovered(state, "ctrl.send");
     let surface = composer_fill();
@@ -76,7 +73,7 @@ pub(super) fn send_button(state: &State) -> El {
         .label(label);
     if !send_disabled {
         button = button.on_press(|s: &mut State| {
-            // `stops = isWorking && !hasDraft`: a typed draft sends while the agent works.
+            // A typed draft sends while the agent works, so Stop shows only with an empty field.
             if s.turn_is_here() && s.composer().draft.trim().is_empty() {
                 s.stop();
             } else {

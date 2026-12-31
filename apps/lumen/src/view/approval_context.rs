@@ -1,6 +1,6 @@
 //! The request's context rows under an approval card's title: what the call does, why it asks
-//! (`Reason:`) and the path it needs (`Needs access to:`), each a wrapped paragraph
-//! (`space-y-1.5` quiet, `space-y-2` full, 14px/20px prose, the path in the mono face).
+//! (`Reason:`) and the path it needs (`Needs access to:`), each a wrapped paragraph (6px apart on a
+//! quiet card, 8px on a full one, 14px/20px prose, the path in the mono face).
 
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;

@@ -1,7 +1,7 @@
-//! The Tasks page (`TaskPage`): header with the source switch, PRs / Issues tabs, the Filters
-//! popover and the query box, a notice for unavailable sources, and the table of pull requests
-//! (reviewers, checks, merge, updated) or issues (assignees, status, updated) with a Start button
-//! that opens a workspace from the item.
+//! The Tasks page: header with the source switch, PRs / Issues tabs, the Filters popover and the
+//! query box, a notice for unavailable sources, and the table of pull requests (reviewers, checks,
+//! merge, updated) or issues (assignees, status, updated) with a Start button that opens a
+//! workspace from the item.
 
 use crate::icons::{self, AppIcon};
 use crate::state::{ForgeTask, QueryState, TaskKind, TaskSourceFilter};

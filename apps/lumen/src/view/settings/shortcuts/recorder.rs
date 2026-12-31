@@ -88,7 +88,7 @@ pub(super) fn recorder(
     )
 }
 
-/// Pill with a short text (`rounded-full border px-2 text-[11px]`), optionally led by an icon.
+/// Pill with a short 11px text, optionally led by an icon.
 pub(super) fn shortcut_pill(text: &str, icon: Option<&'static str>, color: Color) -> El {
     let text_w = crate::view::text::text_width_px_weight(
         text,

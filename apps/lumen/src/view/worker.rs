@@ -43,8 +43,8 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
     } else {
         run.output.as_str()
     };
-    // `NativeChatSubagentSheet`: `rounded-t-[14px] border-t border-chat-composer-border bg-chat-sheet`
-    // (the foreground at 3% over the chat canvas in dark, the canvas itself in light).
+    // The sheet has 14px top corners and the composer's border at its top; its fill is the
+    // foreground at 3% over the chat canvas in dark, the canvas itself in light.
     let sheet_fill = if t().dark {
         crate::theme_tokens::mix(t().foreground, t().chat_canvas, 3.0)
     } else {
@@ -70,7 +70,6 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .gap(0.0)
         .on_press(|_s: &mut State| {})
         .child(worker_sheet_header(state, run, &title_raw, card_w))
-        // `border-b border-border/60`.
         .child(hairline(
             crate::view::theme::wash(t().border, { (f32::from(t().border.a) * 0.6) as u8 }),
             1.0,
@@ -97,12 +96,11 @@ fn run_state_word(state: RunState) -> String {
     }
 }
 
-/// Sheet header: `py-2 pr-2 pl-4`, a `h-6` title row (state dot, title, Stop, close) over a `h-4`
-/// 12px faint state line.
+/// Sheet header: a 24px title row (state dot, title, Stop, close) over a 16px faint state line.
 fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f32) -> El {
     let id = run.id;
     let status_color = run_state_color(run.status);
-    // `sayNativeChatSubagentStateHeading` + the elapsed/tokens tail of `NativeChatSubagentSheetHeader`.
+    // The state in words, then the elapsed time and tokens.
     let state_word = run_state_word(run.status);
     let duration = format_duration(u64::from(run.elapsed()));
     let tokens = format_tokens(run.tokens);

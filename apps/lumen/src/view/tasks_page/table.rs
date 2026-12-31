@@ -156,7 +156,7 @@ pub(super) fn state_label(state: &str) -> String {
     }
 }
 
-/// `PRChecksCell`: a pill with the check outcome.
+/// A pill with the check outcome.
 pub(super) fn checks_cell(task: &ForgeTask, width: f32) -> El {
     let (mut passed, mut failed, mut pending) = (0usize, 0usize, 0usize);
     for part in task.checks.split(", ") {
@@ -212,7 +212,7 @@ pub(super) fn checks_cell(task: &ForgeTask, width: f32) -> El {
     pill(&label, icon, tone, width)
 }
 
-/// `PRMergeCell`: where the pull request stands for merging.
+/// Where the pull request stands for merging.
 pub(super) fn merge_cell(task: &ForgeTask, width: f32) -> El {
     let state = task.state.to_ascii_lowercase();
     let (label, tone) = if state.contains("merge") {

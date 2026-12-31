@@ -41,7 +41,6 @@ pub(in crate::view) fn icon_button(
             Color::TRANSPARENT
         })
         .fade_fill()
-        // `ui/button.tsx:182`: `icon-xs` is `size-6 rounded-md` (radius-md = 8px).
         .radius(RADIUS_MD)
         .center()
         .child(El::icon(
@@ -55,7 +54,7 @@ pub(in crate::view) fn icon_button(
         ))
 }
 
-/// `ui/button.tsx:68,93` ghost hover: `hover:bg-accent dark:hover:bg-accent/50`.
+/// Ghost button hover: the accent fill, at half strength in dark themes.
 pub(in crate::view) fn ghost_hover_fill() -> Color {
     let accent = t().accent;
     if t().dark { wash(accent, 128) } else { accent }
@@ -104,8 +103,8 @@ pub(in crate::view) fn small_button_with_icon(
     width: f32,
 ) -> El {
     let hovered = is_hovered(state, key);
-    // `xs` with a leading glyph: `px-1.5` (6px sides), `gap-1` (4px) and a 12px icon.
-    // Fitted and measured at the medium weight it is painted with.
+    // A leading glyph: 6px sides, a 4px gap and a 12px icon. Fitted and measured at the medium
+    // weight it is painted with.
     let medium = lumen_framework::FontWeight::Medium;
     let room = (width.max(24.0) - ICON_SM - 4.0 - 12.0).max(8.0);
     let mut shown = fit_text(label, FS_SMALL, room, false);
@@ -136,9 +135,8 @@ pub(in crate::view) fn small_button_with_icon(
         )
 }
 
-/// Row action button: `size-6 rounded-md`, a 14px faint glyph,
-/// `hover:bg-accent hover:text-accent-foreground`. Hidden actions keep their slot but are not
-/// keyed, focusable or hit-testable (`can-hover:pointer-events-none can-hover:opacity-0`).
+/// Row action button: 24px, a 14px faint glyph, accent colours on hover. Hidden actions keep their
+/// slot but are not keyed, focusable or hit-testable.
 pub(in crate::view) fn msg_action_button(
     state: &State,
     key: String,
@@ -437,8 +435,8 @@ pub(in crate::view) fn text_button_icon(
         )
 }
 
-/// The 24x24 pointer target around a painted 20x20 chip (the reference's `size-5` button): the
-/// chip keeps the reference look, the hit area keeps the 24px floor.
+/// The 24x24 pointer target around a painted 20x20 chip: the chip stays small, the hit area keeps
+/// the 24px floor.
 pub(in crate::view) fn hit_target(button: El, chip: El) -> El {
     button
         .size(Size::Fixed(24.0), Size::Fixed(24.0))

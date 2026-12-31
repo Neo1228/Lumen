@@ -5,7 +5,7 @@ use super::*;
 /// Which box a wrapped run lives in: the width it wraps to at a chat width.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Lane {
-    /// User bubble text: `max-w-[80%]` minus its padding.
+    /// User bubble text: 80% of the lane minus the bubble's padding.
     Bubble,
     /// Markdown body: the chat width minus the 24 px gutter.
     Prose,

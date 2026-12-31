@@ -2,11 +2,10 @@
 //! enabled skills and MCP prompts filtered by the draft's `/` prefix. Hidden (zero height) unless
 //! the draft starts with `/` and has matching rows.
 //!
-//! Row structure follows the reference picker: the command token (monospace, medium) with its
-//! argument hint on the first line and the description on a second, muted line; skills carry a
-//! leading package glyph. Every text box is sized from the measured width of the string it
-//! paints and every string is fitted to the width that is actually left, so no run is wider than
-//! its box or its row at any window width.
+//! A row has two lines: the command token (monospace, medium) with its argument hint on the first
+//! line and the description on a second, muted line; skills carry a leading package glyph. Every
+//! text box is sized from the measured width of the string it paints and every string is fitted to
+//! the width that is actually left, so no run is wider than its box or its row at any window width.
 
 use crate::state::SlashSuggestionKind;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
@@ -19,17 +18,18 @@ use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_
 use lumen_i18n::Arg;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Row height: `py-1.5` around a 18 px token line, plus a 16 px description line when present.
+/// Row height: a 18 px token line, 6 px above and below, plus a 16 px description line when
+/// present.
 const ROW_H_ONE: f32 = 30.0;
 const ROW_H_TWO: f32 = 46.0;
-/// Reference list cap (`max-h-72`) in px, border and padding included.
+/// Tallest list in px, border and padding included.
 const MAX_H: f32 = 288.0;
-/// Panel padding (`p-1`) and the 1 px border.
+/// Panel padding and the 1 px border.
 const PAD: f32 = SPACE_XS;
 const BORDER: f32 = 1.0;
-/// Group heading height: `pt-1.5` + 16px line + `pb-1`.
+/// Group heading height: 6px, a 16px line, 4px.
 const HEADING_H: f32 = 26.0;
-/// Row side padding (`px-2`) and the gap between glyph and text.
+/// Row side padding and the gap between glyph and text.
 const ROW_PX: f32 = 8.0;
 const ROW_PY: f32 = 6.0;
 const GLYPH: f32 = ICON_MD;
@@ -250,7 +250,7 @@ pub(in crate::view) fn slash_popup(
         Entry::Heading(_) => HEADING_H,
         Entry::Row(index) => heights[*index],
     };
-    // Never taller than the reference cap nor than the room above the composer.
+    // Never taller than the list cap nor than the room above the composer.
     let room = (body_h - composer_h - approval_h - todo_h - GAP).max(ROW_H_ONE);
     let max_inner = (MAX_H.min(room) - (PAD + BORDER) * 2.0).max(ROW_H_ONE);
     let selected_pos = entries

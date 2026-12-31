@@ -20,12 +20,11 @@ use lumen_core::layout::{
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 
-/// Inbox row card: a borderless `rounded-lg` card with
-/// `px-1.5 py-1.5`; a 16px avatar slot and a `gap-0.5` column of title (13px/20px, semibold unread,
-/// medium read, full colour either way) with the age at its end (`text-xs font-medium` at 60%),
-/// a two-line 13px preview at 80%, then an 11px muted context line. Hover paints the sidebar card
-/// wash; read toggle and Clear are the hover action pill that covers the age (`top-1 right-1.5`,
-/// 20px ghost buttons in a `rounded-lg` bordered `p-px` pill).
+/// Inbox row card: borderless, 10px corners, 6px padding; a 16px avatar slot and a column of title
+/// (13px/20px, semibold unread, medium read, full colour either way) with the age at its end (12px
+/// medium at 60%), a two-line 13px preview at 80%, then an 11px muted context line, 2px apart.
+/// Hover paints the sidebar card wash; read toggle and Clear are the hover action pill that covers
+/// the age (4px from the top, 6px from the right, 20px ghost buttons in a bordered pill).
 pub(super) fn inbox_row(
     state: &State,
     index: usize,
@@ -204,7 +203,7 @@ fn inbox_text_column(
 }
 
 /// The hover action pill: always laid out, but its buttons carry no key, focus or press handler
-/// until the row is hovered. `RowAction`s: read/unread, then clear, 20px ghost buttons `gap-0.5` in a `p-px` pill.
+/// until the row is hovered. Read/unread, then clear: 20px ghost buttons 2px apart.
 #[allow(
     clippy::too_many_arguments,
     reason = "each action carries its key and hover state from the row"

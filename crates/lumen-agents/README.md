@@ -27,4 +27,4 @@ Tests use fake CLIs (shell scripts) on a temporary PATH and a temporary home fol
 
 ## Status
 
-Catalog data follows the reference launch modes; only Claude, Codex and Copilot were checked against their published documentation (see the round 29 research note). See [Agent CLIs](../../docs/guide/agent-clis.md) and the [crate map](../../docs/architecture/crates.md).
+Catalog data records how each CLI is launched; only Claude, Codex and Copilot were checked against their published documentation. See [Agent CLIs](../../docs/guide/agent-clis.md) and the [crate map](../../docs/architecture/crates.md).

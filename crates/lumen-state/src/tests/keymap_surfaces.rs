@@ -1,5 +1,5 @@
-//! Keymap rows for the surfaces the reference app binds: scoped chords that share a key, the
-//! sidebar and workspace actions, editor navigation, explorer operations and bot items.
+//! Keymap rows outside the chat: scoped chords that share a key, the sidebar and workspace actions,
+//! editor navigation, explorer operations and bot items.
 
 use super::support::*;
 use crate::*;

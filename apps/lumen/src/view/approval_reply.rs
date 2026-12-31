@@ -1,10 +1,11 @@
-//! The reply footer of an approval or plan card (`NativeChatApprovalReplyFooter`): a hairline,
-//! a one-line field ("Or tell the agent what to do instead…") and the answers, the default last.
-//! With words typed only the decline stays, relabelled "Deny and send", beside a Cancel + Esc.
+//! The reply footer of an approval or plan card: a hairline, a one-line field ("Or tell the agent
+//! what to do instead…") and the answers, the default last. With words typed only the decline
+//! stays, relabelled "Deny and send", beside a Cancel + Esc.
 //!
-//! Geometry: quiet cards `pl-[30px] pr-2 py-1.5`, 24px field line and buttons, gap 8 / 4 / 6;
-//! full cards `px-4 py-2`, 32px field line and buttons, gap 8 / 4 / 8. The answers wrap into
-//! right-aligned rows when the field's 192px minimum and the group do not fit one line.
+//! Geometry: quiet cards inset 30px left, 8px right and 6px above and below, 24px field line and
+//! buttons, gap 8 / 4 / 6; full cards inset 16px at the sides and 8px above and below, 32px field
+//! line and buttons, gap 8 / 4 / 8. The answers wrap into right-aligned rows when the field's 192px
+//! minimum and the group do not fit one line.
 
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::{SPACE_LG, SPACE_SM};
@@ -16,9 +17,9 @@ use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_state::APPROVAL_REPLY_KEY;
 
-/// Minimum width of the field (`min-w-[min(100%,12rem)]`).
+/// Minimum width of the field: less than this shows too few words of a reply.
 const FIELD_MIN_W: f32 = 192.0;
-/// Width of the Enter keycap (`px-1.5` + 12px glyph + 1px borders).
+/// Width of the Enter keycap: a 12px glyph, 6px sides and the 1px borders.
 const HINT_W: f32 = 26.0;
 
 /// How one answer reads.
@@ -110,8 +111,8 @@ fn label_weight(quiet: bool) -> FontWeight {
     }
 }
 
-/// An answer of the footer: `h-6 px-2.5 text-xs font-medium` (quiet) or
-/// `px-4 py-1.5 text-sm font-semibold` (full), the default optionally with the Enter keycap.
+/// An answer of the footer: 24px high with a 12px medium label (quiet) or 32px high with a 14px
+/// semibold label (full), the default optionally with the Enter keycap.
 pub(super) fn answer(
     state: &State,
     key: String,
@@ -161,7 +162,7 @@ fn answer_drawn(
     let size = label_size(quiet);
     let label_w = text_width_px_weight(label, size, label_weight(quiet)).ceil() + 1.0;
     let pad = if quiet { 10.0 } else { 16.0 };
-    // Label, then `ml-1` + `gap-1.5` to the keycap.
+    // The label, then 10px to the keycap.
     let chord_w = if chord.is_empty() {
         0.0
     } else {
@@ -244,7 +245,7 @@ fn answer_drawn(
     Answer { el: button, w }
 }
 
-/// `ButtonKeyHint`: a `rounded border-white/20 px-1.5 py-0.5` chip with a 12px return glyph.
+/// The Enter keycap: a rounded chip with a faint white border and a 12px return glyph.
 fn enter_keycap(ink: Color) -> El {
     row()
         .size(Size::Fixed(HINT_W), Size::Fixed(18.0))

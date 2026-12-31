@@ -21,7 +21,7 @@ const TITLEBAR_SAFE_TOP: f32 = 36.0;
 const PANEL_EDGE_MARGIN: f32 = 8.0;
 const DEFAULT_RIGHT_GAP: f32 = 24.0;
 const DEFAULT_BOTTOM_GAP: f32 = 84.0;
-/// Smallest floating panel: same bounds as the reference floating workspace.
+/// Smallest floating panel.
 pub(crate) const FLOATING_MIN_W: f32 = 420.0;
 pub(crate) const FLOATING_MIN_H: f32 = 280.0;
 /// Default floating panel size.

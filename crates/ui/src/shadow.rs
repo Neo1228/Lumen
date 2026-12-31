@@ -53,7 +53,7 @@ impl ShadowLayer {
 }
 
 /// A stack of up to [`MAX_SHADOW_LAYERS`] box-shadow layers painted under (or inside, for inset
-/// layers) an element's box. Token constructors mirror the reference elevation scale.
+/// layers) an element's box. The constructors below are the elevation scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     layers: [ShadowLayer; MAX_SHADOW_LAYERS],
@@ -110,7 +110,7 @@ impl Shadow {
         self.len == 0
     }
 
-    /// `shadow-xs`: `0 1px 2px 0 rgb(0 0 0 / 0.05)` — outline buttons and embedded cards.
+    /// The smallest lift: outline buttons and embedded cards.
     #[must_use]
     pub fn xs() -> Self {
         Self::one(ShadowLayer::new(
@@ -122,7 +122,7 @@ impl Shadow {
         ))
     }
 
-    /// `shadow-sm`: `0 1px 3px 0 rgb(0 0 0 / 0.10), 0 1px 2px -1px rgb(0 0 0 / 0.10)`.
+    /// Two soft layers: cards that stand off the page.
     #[must_use]
     pub fn sm() -> Self {
         Self::new(&[
@@ -184,7 +184,7 @@ impl Shadow {
         }
     }
 
-    /// The notification elevation (`--notice-shadow`, light or dark).
+    /// The notification elevation, light or dark.
     #[must_use]
     pub fn notice(dark: bool) -> Self {
         if dark {

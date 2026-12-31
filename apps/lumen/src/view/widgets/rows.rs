@@ -12,8 +12,8 @@ use crate::view::theme::{
     muted, sidebar_surface,
 };
 
-/// Sidebar section header: `h-8 mt-2 px-2` row (the sidebar's 4px stack gap plus
-/// 4px of top padding makes the `mt-2`), title `pl-2 text-xs font-semibold text-muted-foreground/80`.
+/// Sidebar section header: a 32px row with 8px above it (the sidebar's 4px stack gap plus 4px of
+/// top padding); the title is 12px semibold in the muted tone at 80%.
 pub(in crate::view) const SECTION_HEADER_H: f32 = 36.0;
 
 pub(in crate::view) fn section_header(title: &str, right: &str) -> El {
@@ -45,11 +45,9 @@ pub(in crate::view) fn section_header(title: &str, right: &str) -> El {
         )
 }
 
-/// Reasoning / tool-run header:
-/// `min-h-6 py-0.5 gap-1.5 rounded-md`, 14px faint glyph, `text-sm leading-relaxed` (13px on a
-/// 21px line, so a 25px row) faint label that turns to the foreground on hover. Only the reasoning
-/// row carries a trailing 14px chevron (`NativeChatReasoningChevron`): hidden until hover, always
-/// shown and rotated 90deg while open.
+/// Reasoning / tool-run header: 6px gaps, 14px faint glyph, a 13px faint label on a 21px line (a
+/// 25px row) that turns to the foreground on hover. Only the reasoning row carries a trailing 14px
+/// chevron: hidden until hover, always shown and rotated 90deg while open.
 pub(in crate::view) const META_TOGGLE_H: f32 = 25.0;
 
 pub(in crate::view) fn meta_toggle(

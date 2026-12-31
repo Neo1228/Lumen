@@ -15,7 +15,7 @@ pub struct McpCatalogEntry {
     pub needs_custom: bool,
 }
 
-/// Built-in MCP server catalog (reference `MCP_SERVER_CATALOG`).
+/// Built-in MCP server catalog.
 pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "github",

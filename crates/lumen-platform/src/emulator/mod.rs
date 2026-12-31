@@ -15,10 +15,10 @@
 //! | `logcat` | yes | no |
 //! | `exec` | `adb shell` | allow-listed `simctl` verbs |
 //!
-//! `simctl` has no touch or keyboard injection (Apple ships none; the reference app drives iOS input
-//! through a separate helper), so the iOS rows marked "no" fail with `emulator_unsupported` and say
-//! why instead of pretending to work. There is no embedded video stream either: a stream needs the
-//! scrcpy server on Android and a framebuffer helper on iOS, neither of which is a plain tool call.
+//! `simctl` has no touch or keyboard injection (Apple ships none), so the iOS rows marked "no" fail
+//! with `emulator_unsupported` and say why instead of pretending to work. There is no embedded
+//! video stream either: a stream needs the scrcpy server on Android and a framebuffer helper on
+//! iOS, neither of which is a plain tool call.
 
 mod android;
 mod ios;

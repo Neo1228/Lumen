@@ -7,16 +7,16 @@ use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::theme::Elevation;
 use crate::view::widgets::menu::MenuItem;
 
-/// Jump palette dialog (`worktree-jump-palette-surface.tsx`): a 900px surface with a bordered
-/// 58px search field inset 12px that carries the Filter pill, uppercase section labels, 48px rows
-/// (status dot, bold name, age and branch, project chip) and a keycap footer.
+/// Jump palette dialog: a 900px surface with a bordered 58px search field inset 12px that carries
+/// the Filter pill, uppercase section labels, 48px rows (status dot, bold name, age and branch,
+/// project chip) and a keycap footer.
 pub(super) const JUMP_W: f32 = 900.0;
 
 pub(super) const JUMP_TOP_FRAC: f32 = 0.10;
 
 pub(super) const JUMP_TOP_MAX: f32 = 65.0;
 
-/// `ml-3 mt-3` plus the 1px border folded into the inset.
+/// 12px with the 1px border folded into the inset.
 pub(super) const JUMP_INSET: f32 = 13.0;
 
 pub(super) const JUMP_FIELD_H: f32 = 58.0;
@@ -188,7 +188,7 @@ pub(super) fn jump_open_row(state: &State, dialog_w: f32, outer_h: f32) -> (El, 
     (panel, panel_h)
 }
 
-/// The bordered search field (`rounded-lg border bg-muted/28`, 58px) with its Filter pill.
+/// The bordered 58px search field with its Filter pill.
 pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -> El {
     let query_value = state.picker().query;
     let preedit = state.picker().preedit;
@@ -262,7 +262,6 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(JUMP_FIELD_H))
         .radius(RADIUS_LG)
-        // `bg-muted/28 border-border/55`.
         .fill(fg_u8(ALPHA_ROW_HOVER))
         .border(over(fg_u8(ALPHA_FAINT), t().dialog_surface), 1.0)
         .padding(Edges::xy(SPACE_XL_PLUS, 0.0))
@@ -290,8 +289,8 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
         )
 }
 
-/// The active filter as a chip under the field (`PaletteFilterChips`, shown only while a filter
-/// narrows the list); pressing it clears the filter.
+/// The active filter as a chip under the field, shown only while a filter narrows the list;
+/// pressing it clears the filter.
 pub(super) fn jump_filter_chips(state: &State) -> El {
     let filter = state.picker().jump_filter;
     let label = jump_filter_label(filter);
@@ -323,7 +322,7 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
         )
 }
 
-/// `Enter Open  Esc Close  ↑↓ Move  Tab Filter` (`text-[10px]`, `px-[25px]`).
+/// `Enter Open  Esc Close  ↑↓ Move  Tab Filter` in 10px, inset 25px.
 pub(super) fn jump_footer() -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - 1.0))

@@ -24,8 +24,8 @@ pub(super) static PANES: &[ActionDef] = &[
 ];
 
 pub(super) static NAVIGATION: &[ActionDef] = &[
-    // Browser. The reference defaults Mod+[ / Mod+] / Alt+Left / Alt+Right / Mod+R / Mod+F
-    // are taken here by tab, history, rename and find actions, so these start unbound.
+    // Browser. Mod+[ / Mod+] / Alt+Left / Alt+Right / Mod+R / Mod+F are taken by tab, history,
+    // rename and find actions, so these start unbound.
     bindable("browser.back", "Go Back in Browser", Browser, &[], &[]).scope(Scope::Browser),
     bindable(
         "browser.forward",

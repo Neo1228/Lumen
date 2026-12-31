@@ -1,5 +1,5 @@
-//! The new-tab popover under the tab strip's plus button: a row of create icons, a filter field
-//! and the agent launch rows with model submenus, matching the reference `TabBarNewTabMenu`.
+//! The new-tab popover under the tab strip's plus button: a row of create icons, a filter field and
+//! the agent launch rows with model submenus.
 
 use crate::icons::{self, AppIcon};
 use crate::state::{NewTabAction, NewTabRow, NewTabRowKind};
@@ -153,8 +153,7 @@ fn row_glyph(row: &NewTabRow) -> El {
     }
 }
 
-/// Shortcut text of an agent row: the first installed agent mirrors the reference's
-/// `⌘⌥T` shortcut hint on the first launch row.
+/// Shortcut text of an agent row: the first installed agent shows the chord that starts it.
 fn agent_shortcut(state: &State, row: &NewTabRow) -> String {
     if row.kind != NewTabRowKind::Agent {
         return String::new();
@@ -305,7 +304,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         .radius(CORNER)
         .size(Size::Fixed(PANEL_W), Size::Fixed(panel_h))
         .absolute(left, top);
-    // Icon row: p-1 top/side, 28px icons, then 6px before the separator.
+    // Icon row: 4px at the top and sides, 28px icons, then 6px before the separator.
     let icon_top = top + 1.0 + PANEL_PAD;
     panel = panel.child(
         row()

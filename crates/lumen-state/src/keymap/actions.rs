@@ -178,7 +178,7 @@ impl State {
             "terminal.splitDown" => self.execute_palette_command("split_vertical"),
             "editor.gotoSymbol" => self.open_go_to_symbol(),
             "editor.split" => self.toggle_split_editor(),
-            // SetPanesC43: reference actions mapped to existing features.
+            // Session and pane navigation.
             "worktree.navigateUp" => self.step_session(-1),
             "worktree.navigateDown" => self.step_session(1),
             "workspace.openBoard" => self.open_board(),
@@ -186,7 +186,7 @@ impl State {
             "view.plugins" => self.show_settings_pane(crate::SettingsPane::Plugins),
             "sidebar.explorer.toggle" => self.show_files(),
             "sidebar.ports.toggle" => self.toggle_ports_panel(),
-            // The reference's collapse-all: fold every project group, or unfold them all.
+            // Fold every project group, or unfold them all.
             "sidebar.projects.toggleCollapse" => self.toggle_all_workspace_groups(),
             "terminal.toggleNativeChat" => self.toggle_terminal(),
             "tab.closeAll" => {

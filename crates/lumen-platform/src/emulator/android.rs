@@ -47,9 +47,8 @@ fn default_root(env: &SdkEnv<'_>) -> PathBuf {
     }
 }
 
-/// Find `adb` (and the `emulator`) the way the reference app does: `ANDROID_HOME`,
-/// `ANDROID_SDK_ROOT`, the platform's default SDK folder, then `PATH`. A full SDK wins over a
-/// root that only has `adb`.
+/// Find `adb` (and the `emulator`) in the usual places: `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the
+/// platform's default SDK folder, then `PATH`. A full SDK wins over a root that only has `adb`.
 pub(super) fn discover_sdk(env: &SdkEnv<'_>) -> Option<Sdk> {
     let mut roots: Vec<PathBuf> = ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
         .iter()

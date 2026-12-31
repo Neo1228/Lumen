@@ -1,7 +1,6 @@
-//! The new-workspace dialog: a stacked-label form (`NewWorkspaceComposerCard`). Project select,
-//! `Create from` source tabs over the name or issue/PR field, the prompt, then a collapsible
-//! `Advanced` list of property rows (branch, base branch, run setup, `More options`) and a footer
-//! with Cancel and Create.
+//! The new-workspace dialog: a stacked-label form. Project select, `Create from` source tabs over
+//! the name or issue/PR field, the prompt, then a collapsible `Advanced` list of property rows
+//! (branch, base branch, run setup, `More options`) and a footer with Cancel and Create.
 
 use crate::icons::{self, AppIcon};
 use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab, WorkspaceAgent};
@@ -43,9 +42,9 @@ const SLIDERS: &str = include_str!("../../../../../assets/icons/settings-2.svg")
 const LINK: &str = include_str!("../../../../../assets/icons/link.svg");
 const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
 
-/// `h-9` input and select.
+/// Input and select.
 const FIELD_H: f32 = 36.0;
-/// Input text (`md:text-sm`).
+/// Input text.
 const INPUT_FS: f32 = 14.0;
 /// Property key column of the Advanced rows.
 const KEY_W: f32 = 107.0;
@@ -93,7 +92,7 @@ impl Stack {
 }
 
 pub(in crate::view) fn wash() -> Color {
-    // `dark:bg-input/30`.
+    // A faint wash of the input colour marks the field in dark themes.
     if t().dark {
         let input = t().input;
         crate::view::theme::wash(input, (f32::from(input.a) * 0.3).round() as u8)
@@ -123,7 +122,7 @@ fn label_row_with(label: &str, optional: bool, height: f32, trailing: Option<El>
     line
 }
 
-/// `size-5` ghost icon button at the end of a label line.
+/// A 20px ghost icon button at the end of a label line.
 fn icon_button(
     state: &State,
     key: &str,
@@ -140,7 +139,7 @@ fn icon_button(
     )
 }
 
-/// A 36px input or select shell: `rounded-md border border-input dark:bg-input/30`.
+/// A 36px input or select shell with the input border.
 fn control(key: &str, label: &str, focused: bool, press: impl Fn(&mut State) + 'static) -> El {
     let field = crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())

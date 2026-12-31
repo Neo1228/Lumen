@@ -15,8 +15,9 @@ pub(super) fn terminal_toolbar(
     rename: Option<&RenameView>,
     card_w: f32,
 ) -> El {
-    // The program's own title (`OSC 2`: the shell's cwd, vim's file) beats the generic name;
-    // a split pane without a custom title names its workspace folder like the reference header.
+    // The program's own title (`OSC 2`: the shell's cwd, vim's file) beats the generic name; a
+    // split pane without a custom title names its workspace folder, so that two panes can be told
+    // apart.
     let fallback = if embedded {
         state
             .cwd()

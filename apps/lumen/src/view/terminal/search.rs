@@ -6,7 +6,7 @@ use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 pub(super) const SEARCH_W: f32 = 340.0;
 
-/// Query text size in the find card (`text-sm`).
+/// Query text size in the find card.
 pub(super) const SEARCH_TEXT: f32 = 14.0;
 
 /// Lucide `case-sensitive` and `regex`, the find bar's option toggles.

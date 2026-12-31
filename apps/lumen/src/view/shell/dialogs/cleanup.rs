@@ -12,12 +12,12 @@ pub(super) const CLEANUP_W: f32 = 640.0;
 
 pub(super) const CLEANUP_ROW_H: f32 = 52.0;
 
-/// `Review workspaces`: 720px tall like the reference's panel dialog, header `px-4 py-3`.
+/// `Review workspaces`: 720px tall, header padded 16px by 12px.
 pub(super) const CLEANUP_PANEL_H: f32 = 720.0;
 
 pub(super) const CLEANUP_HEADER_H: f32 = 52.0;
 
-/// `px-4 pb-2` pill row of 28px pills and the 28px search row under it (`h-7`).
+/// A row of 28px pills, 16px sides and 8px below, and the 28px search row under it.
 pub(super) const CLEANUP_PILLS_H: f32 = 44.0;
 
 pub(super) const CLEANUP_SEARCH_H: f32 = 36.0;
@@ -409,7 +409,6 @@ pub(super) fn cleanup_review_panel(
         .gap(0.0)
         .child(header)
         .child(hairline(
-            // `border-b border-border/60`.
             wash(t().border, (f32::from(t().border.a) * 0.6).round() as u8),
             1.0,
         ))

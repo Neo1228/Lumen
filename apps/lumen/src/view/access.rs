@@ -3,7 +3,7 @@
 //! * [`focus_request`]: a keyboard-driven menu or picker moves real focus onto its active row, so
 //!   a screen reader announces it; closing the overlay hands focus back to the invoker (the
 //!   runtime saves and restores focus per layer). The request is made only after a key press:
-//!   a pointer hover also moves the active row, and Radix does not draw a focus ring there.
+//!   a pointer hover also moves the active row, and a focus ring there would only be noise.
 //! * [`wants_ime`] / [`ime_cursor_area`]: the candidate window follows the composer, search and
 //!   picker caret (those fields are painted by the app, not `El::text_input`).
 
@@ -199,15 +199,17 @@ pub(crate) fn wants_ime(state: &State) -> bool {
     }
 }
 
-/// Quick Open dialog geometry (`pickers/mod.rs`: `w-[660px] max-w-[90vw] top-[20%]`, panel
-/// offset `top - 6`, 45px header with `px-3 gap-2`, 13px search glyph and 14px caret).
+/// Quick Open dialog geometry (`pickers/mod.rs`): 660px wide, at most 90% of the window, its top at
+/// 20% less a 6px offset; a 45px header with 12px sides and 8px gaps, 13px search glyph and 14px
+/// caret.
 const QUICK_DIALOG_W: f32 = 660.0;
 const QUICK_PAD_X: f32 = 12.0;
 const QUICK_ICON: f32 = ICON_SM_PLUS;
 const QUICK_GAP: f32 = 8.0;
 
-/// Jump palette geometry (`pickers/mod.rs`: `w-[900px] max-w-[96vw]`, top `10%` capped at 65,
-/// 13px inset, 58px search field with `px-3.5 gap-2.5`, 16px glyph and 20px caret).
+/// Jump palette geometry (`pickers/mod.rs`): 900px wide, at most 96% of the window, its top at 10%
+/// capped at 65px; 13px inset, 58px search field with 14px sides and 10px gaps, 16px glyph and 20px
+/// caret.
 const JUMP_DIALOG_W: f32 = 900.0;
 const JUMP_TOP_FRAC: f32 = 0.10;
 const JUMP_TOP_MAX: f32 = 65.0;

@@ -1,5 +1,5 @@
-//! Motion effects: skeleton sweep, Tailwind pulse curve, keyframed flashes, collapsible height
-//! reveal, and transforms composed with enter motion (shimmer band inside an entering element).
+//! Motion effects: skeleton sweep, pulse curve, keyframed flashes, collapsible height reveal, and
+//! transforms composed with enter motion (shimmer band inside an entering element).
 
 #![allow(clippy::unwrap_used, reason = "tests unwrap")]
 
@@ -44,7 +44,7 @@ fn sweep_strip_edges_land_on_device_pixels() {
     }
 }
 
-// ---- Tailwind animate-pulse ----
+// ---- pulse ----
 
 // ---- worker dock dot wave ----
 

@@ -272,7 +272,8 @@ impl State {
         self.frame.hover(key);
     }
 
-    /// True once the pointer rested on dock seam `key` for 200ms (reference gutter delay).
+    /// True once the pointer rested on dock seam `key` for 200ms, so that a pointer passing over it
+    /// does not light it up.
     #[must_use]
     pub fn seam_hot(&self, key: &str) -> bool {
         self.frame.seam_hot(key)

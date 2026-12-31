@@ -2,9 +2,9 @@
 
 use super::*;
 
-/// What the pending approval asks about. A tool call's prompt reads as a quiet transcript row;
-/// plan reviews, sign-ins and prompts read off a terminal keep the full card with their own title
-/// and answers (`NativeChatApprovalCard.tsx:93-110`, `en.json` `plan.*` / `urlRequest.*`).
+/// What the pending approval asks about. A tool call's prompt reads as a quiet transcript row; plan
+/// reviews, sign-ins and prompts read off a terminal keep the full card with their own title and
+/// answers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in super::super) enum ApprovalKind {
     Tool,

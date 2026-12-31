@@ -2,9 +2,9 @@
 
 use crate::view::prelude::*;
 
-/// A dashed rectangle outline built from absolute 1px/2px edge segments. Used where the
-/// reference asks for `border-dashed` (empty shortcut state, folder-drop target ring) without a
-/// dashed SDF border primitive.
+/// A dashed rectangle outline built from absolute 1px/2px edge segments, because the renderer has
+/// no dashed border primitive. Marks an empty place that can be filled (empty shortcut state,
+/// folder-drop target ring).
 pub(in crate::view) fn dashed_outline(
     width: f32,
     height: f32,

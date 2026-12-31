@@ -73,20 +73,20 @@ fn card_width(chat_w: f32) -> f32 {
     (chat_w - 32.0).max(80.0)
 }
 
-/// Plan body `max-h-72`.
+/// Tallest plan body before it is cut.
 const PLAN_BODY_MAX_H: f32 = 288.0;
-/// Card `border p-3 px-4`: content sits 17px from the sides.
+/// Content sits 17px from the card's sides: 16px padding and the 1px border.
 const PLAN_SIDE: f32 = 17.0;
 
-/// The plan rendered as the chat's Markdown (`variant="document"`, `text-sm`), cut at the body's
-/// `max-h-72` with a trailing "more lines" note. Returns the rows and their total height.
+/// The plan rendered as the chat's Markdown at 14px, cut at the body's 288px with a trailing "more
+/// lines" note. Returns the rows and their total height.
 fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>, bool) {
     let blocks = crate::markdown::parse_blocks(markdown);
     let items = build_markdown_items(
         state,
         &blocks,
         (chat_w - 2.0 * PLAN_SIDE).max(80.0),
-        // `text-sm`: the headings follow at 18, 16 and 15 px.
+        // 14px body: the headings follow at 18, 16 and 15 px.
         14.0,
         fg_body(),
     );
@@ -151,7 +151,7 @@ pub(super) fn plan_metrics(
     footer_h: f32,
 ) -> AgentCardMetrics {
     let (body_h, _, _) = plan_view(state, markdown, chat_w);
-    // border + pt-3 + header 24 + gap 8 + body + pb-3 + footer + border.
+    // Border, 12px above, header 24, gap 8, body, 12px below, footer, border.
     let card_h = 1.0 + 12.0 + 24.0 + 8.0 + body_h + 12.0 + footer_h + 1.0;
     let mut announce: Vec<String> = plan_lines(markdown, card_width(chat_w))
         .into_iter()
@@ -161,8 +161,8 @@ pub(super) fn plan_metrics(
     AgentCardMetrics { card_h, announce }
 }
 
-/// Question card geometry (`NativeChatQuestionCard`): a tinted header bar, option rows, the typed
-/// answer row and a footer with the buttons.
+/// Question card geometry: a tinted header bar, option rows, the typed answer row and a footer with
+/// the buttons.
 const Q_HEAD_PAD: f32 = SPACE_MD;
 
 /// The question header band: its lines, set 2 px down so that the first one shares the centre
@@ -222,8 +222,9 @@ fn q_lines(
     lines
 }
 
-/// Preview box under a picked option: `-mt-2 mr-3 mb-2.5 ml-11 max-h-56`, `px-2.5 py-2`, 12px
-/// mono on a 16px line. Returns the wrapped lines and the box height (0 without a preview).
+/// Preview box under a picked option: indented 44px to the label, 12px from the right edge, at most
+/// 224px tall, padded 10px by 8px, 12px mono on a 16px line. Returns the wrapped lines and the box
+/// height (0 without a preview).
 fn q_preview_lines(
     question: &AgentQuestion,
     index: usize,
@@ -253,7 +254,7 @@ fn q_preview_h(lines: &[String]) -> f32 {
     if lines.is_empty() {
         0.0
     } else {
-        // `-mt-2` pulls it up 8px, `mb-2.5` leaves 10 below, `py-2` pads 16 around the lines.
+        // 16 px of padding around the lines and 10 below the box, which is pulled up by 8.
         lines.len() as f32 * 16.0 + 16.0 + 10.0 - 8.0
     }
 }
@@ -351,9 +352,9 @@ fn split_recommended(label: &str) -> (&str, bool) {
     }
 }
 
-/// One numbered option row (`NativeChatQuestionOption`): a `size-5.5` badge (a check once picked),
-/// the label with an optional Recommended pill, the description and, while a preview option is
-/// picked, its preview box. Picked rows fill with `accent` and a 1.5px inset ring.
+/// One numbered option row: a 22px badge (a check once picked), the label with an optional
+/// Recommended pill, the description and, while a preview option is picked, its preview box. Picked
+/// rows fill with `accent` and a 1.5px inset ring.
 fn option_row(
     state: &State,
     id: u64,
@@ -448,7 +449,7 @@ fn option_row(
         ));
     }
     let lines = q_preview_lines(question, o_index, selected, width);
-    // With a preview the box is pulled up 8px (`-mt-2`): the row ends 8px early.
+    // With a preview the box is pulled up 8px: the row ends 8px early.
     let (button_h, pad_bottom) = if lines.is_empty() {
         (height, 10.0)
     } else {
@@ -668,8 +669,8 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     card.child(buttons)
 }
 
-/// The plan-review card (`NativeChatApprovalCard` full layout): header with the cancel button, the
-/// plan as Markdown and the reply footer (field, Keep planning, Approve plan).
+/// The full-size plan-review card: header with the cancel button, the plan as Markdown and the
+/// reply footer (field, Keep planning, Approve plan).
 pub(super) fn plan_card(
     card: El,
     state: &State,

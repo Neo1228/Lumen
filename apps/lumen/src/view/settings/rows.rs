@@ -107,7 +107,7 @@ pub(in crate::view) struct SettingsCols {
     pub(in crate::view) content_w: f32,
     #[allow(dead_code, reason = "kept for panes that size their own label column")]
     pub(in crate::view) label_w: f32,
-    /// `size="sm"` segmented control (`px-2.5 py-0.5 text-xs`).
+    /// Small segmented control: 12px labels, 10px sides.
     pub(in crate::view) small: bool,
 }
 
@@ -116,7 +116,7 @@ fn pad_y() -> f32 {
     SettingsCtx::current().pad_y()
 }
 
-/// Shortest row: one without a description sits on a single line (`py-2`).
+/// Shortest row: one without a description sits on a single line.
 fn single_line_h() -> f32 {
     ROW_MIN_H_PX
 }
@@ -185,7 +185,7 @@ pub(in crate::view) fn label_block(
 /// Flex base width of the label column (`basis-32`): below this the wrapping flex row moves the
 /// control under the label.
 const MIN_LABEL_W_PX: f32 = 128.0;
-/// Gap between the label column and the control (`gap-x-4`).
+/// Gap between the label column and the control.
 const LABEL_CONTROL_GAP_PX: f32 = 16.0;
 
 /// The shared row frame: a wrapping label (title over its description) at the left and a control
@@ -231,7 +231,7 @@ pub(in crate::view) fn settings_control_row(
         .child(control)
 }
 
-/// A row the reference wraps in an extra `py-2` (its content stays centred): `dy` taller.
+/// A row that needs more air (its content stays centred): `dy` taller.
 pub(in crate::view) fn taller(mut row_el: El, dy: f32) -> El {
     if let Size::Fixed(h) = row_el.style.height {
         row_el.style.height = Size::Fixed(h + dy);
@@ -386,15 +386,15 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
         .map(|&(label, ..)| label.to_owned())
         .or_else(|| options.first().map(|&(label, ..)| label.to_owned()))
         .unwrap_or_default();
-    // Like the reference select trigger (`w-fit`), the box follows the current value.
+    // The box follows the current value.
     let selected_w = text_width_px_weight(
         &selected_label,
         FS_TITLE,
         lumen_framework::FontWeight::Medium,
     );
     let max_w = (cols.content_w - 8.0).max(select::TRIGGER_CHROME_W + 12.0);
-    // The reference's searchable selects (themes, language) are `min-w-[220px]`; the plain
-    // value-sized settings triggers are `min-w-32` (128px).
+    // Searchable selects (themes, language) are at least 220px wide, the plain value-sized triggers
+    // at least 128px.
     let floor = if matches!(select_id, "colour-theme" | "language") {
         220.0
     } else {
@@ -482,7 +482,7 @@ pub(in crate::view) fn settings_switch_row(
     let (title, description) = (tr(title), tr(description));
     let control = switch_control(state, key, &title, on, action)
         .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
-    // The reference's switch sits in a 25px line box, 2.5px above the row's centre.
+    // The switch sits in a 25px line box, 2.5px above the row's centre, level with the label.
     let control = col()
         .size(Size::Fixed(36.0), Size::Fixed(25.0))
         .child(control);
@@ -627,8 +627,8 @@ pub(in crate::view) fn settings_label_col(
         )
 }
 
-/// A standard Settings row with a 14px medium label over a wrapping 12.5px muted description
-/// (`SettingsRow`, `main.css:4326-4376`) and no control.
+/// A standard Settings row with a 14px medium label over a wrapping 12.5px muted description and no
+/// control.
 pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El {
     let description = tr(&description);
     let (block, label_height) = label_block(&tr(title), &description, content_w(), true);
@@ -656,8 +656,7 @@ pub(in crate::view) fn settings_group_marker(title: &str) -> El {
         .size(Size::Grow(1.0), Size::Fixed(0.0))
 }
 
-/// [`settings_group_marker`] with a one-line description under the heading (`text-settings-detail`
-/// `text-muted-foreground`, `space-y-1` below the heading).
+/// [`settings_group_marker`] with a one-line muted description under the heading.
 pub(in crate::view) fn settings_group_marker_desc(title: &str, description: &str) -> El {
     let source = lumen_i18n::lookup(title).map_or(title, |message| message.source);
     let key = format!("{SETTINGS_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
@@ -668,18 +667,17 @@ pub(in crate::view) fn settings_group_marker_desc(title: &str, description: &str
 /// them (rows that are already bordered cards, such as the how-to starter buttons).
 pub(in crate::view) const SETTINGS_BARE_GROUP_MARKER: &str = "__settings_bare_group:";
 
-/// Like [`settings_group_marker_desc`], but the rows that follow sit directly under the heading
-/// and its description, 12px below (`space-y-3`), without a group card.
+/// Like [`settings_group_marker_desc`], but the rows that follow sit directly under the heading and
+/// its description, 12px below, without a group card.
 pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description: &str) -> El {
     let source = lumen_i18n::lookup(title).map_or(title, |message| message.source);
     let key = format!("{SETTINGS_BARE_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
     row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
 }
 
-/// Wrap each run of settings rows under a marker in a group card: a `text-settings-heading font-semibold` title (15px on a 21px line), `space-y-3`
-/// (12px), then a `rounded-xl border border-border bg-card px-5` card whose rows are split by
-/// `border-t border-border`. `shadow-xs` is drawn behind the card by `widgets::shadow_card`. Groups sit
-/// 40px apart (`SettingsSection.tsx:163` `gap-10`).
+/// Wrap each run of settings rows under a marker in a group card: a semibold title (15px on a 21px
+/// line), 12px, then a bordered card with 20px sides whose rows are split by hairlines. The shadow
+/// is drawn behind the card by `widgets::shadow_card`. Groups sit 40px apart.
 pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_prefix: &str) -> El {
     let children = std::mem::take(&mut page.children);
     let mut out: Vec<El> = Vec::new();
@@ -729,9 +727,8 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             let mut row_el = row_el;
             if let Size::Fixed(h) = row_el.style.height {
                 if index == 0 && h > 50.0 {
-                    // The reference's group body is `-mt-px` with a `border-t` on every row, so
-                    // the first row's rule is hidden under the card border and the row is 1px
-                    // shorter above its content.
+                    // Every row has a rule above it. The first row's rule is hidden under the card
+                    // border, so that row is 1px shorter above its content.
                     card_h += h - 1.0;
                     row_el = col()
                         .size(Size::Grow(1.0), Size::Fixed(h - 1.0))

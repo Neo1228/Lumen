@@ -412,7 +412,7 @@ fn plugin_rows(
     rows
 }
 
-/// An outline button made of `parts` (icons and a label) with `px-2.5` padding and 6px gaps.
+/// An outline button made of `parts` (icons and a label) with 10px side padding and 6px gaps.
 fn icon_outline_button(
     state: &State,
     key: String,
@@ -566,7 +566,7 @@ pub(in crate::view) fn projects_rows(state: &State, content_w: f32, kp: &str) ->
     anchor_first_row(state, kp, "projects", rows)
 }
 
-/// A 44px list row with its trailing controls (`gap-1.5`, 20px side inset).
+/// A 44px list row with its trailing controls (6px gaps, 20px side inset).
 fn extension_row() -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))

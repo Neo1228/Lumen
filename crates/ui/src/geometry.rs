@@ -331,8 +331,7 @@ pub mod motion {
         damping: 46.0,
     };
 
-    /// A switch thumb: critically damped, at rest in about 150 ms (the reference's 150 ms
-    /// `transition-transform`), with no overshoot.
+    /// A switch thumb: critically damped, at rest in about 150 ms, with no overshoot.
     pub const SWITCH: Motion = Motion {
         stiffness: 1600.0,
         damping: 80.0,

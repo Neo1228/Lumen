@@ -12,7 +12,7 @@ use crate::view::widgets::is_hovered;
 pub(in crate::view) use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
 
-/// Body line height as a multiple of the body font size (`leading-relaxed` 1.5).
+/// Body line height as a multiple of the body font size.
 pub(super) const BODY_LINE_HEIGHT_RATIO: f32 = 1.5;
 /// Prose lane inset from the message width and its minimum width (px).
 pub(super) const LANE_INSET_PX: f32 = 24.0;
@@ -20,11 +20,11 @@ pub(super) const LANE_MIN_W_PX: f32 = 60.0;
 /// Horizontal reserve for a block's border when fitting its content width.
 pub(super) const BLOCK_BORDER_INSET_PX: f32 = 2.0;
 
-/// Bottom margin after every markdown block (`mb-2.5`, NativeChatMarkdown.tsx).
+/// Bottom margin after every markdown block.
 pub(super) const BLOCK_MARGIN_PX: f32 = 10.0;
-/// Heading vertical spacing (`mt-5 mb-2.5`, NativeChatMarkdown.tsx:163).
+/// Space a heading adds above itself, on top of the previous block's margin.
 pub(super) const HEADING_MARGIN_PX: f32 = 10.0;
-/// Heading scale and `leading-tight` (native-chat-markdown.css:15-25).
+/// Heading scale (18 / 16 / 15 px at 14 px body) and its tight line height.
 pub(super) const HEADING_H1_EM: f32 = 1.2857143;
 pub(super) const HEADING_H2_EM: f32 = 1.1428571;
 pub(super) const HEADING_H3_EM: f32 = 1.0714286;
@@ -32,13 +32,13 @@ pub(super) const HEADING_LINE_HEIGHT_RATIO: f32 = 1.25;
 /// Heading wraps slightly narrower than the lane (`max-w` 88%).
 pub(super) const HEADING_WIDTH_RATIO: f32 = 0.88;
 
-/// Bullet / number marker lane and `gap-2` before the item text (NativeChatMarkdown.tsx).
+/// Bullet / number marker lane and the gap before the item text.
 pub(super) const LIST_MARKER_W_PX: f32 = 12.0;
 pub(super) const LIST_MARKER_GAP_PX: f32 = SPACE_MD;
-/// `space-y-0.75` between list items (NativeChatMarkdown.tsx:190).
+/// Gap between list items: tighter than the space between blocks, so that a list reads as one.
 pub(super) const LIST_ITEM_GAP_PX: f32 = 3.0;
 
-/// Quote `my-3 border-s-2 ps-3` (comment-markdown-element-renderers.tsx:321).
+/// Quote margins, rule and text inset.
 pub(super) const QUOTE_MARGIN_PX: f32 = 12.0;
 /// Text starts 14px right of the quote edge (2px border + 12px padding).
 pub(super) const QUOTE_TEXT_INSET_PX: f32 = 14.0;
@@ -48,14 +48,15 @@ pub(super) const QUOTE_BAR_RADIUS_PX: f32 = 1.0;
 pub(super) const QUOTE_PAD_Y_PX: f32 = 0.0;
 pub(super) const QUOTE_VERTICAL_INSET_PX: f32 = 0.0;
 
-/// Fenced code block geometry (NativeChatCodeBlock.tsx:62-129).
+/// Fenced code block geometry.
 pub(super) const CODE_FONT_PX: f32 = 12.0;
 pub(super) const CODE_ROW_H_PX: f32 = 16.0;
 pub(super) const CODE_HEADER_H_PX: f32 = 30.0;
 pub(super) const CODE_BORDER_PX: f32 = 1.0;
 /// Floating actions column of an untagged block (`mr-17` = 68px).
 pub(super) const CODE_FLOATING_ACTIONS_W_PX: f32 = 68.0;
-/// `<pre>` insets: `px-3.5 pt-0.5 pb-3` under a header, `p-3 pr-1.5` without one.
+/// Code insets: 14px sides, 2px above and 12px below under a header; 12px (6px at the right)
+/// without one.
 pub(super) const CODE_PAD_X_PX: f32 = 14.0;
 pub(super) const CODE_PAD_TOP_PX: f32 = SPACE_2XS;
 pub(super) const CODE_PAD_BOTTOM_PX: f32 = SPACE_XL;
@@ -63,7 +64,7 @@ pub(super) const CODE_PAD_START_PX: f32 = SPACE_XL;
 pub(super) const CODE_PAD_END_PX: f32 = SPACE_SM;
 /// Minimum width of a code block or scrolled row.
 pub(super) const CODE_MIN_W_PX: f32 = 40.0;
-/// `my-3` margin collapse with the previous block.
+/// Margin above a code block; it collapses with the previous block's.
 pub(super) const CODE_MARGIN_PX: f32 = 12.0;
 /// Header action buttons: two 24px boxes with a 2px gap, inset 6px (`top-1.5 right-1.5`).
 pub(super) const CODE_ACTION_BTN_PX: f32 = 28.0;
@@ -73,7 +74,7 @@ pub(super) const CODE_ACTION_INSET_PX: f32 = 6.0;
 pub(super) const CODE_ACTION_ICON_PX: f32 = ICON_LG;
 /// Overflow test slack (px).
 pub(super) const CODE_OVERFLOW_EPS_PX: f32 = 0.5;
-/// Header row `h-7.5 px-3 gap-2` (`NativeChatCodeBlock.tsx`).
+/// Header row of a code block: 30px high, 12px sides, 8px gap.
 pub(super) const CODE_HEADER_PAD_X_PX: f32 = SPACE_XL;
 pub(super) const CODE_HEADER_GAP_PX: f32 = SPACE_MD;
 /// Monospace advance as a fraction of the code font size (calibrated against Menlo 12px).

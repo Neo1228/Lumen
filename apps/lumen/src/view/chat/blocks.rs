@@ -78,8 +78,8 @@ pub(in crate::view) struct InChat {
     pub(in crate::view) plain_start: usize,
 }
 
-/// File preview document metrics (`markdown-preview.css`): 1.7 line height and 0.75em block
-/// margins, instead of the chat transcript's compact 1.5 / 10 px.
+/// File preview metrics: 1.7 line height and 0.75em block margins for reading a document, instead
+/// of the chat transcript's compact 1.5 / 10 px.
 pub(super) const DOC_LINE_HEIGHT_RATIO: f32 = 1.7;
 pub(super) const DOC_BLOCK_MARGIN_EM: f32 = 0.75;
 pub(super) const DOC_HEADING_MARGIN_TOP_EM: f32 = 1.5;
@@ -146,7 +146,7 @@ fn block_items(
                 }
                 return built;
             }
-            // `my-3` margins collapse with the previous block's trailing margin.
+            // The margins collapse with the previous block's trailing margin.
             let code = code_block_items(ctx, lang, source, *block_seq, margin, span);
             *block_seq += 1;
             code
@@ -460,16 +460,16 @@ fn heading_items(
     span: Span,
 ) -> Items {
     let (body_size, body_color) = (ctx.body_size, ctx.body_color);
-    // native-chat-markdown.css:15-25: h1 1.2857em, h2 1.1429em, h3 1.0714em; h4+ stay at
-    // 1em. h1-h3 are `leading-tight` (1.25), h4+ keep the prose line height.
+    // h1 1.2857em, h2 1.1429em, h3 1.0714em (18 / 16 / 15 px at 14 px); h4+ stay at 1em. h1-h3 sit
+    // on a tight 1.25 line, h4+ keep the prose line height.
     let (size_em, tight) = match level {
         1 => (HEADING_H1_EM, true),
         2 => (HEADING_H2_EM, true),
         3 => (HEADING_H3_EM, true),
         _ => (1.0, false),
     };
-    // File preview (`markdown-preview.css`): h1 1.85em, h2 1.4em, h3 1.15em on a 1.3 line,
-    // snapped to the interface type scale (24 / 18 / 15 px at 13 px body).
+    // File preview: h1 1.85em, h2 1.4em, h3 1.15em on a 1.3 line, snapped to the interface type
+    // scale (24 / 18 / 15 px at 13 px body).
     let (heading_size, heading_h) = if ctx.mermaid {
         let size = match level {
             1 => 24.0,
@@ -494,9 +494,8 @@ fn heading_items(
         (ctx.chat_w - BLOCK_BORDER_INSET_PX).max(ctx.lane_w * HEADING_WIDTH_RATIO),
     );
     let mut items = Column::new(span);
-    // NativeChatMarkdown.tsx:163 HEADING_SPACING `mt-5 mb-2.5 first:mt-0`: margins
-    // collapse with the previous block's 10px bottom margin, so a heading adds 10px
-    // on top of it (20px total) and nothing when it opens the message.
+    // Margins collapse with the previous block's 10px bottom margin, so a heading adds 10px on top
+    // of it (20px total) and nothing when it opens the message.
     if ctx.mermaid {
         let top = snap_half(heading_size * DOC_HEADING_MARGIN_TOP_EM);
         if let Some(previous) = prev_margin {
@@ -566,8 +565,8 @@ fn paragraph_items(ctx: &MarkdownCtx<'_>, paragraph: &str, span: Span) -> Items 
 
 fn quote_items(ctx: &MarkdownCtx<'_>, quote: &str, prev_margin: f32, span: Span) -> Items {
     let (body_size, line_h) = (ctx.body_size, ctx.line_h);
-    // `my-3 border-s-2 border-border/70 ps-3` (comment-markdown-element-renderers.tsx:321): the
-    // text sits 14px right of the block edge and the margins are 12px.
+    // A 2px rule and a 12px gap: the text sits 14px right of the block edge and the margins are
+    // 12px.
     let text_w = (ctx.lane_w - QUOTE_TEXT_INSET_PX).max(40.0);
     let lines = wrapped(
         quote,

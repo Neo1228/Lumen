@@ -96,7 +96,7 @@ impl CliError {
         Self::kinded(kind, format!("error: {code}: {message}"))
     }
 
-    /// A plugin-specific failure with the reference contract code.
+    /// A plugin-specific failure with its own error code.
     pub fn plugin_invalid(message: impl fmt::Display) -> Self {
         Self::coded("plugin_invalid", message).with_kind(CliErrorKind::PluginInvalid)
     }

@@ -19,7 +19,7 @@ fn stroke_cache() -> &'static StrokeCache {
 }
 
 /// Return `icon` with its root `stroke-width="2"` rewritten to `width` (1.75 for the app rail,
-/// 2.25/3 for the few thicker reference glyphs). Results are interned by source pointer and width.
+/// 2.25/3 for the few glyphs drawn thicker). Results are interned by source pointer and width.
 pub(crate) fn stroke_width(icon: &'static str, width: f32) -> &'static str {
     if !icon.contains("stroke-width=\"2\"") {
         return icon;
@@ -152,7 +152,7 @@ const SIDEBAR_TOGGLE_LEFT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" wid
 /// Same component with `side="right"`.
 const SIDEBAR_TOGGLE_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3.5" width="13" height="9" rx="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M12.3 3.5H10V12.5H12.3A2.2 2.2 0 0 0 14.5 10.3V5.7A2.2 2.2 0 0 0 12.3 3.5Z" fill="currentColor"/></svg>"#;
 
-/// lucide `brain` (the glyph `NativeChatToolRunIcon iconName="brain"` draws on reasoning rows).
+/// lucide `brain`: the glyph of a reasoning row.
 const BRAIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5"/><path d="M17.997 5.125a4 4 0 0 1 2.526 5.77"/><path d="M18 18a4 4 0 0 0 2-7.464"/><path d="M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517"/><path d="M6 18a4 4 0 0 1-2-7.464"/><path d="M6.003 5.125a4 4 0 0 0-2.526 5.77"/></svg>"#;
 
 /// lucide `chevron-up`, `list-end` and `corner-down-right` (queue tray glyphs).
@@ -298,8 +298,8 @@ pub(crate) enum ToolCategory {
 }
 
 impl ToolCategory {
-    /// `NATIVE_CHAT_TOOL_ICON_NAMES`: eye, search, folder, square-terminal, pencil, globe, plug,
-    /// bot, list-checks, wrench.
+    /// One glyph per category: eye, search, folder, square-terminal, pencil, globe, plug, bot,
+    /// list-checks, wrench.
     pub(crate) fn icon(self) -> AppIcon {
         match self {
             Self::Read => AppIcon::Eye,
@@ -316,15 +316,15 @@ impl ToolCategory {
     }
 }
 
-/// Classify a tool name like `nativeChatToolCategory`: MCP prefix first, then command names, then
-/// the row-word table, then the edit-tool names; anything else is `Other`.
+/// Classify a tool name: MCP prefix first, then command names, then the row-word table, then the
+/// edit-tool names; anything else is `Other`.
 pub(crate) fn tool_category(name: &str) -> ToolCategory {
     let word = name.trim().to_lowercase();
     if word.starts_with("mcp__") {
         return ToolCategory::Mcp;
     }
     match word.as_str() {
-        // COMMAND_TOOL_NAMES.
+        // Tools that run a command.
         "bash"
         | "shell"
         | "powershell"
@@ -348,7 +348,7 @@ pub(crate) fn tool_category(name: &str) -> ToolCategory {
         "read_url_content" | "webfetch" | "web_fetch" => ToolCategory::WebFetch,
         "task" | "agent" | "subagent" => ToolCategory::SubAgent,
         "todo" | "todowrite" | "update_plan" | "update_steps" => ToolCategory::TodoList,
-        // CATEGORY_BY_ROW_WORD `diff` plus EDIT_TOOL_NAMES, lowercased.
+        // Tools that change a file, and the row word `diff`; all lowercase.
         "diff"
         | "edit"
         | "multiedit"

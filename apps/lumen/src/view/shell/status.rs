@@ -1,6 +1,5 @@
-//! Status bar under the main card: icon-first segments with tooltips and popovers, following the
-//! reference `StatusBarSurface` (folder/cwd, usage, keep-awake, blame, pet, resources, ports, SSH,
-//! accounts and the attention pill).
+//! Status bar under the main card: icon-first segments with tooltips and popovers (folder/cwd,
+//! usage, keep-awake, blame, pet, resources, ports, SSH, accounts and the attention pill).
 
 use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
@@ -20,9 +19,9 @@ use crate::view::theme::{ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP, RADIUS_LG};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 use lumen_i18n::Arg;
 
-/// `px-3.5` of the reference status bar.
+/// Side padding of the bar.
 const BAR_PAD: f32 = 14.0;
-/// Gap inside the right strip (`gap-3` minus the buttons' own horizontal padding).
+/// Gap inside the right strip; the buttons' own padding widens it to 12px.
 const SEG_GAP: f32 = 4.0;
 /// Icon-only segment button: 24x24 pointer target centered in the 24px bar.
 const ICON_BTN: f32 = ICON_2XL;
@@ -144,7 +143,7 @@ fn segment_w(text: &str, icon: bool, gap: f32) -> f32 {
     (2.0 * CHIP_PAD + icon_w + text_width_px(text, FS_TINY, false) + 1.0).ceil()
 }
 
-/// Icon-only segment button: 24x24 pointer target around the reference's small hover chip.
+/// Icon-only segment button: 24x24 pointer target around a small hover chip.
 fn icon_button(
     state: &State,
     key: &str,
@@ -442,7 +441,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         .padding(edges(BAR_PAD, 0.0, BAR_PAD, 0.0))
         .gap(SEG_GAP)
         .align(Align::Center);
-    // Left: cwd folder button, then the usage segment (reference `StatusBarUsageArea`).
+    // Left: cwd folder button, then the usage segment.
     bar = bar.child(
         row()
             .key("status.files")
@@ -672,8 +671,8 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     if let Some(pill) = attention_pill(state) {
         bar = bar.child(pill);
     }
-    // The status text is a polite live region announced when it changes; the bar itself follows
-    // the reference's icon-first strip, so the region is a 1px announced node.
+    // The status text is a polite live region announced when it changes; the bar itself shows icons
+    // first, so the region is a 1px announced node.
     let right = right_text(state, width);
     let live = row()
         .key("status.text")
