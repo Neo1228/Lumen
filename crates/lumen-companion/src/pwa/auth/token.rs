@@ -22,54 +22,26 @@ pub(crate) fn hash_token(token: &str) -> String {
     lumen_common::hash::sha256_hex(token.as_bytes())
 }
 
-/// The pre-SHA-256 storage form (16 hex chars of FNV-1a-64). Only used to recognise devices
-/// paired by older builds; see [`TokenHashes::matches`].
-fn legacy_hash_token(token: &str) -> String {
-    format!("{:016x}", lumen_core::textutil::fnv1a64(token.as_bytes()))
-}
+/// The hash of one presented token, computed once per request.
+pub(crate) struct TokenHash(String);
 
-/// How a stored hash relates to a presented token.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HashMatch {
-    No,
-    Current,
-    /// Matches the legacy FNV form: valid once, then rewritten as SHA-256.
-    Legacy,
-}
-
-/// Both hash forms of one presented token, computed once per request.
-pub(crate) struct TokenHashes {
-    current: String,
-    legacy: String,
-}
-
-impl TokenHashes {
-    /// SHA-256 form: what a migrated or newly paired device stores.
-    pub(crate) fn current(&self) -> &str {
-        &self.current
-    }
-
+impl TokenHash {
     pub(crate) fn of(token: &str) -> Self {
-        Self {
-            current: hash_token(token),
-            legacy: legacy_hash_token(token),
-        }
+        Self(hash_token(token))
     }
 
-    /// Compare against a stored hash in constant time. Forms are told apart by length, and a
-    /// 64-char (SHA-256) entry is never compared against the weak legacy form.
-    pub(crate) fn matches(&self, stored: &str) -> HashMatch {
-        let (expected, hit) = if stored.len() == self.current.len() {
-            (&self.current, HashMatch::Current)
-        } else {
-            (&self.legacy, HashMatch::Legacy)
-        };
-        if constant_time_eq(expected.as_bytes(), stored.as_bytes()) {
-            hit
-        } else {
-            HashMatch::No
-        }
+    /// Compare against a stored hash in constant time.
+    pub(crate) fn matches(&self, stored: &str) -> bool {
+        constant_time_eq(self.0.as_bytes(), stored.as_bytes())
     }
+}
+
+/// Whether `stored` has the form [`hash_token`] writes. Anything else can never sign in.
+pub(crate) fn is_token_hash(stored: &str) -> bool {
+    stored.len() == 64
+        && stored
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// A fresh device: its secret token (64 hex chars, returned once) and the record to store.
@@ -131,22 +103,22 @@ mod tests {
     }
 
     #[test]
-    fn legacy_hash_keeps_its_old_vectors() {
-        assert_eq!(legacy_hash_token(""), "cbf29ce484222325");
-        assert_eq!(legacy_hash_token("a"), "af63dc4c8601ec8c");
+    fn only_the_sha256_of_the_token_matches() {
+        let hash = TokenHash::of("tok");
+        assert!(hash.matches(&hash_token("tok")));
+        assert!(!hash.matches(&hash_token("other")));
+        assert!(!hash.matches(""));
+        // The 64-bit hash of the right token, as is and padded to the length of a SHA-256.
+        let weak = format!("{:016x}", lumen_core::textutil::fnv1a64(b"tok"));
+        assert!(!hash.matches(&weak));
+        assert!(!hash.matches(&format!("{weak}{}", "0".repeat(48))));
     }
 
     #[test]
-    fn hashes_match_by_form_and_never_cross_forms() {
-        let hashes = TokenHashes::of("tok");
-        assert_eq!(hashes.matches(&hash_token("tok")), HashMatch::Current);
-        assert_eq!(hashes.matches(&legacy_hash_token("tok")), HashMatch::Legacy);
-        assert_eq!(hashes.matches(&hash_token("other")), HashMatch::No);
-        assert_eq!(hashes.matches(&legacy_hash_token("other")), HashMatch::No);
-        assert_eq!(hashes.matches(""), HashMatch::No);
-        assert_eq!(hashes.matches("x"), HashMatch::No);
-        // A SHA-256-length entry that is not the SHA-256 never falls back to the legacy compare.
-        let padded = format!("{}{}", legacy_hash_token("tok"), "0".repeat(48));
-        assert_eq!(hashes.matches(&padded), HashMatch::No);
+    fn a_stored_hash_is_sixty_four_lowercase_hex_digits() {
+        assert!(is_token_hash(&hash_token("tok")));
+        for other in ["", "cbf29ce484222325", &"g".repeat(64), &"A".repeat(64)] {
+            assert!(!is_token_hash(other), "{other}");
+        }
     }
 }

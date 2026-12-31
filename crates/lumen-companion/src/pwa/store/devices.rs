@@ -10,7 +10,7 @@ use std::time::SystemTime;
 
 use super::fsio::write_private_atomic;
 use super::{MAX_STATE_BYTES, lock};
-use crate::pwa::auth::token::{HashMatch, TokenHashes};
+use crate::pwa::auth::token::{TokenHash, is_token_hash};
 use crate::pwa::types::PairedDevice;
 
 const COMPANION_FILE: &str = "companion.json";
@@ -131,36 +131,24 @@ impl Devices {
     pub(crate) fn authenticate_basic(
         &self,
         id: &str,
-        token: &TokenHashes,
+        token: &TokenHash,
         now: u64,
     ) -> Option<String> {
         let mut devices = self.locked();
         let mut found = None;
         for (index, device) in devices.iter().enumerate() {
-            if device.id == id && token.matches(&device.token_hash) != HashMatch::No {
+            if device.id == id && token.matches(&device.token_hash) {
                 found = Some(index);
             }
         }
-        let index = found?;
-        let migrate = token.matches(&devices.get(index)?.token_hash) == HashMatch::Legacy;
-        self.admit(&mut devices, index, token, migrate, now)
+        self.admit(&mut devices, found?, now)
     }
 
     /// Let the device at `index` in unless its sign-in is over, and mark it seen.
-    fn admit(
-        &self,
-        devices: &mut [PairedDevice],
-        index: usize,
-        token: &TokenHashes,
-        migrate: bool,
-        now: u64,
-    ) -> Option<String> {
+    fn admit(&self, devices: &mut [PairedDevice], index: usize, now: u64) -> Option<String> {
         let device = devices.get_mut(index)?;
         if expired(device, now) {
             return None;
-        }
-        if migrate {
-            device.token_hash = token.current().to_owned();
         }
         // Paired before the clock was set: the thirty days start now.
         let dated = device.created_unix < CLOCK_SET_UNIX && now >= CLOCK_SET_UNIX;
@@ -171,7 +159,7 @@ impl Devices {
         // Never moves back: it is what keeps a clock set back from extending the sign-in.
         device.last_seen_unix = device.last_seen_unix.max(now);
         let id = device.id.clone();
-        if migrate || dated || due {
+        if dated || due {
             let _ = self.persist(devices);
         }
         Some(id)
@@ -179,22 +167,16 @@ impl Devices {
 
     /// Id of the device whose stored hash matches `token`; marks it seen (persisted at most
     /// once a minute so polling phones do not rewrite the file on every request).
-    ///
-    /// A device paired by an older build still holds the weak legacy hash. The first successful
-    /// login with it rewrites the entry as SHA-256 (persisted immediately, under the lock), so
-    /// phones stay paired and the weak hash disappears from disk.
-    pub(crate) fn authenticate(&self, token: &TokenHashes, now: u64) -> Option<String> {
+    pub(crate) fn authenticate(&self, token: &TokenHash, now: u64) -> Option<String> {
         let mut devices = self.locked();
         // Check every entry so the time taken does not reveal which one matched.
         let mut found = None;
         for (index, device) in devices.iter().enumerate() {
-            let hit = token.matches(&device.token_hash);
-            if hit != HashMatch::No && found.is_none() {
-                found = Some((index, hit));
+            if token.matches(&device.token_hash) && found.is_none() {
+                found = Some(index);
             }
         }
-        let (index, hit) = found?;
-        self.admit(&mut devices, index, token, hit == HashMatch::Legacy, now)
+        self.admit(&mut devices, found?, now)
     }
 
     pub(crate) fn contains(&self, id: &str) -> bool {
@@ -228,14 +210,14 @@ fn load_devices(data_dir: &Path) -> Vec<PairedDevice> {
     let devices = lumen_core::fsutil::load_store(&path, MAX_STATE_BYTES, |bytes| {
         serde_json::from_slice::<PersistedDevices>(bytes)
             .map(|persisted| persisted.devices)
-            .or_else(|_| serde_json::from_slice::<Vec<PairedDevice>>(bytes))
             .ok()
     })
     .or_default();
     let mut seen = HashSet::new();
     let mut deduped: Vec<PairedDevice> = Vec::with_capacity(devices.len());
     for mut device in devices {
-        if device.id.trim().is_empty() || device.token_hash.is_empty() {
+        // A device whose hash is not one Lumen writes can never sign in: it pairs again.
+        if device.id.trim().is_empty() || !is_token_hash(&device.token_hash) {
             continue;
         }
         if !seen.insert(device.id.clone()) {
@@ -280,19 +262,6 @@ mod tests {
         }
     }
 
-    fn legacy(token: &str) -> String {
-        format!("{:016x}", lumen_core::textutil::fnv1a64(token.as_bytes()))
-    }
-
-    /// Hash on disk for device `id` (the file is reloaded, so this is what a restart would see).
-    fn stored_hash(dir: &Path, id: &str) -> Option<String> {
-        Devices::load(dir)
-            .snapshot()
-            .into_iter()
-            .find(|device| device.id == id)
-            .map(|device| device.token_hash)
-    }
-
     #[test]
     fn a_revoke_by_another_process_is_seen_by_the_running_list() -> Result<(), String> {
         let dir = scratch("reload")?;
@@ -301,7 +270,7 @@ mod tests {
             .add(device("a", &hash_token("tok"), 1000))
             .map_err(|e| format!("{e:?}"))?;
         assert!(Devices::load(&dir).remove("a")?);
-        assert_eq!(server.authenticate(&TokenHashes::of("tok"), 1001), None);
+        assert_eq!(server.authenticate(&TokenHash::of("tok"), 1001), None);
         assert!(server.snapshot().is_empty());
         Ok(())
     }
@@ -313,8 +282,8 @@ mod tests {
         devices
             .add(device("a", &hash_token("tok"), 1000))
             .map_err(|e| format!("{e:?}"))?;
-        let tok = TokenHashes::of("tok");
-        assert_eq!(devices.authenticate(&TokenHashes::of("nope"), 1100), None);
+        let tok = TokenHash::of("tok");
+        assert_eq!(devices.authenticate(&TokenHash::of("nope"), 1100), None);
         // Within the window: memory is updated, the file is not rewritten.
         assert_eq!(devices.authenticate(&tok, 1030).as_deref(), Some("a"));
         assert_eq!(devices.snapshot()[0].last_seen_unix, 1030);
@@ -327,60 +296,53 @@ mod tests {
     }
 
     #[test]
-    fn legacy_hash_is_rewritten_as_sha256_on_the_first_good_login() -> Result<(), String> {
-        let dir = scratch("migrate")?;
+    fn a_device_stored_with_a_weak_hash_is_refused_and_pairs_again() -> Result<(), String> {
+        let dir = scratch("weak-hash")?;
+        let weak = format!("{:016x}", lumen_core::textutil::fnv1a64(b"tok"));
+        persist_devices(
+            &dir,
+            &[
+                device("weak", &weak, 1000),
+                device("strong", &hash_token("other-tok"), 1000),
+            ],
+        )?;
         let devices = Devices::load(&dir);
-        devices
-            .add(device("old", &legacy("tok"), 1000))
-            .map_err(|e| format!("{e:?}"))?;
-        devices
-            .add(device("other", &legacy("other-tok"), 1000))
-            .map_err(|e| format!("{e:?}"))?;
-        // A wrong token changes nothing.
-        assert_eq!(devices.authenticate(&TokenHashes::of("wrong"), 1001), None);
-        assert_eq!(stored_hash(&dir, "old"), Some(legacy("tok")));
-        // The right one migrates immediately, even inside the last-seen window.
+        let tok = TokenHash::of("tok");
+        assert_eq!(devices.authenticate(&tok, 1001), None);
+        assert_eq!(devices.authenticate_basic("weak", &tok, 1001), None);
+        assert!(!devices.contains("weak"), "not listed as paired");
         assert_eq!(
             devices
-                .authenticate(&TokenHashes::of("tok"), 1001)
+                .authenticate(&TokenHash::of("other-tok"), 1001)
                 .as_deref(),
-            Some("old")
+            Some("strong"),
+            "the other device stays signed in"
         );
-        assert_eq!(stored_hash(&dir, "old"), Some(hash_token("tok")));
-        assert_eq!(
-            stored_hash(&dir, "other"),
-            Some(legacy("other-tok")),
-            "only the matching device"
-        );
-        // It keeps working, and the old form is no longer accepted for that device.
+        // The same phone pairs again, and the weak entry is gone from disk.
+        devices
+            .add(device("weak", &hash_token("new-tok"), 1002))
+            .map_err(|e| format!("{e:?}"))?;
         assert_eq!(
             devices
-                .authenticate(&TokenHashes::of("tok"), 1002)
+                .authenticate(&TokenHash::of("new-tok"), 1003)
                 .as_deref(),
-            Some("old")
+            Some("weak")
         );
-        let reloaded = Devices::load(&dir).snapshot();
-        let old = reloaded.iter().find(|device| device.id == "old");
-        assert_eq!(old.map(|device| device.last_seen_unix), Some(1001));
-        let _ = std::fs::remove_dir_all(&dir);
+        let text = std::fs::read_to_string(dir.join(COMPANION_FILE)).map_err(|e| e.to_string())?;
+        assert!(!text.contains(&weak), "{text}");
         Ok(())
     }
 
     #[test]
-    fn a_stored_sha256_is_not_a_credential_and_legacy_never_matches_it() -> Result<(), String> {
+    fn a_stored_hash_is_not_a_credential() -> Result<(), String> {
         let dir = scratch("hash-as-token")?;
         let devices = Devices::load(&dir);
         let stored = hash_token("tok");
         devices
             .add(device("a", &stored, 1000))
             .map_err(|e| format!("{e:?}"))?;
-        assert_eq!(devices.authenticate(&TokenHashes::of(&stored), 1001), None);
-        assert_eq!(
-            devices.snapshot()[0].token_hash,
-            stored,
-            "no rewrite on failure"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(devices.authenticate(&TokenHash::of(&stored), 1001), None);
+        assert_eq!(devices.snapshot()[0].token_hash, stored);
         Ok(())
     }
 
@@ -402,7 +364,7 @@ mod tests {
         devices
             .add(paired_at("a", "tok", PAIRED, PAIRED))
             .map_err(|e| format!("{e:?}"))?;
-        let tok = TokenHashes::of("tok");
+        let tok = TokenHash::of("tok");
         assert!(devices.authenticate(&tok, PAIRED + 29 * DAY).is_some());
         assert_eq!(devices.authenticate(&tok, PAIRED + 31 * DAY), None);
         assert_eq!(
@@ -420,7 +382,7 @@ mod tests {
         devices
             .add(paired_at("a", "tok", PAIRED, PAIRED + 31 * DAY))
             .map_err(|e| format!("{e:?}"))?;
-        let tok = TokenHashes::of("tok");
+        let tok = TokenHash::of("tok");
         assert_eq!(devices.authenticate(&tok, PAIRED + DAY), None);
         Ok(())
     }
@@ -433,7 +395,7 @@ mod tests {
         devices
             .add(paired_at("a", "tok", 1, 1))
             .map_err(|e| format!("{e:?}"))?;
-        let tok = TokenHashes::of("tok");
+        let tok = TokenHash::of("tok");
         assert!(devices.authenticate(&tok, PAIRED).is_some());
         assert_eq!(Devices::load(&dir).snapshot()[0].created_unix, PAIRED);
         assert_eq!(devices.authenticate(&tok, PAIRED + 31 * DAY), None);
