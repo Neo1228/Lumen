@@ -10,6 +10,8 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -25,7 +27,6 @@ pub fn set_worker_start_delay(delay: Duration) {
     WORKER_START_DELAY_MICROS.store(micros, Ordering::Relaxed);
 }
 
-/// How the window host is woken when a worker has a result waiting.
 /// Job threads of this process that have not ended.
 #[cfg(any(test, feature = "test-support"))]
 static RUNNING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
@@ -62,6 +63,7 @@ pub fn wait_idle(limit: Duration) {
     );
 }
 
+/// How the window host is woken when a worker has a result waiting.
 static COMPLETION_WAKER: OnceLock<fn()> = OnceLock::new();
 
 /// Set by the desktop app so a finished job wakes its event loop at once instead of waiting for

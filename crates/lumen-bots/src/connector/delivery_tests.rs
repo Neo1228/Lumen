@@ -73,6 +73,15 @@ fn connect(env: ConnectorEnv) -> Running {
     running
 }
 
+impl Drop for Running {
+    /// The bot writes its position into the test folder, which goes right after this.
+    fn drop(&mut self) {
+        // A hand-over that waits for an answer ends when nobody can give one.
+        self.received = mpsc::channel().1;
+        self.handle.stop_and_join();
+    }
+}
+
 impl Running {
     fn next(&self) -> super::Delivery {
         self.received.recv_timeout(WAIT).expect("a message")
