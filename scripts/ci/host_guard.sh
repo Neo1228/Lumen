@@ -130,7 +130,7 @@ done
 # nextest starts each test process through this (a target runner). It lives in the scratch folder
 # because nextest splits the runner setting at spaces.
 {
-  echo '#!/usr/bin/env bash'
+  echo '#!/bin/bash'
   printf 'scratch=%q\n' "$SCRATCH"
   cat <<'EOF'
 # The system shell drops DYLD_ variables; nextest keeps a copy.
@@ -310,7 +310,7 @@ if [ -n "$checkout" ]; then
   if [ -n "$wrote$refs$worktrees" ]; then
     echo "host guard: the suite changed branches, worktrees or refs of this checkout:" >&2
     [ -z "$wrote" ] || printf '%s\n' "$wrote" >&2
-    [ -z "$refs" ] || printf '  ref %s\n' $refs >&2
+    [ -z "$refs" ] || sed 's/^/  ref /' <<<"$refs" >&2
     [ -z "$worktrees" ] || printf '  worktree %s\n' "$worktrees" >&2
     status=1
   fi
