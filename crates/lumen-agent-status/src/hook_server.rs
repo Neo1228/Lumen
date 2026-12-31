@@ -27,7 +27,7 @@ pub const MAX_HOOK_BODY_BYTES: usize = 1 << 20;
 pub const MAX_HOOK_HEAD_BYTES: usize = 16 * 1024;
 /// Longest a single read or write may stall.
 const IO_TIMEOUT: Duration = Duration::from_millis(800);
-/// How long a connection may take to send its whole head and body, however slowly it trickles.
+/// Time limit for a complete request, so that a client that sends byte by byte cannot hold a slot.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(3);
 /// Connections handled at once; further ones are closed at accept.
 const MAX_CONNECTIONS: usize = 16;

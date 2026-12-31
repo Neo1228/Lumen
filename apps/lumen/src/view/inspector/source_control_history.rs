@@ -148,7 +148,7 @@ fn ref_colors(kind: RefKind) -> (Color, Color) {
     (base, mix_alpha(base, 22.0, 255))
 }
 
-/// A ref chip (`text-3xs` pill) and its width.
+/// A ref chip (a pill in the smallest type) and its width.
 fn ref_chip(name: &str, kind: RefKind, max_w: f32) -> (El, f32) {
     let (text_color, fill) = ref_colors(kind);
     let shown = fit_text(name, FS_MICRO, (max_w - 10.0).max(16.0), false);

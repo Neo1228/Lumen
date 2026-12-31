@@ -23,17 +23,17 @@ const DURATION_TOAST_STACK: f32 = 0.400;
 
 /// Settings shell enter: 180 ms ease-out from transparent and 8px down.
 pub(crate) const SETTINGS_SHELL_DURATION: f32 = 0.180;
-/// Media stage image crossfade (`media-stage-crossfade`: 120 ms ease-out from opacity 0.28).
+/// Media stage image crossfade (120 ms ease-out from opacity 0.28).
 pub(crate) const MEDIA_CROSSFADE_DURATION: f32 = 0.120;
-/// Browser agent cursor glow breathe (`browser-agent-glow-breathe`: 2.4 s ease-in-out, infinite).
+/// Browser agent cursor glow breathe (2.4 s ease-in-out, infinite).
 pub(crate) const BROWSER_GLOW_PERIOD: f32 = 2.4;
-/// Sidebar fold and unfold (`sidebar-workspaces-fold` / `-unfold`: 180 ms SwiftOut).
+/// Sidebar fold and unfold (180 ms SwiftOut).
 pub(crate) const SIDEBAR_FOLD_DURATION: f32 = 0.180;
 /// Agent board card enter (240 ms `cubic-bezier(0.2, 0, 0, 1)`).
 pub(crate) const BOARD_CARD_IN_DURATION: f32 = 0.240;
 /// Agent board card exit (180 ms `cubic-bezier(0.4, 0, 1, 1)`).
 pub(crate) const BOARD_CARD_OUT_DURATION: f32 = 0.180;
-/// Tab-entry caret full period (`tab-entry-caret`: 850 ms step-end, infinite).
+/// Tab-entry caret full period (850 ms step-end, infinite).
 pub(crate) const TAB_ENTRY_CARET_PERIOD: f32 = 0.850;
 
 /// Bottom subagent sheet sliding up (`cubic-bezier(0.2, 0.8, 0.2, 1)`).
@@ -180,13 +180,13 @@ impl Transition {
 pub mod transitions {
     use super::{DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Transition};
 
-    /// Hover tint appearing (`transition-colors`: 150 ms, ease-in-out, both ways).
+    /// Hover tint appearing (150 ms, ease-in-out, both ways).
     pub const HOVER_IN: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
     /// Hover tint leaving.
     pub const HOVER_OUT: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
-    /// Press tint (the same `transition-colors`).
+    /// Press tint: as quick as the hover tint.
     pub const PRESS: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
-    /// Focus ring in and out (`transition-[color,box-shadow]`).
+    /// Focus ring in and out.
     pub const FOCUS_RING: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
     /// Scrollbar thumb between rest, hover and drag, and its idle fade.
     pub const SCROLLBAR: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
@@ -222,9 +222,9 @@ pub mod transitions {
     pub const SIDEBAR: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// Accordion and collapsible height (the disclosure chevron turn: 200 ms ease-in-out).
     pub const COLLAPSE: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
-    /// Collapsible opening: height 0 to content, 200 ms ease-out (`collapsible-down`).
+    /// Collapsible opening: height 0 to content, 200 ms ease-out.
     pub const COLLAPSE_OPEN: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseOut);
-    /// Collapsible closing: 180 ms ease-out (`collapsible-up`).
+    /// Collapsible closing: 180 ms ease-out.
     pub const COLLAPSE_CLOSE: Transition = Transition::new(0.180, Easing::EaseOut);
     /// Update card entering: 200 ms ease-out, sliding from the right.
     pub const UPDATE_CARD_IN: Transition = Transition::new(DURATION_MEDIUM, Easing::CssEaseOut);

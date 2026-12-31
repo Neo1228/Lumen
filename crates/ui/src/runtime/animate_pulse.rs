@@ -10,9 +10,9 @@ use crate::runtime::Runtime;
 /// Lowest opacity of a pulse (1.0 is the fill as built).
 pub(super) const PULSE_FLOOR: f32 = 0.5;
 
-/// Opacity factor of `animate-pulse` with offset `phase` (0..1) at loop position `clock` (0..1):
+/// Opacity factor of the slow pulse with offset `phase` (0..1) at loop position `clock` (0..1):
 /// 2 s, `cubic-bezier(0.4, 0, 0.6, 1)`, opacity 1 -> 0.5 at 50% -> 1, the easing applied to each
-/// half as CSS applies a keyframe easing to every segment.
+/// half on its own.
 pub(super) fn pulse_factor(clock: f32, phase: f32) -> f32 {
     let into = (clock + phase).rem_euclid(1.0);
     let leg = into * 2.0;
@@ -23,7 +23,7 @@ pub(super) fn pulse_factor(clock: f32, phase: f32) -> f32 {
     }
 }
 
-/// Opacity factor of one worker dock dot: `worker-dock-dot-wave` 2 s, keyframes opacity 0.3 at
+/// Opacity factor of one worker dock dot: a 2 s loop with opacity 0.3 at
 /// 0%/50%/100% and 0.9 at 25%, `steps(6, end)` per half-second segment, offset by `phase`.
 pub(super) fn wave_pulse_factor(seconds: f64, phase: f32) -> f32 {
     let into = ((seconds / 2.0 - f64::from(phase)).rem_euclid(1.0)) as f32;

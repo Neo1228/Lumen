@@ -337,7 +337,7 @@ impl State {
         }
         if let Some(index) = self.editor_tab_for_request(cleaned) {
             self.switch_editor_tab(index);
-            // A link that opened an already-visible document still answers the click: tint the
+            // The document was on screen already, so nothing would show that the click worked: tint the
             // editor view for 1.2 s.
             self.frame.editor_reveal_flash =
                 Some(self.frame.editor_reveal_flash.unwrap_or(0).wrapping_add(1));

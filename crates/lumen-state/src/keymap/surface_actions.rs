@@ -148,7 +148,7 @@ impl State {
         self.status = StatusMessage::info(lumen_i18n::tr("state.msg.workspace_reloaded"));
     }
 
-    /// Launch the default agent in a new tab; with none installed, open the agent catalog.
+    /// Start the default agent in a tab of its own, or show the agent catalog when none is installed.
     fn new_default_agent_tab(&mut self) {
         match self.default_agent_id().map(str::to_owned) {
             Some(id) => {

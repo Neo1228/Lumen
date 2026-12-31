@@ -17,7 +17,7 @@ pub const PROGRAM_STATUS_OSC_PREFIX: &[u8] = b"\x1b]7501;";
 /// The only bytes a supporting terminal writes back to a `?` probe.
 pub const PROGRAM_STATUS_QUERY_REPLY: &str =
     "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
-/// The spec caps the whole sequence at 4096 bytes; introducer and terminator take 9.
+/// Longest body: the protocol allows 4096 bytes in all, 9 of which open and close the sequence.
 pub const PROGRAM_STATUS_MAX_BODY_BYTES: usize = 4087;
 
 const MAX_KEY_BYTES: usize = 16;
@@ -77,7 +77,7 @@ fn decode_base64(encoded: &str) -> Option<Vec<u8>> {
     lumen_common::base64::decode_lenient(encoded.as_bytes()).ok()
 }
 
-/// Decoded single-line text, or `None` when the report must be discarded whole.
+/// The text of a `msg` or `title` value. `None` rejects the report it came in.
 fn decode_text(encoded: &str, max_decoded: usize) -> Option<String> {
     if !encoded
         .bytes()
@@ -90,7 +90,7 @@ fn decode_text(encoded: &str, max_decoded: usize) -> Option<String> {
         return None;
     }
     let text = String::from_utf8(bytes).ok()?;
-    // The spec refuses decoded C0/DEL/C1 controls.
+    // The protocol forbids control characters in text.
     if text
         .chars()
         .any(|c| matches!(c as u32, 0x00..=0x1f | 0x7f..=0x9f))
@@ -100,7 +100,7 @@ fn decode_text(encoded: &str, max_decoded: usize) -> Option<String> {
     Some(text)
 }
 
-/// Parse the body between `OSC 7501;` and its terminator. `None` means ignore.
+/// Read one sequence body. `None` when it is not a valid report or probe.
 pub fn parse_program_status_body(body: &str) -> Option<ProgramStatusMessage> {
     if body.len() > PROGRAM_STATUS_MAX_BODY_BYTES {
         return None;
@@ -116,8 +116,8 @@ pub fn parse_program_status_body(body: &str) -> Option<ProgramStatusMessage> {
         };
         let key = pair[..equals].trim();
         let value = pair[equals + 1..].trim();
-        // Per occurrence and before the grammar skip: a broken cap voids the report, even when a
-        // duplicate follows. The encoded caps also bound decoding work.
+        // Length limits come first and apply to repeated keys too: one value over its limit rejects
+        // the whole report. No oversized value is ever decoded.
         if key.len() > MAX_KEY_BYTES
             || (key == "app" && value.len() > MAX_APP_BYTES)
             || (key == "msg" && value.len() > MAX_MSG_ENCODED)
@@ -126,7 +126,7 @@ pub fn parse_program_status_body(body: &str) -> Option<ProgramStatusMessage> {
         {
             return None;
         }
-        // Malformed pairs are skipped; the rest of the report still applies.
+        // An unreadable pair is dropped and the others count.
         if !is_key(key) || !is_value(value) {
             continue;
         }
@@ -250,7 +250,7 @@ fn starts_with_at(data: &[u8], at: usize, needle: &[u8]) -> bool {
     data.get(at..at + needle.len()) == Some(needle)
 }
 
-/// Longest suffix of `data` that could still grow into a marker.
+/// Where a marker cut off at the end of `data` starts; `data.len()` when there is none.
 fn marker_prefix_carry(data: &[u8]) -> usize {
     let Some(last_esc) = data.iter().rposition(|b| *b == 0x1b) else {
         return data.len();
@@ -272,7 +272,7 @@ fn marker_prefix_carry(data: &[u8]) -> usize {
     data.len()
 }
 
-/// Stateful OSC 7501 scanner for one PTY stream. Does not strip anything from the stream.
+/// Finds status sequences in the output of one terminal, which it reads but never changes.
 #[derive(Default)]
 pub struct Osc7501Scanner {
     pending: Vec<u8>,
@@ -314,8 +314,8 @@ impl Osc7501Scanner {
             if starts_with_at(&data, esc, PROMPT_START_MARKER) {
                 let after_mark = esc + PROMPT_START_MARKER.len();
                 let next = data.get(after_mark).copied();
-                // The whole frame matters: `133;AB` is another mark, and a split frame must not
-                // end the program early.
+                // Only a finished `133;A` sequence counts: `133;AB` means something else, and the
+                // rest of a split sequence is still to come.
                 let is_prompt_start = matches!(next, None | Some(0x07 | 0x1b | b';'));
                 if is_prompt_start {
                     let limit = after_mark + MAX_PROMPT_START_OPTIONS_LENGTH;
@@ -340,14 +340,14 @@ impl Osc7501Scanner {
                 let limit = body_start + PROGRAM_STATUS_MAX_BODY_BYTES + 1;
                 let terminator = find_osc_terminator(&data, body_start, limit);
                 let Some(after) = frame_end_index(&terminator) else {
-                    // A trailing ESC may open the ST of a body already at the cap.
+                    // One byte more than the longest body: the ESC of an unfinished terminator.
                     let retainable =
                         PROGRAM_STATUS_MAX_BODY_BYTES + usize::from(data.last() == Some(&0x1b));
                     if data.len().saturating_sub(body_start) <= retainable {
                         hold_from = Some(esc);
                         break;
                     }
-                    // Over the sequence cap: discard whole and resume after the introducer.
+                    // Too long to be valid: skip the opening bytes and look on from there.
                     cursor = body_start;
                     continue;
                 };

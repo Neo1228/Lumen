@@ -159,7 +159,7 @@ const LINEAR: ProviderSpec = ProviderSpec {
 };
 
 const JIRA: ProviderSpec = ProviderSpec {
-    description: "Connect Jira Cloud or update Jira API token credentials.",
+    description: "Sign in to Jira Cloud, or replace the API token saved for Jira.",
     fields: &[
         field(
             FieldKind::Url,
@@ -188,7 +188,7 @@ const JIRA: ProviderSpec = ProviderSpec {
 };
 
 const BITBUCKET: ProviderSpec = ProviderSpec {
-    description: "Bitbucket Cloud authentication with a saved API token or environment variables.",
+    description: "Signs in to Bitbucket Cloud with an API token, saved here or taken from the environment.",
     fields: &[
         field(
             FieldKind::Workspace,
@@ -240,7 +240,7 @@ const GITEA: ProviderSpec = ProviderSpec {
 };
 
 const AZURE_DEVOPS: ProviderSpec = ProviderSpec {
-    description: "Azure DevOps Repos authentication via token environment variables.",
+    description: "Signs in to Azure DevOps Repos with a token from the environment.",
     fields: &[
         field(
             FieldKind::Workspace,

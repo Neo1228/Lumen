@@ -41,8 +41,8 @@ impl ProgramState {
     }
 }
 
-/// Why a program is blocked. Approvals and questions belong to the running turn; a sign-in or
-/// unnamed block outlives it.
+/// Why a program is blocked. A permission or a question ends with the turn that raised it; a
+/// sign-in, or a block without a kind, can last longer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BlockedKind {
@@ -103,12 +103,12 @@ impl ProgramStatusReport {
     }
 }
 
-/// Everything in a PTY stream that touches OSC 7501 records or ends their lifetime.
+/// What the scanner found in the terminal output: a status sequence, or the end of the records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProgramStatusEvent {
     Query,
     Report(ProgramStatusReport),
-    /// A new shell prompt (`OSC 133 ; A`) ends the running program's records.
+    /// The shell shows its prompt again (`OSC 133 ; A`): the program is over, and so are its records.
     PromptStart,
     /// A full terminal reset (`ESC c`) ends them too.
     FullReset,

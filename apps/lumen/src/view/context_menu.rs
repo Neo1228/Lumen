@@ -205,7 +205,7 @@ fn row_top(rows: &[MenuEntry], index: usize) -> f32 {
 }
 
 /// Content-sized menu width: widest row (icon + label + shortcut + chevron) plus paddings,
-/// never below the menu's `min-w`.
+/// never below `min_w`.
 fn menu_width(state: &State, rows: &[MenuEntry], min_w: f32, max_w: f32) -> f32 {
     let mut widest = 0.0_f32;
     for row in rows {

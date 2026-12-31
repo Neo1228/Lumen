@@ -330,7 +330,7 @@ fn starter_grid(state: &State, kp: &str, outer_w: f32) -> El {
         .gap(SPACE_MD);
     let mut total = 8.0 * lines.len().saturating_sub(1) as f32;
     for (first, columns, width) in lines {
-        // Cards of one row share the tallest height (grid `items-stretch`).
+        // Cards of one row share the tallest height.
         let line_h = (first..first + columns)
             .map(|i| starter_card(state, kp, i, width, None).1)
             .fold(0.0_f32, f32::max);

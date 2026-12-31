@@ -16,7 +16,7 @@ use crate::spec::{
     ReleaseSource, ResumeSpec, TrustKind, UpdateHint,
 };
 
-/// Whole prompts `mcode` dispatches as subcommands even after `--` (mcode 0.8.3 grammar).
+/// Prompts that `mcode` takes for a subcommand, even after `--` (seen with mcode 0.8.3).
 const MINIMAX_SUBCOMMANDS: &[&str] = &[
     "exec",
     "acp",

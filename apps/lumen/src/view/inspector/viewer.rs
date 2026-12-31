@@ -106,8 +106,8 @@ pub(in crate::view) fn inspector_viewer_body(state: &State, width: f32, body_h: 
     editor_reveal_wrapped(state, body_h, outer)
 }
 
-/// Wrap the viewer body with the editor reveal flash overlay while a link that opened an
-/// already-visible document plays its 1.2 s tint.
+/// Wrap the viewer body with the reveal tint, which plays for 1.2 s when a link leads to a
+/// document that is on screen already.
 fn editor_reveal_wrapped(state: &State, height: f32, body: El) -> El {
     let Some(serial) = state.editor_reveal_flash() else {
         return body;

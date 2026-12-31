@@ -29,7 +29,7 @@ pub(super) const HEADING_H1_EM: f32 = 1.2857143;
 pub(super) const HEADING_H2_EM: f32 = 1.1428571;
 pub(super) const HEADING_H3_EM: f32 = 1.0714286;
 pub(super) const HEADING_LINE_HEIGHT_RATIO: f32 = 1.25;
-/// Heading wraps slightly narrower than the lane (`max-w` 88%).
+/// Heading wraps slightly narrower than the lane.
 pub(super) const HEADING_WIDTH_RATIO: f32 = 0.88;
 
 /// Bullet / number marker lane and the gap before the item text.

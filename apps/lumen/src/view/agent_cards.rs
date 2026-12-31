@@ -492,7 +492,7 @@ fn option_row(
             ),
         );
     }
-    // The tile wraps the row and its preview, so the preview reads as part of the picked option.
+    // One tile holds both, which ties the preview to the option it belongs to.
     col()
         .size(Size::Fixed(width), Size::Fixed(height + preview_h))
         .fill(fill)

@@ -184,21 +184,22 @@ impl Shadow {
         }
     }
 
-    /// The notification elevation, light or dark.
+    /// The notification lift: the dialog's shadow at two thirds of its reach, because a toast lies
+    /// between the page and a dialog.
     #[must_use]
     pub fn notice(dark: bool) -> Self {
-        if dark {
-            Self::new(&[
-                ShadowLayer::new(0.0, 18.0, 48.0, -8.0, Color::rgba(0, 0, 0, 179)),
-                ShadowLayer::new(0.0, 4.0, 12.0, 0.0, Color::rgba(0, 0, 0, 89)),
-                ShadowLayer::inset(0.0, 1.0, 0.0, 0.0, Color::rgba(255, 255, 255, 20)),
-            ])
+        let (offset, blur, alpha) = if dark {
+            (16.0, 48.0, 140)
         } else {
-            Self::new(&[
-                ShadowLayer::new(0.0, 16.0, 40.0, -8.0, Color::rgba(0, 0, 0, 71)),
-                ShadowLayer::new(0.0, 3.0, 8.0, 0.0, Color::rgba(0, 0, 0, 31)),
-            ])
-        }
+            (13.0, 40.0, 71)
+        };
+        Self::one(ShadowLayer::new(
+            0.0,
+            offset,
+            blur,
+            0.0,
+            Color::rgba(0, 0, 0, alpha),
+        ))
     }
 }
 

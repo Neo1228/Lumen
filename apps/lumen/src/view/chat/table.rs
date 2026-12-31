@@ -48,7 +48,7 @@ fn plain_text(cell: &str) -> String {
 }
 
 /// Content-sized column widths for a `lane`-wide table. Columns start from the proportional
-/// squeeze, never go below their longest word (a browser's `min-content`), and when even the
+/// squeeze, never go below their longest word, and when even the
 /// minimums do not fit the table keeps them and scrolls instead of breaking words.
 pub(in crate::view) fn table_column_widths(
     headers: &[String],

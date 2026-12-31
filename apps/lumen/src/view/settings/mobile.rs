@@ -389,7 +389,7 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         "mobile-emulator-agent",
         settings_info_row(
             "Agent CLI control", // i18n-ignore
-            "Use Lumen CLI commands to list, attach, tap, and type into a mobile emulator." // i18n-ignore
+            "The Lumen CLI finds a phone emulator, connects to it, taps the screen and types." // i18n-ignore
                 .to_owned(),
         ),
     ));

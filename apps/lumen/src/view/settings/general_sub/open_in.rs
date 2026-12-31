@@ -105,7 +105,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 }
             },
         );
-    let desc = tr("Choose apps for the workspace’s Open in menu.");
+    let desc = tr("Choose the programs a workspace can be opened in.");
     let head_text_w = (width - add_w - 12.0).max(120.0);
     let desc_lines = hint_lines(&desc, head_text_w);
     let head_h = TITLE_LINE_H_PX + desc_lines.len() as f32 * DESC_LINE_H_PX;
@@ -382,7 +382,7 @@ fn app_row(
         let (cmd_col, cmd_h) = label_field(
             SettingsField::OpenInCommand,
             "Terminal command",
-            "Command to open this app from a terminal.",
+            "What you would type in a shell to start this app.",
             "cursor",
         );
         let mut fields = col()

@@ -286,7 +286,7 @@ impl AgentSessions {
     }
 }
 
-/// How long a single-choice pick shows as chosen before the card moves on.
+/// Pause after a single choice, in which the reader sees the option marked.
 pub(crate) const QUESTION_ADVANCE_DELAY: std::time::Duration =
     std::time::Duration::from_millis(200);
 

@@ -1,4 +1,4 @@
-//! Skills bundled with the bot templates (original text, written into `skills/<name>/SKILL.md`).
+//! Skills bundled with the bot templates (written into `skills/<name>/SKILL.md`).
 
 use crate::templates::SkillAsset;
 
@@ -14,7 +14,7 @@ const fn skill(name: &'static str, summary: &'static str, body: &'static str) ->
 pub static SKILLS: &[SkillAsset] = &[
     skill(
         "pr-review-checklist",
-        "Read a diff for behaviour changes, missing tests and risky edits; cite each finding.",
+        "How to go through a pull request and report what matters, by file and line.",
         "Review a pull request in this order.\n1. Read the description, then the whole diff once without commenting.\n2. List behaviour changes that the description does not mention.\n3. For every changed branch, find the test that covers it; name the ones with none.\n4. Flag risky edits: migrations, auth, concurrency, deletes, new dependencies.\n5. Report findings as `file:line - problem - suggested fix`, most serious first.\nNever approve or merge. Say what you could not check.\n",
     ),
     skill(
@@ -44,7 +44,7 @@ pub static SKILLS: &[SkillAsset] = &[
     ),
     skill(
         "security-checklist",
-        "Look at merged changes for leaked secrets and risky code.",
+        "What to check in merged changes: keys, unsafe calls and open endpoints.",
         "Check recent changes for security problems.\n1. Search the diff for keys, tokens, passwords and private URLs.\n2. Look for new shell calls built from strings, disabled TLS checks and wide file permissions.\n3. Check new endpoints for authentication and input limits.\n4. Report each finding with file, line and why it matters.\n5. Never print a secret in full; show the first four characters.\n",
     ),
     skill(

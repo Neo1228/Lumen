@@ -487,7 +487,7 @@ fn current_rail_key(state: &State, shown: [bool; 7]) -> &'static str {
     }
 }
 
-/// The unread dot's blue: the sidebar's `bg-unread` token.
+/// The unread dot's blue.
 fn unread_blue() -> Color {
     crate::view::brand::UNREAD_DOT.get()
 }

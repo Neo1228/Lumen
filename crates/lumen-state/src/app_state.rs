@@ -30,7 +30,7 @@ pub const TASKS_TAB: &str = "__tasks__";
 
 pub const PULL_REQUEST_TAB: &str = "__pull_request__";
 
-/// A smooth scroll from `from` to `to` over `duration` seconds (`transition-all`-like glide).
+/// A smooth scroll from `from` to `to` over `duration` seconds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ScrollGlide {
     pub(crate) from: f32,

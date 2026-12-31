@@ -216,8 +216,8 @@ pub fn parse(text: &str) -> Option<DeepLink> {
     }
 }
 
-/// Whether `text` is shaped like a routed link (valid or not), so a malformed one still gets
-/// an error message instead of being treated as a path.
+/// Whether `text` looks like a routed link. A broken link does too: it must be reported as a bad
+/// link and not opened as a path.
 #[must_use]
 pub fn is_routed_link(text: &str) -> bool {
     let text = text.trim();

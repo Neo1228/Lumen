@@ -368,7 +368,7 @@ pub(super) const RADIUS_NONE: f32 = 0.0;
 pub(super) const RADIUS_PILL: f32 = 999.0;
 
 /// Font sizes (px) of the chat/shell type scale.
-/// `text-3xs` (10px): keycaps and dense two-character chips.
+/// 10px: keycaps and dense two-character chips.
 pub(super) const FS_3XS: f32 = 10.0;
 pub(super) const FS_TINY: f32 = 11.0;
 pub(super) const FS_CAPTION: f32 = 11.5;

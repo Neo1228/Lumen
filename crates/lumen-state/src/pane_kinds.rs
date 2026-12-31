@@ -72,7 +72,7 @@ panes! {
             on_open: None,
         },
         Notifications => SettingsPaneSpec {
-            description: Some("Native desktop notifications for agent and terminal events."),
+            description: Some("Lets the system tell you when an agent or a terminal needs you."),
             group: SettingsGroup::App,
             command_id: "settings.pane.notifications",
             on_open: None,
@@ -126,7 +126,7 @@ panes! {
             on_open: Some(open_accounts),
         },
         Bots => SettingsPaneSpec {
-            description: Some("Your AI teammate with a name, memory and automations."),
+            description: Some("A teammate that keeps its own name, memory and schedule."),
             group: SettingsGroup::Agents,
             command_id: "settings.pane.bots",
             on_open: None,
@@ -162,13 +162,13 @@ panes! {
             on_open: Some(open_terminal),
         },
         Integrations => SettingsPaneSpec {
-            description: Some("Connect GitHub, GitLab, Linear, and source-hosting services."),
+            description: Some("Link your accounts at GitHub, GitLab, Linear and other code hosts."),
             group: SettingsGroup::Connections,
             command_id: "settings.pane.integrations",
             on_open: Some(|s| s.integrations_open()),
         },
         Mcp => SettingsPaneSpec {
-            description: Some("Servers your agents can use. Changes apply to new sessions."),
+            description: Some("MCP servers offered to your agents. A new session picks up what you change here."),
             group: SettingsGroup::Connections,
             command_id: "settings.pane.mcp",
             on_open: Some(|s| {

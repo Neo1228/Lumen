@@ -124,7 +124,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "addrepo.clone.hint",
-        source: "Enter the Git URL and choose where to clone it.",
+        source: "Paste a Git URL, then pick a folder for the clone.",
     },
     Message {
         id: "addrepo.clone.title",
@@ -272,7 +272,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "addrepo.subtitle_empty",
-        source: "Add a project to get started with Lumen.",
+        source: "Lumen works on projects. Add your first one.",
     },
     Message {
         id: "addrepo.target",
@@ -1336,7 +1336,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "bots.delete_after_the_bot_s_work_lands_or_after_7_idl",
-        source: "Delete after the bot's work lands or after 7 idle days. Keep workspaces with uncommitted changes and retain unmerged branches.",
+        source: "Removes a workspace once the bot's work is merged or it sat unused for 7 days. Uncommitted changes and unmerged branches are always kept.",
     },
     Message {
         id: "bots.delete_bot",
@@ -1692,7 +1692,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "bots.show_bots_and_let_them_receive_messages_and_run",
-        source: "Show local and remote bots and let local bots receive messages and run automations. Turning this off hides bots but keeps files, memory and chats.",
+        source: "Lists your bots, local and remote. Local ones can answer messages and run automations. When off, bots are only hidden: files, memory and chats stay.",
     },
     Message {
         id: "bots.shown_on_this_page",
@@ -1848,7 +1848,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "bots.your_ai_teammate_with_a_name_memory_and_automati",
-        source: "Your AI teammate with a name, memory and automations.",
+        source: "A teammate that keeps its own name, memory and schedule.",
     },
     Message {
         id: "browser.back",
@@ -2320,7 +2320,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "chat.approval.terminal_choice",
-        source: "{tool} is waiting for a choice in the terminal",
+        source: "{tool} needs you to pick an option in the terminal",
     },
     Message {
         id: "chat.approval.tool_prefix",
@@ -2404,7 +2404,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "chat.composer.draft_not_saved",
-        source: "This draft couldn't be saved yet. Lumen keeps trying.",
+        source: "Draft not on disk yet. Lumen will try again.",
     },
     Message {
         id: "chat.composer.effort",
@@ -2496,7 +2496,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "chat.empty.hint",
-        source: "Ask Lumen to inspect code, explain output, or make a change.",
+        source: "Ask about the code, paste an error, or say what to change.",
     },
     Message {
         id: "chat.find_close",
@@ -3364,7 +3364,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "feature.step.agents.lede",
-        source: "Run several agents at once, track their progress, and let automation drive Lumen when it helps.",
+        source: "Start as many agents as the job needs and see where each one stands. Scripts can drive Lumen too.",
     },
     Message {
         id: "feature.step.agents.point1",
@@ -3384,7 +3384,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "feature.step.review.lede",
-        source: "Review what changed, leave focused feedback, and send it back to the agent.",
+        source: "Read the diff, comment on a line, and the agent gets your notes.",
     },
     Message {
         id: "feature.step.review.point1",
@@ -3424,7 +3424,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "feature.step.workbench.lede",
-        source: "Bring your terminal setup into Lumen, then split panes to keep servers, tests, logs, and agents running side by side.",
+        source: "Your shell, colours and fonts come along. Split the view so that a server, its logs, the tests and an agent stay in sight.",
     },
     Message {
         id: "feature.step.workbench.point1",
@@ -3444,7 +3444,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "feature.step.workspaces.lede",
-        source: "Lumen splits each task into an isolated workspace so agents can run in parallel.",
+        source: "Every task gets a working copy of its own, so agents never step on each other.",
     },
     Message {
         id: "feature.step.workspaces.point1",
@@ -5032,7 +5032,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "inbox.empty_detail",
-        source: "Agents waiting on you, bots with tasks for you and finished work show up here. Running agents stay on their workspace cards.",
+        source: "Nothing needs you. Questions from agents and bots, and finished work, land here; a running agent shows on its workspace card.",
     },
     Message {
         id: "inbox.empty_title",
@@ -6212,7 +6212,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "inspector.viewer.conflict_message",
-        source: "This file changed on disk while you have unsaved edits. Overwrite replaces the newer disk content.",
+        source: "Something else changed this file after you opened it. Overwrite saves your edits and drops the version on disk.",
     },
     Message {
         id: "inspector.viewer.copy",
@@ -6636,7 +6636,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "newws.smart_placeholder",
-        source: "Type a name, #1234, branch, GitHub, GitLab, or Jira URL",
+        source: "Name, branch, #1234, or a GitHub, GitLab or Jira link",
     },
     Message {
         id: "newws.sparse",
@@ -7012,7 +7012,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.confirm.close_pinned.body",
-        source: "This tab is pinned. Are you sure you want to close it?",
+        source: "You pinned this tab. Close it anyway?",
     },
     Message {
         id: "overlay.confirm.close_pinned.title",
@@ -7028,7 +7028,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.confirm.delete_workspace.body",
-        source: "Deletes this workspace from disk. Merged branches are deleted too.",
+        source: "The workspace folder is erased, and so is its branch if it was merged.",
     },
     Message {
         id: "overlay.confirm.delete_workspace.title",
@@ -7036,7 +7036,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.confirm.delete_workspace.warning",
-        source: "Changes could not be checked · Local-only files could not be fully checked",
+        source: "Lumen could not check everything: there may be changes or files here that exist nowhere else",
     },
     Message {
         id: "overlay.confirm.discard.body",
@@ -7084,7 +7084,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.details.description",
-        source: "Attach reviews and tasks, and keep notes for this workspace.",
+        source: "Link the reviews and tasks this workspace is about, and write down what matters.",
     },
     Message {
         id: "overlay.details.display_name",
@@ -7120,7 +7120,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.details.links.empty",
-        source: "Keep every review and task for this workspace together.",
+        source: "Nothing linked yet. Reviews and tasks you add show up here.",
     },
     Message {
         id: "overlay.details.links.issue",
@@ -7132,11 +7132,11 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.details.links.no_match",
-        source: "No matching references. Try a title, number, or URL.",
+        source: "Nothing found. Search by title or number, or paste the link.",
     },
     Message {
         id: "overlay.details.links.placeholder",
-        source: "Search reviews and tasks, or paste a link",
+        source: "Find a review or task, or paste its URL",
     },
     Message {
         id: "overlay.details.links.pr",
@@ -7176,7 +7176,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.details.name_helper",
-        source: "Shown in the sidebar. The folder name stays the same.",
+        source: "Changes the sidebar label only, not the folder on disk.",
     },
     Message {
         id: "overlay.details.name_placeholder",
@@ -8556,7 +8556,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "plugins.cap.notifications_show.desc",
-        source: "Show desktop notifications labeled with the plugin name",
+        source: "Post desktop notifications under the plugin's name",
     },
     Message {
         id: "plugins.cap.notifications_show.title",
@@ -8572,7 +8572,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "plugins.cap.secrets_own.desc",
-        source: "Store and read secrets in the plugin's own private file",
+        source: "Keep secrets in a private file that belongs to the plugin",
     },
     Message {
         id: "plugins.cap.secrets_own.title",
@@ -8580,7 +8580,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "plugins.cap.settings_own.desc",
-        source: "Read and change the plugin's own settings",
+        source: "See its settings and change them",
     },
     Message {
         id: "plugins.cap.settings_own.title",
@@ -8588,7 +8588,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "plugins.cap.storage_own.desc",
-        source: "Store data in the plugin's own storage folder",
+        source: "Keep files in a folder that belongs to the plugin",
     },
     Message {
         id: "plugins.cap.storage_own.title",
@@ -9764,7 +9764,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.agent_mode_prevents_idle_sleep_while_agents_work_keep_the_lid_op",
-        source: "Agent mode prevents idle sleep while agents work. Keep the lid open.",
+        source: "Agent mode keeps the computer awake while an agent works, as long as the lid is open.",
     },
     Message {
         id: "settings.agent_model_hint",
@@ -9824,7 +9824,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.applies_to_new_bash_zsh_and_fish_sessions_in_this",
-        source: "Applies to new Bash, zsh and fish sessions in this workspace.",
+        source: "One command history per workspace, in Bash, zsh and fish. Applies to new terminals.",
     },
     Message {
         id: "settings.apply",
@@ -9864,7 +9864,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.auto_tries_webgl_with_dom_fallback_for_unsupported_or",
-        source: "Auto tries WebGL, with DOM fallback for unsupported or risky renderers.",
+        source: "Auto uses the GPU, and plain drawing with drivers known to cause trouble.",
     },
     Message {
         id: "settings.automatic",
@@ -10020,7 +10020,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.check_for_app_updates_and_install_a_newer_version",
-        source: "Check for app updates and install a newer version.",
+        source: "Look for a newer Lumen and install it.",
     },
     Message {
         id: "settings.check_for_updates",
@@ -10060,7 +10060,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.choose_what_lumen_opens_for_new_local_terminal_panes",
-        source: "Choose what Lumen opens for new local terminal panes.",
+        source: "What a new terminal pane on this computer starts with.",
     },
     Message {
         id: "settings.clear",
@@ -10140,7 +10140,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.configure_mobile_emulator_support_for_lumen_and_coding_agents",
-        source: "Configure mobile emulator support for Lumen and coding agents.",
+        source: "Lets you and your coding agents use phone emulators from Lumen.",
     },
     Message {
         id: "settings.configure_mobile_emulator_support_pair_this_web_client",
@@ -10496,7 +10496,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.disabled_every_keystroke_waits_for_the_remote_host_to",
-        source: "Disabled. Every keystroke waits for the remote host to echo it.",
+        source: "Off: a key shows only once the remote host has answered.",
     },
     Message {
         id: "settings.discovered_discovered_active_active",
@@ -10504,11 +10504,11 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
-        source: "Discrete wheel reports for full-screen terminal apps.",
+        source: "How many wheel steps a full-screen program such as vim or less receives.",
     },
     Message {
         id: "settings.display_sixel_iterm2_iip_and_kitty_graphics_in_terminals",
-        source: "Display SIXEL, iTerm2 (IIP) and Kitty graphics in terminals.",
+        source: "Draw pictures that programs send to the terminal: SIXEL, iTerm2 (IIP) and Kitty.",
     },
     Message {
         id: "settings.do_not_disturb",
@@ -10624,7 +10624,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.enter_a_name_on_path_or_an_executable_path_lumen",
-        source: "Enter a name on PATH or an executable path. Lumen launches a login shell.",
+        source: "A command name or a full path. It runs as a login shell.",
     },
     Message {
         id: "settings.env_config_toml",
@@ -10664,7 +10664,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.extra_multiplier_while_scrolling_with_a_modifier_key",
-        source: "Extra multiplier while scrolling with a modifier key.",
+        source: "How much faster the wheel scrolls while you hold the modifier.",
     },
     Message {
         id: "settings.fast",
@@ -10736,7 +10736,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.general.confirm_close_running_desc",
-        source: "Ask before stopping an agent or command that is still running.",
+        source: "A question comes first when closing would end an agent or a command at work.",
     },
     Message {
         id: "settings.general.confirm_delete_automation",
@@ -10772,7 +10772,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.general.open_in_desc",
-        source: "Apps in a workspace’s Open in menu",
+        source: "Programs that can open a workspace",
     },
     Message {
         id: "settings.general.preview_tabs",
@@ -10780,7 +10780,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.general.preview_tabs_desc",
-        source: "Single-click to reuse a preview tab until you edit or pin it.",
+        source: "A single click reuses one tab. Editing or pinning keeps it.",
     },
     Message {
         id: "settings.general.tab_order",
@@ -10788,7 +10788,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.general.tab_order_desc",
-        source: "Cycle through tabs by last use or by position.",
+        source: "Where the switch shortcut goes: the last used tab or the next one.",
     },
     Message {
         id: "settings.general.tabs",
@@ -10856,7 +10856,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.how_long_the_editor_waits_after_your_last_edit_before_saving_automatic",
-        source: "How long the editor waits after your last edit before saving automatically.",
+        source: "Time without typing after which the file is saved by itself.",
     },
     Message {
         id: "settings.how_markdown_files_open_in_the_viewer_the_header_toggle_still_switches",
@@ -10944,7 +10944,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.jump_to_the_latest_output_when_you_type_in_a_scrolled",
-        source: "Jump to the latest output when you type in a scrolled-up terminal.",
+        source: "Typing takes you back to the end of the output.",
     },
     Message {
         id: "settings.keep_at_phone_size_default",
@@ -11488,7 +11488,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.only_new_emulator_tabs_on_this_computer_use_the",
-        source: "Only new emulator tabs on this computer use the selected mode.",
+        source: "Emulator tabs that are already open keep their mode.",
     },
     Message {
         id: "settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con",
@@ -11548,7 +11548,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_approvals_desc",
-        source: "Coordinators can approve requests from workers on this computer with a reason. You can still allow or deny them. The first answer counts.",
+        source: "A coordinator may answer the permission requests of its local workers and must say why. You can answer as well: whoever is first decides.",
     },
     Message {
         id: "settings.orchestration_auto_release",
@@ -11600,7 +11600,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_depth_desc",
-        source: "Set how many levels of workers can run. At 1, only the coordinator can start workers.",
+        source: "How deep delegation may go. 1 means that only the coordinator starts workers.",
     },
     Message {
         id: "settings.orchestration_ex_handoff",
@@ -11608,7 +11608,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_ex_handoff_desc",
-        source: "Move ownership to another agent with enough context to continue.",
+        source: "Give the whole task to another agent, with what it must know to carry on.",
     },
     Message {
         id: "settings.orchestration_ex_parallel",
@@ -11616,7 +11616,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_ex_parallel_desc",
-        source: "Split non-overlapping investigation or implementation tasks across child agents.",
+        source: "Several agents look into or build separate parts at the same time.",
     },
     Message {
         id: "settings.orchestration_ex_sequence",
@@ -11624,7 +11624,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_ex_sequence_desc",
-        source: "Use child agents one after another when each phase depends on the last.",
+        source: "One agent starts when the one before it is done, for work that builds on itself.",
     },
     Message {
         id: "settings.orchestration_ex_split",
@@ -11632,7 +11632,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_ex_split_desc",
-        source: "Give each child agent its own worktree so parallel implementation stays reviewable.",
+        source: "Every agent works in a worktree of its own, so you can review each part by itself.",
     },
     Message {
         id: "settings.orchestration_ex_worktree",
@@ -11640,7 +11640,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_ex_worktree_desc",
-        source: "Move work to an agent that is already running in a different branch.",
+        source: "Hand the job to an agent at work on another branch.",
     },
     Message {
         id: "settings.orchestration_gates",
@@ -11656,7 +11656,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_howto_desc",
-        source: "Ask a coordinator to hand off worktrees or assign agents in sequence or in parallel.",
+        source: "Tell one agent to coordinate: it can pass on a worktree, or start others in turn or side by side.",
     },
     Message {
         id: "settings.orchestration_minus",
@@ -11796,7 +11796,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_tools_desc",
-        source: "Lets agents hand off context and coordinate work through Lumen.",
+        source: "Agents can pass work to each other and split it up, with Lumen in between.",
     },
     Message {
         id: "settings.orchid",
@@ -11804,7 +11804,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.other_devices_and_hosts_see_this_name_in_the_pairing",
-        source: "Other devices and hosts see this name. Leave it blank to use the detected computer name.",
+        source: "The name your phone and other computers show for this one. When empty, the computer's own name is used.",
     },
     Message {
         id: "settings.owner_only",
@@ -11956,7 +11956,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.pressing_the_jis_yen_key_sends_a_backslash_instead",
-        source: "Pressing the JIS Yen key sends a backslash instead.",
+        source: "The Yen key of a JIS keyboard types a backslash.",
     },
     Message {
         id: "settings.previous_colour_theme",
@@ -12244,7 +12244,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.run_the_project_formatter_on_manual_and_automatic_saves_off_by_d",
-        source: "Run the project formatter on manual and automatic saves. Off by default.",
+        source: "Every save, yours or automatic, formats the file the way the project does. Starts switched off.",
     },
     Message {
         id: "settings.running_terminal_limits_shell_history_and_keyboard_behavior",
@@ -12308,7 +12308,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.schedule_agent_runs_and_review_their_results_together",
-        source: "Schedule agent runs and review their results together.",
+        source: "Agents that start on a timetable, with every result in one list.",
     },
     Message {
         id: "settings.scheduled_hours_that_silence_banners_and_sound",
@@ -12332,7 +12332,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.scrolling_mouse_and_clipboard_behavior_for_terminal_panes",
-        source: "Scrolling, mouse, and clipboard behavior for terminal panes.",
+        source: "How terminals scroll, use the mouse, copy and paste.",
     },
     Message {
         id: "settings.search_plugins",
@@ -12412,7 +12412,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.set_wheel_speed_for_scrollback_and_interactive_apps",
-        source: "Set wheel speed for scrollback and interactive apps.",
+        source: "How far one turn of the wheel moves, in history and inside programs.",
     },
     Message {
         id: "settings.settings",
@@ -12596,7 +12596,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.show_recent_local_images_you_paste_or_drop",
-        source: "Show recent local images you paste or drop.",
+        source: "Offer the local pictures you pasted or dropped lately.",
     },
     Message {
         id: "settings.show_settings_navigation",
@@ -12608,7 +12608,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.show_the_lumen_mobile_shortcut_in_the_sidebar",
-        source: "Show the Lumen Mobile shortcut in the sidebar.",
+        source: "Keep a Lumen Mobile button in the sidebar.",
     },
     Message {
         id: "settings.show_the_whole_file_with_unchanged_regions_folded_in_new_diffs",
@@ -12692,7 +12692,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.style_typed_text_until_the_remote_host_confirms_it",
-        source: "Style typed text until the remote host confirms it.",
+        source: "How your typing looks before the remote host has echoed it.",
     },
     Message {
         id: "settings.switch_profile_when_a_limit_is_hit",
@@ -12880,7 +12880,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.terminal_renderer_behavior_for_live_panes_and_new_panes",
-        source: "Terminal renderer behavior for live panes and new panes.",
+        source: "How terminals are drawn. Applies to open panes at once.",
     },
     Message {
         id: "settings.terminal_session",
@@ -13056,7 +13056,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.use_brighter_versions_of_the_eight_base_ansi_colors_for",
-        source: "Use brighter versions of the eight base ANSI colours for bold text.",
+        source: "Bold text in one of the eight basic colours is also drawn brighter.",
     },
     Message {
         id: "settings.use_paper_on_light_themes_and_midnight_on_dark_themes_whichever_palett",
@@ -13072,7 +13072,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.use_vim_motions_and_commands_in_editable_files_and_diffs",
-        source: "Use Vim motions and commands in editable files and diffs.",
+        source: "Edit files and diffs with Vim keys.",
     },
     Message {
         id: "settings.used_or_expired_press_new_code_for_another",
@@ -13324,7 +13324,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.wrap_long_lines_in_file_editors_instead_of_requiring_horizontal_scroll",
-        source: "Wrap long lines in file editors instead of requiring horizontal scrolling.",
+        source: "Break long lines at the edge of the editor, so nothing runs out of sight.",
     },
     Message {
         id: "settings.wrap_long_lines_in_new_diffs_instead_of_scrolling_sideways",
@@ -13464,7 +13464,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "setup.subtitle",
-        source: "Finish the core workflows that make Lumen useful for parallel agent work.",
+        source: "A few steps, and several agents can work for you at once.",
     },
     Message {
         id: "setup.title",
@@ -15840,7 +15840,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.msg.drop_a_folder_to_add_it_as_a_project",
-        source: "Drop a folder to add it as a project.",
+        source: "Let go of the folder to make it a project.",
     },
     Message {
         id: "state.msg.dropped_path_typed_in_the_terminal",
@@ -18820,7 +18820,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "state.status.service_busy",
-        source: "{agent} couldn't respond because the service is busy. Pick another model, or wait a little and send again.",
+        source: "{agent} got no answer: the service is overloaded. Send again in a moment, or switch models.",
     },
     Message {
         id: "state.status.undone",

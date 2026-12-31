@@ -166,7 +166,6 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
     let geometry = &paint.geometry;
     let draft = state.composer().draft;
     let empty = draft.is_empty() && state.composer().preedit.is_empty();
-    // `placeholder:text-chat-foreground-faint` / `text-chat-foreground-strong` (:366-367).
     let color = if empty {
         dim()
     } else {

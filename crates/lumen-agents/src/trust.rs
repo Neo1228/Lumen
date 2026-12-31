@@ -360,7 +360,7 @@ fn grant_codex(folder: &Path, ctx: &TrustContext<'_>) -> Result<Outcome, TrustEr
 
 // ----- Cursor -----------------------------------------------------------------------------
 
-/// Mirrors cursor-agent's project directory name: runs of non-alphanumerics become one dash.
+/// The folder name cursor-agent gives a project: every run of other characters becomes one dash.
 #[must_use]
 pub fn cursor_workspace_slug(path: &str) -> String {
     let mut out = String::new();

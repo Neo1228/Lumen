@@ -22,7 +22,7 @@ pub(in crate::view) enum ButtonVariant {
     #[default]
     Secondary,
     Outline,
-    /// The outline of dialog inputs: the input border on a faint input fill.
+    /// The dialog-input outline (`bg-input/30`, `border-input`).
     OutlineQuiet,
     Ghost,
     Text,

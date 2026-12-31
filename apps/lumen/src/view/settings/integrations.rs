@@ -421,12 +421,12 @@ pub(in crate::view) fn integrations_rows(state: &State, cols: SettingsCols, kp: 
     for (title, desc, review) in [
         (
             "Review providers",
-            "Connect hosts for pull and merge requests, checks and reviews.",
+            "Sign in to a code host to see its pull requests, checks and reviews here.",
             true,
         ),
         (
             "Task providers",
-            "Browse tasks and start workspaces with linked issue details.",
+            "Read your issues here and open a workspace that already knows the issue.",
             false,
         ),
     ] {

@@ -85,7 +85,7 @@ pub(in crate::view) fn provider_glyph(provider: &str) -> (&'static str, Color) {
     (SPARKLES, muted())
 }
 
-/// Agent rail (`NativeChatHarnessSwitcher`): one tile per provider, narrowing the list.
+/// Agent rail: one tile per provider, narrowing the list.
 const RAIL_W: f32 = 44.0;
 const TILE: f32 = 28.0;
 const TILE_GAP: f32 = 2.0;

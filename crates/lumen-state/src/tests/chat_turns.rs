@@ -27,7 +27,7 @@ fn error_turn_shows_friendly_cause_without_thought_label() {
     state.tick();
     let msg = last_msg(&state);
     assert!(msg.error);
-    assert!(msg.text.contains("service is busy"), "{}", msg.text);
+    assert!(msg.text.contains("service is overloaded"), "{}", msg.text);
     assert!(msg.text.contains("HTTP 500"), "{}", msg.text);
     assert!(!msg.text.contains("401"));
     assert_eq!(

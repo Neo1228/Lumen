@@ -236,7 +236,7 @@ fn installed_agent_rows(
             settings_action_row(
                 cols,
                 "No agents detected.",
-                "If one is installed, the probe may have timed out.",
+                "If you do have one, the search for it may have taken too long.",
                 vec![refresh(state, kp)],
             ),
         ));

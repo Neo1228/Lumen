@@ -148,8 +148,8 @@ pub(in crate::view) fn msg_action_button(
     msg_action_button_toned(state, key, label, icon, shown, dim(), press)
 }
 
-/// [`msg_action_button`] with the glyph colour it shows at rest (the agent row's actions sit a
-/// step paler than faint text, `text-chat-hint`).
+/// [`msg_action_button`] with the glyph colour it shows at rest (the actions
+/// under a response are one step paler than faint text).
 pub(in crate::view) fn msg_action_button_toned(
     state: &State,
     key: String,

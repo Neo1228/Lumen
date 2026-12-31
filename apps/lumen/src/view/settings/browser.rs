@@ -47,9 +47,9 @@ const PROFILE_NEW: [&str; 2] = ["Share the Default profile", "Give each worktree
 const REMOTE: [&str; 2] = ["Open in this computer's browser", "Open on the remote host"];
 
 const PROMPTS: [&str; 3] = [
-    "Using the Lumen CLI, open https://github.com/notifications and click the first unread pull request.",
-    "Take a screenshot of my open Linear board with the Lumen CLI and tell me what's blocked.",
-    "With the Lumen CLI, go to our staging app, log in (my cookies are imported), and verify the checkout flow works.",
+    "Use the Lumen CLI to go through https://github.com/notifications and sum up what is waiting for me.",
+    "Use the Lumen CLI to look at the Linear board I have open and list the issues nobody can move forward.",
+    "Use the Lumen CLI to open our test shop with my cookies, buy one item and tell me if any step breaks.",
 ];
 
 /// The "Try it" card: a heading, a hint and one quoted prompt per row with a copy button.
@@ -70,9 +70,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     };
     let inner_w = cols.content_w - 2.0 * PAD - 2.0;
     let text_w = (inner_w - 2.0 - 2.0 * BOX_PAD_X - 8.0 - 24.0).max(120.0);
-    let hint = tr(
-        "Paste any of these into Claude Code, Codex, or another agent in a project where the skill is installed.",
-    );
+    let hint = tr("Prompts to try. Send one to any agent whose project has the skill.");
     let mut list = col().size(Size::Grow(1.0), Size::Fixed(0.0)).gap(SPACE_MD);
     let mut list_h = 0.0;
     for (i, prompt) in PROMPTS.iter().enumerate() {

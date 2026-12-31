@@ -320,7 +320,7 @@ pub(crate) struct CodexUsageTracker {
 }
 
 impl CodexUsageTracker {
-    /// Apply one `token_count` record's total and last usage. Mirrors the delta rules: a repeated
+    /// Apply one `token_count` record's total and last usage. A repeated
     /// total is skipped, a stale regression is ignored, and otherwise `last_token_usage` is the
     /// billable increment while total-only logs subtract consecutive totals.
     pub(crate) fn consume(&mut self, total: Option<RawUsage>, last: Option<RawUsage>) {

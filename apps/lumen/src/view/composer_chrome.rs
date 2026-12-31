@@ -175,7 +175,7 @@ pub(super) fn attach_button(state: &State) -> El {
     )
 }
 
-/// The toolbar's resting glyph colour (`text-chat-foreground-faint` on the group).
+/// The toolbar's resting glyph colour.
 fn muted_toolbar() -> Color {
     dim()
 }

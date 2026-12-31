@@ -111,7 +111,7 @@ pub(super) fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El
         })
         .border(
             if picker_is_dialog(state) {
-                // `border-floating-border` (`/70` on the palette surface).
+                // The Jump palette keeps 70% of the floating border.
                 let floating = crate::view::theme::floating_border();
                 let keep = if state.picker().kind == PickerKind::Jump {
                     0.7

@@ -373,7 +373,7 @@ impl El {
     }
 
     /// Collapsible height reveal: when `open` flips, the element's height eases between 0 and its
-    /// content height (`collapsible-down` 200 ms ease-out, `collapsible-up` 180 ms ease-out) and
+    /// content height (200 ms ease-out to open, 180 ms to close) and
     /// its paint fades in and out with it. Needs a key; the first frame and reduced motion show
     /// the state at once. The full height comes from the element's fixed height (or its column of
     /// fixed-height children).

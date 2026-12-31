@@ -165,7 +165,8 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         extra.push(hint_block(lines, t().destructive, width));
         extra_h += 8.0 + lines.len() as f32 * DESC_LINE_H_PX;
     }
-    let intro = tr("Shown sources include current and future worktrees in the sidebar.");
+    let intro =
+        tr("The sidebar lists the worktrees of every source that is on, also ones added later.");
     let intro_lines = hint_lines(&intro, width);
     let height = 13.0
         + TITLE_LINE_H_PX

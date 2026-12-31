@@ -126,7 +126,7 @@ pub(in crate::view) fn loading_pane(label: &str, width: f32, height: f32) -> El 
     pane
 }
 
-/// Placeholder rows that stand in for a list while it loads: `palette-skeleton-bar` bars at 7%
+/// Placeholder rows that stand in for a list while it loads: bars at 7% of the
 /// foreground with the highlight band sweeping across each one. Widths taper so the block reads
 /// as text.
 fn skeleton_rows(count: usize, width: f32) -> El {

@@ -31,7 +31,7 @@ pub(super) fn link_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             state,
             small,
             "Link routing",
-            "Open web links in Lumen. Sign-in pages still use your system browser.",
+            "Links to web pages stay inside Lumen. Pages for signing in go to your system browser.",
             &route_opts,
             "browser_link_routing",
             kp,
@@ -41,14 +41,14 @@ pub(super) fn link_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             state,
             cols,
             if prefs.browser_link_routing == 0 {
-                "Hold Shift to open in your web browser"
+                "With Shift held down, the link goes to your web browser"
             } else {
                 "Hold Shift to open in Lumen"
             },
             if prefs.browser_link_routing == 0 {
                 "Use ⌘⇧-click to open a link in your web browser."
             } else {
-                "Use ⌘⇧-click to open a link in Lumen instead of your system browser."
+                "⌘⇧-click keeps the link in Lumen; the system browser is not used."
             },
             prefs.browser_modifier_shift,
             &format!("{kp}settings.browser.modifier_shift"),
@@ -58,7 +58,7 @@ pub(super) fn link_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             state,
             cols,
             "Open links in the background",
-            "Open links from terminals, chats and Markdown without moving focus.",
+            "A link opens in the background; you stay where you are.",
             prefs.browser_open_background,
             &format!("{kp}settings.browser.open_background"),
             State::set_browser_open_background,
@@ -75,13 +75,13 @@ pub(super) fn link_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         ),
         settings_group_marker_desc(
             "File and URL link clicks",
-            "Choose how links and file paths open in terminals and chats.",
+            "Where a link or a file path in a terminal or chat takes you.",
         ),
         settings_select_row(
             state,
             small,
             "Plain click",
-            "Choose what a click does. Cmd/Ctrl-click always opens the link directly.",
+            "What a plain click does. With Cmd/Ctrl held, the link always opens at once.",
             &plain_opts,
             "browser_plain_click",
             kp,
@@ -91,7 +91,7 @@ pub(super) fn link_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             state,
             small,
             "Middle click",
-            "Choose what a mouse-wheel click does on a detected terminal URL.",
+            "What pressing the wheel does on a URL in a terminal.",
             &middle_opts,
             "browser_middle_click",
             kp,
@@ -169,7 +169,7 @@ pub(super) fn profile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ),
         settings_group_marker_desc(
             "Session & cookies",
-            "Import cookies from Chrome, Edge, Comet, or other browsers.",
+            "Take over cookies from Chrome, Edge, Comet and others.",
         ),
         anchored(
             state,
