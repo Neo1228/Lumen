@@ -107,3 +107,5 @@ frames 700x640 \
   onboarding-700:onboarding sidebar-700:workspaces
 frames 2400x1200 \
   home-wide:home settings-wide:settings scm-panel-wide:scm
+
+# trial
