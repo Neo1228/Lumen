@@ -635,6 +635,38 @@ fn noted_pids(work: &Path) -> Vec<u32> {
         .collect()
 }
 
+/// A stand-in agent with a process in its own group and one outside it, both noted in `pids`
+/// with the agent's own id. `perl` leaves the group, not the shell's `set -m`: with a
+/// controlling terminal `dash` stops itself there, being outside the foreground group.
+const TWO_GROUPS: &str = "sleep 600 & a=$!; \
+    perl -e 'setpgrp; open P, q(>), q(pids); print P qq(@ARGV $$\\n); close P; exec q(sleep), 600' \
+    $$ $a & wait";
+
+/// The processes under `root` and under those in `noted`, with their groups and states.
+fn processes(root: Option<u32>, noted: &[u32]) -> String {
+    let listed = lumen_common::proc::command("ps")
+        .args(["-A", "-o", "pid=,ppid=,pgid=,tpgid=,stat=,args="])
+        .output()
+        .expect("ps");
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    let ids = |line: &str| {
+        let mut ids = line.split_whitespace().map(|id| id.parse::<u32>().ok());
+        Some((ids.next()??, ids.next()??))
+    };
+    let mut under: Vec<u32> = root.into_iter().chain(noted.iter().copied()).collect();
+    let mut at = 0;
+    while let Some(&parent) = under.get(at) {
+        at += 1;
+        for (pid, of) in listed.lines().filter_map(ids) {
+            if of == parent && !under.contains(&pid) {
+                under.push(pid);
+            }
+        }
+    }
+    let ours = |line: &&str| ids(line).is_some_and(|(pid, _)| under.contains(&pid));
+    listed.lines().filter(ours).collect::<Vec<_>>().join("\n")
+}
+
 /// A shell that keeps jobs, as the one in a person's terminal: it passes a hangup on to them,
 /// so that with `zsh` the command gets two, the system's and the shell's.
 fn job_shell() -> portable_pty::CommandBuilder {
@@ -658,22 +690,22 @@ fn job_shell() -> portable_pty::CommandBuilder {
 #[test]
 fn a_terminal_that_closes_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
     use std::io::{Read as _, Write as _};
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, PoisonError};
 
-    use lumen_common::testutil::{is_pid_alive, wait_for};
+    use lumen_common::testutil::{CEILING, is_pid_alive};
     use lumen_orchestration::model::TaskState;
 
     let dir = TestDir::with_prefix("lumen-cli", "orch-hangup");
     let (data, work) = (dir.join("data"), dir.join("work"));
-    let agent =
-        "sleep 600 & a=$!; set -m; sleep 600 & b=$!; set +m; echo \"$$ $a $b\" > pids; wait";
+    let agent = TWO_GROUPS;
     let (mut engine, run) = one_task_run(&data, &work, agent, None);
 
     let pair = portable_pty::native_pty_system()
         .openpty(portable_pty::PtySize::default())
         .expect("pty");
     let mut shell = job_shell();
+    let used = shell.get_argv().clone();
     shell.cwd(&work);
     let mut shell = pair.slave.spawn_command(shell).expect("shell");
     drop(pair.slave);
@@ -681,9 +713,17 @@ fn a_terminal_that_closes_ends_what_the_command_drives_and_leaves_the_run_for_a_
     let mut reader = pair.master.try_clone_reader().expect("reader");
     let closing = Arc::new(AtomicBool::new(false));
     let told = Arc::clone(&closing);
+    let shown = Arc::new(Mutex::new(Vec::new()));
+    let showing = Arc::clone(&shown);
     let drain = std::thread::spawn(move || {
         let mut chunk = [0_u8; 1024];
-        while !told.load(Ordering::SeqCst) && reader.read(&mut chunk).is_ok_and(|read| read > 0) {}
+        while !told.load(Ordering::SeqCst) {
+            let Ok(read @ 1..) = reader.read(&mut chunk) else {
+                break;
+            };
+            let mut showing = showing.lock().unwrap_or_else(PoisonError::into_inner);
+            showing.extend_from_slice(&chunk[..read]);
+        }
     });
     let mut writer = pair.master.take_writer().expect("writer");
     // The command keeps the terminal for what it says. A hangup ends the shell before it could
@@ -696,7 +736,22 @@ fn a_terminal_that_closes_ends_what_the_command_drives_and_leaves_the_run_for_a_
         data.display()
     );
     writer.write_all(line.as_bytes()).expect("type");
-    wait_for("the agent", || noted_pids(&work).len() == 3);
+    // As `wait_for`, saying on failure what the terminal showed and what was running.
+    let root = shell.process_id();
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        let end = std::time::Instant::now() + CEILING;
+        while !done() {
+            assert!(
+                std::time::Instant::now() < end,
+                "timed out after {CEILING:?} waiting for {what}\nshell: {used:?}\n\
+                 terminal:\n{}\nprocesses (pid ppid pgid tpgid stat args):\n{}",
+                String::from_utf8_lossy(&shown.lock().unwrap_or_else(PoisonError::into_inner)),
+                processes(root, &noted_pids(&work)),
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    until("the agent", &|| noted_pids(&work).len() == 3);
     let pids = noted_pids(&work);
 
     // The window closes: the reader lets go at the next thing the terminal shows.
@@ -706,10 +761,10 @@ fn a_terminal_that_closes_ends_what_the_command_drives_and_leaves_the_run_for_a_
     drop(writer);
     drop(pair.master);
 
-    wait_for("the command to end", || work.join("status").exists());
+    until("the command to end", &|| work.join("status").exists());
     let status = std::fs::read_to_string(work.join("status")).expect("status");
     assert_eq!(status.trim(), "130", "not ended as by a signal");
-    wait_for("the agent to be gone", || {
+    until("the agent to be gone", &|| {
         !pids.iter().copied().any(is_pid_alive)
     });
     let _ = shell.wait();
@@ -789,8 +844,7 @@ fn a_signal_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
 
     let dir = TestDir::with_prefix("lumen-cli", "orch-signal");
     let (data, work) = (dir.join("data"), dir.join("work"));
-    let agent =
-        "sleep 600 & a=$!; set -m; sleep 600 & b=$!; set +m; echo \"$$ $a $b\" > pids; wait";
+    let agent = TWO_GROUPS;
     let (mut engine, run) = one_task_run(&data, &work, agent, None);
     let pids = || noted_pids(&work);
     for signal in ["-TERM", "-INT", "-HUP"] {
