@@ -5,6 +5,9 @@ name: tests
 # `build` compiles the workspace and hands one archive to the slices, which need no compiler, so
 # "Re-run failed jobs" repeats one slice without compiling. A pull request runs the tests of the
 # crates its changes can reach (scripts/ci/test_plan.py); every other run tests everything.
+#
+# The build reuses the workspace crates that the last run on main compiled, where their sources
+# are unchanged (scripts/ci/workspace_cache.py).
 on:
   workflow_call:
     inputs:
@@ -44,6 +47,13 @@ env:
   SYSTEM_PACKAGES: >-
     libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
     libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+  # The tests that take seconds each. The slices deal them out apart from the rest, so that
+  # each gets its share; .config/nextest.toml starts the longest first. A test missing here
+  # only unbalances the slices: the two parts are this expression and its complement.
+  SLOW_TESTS: >-
+    (package(lumen) & test(/^view::tests::(determinism|ko_coverage|sweeps|layout_geometry|geometry|pressables|transcript::estimate|settings_fit|settings_panes|robustness)::/))
+    | (package(lumen-state) & test(/^git::scm::/))
+    | (package(lumen-common) & test(/^secrets::scan::/))
 
 defaults:
   run:
@@ -88,9 +98,38 @@ jobs:
         if: steps.plan.outputs.any == 'true'
         with:
           tool: cargo-nextest@0.9.154
+      # A nightly run compiles from nothing: stale output is the one way reuse could pass what
+      # a fresh build would not. Pull requests save nothing. A manual run saves under its own
+      # branch, which main cannot read, so that the gain can be measured before a merge.
+      - name: Workspace build output of main
+        if: ${{ steps.plan.outputs.any == 'true' && github.event_name != 'schedule' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: workspace-cache.tar
+          key: workspace-${{ inputs.system }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/tests.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: workspace-${{ inputs.system }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/tests.yml') }}-
+      # After rust-cache: it replaces whatever that one brought of the workspace crates.
+      - name: Reuse the crates whose sources are unchanged
+        if: steps.plan.outputs.any == 'true'
+        run: python3 scripts/ci/workspace_cache.py restore workspace-cache.tar
       - name: Compile the tests
         if: steps.plan.outputs.any == 'true'
-        run: cargo nextest archive --locked --workspace --archive-file tests.tar.zst
+        run: cargo nextest archive --locked --workspace --timings --archive-file tests.tar.zst
+      - name: Pack the workspace build output
+        if: ${{ steps.plan.outputs.any == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
+        run: python3 scripts/ci/workspace_cache.py save workspace-cache.tar
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ steps.plan.outputs.any == 'true' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') }}
+        with:
+          path: workspace-cache.tar
+          key: workspace-${{ inputs.system }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/tests.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.any == 'true'
+        with:
+          name: timings-${{ inputs.system }}
+          path: target/cargo-timings/
+          retention-days: 7
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.plan.outputs.any == 'true'
         with:
@@ -137,21 +176,33 @@ jobs:
       # The archive unpacks into ./target, where the paths compiled into the tests point.
       # The guard fails the slice when a test writes into HOME or starts an installed tool; it
       # knows no Windows.
+      # Two runs over one unpacked archive: the slow tests, then all the others.
       - name: Tests
         env:
           FILTER: ${{ needs.build.outputs.filter }}
           RUNNER_PREFIX: ${{ inputs.system == 'windows' && 'cargo nextest run' || 'scripts/ci/host_guard.sh' }}
         run: |
           # shellcheck disable=SC2086
-          $RUNNER_PREFIX --archive-file tests.tar.zst --extract-to . --extract-overwrite \
-            --workspace-remap . --profile ${{ inputs.profile }} --no-fail-fast --no-tests pass \
-            --partition slice:${{ matrix.slice }}/${{ strategy.job-total }} -E "$FILTER"
+          part() {
+            $RUNNER_PREFIX "${@:2}" --workspace-remap . --profile ${{ inputs.profile }} \
+              --no-fail-fast --no-tests pass \
+              --partition slice:${{ matrix.slice }}/${{ strategy.job-total }} -E "$1"
+          }
+          report=target/nextest/${{ inputs.profile }}
+          status=0
+          part "($FILTER) & ($SLOW_TESTS)" \
+            --archive-file tests.tar.zst --extract-to . --extract-overwrite || status=1
+          if [ -f "$report/junit.xml" ]; then mv "$report/junit.xml" "$report/junit-slow.xml"; fi
+          part "($FILTER) - ($SLOW_TESTS)" \
+            --binaries-metadata target/nextest/binaries-metadata.json \
+            --cargo-metadata target/nextest/cargo-metadata.json --target-dir-remap target || status=1
+          exit "$status"
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-${{ inputs.system }}-${{ matrix.slice }}-try${{ github.run_attempt }}
-          path: target/nextest/${{ inputs.profile }}/junit.xml
+          path: target/nextest/${{ inputs.profile }}/junit*.xml
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true

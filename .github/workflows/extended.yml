@@ -1,7 +1,7 @@
 name: extended
 
 # Slow, platform-specific and opt-in checks kept out of the pull request path:
-#   push to main    -> macOS nextest (5 slices, the macOS concurrency limit)
+#   push to main    -> macOS nextest (4 slices; the account runs 5 macOS jobs at once)
 #   nightly on main -> every test on every system, macOS release budgets with their trend (the release build alone takes
 #                      11 minutes), line coverage, and one slice of the mutation tests
 #   manual dispatch -> macOS nextest, plus budgets, coverage, mutants, flaky hunt and real tools
@@ -75,14 +75,15 @@ jobs:
         with:
           tool: cargo-deny@0.22.3
       - run: cargo deny check advisories
-  # Five slices: the suite is test-time bound on the 3-core hosted runners.
+  # Four slices: the account runs five macOS jobs at once, and macos-lint of a pull request
+  # needs one of them.
   macos:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/tests.yml
     with:
       system: macos
       runner: macos-latest
-      slices: "[1, 2, 3, 4, 5]"
+      slices: "[1, 2, 3, 4]"
 
   # Every test on every system: the check on the test plan, and on what changes around us.
   nightly-linux:
@@ -108,7 +109,7 @@ jobs:
     with:
       system: macos
       runner: macos-latest
-      slices: "[1, 2, 3, 4, 5]"
+      slices: "[1, 2, 3, 4]"
 
   # One stable check for all macOS slices.
   nextest-macos:

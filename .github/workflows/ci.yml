@@ -66,6 +66,7 @@ jobs:
         run: |
           python3 scripts/ci/test_plan_test.py
           scripts/ci/test_plan.py check
+          python3 scripts/ci/workspace_cache_test.py
 
   # Clippy, rustdoc and the documentation link check share one job and one target cache.
   # On documentation-only PRs only the static guards run, which include the link check.
@@ -155,7 +156,7 @@ jobs:
         with:
           shared-key: linux-nextest
           save-if: false
-      - run: cargo test --locked --workspace --doc
+      - run: scripts/ci/doctests.sh --locked
       - run: |
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help

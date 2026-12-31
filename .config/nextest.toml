@@ -127,6 +127,20 @@ filter = 'package(lumen) & test(/determinism::scenes_are_deterministic_/)'
 test-group = "render-heavy"
 slow-timeout = { period = "60s", terminate-after = 5, grace-period = "5s" }
 
+# Longest first, so that no thread is left with one long test at the end (the CI slices run
+# the slow tests on their own, see SLOW_TESTS in .github/workflows/tests.yml).
+[[profile.default.overrides]]
+filter = 'package(lumen) & test(/determinism::scenes_are_deterministic_/)'
+priority = 100
+
+[[profile.default.overrides]]
+filter = 'package(lumen-common) & test(/^secrets::scan::/)'
+priority = 90
+
+[[profile.default.overrides]]
+filter = 'package(lumen) & test(/^view::tests::(ko_coverage|sweeps)::/)'
+priority = 60
+
 # --- tracked flaky tests (docs/refactor/07-flaky-tests.md) -------------------------------------------
 # Empty: the last two entries (`capture_times_out_kills_tree_and_keeps_partial_output`,
 # `command_diagnostics_returns_partial_output_when_the_tree_outlives_the_timeout`) were fixed in the tests
