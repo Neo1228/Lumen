@@ -21,7 +21,6 @@ use crate::types::{CenterTab, FocusArea};
 mod find;
 mod mentions;
 mod queue_preview;
-#[cfg(test)]
 mod retry;
 pub(crate) use find::ChatExtras;
 #[cfg(test)]

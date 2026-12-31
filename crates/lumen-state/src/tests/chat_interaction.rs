@@ -197,3 +197,43 @@ fn retry_sends_the_prompts_images_and_keeps_the_staged_ones() {
     assert_eq!(state.pending_images().len(), 1);
     assert_eq!(state.pending_images()[0].name, "staged.png");
 }
+
+/// `/retry` and the Retry button of a failed reply send the prompt again as it was sent: with
+/// its own images, and without what is staged in the composer for the next message.
+#[test]
+fn retrying_a_failed_turn_sends_the_prompts_images_and_keeps_the_staged_ones() {
+    let (mut state, _dir) = fresh_state("retry-last-images");
+    assert!(state.add_fake_model("fake", "fake-model", |_, emit| {
+        emit(lumen_provider::ChatEvent::Done { text: "ok".into() });
+    }));
+    state.models.provider = "fake".into();
+    state.models.model = "fake-model".into();
+    let image =
+        |name: &str, body: &[u8]| lumen_provider::attachment_from_bytes(name, body).expect("png");
+    let original = state.persist_turn_images(&[image("old.png", b"\x89PNG\r\n\x1a\nold")]);
+    if state.chats.sessions.is_empty() {
+        state.new_session();
+    }
+    let index = state.active_index();
+    let mut prompt = Msg::user("look");
+    prompt.images = original.clone();
+    let mut failed = Msg::assistant("The provider refused the request.");
+    failed.error = true;
+    state.chats.sessions[index].messages = vec![prompt, failed];
+    state
+        .composer
+        .pending_images
+        .push(image("staged.png", b"\x89PNG\r\n\x1a\nstaged"));
+    assert!(state.can_retry_last_turn());
+    assert!(state.retry_last_turn());
+    assert_eq!(
+        state.chats.sessions[index].messages[0].images, original,
+        "the retried prompt must carry the images of the first attempt"
+    );
+    assert_eq!(
+        state.pending_images().len(),
+        1,
+        "the retry must not take the images staged for the next message"
+    );
+    assert_eq!(state.pending_images()[0].name, "staged.png");
+}
