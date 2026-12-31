@@ -1,10 +1,12 @@
 //! Ending what this process started when it quits on purpose: the runs it drives are marked,
 //! what they have running is asked to leave, and killed once [`QUIT_GRACE`] is over.
 //!
-//! Every agent, reviewer, gate command and planner holds a [`Ticket`] from before its dispatch
-//! is recorded until its result is applied. A process that is not listed here was started by
-//! someone else and is never touched. The thread that waits for a process ends it, so no signal
-//! goes to a number that may belong to another process.
+//! Every agent, reviewer, gate command and planner holds a `Ticket` from before its dispatch
+//! is recorded until its result is applied, and so does the checkout of a worktree. A process
+//! that is not listed here was started by someone else and is never touched. The thread that
+//! waits for a process ends it; when that thread is late, the quit kills the process itself,
+//! and only while it is not reaped or proved to be the one that was started, so no signal goes
+//! to a number that may belong to another process.
 //!
 //! No step waits for another process: the mark takes no lock, and whoever waits for the store's
 //! lock gives up once this process quits.
@@ -17,7 +19,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use lumen_common::proc::turn_env::TurnEnv;
-use lumen_common::proc::{ProcessStart, end_tree, kill_process_tree, leave_by};
+use lumen_common::proc::{Unreaped, leave_by};
 
 use crate::store::Store;
 
@@ -48,15 +50,14 @@ struct Flags {
     ended: AtomicBool,
 }
 
-/// A process by its id, which is its group's, and when it started.
-type Process = (u32, Option<ProcessStart>);
-
 struct Work {
     data_dir: PathBuf,
     phase: Phase,
-    /// The process, with the start of its group's leader, until it is known to be gone. The
-    /// thread that waits for it ends it; a quit that ran out of patience does it too.
-    process: Option<Process>,
+    /// Whether the quit question counts it as an agent at work.
+    counted: bool,
+    /// The process for as long as it is not reaped. The thread that waits for it ends it; a
+    /// quit that ran out of patience does it too.
+    process: Option<Unreaped>,
     /// Of a provider agent, whose host may not come back from its turn.
     turn: Option<TurnEnv>,
     flags: Arc<Flags>,
@@ -93,24 +94,22 @@ impl Registry {
         self.next
     }
 
-    /// Kill what was started and nobody waits for yet. Its child is not reaped before the
-    /// phase changes, which needs this lock, so the number is still its own.
-    fn kill_unwaited(&self, data_dir: &Path) {
-        for work in self.of(data_dir) {
-            if work.phase == Phase::Launching
-                && let Some((pid, _)) = work.process
-            {
-                kill_process_tree(pid, None);
-            }
-        }
+    /// Whether nothing starts for `data_dir` any more: a quit began for it, or a signal asked
+    /// this process to end and the quit is about to begin.
+    fn closed_for(&self, data_dir: &Path) -> bool {
+        lumen_core::shutdown::requested() || self.closed.contains_key(data_dir)
     }
 
-    /// What a thread still waits for: its process, and the turn of a provider agent.
-    fn waited(&self, data_dir: &Path) -> Vec<(Option<Process>, Option<TurnEnv>)> {
-        self.of(data_dir)
-            .filter(|work| work.phase == Phase::Waiting)
-            .map(|work| (work.process.clone(), work.turn.clone()))
-            .collect()
+    /// What has not ended: the processes, and the turns of provider agents.
+    fn unended(&self, data_dir: &Path) -> (Vec<Unreaped>, Vec<TurnEnv>) {
+        let left = || {
+            self.of(data_dir)
+                .filter(|work| work.phase != Phase::Reporting)
+        };
+        (
+            left().filter_map(|work| work.process.clone()).collect(),
+            left().filter_map(|work| work.turn.clone()).collect(),
+        )
     }
 }
 
@@ -161,11 +160,20 @@ pub(crate) struct Ticket {
     flags: Arc<Flags>,
 }
 
-/// List work before it is recorded or started. `None` once the process quits: nothing may
-/// start then.
+/// List the work of an agent, a gate or a planner before it is recorded or started. `None`
+/// once the process quits: nothing may start then.
 pub(crate) fn enter(data_dir: &Path) -> Option<Ticket> {
+    list(data_dir, true)
+}
+
+/// [`enter`] for work beside the agents, which a quit ends too and its question does not count.
+pub(crate) fn enter_beside(data_dir: &Path) -> Option<Ticket> {
+    list(data_dir, false)
+}
+
+fn list(data_dir: &Path, counted: bool) -> Option<Ticket> {
     let mut held = registry();
-    if held.closed.contains_key(data_dir) {
+    if held.closed_for(data_dir) {
         return None;
     }
     let id = held.next_id();
@@ -175,6 +183,7 @@ pub(crate) fn enter(data_dir: &Path) -> Option<Ticket> {
         Work {
             data_dir: data_dir.to_path_buf(),
             phase: Phase::Launching,
+            counted,
             process: None,
             turn: None,
             flags: Arc::clone(&flags),
@@ -183,9 +192,12 @@ pub(crate) fn enter(data_dir: &Path) -> Option<Ticket> {
     Some(Ticket { id, flags })
 }
 
-/// Whether this process is quitting and starts nothing for `data_dir`.
+/// Whether this process is quitting and starts nothing for `data_dir`. From then on a process
+/// that ends without success says nothing about its work: whatever stops Lumen may have
+/// stopped it too, before the quit came to ask it. A service manager signals every process of
+/// a unit at once, and a console sends its Ctrl+C to all of them.
 pub(crate) fn closed(data_dir: &Path) -> bool {
-    registry().closed.contains_key(data_dir)
+    registry().closed_for(data_dir)
 }
 
 /// Whether a write may go on waiting for the lock of the store in `data_dir`: not once a quit
@@ -214,18 +226,17 @@ impl Ticket {
         });
     }
 
-    /// The process `pid`, which started at `started`, was started and is being recorded.
-    pub(crate) fn spawned(&self, pid: u32, started: Option<ProcessStart>) {
+    /// The process was started and is being recorded. `process` tells for how long its number
+    /// is its own.
+    pub(crate) fn spawned(&self, process: Unreaped) {
         self.change(|work| {
             if work.phase == Phase::Launching {
-                work.process = Some((pid, started));
+                work.process = Some(process);
             }
         });
     }
 
-    /// A thread is about to wait for the process: from here on that thread ends it. Call it
-    /// before the first wait, which may free the process id: from then on the number counts
-    /// only together with the start.
+    /// A thread is about to wait for the process: from here on that thread ends it.
     pub(crate) fn waiting(&self) {
         self.change(|work| work.phase = Phase::Waiting);
     }
@@ -259,7 +270,7 @@ impl Ticket {
             let held = registry();
             held.work
                 .get(&self.id)
-                .is_some_and(|work| held.closed.contains_key(&work.data_dir))
+                .is_some_and(|work| held.closed_for(&work.data_dir))
         };
         if late {
             self.flags.ended.store(true, Ordering::Release);
@@ -288,16 +299,18 @@ impl Drop for Ticket {
 /// A quit under way. Dropping it leaves it running.
 #[derive(Debug)]
 pub struct Quit {
-    thread: Option<JoinHandle<()>>,
+    thread: Option<JoinHandle<usize>>,
 }
 
 impl Quit {
     /// Wait until everything is gone: at most [`QUIT_LIMIT`], and no time when nothing ran.
-    pub fn wait(self) {
-        if let Some(thread) = self.thread {
-            // A thread that panicked has ended all it will.
-            let _ = thread.join();
-        }
+    /// Returns how many processes and provider turns the quit had to end itself, because
+    /// nothing had ended them when their time was over.
+    pub fn wait(self) -> usize {
+        // A thread that panicked has ended all it will.
+        self.thread
+            .and_then(|thread| thread.join().ok())
+            .unwrap_or_default()
     }
 }
 
@@ -305,7 +318,7 @@ impl Quit {
 pub fn running(data_dir: &Path) -> usize {
     registry()
         .of(data_dir)
-        .filter(|work| work.phase != Phase::Reporting)
+        .filter(|work| work.counted && work.phase != Phase::Reporting)
         .count()
 }
 
@@ -346,7 +359,7 @@ fn mark_driven(data_dir: &Path) {
     }
 }
 
-fn end(data_dir: &Path) {
+fn end(data_dir: &Path) -> usize {
     // What is being started is recorded first, so that nothing runs without a record.
     wait_while(SETTLE, |held| held.any_in(data_dir, &[Phase::Launching]));
     // On disk before the first signal.
@@ -357,33 +370,29 @@ fn end(data_dir: &Path) {
     }
     let running = [Phase::Launching, Phase::Waiting];
     wait_while(QUIT_GRACE + SETTLE, |held| held.any_in(data_dir, &running));
-    let late = {
-        let held = registry();
-        held.kill_unwaited(data_dir);
-        held.waited(data_dir)
-    };
-    // Their threads did not end them in time, as on a machine too busy to start `ps`, or their
-    // hosts did not come back. The thread may have freed the number meanwhile, so only a group
-    // whose leader still has the recorded start is ended.
-    for (process, turn) in late {
-        if let Some((pid, started)) = process {
-            end_tree(pid, started.as_ref());
-        }
-        if let Some(turn) = turn {
-            turn.end_started();
-        }
+    // Their threads did not end them in time, or their hosts did not come back. All of them
+    // are killed at once and none is waited for: what follows is their one deadline. A process
+    // gets the signal only while it is not reaped, a turn's only while they are proved its own.
+    let (processes, turns) = registry().unended(data_dir);
+    let mut late = turns.len();
+    for process in processes {
+        late += usize::from(process.kill_tree());
+    }
+    for turn in turns {
+        turn.end_started();
     }
     // What an agent reported before it was asked to leave is still applied.
     wait_while(SETTLE, |held| held.of(data_dir).next().is_some());
     // Also those whose driver was taking the lock as the first marks were written.
     mark_driven(data_dir);
+    late
 }
 
 #[cfg(all(test, unix))]
 #[allow(clippy::expect_used, reason = "a failed expect is a failed test")]
 mod tests {
-    use lumen_common::proc::{GroupState, group_state, process_start, spawn_group};
-    use lumen_common::testutil::{TestDir, wait_for};
+    use lumen_common::proc::{GroupState, group_state, spawn_group};
+    use lumen_common::testutil::{TestDir, is_pid_alive, wait_for};
 
     use super::*;
 
@@ -398,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn a_process_whose_thread_is_late_is_ended_by_the_quit_if_it_still_is_the_recorded_one() {
+    fn a_process_whose_thread_is_late_is_ended_by_the_quit_while_it_is_not_reaped() {
         let dir = TestDir::new("quit-late");
         // Deaf to the request, with a job in a group of its own.
         let script = "trap '' TERM; set -m; sleep 600 & echo $! > job.new; set +m; \
@@ -406,37 +415,36 @@ mod tests {
         let mut command = lumen_common::proc::command("/bin/sh");
         command.args(["-c", script]).current_dir(&*dir);
         let mut child = Ended(spawn_group(&mut command).expect("spawn"));
-        let pid = child.0.id();
         let job = || -> Option<u32> {
             let text = std::fs::read_to_string(dir.join("job")).ok()?;
             text.trim().parse().ok()
         };
         wait_for("the job", || job().is_some());
-        let started = process_start(pid);
-        assert!(started.is_some(), "the system tells when it started");
-        #[cfg(not(target_os = "linux"))]
-        let other = ProcessStart::Epoch(1);
-        #[cfg(target_os = "linux")]
-        let other = ProcessStart::Boot {
-            boot: "an earlier boot".to_owned(),
-            ticks: 1,
-        };
-        let runs = || group_state(pid, started.as_ref()) == GroupState::Running;
-        // First as if the thread had freed the number and another process had got it.
-        for (recorded, ended) in [(Some(other), false), (started.clone(), true)] {
+        let job = job().expect("job");
+        // First as if the thread had reaped it, so that another process may have the number.
+        for reaped in [true, false] {
+            let process = Unreaped::of(&child.0);
+            if reaped {
+                process.release();
+            }
             let ticket = enter(&dir).expect("ticket");
-            ticket.spawned(pid, recorded);
+            ticket.spawned(process);
             // The thread that waits never comes to end it.
             ticket.waiting();
             let before = Instant::now();
             begin(&dir).wait();
             assert!(before.elapsed() >= QUIT_GRACE, "its thread had its time");
-            assert_eq!(!runs(), ended);
+            if reaped {
+                assert!(matches!(child.0.try_wait(), Ok(None)), "no signal");
+                assert!(is_pid_alive(job), "no signal");
+            } else {
+                wait_for("the process to be killed", || {
+                    !matches!(child.0.try_wait(), Ok(None))
+                });
+            }
             drop(ticket);
             reopen(&dir);
         }
-        let _ = child.0.wait();
-        let job = job().expect("job");
         wait_for("the job in the other group to be gone", || {
             group_state(job, None) == GroupState::Gone
         });

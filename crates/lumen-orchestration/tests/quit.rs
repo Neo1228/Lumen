@@ -18,8 +18,8 @@ use lumen_common::proc::{GroupState, group_state, login_env, turn_env};
 use lumen_common::testutil::{TestDir, is_pid_alive, sh_wait_until, wait_for};
 use lumen_orchestration::agent::AgentOutput;
 use lumen_orchestration::model::{
-    AgentConfig, AgentKind, Dispatch, DispatchStatus, GateSpec, OrchestrationConfig, Run, TaskSpec,
-    TaskState,
+    AcceptanceSpec, AgentConfig, AgentKind, Criterion, Dispatch, DispatchStatus, GateSpec,
+    OrchestrationConfig, Run, SpecVerifier, TaskSpec, TaskState,
 };
 use lumen_orchestration::quit::{self, QUIT_GRACE, QUIT_LIMIT};
 use lumen_orchestration::{DispatchStep, Orchestrator, ProviderHost, ProviderTask, Store};
@@ -100,14 +100,26 @@ impl Fixture {
     }
 
     fn with(tag: &str, config: OrchestrationConfig, tasks: Vec<TaskSpec>) -> Self {
+        Self::start(tag, config, tasks, false)
+    }
+
+    /// `repo`: the folder is a repository, so that every task works in a worktree of its own
+    /// and they work side by side. A stand-in finds the folder beside its data directory.
+    fn start(tag: &str, config: OrchestrationConfig, tasks: Vec<TaskSpec>, repo: bool) -> Self {
         let dir = TestDir::new(tag);
         let data = dir.join("data");
         let work = dir.join("work");
         std::fs::create_dir_all(&work).expect("workspace");
+        if repo {
+            std::fs::write(work.join("a.txt"), "a\n").expect("file");
+            lumen_common::testutil::init_repo(&work);
+            lumen_common::testutil::git(&work, &["add", "-A"]);
+            lumen_common::testutil::git(&work, &["commit", "-q", "-m", "init"]);
+        }
         let mut orch = Orchestrator::open(&data);
         orch.save_config(config).expect("config");
         let run = orch
-            .start_with_specs("goal", None, None, tasks, work.clone())
+            .start_with_specs("goal", repo.then_some(&*work), None, tasks, work.clone())
             .expect("run")
             .meta
             .id;
@@ -137,7 +149,7 @@ impl Fixture {
         quit::reopen(&self.data);
         let waits = self.store().person_waits();
         assert_eq!(waits.len(), 1, "{waits:?}");
-        assert!(waits[0].resume, "{waits:?}");
+        assert_eq!(waits[0].resume, ["a"], "{waits:?}");
         assert_eq!(self.engine().recover(&self.run).expect("recover"), ["a"]);
         let task = self.load().tasks[0].clone();
         assert_eq!(task.interruptions, 0);
@@ -153,6 +165,18 @@ impl Fixture {
     fn release(&self) {
         std::fs::write(self.work.join("release"), "").expect("release");
     }
+}
+
+/// What stops Lumen stops these too, before the quit could ask them: a service manager
+/// signals every process of a unit at once.
+fn stopped_from_outside(pids: &[u32]) {
+    let pids: Vec<String> = pids.iter().map(u32::to_string).collect();
+    let sent = lumen_common::proc::command("kill")
+        .arg("-TERM")
+        .args(&pids)
+        .status()
+        .expect("kill");
+    assert!(sent.success());
 }
 
 fn pids_in(path: &Path) -> Vec<u32> {
@@ -228,14 +252,19 @@ fn a_driver_that_goes_on_without_a_resume_counts_no_interruption() {
     assert!(task.dispatches[0].quit, "the log says it was on purpose");
 }
 
-#[test]
-fn the_mark_is_on_disk_when_an_agent_is_asked_to_leave() {
-    let worker = format!(
+/// An agent that writes down, when it is asked to leave, whether its run was marked by then.
+fn says_whether_marked() -> String {
+    format!(
         "mark=\"$LUMEN_ORCHESTRATION_DATA_DIR/orchestration/runs/$LUMEN_ORCHESTRATION_RUN_ID/quit\"\n\
          trap 'if [ -f \"$mark\" ]; then echo marked > asked; else echo early > asked; fi; exit 0' TERM\n\
          echo $$ >> pids\n{}",
         sh_wait_until("[ -f release ]")
-    );
+    )
+}
+
+#[test]
+fn the_mark_is_on_disk_when_an_agent_is_asked_to_leave() {
+    let worker = says_whether_marked();
     let fixture = Fixture::new("quit-mark", &worker, vec![spec("a", Vec::new())]);
     let mut orch = fixture.engine();
     orch.tick(&fixture.run).expect("tick");
@@ -245,40 +274,185 @@ fn the_mark_is_on_disk_when_an_agent_is_asked_to_leave() {
     assert_eq!(asked, "marked\n");
 }
 
+/// How long a write waits for the store's lock when nothing quits.
+const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
+
 #[test]
 fn a_store_lock_held_elsewhere_delays_no_quit() {
-    // Held since before the process is recorded, or only since the agent works.
-    for during_dispatch in [true, false] {
-        let fixture = Fixture::new("quit-lock", &with_children(), vec![spec("a", Vec::new())]);
-        let path = fixture.data.join("orchestration/.lock");
-        let hold = move || lumen_common::fslock::lock_file(&path, QUIT_LIMIT).expect("lock");
-        let (sender, held) = std::sync::mpsc::channel();
-        let data = fixture.data.clone();
-        let take = hold.clone();
-        let mut orch = fixture.engine().with_step_hook(move |step| {
-            if during_dispatch && step == DispatchStep::Spawned {
-                sender
-                    .send((take(), Instant::now(), quit::begin(&data)))
-                    .expect("send");
-            }
-        });
-        let ticked = orch.tick(&fixture.run);
-        let (lock, asked, quitting) = if during_dispatch {
-            held.recv().expect("quit")
-        } else {
-            ticked.expect("tick");
-            wait_for("the children", || fixture.pids().len() == 3);
-            (hold(), Instant::now(), quit::begin(&fixture.data))
-        };
-        quitting.wait();
-        // The bound and a loaded machine, but not a wait for the lock on top.
-        assert!(asked.elapsed() < QUIT_LIMIT * 4, "{:?}", asked.elapsed());
-        wait_until_gone(&fixture.pids());
-        assert!(fixture.store().quit_marked(&fixture.run));
-        drop(orch);
-        drop(lock);
-        fixture.resume();
-    }
+    // A write gives the lock up once the quit has given the dispatches under way their time,
+    // well before it would by itself. Without that, what follows still passes, only later.
+    let fixture = Fixture::new("quit-lock", "exit 0", vec![spec("a", Vec::new())]);
+    let lock = hold_lock(&fixture);
+    let asked = Instant::now();
+    quit::begin(&fixture.data).wait();
+    let written = fixture.store().with_lock(|_| Ok(()));
+    assert!(written.is_err(), "the lock is held");
+    assert!(
+        asked.elapsed() >= Duration::from_millis(900),
+        "it had no time"
+    );
+    assert!(
+        asked.elapsed() < LOCK_TIMEOUT - Duration::from_millis(500),
+        "it waited for the lock as if nothing quit: {:?}",
+        asked.elapsed()
+    );
+    drop(lock);
+    drop(fixture);
+
+    // Held while the agent works: the mark takes no lock, so it is there when the agent is
+    // asked to leave.
+    let worker = says_whether_marked();
+    let fixture = Fixture::new("quit-lock", &worker, vec![spec("a", Vec::new())]);
+    let mut orch = fixture.engine();
+    orch.tick(&fixture.run).expect("tick");
+    wait_for("the agent", || fixture.pids().len() == 1);
+    let lock = hold_lock(&fixture);
+    quit::begin(&fixture.data).wait();
+    let asked = std::fs::read_to_string(fixture.work.join("asked")).expect("asked");
+    assert_eq!(asked, "marked\n");
+    drop((orch, lock));
+    fixture.resume();
+
+    // Held since before the process is recorded: the agent is ended all the same, and the
+    // dispatch that could not record it is resumed.
+    let fixture = Fixture::new("quit-lock", &with_children(), vec![spec("a", Vec::new())]);
+    let (sender, held) = std::sync::mpsc::channel();
+    let data = fixture.data.clone();
+    let path = fixture.data.join("orchestration/.lock");
+    let mut orch = fixture.engine().with_step_hook(move |step| {
+        if step == DispatchStep::Spawned {
+            let lock = lumen_common::fslock::lock_file(&path, QUIT_LIMIT).expect("lock");
+            sender.send((lock, quit::begin(&data))).expect("send");
+        }
+    });
+    let _ = orch.tick(&fixture.run);
+    let (lock, quitting) = held.recv().expect("quit");
+    quitting.wait();
+    wait_until_gone(&fixture.pids());
+    assert!(fixture.store().quit_marked(&fixture.run));
+    drop((orch, lock));
+    fixture.resume();
+}
+
+fn hold_lock(fixture: &Fixture) -> std::fs::File {
+    let path = fixture.data.join("orchestration/.lock");
+    lumen_common::fslock::lock_file(&path, QUIT_LIMIT).expect("lock")
+}
+
+#[test]
+fn a_worker_that_died_before_the_quit_could_ask_it_costs_no_attempt() {
+    // No retries: one failed attempt would fail the task for good.
+    let worker = format!("echo $$ >> pids\n{}", sh_wait_until("[ -f release ]"));
+    let fixture = Fixture::new("quit-died", &worker, vec![spec("a", Vec::new())]);
+    let mut orch = fixture.engine();
+    orch.tick(&fixture.run).expect("tick");
+    wait_for("the agent", || fixture.pids().len() == 1);
+    stopped_from_outside(&fixture.pids());
+    wait_until_gone(&fixture.pids());
+
+    quit::begin(&fixture.data).wait();
+    orch.tick(&fixture.run).expect("tick");
+    let task = fixture.load().tasks[0].clone();
+    assert_eq!(task.state, TaskState::Running, "{:?}", task.error);
+    assert_eq!(task.dispatches[0].status, DispatchStatus::Running);
+    drop(orch);
+
+    fixture.resume();
+    fixture.release();
+    let run = fixture
+        .engine()
+        .drive(&fixture.run, 120, 20, false)
+        .expect("drive");
+    assert_eq!(run.tasks[0].state, TaskState::Passed);
+    assert_eq!(run.tasks[0].attempts, 1);
+}
+
+#[test]
+fn a_gate_that_died_before_the_quit_could_ask_it_is_not_judged() {
+    let gate = GateSpec::Tests {
+        command: [
+            "sh",
+            "-c",
+            "[ -f release ] && exit 0; echo $$ >> pids; exec sleep 600",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    };
+    let fixture = Fixture::new(
+        "quit-gate-died",
+        "echo done >> work.txt",
+        vec![spec("a", vec![gate])],
+    );
+    let mut orch = fixture.engine();
+    wait_for("the gate", || {
+        orch.tick(&fixture.run).expect("tick");
+        fixture.pids().len() == 1
+    });
+    stopped_from_outside(&fixture.pids());
+    wait_until_gone(&fixture.pids());
+
+    quit::begin(&fixture.data).wait();
+    orch.tick(&fixture.run).expect("tick");
+    let task = fixture.load().tasks[0].clone();
+    assert_eq!(task.state, TaskState::Verifying, "{:?}", task.error);
+    assert_eq!(task.attempts, 1, "the work is not sent back");
+    drop(orch);
+
+    quit::reopen(&fixture.data);
+    fixture.engine().recover(&fixture.run).expect("recover");
+    fixture.release();
+    let run = fixture
+        .engine()
+        .drive(&fixture.run, 120, 20, false)
+        .expect("drive");
+    assert_eq!(run.tasks[0].state, TaskState::Passed);
+    assert_eq!(run.tasks[0].attempts, 1);
+    let work = std::fs::read_to_string(fixture.work.join("work.txt")).expect("work");
+    assert_eq!(work, "done\n", "finished work is not repeated");
+}
+
+#[test]
+fn a_run_that_also_waits_for_a_person_still_says_what_the_quit_cut_off() {
+    let judged = spec(
+        "a",
+        vec![GateSpec::Spec(AcceptanceSpec {
+            criteria: vec![Criterion {
+                text: "reads well".to_owned(),
+                check: Vec::new(),
+            }],
+            verify: SpecVerifier::Person,
+            ..AcceptanceSpec::default()
+        })],
+    );
+    // The first task is done at once and waits for a person; the second works on.
+    let worker = "[ \"$LUMEN_ORCHESTRATION_TASK_ID\" = a ] && { echo work > new.txt; exit 0; }\n\
+                  echo $$ >> \"$LUMEN_ORCHESTRATION_DATA_DIR/../work/pids\"\nexec sleep 600";
+    let tasks = vec![judged, spec("b", Vec::new())];
+    let fixture = Fixture::start("quit-both", settings(worker), tasks, true);
+    let mut orch = fixture.engine();
+    wait_for(
+        "one task to wait for a person and the other's agent",
+        || {
+            orch.tick(&fixture.run).expect("tick");
+            let waits = fixture.store().person_waits();
+            fixture.pids().len() == 1 && waits.iter().any(|wait| wait.tasks == ["a"])
+        },
+    );
+    quit::begin(&fixture.data).wait();
+    wait_until_gone(&fixture.pids());
+    drop(orch);
+
+    quit::reopen(&fixture.data);
+    let waits = fixture.store().person_waits();
+    let run = fixture.load();
+    let tasks: Vec<_> = run
+        .tasks
+        .iter()
+        .map(|task| (task.state, &task.error))
+        .collect();
+    assert_eq!(waits.len(), 1, "{:?} {tasks:?}", run.state);
+    assert_eq!(waits[0].tasks, ["a"], "{waits:?}");
+    assert_eq!(waits[0].resume, ["b"], "{waits:?}");
 }
 
 /// Runs the script as its agent. It ends it when it is cancelled, or, `deaf`, never looks.
@@ -295,7 +469,7 @@ impl ProviderHost for Scripted {
             .current_dir(&task.cwd)
             .stdout(Stdio::null());
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        let mut child = task
+        let (mut child, _listed) = task
             .env
             .scope(|| turn_env::spawn(&mut command))
             .expect("agent");
@@ -410,8 +584,11 @@ fn an_agent_that_ignores_the_request_is_killed_after_the_grace() {
     wait_for("the agent", || fixture.pids().len() == 2);
 
     let before = Instant::now();
-    quit::begin(&fixture.data).wait();
+    let late = quit::begin(&fixture.data).wait();
     assert!(before.elapsed() >= QUIT_GRACE, "asked before it is killed");
+    // The thread that waits for the agent kills it when the grace is over. Had it gone on
+    // waiting for the agent to leave, the quit would have had to do it, a second later.
+    assert_eq!(late, 0, "nothing ended the agent in time");
     // Past the documented bound: a loaded machine is slow, a missing kill takes minutes.
     assert!(before.elapsed() < QUIT_LIMIT * 4, "{:?}", before.elapsed());
     wait_until_gone(&fixture.pids());

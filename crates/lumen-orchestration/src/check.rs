@@ -192,6 +192,10 @@ impl RunningCheck {
         self.launched.id()
     }
 
+    pub(crate) fn unreaped(&self) -> lumen_common::proc::Unreaped {
+        self.launched.unreaped()
+    }
+
     /// Wait for the end and let the hooks see what it printed. `cancel` ends a hook that runs.
     pub(crate) fn wait(
         self,

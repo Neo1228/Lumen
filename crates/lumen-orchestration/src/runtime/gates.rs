@@ -3,8 +3,6 @@
 
 use std::collections::VecDeque;
 
-use lumen_common::proc::ProcessStart;
-
 use super::*;
 use crate::check::{Check, CheckResult, RunningCheck};
 
@@ -69,6 +67,17 @@ enum Judgement {
     Unstarted(String),
 }
 
+impl Judgement {
+    /// Whether every command of the gate ran and passed.
+    fn passed(&self) -> bool {
+        match self {
+            Self::Tests { passed, .. } => *passed,
+            Self::Spec { results, .. } => results.iter().all(|result| result.passed),
+            Self::Unstarted(_) => false,
+        }
+    }
+}
+
 /// The key a gate is listed under among the live processes.
 fn live_key(run_id: &str, task_id: &str) -> String {
     format!("gate:{run_id}:{task_id}")
@@ -112,10 +121,12 @@ struct Note {
 impl Note {
     /// Record the process of the running command, so that it can be ended and the gate seen as
     /// cut off if this driver dies. `pid` 0: a command is about to start.
-    fn record(&self, pid: u32, started: Option<ProcessStart>) -> Result<(), OrchestrationError> {
+    fn record(&self, pid: u32) -> Result<(), OrchestrationError> {
         let gate_run = GateRun {
             pid,
-            pid_started: started,
+            pid_started: (pid != 0)
+                .then(|| lumen_common::proc::process_start(pid))
+                .flatten(),
             host: lumen_common::proc::machine_id().to_owned(),
         };
         self.store.with_lock(|store| {
@@ -155,10 +166,9 @@ impl Note {
             check.and_then(Check::spawn)
         };
         if let Ok(running) = &running {
-            let started = lumen_common::proc::process_start(running.id());
-            self.ticket.spawned(running.id(), started.clone());
+            self.ticket.spawned(running.unreaped());
             // Best effort: an unrecorded command still runs under this driver.
-            let _ = self.record(running.id(), started);
+            let _ = self.record(running.id());
         }
         self.ticket.waiting();
         running
@@ -240,7 +250,7 @@ impl Orchestrator {
             },
             _ => return Ok(()),
         };
-        note.record(0, None)?;
+        note.record(0)?;
         // The first command starts here; the thread waits for it and starts the rest.
         let started = match &mut plan {
             Plan::Tests { checks, .. } => checks.pop_front().map(|check| note.start(check)),
@@ -301,8 +311,10 @@ impl Orchestrator {
     ) -> Result<Option<Continuation>, OrchestrationError> {
         self.live.remove(&live_key(&done.run_id, &done.task_id));
         let (run_id, task_id) = (done.run_id.as_str(), done.task_id.as_str());
-        // Cut off by a quit: not judged. The recorded command makes a resume run it again.
-        if done.ticket.ended() {
+        // Cut off by a quit: not judged. The recorded command makes a resume run it again. So
+        // does a gate that did not pass while Lumen is being stopped, whoever stopped it.
+        let stopping = quit::closed(self.store.data_dir());
+        if done.ticket.ended() || (stopping && !done.judged.passed()) {
             return Ok(None);
         }
         let outcome = self.store.with_lock(|store| {
