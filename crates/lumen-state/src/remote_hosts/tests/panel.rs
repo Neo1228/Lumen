@@ -25,7 +25,7 @@ fn sent(fake: &Fake) -> String {
 
 /// Wait for a process of its own (a pty or a detached thread) to have logged `text`.
 fn logged(fake: &Fake, text: &str, count: usize) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + lumen_common::testutil::CEILING;
     while fake.calls().matches(text).count() < count && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -53,7 +53,7 @@ fn files_and_text_are_searched_on_the_host_and_opened() {
     state.remote_panel_open_found(0);
     assert!(state.remote_panel().is_none());
     settle(&mut state);
-    state.settle_for_snapshot(Duration::from_secs(10));
+    state.settle_for_snapshot(lumen_common::testutil::CEILING);
     let path = state.inspector().viewer.expect("viewer").path.clone();
     assert!(state.remote_file_label(&path).is_some(), "{path}");
     assert!(sent(&fake).contains("\"op\":\"search_text\""));
@@ -149,11 +149,10 @@ fn a_host_question_shows_a_card_and_the_typed_answer_is_sent() {
     state.set_approval_mode(crate::ApprovalMode::Auto);
     state.remote_new_chat(0);
     assert!(state.send_prompt_text("ask me"));
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while state.pending_approvals().is_empty() && Instant::now() < deadline {
+    lumen_common::testutil::wait_for("the question", || {
         state.tick();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+        !state.pending_approvals().is_empty()
+    });
     let id = state.pending_approvals()[0].id;
     assert_eq!(state.approval_questions(id)[0].question, "Which database?");
     assert!(state.answer_pending_with_draft("Postgres"));
