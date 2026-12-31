@@ -20,9 +20,9 @@ pub(crate) fn verify(label: &str, program: &Path, request: &ChatRequest) -> Resu
 }
 
 /// Whether starting `program` would need a person's approval, which no one can give outside a
-/// turn.
-pub(crate) fn needs_approval(program: &Path) -> bool {
-    crate::mcp::pin_dir().is_some_and(|data_dir| !matches!(changed(&data_dir, program), Ok(None)))
+/// turn. The programs allowed so far are those of `data_dir`.
+pub(crate) fn needs_approval(data_dir: &Path, program: &Path) -> bool {
+    !matches!(changed(data_dir, program), Ok(None))
 }
 
 /// The change to `program` since it was last allowed.

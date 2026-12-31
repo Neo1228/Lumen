@@ -42,14 +42,17 @@ fn stand_in(tag: &str, script: &str) -> (State, TestDir, PathBuf) {
     fs::write(&program, script).expect("script");
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).expect("mode");
     let agents = serde_json::json!([
-        {"id": "stand", "command": program},
-        {"id": "other", "command": program}
+        {"id": "other", "command": program},
+        {"id": "stand", "command": program}
     ]);
     fs::write(data.join("acp_agents.json"), agents.to_string()).expect("agents");
     let mut state = State::new_with_data_dir(data);
     let workspace = dir.join("workspace");
     fs::create_dir_all(&workspace).expect("workspace");
     state.set_workspace(&workspace);
+    // On a machine without a CLI the default would be one of the two stand-ins.
+    state.models.provider = "missing-provider".into();
+    state.models.model = "missing-model".into();
     let log = dir.join("log");
     (state, dir, log)
 }
@@ -200,6 +203,24 @@ fn a_model_that_is_gone_is_replaced_within_its_provider_and_said() {
     assert_eq!(chosen, (PROVIDER, "default"));
     let said = state.status.text();
     assert!(said.contains("listed-1 is no longer offered"), "{said}");
+}
+
+#[test]
+fn a_changed_program_is_not_started_for_a_list_or_a_title() {
+    let (mut state, dir, log) = stand_in("agent-options-changed", ANSWERS);
+    state.select_model(PROVIDER, "default");
+    wait_for(&mut state, |state| !state.agent_options_pending());
+    assert_eq!(starts(&log), 1);
+    let program = dir.join("agent.sh");
+    fs::write(&program, format!("{ANSWERS}# another build\n")).expect("script");
+    let registry = Arc::clone(&state.models.providers);
+    let calls = lumen_provider::AgentCalls::default();
+    assert_eq!(
+        registry.list_agent_options(PROVIDER, &dir, &calls),
+        Some(false)
+    );
+    assert!(!registry.rename_agent_session(PROVIDER, "sess-9", "Renamed", &dir, &calls));
+    assert_eq!(starts(&log), 1, "it waits for the person's approval");
 }
 
 #[test]

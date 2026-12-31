@@ -151,7 +151,7 @@ impl ProviderRegistry {
         let Some(agent) = self.allowed_agent(provider) else {
             return Some(false);
         };
-        if pinned::needs_approval(&agent.command) {
+        if pinned::needs_approval(&self.data_dir, &agent.command) {
             return Some(false);
         }
         let stamp = launch_stamp(agent);
@@ -176,7 +176,7 @@ impl ProviderRegistry {
         calls: &AgentCalls,
     ) -> bool {
         self.allowed_agent(provider)
-            .filter(|agent| !pinned::needs_approval(&agent.command))
+            .filter(|agent| !pinned::needs_approval(&self.data_dir, &agent.command))
             .is_some_and(|agent| rename(agent, cwd, calls, session_id, title))
     }
 }
