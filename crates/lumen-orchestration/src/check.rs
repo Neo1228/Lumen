@@ -5,11 +5,12 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use std::time::Duration;
 
 use lumen_common::sandbox::{self, Level, Policy};
-use lumen_workspace::hook_gate::{GateCall, HookGate, Verdict, main_checkout};
+use lumen_workspace::hook_gate::Verdict;
+use lumen_workspace::tool_pipeline::{GateSet, Outcome, Pipeline, ToolCall};
 
 use crate::agent::{Launched, Watch};
 use crate::graph::{FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS};
@@ -37,15 +38,11 @@ pub(crate) fn command_line(command: &[String]) -> String {
         .join(" ")
 }
 
-/// The trusted gates that apply to a command in `cwd`: its own, and those of the repository it
-/// is a worktree of, so that a task's worktree does not escape them.
-fn gates(data_dir: &Path, cwd: &Path) -> Vec<HookGate> {
-    let mut found = vec![HookGate::load(data_dir, cwd)];
-    if let Some(main) = main_checkout(cwd) {
-        found.push(HookGate::load(data_dir, &main).restrictions_only());
-    }
-    found.retain(HookGate::is_active);
-    found
+/// What judges a command in `cwd`, as for the calls of an agent there: the policy, the trusted
+/// gates of the folder and of the repository it is a worktree of, and the plugins.
+fn pipeline(data_dir: &Path, cwd: &Path) -> Pipeline {
+    let gates = Arc::new(GateSet::load(data_dir, cwd, &[]));
+    Pipeline::new(gates, "lumen", Arc::default()).without_stop_checks()
 }
 
 /// The process for `program args` in `cwd`, behind the sandbox when a level is chosen.
@@ -119,7 +116,7 @@ pub(crate) struct Check {
     program: String,
     line: String,
     cwd: PathBuf,
-    gates: Vec<HookGate>,
+    pipeline: Pipeline,
 }
 
 impl Check {
@@ -133,22 +130,15 @@ impl Check {
             return Err(CheckResult::refused("empty gate command".to_owned()));
         };
         let line = command_line(command);
-        lumen_common::admin_policy::current()
-            .check_tool(TOOL, Some(&line))
-            .map_err(CheckResult::refused)?;
-        let gates = gates(data_dir, cwd);
-        let cancel = AtomicBool::new(false);
-        let arguments = serde_json::json!({ "command": line });
-        for gate in &gates {
-            match gate.before_tool(call(&arguments), cwd, &cancel) {
-                Verdict::Allow => {}
-                Verdict::Deny(reason) => return Err(CheckResult::refused(reason)),
-                // Nobody is at hand to ask while a gate runs.
-                Verdict::Ask(reason) => {
-                    return Err(CheckResult::refused(format!(
-                        "a hook wants a person to allow this command, so it did not run: {reason}"
-                    )));
-                }
+        let pipeline = pipeline(data_dir, cwd);
+        match pipeline.admit(&call(&serde_json::json!({ "command": line }), cwd)) {
+            Verdict::Allow => {}
+            Verdict::Deny(reason) => return Err(CheckResult::refused(reason)),
+            // Nobody is at hand to ask while a gate runs.
+            Verdict::Ask(reason) => {
+                return Err(CheckResult::refused(format!(
+                    "a hook wants a person to allow this command, so it did not run: {reason}"
+                )));
             }
         }
         let prepared = prepare(data_dir, cwd, program, args).map_err(CheckResult::refused)?;
@@ -157,7 +147,7 @@ impl Check {
             program: program.clone(),
             line,
             cwd: cwd.to_path_buf(),
-            gates,
+            pipeline,
         })
     }
 
@@ -173,7 +163,7 @@ impl Check {
             launched,
             line: self.line,
             cwd: self.cwd,
-            gates: self.gates,
+            pipeline: self.pipeline,
         })
     }
 }
@@ -183,7 +173,7 @@ pub(crate) struct RunningCheck {
     launched: Launched,
     line: String,
     cwd: PathBuf,
-    gates: Vec<HookGate>,
+    pipeline: Pipeline,
 }
 
 impl RunningCheck {
@@ -210,15 +200,15 @@ impl RunningCheck {
             }
             text.push_str(err);
         }
-        let cancel = AtomicBool::new(false);
         let arguments = serde_json::json!({ "command": self.line });
-        for gate in &self.gates {
-            if let Some(report) =
-                gate.after_tool(call(&arguments), &text, !passed, &self.cwd, &cancel)
-            {
-                text.push('\n');
-                text.push_str(&report);
-            }
+        let outcome = Outcome {
+            result: &text,
+            failed: !passed,
+        };
+        let report = self.pipeline.settle(&call(&arguments, &self.cwd), &outcome);
+        if let Some(checks) = report.checks {
+            text.push('\n');
+            text.push_str(&checks);
         }
         CheckResult {
             passed,
@@ -230,12 +220,14 @@ impl RunningCheck {
     }
 }
 
-fn call(arguments: &serde_json::Value) -> GateCall<'_> {
-    GateCall {
-        tool: TOOL,
-        arguments,
+fn call<'a>(arguments: &'a serde_json::Value, cwd: &'a Path) -> ToolCall<'a> {
+    ToolCall {
         agent: "lumen",
         subagent: false,
+        name: TOOL,
+        args: arguments,
+        paths: &[],
+        root: cwd,
     }
 }
 
