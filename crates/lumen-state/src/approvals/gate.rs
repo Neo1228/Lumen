@@ -19,18 +19,6 @@ impl PendingApproval {
             .as_ref()
             .map(|preview| preview.complete().unwrap_or(preview))
     }
-
-    /// Why this call deserves a second look, from its request and diff. The card also reads the
-    /// path the provider says it needs: see [`State::approval_risk`].
-    #[must_use]
-    pub fn risk(&self) -> Option<ApprovalRisk> {
-        classify_request(
-            &self.tool,
-            &self.detail,
-            self.diff(),
-            &lumen_provider::ApprovalContext::default(),
-        )
-    }
 }
 
 /// Who an approval request belongs to: stopping one owner denies only its own requests.

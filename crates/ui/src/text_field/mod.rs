@@ -426,13 +426,6 @@ impl TextField {
         self.caret
     }
 
-    /// Select `range` (anchor at its start, caret at its end).
-    pub fn select_range(&mut self, range: Range<usize>) {
-        self.anchor = self.snap(range.start);
-        self.caret = self.snap(range.end).max(self.anchor);
-        self.last_edit = None;
-    }
-
     /// Move (or, with `copy`, duplicate) `range` so it starts at `to`, where
     /// `to` is an offset in the text before the move. The moved text ends up
     /// selected. One undo step. Returns false when `to` lies inside `range`

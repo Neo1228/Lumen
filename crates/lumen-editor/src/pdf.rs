@@ -1,15 +1,14 @@
-//! PDF metadata and external page rendering with a small bounded cache.
+//! PDF metadata and external page rendering.
 //!
 //! Lumen renders PDF pages with whichever external rasterizer is installed (`pdftoppm` from
 //! poppler, `mutool` from MuPDF, or macOS `qlmanage` for the first page), into PNG files read
-//! and cached in memory. When none is available the metadata parsed here is shown instead.
+//! back into memory. When none is available the metadata parsed here is shown instead.
 
 use lumen_common::text::find_bytes as find_subslice;
-use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use lumen_core::proc::{WaitOutcome, wait_bounded};
 
@@ -319,75 +318,6 @@ pub fn render_page(
     let plan = render_plan(tool, &program, pdf, page, dpi, out_dir)
         .ok_or_else(|| "This renderer only supports the first page".to_owned())?;
     Ok((run_plan(&plan)?, tool))
-}
-
-/// Cache key: file path, modification time, page and DPI.
-pub type PdfCacheKey = (PathBuf, u64, u32, u32);
-
-/// Build a cache key for `pdf` and return `None` when the file cannot be stat'ed.
-pub fn cache_key(pdf: &Path, page: usize, dpi: u32) -> Option<PdfCacheKey> {
-    let meta = fs::metadata(pdf).ok()?;
-    let mtime = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |elapsed| elapsed.as_secs());
-    Some((pdf.to_path_buf(), mtime, page as u32, dpi))
-}
-
-/// Bounded FIFO cache of rendered page PNGs.
-#[derive(Debug)]
-pub struct PdfPageCache {
-    capacity: usize,
-    entries: VecDeque<(PdfCacheKey, Vec<u8>)>,
-}
-
-impl PdfPageCache {
-    /// Cache holding at most `capacity` rendered pages.
-    #[must_use]
-    pub fn new(capacity: usize) -> Self {
-        Self {
-            capacity: capacity.max(1),
-            entries: VecDeque::new(),
-        }
-    }
-
-    /// Number of cached pages.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// True when no page is cached.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    /// Fetch a cached page, moving it to the newest position.
-    pub fn get(&mut self, key: &PdfCacheKey) -> Option<Vec<u8>> {
-        let index = self.entries.iter().position(|(known, _)| known == key)?;
-        let entry = self.entries.remove(index)?;
-        let bytes = entry.1.clone();
-        self.entries.push_back(entry);
-        Some(bytes)
-    }
-
-    /// Store a page, evicting the oldest when full.
-    pub fn insert(&mut self, key: PdfCacheKey, bytes: Vec<u8>) {
-        if let Some(index) = self.entries.iter().position(|(known, _)| known == &key) {
-            self.entries.remove(index);
-        }
-        while self.entries.len() >= self.capacity {
-            self.entries.pop_front();
-        }
-        self.entries.push_back((key, bytes));
-    }
-
-    /// Drop every cached page.
-    pub fn clear(&mut self) {
-        self.entries.clear();
-    }
 }
 
 #[cfg(test)]

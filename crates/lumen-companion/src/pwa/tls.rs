@@ -57,11 +57,6 @@ impl TlsMode {
             Self::Proxy => "https-proxy",
         }
     }
-
-    /// True when this listener itself encrypts the connection.
-    pub const fn encrypted(self) -> bool {
-        matches!(self, Self::Https)
-    }
 }
 
 /// TLS state shared by every connection of a running server.
