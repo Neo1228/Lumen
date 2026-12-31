@@ -114,10 +114,7 @@ fn parse_range(spec: &str, len: usize) -> RangeSpec {
 
 /// Strong validator: 64-bit FNV-1a of the bytes, in hex. Deterministic across runs and builds.
 fn etag_of(bytes: &[u8]) -> String {
-    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{hash:016x}")
+    format!("{:016x}", lumen_core::hash::fnv1a64(bytes))
 }
 
 /// `If-None-Match` is `*` or a comma list of (possibly weak) validators; weak comparison applies.

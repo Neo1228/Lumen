@@ -474,7 +474,9 @@ fn luminance(color: Color) -> f32 {
         + 0.0722 * channel_luminance(color.b)
 }
 
-fn contrast(a: Color, b: Color) -> f32 {
+/// WCAG 2.x contrast ratio of two opaque colours.
+#[must_use]
+pub fn contrast_ratio(a: Color, b: Color) -> f32 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
@@ -525,7 +527,7 @@ fn visible_ring(theme: &Theme) -> Color {
         .find(|candidate| {
             surfaces
                 .iter()
-                .all(|surface| contrast(*candidate, *surface) >= RING_MIN_CONTRAST)
+                .all(|surface| contrast_ratio(*candidate, *surface) >= RING_MIN_CONTRAST)
         })
         .unwrap_or(theme.text)
 }
@@ -554,7 +556,7 @@ mod tests {
         let dark = Theme::dark();
         let (width, color) = focus_ring_style(Some("tab"), &dark);
         assert_eq!(width, 1.0);
-        assert!(contrast(color, dark.bg) >= RING_MIN_CONTRAST);
+        assert!(contrast_ratio(color, dark.bg) >= RING_MIN_CONTRAST);
         assert_eq!(focus_ring_style(Some("textbox"), &dark), (1.0, color));
         assert_eq!(
             focus_ring_style(Some("separator"), &dark),
@@ -565,7 +567,7 @@ mod tests {
                 let (width, color) = focus_ring_style(role, &theme);
                 assert_eq!(width, 3.0);
                 assert_eq!(color.a, 255);
-                assert!(contrast(color, theme.bg) >= RING_MIN_CONTRAST);
+                assert!(contrast_ratio(color, theme.bg) >= RING_MIN_CONTRAST);
             }
         }
     }

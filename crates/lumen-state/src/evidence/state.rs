@@ -82,7 +82,7 @@ impl State {
                 _ => None,
             },
             checks,
-            output: if names_secret_file(&note.detail) {
+            output: if lumen_provider::record::names_secret_file(&note.detail) {
                 "[hidden]".to_owned()
             } else {
                 clean(&note.result, OUTPUT_CHARS)
@@ -322,7 +322,7 @@ impl State {
         };
         let item = EvidenceItem::Reply {
             ok,
-            digest: digest(reply),
+            digest: lumen_provider::record::reply_digest(reply),
             claims,
         };
         self.append_evidence(session, item);
@@ -363,7 +363,11 @@ impl State {
             .get(session)
             // Most chats have nothing to mark: their replies are not even hashed.
             .filter(|cache| !cache.claims.is_empty())
-            .and_then(|cache| cache.claims.get(&digest(reply)))
+            .and_then(|cache| {
+                cache
+                    .claims
+                    .get(&lumen_provider::record::reply_digest(reply))
+            })
             .cloned()
             .unwrap_or_default()
     }
