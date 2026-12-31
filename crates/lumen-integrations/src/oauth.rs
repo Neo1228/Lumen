@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
+use lumen_common::visible::foreign_line;
 use serde_json::Value;
 
 use crate::codec::{base64_encode, percent_encode};
@@ -14,6 +15,8 @@ use crate::rest::Call;
 
 /// Added to the polling interval after a `slow_down` answer (RFC 8628 section 3.5).
 const SLOW_DOWN_STEP: u64 = 5;
+/// Longest text of a server that is shown.
+const SHOWN_CHARS: usize = 300;
 /// Shortest polling interval honoured.
 const MIN_INTERVAL: u64 = 1;
 /// Fallback interval when the server omits one.
@@ -98,6 +101,14 @@ pub struct DeviceFlow {
     pub scope: String,
 }
 
+/// What a refused request says about itself, fit to be shown.
+fn error_detail(body: &Value) -> Option<String> {
+    [string(body, "error_description"), string(body, "error")]
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .map(|text| foreign_line(&text, SHOWN_CHARS))
+}
+
 fn string(value: &Value, key: &str) -> String {
     value
         .get(key)
@@ -125,17 +136,14 @@ impl DeviceFlow {
             .send()?;
         let body = reply.json().unwrap_or(Value::Null);
         if !reply.ok() || body.get("error").is_some() {
-            let detail = [string(&body, "error_description"), string(&body, "error")]
-                .into_iter()
-                .find(|text| !text.is_empty())
-                .unwrap_or_else(|| format!("HTTP {}", reply.status));
+            let detail = error_detail(&body).unwrap_or_else(|| format!("HTTP {}", reply.status));
             return Err(IntegrationsError::Http(format!(
                 "could not start the device sign-in: {detail}"
             )));
         }
         let code = DeviceCode {
             device_code: string(&body, "device_code"),
-            user_code: string(&body, "user_code"),
+            user_code: foreign_line(&string(&body, "user_code"), SHOWN_CHARS),
             verification_uri: string(&body, "verification_uri"),
             verification_uri_complete: Some(string(&body, "verification_uri_complete"))
                 .filter(|uri| !uri.is_empty()),
@@ -187,12 +195,9 @@ impl DeviceFlow {
                 )),
                 "expired_token" => Ok(Poll::Expired),
                 "access_denied" => Ok(Poll::Denied),
-                other => Err(IntegrationsError::Http(format!(
+                _ => Err(IntegrationsError::Http(format!(
                     "device sign-in failed: {}",
-                    [string(&body, "error_description"), other.to_owned()]
-                        .into_iter()
-                        .find(|t| !t.is_empty())
-                        .unwrap_or_default()
+                    error_detail(&body).unwrap_or_default()
                 ))),
             };
         }
@@ -366,10 +371,7 @@ impl CodeFlow {
         let reply = Call::new("POST", &self.token_url).form(pairs).send()?;
         let body = reply.json().unwrap_or(Value::Null);
         token_from(&body).ok_or_else(|| {
-            let detail = [string(&body, "error_description"), string(&body, "error")]
-                .into_iter()
-                .find(|t| !t.is_empty())
-                .unwrap_or_else(|| format!("HTTP {}", reply.status));
+            let detail = error_detail(&body).unwrap_or_else(|| format!("HTTP {}", reply.status));
             IntegrationsError::Http(format!("token request failed: {detail}"))
         })
     }
@@ -386,16 +388,17 @@ pub struct Loopback {
 pub struct ExpectedIssuer {
     /// `issuer` from the validated authorization server metadata, recorded before the redirect.
     pub issuer: String,
-    /// The metadata says `authorization_response_iss_parameter_supported`.
-    pub advertised: bool,
+    /// A redirect without `iss` is refused: the metadata promises one
+    /// (`authorization_response_iss_parameter_supported`), or its endpoints lie outside the
+    /// issuer's origin.
+    pub required: bool,
 }
 
 impl ExpectedIssuer {
-    /// A present `iss` must be the same string; a missing one passes only when the server never
-    /// promised to send it.
+    /// A present `iss` must be the same string; a missing one passes only when none is required.
     #[must_use]
     pub fn accepts(&self, iss: Option<&str>) -> bool {
-        iss.map_or(!self.advertised, |iss| iss == self.issuer)
+        iss.map_or(!self.required, |iss| iss == self.issuer)
     }
 }
 
@@ -537,7 +540,8 @@ fn handle(
             "Sign-in failed. You can close this tab.",
         );
         return Some(Err(IntegrationsError::Message(format!(
-            "the provider returned an error: {error}"
+            "the provider returned an error: {}",
+            foreign_line(&error, SHOWN_CHARS)
         ))));
     }
     let code = query_value(query, "code").unwrap_or_default();
@@ -592,6 +596,34 @@ mod tests {
                 .contains("not authorized to use device flow"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn a_hosts_error_is_shown_short_and_visible() {
+        let long = format!("no\\n\u{202E}{}", "x".repeat(5_000));
+        let answer = format!(r#"{{"error":"bad","error_description":"{long}"}}"#);
+        let paths = ["/login/device/code", "/login/oauth/access_token"];
+        let fake = Fake::start(
+            paths
+                .map(|path| Route::new("POST", path, vec![Resp::json(400, &answer)]))
+                .into(),
+        );
+        let flow = flow(&fake, DeviceHost::GitHub);
+        let code = DeviceCode {
+            device_code: "d".into(),
+            user_code: "u".into(),
+            verification_uri: "v".into(),
+            verification_uri_complete: None,
+            expires_in: 1,
+            interval: 1,
+        };
+        for err in [
+            flow.start().unwrap_err().to_string(),
+            flow.poll(&code).unwrap_err().to_string(),
+        ] {
+            assert!(err.contains("no ‹U+202E›xxx"), "{err}");
+            assert!(err.chars().count() < 400, "{}", err.len());
+        }
     }
 
     #[test]
@@ -654,17 +686,17 @@ mod tests {
 
     #[test]
     fn a_present_issuer_must_match_exactly_and_a_promised_one_must_be_present() {
-        let expected = |advertised| ExpectedIssuer {
+        let expected = |required| ExpectedIssuer {
             issuer: "https://auth.test".to_owned(),
-            advertised,
+            required,
         };
-        for advertised in [false, true] {
-            let expected = expected(advertised);
+        for required in [false, true] {
+            let expected = expected(required);
             assert!(expected.accepts(Some("https://auth.test")));
             // No normalising: a trailing slash or other case is another issuer.
             assert!(!expected.accepts(Some("https://auth.test/")));
             assert!(!expected.accepts(Some("https://AUTH.test")));
-            assert_eq!(expected.accepts(None), !advertised);
+            assert_eq!(expected.accepts(None), !required);
         }
     }
 }

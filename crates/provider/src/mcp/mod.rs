@@ -62,6 +62,8 @@ pub use crate::mcp::api::{
     McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo, get_mcp_prompt, list_mcp_prompts,
     list_mcp_resources, map_prompt_arguments, read_mcp_resource,
 };
+#[cfg(test)]
+pub(crate) use auth::TEST_SOURCE;
 pub(crate) use auth::bearer_for;
 pub use auth::{BearerSource, set_mcp_bearer_source};
 pub use config::{

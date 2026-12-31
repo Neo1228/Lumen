@@ -1,22 +1,25 @@
 //! Tool OAuth for bot MCP servers: RFC 9728 protected-resource metadata, RFC 8414 authorization
 //! server metadata, a Client ID Metadata Document or else dynamic client registration (RFC 7591),
 //! PKCE authorization code, token exchange and refresh. Tokens are stored per bot home in `tool-oauth.json` (owner-only, 0600),
-//! each with the `issuer` whose client and tokens they are.
+//! each with the `issuer` whose client and tokens they are. A token goes only to the server it was
+//! issued for, and [`reach`] says where the other requests may go.
 
 use lumen_common::percent::encode;
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::time::Duration;
-
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::connector::net::{Http, MAX_RETRY_WAIT};
-use crate::connector::validate_endpoint;
+use crate::connector::net::{MAX_RETRY_WAIT, Reply};
+use lumen_common::visible::foreign_line;
 use lumen_integrations::oauth::{ExpectedIssuer, Pkce};
 
-/// File holding tool OAuth records in a bot home.
-pub const OAUTH_FILE: &str = "tool-oauth.json";
+mod reach;
+mod records;
+
+pub use records::{
+    OAUTH_FILE, ToolOAuthRecord, forget, load_records, refresh_record, save_record, usable_token,
+};
+
+use reach::{Place, Reach, is_redirect, same_origin};
+
 /// Client name sent in dynamic registration.
 pub const CLIENT_NAME: &str = "Lumen";
 /// The HTTPS address of Lumen's Client ID Metadata Document, which servers that accept one take
@@ -30,10 +33,17 @@ const NO_CLIENT_ID: &str = "Lumen cannot register with this authorization server
 /// Ends the message about a server whose authorization server cannot be shown to do PKCE.
 pub const NO_PKCE: &str =
     ": its authorization server does not list S256 in code_challenge_methods_supported";
-/// Refresh this many seconds before expiry.
-const REFRESH_MARGIN: u64 = 60;
-/// Request timeout for discovery and token calls.
-const TIMEOUT: Duration = Duration::from_secs(20);
+/// Starts the refusal of metadata that describes another server.
+const OTHER_RESOURCE: &str = "the server's sign-in metadata is for another address: ";
+/// Why the answer of a token or registration endpoint was not used.
+const REDIRECTED: &str =
+    "the authorization server answered with a redirect, which Lumen does not follow with a sign-in";
+/// Longest text of a server that is shown.
+const SHOWN_CHARS: usize = 300;
+/// Longest scope list asked for: it goes into the address the browser opens.
+const MAX_SCOPE_CHARS: usize = 4_000;
+/// Largest client id, client secret or token.
+const MAX_CREDENTIAL_BYTES: usize = 64 * 1024;
 
 /// Protected-resource metadata (RFC 9728) and the selected authorization server.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,29 +85,6 @@ pub struct TokenResponse {
     pub scope: String,
 }
 
-/// One stored sign-in for a bot tool server.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ToolOAuthRecord {
-    /// MCP server URL.
-    pub server: String,
-    pub resource: String,
-    pub issuer: String,
-    pub authorization_endpoint: String,
-    pub token_endpoint: String,
-    pub registration_endpoint: String,
-    pub client_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub client_secret: Option<String>,
-    pub scope: String,
-    pub access_token: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub refresh_token: Option<String>,
-    /// Unix seconds when the access token expires (0 = no expiry reported).
-    pub expires_at: u64,
-    pub token_type: String,
-}
-
 /// A sign-in started and waiting for the browser redirect.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SignInSession {
@@ -107,6 +94,8 @@ pub struct SignInSession {
     pub state: String,
     pub redirect_uri: String,
     pub authorize_url: String,
+    /// Where the code may be sent, as settled when the sign-in began.
+    reach: Reach,
 }
 
 impl SignInSession {
@@ -115,13 +104,21 @@ impl SignInSession {
     pub fn expected_issuer(&self) -> ExpectedIssuer {
         ExpectedIssuer {
             issuer: self.discovery.issuer.clone(),
-            advertised: self.discovery.iss_parameter_supported,
+            required: self.discovery.iss_parameter_supported || !self.discovery.is_one_origin(),
         }
     }
 }
 
-fn http() -> Http {
-    Http::new(TIMEOUT)
+impl Discovery {
+    /// Whether every endpoint has the issuer's origin. RFC 8414 lets them live elsewhere, and so
+    /// can hostile metadata that joins another server's sign-in page to its own token endpoint
+    /// (RFC 9700 section 4.4): then only an `iss` in the redirect tells the two apart.
+    fn is_one_origin(&self) -> bool {
+        [&self.authorization_endpoint, &self.token_endpoint]
+            .into_iter()
+            .chain(&self.registration_endpoint)
+            .all(|endpoint| same_origin(&self.issuer, endpoint))
+    }
 }
 
 fn origin(url: &str) -> Option<String> {
@@ -220,10 +217,8 @@ fn resource_metadata_urls(server: &str) -> Vec<String> {
     }
 }
 
-fn get_json(url: &str) -> Result<Value, String> {
-    let reply = http()
-        .get(url, &[("Accept", "application/json".to_owned())], &[])
-        .map_err(|err| err.message)?;
+fn get_json(reach: &Reach, url: &str) -> Result<Value, String> {
+    let reply = reach.get(url)?;
     if !(200..300).contains(&reply.status) {
         return Err(format!("HTTP {} from {url}", reply.status));
     }
@@ -231,19 +226,12 @@ fn get_json(url: &str) -> Result<Value, String> {
 }
 
 /// The answer to an MCP handshake without credentials: status and `WWW-Authenticate`.
-fn handshake(server_url: &str) -> Result<(u16, Option<String>), String> {
-    validate_endpoint(server_url)?;
+fn handshake(reach: &Reach, server_url: &str) -> Result<(u16, Option<String>), String> {
     let handshake = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
         "protocolVersion": HANDSHAKE_VERSION, "capabilities": {},
         "clientInfo": {"name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION")}}});
-    let reply = http()
-        .post_json(
-            server_url,
-            &[("Accept", "application/json, text/event-stream".to_owned())],
-            &handshake,
-            &[],
-        )
-        .map_err(|err| err.message)?;
+    let accept = "application/json, text/event-stream";
+    let reply = reach.post_json(server_url, accept, &handshake)?;
     Ok((reply.status, reply.www_authenticate))
 }
 
@@ -252,72 +240,151 @@ fn handshake(server_url: &str) -> Result<(u16, Option<String>), String> {
 /// # Errors
 /// The URL is not allowed or the server cannot be reached.
 pub fn requires_sign_in(server_url: &str) -> Result<bool, String> {
-    Ok(handshake(server_url)?.0 == 401)
+    let server_url = server_url.trim();
+    Ok(handshake(&Reach::of(server_url)?, server_url)?.0 == 401)
+}
+
+/// Whether a failed [`discover`] means the server must not be signed in to, not merely that it
+/// offers no sign-in.
+#[must_use]
+pub fn is_refusal(reason: &str) -> bool {
+    reason.ends_with(NO_PKCE)
+        || reason.starts_with(OTHER_RESOURCE)
+        || reason.starts_with(reach::TOO_NEAR)
+}
+
+/// Whether a token for `resource` may go to `server_url`: they have one origin, and the
+/// resource's path is the server's own or one above it.
+fn covers(resource: &Place, server: &Place) -> bool {
+    resource.same_origin(server)
+        && server
+            .path
+            .strip_prefix(resource.path.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        && (resource.query.is_none() || resource.query == server.query)
+}
+
+/// Whether metadata read at `address` may speak for the server at `server_url` (RFC 9728 section
+/// 3.3): `resource` is that server, or a resource above it whose own well-known address this is.
+/// The second part matters on a shared host: any page there can name the whole host in a
+/// challenge, but only the host answers at its well-known address.
+fn describes_server(resource: &str, address: &str, server_url: &str) -> bool {
+    let (Some(named), Some(server)) = (Place::of(resource), Place::of_server(server_url)) else {
+        return false;
+    };
+    covers(&named, &server)
+        && (named.path == server.path
+            || resource_metadata_urls(resource)
+                .first()
+                .and_then(|own| Place::of(own))
+                .is_some_and(|own| Place::of(address) == Some(own)))
 }
 
 /// The server's protected-resource metadata that names an authorization server: the address the
 /// `WWW-Authenticate` challenge gives, else the well-known ones.
-fn protected_resource(server_url: &str, challenge: Option<&str>) -> Option<Value> {
-    challenge
+fn protected_resource(
+    reach: &Reach,
+    server_url: &str,
+    challenge: Option<&str>,
+) -> Result<Value, String> {
+    let mut refused = None;
+    let addresses = challenge
         .and_then(|header| challenge_param(header, "resource_metadata"))
-        .filter(|url| validate_endpoint(url).is_ok())
         .into_iter()
-        .chain(resource_metadata_urls(server_url))
-        .filter_map(|url| get_json(&url).ok())
-        .find(|doc| {
-            !str_of(doc, "resource").is_empty()
-                && !strings_of(doc, "authorization_servers").is_empty()
+        .chain(resource_metadata_urls(server_url));
+    for address in addresses {
+        let doc = match get_json(reach, &address) {
+            Ok(doc) => doc,
+            Err(reason) => {
+                if reason.starts_with(reach::TOO_NEAR) {
+                    refused = Some(reason);
+                }
+                continue;
+            }
+        };
+        let resource = str_of(&doc, "resource");
+        if resource.is_empty() || strings_of(&doc, "authorization_servers").is_empty() {
+            continue;
+        }
+        if describes_server(&resource, &address, server_url) {
+            return Ok(doc);
+        }
+        let shown = foreign_line(&resource, SHOWN_CHARS);
+        refused = Some(format!("{OTHER_RESOURCE}{shown}"));
+    }
+    Err(refused.unwrap_or_else(|| {
+        "the server has no protected-resource metadata with an authorization server".to_owned()
+    }))
+}
+
+/// The scopes of a space-separated list that can be sent (RFC 6749 appendix A.4), up to the limit.
+fn sendable_scope(list: &str) -> String {
+    let mut scope = String::new();
+    for one in list.split_whitespace() {
+        let sendable = one
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\');
+        if sendable && scope.len() + one.len() < MAX_SCOPE_CHARS {
+            if !scope.is_empty() {
+                scope.push(' ');
+            }
+            scope.push_str(one);
+        }
+    }
+    scope
+}
+
+/// The metadata of `issuer` that names it (RFC 8414 section 3.3).
+fn authorization_server(reach: &Reach, issuer: &str) -> Result<Value, String> {
+    reach.check(issuer)?;
+    well_known_auth(issuer)
+        .iter()
+        .filter_map(|url| get_json(reach, url).ok())
+        // Identical, not merely equivalent (RFC 8414 section 3.3).
+        .find(|doc| str_of(doc, "issuer") == issuer)
+        .ok_or_else(|| {
+            "the authorization server publishes no metadata naming its issuer".to_owned()
         })
 }
 
 /// Discover the authorization server for an MCP server URL (RFC 9728 then RFC 8414 / OIDC).
 ///
 /// # Errors
-/// The URL is not allowed, metadata is missing or malformed, or it does not list PKCE S256.
+/// The URL is not allowed, metadata is missing, malformed or not the server's own, an address in
+/// it may not be used, or it does not list PKCE S256.
 pub fn discover(server_url: &str) -> Result<Discovery, String> {
-    validate_endpoint(server_url)?;
     let server_url = server_url.trim();
-    let challenge = handshake(server_url).ok().and_then(|(_, header)| header);
-    let doc = protected_resource(server_url, challenge.as_deref()).ok_or_else(|| {
-        "the server has no protected-resource metadata with an authorization server".to_owned()
-    })?;
-    let resource = str_of(&doc, "resource");
+    discover_within(&Reach::of(server_url)?, server_url)
+}
+
+fn discover_within(reach: &Reach, server_url: &str) -> Result<Discovery, String> {
+    let challenge = handshake(reach, server_url)
+        .ok()
+        .and_then(|(_, header)| header);
+    let doc = protected_resource(reach, server_url, challenge.as_deref())?;
     let issuer = strings_of(&doc, "authorization_servers")
         .into_iter()
         .next()
         .filter(|issuer| !issuer.is_empty())
         .ok_or_else(|| "protected-resource metadata names no authorization server".to_owned())?;
-    let issuer = issuer.as_str();
-    validate_endpoint(issuer)?;
-    let mut auth_doc = None;
-    for url in well_known_auth(issuer) {
-        if let Ok(doc) = get_json(&url) {
-            // Identical, not merely equivalent (RFC 8414 section 3.3).
-            if str_of(&doc, "issuer") == issuer {
-                auth_doc = Some(doc);
-                break;
-            }
-        }
-    }
-    let auth = auth_doc.ok_or_else(|| {
-        "the authorization server publishes no metadata naming its issuer".to_owned()
-    })?;
+    let auth = authorization_server(reach, &issuer)?;
     let authorization_endpoint = str_of(&auth, "authorization_endpoint");
     let token_endpoint = str_of(&auth, "token_endpoint");
     if authorization_endpoint.is_empty() || token_endpoint.is_empty() {
         return Err("authorization server metadata lacks its endpoints".to_owned());
     }
-    validate_endpoint(&authorization_endpoint)?;
-    validate_endpoint(&token_endpoint)?;
+    let registration_endpoint =
+        Some(str_of(&auth, "registration_endpoint")).filter(|url| !url.is_empty());
+    for endpoint in [&authorization_endpoint, &token_endpoint]
+        .into_iter()
+        .chain(&registration_endpoint)
+    {
+        reach.check(endpoint)?;
+    }
     let code_challenge_methods = strings_of(&auth, "code_challenge_methods_supported");
     // An absent list means no PKCE: the client must not go on.
     if !code_challenge_methods.iter().any(|method| method == "S256") {
         return Err(format!("cannot sign in to {server_url}{NO_PKCE}"));
-    }
-    let registration_endpoint =
-        Some(str_of(&auth, "registration_endpoint")).filter(|url| !url.is_empty());
-    if let Some(endpoint) = &registration_endpoint {
-        validate_endpoint(endpoint)?;
     }
     // The challenge's scopes are authoritative; the metadata's are the fallback.
     let scope = challenge
@@ -327,32 +394,49 @@ pub fn discover(server_url: &str) -> Result<Discovery, String> {
             trimmed if !trimmed.is_empty() => trimmed,
             _ => strings_of(&doc, "scopes_supported").join(" "),
         });
-    let iss_parameter_supported = auth
-        .get("authorization_response_iss_parameter_supported")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let client_id_metadata_supported = auth
-        .get("client_id_metadata_document_supported")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let flag = |key: &str| auth.get(key).and_then(Value::as_bool).unwrap_or(false);
     Ok(Discovery {
-        resource,
-        issuer: issuer.to_owned(),
+        resource: str_of(&doc, "resource"),
+        issuer,
         authorization_endpoint,
         token_endpoint,
         registration_endpoint,
-        scope,
+        scope: sendable_scope(&scope),
         code_challenge_methods,
-        iss_parameter_supported,
-        client_id_metadata_supported,
+        iss_parameter_supported: flag("authorization_response_iss_parameter_supported"),
+        client_id_metadata_supported: flag("client_id_metadata_document_supported"),
     })
+}
+
+/// What a refused request says about itself, fit to be shown.
+fn error_detail(reply: &Value) -> Option<String> {
+    [str_of(reply, "error_description"), str_of(reply, "error")]
+        .into_iter()
+        .find(|text| !text.is_empty())
+        .map(|text| foreign_line(&text, SHOWN_CHARS))
+}
+
+/// A token or client id of a server's answer; `None` when it is absent.
+fn credential(reply: &Value, key: &str) -> Result<Option<String>, String> {
+    let text = str_of(reply, key);
+    if text.is_empty() {
+        return Ok(None);
+    }
+    // RFC 6749 appendix A: printable ASCII, so it cannot end a header or a line.
+    let sendable = text.bytes().all(|b| (0x20..0x7f).contains(&b));
+    if sendable && text.len() <= MAX_CREDENTIAL_BYTES {
+        Ok(Some(text))
+    } else {
+        Err(format!("the authorization server sent an unusable {key}"))
+    }
 }
 
 /// Register a public PKCE client at `discovery.registration_endpoint` (RFC 7591).
 ///
 /// # Errors
 /// No registration endpoint, a failed request or a response without a client id.
-pub fn register_client(
+fn register_client(
+    reach: &Reach,
     discovery: &Discovery,
     redirect_uri: &str,
     scope: &str,
@@ -373,29 +457,21 @@ pub fn register_client(
     if !scope.is_empty() {
         body["scope"] = Value::String(scope.to_owned());
     }
-    let reply = http()
-        .post_json(
-            endpoint,
-            &[("Accept", "application/json".to_owned())],
-            &body,
-            &[],
-        )
-        .map_err(|err| err.message)?;
+    let reply = reach.post_json(endpoint, "application/json", &body)?;
+    if is_redirect(reply.status) {
+        return Err(REDIRECTED.to_owned());
+    }
     if !(200..300).contains(&reply.status) {
         return Err(format!(
             "client registration failed: HTTP {} ({})",
             reply.status,
-            str_of(&reply.json, "error_description")
+            error_detail(&reply.json).unwrap_or_default()
         ));
     }
-    let client_id = str_of(&reply.json, "client_id");
-    if client_id.is_empty() {
-        return Err("client registration returned no client_id".to_owned());
-    }
-    let client_secret = Some(str_of(&reply.json, "client_secret")).filter(|s| !s.is_empty());
     Ok(ClientRegistration {
-        client_id,
-        client_secret,
+        client_id: credential(&reply.json, "client_id")?
+            .ok_or("client registration returned no client_id")?,
+        client_secret: credential(&reply.json, "client_secret")?,
     })
 }
 
@@ -409,6 +485,7 @@ fn is_client_id_url(url: &str) -> bool {
 /// The client to sign in as: the metadata document at `document_url` when the server takes one,
 /// else a fresh dynamic registration.
 fn client_for(
+    reach: &Reach,
     discovery: &Discovery,
     document_url: &str,
     redirect_uri: &str,
@@ -419,7 +496,7 @@ fn client_for(
             client_secret: None,
         });
     }
-    register_client(discovery, redirect_uri, &discovery.scope)
+    register_client(reach, discovery, redirect_uri, &discovery.scope)
 }
 
 /// Authorization URL for the browser (`response_type=code`, PKCE S256, `state`, `resource`).
@@ -431,8 +508,14 @@ pub fn authorize_url(
     state: &str,
     pkce: &Pkce,
 ) -> String {
+    // The endpoint may have a query of its own, which stays (RFC 6749 section 3.1).
+    let joint = match discovery.authorization_endpoint.split_once('?') {
+        None => "?",
+        Some((_, query)) if query.is_empty() || query.ends_with('&') => "",
+        Some(_) => "&",
+    };
     let mut url = format!(
-        "{}?response_type=code&client_id={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256",
+        "{}{joint}response_type=code&client_id={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256",
         discovery.authorization_endpoint,
         encode(&registration.client_id, b""),
         encode(redirect_uri, b""),
@@ -448,25 +531,31 @@ pub fn authorize_url(
     url
 }
 
-fn parse_tokens(value: &Value) -> Result<TokenResponse, String> {
-    let access_token = str_of(value, "access_token");
-    if access_token.is_empty() {
-        let detail = [str_of(value, "error_description"), str_of(value, "error")]
-            .into_iter()
-            .find(|text| !text.is_empty())
-            .unwrap_or_else(|| "no access_token".to_owned());
-        return Err(format!("token request failed: {detail}"));
+fn parse_tokens(reply: &Reply) -> Result<TokenResponse, String> {
+    if is_redirect(reply.status) {
+        return Err(REDIRECTED.to_owned());
     }
+    let value = &reply.json;
+    let access_token = if (200..300).contains(&reply.status) {
+        credential(value, "access_token")?
+    } else {
+        None
+    };
+    let Some(access_token) = access_token else {
+        let detail = error_detail(value).unwrap_or_else(|| "no access_token".to_owned());
+        return Err(format!("token request failed: {detail}"));
+    };
     Ok(TokenResponse {
         access_token,
-        refresh_token: Some(str_of(value, "refresh_token")).filter(|s| !s.is_empty()),
+        refresh_token: credential(value, "refresh_token")?,
         expires_in: value.get("expires_in").and_then(Value::as_u64),
         token_type: str_of(value, "token_type"),
-        scope: str_of(value, "scope"),
+        scope: sendable_scope(&str_of(value, "scope")),
     })
 }
 
 fn token_call(
+    reach: &Reach,
     token_endpoint: &str,
     mut pairs: Vec<(&str, String)>,
     client_secret: Option<&str>,
@@ -478,37 +567,20 @@ fn token_call(
         .iter()
         .map(|(key, value)| (*key, value.as_str()))
         .collect();
-    let reply = http()
-        .post_form(
-            token_endpoint,
-            &[("Accept", "application/json".to_owned())],
-            &borrowed,
-            &[],
-        )
-        .map_err(|err| err.message)?;
+    let mut reply = reach.post_form(token_endpoint, &borrowed)?;
     if let Some(wait) = reply.retry_after.filter(|wait| *wait <= MAX_RETRY_WAIT) {
         std::thread::sleep(wait);
-        let reply = http()
-            .post_form(
-                token_endpoint,
-                &[("Accept", "application/json".to_owned())],
-                &borrowed,
-                &[],
-            )
-            .map_err(|err| err.message)?;
-        if !(200..300).contains(&reply.status) {
-            return parse_tokens(&reply.json);
-        }
-        return parse_tokens(&reply.json);
+        reply = reach.post_form(token_endpoint, &borrowed)?;
     }
-    parse_tokens(&reply.json)
+    parse_tokens(&reply)
 }
 
 /// Exchange an authorization code (with the PKCE verifier) for tokens.
 ///
 /// # Errors
 /// The token endpoint refused the code.
-pub fn exchange_code(
+fn exchange_code(
+    reach: &Reach,
     discovery: &Discovery,
     registration: &ClientRegistration,
     code: &str,
@@ -526,6 +598,7 @@ pub fn exchange_code(
         pairs.push(("resource", discovery.resource.clone()));
     }
     token_call(
+        reach,
         &discovery.token_endpoint,
         pairs,
         registration.client_secret.as_deref(),
@@ -546,8 +619,25 @@ fn begin_as(
     redirect_uri: &str,
     state: &str,
 ) -> Result<SignInSession, String> {
-    let discovery = discover(server_url)?;
-    let registration = client_for(&discovery, document_url, redirect_uri)?;
+    let server_url = server_url.trim();
+    begin_within(
+        Reach::of(server_url)?,
+        document_url,
+        server_url,
+        redirect_uri,
+        state,
+    )
+}
+
+fn begin_within(
+    reach: Reach,
+    document_url: &str,
+    server_url: &str,
+    redirect_uri: &str,
+    state: &str,
+) -> Result<SignInSession, String> {
+    let discovery = discover_within(&reach, server_url)?;
+    let registration = client_for(&reach, &discovery, document_url, redirect_uri)?;
     let pkce = Pkce::generate();
     let authorize_url = authorize_url(&discovery, &registration, redirect_uri, state, &pkce);
     Ok(SignInSession {
@@ -557,6 +647,7 @@ fn begin_as(
         state: state.to_owned(),
         redirect_uri: redirect_uri.to_owned(),
         authorize_url,
+        reach,
     })
 }
 
@@ -571,6 +662,7 @@ pub fn finish(
     now: u64,
 ) -> Result<ToolOAuthRecord, String> {
     let tokens = exchange_code(
+        &session.reach,
         &session.discovery,
         &session.registration,
         code,
@@ -604,138 +696,8 @@ pub fn finish(
     })
 }
 
-/// Read a bot home's tool OAuth records. A missing file is an empty map. A file that cannot be
-/// parsed is copied to `tool-oauth.json.corrupt` first, so the next save cannot silently wipe
-/// the other servers' sign-ins.
-#[must_use]
-pub fn load_records(home: &Path) -> BTreeMap<String, ToolOAuthRecord> {
-    let path = home.join(OAUTH_FILE);
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        if path.exists() {
-            lumen_core::fsutil::preserve_corrupt(&path);
-        }
-        return BTreeMap::new();
-    };
-    serde_json::from_str(&text).unwrap_or_else(|_| {
-        lumen_core::fsutil::preserve_corrupt(&path);
-        BTreeMap::new()
-    })
-}
-
-/// Serialise read-modify-write cycles of one bot home across threads and processes.
-fn lock_records(home: &Path) -> Option<lumen_core::fsutil::FileLock> {
-    let _ = std::fs::create_dir_all(home);
-    lumen_core::fsutil::FileLock::acquire(&home.join(".tool-oauth.lock"), Duration::from_secs(3))
-}
-
-/// Save one record into the bot home's `tool-oauth.json` (owner-only) and return the map.
-///
-/// # Errors
-/// The directory or file could not be written.
-pub fn save_record(
-    home: &Path,
-    record: &ToolOAuthRecord,
-) -> Result<BTreeMap<String, ToolOAuthRecord>, String> {
-    let _lock = lock_records(home).ok_or("another sign-in update is in progress")?;
-    let mut records = load_records(home);
-    records.insert(record.server.clone(), record.clone());
-    std::fs::create_dir_all(home).map_err(|err| err.to_string())?;
-    let text = serde_json::to_string_pretty(&records).map_err(|err| err.to_string())?;
-    lumen_core::fsutil::write_private(&home.join(OAUTH_FILE), text)
-        .map_err(|err| err.to_string())?;
-    Ok(records)
-}
-
-/// The stored record for `server` when its token is not about to expire.
-#[must_use]
-pub fn usable_token(home: &Path, server: &str, now: u64) -> Option<ToolOAuthRecord> {
-    let record = load_records(home).remove(server)?;
-    (record.expires_at == 0 || now.saturating_add(REFRESH_MARGIN) < record.expires_at)
-        .then_some(record)
-}
-
-/// Refresh a stored record when its access token is due or `force` is set, saving rotated tokens.
-///
-/// # Errors
-/// No refresh token was stored or the token endpoint refused the refresh.
-pub fn refresh_record(
-    home: &Path,
-    server: &str,
-    now: u64,
-    force: bool,
-) -> Result<ToolOAuthRecord, String> {
-    // Two processes must not spend one rotating refresh token: the second waits here and then
-    // reads what the first saved.
-    std::fs::create_dir_all(home).map_err(|err| err.to_string())?;
-    let _refreshing = lumen_core::fsutil::FileLock::acquire(
-        &home.join("tool-oauth.refresh.lock"),
-        Duration::from_secs(30),
-    )
-    .ok_or("another sign-in update is in progress")?;
-    let record = load_records(home)
-        .remove(server)
-        .ok_or("no stored sign-in for this server")?;
-    if !force && record.expires_at != 0 && now.saturating_add(REFRESH_MARGIN) < record.expires_at {
-        return Ok(record);
-    }
-    // A client and its tokens belong to one issuer. When the server now names others, they are
-    // dropped instead of being sent anywhere. Unreadable metadata changes nothing.
-    let challenge = handshake(server).ok().and_then(|(_, header)| header);
-    if let Some(doc) = protected_resource(server, challenge.as_deref())
-        && !strings_of(&doc, "authorization_servers").contains(&record.issuer)
-    {
-        forget(home, server)?;
-        return Err("the server moved to another authorization server; sign in again".to_owned());
-    }
-    let refresh = record
-        .refresh_token
-        .as_deref()
-        .filter(|token| !token.is_empty())
-        .ok_or("the sign-in has no refresh token")?;
-    let mut pairs = vec![
-        ("grant_type", "refresh_token".to_owned()),
-        ("refresh_token", refresh.to_owned()),
-        ("client_id", record.client_id.clone()),
-    ];
-    if !record.resource.is_empty() {
-        pairs.push(("resource", record.resource.clone()));
-    }
-    let tokens = token_call(
-        &record.token_endpoint,
-        pairs,
-        record.client_secret.as_deref(),
-    )?;
-    let mut updated = record;
-    updated.access_token = tokens.access_token;
-    if let Some(rotated) = tokens.refresh_token {
-        updated.refresh_token = Some(rotated);
-    }
-    updated.expires_at = tokens
-        .expires_in
-        .map_or(0, |seconds| now.saturating_add(seconds));
-    if !tokens.token_type.is_empty() {
-        updated.token_type = tokens.token_type;
-    }
-    if !tokens.scope.is_empty() {
-        updated.scope = tokens.scope;
-    }
-    save_record(home, &updated)?;
-    Ok(updated)
-}
-
-/// Remove one sign-in from the bot home.
-///
-/// # Errors
-/// The file could not be written.
-pub fn forget(home: &Path, server: &str) -> Result<(), String> {
-    let _lock = lock_records(home).ok_or("another sign-in update is in progress")?;
-    let mut records = load_records(home);
-    if records.remove(server).is_none() {
-        return Ok(());
-    }
-    let text = serde_json::to_string_pretty(&records).map_err(|err| err.to_string())?;
-    lumen_core::fsutil::write_private(&home.join(OAUTH_FILE), text).map_err(|err| err.to_string())
-}
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {
@@ -825,13 +787,13 @@ mod tests {
         });
         let home = TestDir::new("tool-oauth-refresh");
         let record = ToolOAuthRecord {
-            server: "https://mcp.test/mcp".into(),
+            server: format!("{}/mcp", fake.url()),
             client_id: "client-1".into(),
             token_endpoint: format!("{}/token", fake.url()),
             access_token: "access-1".into(),
             refresh_token: Some("refresh-1".into()),
             expires_at: 1,
-            resource: "https://mcp.test/mcp".into(),
+            resource: format!("{}/mcp", fake.url()),
             ..ToolOAuthRecord::default()
         };
         save_record(&home, &record).expect("save");
@@ -891,12 +853,17 @@ mod tests {
                 "/.well-known/oauth-authorization-server" => HttpResponse::json(&json!({
                     "issuer": format!("{origin}/"),
                     "authorization_endpoint": format!("{origin}/authorize"),
-                    "token_endpoint": format!("{origin}/token")
+                    "token_endpoint": format!("{origin}/token"),
+                    "code_challenge_methods_supported": ["S256"]
                 })),
                 _ => HttpResponse::status_json(404, &json!({})),
             }
         });
-        assert!(discover(&fake.url()).is_err());
+        let refused = discover(&fake.url()).expect_err("refused");
+        assert_eq!(
+            refused,
+            "the authorization server publishes no metadata naming its issuer"
+        );
     }
 
     #[test]

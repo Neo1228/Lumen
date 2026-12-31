@@ -62,7 +62,7 @@ pub struct ValidatedUrl {
 
 /// True when `ip` is not a public unicast address.
 #[must_use]
-pub(crate) fn is_blocked_ip(ip: IpAddr) -> bool {
+pub fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_blocked_v4(v4),
         IpAddr::V6(v6) => is_blocked_v6(v6),

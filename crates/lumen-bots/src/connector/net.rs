@@ -3,10 +3,15 @@
 
 use lumen_common::percent::encode;
 use lumen_common::url_policy::{authority_host, is_loopback_host};
+use lumen_common::web_policy::PinnedResolver;
 use std::fmt;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use serde_json::Value;
+use ureq::config::ConfigBuilder;
+use ureq::typestate::AgentScope;
+use ureq::unversioned::transport::DefaultConnector;
 
 /// Largest response body a connector reads.
 const BODY_CAP: u64 = 4 * 1024 * 1024;
@@ -121,24 +126,48 @@ pub(crate) struct Reply {
     pub json: Value,
     pub retry_after: Option<Duration>,
     pub www_authenticate: Option<String>,
+    /// Where a redirect that was not followed points.
+    pub location: Option<String>,
+}
+
+fn config(timeout: Duration) -> ConfigBuilder<AgentScope> {
+    lumen_common::net_proxy::apply(ureq::Agent::config_builder())
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::NativeTls)
+                .build(),
+        )
+        .http_status_as_error(false)
+        .timeout_global(Some(timeout))
+        .timeout_connect(Some(Duration::from_secs(10)))
+}
+
+/// Whether a proxy carries requests to `uri`, and so finds its address itself.
+pub(crate) fn is_proxied(uri: &ureq::http::Uri) -> bool {
+    config(Duration::ZERO)
+        .build()
+        .proxy()
+        .is_some_and(|proxy| !proxy.is_no_proxy(uri))
 }
 
 impl Http {
     pub(crate) fn new(timeout: Duration) -> Self {
         Self {
-            agent: ureq::Agent::new_with_config(
-                lumen_common::net_proxy::apply(ureq::Agent::config_builder())
-                    .tls_config(
-                        ureq::tls::TlsConfig::builder()
-                            .provider(ureq::tls::TlsProvider::NativeTls)
-                            .build(),
-                    )
-                    .http_status_as_error(false)
-                    .timeout_global(Some(timeout))
-                    .timeout_connect(Some(Duration::from_secs(10)))
-                    .build(),
-            ),
+            agent: ureq::Agent::new_with_config(config(timeout).build()),
         }
+    }
+
+    /// A client for `uri` alone that follows no redirect and connects only to `addrs`, unless a
+    /// proxy carries the request.
+    pub(crate) fn pinned(timeout: Duration, uri: &ureq::http::Uri, addrs: Vec<SocketAddr>) -> Self {
+        let config = config(timeout).max_redirects(0).build();
+        let agent = if is_proxied(uri) {
+            ureq::Agent::new_with_config(config)
+        } else {
+            let resolver = PinnedResolver { addrs };
+            ureq::Agent::with_parts(config, DefaultConnector::default(), resolver)
+        };
+        Self { agent }
     }
 
     fn finish(
@@ -155,6 +184,11 @@ impl Http {
         let www_authenticate = response
             .headers()
             .get("www-authenticate")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let location = response
+            .headers()
+            .get("location")
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
         let text = response
@@ -178,6 +212,7 @@ impl Http {
             json,
             retry_after,
             www_authenticate,
+            location,
         })
     }
 

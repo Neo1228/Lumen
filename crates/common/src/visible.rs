@@ -34,6 +34,15 @@ pub fn reveal_prose(text: &str) -> Cow<'_, str> {
     render(text, Reading::Prose)
 }
 
+/// `text` from a server or an agent as one line of at most `max` characters: line ends and runs of
+/// white space become one space, and every hidden character is shown.
+#[must_use]
+pub fn foreign_line(text: &str, max: usize) -> String {
+    let kept = crate::text::ellipsize_chars(text.trim_start(), max.saturating_mul(4));
+    let line = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    crate::text::ellipsize_chars(&reveal(&line), max)
+}
+
 /// Whether [`reveal`] would change `text`.
 #[must_use]
 pub fn has_hidden(text: &str) -> bool {
@@ -285,6 +294,21 @@ mod tests {
             assert_eq!(reveal(raw), shown, "{raw:?}");
             assert!(has_hidden(raw));
         }
+    }
+
+    #[test]
+    fn text_from_elsewhere_is_one_bounded_line() {
+        assert_eq!(
+            foreign_line("a\r\n\n b\u{202E}c\u{7}", 80),
+            "a b‹U+202E›c‹U+0007›"
+        );
+        let long = "x".repeat(5_000_000);
+        let cut = foreign_line(&long, 300);
+        assert_eq!(cut.chars().count(), 300);
+        assert!(cut.ends_with('\u{2026}'));
+        // Marks take more room than what they stand for, and count too.
+        let hidden = "\u{202E}".repeat(200);
+        assert_eq!(foreign_line(&hidden, 300).chars().count(), 300);
     }
 
     #[test]
