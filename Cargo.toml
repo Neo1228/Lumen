@@ -170,9 +170,10 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
-# Measured on `lumen`: thin LTO + 1 codegen unit gives a 23% smaller
-# binary (32.8 -> 25.3 MB) for ~+6% cold build time and no change in `status`/`--snap` latency.
-# Fat LTO and `strip` were measured as not worth it; `panic = "abort"` stays off (jobs rely on unwinding).
+# Thin LTO + 1 codegen unit were chosen when `lumen` was about 25 MB (23% smaller, about 6% more
+# cold build time, fat LTO not worth it); neither was measured again since. The size now is recorded
+# in scripts/ci/size_budget.sh. `strip` would save about 13 MB and stays off: crash reports carry
+# backtraces that need the symbols. `panic = "abort"` stays off too (jobs rely on unwinding).
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -100,6 +100,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 | --- | --- |
 | [Testing](development/testing.md) | Test layers and how to run them |
 | [Benchmarks](development/benchmarks.md) | Hot-path benches, binary size budget |
+| [Frame timing](development/performance.md) | Per-stage frame times of the real window, measured settings |
 | [Platform support](development/platforms.md) | Support matrix |
 | [Packaging](development/packaging.md) | Release archives |
 | [Design tokens](development/design-tokens.md) | Colour, type, spacing and motion |
