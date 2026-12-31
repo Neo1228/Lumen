@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};
 
+use lumen_common::percent::decode_lossy;
 use lumen_common::visible::foreign_line;
 use serde_json::Value;
 
@@ -480,11 +481,25 @@ impl Loopback {
     }
 }
 
-fn query_value(query: &str, key: &str) -> Option<String> {
-    query.split('&').find_map(|pair| {
-        let (k, v) = pair.split_once('=')?;
-        (k == key).then(|| lumen_common::percent::decode_lossy(v, true))
+/// The values of `key`, whose name may be escaped like its value (RFC 6749 appendix B).
+fn query_values<'a>(query: &'a str, key: &'a str) -> impl Iterator<Item = String> + 'a {
+    query.split('&').filter_map(move |pair| {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (decode_lossy(name, true) == key).then(|| decode_lossy(value, true))
     })
+}
+
+fn query_value(query: &str, key: &str) -> Option<String> {
+    query_values(query, key).next()
+}
+
+/// Whether a parameter that decides something is there twice, which RFC 6749 section 3.1
+/// forbids. An attacker may register a redirect address with an `iss` of its own in it, and the
+/// honest server then adds the real one.
+fn repeats_a_parameter(query: &str) -> bool {
+    ["iss", "code", "state", "error"]
+        .into_iter()
+        .any(|key| query_values(query, key).nth(1).is_some())
 }
 
 fn respond(mut stream: std::net::TcpStream, status: &str, body: &str) {
@@ -521,6 +536,17 @@ fn handle(
         respond(stream, "404 Not Found", "Not found");
         return None;
     };
+    if repeats_a_parameter(query) {
+        respond(stream, "400 Bad Request", "Invalid sign-in response.");
+        // Without the request's state anyone on this machine could abort the sign-in.
+        return query_values(query, "state")
+            .any(|state| state == expected_state)
+            .then(|| {
+                Err(IntegrationsError::Protocol(
+                    "the sign-in redirect repeats a parameter".into(),
+                ))
+            });
+    }
     let state = query_value(query, "state").unwrap_or_default();
     let from_issuer =
         issuer.is_none_or(|expected| expected.accepts(query_value(query, "iss").as_deref()));
@@ -682,6 +708,50 @@ mod tests {
         assert_eq!(outcome("error=access_denied"), None);
         assert_eq!(outcome("error=access_denied&state=other"), None);
         assert_eq!(outcome("error=access_denied&state=s1"), Some(true));
+    }
+
+    #[test]
+    fn a_redirect_that_repeats_a_parameter_is_refused() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let expected = ExpectedIssuer {
+            issuer: "https://evil.test".to_owned(),
+            required: true,
+        };
+        let outcome = |query: &str| {
+            let mut client = std::net::TcpStream::connect(address).unwrap();
+            write!(client, "GET /callback?{query} HTTP/1.1\r\n\r\n").unwrap();
+            let stream = listener.accept().unwrap().0;
+            handle(stream, "s1", Some(&expected)).map(|result| {
+                result
+                    .map(|callback| callback.code)
+                    .map_err(|e| e.to_string())
+            })
+        };
+        let evil = "iss=https%3A%2F%2Fevil.test";
+        assert_eq!(
+            outcome(&format!("{evil}&code=c&state=s1")),
+            Some(Ok("c".to_owned()))
+        );
+        for query in [
+            // A planted issuer before the one of the honest server, and after it.
+            format!("{evil}&code=c&state=s1&iss=https%3A%2F%2Fhonest.test"),
+            format!("code=c&state=s1&iss=https%3A%2F%2Fhonest.test&{evil}"),
+            format!("{evil}&code=c&state=s1&%69ss=https%3A%2F%2Fhonest.test"),
+            format!("{evil}&code=c&state=s1&iss"),
+            format!("{evil}&code=c&code=d&state=s1"),
+            format!("{evil}&code=c&state=s1&state=s2"),
+            format!("{evil}&code=c&state=s2&state=s1"),
+            format!("{evil}&error=a&error=b&state=s1"),
+        ] {
+            let refused = outcome(&query).expect("answered").expect_err(&query);
+            assert!(
+                refused.contains("repeats a parameter"),
+                "{query}: {refused}"
+            );
+        }
+        // Whoever does not know the state cannot end the sign-in this way.
+        assert_eq!(outcome("code=c&code=d&state=x"), None);
     }
 
     #[test]
