@@ -227,6 +227,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines, reason = "one data table, one case per row")]
     fn the_decision_table() {
         type Case = (
             &'static str,

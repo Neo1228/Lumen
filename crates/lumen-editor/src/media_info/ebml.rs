@@ -20,6 +20,10 @@ fn ebml_vint(bytes: &[u8], at: usize, keep_marker: bool) -> Option<(u64, usize)>
     Some((value, length))
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one compact EBML walk for Info, Tracks and Tags"
+)]
 struct EbmlCtx {
     timecode_scale: u64,
     duration: Option<f64>,

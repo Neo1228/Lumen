@@ -244,6 +244,10 @@ fn read_before(stream: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> Opt
     stream.read(buf).ok()
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one linear HTTP request path; splitting hides the rejection order"
+)]
 fn handle_connection(
     mut stream: TcpStream,
     peer: SocketAddr,

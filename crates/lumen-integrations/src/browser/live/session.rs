@@ -286,6 +286,10 @@ impl Session {
         });
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one flat dispatch over the small CDP command set reads clearly"
+    )]
     pub(super) fn command(&mut self, command: LiveCommand) -> Result<(), IntegrationsError> {
         match command {
             LiveCommand::Navigate(url) => {

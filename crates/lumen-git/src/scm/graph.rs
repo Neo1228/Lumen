@@ -52,6 +52,10 @@ struct Lane {
 }
 
 /// Lay out `commits` (children before parents, as `git log --topo-order` prints them).
+#[allow(
+    clippy::too_many_lines,
+    reason = "one pass over the commits that assigns lanes; splitting it would thread the lane table through helpers"
+)]
 pub fn layout(commits: &[GraphInput]) -> Vec<GraphRow> {
     let mut lanes: Vec<Option<Lane>> = Vec::new();
     let mut next_color = 0usize;

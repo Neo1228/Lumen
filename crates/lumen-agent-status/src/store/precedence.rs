@@ -88,6 +88,10 @@ impl AgentStatusStore {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the OSC projection and hook-precedence rules read as one ordered block"
+    )]
     pub(super) fn apply_program_report(
         &mut self,
         pane_key: &str,
