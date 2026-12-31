@@ -587,6 +587,70 @@ fn a_planners_command_is_listed_and_waits_for_the_flag_without_a_terminal() {
 }
 
 #[test]
+fn a_signal_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
+    use lumen_common::testutil::{is_pid_alive, wait_for};
+    use lumen_orchestration::model::{AgentKind, TaskState};
+
+    let dir = TestDir::with_prefix("lumen-cli", "orch-signal");
+    let (data, work) = (dir.join("data"), dir.join("work"));
+    std::fs::create_dir_all(&work).expect("work");
+    let agent =
+        "sleep 600 & a=$!; set -m; sleep 600 & b=$!; set +m; echo \"$$ $a $b\" > pids; wait";
+    let mut engine = lumen_orchestration::Orchestrator::open(&data);
+    engine
+        .save_config(lumen_orchestration::OrchestrationConfig {
+            worker_agent: lumen_orchestration::AgentConfig::new("sh", &["-c", agent]),
+            worker_kind: AgentKind::Command,
+            ..lumen_orchestration::OrchestrationConfig::default()
+        })
+        .expect("config");
+    let spec: lumen_orchestration::TaskSpec =
+        serde_json::from_str(r#"{"id":"a","title":"a","prompt":"a"}"#).expect("spec");
+    let run = engine
+        .start_with_specs("goal", None, None, vec![spec], work.clone())
+        .expect("run")
+        .meta
+        .id;
+    let pids = || -> Vec<u32> {
+        std::fs::read_to_string(work.join("pids"))
+            .unwrap_or_default()
+            .split_whitespace()
+            .filter_map(|pid| pid.parse().ok())
+            .collect()
+    };
+    for signal in ["-TERM", "-INT", "-HUP"] {
+        let _ = std::fs::remove_file(work.join("pids"));
+        let mut command = lumen_common::proc::command(cli_bin())
+            .args(["orchestrate", "recover", "--drive", "--run", &run])
+            .arg("--data-dir")
+            .arg(&data)
+            .current_dir(&work)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("CLI");
+        wait_for("the agent", || pids().len() == 3);
+        let sent = lumen_common::proc::command("kill")
+            .args([signal, &command.id().to_string()])
+            .status()
+            .expect("kill");
+        assert!(sent.success());
+        let status = command.wait().expect("CLI");
+        assert_eq!(status.code(), Some(130), "{signal}");
+        wait_for("the agent to be gone", || {
+            !pids().into_iter().any(is_pid_alive)
+        });
+        let store = lumen_orchestration::Store::new(&data);
+        assert!(store.quit_marked(&run), "{signal}");
+        assert_eq!(engine.recover(&run).expect("recover"), ["a"], "{signal}");
+        let task = store.load_run(&run).expect("run").tasks[0].clone();
+        assert_eq!((task.state, task.attempts), (TaskState::Ready, 0));
+        assert_eq!(task.interruptions, 0);
+    }
+}
+
+#[test]
 fn what_runs_is_changed_only_by_a_person() {
     let dir = TestDir::with_prefix("lumen-cli", "orch-settings");
     let data = dir.join("data");
