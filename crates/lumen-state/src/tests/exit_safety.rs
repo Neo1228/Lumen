@@ -146,7 +146,10 @@ fn quitting_with_jobs_in_flight_drops_them_cleanly() {
     // Workers finish on their own threads.
     state.quit_as_the_app_does();
     release(&dir.join("workspace"));
-    assert!(lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING));
+    assert_eq!(
+        lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING),
+        Ok(())
+    );
 }
 
 #[test]
@@ -159,6 +162,9 @@ fn jobs_of_the_launch_that_outlive_the_quit_do_not_remake_the_data_folder() {
     state.quit_as_the_app_does();
     fs::remove_dir_all(&data).expect("the data folder goes");
     lumen_core::jobs::hold_workers(false);
-    assert!(lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING));
+    assert_eq!(
+        lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING),
+        Ok(())
+    );
     assert!(!data.exists(), "a late job made the data folder again");
 }
