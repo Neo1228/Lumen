@@ -216,6 +216,11 @@ fn headless_daemon_can_start_the_control_endpoint() {
             .expect("viewport call")
     });
     assert!(reply.get("cols").is_some(), "{reply:?}");
+    let status = drive(&mut state, |data| {
+        let mut client = Client::connect(data).expect("connect");
+        client.call("status", json!({})).expect("status")
+    });
+    assert_eq!(status["window"], false, "nobody can answer in a window");
 }
 
 #[test]
@@ -264,6 +269,7 @@ fn ipc_serves_status_sessions_notes_and_queues_prompts() {
         )
     });
     assert_eq!(results.0["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(results.0["window"], true);
     assert!(results.1["sessions"].is_array());
     assert_eq!(results.2["queued"], true);
     assert!(

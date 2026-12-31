@@ -14,7 +14,7 @@ struct Asker {
     agent: bool,
     /// A terminal is attached.
     terminal: bool,
-    /// The app runs and can be used instead.
+    /// The app runs with a window, which can be used instead.
     app: bool,
 }
 
@@ -28,7 +28,7 @@ impl Asker {
                 || chat.is_some_and(|value| !value.is_empty())
                 || lumen_state::agent_among(&caller.processes),
             terminal: caller.attended,
-            app: Client::connect(data).is_ok(),
+            app: has_window(data),
         }
     }
 
@@ -58,6 +58,16 @@ impl Asker {
     }
 }
 
+/// Whether a Lumen with a window uses the data folder. `lumen serve` has none; one that does not
+/// say counts as having one.
+fn has_window(data: &Path) -> bool {
+    let Ok(mut client) = Client::connect(data) else {
+        return false;
+    };
+    let status = client.call("status", json!({}));
+    status.map_or(true, |status| status["window"] != false)
+}
+
 /// Let a person approve `what` when the plugin `key` judges tool calls.
 pub(super) fn before(data: &Path, key: &PluginKey, what: &str) -> Result<(), CliError> {
     if consent::may_judge(data, key) {
@@ -82,6 +92,40 @@ pub(super) fn person(data: &Path, what: &str) -> Result<(), CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_lumen_without_a_window_leaves_the_question_to_the_terminal() {
+        use lumen_platform::ipc::Server;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        for (status, window) in [
+            (json!({"window": false}), false),
+            (json!({"window": true}), true),
+            (json!({}), true),
+        ] {
+            let dir = lumen_common::testutil::short_temp_dir();
+            assert!(!has_window(&dir));
+            let server = Server::start(&dir, "9.9.9").expect("server");
+            let done = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        for call in server.poll(8) {
+                            call.reply(Ok(status.clone()));
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(2));
+                    }
+                });
+                let asker = Asker {
+                    agent: false,
+                    terminal: true,
+                    app: has_window(&dir),
+                };
+                done.store(true, Ordering::Relaxed);
+                assert_eq!(asker.app, window, "{status}");
+                assert_eq!(asker.agrees("x", || Ok(())).is_ok(), !window, "{status}");
+            });
+        }
+    }
 
     #[test]
     fn only_a_person_at_a_terminal_without_the_app_is_asked() {
