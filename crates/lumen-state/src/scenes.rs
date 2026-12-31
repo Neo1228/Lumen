@@ -74,6 +74,7 @@ impl State {
 
 impl State {
     /// Pick which upload dialog the browser prompt scene shows.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn scene_set_file_chooser(&mut self, available: bool) {
         self.preview.browser_ui.file_chooser = available;
     }

@@ -34,7 +34,7 @@ pub use animate_spec::{
     SCROLLBAR_IDLE, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS,
     SWEEP_LAYERS, Transition, loop_phase, transitions,
 };
-pub use focus::FOCUS_REQUEST_FRAMES;
+pub use focus::{FOCUS_REQUEST_FRAMES, contrast_ratio};
 
 /// Longest slice of a frame, in seconds, that spring motion integrates in one step.
 pub const MOTION_STEP_MAX: f32 = 0.05;

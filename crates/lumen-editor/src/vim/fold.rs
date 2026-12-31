@@ -448,11 +448,6 @@ impl Buffer {
         closed_at(&folds.to_lines(self), line, folds.level)
     }
 
-    /// Every fold as (first line, last line, closed), outermost first, for a host that draws them.
-    pub fn folds(&self) -> Vec<(usize, usize, bool)> {
-        self.marks.folds.report(|offset| self.line_of(offset))
-    }
-
     /// Run `f` on the fold tree in line numbers and keep what it leaves.
     fn with_fold_lines<R>(&mut self, f: impl FnOnce(&mut Vec<LFold>, usize) -> R) -> R {
         let mut folds = std::mem::take(&mut self.marks.folds);

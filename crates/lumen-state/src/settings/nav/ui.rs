@@ -53,8 +53,6 @@ pub struct SettingsUi {
     /// Content and visible height of the sidebar list, reported by the view.
     pub(super) nav_extent: Cell<(f32, f32)>,
     pub(super) highlight: Option<(&'static str, Instant)>,
-    /// Serial bumped each time a row highlight starts, so the view can restart its flash.
-    pub(super) highlight_serial: u64,
     pub(crate) confirm: Option<(Confirm, Instant)>,
     /// Rail control that held keyboard focus when Settings hid the rail; closing returns to it.
     pub(crate) rail_focus: Option<String>,
@@ -160,7 +158,6 @@ impl SettingsUi {
             nav_scroll: 0.0,
             nav_extent: Cell::new((0.0, 0.0)),
             highlight: None,
-            highlight_serial: 0,
             confirm: None,
             rail_focus: None,
             mcp: McpUi::default(),
@@ -319,11 +316,6 @@ impl SettingsUi {
 
     pub fn highlighted(&self, anchor: &str) -> bool {
         self.highlight.is_some_and(|(shown, _)| shown == anchor)
-    }
-
-    /// Serial of the current target highlight, stable while it lasts.
-    pub const fn highlight_serial(&self) -> u64 {
-        self.highlight_serial
     }
 
     pub fn confirm_armed(&self, action: &Confirm) -> bool {

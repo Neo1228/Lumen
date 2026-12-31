@@ -277,7 +277,6 @@ pub(super) fn workspace_card(
             } else {
                 FontWeight::Regular
             },
-            bold,
         ))
         .child(spacer())
         .children(cluster);

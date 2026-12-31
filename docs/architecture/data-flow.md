@@ -13,7 +13,7 @@ sequenceDiagram
   participant SURF as Window surface / PNG
 
   OS->>FW: keys, pointer, wheel, IME, resize, file drop
-  FW->>ST: AppSpec callbacks (on_key, on_chord, on_pointer_*, on_scroll, on_file_drop)
+  FW->>ST: AppSpec callbacks (on_key, on_chord, on_pointer_*, on_scroll, on_file_drop_at)
   ST->>ST: intent handling (state change, save() request, spawn_task())
   FW->>ST: on_tick → State::tick()
   ST-->>FW: dirty flag, idle_poll_interval, wants_frames
@@ -30,7 +30,7 @@ sequenceDiagram
 `AppSpec` carries the title, logical size, state factory, view, scene list, and optional callbacks. `lumen-framework::run` parses arguments and starts either headless mode (`--snap`, `--tree`, `--script`, `--scene`, `--size`, `--scale`, `--at`, `--a11y`) or a native window.
 
 - Keyboard: `AppSpec::on_chord` gets the first chance and returns consumed; otherwise the event goes through `KeyInput`. While `wants_text_input` is true, Space, Enter, and Escape go to text input and never activate a focused button.
-- Pointer: `on_pointer_down`/`on_pointer_down_ext` (modifiers, click count), `on_pointer_up`, `on_pointer_move_changed`, `on_hover`, and `on_context` map to state methods.
+- Pointer: `on_pointer_down_ext` (modifiers, click count), `on_pointer_up`, `on_pointer_move_changed`, `on_hover`, and `on_context` map to state methods.
 - Wheel and scroll: `on_scroll`/`on_scroll_at` find the scroll container at the pointer and move it.
 - Text input and IME: `wants_ime`, `ime_cursor_area`, `wants_text_input`, `wants_raw_tab`, `wants_raw_ctrl`, and `wants_raw_escape` gate host behavior.
 - Window: `custom_titlebar`, `window_radius`, `window_outline`, `ui_zoom`, `theme_dark` control the macOS borderless rounded window and zoom.

@@ -55,14 +55,6 @@ impl El {
         self
     }
 
-    /// Text input: colour of the selection highlight.
-    pub fn selection_color(mut self, color: Color) -> Self {
-        if let NodeKind::Input(spec) = &mut self.kind {
-            spec.selection_color = color;
-        }
-        self
-    }
-
     /// Called with the new value after the user changed a text input.
     pub fn on_input<S: 'static>(mut self, handler: impl Fn(&mut S, &str) + 'static) -> Self {
         let callback: TextHandler<S> = Box::new(handler);

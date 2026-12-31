@@ -8,10 +8,10 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use aws_lc_rs::rand::{SecureRandom as _, SystemRandom};
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
+use aws_lc_rs::{aead, agreement, hkdf};
 use lumen_share::util::{base64_decode, base64_encode};
-use ring::rand::{SecureRandom as _, SystemRandom};
-use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _};
-use ring::{aead, agreement, hkdf};
 use serde::{Deserialize, Serialize};
 
 use super::store::fsio::{read_capped, write_private_atomic};
@@ -68,7 +68,7 @@ fn url64_decode(text: &str) -> Option<Vec<u8>> {
     base64_decode(&standard)
 }
 
-fn crypto(_: ring::error::Unspecified) -> String {
+fn crypto(_: aws_lc_rs::error::Unspecified) -> String {
     "push: cryptography failed".to_owned()
 }
 
@@ -127,11 +127,9 @@ pub(crate) fn unsubscribe(data_dir: &Path, device: &str) -> Result<(), String> {
 
 /// The key at `path`; `None` when there is none, or what is there is not a key (a kill or a
 /// full disk left part of one).
-fn read_key(path: &Path, rng: &SystemRandom) -> Result<Option<EcdsaKeyPair>, String> {
+fn read_key(path: &Path) -> Result<Option<EcdsaKeyPair>, String> {
     match std::fs::read(path) {
-        Ok(bytes) => {
-            Ok(EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &bytes, rng).ok())
-        }
+        Ok(bytes) => Ok(EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &bytes).ok()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         // Unreadable is not damaged: replacing it would throw a good key away.
         Err(err) => Err(format!("push key: {err}")),
@@ -141,13 +139,13 @@ fn read_key(path: &Path, rng: &SystemRandom) -> Result<Option<EcdsaKeyPair>, Str
 /// The VAPID key pair of this data directory, made on first use and again when damaged.
 fn vapid_key(data_dir: &Path, rng: &SystemRandom) -> Result<EcdsaKeyPair, String> {
     let path = data_dir.join(KEY_FILE);
-    if let Some(key) = read_key(&path, rng)? {
+    if let Some(key) = read_key(&path)? {
         return Ok(key);
     }
     let _lock = lumen_common::fslock::lock_file(&data_dir.join(KEY_LOCK_FILE), KEY_LOCK_TIMEOUT)
         .map_err(|err| format!("push key: {err}"))?;
     // Another process may have made it while this one waited.
-    if let Some(key) = read_key(&path, rng)? {
+    if let Some(key) = read_key(&path)? {
         return Ok(key);
     }
     // The push services refuse subscriptions made for a lost key; each page subscribes again
@@ -159,7 +157,7 @@ fn vapid_key(data_dir: &Path, rng: &SystemRandom) -> Result<EcdsaKeyPair, String
         EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, rng).map_err(crypto)?;
     // Written beside and renamed over: never half there.
     write_private_atomic(&path, document.as_ref())?;
-    read_key(&path, rng)?.ok_or_else(|| "push key: unreadable".to_owned())
+    read_key(&path)?.ok_or_else(|| "push key: unreadable".to_owned())
 }
 
 /// The `applicationServerKey` a browser subscribes with.
@@ -221,7 +219,8 @@ fn encrypt(
     let mut ikm = [0_u8; 32];
     agreement::agree_ephemeral(
         private,
-        &agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, &receiver),
+        agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, &receiver),
+        crypto(aws_lc_rs::error::Unspecified),
         |shared| {
             derive(
                 &auth,
@@ -230,8 +229,7 @@ fn encrypt(
                 &mut ikm,
             )
         },
-    )
-    .map_err(crypto)??;
+    )?;
     let mut salt = [0_u8; 16];
     rng.fill(&mut salt).map_err(crypto)?;
     let mut content_key = [0_u8; 16];
@@ -282,13 +280,8 @@ fn send_one(
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::new_with_config(
+    lumen_common::net_tls::agent(
         lumen_common::net_proxy::apply(ureq::Agent::config_builder())
-            .tls_config(
-                ureq::tls::TlsConfig::builder()
-                    .provider(ureq::tls::TlsProvider::NativeTls)
-                    .build(),
-            )
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_global(Some(SEND_TIMEOUT))
@@ -410,7 +403,8 @@ mod tests {
         let receiver = browser.public.clone();
         agreement::agree_ephemeral(
             browser.private,
-            &agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, sender),
+            agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, sender),
+            crypto(aws_lc_rs::error::Unspecified),
             |shared| {
                 derive(
                     &browser.auth,
@@ -419,8 +413,7 @@ mod tests {
                     &mut ikm,
                 )
             },
-        )
-        .map_err(crypto)??;
+        )?;
         let mut content_key = [0_u8; 16];
         derive(
             salt,
@@ -478,7 +471,7 @@ mod tests {
         let target = subscription(&browser, &endpoint);
         let header = authorization(&vapid_key(&dir, &rng)?, "https://push.test", 10, &rng)?;
         let sealed = encrypt(&target, b"approval needed", &rng)?;
-        let direct = ureq::Agent::new_with_config(
+        let direct = lumen_common::net_tls::agent(
             lumen_common::net_proxy::direct(ureq::Agent::config_builder()).build(),
         );
         assert_eq!(send_one(&direct, &target, &header, &sealed)?, 201);

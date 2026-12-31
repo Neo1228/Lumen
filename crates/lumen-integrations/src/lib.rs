@@ -21,5 +21,5 @@ pub mod rest;
 #[cfg(test)]
 use lumen_common::testutil::http as testserver;
 
-pub use http::{PinnedResponse, fetch_once_pinned, fetch_with_limits};
+pub use http::{PinnedResponse, fetch_once_pinned};
 pub use keepawake::{KeepAwakeGuard, KeepAwakeMode};

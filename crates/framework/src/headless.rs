@@ -111,7 +111,6 @@ fn prepare_headless<S: 'static>(
     }
     sync_theme(spec, &mut runtime);
     runtime.frame(0.0);
-    sync_focus_read(spec, &mut runtime);
     drain_announcements(spec, &mut runtime);
     if let Some(script) = &options.script {
         run_script(&mut runtime, spec, script)?;
@@ -156,15 +155,6 @@ fn drain_announcements<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) 
     for note in callback(runtime.state_mut_clean()) {
         runtime.announce(&note.text, note.assertive);
     }
-}
-
-/// Mirror the runtime's current focus into app state (`AppSpec::focus_read`).
-fn sync_focus_read<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) {
-    let Some(read) = spec.focus_read else {
-        return;
-    };
-    let focused = runtime.focused_key().map(str::to_owned);
-    read(runtime.state_mut_clean(), focused.as_deref());
 }
 
 /// Apply the app's pending focus request (`AppSpec::focus_request`).
@@ -323,7 +313,6 @@ pub(crate) fn pump_ticks<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>
         if runtime.is_dirty() {
             runtime.frame(0.0);
         }
-        sync_focus_read(spec, runtime);
         return;
     }
     let start = Instant::now();
@@ -373,7 +362,6 @@ pub(crate) fn pump_ticks<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>
     if runtime.is_dirty() {
         runtime.frame(0.0);
     }
-    sync_focus_read(spec, runtime);
 }
 
 fn advance_seconds<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>, seconds: f64) {
@@ -500,7 +488,6 @@ pub(crate) fn run_script<S: 'static>(
                     on_hover(runtime.state_mut_clean(), hovered);
                     runtime.mark_dirty();
                 }
-                let hit = runtime.hit_at(x, y).and_then(|info| info.key);
                 runtime.set_pointer_focus(x, y);
                 if let Some(on_focus_change) = spec.on_focus_change {
                     let current = runtime.focused_key().map(str::to_owned);
@@ -509,10 +496,6 @@ pub(crate) fn run_script<S: 'static>(
                         on_focus_change(runtime.state_mut_clean(), current.as_deref());
                         runtime.mark_dirty();
                     }
-                }
-                if let Some(on_pointer_down) = spec.on_pointer_down {
-                    on_pointer_down(runtime.state_mut_clean(), x, y, hit);
-                    runtime.mark_dirty();
                 }
                 runtime.input_pointer_down(x, y, 1, false);
                 runtime.pointer_down(x, y);

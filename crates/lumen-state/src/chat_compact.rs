@@ -238,10 +238,6 @@ pub(crate) fn summary_transcript(old: &[Msg], provider: &str, model: &str) -> St
 }
 
 /// The request that asks `provider/model` for a summary of `old`.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the request fields mirror `ChatRequest` for one focused summary call"
-)]
 pub(crate) fn summary_request(
     provider: &str,
     model: &str,

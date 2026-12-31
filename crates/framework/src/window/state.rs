@@ -82,7 +82,6 @@ impl<S: 'static> WindowState<S> {
             on_chord: spec.on_chord,
             on_raw_chord: spec.on_raw_chord,
             focus_request: spec.focus_request,
-            focus_read: spec.focus_read,
             announce: spec.announce,
             ime_cursor_area: spec.ime_cursor_area,
             wants_ime: spec.wants_ime,
@@ -94,9 +93,7 @@ impl<S: 'static> WindowState<S> {
             window_focused: true,
             on_resize: spec.on_resize,
             on_hover: spec.on_hover,
-            on_pointer_move: spec.on_pointer_move,
             on_pointer_move_changed: spec.on_pointer_move_changed,
-            on_pointer_down: spec.on_pointer_down,
             on_pointer_down_ext: spec.on_pointer_down_ext,
             on_pointer_middle: spec.on_pointer_middle,
             press_clicks: Default::default(),
@@ -105,7 +102,6 @@ impl<S: 'static> WindowState<S> {
             on_context: spec.on_context,
             on_keyboard_context: spec.on_keyboard_context,
             queued_key: spec.queued_key,
-            on_file_drop: spec.on_file_drop,
             on_file_drop_at: spec.on_file_drop_at,
             on_file_hover: spec.on_file_hover,
             on_focus_change: spec.on_focus_change,
@@ -496,10 +492,6 @@ impl<S: 'static> WindowState<S> {
             probe.built(self.runtime.committed_at());
         }
         self.sync_focus_callback();
-        if let Some(read) = self.focus_read {
-            let focused = self.runtime.focused_key().map(str::to_owned);
-            read(self.runtime.state_mut_clean(), focused.as_deref());
-        }
         // After the frame: a closed menu has given focus back to the field.
         if let Some(key) = self
             .queued_key

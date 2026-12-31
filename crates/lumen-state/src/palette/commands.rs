@@ -549,10 +549,6 @@ impl State {
     }
 
     /// Static commands plus keymap actions, settings panes, and plugin commands, fuzzy-ranked.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one ranked index over static, pane, keymap and plugin commands"
-    )]
     pub fn filtered_palette_commands(&self) -> Vec<PaletteCommand> {
         let mut all: Vec<PaletteCommand> = PALETTE_COMMANDS.to_vec();
         for pane in SettingsPane::ALL {

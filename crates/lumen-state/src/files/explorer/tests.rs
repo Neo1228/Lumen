@@ -3,8 +3,9 @@ use std::fs;
 
 use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 
-use super::view::{OpenInApp, SelectMode};
+use super::view::SelectMode;
 use crate::State;
+use crate::status::StatusMessage;
 use lumen_git::status::{GitMark, GitRead};
 
 fn scratch(tag: &str) -> (State, lumen_common::testutil::TestDir) {
@@ -204,16 +205,11 @@ fn multi_select_batch_delete_moves_to_trash_and_undo_redo() {
 }
 
 #[test]
-fn open_in_and_reveal_refuse_paths_outside_the_workspace() {
+fn open_in_refuses_paths_outside_the_workspace() {
     let (mut state, _root) = scratch("openin-traversal");
-    for bad in ["../outside.rs", "/etc/passwd", "dir/../../escape.rs", ""] {
-        state.open_in_app(OpenInApp::Zed, bad);
-        assert!(
-            state.status.contains("Path must be inside the workspace"),
-            "{bad:?}: {}",
-            state.status
-        );
-        state.reveal_file_path(bad);
+    for bad in ["../outside.rs", "/etc/passwd", "dir/../../escape.rs"] {
+        state.status = StatusMessage::info("");
+        state.open_in_registry_app("zed", bad);
         assert!(
             state.status.contains("Path must be inside the workspace"),
             "{bad:?}: {}",

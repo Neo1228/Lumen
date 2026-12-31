@@ -132,12 +132,6 @@ impl Renderer {
     pub const fn encoded_at(&self) -> Option<Instant> {
         self.encoded_at
     }
-
-    /// The texture format this renderer draws into.
-    #[must_use]
-    pub const fn format(&self) -> TextureFormat {
-        self.format
-    }
 }
 
 #[cfg(test)]

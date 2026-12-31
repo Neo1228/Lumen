@@ -57,11 +57,6 @@ impl TlsMode {
             Self::Proxy => "https-proxy",
         }
     }
-
-    /// True when this listener itself encrypts the connection.
-    pub const fn encrypted(self) -> bool {
-        matches!(self, Self::Https)
-    }
 }
 
 /// TLS state shared by every connection of a running server.
@@ -135,7 +130,7 @@ impl TlsContext {
             data_dir,
             crate::tailscale::find_bin,
         )?);
-        let provider = Arc::new(ring_provider());
+        let provider = Arc::new(server_provider());
         let resolver: Arc<CertFiles> = Arc::clone(&files);
         let server_config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -257,7 +252,7 @@ impl TlsContext {
     ) -> Result<Self, String> {
         let cert_der = pem_to_der(leaf_pem, "CERTIFICATE")?;
         let key_der = pem_to_der(leaf_key_pem, "PRIVATE KEY")?;
-        let provider = Arc::new(ring_provider());
+        let provider = Arc::new(server_provider());
         let config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|err| format!("tls protocol versions: {err}"))?
@@ -524,15 +519,18 @@ pub(crate) fn tls_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(TLS_DIR_NAME)
 }
 
-/// The ring provider, deprecated upstream only for lacking post-quantum groups. P-384 is left
-/// out: rustls ranks it above X25519, and clients send no P-384 key share, so keeping it costs
-/// an extra handshake round trip.
-#[expect(deprecated, reason = "aws-lc-rs needs a C build")]
-pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
-    use rustls::crypto::ring;
+/// The program's provider with the groups a phone uses, post-quantum first. P-384 is left out:
+/// rustls ranks it above X25519, and clients send no P-384 key share, so keeping it costs an extra
+/// handshake round trip.
+pub(crate) fn server_provider() -> rustls::crypto::CryptoProvider {
+    use rustls::crypto::aws_lc_rs::kx_group;
     rustls::crypto::CryptoProvider {
-        kx_groups: vec![ring::kx_group::X25519, ring::kx_group::SECP256R1],
-        ..ring::default_provider()
+        kx_groups: vec![
+            kx_group::X25519MLKEM768,
+            kx_group::X25519,
+            kx_group::SECP256R1,
+        ],
+        ..(*lumen_common::net_tls::provider()).clone()
     }
 }
 

@@ -2,9 +2,7 @@
 mod common;
 
 use common::{all_prefs, fixture_home, limits, write_file};
-use lumen_agent_history::{
-    ScanLimits, Source, fork_recipe, load_transcript, resume_recipe, scan, scan_source,
-};
+use lumen_agent_history::{ScanLimits, Source, load_transcript, resume_recipe, scan, scan_source};
 use lumen_common::testutil::TestDir;
 use lumen_core::session::RoleKind;
 
@@ -34,9 +32,6 @@ fn claude_transcript_imports_text_tools_and_usage() {
     assert_eq!(imported.messages[1].tools[0].name, "Read");
     assert!(imported.messages[1].tokens > 0);
     assert_eq!(imported.messages[0].timestamp, 1_797_674_400);
-    let session = imported.into_lumen_session("new-id", 123);
-    assert_eq!(session.id, "new-id");
-    assert_eq!(session.title, "Cache eviction review");
 }
 
 #[test]
@@ -72,12 +67,6 @@ fn resume_recipes_match_cli_spellings() {
             Source::Cursor => assert_eq!(command, format!("cursor-agent --resume {}", meta.id)),
         }
     }
-    let claude = sessions
-        .iter()
-        .find(|meta| meta.source == Source::Claude)
-        .expect("claude session");
-    let fork = fork_recipe(claude).expect("claude fork recipe");
-    assert!(fork.args.contains(&"--fork-session".to_owned()));
 }
 
 #[test]

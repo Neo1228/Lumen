@@ -111,6 +111,7 @@ impl State {
     }
 
     /// Focus the query field (with optional text) and run the search. Returns false on empty text.
+    #[cfg(test)]
     pub fn search_panel_query(&mut self, query: &str) -> bool {
         self.set_inspector_tab(InspectorTab::Search);
         let query = query.trim();

@@ -65,7 +65,7 @@ fn fake_provider_partial_hunk_approval_applies_only_selected_hunk() {
         assert_eq!(ids.len(), 2, "two distinct hunks expected");
         ApprovalDecision::ApproveHunks(vec![ids[0].clone()])
     });
-    let agent = ureq::Agent::new_with_defaults();
+    let agent = lumen_common::testutil::http_agent();
     let mut events = Vec::new();
     let result = send_native(
         &agent,
@@ -113,7 +113,7 @@ fn fake_provider_denied_patch_leaves_files_untouched() {
         assert!(request.preview.is_some());
         ApprovalDecision::Deny
     });
-    let agent = ureq::Agent::new_with_defaults();
+    let agent = lumen_common::testutil::http_agent();
     let result = send_native(
         &agent,
         &base,

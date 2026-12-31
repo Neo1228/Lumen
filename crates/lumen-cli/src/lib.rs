@@ -14,9 +14,23 @@ mod prompt;
 #[cfg(feature = "ssh")]
 mod remote;
 
+/// Say at start-up, on stderr and in the log, that `SSL_CERT_FILE` or `SSL_CERT_DIR` replaces
+/// the system's certificate store. Waits for the login shell's answer on a desktop start.
+pub fn log_trust_override() {
+    if let Some(replaced) = lumen_common::net_trust::cert_override() {
+        eprintln!("lumen: {}", replaced.notice());
+        lumen_platform::logging::event(
+            "warn",
+            "certificates_replaced",
+            &[("sources", &replaced.sources())],
+        );
+    }
+}
+
 /// First arguments handled by the headless CLI (`cli::run`).
 const CLI_COMMANDS: &[&str] = &[
     "status",
+    "doctor",
     "policy",
     "sessions",
     "ls",

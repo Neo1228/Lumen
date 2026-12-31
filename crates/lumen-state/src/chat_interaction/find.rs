@@ -204,6 +204,7 @@ impl State {
     }
 
     /// Query while the bar is open.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn chat_find_query(&self) -> Option<&str> {
         self.transcript

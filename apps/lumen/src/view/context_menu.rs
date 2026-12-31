@@ -322,10 +322,6 @@ fn shortcut_hint(state: &State, action: &MenuAction) -> String {
 }
 
 /// One 26px menu row. Pressing an enabled row runs its action (which closes the menu).
-#[allow(
-    clippy::too_many_arguments,
-    reason = "menu row carries its level, index and state"
-)]
 fn entry_row(
     state: &State,
     entry: &MenuEntry,

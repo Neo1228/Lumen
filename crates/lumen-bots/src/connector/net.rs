@@ -126,13 +126,8 @@ pub(crate) struct Reply {
 impl Http {
     pub(crate) fn new(timeout: Duration) -> Self {
         Self {
-            agent: ureq::Agent::new_with_config(
+            agent: lumen_common::net_tls::agent(
                 lumen_common::net_proxy::apply(ureq::Agent::config_builder())
-                    .tls_config(
-                        ureq::tls::TlsConfig::builder()
-                            .provider(ureq::tls::TlsProvider::NativeTls)
-                            .build(),
-                    )
                     .http_status_as_error(false)
                     .timeout_global(Some(timeout))
                     .timeout_connect(Some(Duration::from_secs(10)))

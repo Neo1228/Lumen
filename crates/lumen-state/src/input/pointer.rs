@@ -24,7 +24,6 @@ impl State {
     /// Track a pointer move. Returns true only when the move changed something the view
     /// shows: a sidebar or seam drag, a tab-drag drop preview, or the pointer-anchored
     /// tooltip. A pointer drifting over one target returns false and costs no rebuild.
-    #[allow(clippy::too_many_lines, reason = "one ordered hit-test cascade")]
     pub fn handle_pointer_move(&mut self, x: f32, y: f32) -> bool {
         self.note_user_input();
         if let Some(changed) = self.browser_pointer_move(x, y) {
@@ -241,10 +240,6 @@ impl State {
         );
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one dispatch over every hit target of a pointer press"
-    )]
     fn pointer_down(
         &mut self,
         x: f32,
@@ -639,7 +634,6 @@ impl State {
         }
     }
 
-    #[allow(clippy::too_many_lines, reason = "one case per scrollable region")]
     pub fn handle_scroll_at(&mut self, x: f32, y: f32, delta: f32) {
         self.note_user_input();
         if !delta.is_finite()

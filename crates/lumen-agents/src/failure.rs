@@ -135,10 +135,7 @@ fn tail(text: &str) -> &str {
     if text.len() <= SCAN_BYTES {
         return text;
     }
-    let mut start = text.len() - SCAN_BYTES;
-    while !text.is_char_boundary(start) {
-        start += 1;
-    }
+    let start = text.ceil_char_boundary(text.len() - SCAN_BYTES);
     &text[start..]
 }
 

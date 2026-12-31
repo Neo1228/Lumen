@@ -165,6 +165,7 @@ impl SearchPanel {
     }
 
     /// Worker scans started by this panel (probe and tests: typing must not add one per key).
+    #[cfg(test)]
     #[must_use]
     pub fn scan_count(&self) -> u64 {
         self.spawns.get()

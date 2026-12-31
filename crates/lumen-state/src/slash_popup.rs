@@ -198,6 +198,7 @@ impl State {
     }
 
     /// Force a dynamic suggestion refresh now (scenes, opening the popup, tests).
+    #[cfg(test)]
     pub fn refresh_slash_popup(&mut self) {
         if draft_token(&self.composer.draft).is_some() {
             self.rebuild_slash_dynamic();

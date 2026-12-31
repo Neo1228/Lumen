@@ -498,10 +498,7 @@ fn symbol_name(line: &str, needle: &str) -> String {
     let lower = line.to_lowercase();
     let at = lower.find(&needle.to_lowercase()).unwrap_or(0);
     let bytes = line.char_indices().collect::<Vec<_>>();
-    let mut start = at.min(line.len());
-    while start > 0 && !line.is_char_boundary(start) {
-        start -= 1;
-    }
+    let start = line.floor_char_boundary(at);
     let before = line[..start]
         .char_indices()
         .rev()

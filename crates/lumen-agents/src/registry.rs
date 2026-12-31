@@ -299,13 +299,8 @@ pub fn fetch(url: &str) -> Result<Vec<Entry>, String> {
     if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1:") {
         return Err("the registry address must use https".to_owned());
     }
-    let agent = ureq::Agent::new_with_config(
+    let agent = lumen_common::net_tls::agent(
         lumen_common::net_proxy::apply(ureq::Agent::config_builder())
-            .tls_config(
-                ureq::tls::TlsConfig::builder()
-                    .provider(ureq::tls::TlsProvider::NativeTls)
-                    .build(),
-            )
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_global(Some(Duration::from_secs(20)))

@@ -34,6 +34,22 @@ const LEDGER_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 /// What stands for text that may not be written.
 const HIDDEN: &str = "[hidden]";
 
+/// The digest a reply's claims are found by: FNV-1a of its trimmed text. The recorder writes it
+/// and the app looks claims up by it, so both use this one function.
+#[must_use]
+pub fn reply_digest(text: &str) -> u64 {
+    lumen_core::hash::fnv1a64(text.trim().as_bytes())
+}
+
+/// Whether a call's one-line description names a credential file. What such a call returned is
+/// not recorded: redaction only knows the shapes of some keys.
+#[must_use]
+pub fn names_secret_file(detail: &str) -> bool {
+    detail
+        .split(|c: char| c.is_whitespace() || "\"'`=<>|;&()".contains(c))
+        .any(|word| lumen_common::secret_paths::is_secret_path(Path::new(word)))
+}
+
 static REDACTOR: OnceLock<fn(&str) -> String> = OnceLock::new();
 
 /// Install the function that strips secrets and home paths from text before it is recorded.

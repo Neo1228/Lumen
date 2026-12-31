@@ -268,12 +268,14 @@ impl State {
     }
 
     /// True while a release check runs.
+    #[cfg(test)]
     #[must_use]
     pub fn agent_update_check_running(&self) -> bool {
         self.fleet.agent_launch.maintain.checking
     }
 
     /// Unix seconds of the last finished release check (0 = never).
+    #[cfg(test)]
     #[must_use]
     pub fn agent_update_last_check(&self) -> u64 {
         self.fleet.agent_launch.maintain.store.last_check

@@ -6,6 +6,9 @@ color = "auto"
 lint = "clippy --workspace --all-targets -- -D warnings"
 
 [env]
+# aws-lc-sys: leave out its timing-based random seeding, which can abort the process on some
+# virtual machines; the system's random source still seeds it.
+AWS_LC_SYS_NO_JITTER_ENTROPY = "1"
 # Tests and `cargo run` resolve the "System" language to English instead of the developer's OS
 # language (macOS `AppleLanguages`), so a run is the same on every machine. Override it for one
 # run with `cargo run --config 'env.LC_ALL="ko_KR.UTF-8"'`.
