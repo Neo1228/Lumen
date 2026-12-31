@@ -74,6 +74,20 @@ class Reports(unittest.TestCase):
         said = failure_report.unexplained([("linux", 1)], self.verdicts(), ["failure"])
         self.assertIn("linux slice 1 failed although no test in it did", said[0])
 
+    def test_what_the_host_guard_found_is_shown_for_its_slice(self):
+        self.report("junit-linux-1-try1", "x", case("t"))
+        marker = self.root / "junit-linux-1-try1" / "slice-failed"
+        marker.write_text("host guard: the suite left 1 temporary entries\n  x t | lumen-a ~~~~\n")
+        key = ("linux", 1)
+        found = {key: junit_reports.findings(self.root, key)}
+        [said] = failure_report.unexplained([key], [], ["failure"], found)
+        self.assertIn("see the job summary", said)
+        shown = "\n".join(failure_report.guard_details([key], found))
+        self.assertIn("linux slice 1", shown)
+        self.assertIn("x t | lumen-a", shown)
+        self.assertEqual(shown.count("~~~~"), 2, "the findings cannot end the block")
+        self.assertEqual(failure_report.guard_details([key], {key: ""}), [])
+
     def test_a_later_attempt_that_passed_clears_the_mark(self):
         self.report("junit-linux-1-try1", "x", case("t"))
         (self.root / "junit-linux-1-try1" / "slice-failed").touch()

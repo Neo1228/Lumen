@@ -1,8 +1,9 @@
 name: Linux system packages
 description: >-
-  Installs the libraries Lumen links against. The package files come from the Actions cache, so a
-  slow Ubuntu mirror cannot hold up every job: one download once stood still for 203 s
-  (December 2026). Not for release builds, which take nothing from a cache.
+  Installs the libraries Lumen links against. The package files and the package lists they were
+  chosen from come from the Actions cache, so a slow Ubuntu mirror cannot hold up every job: one
+  download once stood still for 203 s (December 2026). Not for release builds, which take nothing
+  from a cache.
 
 inputs:
   packages:
@@ -21,7 +22,7 @@ runs:
         PACKAGES: ${{ inputs.packages }}
       run: |
         list="$(tr -s ' \n' ' ' <<<"$PACKAGES" | sha256sum | cut -c1-16)"
-        echo "key=apt-$ImageOS-$(uname -m)-${ImageVersion//./}-$list" >> "$GITHUB_OUTPUT"
+        echo "key=apt2-$ImageOS-$(uname -m)-${ImageVersion//./}-$list" >> "$GITHUB_OUTPUT"
     - id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -34,19 +35,23 @@ runs:
         CACHED: ${{ steps.cache.outputs.cache-hit }}
       run: |
         files=~/system-packages
+        # With the lists of the day the files were fetched, apt chooses the same versions again.
+        from=(-o Dir::State::lists="$files/lists" -o Dir::Cache::archives="$files/archives")
         if [ "$CACHED" = true ]; then
-          if sudo apt-get install -y --no-install-recommends --no-download "$files"/*.deb; then
+          # shellcheck disable=SC2086
+          if sudo apt-get "${from[@]}" install -y --no-install-recommends --no-download $PACKAGES; then
             exit 0
           fi
           echo "::warning::the cached packages did not install, downloading them"
+          sudo rm -rf "$files"
         fi
-        mkdir -p "$files/partial"
+        mkdir -p "$files/lists/partial" "$files/archives/partial"
         limits=(-o Acquire::http::Timeout=15 -o Acquire::Retries=5)
-        sudo apt-get "${limits[@]}" update
+        sudo apt-get "${limits[@]}" "${from[@]}" update
         # shellcheck disable=SC2086
-        sudo apt-get "${limits[@]}" install -y --no-install-recommends \
-          -o Dir::Cache::archives="$files" -o APT::Keep-Downloaded-Packages=true $PACKAGES
-        sudo rm -rf "$files/partial" "$files/lock"
+        sudo apt-get "${limits[@]}" "${from[@]}" install -y --no-install-recommends \
+          -o APT::Keep-Downloaded-Packages=true $PACKAGES
+        sudo rm -rf "$files"/*/partial "$files"/*/lock
         sudo chown -R "$USER" "$files"
         echo "downloaded=true" >> "$GITHUB_OUTPUT"
     - if: steps.install.outputs.downloaded == 'true' && steps.cache.outputs.cache-hit != 'true'

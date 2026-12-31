@@ -93,18 +93,32 @@ def cases(root):
     return [case for path in sorted(root.rglob("junit*.xml")) for case in read(path)]
 
 
-def silent_failures(root):
-    """(system, slice) of the slices whose last attempt failed although no test in it did."""
+def last_folders(root):
+    """The folder of the last attempt of each (system, slice)."""
     last = {}
     for folder in root.iterdir() if root.is_dir() else []:
         system, slice_, attempt = origin(folder.name)
         if attempt >= last.get((system, slice_), (0, None))[0]:
             last[(system, slice_)] = (attempt, folder)
+    return {key: folder for key, (_, folder) in sorted(last.items())}
+
+
+def silent_failures(root):
+    """(system, slice) of the slices whose last attempt failed although no test in it did."""
     return [
         key
-        for key, (_, folder) in sorted(last.items())
+        for key, folder in last_folders(root).items()
         if (folder / FAILED_SLICE).exists() and all(c.outcome == "pass" for c in cases(folder))
     ]
+
+
+def findings(root, key):
+    """What a failed slice wrote into its marker: the findings of the host guard."""
+    folder = last_folders(root).get(key)
+    try:
+        return (folder / FAILED_SLICE).read_text(encoding="utf-8", errors="replace").strip()
+    except (AttributeError, OSError):
+        return ""
 
 
 def latest(found):

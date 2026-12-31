@@ -188,9 +188,14 @@ GIT_TRACE2_EVENT="$TRACE" GIT_TRACE2_EVENT_NESTING=1 GIT_TRACE2_ENV_VARS=NEXTEST
   cargo nextest run "$@" || status=$?
 ran=$SECONDS
 
+# What the end check finds goes to the terminal and to a file: the report of a CI run reads it.
+# The file is outside the guard folder, which the next run of the guard empties.
+FINDINGS="${LUMEN_GUARD_FINDINGS:-$ROOT/target/host-guard-findings.txt}"
+found() { tee -a "$FINDINGS" >&2; }
+
 if [ -s "$CALLS" ]; then
-  echo "host guard: the suite called installed tools:" >&2
-  sort "$CALLS" | uniq -c >&2
+  echo "host guard: the suite called installed tools:" | found
+  sort "$CALLS" | uniq -c | found
   status=1
 fi
 # Writes into HOME itself, and into the stand-in a test build uses for the default home.
@@ -199,8 +204,8 @@ written="$(
   find "$SCRATCH/t" -maxdepth 5 -path '*/lumen-test-home-*'
 )"
 if [ -n "$written" ]; then
-  echo "host guard: the suite wrote into the home folder (first 50 paths):" >&2
-  printf '%s\n' "$written" | head -n 50 >&2
+  echo "host guard: the suite wrote into the home folder (first 50 paths):" | found
+  printf '%s\n' "$written" | head -n 50 | found
   status=1
 fi
 
@@ -214,10 +219,10 @@ if [ -n "$left" ]; then
   left="$(pointing_at "$OURS")"
 fi
 if [ -n "$left" ]; then
-  echo "host guard: processes the suite left running (ended now):" >&2
+  echo "host guard: processes the suite left running (ended now):" | found
   while read -r pid _ folder command; do
     printf '  %s | pid %s: %s\n' "$(test_of "${folder##*/}")" "$pid" "$command"
-  done <<<"$left" | sort >&2
+  done <<<"$left" | sort | found
   status=1
 fi
 end_processes
@@ -226,8 +231,8 @@ checked=1
 # Temporary files and folders still there.
 entries="$(find "$SCRATCH/t" -mindepth 2 -maxdepth 2 ! -name 'lumen-test-home-*' | sort)"
 if [ -n "$entries" ]; then
-  echo "host guard: the suite left $(wc -l <<<"$entries" | tr -d ' ') temporary entries. By name:" >&2
-  sed -e 's|.*/||' -e 's/-[0-9][0-9-]*.*$//' <<<"$entries" | sort | uniq -c | sort -rn | head -n 30 >&2
+  echo "host guard: the suite left $(wc -l <<<"$entries" | tr -d ' ') temporary entries. By name:" | found
+  sed -e 's|.*/||' -e 's/-[0-9][0-9-]*.*$//' <<<"$entries" | sort | uniq -c | sort -rn | head -n 30 | found
   while IFS= read -r entry; do
     id="${entry%/*}"
     holds="$(find "$entry" -mindepth 1 2>/dev/null | head -n 4 | while IFS= read -r file; do
@@ -235,8 +240,8 @@ if [ -n "$entries" ]; then
     done || true)"
     printf '  %s | %s%s\n' "$(test_of "${id##*/}")" "${entry##*/}" "${holds:+ (holds$holds)}"
   done <<<"$entries" >"$GUARD/left.txt"
-  echo "host guard: by test (first 50; all in target/host-guard/left.txt):" >&2
-  head -n 50 "$GUARD/left.txt" >&2
+  echo "host guard: by test (first 50; all in target/host-guard/left.txt):" | found
+  head -n 50 "$GUARD/left.txt" | found
   status=1
 fi
 
@@ -308,15 +313,15 @@ if [ -n "$checkout" ]; then
   worktrees="$(worktrees_state | grep -F "/$(basename "$SCRATCH")/" || true)"
   files="$(comm -13 <(sort "$GUARD/files.before") <(files_state | sort))"
   if [ -n "$wrote$refs$worktrees" ]; then
-    echo "host guard: the suite changed branches, worktrees or refs of this checkout:" >&2
-    [ -z "$wrote" ] || printf '%s\n' "$wrote" >&2
-    [ -z "$refs" ] || sed 's/^/  ref /' <<<"$refs" >&2
-    [ -z "$worktrees" ] || printf '  worktree %s\n' "$worktrees" >&2
+    echo "host guard: the suite changed branches, worktrees or refs of this checkout:" | found
+    [ -z "$wrote" ] || printf '%s\n' "$wrote" | found
+    [ -z "$refs" ] || sed 's/^/  ref /' <<<"$refs" | found
+    [ -z "$worktrees" ] || printf '  worktree %s\n' "$worktrees" | found
     status=1
   fi
   if [ -n "$files" ]; then
-    echo "host guard: files of this worktree changed while the suite ran (your own edits count):" >&2
-    printf '%s\n' "$files" | head -n 50 >&2
+    echo "host guard: files of this worktree changed while the suite ran (your own edits count):" | found
+    printf '%s\n' "$files" | head -n 50 | found
     status=1
   fi
 fi
