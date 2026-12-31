@@ -317,11 +317,8 @@ fn turn(options: &Options, arm: &Arm, request: ChatRequest) -> Observed {
         isolated: true,
     };
     let worker = std::thread::spawn(move || {
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_connect(Some(Duration::from_secs(20)))
-            .build()
-            .new_agent();
+        let agent =
+            crate::http::new_agent(|config| config.timeout_connect(Some(Duration::from_secs(20))));
         crate::routing::scope(routing, || {
             let _ = crate::native::send_native(&agent, &base, &key, &request, &mut |event| {
                 let _ = tx.send(event);

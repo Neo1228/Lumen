@@ -207,10 +207,11 @@ pub fn current() -> Option<Proxy> {
     slot.as_ref().and_then(build)
 }
 
-/// Route the agent through the configured proxy. Leaves `ureq`'s environment default untouched when
-/// the settings hold no proxy.
+/// Give the agent the app's TLS settings ([`crate::net_tls`]) and route it through the configured
+/// proxy. Leaves `ureq`'s environment proxy default untouched when the settings hold no proxy.
 #[must_use]
 pub fn apply(builder: ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope> {
+    let builder = builder.tls_config(crate::net_tls::tls_config());
     match current() {
         Some(proxy) => builder.proxy(Some(proxy)),
         None => builder,
@@ -221,7 +222,7 @@ pub fn apply(builder: ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope> {
 /// pre-validated addresses: a relay would resolve the target itself and defeat the pin.
 #[must_use]
 pub fn direct(builder: ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope> {
-    builder.proxy(None)
+    builder.tls_config(crate::net_tls::tls_config()).proxy(None)
 }
 
 #[cfg(test)]

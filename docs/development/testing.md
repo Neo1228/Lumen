@@ -40,7 +40,7 @@ cargo test --doc --workspace
 | `windows` | `windows-lint`: clippy for `x86_64-pc-windows-msvc` with stand-ins for the C compiler, archiver and assembler |
 | `linux` | the Linux `clippy` job for every crate that does not need ALSA or PipeWire headers |
 
-The cross steps type-check only: nothing is linked or run, so a Windows or Linux test failure still shows first in CI. They need the target's standard library. `linux` also needs OpenSSL 3 headers (Homebrew's `openssl@3`, or `X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR`), and it cannot check `lumen`, `lumen-cli`, `lumen-state`, `lumen-provider`, `lumen-computer` and `lumen-bots`, whose dependencies need ALSA or PipeWire headers. The step lists what it skipped. Build output goes to `target/preflight`.
+The cross steps type-check only: nothing is linked or run, so a Windows or Linux test failure still shows first in CI. They need the target's standard library. `linux` cannot check `lumen`, `lumen-cli`, `lumen-state`, `lumen-provider`, `lumen-computer` and `lumen-bots`, whose dependencies need ALSA or PipeWire headers. The step lists what it skipped. Build output goes to `target/preflight`.
 
 ## Test suite
 

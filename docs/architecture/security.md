@@ -177,6 +177,12 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - `sessions.lock`, `workspace-trust.json`, and `plugin-state.lock` coordinate concurrent writers.
 - Corrupt files leave a `.corrupt` copy before overwrite.
 
+## Outgoing HTTPS
+
+Every HTTPS and `wss://` connection Lumen opens uses rustls with the aws-lc-rs provider (`lumen_common::net_tls`): TLS 1.3, TLS 1.2 still allowed, X25519MLKEM768 key exchange offered first. The trust settings of the system decide which certificates are accepted, so a company proxy or an internal model server works once the computer trusts its authority. Nothing accepts an invalid certificate, and a refusal names the server.
+
+On Linux and BSD, `SSL_CERT_FILE` or `SSL_CERT_DIR`, when set, **replaces** the system's certificate store rather than adding to it, and `openssl.cnf` is not read. On macOS and Windows both variables are ignored.
+
 ## Open risks and unverified areas
 
 - Some `lumen-state` APIs still return `Result<_, String>`.

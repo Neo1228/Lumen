@@ -1,10 +1,16 @@
 //! Minimal RFC 6455 client: handshake, masked client frames and message
-//! reassembly. Speaks `ws://` and `wss://` (TLS through `native-tls`).
+//! reassembly. Speaks `ws://` and `wss://` (TLS through rustls, see
+//! `lumen_common::net_tls`).
 
 use crate::error::IntegrationsError;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
 use std::time::Duration;
+
+use lumen_common::net_tls;
+use rustls::pki_types::ServerName;
+use rustls::{ClientConnection, StreamOwned};
 
 use crate::codec::{base64_encode, sha1};
 use crate::error::ResultExt;
@@ -408,7 +414,7 @@ pub(super) struct WsStream {
 #[derive(Debug)]
 enum StreamKind {
     Plain(TcpStream),
-    Tls(Box<native_tls::TlsStream<TcpStream>>),
+    Tls(Box<StreamOwned<ClientConnection, TcpStream>>),
 }
 
 impl WsStream {
@@ -418,7 +424,7 @@ impl WsStream {
     ) -> Result<(), IntegrationsError> {
         let result = match &self.inner {
             StreamKind::Plain(stream) => stream.set_read_timeout(timeout),
-            StreamKind::Tls(stream) => stream.get_ref().set_read_timeout(timeout),
+            StreamKind::Tls(stream) => stream.sock.set_read_timeout(timeout),
         };
         Ok(result
             .ctx("failed to set websocket read timeout")
@@ -428,7 +434,7 @@ impl WsStream {
     fn set_write_timeout(&self, timeout: Option<Duration>) -> Result<(), IntegrationsError> {
         let result = match &self.inner {
             StreamKind::Plain(stream) => stream.set_write_timeout(timeout),
-            StreamKind::Tls(stream) => stream.get_ref().set_write_timeout(timeout),
+            StreamKind::Tls(stream) => stream.sock.set_write_timeout(timeout),
         };
         Ok(result
             .ctx("failed to set websocket write timeout")
@@ -520,17 +526,31 @@ fn handshake<S: Read + Write>(
     }
 }
 
+/// Run the TLS handshake now, so that a refused certificate is reported as one.
+fn tls_stream(
+    host: &str,
+    mut tcp: TcpStream,
+) -> Result<StreamOwned<ClientConnection, TcpStream>, IntegrationsError> {
+    let config = net_tls::client_config().ctx("failed to initialise TLS for websocket")?;
+    let name = ServerName::try_from(host.to_owned())
+        .ctx(format_args!("invalid websocket host name {host}"))?;
+    let mut connection = ClientConnection::new(Arc::new(config), name)
+        .ctx("failed to initialise TLS for websocket")?;
+    connection
+        .complete_io(&mut tcp)
+        .map_err(|err| match net_tls::certificate_error(&err) {
+            Some(cause) => net_tls::refusal(host, cause),
+            None => format!("TLS handshake with {host} failed: {err}"),
+        })?;
+    Ok(StreamOwned::new(connection, tcp))
+}
+
 /// Connect to a `ws://` or `wss://` endpoint and finish the upgrade.
 pub(super) fn connect(ws_url: &str, default_port: u16) -> Result<WsStream, IntegrationsError> {
     let parsed = parse_url(ws_url, default_port)?;
     let mut tcp = connect_tcp(&parsed.host, parsed.port)?;
     let mut stream = if parsed.tls {
-        let connector = native_tls::TlsConnector::builder()
-            .build()
-            .ctx("failed to initialise TLS for websocket")?;
-        let tls = connector
-            .connect(&parsed.host, tcp)
-            .ctx(format_args!("TLS handshake with {} failed", parsed.host))?;
+        let tls = tls_stream(&parsed.host, tcp)?;
         WsStream {
             inner: StreamKind::Tls(Box::new(tls)),
         }
@@ -623,6 +643,16 @@ pub(super) mod test_support {
 mod tests {
     use super::test_support::*;
     use super::*;
+
+    #[test]
+    fn a_wss_socket_offers_tls_1_3() -> Result<(), String> {
+        use lumen_common::testutil::tls_hello::{TLS13, capture_client_hello};
+        let hello = capture_client_hello(|port| {
+            let _ = connect(&format!("wss://127.0.0.1:{port}/devtools"), 0);
+        })?;
+        assert!(hello.offers(TLS13), "{hello:04x?}");
+        Ok(())
+    }
 
     #[test]
     fn accept_key_matches_rfc_vector() {

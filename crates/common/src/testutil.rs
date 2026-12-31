@@ -5,6 +5,7 @@
 //! every crate that dev-depends on `lumen-common` or `lumen-core` with it. No production build enables it.
 
 pub mod http;
+pub mod tls_hello;
 
 use std::io::Write as _;
 use std::ops::Deref;

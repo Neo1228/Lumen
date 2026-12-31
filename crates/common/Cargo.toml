@@ -22,10 +22,16 @@ thiserror.workspace = true
 sha2.workspace = true
 zeroize.workspace = true
 ureq.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
 
 [features]
 # Exposes `testutil` to other crates' tests. Additive; never enable in release builds.
 test-support = []
+
+[dev-dependencies]
+# Certificates of a private root for the trust tests.
+rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

@@ -9,7 +9,7 @@ inputs:
   packages:
     description: The packages to install
     default: >-
-      libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+      pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
       libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
   cache:
     description: >-
