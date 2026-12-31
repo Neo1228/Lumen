@@ -137,12 +137,28 @@ fn load_marks_a_prompt_without_reply_as_interrupted() {
 
 #[test]
 fn quitting_with_jobs_in_flight_drops_them_cleanly() {
-    let (mut state, _dir) = editing_state("quit-jobs", "let a = 1;\n");
+    let (mut state, dir) = editing_state("quit-jobs", "let a = 1;\n");
     state.code.tools.format_runner = gated_upper;
     state.palette.index_runner = gated_index;
     state.handle_command("/format");
     state.open_quick_picker_query("zzz");
     assert!(state.has_pending_io());
-    // Dropping the state is what quitting does; workers finish on their own threads.
-    drop(state);
+    // Workers finish on their own threads.
+    state.quit_as_the_app_does();
+    release(&dir.join("workspace"));
+    assert!(lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING));
+}
+
+#[test]
+fn jobs_of_the_launch_that_outlive_the_quit_do_not_remake_the_data_folder() {
+    let dir = TestDir::new("exit-late-jobs");
+    let data = dir.join("data");
+    lumen_core::jobs::hold_workers(true);
+    let state = State::new_with_data_dir(data.clone());
+    assert!(state.terms.term.restore_job.is_some(), "a job is held");
+    state.quit_as_the_app_does();
+    fs::remove_dir_all(&data).expect("the data folder goes");
+    lumen_core::jobs::hold_workers(false);
+    assert!(lumen_core::jobs::wait_idle(lumen_common::testutil::CEILING));
+    assert!(!data.exists(), "a late job made the data folder again");
 }
