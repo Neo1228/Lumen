@@ -51,23 +51,6 @@ pub struct ComputerOutput {
     pub used: Vec<String>,
 }
 
-/// Which helper programs are present for an OS.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HelperStatus {
-    pub name: &'static str,
-    pub found: bool,
-}
-
-/// Permission and helper readiness report shown in settings.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PermissionReport {
-    pub os: TargetOs,
-    pub helpers: Vec<HelperStatus>,
-    /// macOS Accessibility grant (`None` when it could not be queried).
-    pub accessibility: Option<bool>,
-    pub steps: Vec<crate::policy::PermissionStep>,
-}
-
 /// Desktop controller for one OS using helper processes.
 #[derive(Clone, Debug)]
 pub struct Computer {
@@ -172,7 +155,6 @@ impl FrontApp {
 }
 
 const OSA_GLOBAL_BOUNDS: &str = "tell application \"Finder\" to get bounds of window of desktop";
-const OSA_ACCESSIBILITY: &str = "tell application \"System Events\" to get UI elements enabled";
 
 /// Windows has no in-process call for this that needs no unsafe code.
 const PS_ACTIVATE: &str = r#"
@@ -346,38 +328,6 @@ impl Computer {
             return Err(format!("{name} exited with {status}: {detail}"));
         }
         Ok(RunOutput { stdout })
-    }
-
-    /// Detect helpers and permission onboarding state.
-    pub fn check_permissions(&self) -> PermissionReport {
-        let names: &[&'static str] = match self.os {
-            TargetOs::MacOs => &["screencapture", "osascript", "sips", "lsappinfo", "open"],
-            TargetOs::Linux => &[],
-            TargetOs::Windows => &["powershell", "pwsh"],
-        };
-        let helpers = names
-            .iter()
-            .map(|name| HelperStatus {
-                name,
-                found: self.which(name).is_some(),
-            })
-            .collect();
-        let accessibility = if self.os == TargetOs::MacOs {
-            self.which("osascript").and_then(|osascript| {
-                let args = vec!["-e".to_owned(), OSA_ACCESSIBILITY.to_owned()];
-                self.run(&osascript, &args, &[])
-                    .ok()
-                    .map(|out| out.stdout.trim().eq_ignore_ascii_case("true"))
-            })
-        } else {
-            None
-        };
-        PermissionReport {
-            os: self.os,
-            helpers,
-            accessibility,
-            steps: permission_steps(self.os),
-        }
     }
 
     /// Open the macOS Privacy pane for one onboarding step (`accessibility` or `screen_recording`).

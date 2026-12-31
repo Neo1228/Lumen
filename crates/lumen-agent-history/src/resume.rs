@@ -69,18 +69,3 @@ pub fn resume_recipe(meta: &SessionMeta) -> ResumeRecipe {
         cwd,
     }
 }
-
-/// Fork arguments when the CLI supports resuming into a copy (used by "Resume in New Chat").
-pub fn fork_recipe(meta: &SessionMeta) -> Option<ResumeRecipe> {
-    let id = meta.id.as_str();
-    let mut recipe = resume_recipe(meta);
-    match meta.source {
-        Source::Claude => recipe.args.push("--fork-session".to_owned()),
-        Source::Codex => {
-            recipe.program = "codex".to_owned();
-            recipe.args = vec!["fork".to_owned(), id.to_owned()];
-        }
-        _ => return None,
-    }
-    Some(recipe)
-}

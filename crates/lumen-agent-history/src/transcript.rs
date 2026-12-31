@@ -1,6 +1,6 @@
 //! Load a discovered session as Lumen [`Msg`] values, ready for a chat transcript view or import.
 
-use lumen_core::session::{Msg, NEW_SESSION_TITLE, RoleKind, Session};
+use lumen_core::session::{Msg, RoleKind};
 
 use crate::model::{ScanLimits, SessionMeta, Source, StoreKind};
 use crate::scanners::{claude, codex, copilot, cursor, gemini, opencode};
@@ -10,28 +10,6 @@ use crate::scanners::{claude, codex, copilot, cursor, gemini, opencode};
 pub struct ImportedSession {
     pub meta: SessionMeta,
     pub messages: Vec<Msg>,
-}
-
-impl ImportedSession {
-    /// Convert into a Lumen chat session with a fresh id supplied by the caller.
-    pub fn into_lumen_session(self, id: impl Into<String>, updated: u64) -> Session {
-        let title = if self.meta.title.trim().is_empty() {
-            NEW_SESSION_TITLE.to_owned()
-        } else {
-            self.meta.title.clone()
-        };
-        Session {
-            extra: Default::default(),
-            id: id.into(),
-            parent_id: None,
-            title,
-            badge: String::new(),
-            badge_color: 0,
-            messages: self.messages,
-            updated,
-            unread: false,
-        }
-    }
 }
 
 /// Read the transcript of `meta` into Lumen messages. Returns `None` when the store disappeared

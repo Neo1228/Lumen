@@ -23,10 +23,6 @@ pub const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 pub const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const BODY_CAP: u64 = 512 * 1024;
-/// Poll interval recommended to callers.
-pub const POLL_INTERVAL_SECS: u64 = 15 * 60;
-/// Focus staleness threshold recommended to callers.
-pub const FOCUS_STALE_SECS: u64 = 5 * 60;
 
 /// One rate-limit window (used percentage of a rolling period).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -43,11 +39,7 @@ pub struct RateWindow {
     pub resets_at: Option<u64>,
 }
 
-impl RateWindow {
-    pub fn remaining_percent(&self) -> f64 {
-        (100.0 - self.used_percent).clamp(0.0, 100.0)
-    }
-}
+impl RateWindow {}
 
 /// Parsed provider rate-limit reading for the popover and status bar chip.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -766,29 +758,4 @@ fn parse_retry_after(value: Option<&str>, now: u64) -> Option<u64> {
         return Some(now + seconds.min(86_400));
     }
     parse_iso_secs(value)
-}
-
-/// Read `Retry-After` or a recorded retry timestamp to decide the next poll time.
-pub fn next_poll_at(limits: &ProviderLimits, last_success: Option<u64>) -> u64 {
-    if let Some(retry_at) = limits.retry_at {
-        return retry_at;
-    }
-    let base = last_success.unwrap_or(limits.updated_at);
-    base.saturating_add(POLL_INTERVAL_SECS)
-}
-
-/// Whether a cached reading should be refreshed given focus state.
-pub fn is_stale(limits: &ProviderLimits, now: u64, focused: bool) -> bool {
-    let age = now.saturating_sub(limits.updated_at);
-    if limits.retry_at.is_some_and(|retry| now < retry) {
-        return false;
-    }
-    if limits.status != "ok" {
-        return age >= FOCUS_STALE_SECS;
-    }
-    if focused {
-        age >= FOCUS_STALE_SECS
-    } else {
-        age >= POLL_INTERVAL_SECS
-    }
 }

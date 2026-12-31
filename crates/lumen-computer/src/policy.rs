@@ -144,20 +144,6 @@ pub fn permission_steps(os: TargetOs) -> Vec<PermissionStep> {
     }
 }
 
-/// Copyable command that resets one macOS TCC grant.
-#[must_use]
-pub fn reset_command(os: TargetOs, step_id: &str, bundle_id: &str) -> Option<String> {
-    if os != TargetOs::MacOs {
-        return None;
-    }
-    let service = match step_id {
-        "accessibility" => "Accessibility",
-        "screen_recording" => "ScreenCapture",
-        _ => return None,
-    };
-    Some(format!("tccutil reset {service} {bundle_id}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,10 +166,5 @@ mod tests {
                 .unwrap()
                 .contains("tccutil reset")
         );
-        assert_eq!(
-            reset_command(TargetOs::MacOs, "screen_recording", "dev.lumen.app").as_deref(),
-            Some("tccutil reset ScreenCapture dev.lumen.app")
-        );
-        assert_eq!(reset_command(TargetOs::Linux, "accessibility", "x"), None);
     }
 }

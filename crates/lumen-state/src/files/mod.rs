@@ -16,7 +16,7 @@ mod open;
 mod search;
 mod tree;
 
-pub use self::explorer::{FileInlineView, InlineMode, OpenInApp, SelectMode};
+pub use self::explorer::{FileInlineView, InlineMode, SelectMode};
 #[cfg(test)]
 pub(crate) use self::open::read_file_job;
 #[cfg(not(test))]
