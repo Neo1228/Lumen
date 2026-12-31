@@ -22,6 +22,7 @@ on:
       - docs/reference/telemetry.md
       - docs/schemas/**
       - docs/development/i18n-coverage.md
+      - crates/*/assets/**
   schedule:
     - cron: "41 18 * * *"
   workflow_dispatch:
@@ -162,6 +163,7 @@ jobs:
           LUMEN_PERF_INTERACTIVE: "1"
         run: python3 scripts/ci/perf_budget.py | tee perf.log
       - name: Previous trend
+        id: previous
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -177,11 +179,12 @@ jobs:
           for run in $runs; do
             if gh run download "$run" --name perf-trend --dir perf-trend 2>/dev/null; then break; fi
           done
+      # Without the earlier history these two would replace it with a single line.
       - name: Trend
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.previous.outcome == 'success' }}
         run: python3 scripts/ci/perf_trend.py perf.log perf-trend/history.jsonl "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload trend
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.previous.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-trend
