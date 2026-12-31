@@ -107,7 +107,6 @@ fn the_prompt_outline_lists_user_turns_and_jumps_to_one() {
 
 /// Idle ticks must be near-free: no transcript work. Checked by what an idle tick does (it serialises
 /// and writes nothing, and asks for no save), not by how long it takes: the latter fails on a busy box.
-/// `bench_idle_tick` in `bench.rs` is the timing probe.
 #[test]
 fn idle_tick_does_no_transcript_work_with_a_large_transcript() {
     let (mut state, dir) = big_state("idle-tick", 30, 200, 1500);

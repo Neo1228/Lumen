@@ -84,10 +84,6 @@ mod pointer_move_dirtiness {
         )
     }
 
-    fn plain(app: &mut App, x: f32, y: f32) {
-        app.pointer = (x, y);
-    }
-
     fn tracked(app: &mut App, x: f32, y: f32) -> bool {
         app.pointer = (x, y);
         app.dragging
@@ -97,7 +93,6 @@ mod pointer_move_dirtiness {
     /// count how many times the view is rebuilt by the frames that follow.
     fn rebuilds_for(
         moves: usize,
-        plain: Option<fn(&mut App, f32, f32)>,
         changed: Option<fn(&mut App, f32, f32) -> bool>,
         dragging: bool,
     ) -> usize {
@@ -115,11 +110,11 @@ mod pointer_move_dirtiness {
         REBUILDS.store(0, Ordering::SeqCst);
         for i in 0..moves {
             let (x, y) = (20.0 + i as f32, 30.0);
-            deliver_pointer_move(&mut runtime, plain, changed, (x, y));
+            deliver_pointer_move(&mut runtime, changed, (x, y));
             assert!(!runtime.pointer_move(x, y), "hover target must not change");
             runtime.frame(0.0);
         }
-        if plain.is_some() || changed.is_some() {
+        if changed.is_some() {
             assert_eq!(runtime.state().pointer.0 as usize, 20 + moves - 1);
         }
         REBUILDS.load(Ordering::SeqCst)
@@ -127,13 +122,11 @@ mod pointer_move_dirtiness {
 
     #[test]
     fn pointer_moves_inside_one_target_rebuild_only_when_a_handler_changed_something() {
-        // Baseline: the plain callback cannot say whether it changed anything.
-        assert_eq!(rebuilds_for(50, Some(plain), None, false), 50);
         // The tracked callback reports "unchanged" while the pointer just drifts.
-        assert_eq!(rebuilds_for(50, None, Some(tracked), false), 0);
+        assert_eq!(rebuilds_for(50, Some(tracked), false), 0);
         // ...and rebuilds on every move that actually drives a drag.
-        assert_eq!(rebuilds_for(50, None, Some(tracked), true), 50);
+        assert_eq!(rebuilds_for(50, Some(tracked), true), 50);
         // No callback at all: nothing to rebuild.
-        assert_eq!(rebuilds_for(50, None, None, false), 0);
+        assert_eq!(rebuilds_for(50, None, false), 0);
     }
 }

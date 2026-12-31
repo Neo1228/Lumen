@@ -2,7 +2,7 @@
 //!
 //! [`JOBS`] is the ordered list `State::tick` runs. Each [`JobSlot`] names the fields it owns
 //! (`covers_fields`) and the poll functions it drives (`covers_polls`), and supplies
-//! [`PendingJob::is_pending`] so `has_pending_io`, `idle_poll_interval` and
+//! [`JobSlot::is_pending`] so `has_pending_io`, `idle_poll_interval` and
 //! `settle_background_jobs` read the same registry. Adding a job means adding one slot here; the
 //! registration test fails when a worker field or `poll_*` function is left out.
 
@@ -17,18 +17,6 @@ mod editor;
 mod git;
 mod platform;
 mod terminal;
-
-/// One registered job or tick step.
-pub(crate) trait PendingJob {
-    /// Stable identifier, also used by diagnostics and the registration test.
-    fn name(&self) -> &'static str;
-    /// True while work that only a poll notices finishing is in flight.
-    fn is_pending(&self, state: &State) -> bool;
-    /// Advance the poll once; true when something visible changed.
-    fn poll(&self, state: &mut State) -> bool;
-    /// Whether `settle_background_jobs` waits for this slot. Long-lived streams and timers do not.
-    fn settle(&self) -> bool;
-}
 
 /// A registered tick step.
 #[derive(Clone, Copy)]
@@ -45,20 +33,24 @@ pub(crate) struct JobSlot {
     settle: bool,
 }
 
-impl PendingJob for JobSlot {
-    fn name(&self) -> &'static str {
+impl JobSlot {
+    /// Stable identifier, also used by diagnostics and the registration test.
+    pub(crate) fn name(&self) -> &'static str {
         self.name
     }
 
-    fn is_pending(&self, state: &State) -> bool {
+    /// True while work that only a poll notices finishing is in flight.
+    pub(crate) fn is_pending(&self, state: &State) -> bool {
         self.pending.is_some_and(|pending| pending(state))
     }
 
-    fn poll(&self, state: &mut State) -> bool {
+    /// Advance the poll once; true when something visible changed.
+    pub(crate) fn poll(&self, state: &mut State) -> bool {
         (self.poll)(state)
     }
 
-    fn settle(&self) -> bool {
+    /// Whether `settle_background_jobs` waits for this slot. Long-lived streams and timers do not.
+    pub(crate) fn settle(&self) -> bool {
         self.settle
     }
 }

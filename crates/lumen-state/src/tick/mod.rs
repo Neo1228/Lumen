@@ -18,7 +18,7 @@ use crate::State;
 use crate::persist::{DRAFT_AUTOSAVE_DELAY, EXTERNAL_SESSION_POLL};
 use crate::status::{StatusKind, StatusMessage};
 
-use self::jobs::{JOBS, PendingJob};
+use self::jobs::JOBS;
 
 /// A tick step slower than this drops a frame.
 const SLOW_TICK_STEP: Duration = Duration::from_millis(16);

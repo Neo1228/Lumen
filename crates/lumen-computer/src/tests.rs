@@ -127,33 +127,14 @@ fn kill_switch_blocks_actions_before_helpers_run() {
 }
 
 #[test]
-fn permissions_report_and_deep_link() {
+fn the_permission_step_opens_its_settings_pane() {
     let fx = fixture("perm");
-    add_osascript(&fx.dir);
     script(
         &fx.dir,
         "open",
         &format!("{LOG_LINE}printf '%s\\n' \"$*\" > \"$(dirname \"$0\")/open-args.log\"\n"),
     );
     let pc = computer(TargetOs::MacOs, &fx.dir);
-    let report = pc.check_permissions();
-    assert_eq!(report.os, TargetOs::MacOs);
-    assert_eq!(report.accessibility, Some(true));
-    assert_eq!(
-        report
-            .helpers
-            .iter()
-            .map(|h| (h.name, h.found))
-            .collect::<Vec<_>>(),
-        vec![
-            ("screencapture", false),
-            ("osascript", true),
-            ("sips", false),
-            ("lsappinfo", false),
-            ("open", true)
-        ]
-    );
-    assert_eq!(report.steps.len(), 2);
     pc.open_permission_settings("accessibility")
         .expect("open link");
     let args = fs::read_to_string(fx.dir.join("open-args.log")).expect("open args");

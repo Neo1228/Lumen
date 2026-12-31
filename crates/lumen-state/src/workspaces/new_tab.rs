@@ -148,10 +148,6 @@ impl State {
     }
 
     /// Rows of the popover for the current query.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one linear sequence of steps; splitting would hide the order"
-    )]
     pub fn new_tab_rows(&self) -> Vec<NewTabRow> {
         let query = self.ws.nav.new_tab.query.text().trim().to_ascii_lowercase();
         let mut rows: Vec<NewTabRow> = Vec::new();

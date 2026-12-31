@@ -89,11 +89,7 @@ impl ReviewNote {
 
 /// FNV-1a: a stable name for a repository's notes file.
 fn root_key(root: &Path) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in root.to_string_lossy().bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
+    let hash = lumen_core::hash::fnv1a64(root.to_string_lossy().as_bytes());
     format!("{hash:016x}")
 }
 

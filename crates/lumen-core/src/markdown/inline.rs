@@ -23,13 +23,10 @@ enum Inline {
 
 /// `[label](target)` starting at `chars[at]` (a `[`): the index of the closing `]` and `)` and the
 /// target. The label may hold code spans but no nested `[`; the target has no whitespace.
-pub fn link_at(chars: &[char], at: usize) -> Option<(usize, usize, String)> {
-    link_from(chars, at, &mut 0)
-}
-
-/// [`link_at`] within one left-to-right scan of a line. `stop` keeps where the last target search
-/// ended, so many unclosed `[a](` do not each read the rest of the line. Start it at 0 and pass
-/// increasing `at` values.
+///
+/// For one left-to-right scan of a line: `stop` keeps where the last target search ended, so many
+/// unclosed `[a](` do not each read the rest of the line. Start it at 0 and pass increasing `at`
+/// values.
 pub fn link_from(chars: &[char], at: usize, stop: &mut usize) -> Option<(usize, usize, String)> {
     if at > 0 && chars[at - 1].is_alphanumeric() {
         return None;

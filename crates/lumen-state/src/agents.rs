@@ -47,15 +47,6 @@ impl AgentRole {
         }
     }
 
-    pub fn badge(self) -> &'static str {
-        match self {
-            AgentRole::Scout => "S",
-            AgentRole::Reviewer => "R",
-            AgentRole::Worker => "W",
-            AgentRole::Tester => "T",
-        }
-    }
-
     pub(crate) fn read_only(self) -> bool {
         matches!(self, AgentRole::Scout | AgentRole::Reviewer)
     }

@@ -40,11 +40,7 @@ use types::{
 /// Environment that keeps a shell's history in a file of its own per workspace (bash and zsh use
 /// `HISTFILE`, fish a named session). Empty when the history folder cannot be created.
 fn workspace_history_env(data_dir: &Path, cwd: &Path) -> Vec<(String, String)> {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in cwd.as_os_str().as_encoded_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
+    let hash = lumen_core::hash::fnv1a64(cwd.as_os_str().as_encoded_bytes());
     let name: String = cwd
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())

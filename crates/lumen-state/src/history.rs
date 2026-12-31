@@ -126,11 +126,7 @@ pub struct HistoryRow {
     pub selected: bool,
 }
 
-impl HistoryRow {
-    pub fn has_errors(&self) -> bool {
-        self.errors > 0
-    }
-}
+impl HistoryRow {}
 
 impl State {
     /// Reload workspace/model attribution from the usage ledger.

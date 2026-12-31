@@ -6,8 +6,8 @@ pub(super) const CLIPBOARD_IMAGE: JobSlot = slot(
     "clipboard_image",
     &["ClipboardImage.rx"],
     &["poll_clipboard_image"],
-    Some(clipboard_image_pending),
-    poll_clipboard_image,
+    Some(State::clipboard_image_pending),
+    State::poll_clipboard_image,
     true,
 );
 
@@ -15,8 +15,8 @@ pub(super) const ATTACH_PICKER: JobSlot = slot(
     "attach_picker",
     &["AttachPicker.rx"],
     &["poll_attach_picker"],
-    Some(attach_picker_pending),
-    poll_attach_picker,
+    Some(State::attach_picker_pending),
+    State::poll_attach_picker,
     false,
 );
 
@@ -25,7 +25,7 @@ pub(super) const SLASH_POPUP: JobSlot = slot(
     &[],
     &["poll_slash_popup"],
     None,
-    poll_slash_popup,
+    State::poll_slash_popup,
     false,
 );
 
@@ -34,7 +34,7 @@ pub(super) const MENTION_POPUP: JobSlot = slot(
     &[],
     &["poll_mention_popup"],
     None,
-    poll_mention_popup,
+    State::poll_mention_popup,
     false,
 );
 
@@ -52,7 +52,7 @@ pub(super) const SEARCH_PANEL: JobSlot = slot(
         "poll_search_replace",
     ],
     Some(search_pending),
-    poll_search,
+    State::poll_search_panel,
     true,
 );
 
@@ -61,7 +61,7 @@ pub(super) const TURN_EVENTS: JobSlot = slot(
     &["Run.rx"],
     &["poll_turn_events", "poll_stopping"],
     None,
-    poll_turn,
+    State::poll_turn_events,
     false,
 );
 
@@ -70,7 +70,7 @@ pub(super) const HOOK_FAILURES: JobSlot = slot(
     &["ApprovalState.hook_rx"],
     &["poll_hook_failures"],
     Some(hooks_pending),
-    poll_hooks,
+    State::poll_hook_failures,
     false,
 );
 
@@ -82,7 +82,7 @@ pub(super) const HELD_TURNS: JobSlot = slot(
     &["HeldWait.job"],
     &["poll_held_turns"],
     Some(held_turns_pending),
-    poll_held_turns,
+    State::poll_held_turns,
     true,
 );
 
@@ -99,7 +99,7 @@ pub(super) const DICTATION: JobSlot = slot(
     ],
     &["poll_dictation", "poll_voice_model_job"],
     Some(dictation_pending),
-    poll_dictation,
+    State::poll_dictation,
     true,
 );
 
@@ -124,7 +124,7 @@ pub(super) const CONTEXT: JobSlot = slot(
         "poll_remote_mentions",
     ],
     Some(context_pending),
-    poll_context,
+    State::drain_context_jobs,
     false,
 );
 
@@ -132,8 +132,8 @@ pub(super) const MODEL_CATALOG: JobSlot = slot(
     "model_catalog",
     &["ModelCatalogState.job"],
     &["poll_model_catalog"],
-    Some(model_catalog_pending),
-    model_catalog_tick,
+    Some(State::model_catalog_pending),
+    State::poll_model_catalog,
     false,
 );
 
@@ -141,8 +141,8 @@ pub(super) const AGENT_OPTIONS: JobSlot = slot(
     "agent_options",
     &["AgentOptionsState.jobs"],
     &["poll_agent_options"],
-    Some(agent_options_pending),
-    agent_options_tick,
+    Some(State::agent_options_pending),
+    State::poll_agent_options,
     false,
 );
 
@@ -150,8 +150,8 @@ pub(super) const MCP_AUTH: JobSlot = slot(
     "mcp_auth",
     &["McpAuthState.probe", "McpSignIn.events"],
     &["poll_mcp_auth"],
-    Some(mcp_auth_pending),
-    mcp_auth_tick,
+    Some(State::mcp_auth_pending),
+    State::poll_mcp_auth,
     false,
 );
 
@@ -159,49 +159,13 @@ pub(super) const SHAKE_DETACH: JobSlot = slot(
     "shake_detach",
     &["ContextState.detaching", "DetachJob.job"],
     &["poll_shake_detach"],
-    Some(shake_detach_pending),
-    shake_detach_tick,
+    Some(State::shake_detach_pending),
+    State::poll_shake_detach,
     true,
 );
 
-fn poll_clipboard_image(state: &mut State) -> bool {
-    state.poll_clipboard_image()
-}
-
-fn clipboard_image_pending(state: &State) -> bool {
-    state.clipboard_image_pending()
-}
-
-fn poll_attach_picker(state: &mut State) -> bool {
-    state.poll_attach_picker()
-}
-
-fn attach_picker_pending(state: &State) -> bool {
-    state.attach_picker_pending()
-}
-
-fn poll_slash_popup(state: &mut State) -> bool {
-    state.poll_slash_popup()
-}
-
-fn poll_mention_popup(state: &mut State) -> bool {
-    state.poll_mention_popup()
-}
-
-fn poll_search(state: &mut State) -> bool {
-    state.poll_search_panel()
-}
-
 fn search_pending(state: &State) -> bool {
     state.files.search_panel.is_running() || state.files.search_panel.is_replacing()
-}
-
-fn poll_turn(state: &mut State) -> bool {
-    state.poll_turn_events()
-}
-
-fn poll_hooks(state: &mut State) -> bool {
-    state.poll_hook_failures()
 }
 
 fn hooks_pending(state: &State) -> bool {
@@ -216,54 +180,10 @@ fn held_turns_pending(state: &State) -> bool {
     state.chat.held_wait.is_some()
 }
 
-fn poll_held_turns(state: &mut State) -> bool {
-    state.poll_held_turns()
-}
-
-fn poll_dictation(state: &mut State) -> bool {
-    state.poll_dictation()
-}
-
 fn dictation_pending(state: &State) -> bool {
     state.composer.dictation.is_pending()
 }
 
-fn poll_context(state: &mut State) -> bool {
-    state.drain_context_jobs()
-}
-
 fn context_pending(state: &State) -> bool {
     state.chat.context.has_inflight()
-}
-
-fn model_catalog_pending(state: &State) -> bool {
-    state.model_catalog_pending()
-}
-
-fn model_catalog_tick(state: &mut State) -> bool {
-    state.poll_model_catalog()
-}
-
-fn agent_options_pending(state: &State) -> bool {
-    state.agent_options_pending()
-}
-
-fn agent_options_tick(state: &mut State) -> bool {
-    state.poll_agent_options()
-}
-
-fn mcp_auth_pending(state: &State) -> bool {
-    state.mcp_auth_pending()
-}
-
-fn mcp_auth_tick(state: &mut State) -> bool {
-    state.poll_mcp_auth()
-}
-
-fn shake_detach_pending(state: &State) -> bool {
-    state.shake_detach_pending()
-}
-
-fn shake_detach_tick(state: &mut State) -> bool {
-    state.poll_shake_detach()
 }

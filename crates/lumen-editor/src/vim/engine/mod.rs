@@ -334,6 +334,7 @@ impl Vim {
     }
 
     /// Fill register `name` (for macros defined outside the engine, and tests).
+    #[cfg(test)]
     pub fn set_register(&mut self, name: char, text: &str, host: &mut dyn VimHost) {
         let content = super::Reg::chars(text);
         self.regs.yank(Some(name), content, host, false);

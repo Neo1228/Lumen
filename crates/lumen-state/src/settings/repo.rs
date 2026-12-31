@@ -19,6 +19,7 @@ impl State {
     }
 
     /// Trust state of the repository settings file.
+    #[cfg(test)]
     pub fn settings_repo_trust(&self) -> WorkspaceMcpTrust {
         self.app.settings_ui.git.repo_trust()
     }

@@ -24,6 +24,7 @@ impl State {
     }
 
     /// The bot's home folder.
+    #[cfg(test)]
     pub fn bots_home_dir(&self, bot: &Bot) -> PathBuf {
         self.automation.bots.store.home_dir(bot)
     }

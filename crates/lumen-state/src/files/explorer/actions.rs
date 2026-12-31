@@ -3,7 +3,6 @@
 use std::path::{Component, Path, PathBuf};
 
 use super::model::{join_rel, parent_of};
-use super::view::OpenInApp;
 use crate::State;
 use crate::status::StatusMessage;
 use lumen_workspace::file_ops::FileOp;
@@ -283,32 +282,6 @@ impl State {
         );
     }
 
-    /// "Reveal in Finder" for the first target path.
-    pub fn reveal_file_path(&mut self, path: &str) {
-        let Some(abs) = workspace_path(&self.ws.cwd, path) else {
-            self.status = StatusMessage::error(lumen_i18n::tr_args(
-                "state.msg.path_must_be_inside_the_workspace_path",
-                &[(
-                    "path",
-                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
-                )],
-            ));
-            return;
-        };
-        self.status =
-            StatusMessage::from(if crate::menus::file_ops::reveal_in_file_manager(&abs) {
-                lumen_i18n::tr_args(
-                    "state.msg.revealed_path",
-                    &[(
-                        "path",
-                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
-                    )],
-                )
-            } else {
-                lumen_i18n::tr("state.msg.could_not_open_the_file_manager")
-            });
-    }
-
     /// Open the workspace-relative `path` (the workspace itself when empty) in the Open in app `id`.
     pub fn open_in_registry_app(&mut self, id: &str, path: &str) {
         let target = if path.trim().is_empty() {
@@ -326,44 +299,6 @@ impl State {
             return;
         };
         self.open_workspace_in(&target.to_string_lossy(), id);
-    }
-
-    pub fn open_in_app(&mut self, app: OpenInApp, path: &str) {
-        let Some(abs) = workspace_path(&self.ws.cwd, path) else {
-            self.status = StatusMessage::error(lumen_i18n::tr_args(
-                "state.msg.path_must_be_inside_the_workspace_path",
-                &[(
-                    "path",
-                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
-                )],
-            ));
-            return;
-        };
-        let mut command = lumen_common::proc::command(lumen_common::host::program(app.program()));
-        command.args(app.launch_args(&abs));
-        self.status = if lumen_platform::process::spawn_reaped(command).is_some() {
-            StatusMessage::success(lumen_i18n::tr_args(
-                "state.msg.opened_path_in_arg0",
-                &[
-                    (
-                        "path",
-                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
-                    ),
-                    (
-                        "arg0",
-                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(app.label()))),
-                    ),
-                ],
-            ))
-        } else {
-            StatusMessage::error(lumen_i18n::tr_args(
-                "state.msg.could_not_open_in_arg0",
-                &[(
-                    "arg0",
-                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(app.label()))),
-                )],
-            ))
-        };
     }
 
     // ---- undo and redo ----------------------------------------------------------------------

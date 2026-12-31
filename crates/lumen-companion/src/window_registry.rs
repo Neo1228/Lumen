@@ -246,7 +246,6 @@ pub struct WindowHandle {
     id: String,
     lock: Option<File>,
     lock_path: PathBuf,
-    pid: u32,
     workspace: String,
     title: String,
 }
@@ -304,7 +303,6 @@ impl WindowHandle {
             id,
             lock: Some(lock),
             lock_path,
-            pid: entry.pid,
             workspace,
             title: entry.title,
         })
@@ -313,11 +311,6 @@ impl WindowHandle {
     #[must_use]
     pub fn id(&self) -> &str {
         &self.id
-    }
-
-    #[must_use]
-    pub fn pid(&self) -> u32 {
-        self.pid
     }
 
     #[must_use]

@@ -350,7 +350,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
 fn window_overlays(state: &State, width: f32, height: f32) -> Vec<(Option<El>, u8)> {
     vec![
         (browser_overlay(state, width, height), lift::BROWSER),
-        (pages::page_overlay(state, width, height), lift::PAGE),
+        (pages::page_overlay(state, height), lift::PAGE),
         (
             automations::automations_overlay(state, width, height),
             lift::PANEL,

@@ -151,67 +151,6 @@ pub fn escape(query: &str) -> String {
     out
 }
 
-/// Translate Vim's magic-mode pattern syntax into [`Regex`] syntax: `\(` `\)` `\|` `\+` `\=`
-/// `\?` `\{` are the operators, their unescaped forms are literal (`:help /magic`). `\<`, `\>`,
-/// `\d \w \s`, `.`, `*`, `^`, `$` and `[]` carry over.
-pub fn vim_to_regex(pattern: &str) -> String {
-    let mut out = String::with_capacity(pattern.len());
-    let mut chars = pattern.chars();
-    let mut in_class = false;
-    while let Some(ch) = chars.next() {
-        if in_class {
-            out.push(ch);
-            if ch == ']' {
-                in_class = false;
-            } else if ch == '\\'
-                && let Some(next) = chars.next()
-            {
-                out.push(next);
-            }
-            continue;
-        }
-        match ch {
-            '\\' => match chars.next() {
-                Some('(') => out.push('('),
-                Some(')') => out.push(')'),
-                Some('|') => out.push('|'),
-                Some('+') => out.push('+'),
-                Some('=' | '?') => out.push('?'),
-                Some('{') => {
-                    // `\{n,m}` closes with `}` or `\}`.
-                    out.push('{');
-                    for inner in chars.by_ref() {
-                        match inner {
-                            '\\' => {}
-                            '}' => {
-                                out.push('}');
-                                break;
-                            }
-                            other => out.push(other),
-                        }
-                    }
-                }
-                Some('/') => out.push('/'),
-                Some(other) => {
-                    out.push('\\');
-                    out.push(other);
-                }
-                None => out.push_str("\\\\"),
-            },
-            '(' | ')' | '|' | '+' | '?' | '{' | '}' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            '[' => {
-                in_class = true;
-                out.push(ch);
-            }
-            other => out.push(other),
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,12 +247,5 @@ mod tests {
         };
         assert_eq!(finder("cat|dog", either).ranges("dogs cat"), vec![5..8]);
         assert!(Finder::new("a)(b", either).is_err());
-    }
-
-    #[test]
-    fn vim_patterns_follow_magic_mode_and_smartcase() {
-        assert_eq!(vim_to_regex(r"\(foo\|bar\)\+"), "(foo|bar)+");
-        assert_eq!(vim_to_regex("a(b)|c+"), r"a\(b\)\|c\+");
-        assert_eq!(vim_to_regex(r"[(]x\="), r"[(]x?");
     }
 }
