@@ -116,7 +116,7 @@ fn confined_shell(
     let home = lumen_common::host::home_dir()
         .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
     let mut policy = Policy::new(workspace, &home, data_dir, &[], level != Level::Offline)?;
-    policy.seal(&sandbox::secret_root(), None);
+    policy.seal(&sandbox::secret_root()?, None);
     let args: Vec<OsString> = shell.get_args().map(OsStr::to_owned).collect();
     let confined = sandbox::confine(shell.get_program(), &args, &policy)?;
     let mut command = lumen_common::proc::command(confined.program);

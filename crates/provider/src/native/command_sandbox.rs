@@ -169,7 +169,7 @@ pub(crate) fn confined(
         shared,
         network,
     )?;
-    policy.seal(&sandbox::secret_root(), secrets);
+    policy.seal(&sandbox::secret_root()?, secrets);
     policy.proxy = proxy.map(Proxy::port);
     policy.guard_later_run = asks_only_to_leave();
     let confined = match proxy {

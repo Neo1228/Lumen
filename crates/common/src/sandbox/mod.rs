@@ -144,9 +144,18 @@ pub fn confine(program: &OsStr, args: &[OsString], policy: &Policy) -> Result<Co
 
 /// Where this process keeps secret files while their command runs. A confined command reads at
 /// most its own.
-#[must_use]
-pub fn secret_root() -> PathBuf {
-    crate::scratch::Folder::Secret.path()
+///
+/// # Errors
+///
+/// No private folder can be made; the command must not run.
+pub fn secret_root() -> Result<PathBuf, String> {
+    private_folder(crate::scratch::Folder::Secret)
+}
+
+fn private_folder(folder: crate::scratch::Folder) -> Result<PathBuf, String> {
+    folder
+        .path()
+        .map_err(|err| refusal(&format!("cannot create a private temporary folder: {err}")))
 }
 
 /// The message for a command that is refused because the sandbox cannot be enforced.

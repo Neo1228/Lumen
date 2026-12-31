@@ -55,6 +55,7 @@ Which code decides each call, and the planned consolidation: [tool-call policy](
 
 - Mechanisms are helper programs (`/usr/bin/sandbox-exec`; `bwrap` from system folders only, never `PATH`), so no `unsafe` code is involved. A level that cannot be enforced refuses the command.
 - The macOS profile denies by default. Writable: the workspace, temporary folders and Lumen's scratch folders. Denied again afterwards: credential paths, the data folder, `.git/config` and `.git/hooks`.
+- The scratch folders (`lumen_common::scratch`) have random names, are made with mode `0700` and never reused when they exist. A command without one does not run. A lock file beside each says that its owner runs; the sweep at the start removes only folders of this user whose lock is free.
 - A linked worktree's shared git directory becomes writable only when it links back to the workspace and owns the named `worktrees` entry, so a rewritten `.git` file opens nothing.
 - Workspace gate hooks run under the same policy, rooted in the folder they run in, unless their trusted entry says `"sandbox": false`.
 - Network access for one command is an explicit approval (`ApprovalContext::network`), and so is running outside the sandbox in the "ask to leave" mode. That mode marks other commands `ApprovalContext::contained`; only the desktop `ask` and `accept edits` hooks approve them unasked, so `deny` policies and other hosts keep their answer.

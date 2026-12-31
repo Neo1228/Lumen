@@ -680,17 +680,27 @@ impl<S: 'static> AppSpec<S> {
 
 /// Entry point used by desktop apps. Parses tooling flags (`--snap`, `--tree`,
 /// `--script`, `--scene`, `--size`, `--at`, `--scale`) and otherwise opens a
-/// native GPU window.
+/// native GPU window. A failure ends the process with status 1.
 pub fn run<S: 'static>(spec: AppSpec<S>) {
-    if let Err(error) = run_inner(&spec) {
+    if !try_run(spec) {
+        std::process::exit(1);
+    }
+}
+
+/// [`run`] for an app with something left to do after a failure: returns false, with the reason
+/// on stderr, instead of ending the process.
+#[must_use = "a failed run should end the process with an error"]
+pub fn try_run<S: 'static>(spec: AppSpec<S>) -> bool {
+    let result = run_inner(&spec);
+    if let Err(error) = &result {
         let program = if spec.title.trim().is_empty() {
             "lumen"
         } else {
             spec.title
         };
         eprintln!("{program}: {error}");
-        std::process::exit(1);
     }
+    result.is_ok()
 }
 
 fn run_inner<S: 'static>(spec: &AppSpec<S>) -> Result<(), RunError> {

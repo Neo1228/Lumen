@@ -63,7 +63,7 @@ fn prepare(data_dir: &Path, cwd: &Path, program: &str, args: &[String]) -> Resul
         let home = lumen_common::host::home_dir()
             .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
         let mut policy = Policy::new(cwd, &home, data_dir, &[], level != Level::Offline)?;
-        policy.seal(&sandbox::secret_root(), None);
+        policy.seal(&sandbox::secret_root()?, None);
         let wrapped = sandbox::confine(program.as_os_str(), &args, &policy)?;
         let mut command = lumen_common::proc::command(wrapped.program);
         command.args(wrapped.args).env("TMPDIR", &policy.tmpdir);

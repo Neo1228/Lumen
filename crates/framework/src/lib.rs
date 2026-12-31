@@ -31,7 +31,7 @@ mod window;
 #[cfg(test)]
 mod tests;
 
-pub use app::{Announce, AppSpec, OpenRequest, SceneEntry, SceneList, run};
+pub use app::{Announce, AppSpec, OpenRequest, SceneEntry, SceneList, run, try_run};
 pub use context_key::{deliver_queued_key, keyboard_context_menu};
 pub use error::{RunError, ScriptError, UsageError};
 pub use headless::render_scene;
