@@ -99,7 +99,6 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         }
         list = list.child(entry);
     }
-    // `Add folder…` sits at the foot of the box.
     let add_label = tr("Add folder…");
     let add_w = (text_width_px(&add_label, TITLE_FS_PX, true) + 24.0).ceil();
     let add_key = format!("{kp}settings.worktrees.add");

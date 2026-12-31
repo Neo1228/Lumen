@@ -138,8 +138,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         tr("scm.ai_commit")
     };
     let ai_hover = is_hovered(state, "scm.ai-commit") && !pending_ai;
-    // The draft-with-AI action sits inside the message box, top right (20x20), beside the text it
-    // fills in.
+    // The draft-with-AI action sits top right (20x20) in the message box it fills.
     let ai_button = crate::view::widgets::hit_target(
         crate::view::widgets::press::Pressable::new(
             "scm.ai-commit",

@@ -175,8 +175,7 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
         let request_h = request
             .as_ref()
             .map_or(prose.len().max(1) as f32 * 20.0, Excerpt::height);
-        // Border, 12px above and below, header 24, gap 8, context, request, gap 8, "Tool" line 20,
-        // gap 12, footer.
+        // Border, 12px padding, header, context, request, "Tool" line, footer, with their gaps.
         let card_h = 2.0
             + 12.0
             + 24.0
