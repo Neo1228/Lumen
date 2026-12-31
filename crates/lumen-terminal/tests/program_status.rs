@@ -598,15 +598,23 @@ fn prompt_option_limit() {
     let start = [ProgramStatusEvent::PromptStart];
     every_split(&prompt_of(MAX_OPTIONS, b"\x07"), &start);
     for end in [&b"\x1b\\"[..], b"\x1bX"] {
-        // At exactly the limit, a cut right after this `ESC` is left open.
-        assert_eq!(feed(&prompt_of(MAX_OPTIONS, end)), start, "{end:?}");
         every_split(&prompt_of(MAX_OPTIONS - 1, end), &start);
+        every_split(&prompt_of(MAX_OPTIONS, end), &start);
     }
     for end in [&b"\x07"[..], b"\x1b\\", b"\x1bX"] {
         let mut over = prompt_of(MAX_OPTIONS + 1, end);
         every_split(&over, &[]);
         over.extend(framed(b"state=done", b"\x07"));
         every_split(&over, &[done()]);
+    }
+}
+
+#[test]
+fn a_prompt_start_at_the_option_limit_waits_after_the_escape() {
+    for second in [b"\\", b"X"] {
+        let mut scanner = Osc7501Scanner::new();
+        assert_eq!(scanner.feed(&prompt_of(MAX_OPTIONS, b"\x1b")), []);
+        assert_eq!(scanner.feed(second), [ProgramStatusEvent::PromptStart]);
     }
 }
 
