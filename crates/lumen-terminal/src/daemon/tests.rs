@@ -735,6 +735,37 @@ fn a_detached_agent_past_the_limit_is_dropped_and_the_daemon_idles_out() {
 }
 
 #[test]
+fn lines_an_agent_has_not_read_yet_are_history_for_the_next_client() {
+    let dir = short_temp_dir();
+    let config = ServerConfig {
+        pipe_log_bytes: 1 << 20,
+        ..fast()
+    };
+    let server = daemon(&dir, config);
+    // It never reads: more than a pipe holds keeps the daemon busy writing the first line.
+    let mut first = start_agent(&dir, "acp-deaf", "exec sleep 60", &[]);
+    assert_eq!(next(&mut first), AgentEvent::Live);
+    let long = "x".repeat(300_000);
+    say(&mut first, &long);
+    say(&mut first, "after");
+    first.control.close();
+    wait_detached(&dir, "acp-deaf");
+
+    let mut second = agent::attach(&dir, "acp-deaf").expect("reattach");
+    for sent in [long.as_str(), "after"] {
+        let got = next(&mut second);
+        assert!(
+            matches!(&got, AgentEvent::Line { client: true, text } if text == sent),
+            "a line of {} bytes is missing",
+            sent.len()
+        );
+    }
+    assert_eq!(next(&mut second), AgentEvent::Live);
+    second.control.stop();
+    stop_daemon(&dir, server);
+}
+
+#[test]
 fn a_full_log_holds_the_agent_back_and_keeps_the_pinned_start() {
     let dir = short_temp_dir();
     let config = ServerConfig {
