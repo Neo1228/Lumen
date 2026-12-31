@@ -557,6 +557,10 @@ impl Drop for State {
         }
         self.remove_spill_dir();
         self.orchestration_quit_done();
+        // A test's folder goes when this returns: nothing may still be writing into it. The app
+        // does not wait, so that quitting stays immediate.
+        #[cfg(any(test, feature = "test-support"))]
+        lumen_core::jobs::wait_idle(Duration::from_secs(5));
     }
 }
 

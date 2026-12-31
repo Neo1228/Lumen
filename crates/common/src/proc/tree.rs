@@ -92,6 +92,36 @@ fn members(procs: &[Proc], shell: i32, own: i32, own_group: Option<i32>) -> Vec<
     pids
 }
 
+/// `root` and every process that descends from it by parent, without `own`.
+#[cfg(unix)]
+fn descendants(procs: &[Proc], root: i32, own: i32) -> Vec<i32> {
+    let mut pids = vec![root];
+    let mut next = 0;
+    while let Some(&parent) = pids.get(next) {
+        for proc in procs {
+            if proc.ppid == parent && proc.pid > 1 && proc.pid != own && !pids.contains(&proc.pid) {
+                pids.push(proc.pid);
+            }
+        }
+        next += 1;
+    }
+    pids
+}
+
+/// Kill the unreaped process `root_pid` and its descendants. For a child that shares this
+/// process's group (so that the terminal's signals reach it), where [`kill_process_tree`]
+/// spares every member of that group.
+#[cfg(unix)]
+pub(super) fn kill_descendants(root_pid: u32) {
+    let Some(root) = i32::try_from(root_pid).ok().filter(|&pid| pid > 1) else {
+        return;
+    };
+    let own = i32::try_from(std::process::id()).unwrap_or(0);
+    if let Some(procs) = snapshot() {
+        sigkill(&descendants(&procs, root, own));
+    }
+}
+
 fn quiet(command: &mut Command) -> std::io::Result<ExitStatus> {
     command
         .stdin(Stdio::null())

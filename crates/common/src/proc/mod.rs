@@ -278,6 +278,19 @@ pub fn kill_tree(child: &mut Child) {
     let _ = child.kill();
 }
 
+/// Kill a child started without a group of its own, with everything it started: `ssh` with its
+/// proxy command, a wrapper script with the tool it runs. Children that do have their own group
+/// take [`kill_tree`].
+pub fn end_with_descendants(child: &mut Child) {
+    if matches!(child.try_wait(), Ok(None)) {
+        #[cfg(unix)]
+        tree::kill_descendants(child.id());
+        #[cfg(windows)]
+        kill_process_tree(child.id(), None);
+    }
+    let _ = child.kill();
+}
+
 /// How [`wait_bounded`] ended.
 #[derive(Debug)]
 #[must_use = "ignoring a timeout or failure hides that the child was killed"]

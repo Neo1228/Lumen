@@ -21,7 +21,9 @@ fn remote_args_report_usage_errors() {
     assert!(parse_cli(&args(&["--bind", "no-port"])).is_err());
     assert!(parse_cli(&args(&["-w", "/definitely/not/here"])).is_err());
     assert!(parse_cli(&args(&["-w"])).is_err());
-    let ok = parse_cli(&args(&["-b", "0.0.0.0:2222", "-w", "/tmp"]));
+    let dir = lumen_common::testutil::temp_dir("remote-args");
+    let workspace = dir.to_string_lossy().into_owned();
+    let ok = parse_cli(&args(&["-b", "0.0.0.0:2222", "-w", &workspace]));
     assert!(matches!(ok, Ok(RemoteCommand::Serve { .. })), "{ok:?}");
 }
 

@@ -321,6 +321,15 @@ impl ConnectorHandle {
         self.poster.clone()
     }
 
+    /// Stop the thread and wait until it is gone, so that it writes nothing afterwards.
+    #[cfg(test)]
+    pub(crate) fn stop_and_join(&mut self) {
+        self.stop();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+
     /// Ask the thread to stop; it ends within one poll or socket slice.
     pub(crate) fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);

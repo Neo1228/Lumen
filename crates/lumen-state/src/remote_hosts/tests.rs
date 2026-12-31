@@ -171,13 +171,13 @@ if [ "$has_tt" = 1 ]; then
   echo "remote terminal"
   exit 0
 fi
-sleep 30
+exec sleep 30
 "#;
 
 /// Apply the results of the remote actions that ran on worker threads.
 #[cfg(unix)]
 fn settle(state: &mut State) {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + lumen_common::testutil::CEILING;
     loop {
         state.poll_tasks();
         if !state.has_running_tasks() || Instant::now() > deadline {
@@ -1007,7 +1007,7 @@ fn restarting_a_remote_terminal_never_starts_a_local_shell() {
     assert_eq!(state.terminal_cwd(), None);
     // The fake runs in a pty of its own: wait until it has logged each launch.
     let launched = |count: usize| {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + lumen_common::testutil::CEILING;
         while fake.calls().matches("-tt").count() < count && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }

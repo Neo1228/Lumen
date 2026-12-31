@@ -10,6 +10,8 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+#[cfg(any(test, feature = "test-support"))]
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -26,6 +28,42 @@ pub fn set_worker_start_delay(delay: Duration) {
 }
 
 /// How the window host is woken when a worker has a result waiting.
+/// Job threads of this process that have not ended.
+#[cfg(any(test, feature = "test-support"))]
+static RUNNING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// Counts a job thread while it lives, also one that panics.
+#[cfg(any(test, feature = "test-support"))]
+struct Running;
+
+#[cfg(any(test, feature = "test-support"))]
+impl Running {
+    fn new() -> Self {
+        *RUNNING.0.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        Self
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Drop for Running {
+    fn drop(&mut self) {
+        *RUNNING.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        RUNNING.1.notify_all();
+    }
+}
+
+/// Wait, at most `limit`, until no job thread runs. Jobs write into data folders and are never
+/// joined, so a test waits here before its folder goes.
+#[cfg(any(test, feature = "test-support"))]
+pub fn wait_idle(limit: Duration) {
+    let running = RUNNING.0.lock().unwrap_or_else(PoisonError::into_inner);
+    drop(
+        RUNNING
+            .1
+            .wait_timeout_while(running, limit, |running| *running > 0),
+    );
+}
+
 static COMPLETION_WAKER: OnceLock<fn()> = OnceLock::new();
 
 /// Set by the desktop app so a finished job wakes its event loop at once instead of waiting for
@@ -88,7 +126,11 @@ impl<T: Send + 'static> Job<T> {
     pub fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
         STARTED.fetch_add(1, Ordering::Relaxed);
+        #[cfg(any(test, feature = "test-support"))]
+        let running = Running::new();
         thread::spawn(move || {
+            #[cfg(any(test, feature = "test-support"))]
+            let _running = running;
             let delay = WORKER_START_DELAY_MICROS.load(Ordering::Relaxed);
             if delay > 0 {
                 thread::sleep(Duration::from_micros(delay));

@@ -66,7 +66,7 @@ impl Drop for RemoteLink {
         let Some(mut child) = self.child.take() else {
             return;
         };
-        let _ = child.kill();
+        lumen_common::proc::end_with_descendants(&mut child);
         let _ = std::thread::Builder::new()
             .name("lumen-remote-reap".to_owned())
             .spawn(lumen_i18n::inherit(move || {
@@ -256,8 +256,16 @@ impl RemoteLink {
 }
 
 impl Forward {
-    pub(crate) fn stop(mut self) {
-        let _ = self.child.kill();
+    pub(crate) fn stop(self) {
+        drop(self);
+    }
+}
+
+impl Drop for Forward {
+    /// Quitting stops the forwards: the local port must not stay served after Lumen.
+    fn drop(&mut self) {
+        // With what it started: a wrapper script's `ssh`, a proxy command.
+        lumen_common::proc::end_with_descendants(&mut self.child);
         let _ = self.child.wait();
     }
 }
