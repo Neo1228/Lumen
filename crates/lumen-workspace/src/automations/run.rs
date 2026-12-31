@@ -395,7 +395,8 @@ mod tests {
     fn launch_outcome_replaces_the_dispatching_row() {
         let dir = temp_dir("run-outcome");
         let mut store = load(&dir);
-        let auto = must_add(&mut store, "Launch", "@daily", "/tmp", "do work", "");
+        let workspace = dir.to_string_lossy().into_owned();
+        let auto = must_add(&mut store, "Launch", "@daily", &workspace, "do work", "");
         let run = run_now_with(&mut store, &auto.id, &dir, 1_700_000_000, PATIENT_MS);
         let Ok(run) = run else {
             return;

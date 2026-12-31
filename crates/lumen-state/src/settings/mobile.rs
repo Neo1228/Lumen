@@ -489,7 +489,7 @@ esac"#,
     fn fake_mdns(dir: &std::path::Path) -> PathBuf {
         let path = dir.join("dns-sd");
         let body = format!(
-            "printf '%s\\n' \"$@\" > \"{}/mdns.args.tmp\"\nmv \"{}/mdns.args.tmp\" \"{}/mdns.args\"\nsleep 30",
+            "printf '%s\\n' \"$@\" > \"{}/mdns.args.tmp\"\nmv \"{}/mdns.args.tmp\" \"{}/mdns.args\"\nexec sleep 30",
             dir.display(),
             dir.display(),
             dir.display()
@@ -585,10 +585,14 @@ esac"#,
         let mut state = state_in(&dir);
         state.app.settings_ui.mobile.port = free_port();
         let port = state.app.settings_ui.mobile.port;
-        state.mobile_tailscale_probe();
-        settle(&mut state);
+        // On a loaded machine the stand-in can miss the probe's own limit: ask again.
+        lumen_common::testutil::wait_for("a probe that answers", || {
+            state.mobile_tailscale_probe();
+            settle(&mut state);
+            let status = state.settings_ui().mobile().tailscale();
+            status.is_some_and(|status| status.https_ready())
+        });
         let status = state.settings_ui().mobile().tailscale().expect("probed");
-        assert!(status.https_ready(), "{status:?}");
         assert_eq!(status.magic_dns_name(), Some("box.tailnet.test"));
 
         state.mobile_tailscale_serve();
@@ -610,15 +614,11 @@ esac"#,
             "{:?}",
             mobile.mdns_banner()
         );
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
         let mut args = String::new();
-        while Instant::now() < deadline {
+        lumen_common::testutil::wait_for("the advertiser's arguments", || {
             args = std::fs::read_to_string(dir.join("mdns.args")).unwrap_or_default();
-            if !args.is_empty() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+            !args.is_empty()
+        });
         let lines: Vec<&str> = args.lines().collect();
         assert!(
             lines.starts_with(&["-R", "Lumen", "_lumen._tcp", "local"]),

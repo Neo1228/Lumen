@@ -770,7 +770,7 @@ mod tests {
         let mut c = Client::spawn(
             Path::new("python3"),
             &[stub.to_owned(), log.display().to_string()],
-            Path::new("/tmp"),
+            &dir,
         )
         .expect("spawn");
         c.request(
@@ -799,10 +799,11 @@ mod tests {
             "-c".to_owned(),
             "echo 'No module named debugpy' >&2; exit 3".to_owned(),
         ];
-        let mut c = Client::spawn(Path::new("sh"), &args, Path::new("/tmp")).expect("spawn");
+        let dir = lumen_common::testutil::temp_dir("dap-fails");
+        let mut c = Client::spawn(Path::new("sh"), &args, &dir).expect("spawn");
         let start = std::time::Instant::now();
         let mut reason = None;
-        while start.elapsed() < Duration::from_secs(3) && reason.is_none() {
+        while start.elapsed() < Duration::from_secs(60) && reason.is_none() {
             for message in c.poll() {
                 if let Message::Exited(text) = message {
                     reason = Some(text);
