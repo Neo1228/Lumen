@@ -37,11 +37,14 @@ impl State {
     pub(crate) fn orchestration_note_waits(&mut self) -> bool {
         let mut waits = Store::new(self.data_dir()).person_waits();
         // A resume that is under way does not hold the run yet.
-        waits.retain(|wait| {
-            !wait.resume
-                || !(self.orchestration_driving(&wait.run_id)
-                    || self.fleet.orchestration.resumes.contains_key(&wait.run_id))
-        });
+        for wait in &mut waits {
+            if self.orchestration_driving(&wait.run_id)
+                || self.fleet.orchestration.resumes.contains_key(&wait.run_id)
+            {
+                wait.resume.clear();
+            }
+        }
+        waits.retain(|wait| !wait.tasks.is_empty() || !wait.resume.is_empty());
         let mut targets = Vec::new();
         let mut changed = false;
         for wait in &waits {
@@ -71,15 +74,25 @@ impl State {
     }
 
     fn orchestration_tell(&mut self, wait: &PersonWait, repo: &str, target: &str) -> bool {
-        let tasks = wait.tasks.join(", ");
-        let key = if wait.resume {
-            "orchestration.waits.resume"
-        } else if wait.budget {
-            "orchestration.waits.budget"
-        } else {
-            "orchestration.waits.body"
+        let said = |key: &str, tasks: &[String]| {
+            let tasks = tasks.join(", ");
+            lumen_i18n::tr_args(key, &[("tasks", lumen_i18n::Arg::Str(&tasks))])
         };
-        let body = lumen_i18n::tr_args(key, &[("tasks", lumen_i18n::Arg::Str(&tasks))]);
+        // One entry says both, each on a line of its own: what waits for an answer, and what
+        // a quit cut off.
+        let mut parts = Vec::new();
+        if !wait.tasks.is_empty() {
+            let key = if wait.budget {
+                "orchestration.waits.budget"
+            } else {
+                "orchestration.waits.body"
+            };
+            parts.push(said(key, &wait.tasks));
+        }
+        if !wait.resume.is_empty() {
+            parts.push(said("orchestration.waits.resume", &wait.resume));
+        }
+        let body = parts.join("\n");
         let told = self
             .attention
             .inbox

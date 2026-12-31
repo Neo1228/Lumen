@@ -15,11 +15,13 @@ use crate::model::{Run, RunState, Task, TaskState};
 pub struct PersonWait {
     pub run_id: String,
     pub repo: Option<String>,
+    /// Those that wait for an answer of a person.
     pub tasks: Vec<String>,
     /// One of them waits for the budget to be raised.
     pub budget: bool,
-    /// The driver quit: they go on once somebody resumes the run.
-    pub resume: bool,
+    /// Those the quit of the driver cut off: they go on once somebody resumes the run. A run
+    /// can have both kinds at once.
+    pub resume: Vec<String>,
 }
 
 type Waits = HashMap<PathBuf, (Stamp, Option<PersonWait>)>;
@@ -41,6 +43,8 @@ fn waits_for_person(run: &Run, task: &Task) -> bool {
     task.waits_for_person() || held || conflict || task.waits_for_budget()
 }
 
+/// What the run waits for, of both kinds. Whether a resume is due is not in the log: see
+/// [`Store::left_by_a_quit`].
 fn wait_of(run: &Run) -> Option<PersonWait> {
     if run.state != RunState::Running {
         return None;
@@ -50,22 +54,22 @@ fn wait_of(run: &Run) -> Option<PersonWait> {
         .iter()
         .filter(|task| waits_for_person(run, task))
         .collect();
-    (!waiting.is_empty()).then(|| PersonWait {
+    let wait = PersonWait {
         run_id: run.meta.id.clone(),
         repo: run.meta.repo.clone(),
         budget: waiting.iter().any(|task| task.waits_for_budget()),
-        resume: false,
+        resume: resume_of(run),
         tasks: waiting.iter().map(|task| task.id.clone()).collect(),
-    })
+    };
+    (!wait.tasks.is_empty() || !wait.resume.is_empty()).then_some(wait)
 }
 
 /// The tasks a resume would carry on: cut off, or ready for a driver that is not there.
-fn resume_of(run: &Run) -> Option<PersonWait> {
-    if run.state != RunState::Running || run.read_only {
-        return None;
+fn resume_of(run: &Run) -> Vec<String> {
+    if run.read_only {
+        return Vec::new();
     }
-    let left: Vec<String> = run
-        .tasks
+    run.tasks
         .iter()
         .filter(|task| {
             !task.state.is_terminal()
@@ -76,14 +80,7 @@ fn resume_of(run: &Run) -> Option<PersonWait> {
                         && !waits_for_person(run, task)))
         })
         .map(|task| task.id.clone())
-        .collect();
-    (!left.is_empty()).then(|| PersonWait {
-        run_id: run.meta.id.clone(),
-        repo: run.meta.repo.clone(),
-        budget: false,
-        resume: true,
-        tasks: left,
-    })
+        .collect()
 }
 
 impl Store {
@@ -111,9 +108,7 @@ impl Store {
             };
             let stamp = Stamp::of(&meta);
             if known.get(&path).is_none_or(|(seen, _)| *seen != stamp) {
-                // What a resume would carry on is kept too: whether one is due is asked below.
-                let both = |run: &Run| wait_of(run).or_else(|| resume_of(run));
-                let wait = match self.inspect_run(&id, both) {
+                let wait = match self.inspect_run(&id, wait_of) {
                     Ok(wait) => wait,
                     // Unusable until it changes.
                     Err(OrchestrationError::Corrupt(_) | OrchestrationError::Full(_)) => None,
@@ -121,11 +116,15 @@ impl Store {
                 };
                 known.insert(path.clone(), (stamp, wait));
             }
-            let wait = known.get(&path).and_then(|(_, wait)| wait.as_ref());
-            found.extend(
-                wait.filter(|wait| !wait.resume || self.left_by_a_quit(&id))
-                    .cloned(),
-            );
+            let Some(mut wait) = known.get(&path).and_then(|(_, wait)| wait.clone()) else {
+                continue;
+            };
+            if !wait.resume.is_empty() && !self.left_by_a_quit(&id) {
+                wait.resume.clear();
+            }
+            if !wait.tasks.is_empty() || !wait.resume.is_empty() {
+                found.push(wait);
+            }
         }
         found
     }
