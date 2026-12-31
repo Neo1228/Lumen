@@ -44,7 +44,7 @@ pub use runtime::{
     Announcement, Cx, DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter,
     Env, FOCUS_REQUEST_FRAMES, Flash, FlashStop, MOTION_STEP_MAX, Runtime, SCROLL_LINE_PX,
     SCROLLBAR_IDLE, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS,
-    SWEEP_LAYERS, ScrollKey, Transition, ViewFn, loop_phase, transitions,
+    SWEEP_LAYERS, ScrollKey, Transition, ViewFn, contrast_ratio, loop_phase, transitions,
 };
 pub use scene::{
     CollapseRange, EnterRange, FlashRange, HitInfo, HitTarget, IconPrimitive, ImagePrimitive,

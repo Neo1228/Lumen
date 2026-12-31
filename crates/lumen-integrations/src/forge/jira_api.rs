@@ -393,19 +393,6 @@ impl JiraClient {
         )?)
         .map(|_| ())
     }
-
-    /// Replace the description with Markdown text.
-    ///
-    /// # Errors
-    /// The request failed.
-    pub fn set_description(&self, key: &str, markdown: &str) -> Result<(), IntegrationsError> {
-        self.checked(self.send(
-            "PUT",
-            &self.rest(&format!("/issue/{}", enc(key))),
-            &json!({"fields": {"description": self.body_value(markdown)}}),
-        )?)
-        .map(|_| ())
-    }
 }
 
 fn jira_detail(body: &str) -> String {

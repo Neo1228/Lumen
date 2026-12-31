@@ -7,7 +7,8 @@
 //! into the closure (such as a language server child process) are dropped
 //! on the worker thread, so cancelling or quitting never waits for them.
 
-#[cfg(any(test, feature = "test-support"))]
+use std::any::Any;
+use std::marker::PhantomData;
 use std::panic::Location;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -153,9 +154,44 @@ pub fn join_within<T>(handle: JoinHandle<T>, limit: Duration) -> Option<T> {
     handle.join().ok()
 }
 
+/// A result on its way from the worker to the thread that polls.
+type Payload = Box<dyn Any + Send>;
+
 #[derive(Debug)]
 pub struct Job<T> {
-    rx: Receiver<T>,
+    rx: Receiver<Payload>,
+    result: PhantomData<fn() -> T>,
+}
+
+/// Start the worker thread. Not generic, so the channel and the thread are compiled once: a copy
+/// for each result type was about a sixth of the code `lumen-state` handed to LLVM.
+fn start(
+    work: Box<dyn FnOnce() -> Payload + Send>,
+    from: &'static Location<'static>,
+) -> Receiver<Payload> {
+    let (tx, rx) = mpsc::channel();
+    STARTED.fetch_add(1, Ordering::Relaxed);
+    #[cfg(any(test, feature = "test-support"))]
+    let running = Running::new(from);
+    // Only a build for tests records where a job was started.
+    #[cfg(not(any(test, feature = "test-support")))]
+    let _ = from;
+    thread::spawn(move || {
+        #[cfg(any(test, feature = "test-support"))]
+        let _running = running;
+        let delay = WORKER_START_DELAY_MICROS.load(Ordering::Relaxed);
+        if delay > 0 {
+            thread::sleep(Duration::from_micros(delay));
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        while HELD.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        // A closed receiver means the job was cancelled; the value drops here.
+        let _ = tx.send(work());
+        notify_completion();
+    });
+    rx
 }
 
 #[derive(Debug)]
@@ -169,31 +205,22 @@ pub enum JobPoll<T> {
 impl<T: Send + 'static> Job<T> {
     #[track_caller]
     pub fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
-        let (tx, rx) = mpsc::channel();
-        STARTED.fetch_add(1, Ordering::Relaxed);
-        #[cfg(any(test, feature = "test-support"))]
-        let running = Running::new(Location::caller());
-        thread::spawn(move || {
-            #[cfg(any(test, feature = "test-support"))]
-            let _running = running;
-            let delay = WORKER_START_DELAY_MICROS.load(Ordering::Relaxed);
-            if delay > 0 {
-                thread::sleep(Duration::from_micros(delay));
-            }
-            #[cfg(any(test, feature = "test-support"))]
-            while HELD.load(Ordering::SeqCst) {
-                thread::sleep(Duration::from_millis(1));
-            }
-            // A closed receiver means the job was cancelled; the value drops here.
-            let _ = tx.send(work());
-            notify_completion();
-        });
-        Self { rx }
+        Self {
+            rx: start(
+                Box::new(move || Box::new(work()) as Payload),
+                Location::caller(),
+            ),
+            result: PhantomData,
+        }
     }
 
     pub fn poll(&self) -> JobPoll<T> {
         match self.rx.try_recv() {
-            Ok(value) => JobPoll::Done(value),
+            // `spawn` alone fills the channel, so the payload is always a `T`.
+            Ok(value) => match value.downcast() {
+                Ok(value) => JobPoll::Done(*value),
+                Err(_) => JobPoll::Lost,
+            },
             Err(TryRecvError::Empty) => JobPoll::Pending,
             Err(TryRecvError::Disconnected) => JobPoll::Lost,
         }

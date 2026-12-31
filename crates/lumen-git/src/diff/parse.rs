@@ -33,10 +33,7 @@ fn hunk_starts(header: &str) -> Option<(u32, u32)> {
 pub fn parse_diff(mut raw: String) -> ParsedDiff {
     let mut truncated = false;
     if raw.len() > MAX_DIFF_BYTES {
-        let mut cut = MAX_DIFF_BYTES;
-        while !raw.is_char_boundary(cut) {
-            cut -= 1;
-        }
+        let mut cut = raw.floor_char_boundary(MAX_DIFF_BYTES);
         // Keep whole lines.
         if let Some(newline) = raw[..cut].rfind('\n') {
             cut = newline + 1;

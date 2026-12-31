@@ -95,12 +95,12 @@ fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, IntegrationsError> {
     } else {
         (host, port)
             .to_socket_addrs()
-            .ctx(format_args!("failed to resolve websocket host {host}"))?
+            .ctx(format_args!("failed to resolve CDP websocket host {host}"))?
             .next()
-            .ok_or_else(|| format!("websocket host {host} resolved to no address"))?
+            .ok_or_else(|| format!("CDP websocket host {host} resolved to no address"))?
     };
     let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
-        .ctx(format_args!("failed to connect websocket to {addr}"))?;
+        .ctx(format_args!("failed to connect to CDP websocket at {addr}"))?;
     let _ = stream.set_nodelay(true);
     stream
         .set_read_timeout(Some(READ_TIMEOUT))
@@ -125,7 +125,10 @@ fn tunnel(proxy: &Proxy, host: &str, port: u16) -> Result<Socket, IntegrationsEr
             socks5(proxy, &mut socket, host, port)?;
             Ok(socket)
         }
-        other => Err(format!("websockets cannot use a {other:?} proxy").into()),
+        other => {
+            let kind = format!("{other:?}").to_ascii_lowercase();
+            Err(format!("websockets cannot use a {kind} proxy").into())
+        }
     }
 }
 
@@ -151,7 +154,7 @@ fn connect_request(
     socket
         .write_all(request.as_bytes())
         .and_then(|()| socket.flush())
-        .ctx("failed to ask the proxy for a tunnel")?;
+        .map_err(|err| format!("failed to ask the proxy for a tunnel: {err}"))?;
     let head = read_http_head(&mut socket, MAX_HANDSHAKE_BYTES)?;
     let status = head.lines().next().unwrap_or_default();
     let accepted = status
@@ -171,28 +174,28 @@ fn socks5(
     host: &str,
     port: u16,
 ) -> Result<(), IntegrationsError> {
-    const FAILED: &str = "SOCKS5 proxy handshake failed";
+    let failed = |err: &dyn std::fmt::Display| format!("SOCKS5 proxy handshake failed: {err}");
     let user = proxy.username();
     let methods: &[u8] = if user.is_some() {
         &[5, 2, 0, 2]
     } else {
         &[5, 1, 0]
     };
-    socket.write_all(methods).ctx(FAILED)?;
+    socket.write_all(methods).map_err(|err| failed(&err))?;
     let mut chosen = [0u8; 2];
-    socket.read_exact(&mut chosen).ctx(FAILED)?;
+    socket.read_exact(&mut chosen).map_err(|err| failed(&err))?;
     match (chosen[1], user) {
         (0, _) => {}
         (2, Some(user)) => {
             let password = proxy.password().unwrap_or_default();
             let mut request = vec![1];
             for field in [user, password] {
-                request.push(u8::try_from(field.len()).ctx(FAILED)?);
+                request.push(u8::try_from(field.len()).map_err(|err| failed(&err))?);
                 request.extend_from_slice(field.as_bytes());
             }
-            socket.write_all(&request).ctx(FAILED)?;
+            socket.write_all(&request).map_err(|err| failed(&err))?;
             let mut answer = [0u8; 2];
-            socket.read_exact(&mut answer).ctx(FAILED)?;
+            socket.read_exact(&mut answer).map_err(|err| failed(&err))?;
             if answer[1] != 0 {
                 return Err("the SOCKS5 proxy refused the username or password".into());
             }
@@ -211,14 +214,14 @@ fn socks5(
         }
         Err(_) => {
             request.push(3);
-            request.push(u8::try_from(host.len()).ctx(FAILED)?);
+            request.push(u8::try_from(host.len()).map_err(|err| failed(&err))?);
             request.extend_from_slice(host.as_bytes());
         }
     }
     request.extend_from_slice(&port.to_be_bytes());
-    socket.write_all(&request).ctx(FAILED)?;
+    socket.write_all(&request).map_err(|err| failed(&err))?;
     let mut reply = [0u8; 4];
-    socket.read_exact(&mut reply).ctx(FAILED)?;
+    socket.read_exact(&mut reply).map_err(|err| failed(&err))?;
     if reply[1] != 0 {
         return Err(format!(
             "the SOCKS5 proxy refused the connection (code {})",
@@ -231,12 +234,14 @@ fn socks5(
         4 => 16,
         _ => {
             let mut length = [0u8; 1];
-            socket.read_exact(&mut length).ctx(FAILED)?;
+            socket.read_exact(&mut length).map_err(|err| failed(&err))?;
             usize::from(length[0])
         }
     };
     // The bound address and port are of no use here; they must be read all the same.
-    socket.read_exact(&mut vec![0u8; address + 2]).ctx(FAILED)?;
+    socket
+        .read_exact(&mut vec![0u8; address + 2])
+        .map_err(|err| failed(&err))?;
     Ok(())
 }
 

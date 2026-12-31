@@ -39,10 +39,10 @@ mod x11;
 mod tests;
 
 pub use action::{Button, ComputerAction, KeyChord, Modifiers, Region, TargetOs, blocked_shortcut};
-pub use backend::{Computer, ComputerOutput, HelperStatus, PermissionReport};
+pub use backend::{Computer, ComputerOutput};
 pub use policy::{
     MACOS_ACCESSIBILITY_LINK, MACOS_SCREEN_RECORDING_LINK, Mapping, PermissionStep, PngSize,
-    SCREENSHOT_SECRET_WARNING, permission_steps, png_size, reset_command,
+    SCREENSHOT_SECRET_WARNING, permission_steps, png_size,
 };
 /// Make `chord` engage the kill switch from any application.
 pub fn watch_kill_chord(chord: &str, kill_file: &std::path::Path) -> Result<(), String> {

@@ -7,7 +7,7 @@ pub(super) const AUTOMATION_JOB: JobSlot = slot(
     &["AutomationState.automation_job"],
     &["poll_automation_job", "poll_automation_precheck"],
     Some(automation_pending),
-    poll_automation_job,
+    State::poll_automation_job,
     true,
 );
 
@@ -25,7 +25,7 @@ pub(super) const AGENTS: JobSlot = slot(
     &["AgentRun.rx"],
     &["poll_agents"],
     None,
-    poll_agents,
+    State::poll_agents,
     false,
 );
 
@@ -48,8 +48,8 @@ pub(super) const AGENT_LAUNCH: JobSlot = slot(
         "poll_command_run",
         "poll_agent_registry",
     ],
-    Some(agent_launch_pending),
-    poll_agent_launch,
+    Some(State::agent_launch_pending),
+    State::poll_agent_launch,
     true,
 );
 
@@ -57,7 +57,7 @@ pub(super) const AGENT_LIMITS: JobSlot = slot(
     "agent_limits",
     &["AgentHistoryState.limits_job"],
     &[],
-    Some(limits_pending),
+    Some(State::agent_limits_refreshing),
     State::agent_limits_tick,
     false,
 );
@@ -66,8 +66,8 @@ pub(super) const AGENT_HISTORY: JobSlot = slot(
     "agent_history",
     &["AgentHistoryState.scan", "AgentHistoryState.search"],
     &["poll_agent_history"],
-    Some(history_pending),
-    poll_agent_history,
+    Some(State::agent_history_busy),
+    State::poll_agent_history,
     true,
 );
 
@@ -75,8 +75,8 @@ pub(super) const ORCHESTRATION_RUNS: JobSlot = slot(
     "orchestration_runs",
     &["ResultsUi.preview_job"],
     &["poll_orchestration"],
-    Some(orchestration_pending),
-    poll_orchestration,
+    Some(State::orchestration_pending),
+    State::poll_orchestration,
     false,
 );
 
@@ -85,13 +85,9 @@ pub(super) const AGENT_STATUS: JobSlot = slot(
     &["AgentStatusTracker.presence_job"],
     &["poll_screen"],
     None,
-    agent_status_tick,
+    State::agent_status_tick,
     false,
 );
-
-fn poll_automation_job(state: &mut State) -> bool {
-    state.poll_automation_job()
-}
 
 fn automation_pending(state: &State) -> bool {
     state.automation.automation_job.is_some() || !state.automation.automation_inflight.is_empty()
@@ -99,40 +95,4 @@ fn automation_pending(state: &State) -> bool {
 
 fn poll_automations(state: &mut State) -> bool {
     !state.host.scene_fixed && state.host.external.enabled && state.poll_automations()
-}
-
-fn poll_agents(state: &mut State) -> bool {
-    state.poll_agents()
-}
-
-fn poll_agent_launch(state: &mut State) -> bool {
-    state.poll_agent_launch()
-}
-
-fn agent_launch_pending(state: &State) -> bool {
-    state.agent_launch_pending()
-}
-
-fn limits_pending(state: &State) -> bool {
-    state.agent_limits_refreshing()
-}
-
-fn history_pending(state: &State) -> bool {
-    state.agent_history_busy()
-}
-
-fn poll_agent_history(state: &mut State) -> bool {
-    state.poll_agent_history()
-}
-
-fn orchestration_pending(state: &State) -> bool {
-    state.orchestration_pending()
-}
-
-fn poll_orchestration(state: &mut State) -> bool {
-    state.poll_orchestration()
-}
-
-fn agent_status_tick(state: &mut State) -> bool {
-    state.agent_status_tick()
 }

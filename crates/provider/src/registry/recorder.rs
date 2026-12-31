@@ -39,12 +39,6 @@ fn shown(root: &Path, path: &Path) -> String {
     }
 }
 
-fn names_secret_file(detail: &str) -> bool {
-    detail
-        .split(|c: char| c.is_whitespace() || "\"'`=<>|;&()".contains(c))
-        .any(|word| lumen_common::secret_paths::is_secret_path(Path::new(word)))
-}
-
 struct Turn<'a> {
     ledger: Option<PathBuf>,
     model: &'a str,
@@ -115,7 +109,7 @@ impl Turn<'_> {
             .running
             .remove(&key)
             .unwrap_or_else(|| tool.detail.clone());
-        let output = if names_secret_file(&detail) {
+        let output = if record::names_secret_file(&detail) {
             "[hidden]".to_owned()
         } else {
             record::clean(&tool.result, OUTPUT_CHARS)
@@ -265,15 +259,6 @@ fn noted(hook: ApprovalHook, ledger: PathBuf) -> ApprovalHook {
     })
 }
 
-/// The digest the app finds a reply's claims by (FNV-1a of its text).
-fn digest(text: &str) -> u64 {
-    text.trim()
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
-}
-
 impl ProviderRegistry {
     /// [`Self::send`], recording the turn as `recording` asks. Without a data folder this is
     /// exactly `send`.
@@ -351,7 +336,9 @@ impl ProviderRegistry {
             }
         }
         let ok = turn.ok && result.is_ok();
-        turn.write(json!({ "kind": "reply", "ok": ok, "digest": digest(&turn.reply) }));
+        turn.write(
+            json!({ "kind": "reply", "ok": ok, "digest": record::reply_digest(&turn.reply) }),
+        );
         let mut done = turn.record;
         if recording.restore_point && !turn.files.is_empty() {
             done.restore_point =

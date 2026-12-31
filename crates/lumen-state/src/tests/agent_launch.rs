@@ -556,8 +556,10 @@ fn an_agent_preset_is_saved_from_the_editor_and_survives_a_restart() {
     state.quick_editor_new();
     state.quick_editor_toggle_agent();
     state.quick_editor_set(QuickEditorField::Command, "Review the diff");
-    state.quick_editor_next_model();
-    state.quick_editor_next_permission();
+    let model = state.quick_editor_model_options()[1].clone();
+    state.quick_editor_set_model(&model);
+    let permission = state.quick_editor_permission_options()[1];
+    state.quick_editor_set_permission(permission);
     state.quick_editor_submit();
     let saved = State::new_with_data_dir(dir.join("data"))
         .quick_commands()

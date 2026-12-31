@@ -173,6 +173,7 @@ impl State {
 
     /// Press on transcript text: start a drag selection. Returns false (and clears any selection)
     /// when the press is not on selectable text.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn selection_pointer_down(&mut self, x: f32, y: f32) -> bool {
         self.selection_pointer_down_ext(x, y, false, 1)
     }
@@ -316,6 +317,7 @@ impl State {
     }
 
     /// Select the whole transcript of the active session.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn chat_select_all(&mut self) {
         let Some(session) = self.active_session() else {
             return;

@@ -157,6 +157,7 @@ impl State {
         self.fleet.orchestration.start.open = false;
     }
 
+    #[cfg(test)]
     pub fn orchestration_set_goal(&mut self, text: &str) {
         self.fleet.orchestration.start.goal.set_text(text);
     }

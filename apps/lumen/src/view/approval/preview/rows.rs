@@ -45,15 +45,8 @@ pub(super) fn preview_header(
         .gap(SPACE_SM)
         .child(shield_icon(dim(), ICON_MD))
         .child(
-            sized_label(
-                header_title,
-                FS_BODY,
-                fg_body(),
-                20.0,
-                FontWeight::Medium,
-                true,
-            )
-            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+            sized_label(header_title, FS_BODY, fg_body(), 20.0, FontWeight::Medium)
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
         .child(if has_layout { layout_button } else { row() })
         .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))

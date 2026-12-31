@@ -110,10 +110,7 @@ fn diff_text(files: &[lumen_integrations::forge::PrFile]) -> String {
             file.patch.trim_end()
         );
         if out.len() + chunk.len() > MAX_DIFF_BYTES {
-            let mut room = MAX_DIFF_BYTES.saturating_sub(out.len());
-            while room > 0 && !chunk.is_char_boundary(room) {
-                room -= 1;
-            }
+            let room = chunk.floor_char_boundary(MAX_DIFF_BYTES.saturating_sub(out.len()));
             out.push_str(&chunk[..room]);
             break;
         }

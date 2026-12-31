@@ -435,12 +435,7 @@ impl EditorState {
         self.history.clear();
         self.dirty = false;
         self.conflict = false;
-        if self.cursor > self.text.len() {
-            self.cursor = self.text.len();
-        }
-        while self.cursor > 0 && !self.text.is_char_boundary(self.cursor) {
-            self.cursor -= 1;
-        }
+        self.cursor = self.text.floor_char_boundary(self.cursor);
         Ok(())
     }
 
@@ -449,12 +444,7 @@ impl EditorState {
     }
 
     fn clamp_cursor(&mut self) {
-        if self.cursor > self.text.len() {
-            self.cursor = self.text.len();
-        }
-        while self.cursor > 0 && !self.text.is_char_boundary(self.cursor) {
-            self.cursor -= 1;
-        }
+        self.cursor = self.text.floor_char_boundary(self.cursor);
     }
 }
 

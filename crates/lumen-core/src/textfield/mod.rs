@@ -3,8 +3,8 @@
 //! A [`TextField`] owns a string, a caret, an optional selection anchor, an IME preedit slot, a
 //! sticky column for vertical moves and an undo stack. Offsets are byte offsets that always rest
 //! on grapheme-cluster boundaries (ZWJ emoji, Hangul jamo, combining marks and CRLF are one step);
-//! `caret_index`/`set_caret_index` speak grapheme indices. Nothing here touches the clipboard,
-//! the clock or a font: `cut`/`copy` return the text, `insert` takes pasted text, and visual
+//! `caret_index` is a grapheme index. Nothing here touches the clipboard, the clock
+//! or a font: `cut`/`copy` return the text, `insert` takes pasted text, and visual
 //! (wrapped) geometry lives in [`wrap`], which takes a measure closure.
 //!
 //! Hosts that keep their text elsewhere (`State::draft`, an editor buffer) lend it with

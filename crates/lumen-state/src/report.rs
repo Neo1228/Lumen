@@ -36,19 +36,6 @@ impl State {
         })
     }
 
-    /// `lumen status`: the one-line summary.
-    pub fn status_line(&self) -> String {
-        format!(
-            "{} · {} · {} · {} · {} tok · ${:.3}",
-            self.models.provider,
-            self.model_label(),
-            self.cwd_display(),
-            lumen_provider::count_noun(self.chats.sessions.len(), "session", "sessions"),
-            self.chats.total_tokens,
-            self.chats.total_cost
-        )
-    }
-
     /// `lumen ask --json`: the reply `text` plus status, usage and the session it landed in.
     pub fn ask_result_json(&self, text: &str, error: bool) -> Value {
         json!({

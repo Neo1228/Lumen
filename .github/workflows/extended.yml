@@ -331,9 +331,9 @@ jobs:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: render-smoke-${{ matrix.os }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
+          # The dependencies that the test build on main left (tests.yml).
+          shared-key: ${{ runner.os == 'Windows' && 'windows-test' || 'linux-nextest' }}
+          save-if: false
       - run: cargo build --locked -p lumen
       - name: Render smoke
         run: scripts/ci/render_smoke.sh

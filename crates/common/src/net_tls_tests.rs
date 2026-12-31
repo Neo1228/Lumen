@@ -359,7 +359,7 @@ fn ssl_cert_file_names_the_trusted_roots() -> Result<(), String> {
         return get(&agent(config), url).map_err(|err| err.to_string());
     }
     let server = serve_once()?;
-    let dir = crate::testutil::temp_dir("tls-roots");
+    let dir = temp_dir("tls-roots");
     let roots = dir.join("roots.pem");
     std::fs::write(&roots, &server.root_pem).map_err(|err| err.to_string())?;
     let this_test = std::env::current_exe().map_err(|err| err.to_string())?;

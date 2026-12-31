@@ -91,6 +91,7 @@ impl TerminalSession {
     }
 
     /// The viewed screen as cells, without overlays.
+    #[cfg(test)]
     pub fn screen_cells(&self) -> Vec<Vec<TerminalCell>> {
         self.snapshot(&Overlay::default())
             .cells

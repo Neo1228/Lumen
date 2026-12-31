@@ -199,6 +199,7 @@ impl State {
     }
 
     /// What the running reply of the `chat-working` scene has cost; 0 for no known price.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn scene_set_reply_cost(&mut self, cost_usd: f64) {
         if let Some(reply) = self
             .active_session_mut()

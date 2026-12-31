@@ -66,10 +66,7 @@ pub fn parse_hover(result: &Value) -> Option<String> {
     let text = lines.join("\n").trim().to_owned();
     (!text.is_empty()).then(|| {
         if text.len() > MAX_HOVER_TEXT_BYTES {
-            let mut cut = MAX_HOVER_TEXT_BYTES;
-            while !text.is_char_boundary(cut) {
-                cut -= 1;
-            }
+            let cut = text.floor_char_boundary(MAX_HOVER_TEXT_BYTES);
             format!("{}…", &text[..cut])
         } else {
             text

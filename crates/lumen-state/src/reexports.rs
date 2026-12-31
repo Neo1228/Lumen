@@ -151,7 +151,7 @@ pub use crate::editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub use crate::emulator_screen::{EmulatorScreen, ScreenFrame};
 pub use crate::evidence::{CheckKind, Claim, EvidenceItem, EvidenceRecord, Verdict};
 pub use crate::extents::ScrollRegion;
-pub use crate::files::{FileInlineView, FileTreeEntry, InlineMode, OpenInApp, SelectMode};
+pub use crate::files::{FileInlineView, FileTreeEntry, InlineMode, SelectMode};
 pub use crate::forge_pages::{
     CheckLog, ChecksPanel, PrDiff, PrDraft, PrDraftTarget, PrEditField, PrEditScope, PrEditor,
     PrFileView, PrFilesState, PrLifecycle, PrLoad, PrPage, PrTab, ProjectCellEdit,

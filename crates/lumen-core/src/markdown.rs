@@ -7,7 +7,7 @@ mod inline;
 mod tests;
 
 pub use blocks::{closed_bytes, parse_blocks};
-pub use inline::{inline_spans, link_at, link_from};
+pub use inline::{inline_spans, link_from};
 
 /// One line of a list: how deep it sits and how it is marked.
 #[derive(Clone, Debug, PartialEq, Eq)]

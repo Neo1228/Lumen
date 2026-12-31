@@ -39,8 +39,10 @@ STEERING = (
     "scripts/ci/failure_report.py",
     "scripts/ci/host_guard.sh",
     "scripts/ci/junit_reports.py",
+    "scripts/ci/slices.py",
     "scripts/ci/stress_changed.py",
     "scripts/ci/test_plan.py",
+    "scripts/ci/test_seconds.json",
     "scripts/ci/test_time.py",
 )
 

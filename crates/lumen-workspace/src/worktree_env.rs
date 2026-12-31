@@ -106,11 +106,7 @@ pub fn port_block(data_dir: &Path, worktree: &Path) -> u16 {
     }
     blocks.retain(|path, _| Path::new(path).is_dir());
     // FNV-1a: the same path prefers the same block even after the store is lost.
-    let hash = wanted
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
+    let hash = lumen_core::hash::fnv1a64(wanted.as_bytes());
     let preferred = u16::try_from(hash % u64::from(BLOCKS)).unwrap_or(0);
     let port = (0..BLOCKS)
         .map(|step| FIRST_PORT + (preferred + step) % BLOCKS * PORT_BLOCK)

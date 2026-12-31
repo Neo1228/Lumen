@@ -547,6 +547,7 @@ impl State {
         updates
     }
 
+    #[cfg(test)]
     pub fn skills_freshness_for(&self, path: &str) -> SkillFreshness {
         self.pages
             .skills
@@ -556,6 +557,7 @@ impl State {
             .unwrap_or(SkillFreshness::Local)
     }
 
+    #[cfg(test)]
     pub fn skills_is_installed(&self, path: &str) -> bool {
         self.pages
             .skills

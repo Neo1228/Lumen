@@ -126,10 +126,6 @@ impl AutomationField {
     pub fn from_slug(slug: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|field| field.slug() == slug)
     }
-
-    pub const fn multi(self) -> bool {
-        matches!(self, Self::Prompt)
-    }
 }
 
 /// Draft inside the open editor dialog.

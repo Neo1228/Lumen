@@ -5,7 +5,7 @@ use crate::view::theme::SPACE_2XL;
 use crate::view::theme::edges;
 use crate::view::widgets::{ScrollThumb, scroll_thumb, thumb_len};
 
-pub(super) fn page_column(_state: &State, main_w: f32, height: f32) -> (El, f32) {
+pub(super) fn page_column(main_w: f32, height: f32) -> (El, f32) {
     let horizontal_pad = if main_w < 380.0 {
         16.0
     } else if main_w < 480.0 {

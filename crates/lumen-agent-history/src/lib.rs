@@ -32,7 +32,7 @@ pub use ratelimit::{
     fetch_codex_limits, keychain_password, read_claude_credentials, read_claude_login,
     read_codex_credentials, read_codex_login,
 };
-pub use resume::{ResumeRecipe, fork_recipe, resume_recipe};
+pub use resume::{ResumeRecipe, resume_recipe};
 pub use scanners::{scan, scan_source};
 pub use transcript::{ImportedSession, load_transcript, transcript_text};
 pub use usage::{

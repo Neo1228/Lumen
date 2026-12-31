@@ -253,6 +253,7 @@ impl State {
         &self.fleet.agent_history.sessions
     }
 
+    #[cfg(test)]
     pub fn agent_history_hits(&self) -> &[SearchHit] {
         &self.fleet.agent_history.hits
     }

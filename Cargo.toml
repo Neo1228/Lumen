@@ -19,8 +19,9 @@ redundant_lifetimes = "warn"
 unit_bindings = "warn"
 unused_macro_rules = "warn"
 unexpected_cfgs = "warn"
-# `unreachable_pub` is on per crate (`#![warn(unreachable_pub)]` in each lib.rs). Deferred, enable
-# once the warnings are fixed per crate: unused_qualifications, rust_2018_idioms.
+# On per crate, by `#![warn(...)]` in its root: `unreachable_pub` (all but `lumen-i18n`),
+# `unused_qualifications` and `rust_2018_idioms` (also not in `lumen-agent-history`,
+# `lumen-agent-status` and `lumen-agents`).
 
 [workspace.lints.clippy]
 # Promoted 2026-12-30 after fixing every hit (counts in the PR); keep them at zero.
@@ -147,7 +148,6 @@ tree-sitter-rust = "0.24"
 tree-sitter-typescript = "0.23"
 tree-sitter-python = "0.25"
 tree-sitter-go = "0.25"
-# Comment- and order-preserving edits of agent CLI TOML configs (folder trust); `lumen-agents`.
 keepawake = "0.6.1"
 portable-pty = "0.9.0"
 # In-process microphone capture for dictation (CoreAudio, WASAPI, ALSA).
@@ -163,6 +163,7 @@ rand = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util"] }
 # aws-lc-rs as the one crypto library (rustls builds it); the rest are russh's defaults.
 russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1"] }
+# Comment- and order-preserving edits of agent CLI TOML configs (folder trust); `lumen-agents`.
 toml_edit = "0.25.22"
 
 # Dependencies (wgpu, cosmic-text, png, ...) dominate debug runtime; optimise them while keeping
