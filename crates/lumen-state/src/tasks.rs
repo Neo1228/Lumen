@@ -57,6 +57,7 @@ pub(crate) struct Task {
 
 impl State {
     /// Run `work` on a worker thread, then `done` on the UI thread with its result.
+    #[track_caller]
     pub(crate) fn spawn_task<T: Send + 'static>(
         &mut self,
         label: impl Into<String>,
