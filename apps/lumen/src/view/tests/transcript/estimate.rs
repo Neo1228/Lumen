@@ -244,7 +244,7 @@ fn estimates_follow_a_message_that_changes_when_details_open() {
 
 /// The repository's own Markdown (README and docs, English and Korean, with tables, code, lists)
 /// cut at `## ` headings: assistant messages of text nobody wrote for this test, and every
-/// fifth one cut down to a user-sized first paragraph. A copy (documents separated by a form
+/// fifth one cut down to a user-sized first paragraph. A copy of a few (separated by a form
 /// feed), so that editing a document neither changes this test nor empties it.
 fn docs_corpus() -> Vec<(Kind, Msg)> {
     let mut out = Vec::new();
