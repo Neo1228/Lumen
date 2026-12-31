@@ -151,6 +151,7 @@ impl Orchestrator {
 
     /// Quitting: the dispatch stays as recorded, for a resume to start it again.
     fn leave_recorded(&self, report: Finished, ticket: Ticket) {
+        ticket.reporting();
         let ticket = Some(ticket);
         let _ = self.tx.send(Report::Agent(Finished { ticket, ..report }));
     }

@@ -87,16 +87,14 @@ fn resume_of(run: &Run) -> Option<PersonWait> {
 }
 
 impl Store {
-    /// The run `run_id` if its driver quit and nobody has driven it since, with work left that
-    /// waits for nothing else.
-    fn resume_wait(&self, run_id: &str) -> Option<PersonWait> {
-        if !self.quit_marked(run_id) || self.driver_held(run_id) {
-            return None;
-        }
-        self.inspect_run(run_id, resume_of).ok().flatten()
+    /// Whether the driver of the run quit on purpose and nobody has driven it since. Asked on
+    /// every look: neither changes the log.
+    fn left_by_a_quit(&self, run_id: &str) -> bool {
+        self.quit_marked(run_id) && !self.driver_held(run_id)
     }
 
-    /// The unfinished runs that wait for a person, newest first. Cheap to ask often.
+    /// The unfinished runs that wait for a person, newest first: for an answer, or to be
+    /// resumed after their driver quit. Cheap to ask often.
     #[must_use]
     pub fn person_waits(&self) -> Vec<PersonWait> {
         let Ok(ids) = self.list_run_ids() else {
@@ -113,7 +111,9 @@ impl Store {
             };
             let stamp = Stamp::of(&meta);
             if known.get(&path).is_none_or(|(seen, _)| *seen != stamp) {
-                let wait = match self.inspect_run(&id, wait_of) {
+                // What a resume would carry on is kept too: whether one is due is asked below.
+                let both = |run: &Run| wait_of(run).or_else(|| resume_of(run));
+                let wait = match self.inspect_run(&id, both) {
                     Ok(wait) => wait,
                     // Unusable until it changes.
                     Err(OrchestrationError::Corrupt(_) | OrchestrationError::Full(_)) => None,
@@ -121,8 +121,11 @@ impl Store {
                 };
                 known.insert(path.clone(), (stamp, wait));
             }
-            let wait = known.get(&path).and_then(|(_, wait)| wait.clone());
-            found.extend(wait.or_else(|| self.resume_wait(&id)));
+            let wait = known.get(&path).and_then(|(_, wait)| wait.as_ref());
+            found.extend(
+                wait.filter(|wait| !wait.resume || self.left_by_a_quit(&id))
+                    .cloned(),
+            );
         }
         found
     }

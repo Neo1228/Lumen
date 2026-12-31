@@ -2573,7 +2573,7 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         es: "La ejecución se detuvo antes de terminar. Reanudar la continúa. Tareas pendientes: {tasks}",
         fr: "L’exécution s’est arrêtée avant la fin. Reprendre la continue. Tâches restantes : {tasks}",
         pt: "A execução parou antes de terminar. Retomar a continua. Tarefas restantes: {tasks}",
-        ru: "Запуск остановился, не завершившись. «Продолжить» возобновит его. Осталось задач: {tasks}",
+        ru: "Запуск остановился, не завершившись. «Продолжить» возобновит его. Оставшиеся задачи: {tasks}",
         tr: "Çalışma bitmeden durdu. Sürdür ile devam eder. Kalan görevler: {tasks}",
         de: "Der Lauf endete vorzeitig. Fortsetzen führt ihn weiter. Offene Aufgaben: {tasks}",
     ),

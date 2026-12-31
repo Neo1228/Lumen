@@ -47,7 +47,7 @@ use self::replay::{CACHE, Replay, Stamp};
 pub(crate) use self::slots::{Slot, Waiter};
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
-/// How long the store's lock is waited for at once, and at most when this process quits.
+/// How long the store's lock is waited for before looking whether this process quits.
 const LOCK_SLICE: Duration = Duration::from_millis(100);
 /// Largest log still replayed, so one written before the cap was enforced can be compacted.
 const MAX_READ_BYTES: u64 = 8 * log::MAX_LOG_BYTES;
@@ -254,7 +254,7 @@ impl Store {
                 Err(err)
                     if err.kind() == std::io::ErrorKind::WouldBlock
                         && Instant::now() < deadline
-                        && !crate::quit::closed(self.data_dir()) => {}
+                        && crate::quit::waits_for_lock(self.data_dir()) => {}
                 locked => break locked,
             }
         };

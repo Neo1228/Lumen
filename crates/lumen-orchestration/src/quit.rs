@@ -9,7 +9,7 @@
 //! No step waits for another process: the mark takes no lock, and whoever waits for the store's
 //! lock gives up once this process quits.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -61,8 +61,9 @@ struct Work {
 #[derive(Default)]
 struct Registry {
     next: u64,
-    /// Data folders nothing starts for any more.
-    closed: HashSet<PathBuf>,
+    /// Data folders nothing starts for any more, with the time until which a write still waits
+    /// for the lock of their store.
+    closed: HashMap<PathBuf, Instant>,
     work: HashMap<u64, Work>,
     /// The runs this process has the driver lock of, with their data folder.
     driven: HashMap<u64, (PathBuf, String)>,
@@ -152,7 +153,7 @@ pub(crate) struct Ticket {
 /// start then.
 pub(crate) fn enter(data_dir: &Path) -> Option<Ticket> {
     let mut held = registry();
-    if held.closed.contains(data_dir) {
+    if held.closed.contains_key(data_dir) {
         return None;
     }
     let id = held.next_id();
@@ -172,7 +173,17 @@ pub(crate) fn enter(data_dir: &Path) -> Option<Ticket> {
 
 /// Whether this process is quitting and starts nothing for `data_dir`.
 pub(crate) fn closed(data_dir: &Path) -> bool {
-    registry().closed.contains(data_dir)
+    registry().closed.contains_key(data_dir)
+}
+
+/// Whether a write may go on waiting for the lock of the store in `data_dir`: not once a quit
+/// has given the dispatches under way their time. Another process may hold the lock for long,
+/// and nothing of a quit waits for that.
+pub(crate) fn waits_for_lock(data_dir: &Path) -> bool {
+    registry()
+        .closed
+        .get(data_dir)
+        .is_none_or(|until| Instant::now() < *until)
 }
 
 impl Ticket {
@@ -232,7 +243,7 @@ impl Ticket {
             let held = registry();
             held.work
                 .get(&self.id)
-                .is_some_and(|work| held.closed.contains(&work.data_dir))
+                .is_some_and(|work| held.closed.contains_key(&work.data_dir))
         };
         if late {
             self.flags.ended.store(true, Ordering::Release);
@@ -288,7 +299,9 @@ pub fn running(data_dir: &Path) -> usize {
 pub fn begin(data_dir: &Path) -> Quit {
     let idle = {
         let mut held = registry();
-        held.closed.insert(data_dir.to_path_buf());
+        held.closed
+            .entry(data_dir.to_path_buf())
+            .or_insert_with(|| Instant::now() + SETTLE);
         held.of(data_dir).next().is_none() && !held.drives_any(data_dir)
     };
     let data_dir = data_dir.to_path_buf();
