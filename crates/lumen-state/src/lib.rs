@@ -25,6 +25,7 @@ mod agent_keys;
 mod agent_launch;
 mod agent_launch_plan;
 mod agent_maintain;
+mod agent_options;
 mod agent_registry;
 mod agent_scenes;
 mod agent_session_list;
@@ -198,6 +199,7 @@ mod tests;
 #[cfg(test)]
 use tests::prelude::*;
 
+pub use agent_options::AgentOptionsLine;
 pub use reexports::*;
 
 pub(crate) use app_state::ScrollGlide;

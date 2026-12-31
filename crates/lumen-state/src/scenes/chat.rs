@@ -69,6 +69,17 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_chat_empty();
         state.set_picker(crate::PickerKind::Models);
     }),
+    ("chat-model-popover-fast", |state| {
+        state.scene_chat_empty();
+        state.scene_agent_options(false);
+        state.set_picker(crate::PickerKind::Models);
+    }),
+    ("light-chat-model-popover-loading", |state| {
+        state.set_theme(false);
+        state.scene_chat_empty();
+        state.scene_agent_options(true);
+        state.set_picker(crate::PickerKind::Models);
+    }),
     ("light-chat-model-popover", |state| {
         state.set_theme(false);
         state.scene_chat_empty();

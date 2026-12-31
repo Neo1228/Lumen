@@ -219,6 +219,7 @@ impl State {
         }
         self.models.model_auto = false;
         self.models.chat_only_picked = provider == "opengateway";
+        self.list_agent_options(provider);
         let Some(spec) = self.models.providers.find(provider, model) else {
             self.status = StatusMessage::error(lumen_i18n::text_args(
                 self.lang(),

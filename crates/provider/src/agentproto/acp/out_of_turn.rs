@@ -46,15 +46,14 @@ fn initialize(wire: &mut Wire) -> Option<AgentCaps> {
     request(wire, 1, "initialize", client_capabilities()).map(|result| parse_caps(&result))
 }
 
-/// The options a new session would start with; nothing for an agent that cannot say.
-pub(super) fn session_options(wire: &mut Wire, caps: &AgentCaps, cwd: &Path) -> Offered {
+/// The options a new session would start with: empty for an agent that cannot say, `None` when
+/// the one that can did not answer.
+pub(super) fn session_options(wire: &mut Wire, caps: &AgentCaps, cwd: &Path) -> Option<Offered> {
     if !caps.options {
-        return Offered::default();
+        return Some(Offered::default());
     }
     let params = json!({"cwd": cwd.to_string_lossy()});
-    request(wire, 2, "session/options", params)
-        .map(|result| offered(&result["configOptions"]))
-        .unwrap_or_default()
+    request(wire, 2, "session/options", params).map(|result| offered(&result["configOptions"]))
 }
 
 /// Rename a stored session in an agent that takes titles.
@@ -69,15 +68,14 @@ pub(super) fn set_title(wire: &mut Wire, caps: &AgentCaps, session_id: &str, tit
         .is_some()
 }
 
-/// Ask `agent` what a session would offer. Blocks while the agent starts.
-fn probe(agent: &AcpAgent, cwd: &Path) -> (Vec<discovery::CliModel>, Option<bool>) {
+/// Ask `agent` what a session would offer; `None` when it could not be asked. Blocks while the
+/// agent starts.
+fn probe(agent: &AcpAgent, cwd: &Path) -> Option<Offered> {
     let _ = std::fs::create_dir_all(cwd);
-    let Some((mut wire, caps)) = connect(agent, cwd) else {
-        return (Vec::new(), None);
-    };
+    let (mut wire, caps) = connect(agent, cwd)?;
     let found = session_options(&mut wire, &caps, cwd);
     wire.kill();
-    (found.models, found.speed)
+    found
 }
 
 /// Send `title` to the agent that holds `session_id`. Blocks while the agent starts.
@@ -91,38 +89,55 @@ fn rename(agent: &AcpAgent, cwd: &Path, session_id: &str, title: &str) -> bool {
 }
 
 impl ProviderRegistry {
-    /// The installed ACP agents that may be started without asking anyone.
-    fn startable_agents(&self) -> impl Iterator<Item = (&str, &AcpAgent)> {
-        let policy = lumen_common::admin_policy::current();
-        self.acp_agents.iter().filter_map(move |resolved| {
-            let agent = resolved.agent.as_ref()?;
-            let allowed = policy.check_provider(&resolved.provider).is_ok()
-                && !pinned::needs_approval(&agent.command);
-            allowed.then_some((resolved.provider.as_str(), agent))
+    /// The installed program of the ACP agent behind `provider`, unless policy forbids it.
+    fn allowed_agent(&self, provider: &str) -> Option<&AcpAgent> {
+        lumen_common::admin_policy::current()
+            .check_provider(provider)
+            .ok()?;
+        self.acp_agents
+            .iter()
+            .find(|resolved| resolved.provider == provider)?
+            .agent
+            .as_ref()
+    }
+
+    /// Whether listing `provider`'s options would start its agent: the cached answer is a day
+    /// old, from another build of the program, or missing.
+    #[must_use]
+    pub fn agent_options_due(&self, provider: &str) -> bool {
+        self.allowed_agent(provider).is_some_and(|agent| {
+            let stamp = discovery::binary_stamp(&agent.command);
+            !discovery::is_fresh(&self.data_dir, provider, &stamp)
         })
     }
 
-    /// Ask the ACP agents whose cached answer is stale what a session would offer. Blocks while
-    /// they start; `true` means discovering again would show something new.
-    pub fn refresh_agent_options(&self) -> bool {
-        let mut changed = false;
-        for (provider, agent) in self.startable_agents() {
-            let stamp = discovery::binary_stamp(&agent.command);
-            if discovery::is_fresh(&self.data_dir, provider, &stamp) {
-                continue;
-            }
-            let (models, speed) = probe(agent, &self.data_dir);
-            changed |= discovery::record_probe(&self.data_dir, provider, stamp, models, speed);
+    /// Start `provider`'s agent and cache what a session would offer. Blocks while it starts.
+    /// `Some(true)` means discovering again would show something new, `None` that the agent
+    /// could not be asked. A program that changed and waits for approval is not started.
+    pub fn list_agent_options(&self, provider: &str) -> Option<bool> {
+        let Some(agent) = self.allowed_agent(provider) else {
+            return Some(false);
+        };
+        if pinned::needs_approval(&agent.command) {
+            return Some(false);
         }
-        changed
+        let stamp = discovery::binary_stamp(&agent.command);
+        let found = probe(agent, &self.data_dir)?;
+        Some(discovery::record_probe(
+            &self.data_dir,
+            provider,
+            stamp,
+            found.models,
+            found.speed,
+        ))
     }
 
     /// Give the agent behind `provider` the new title of its session. Blocks while the agent
     /// starts; `false` when it was not renamed there.
     pub fn rename_agent_session(&self, provider: &str, session_id: &str, title: &str) -> bool {
-        self.startable_agents()
-            .find(|(id, _)| *id == provider)
-            .is_some_and(|(_, agent)| rename(agent, &self.data_dir, session_id, title))
+        self.allowed_agent(provider)
+            .filter(|agent| !pinned::needs_approval(&agent.command))
+            .is_some_and(|agent| rename(agent, &self.data_dir, session_id, title))
     }
 }
 

@@ -137,6 +137,15 @@ pub(super) const MODEL_CATALOG: JobSlot = slot(
     false,
 );
 
+pub(super) const AGENT_OPTIONS: JobSlot = slot(
+    "agent_options",
+    &["AgentOptionsState.jobs"],
+    &["poll_agent_options"],
+    Some(agent_options_pending),
+    agent_options_tick,
+    false,
+);
+
 pub(super) const MCP_AUTH: JobSlot = slot(
     "mcp_auth",
     &["McpAuthState.probe", "McpSignIn.events"],
@@ -233,6 +242,14 @@ fn model_catalog_pending(state: &State) -> bool {
 
 fn model_catalog_tick(state: &mut State) -> bool {
     state.poll_model_catalog()
+}
+
+fn agent_options_pending(state: &State) -> bool {
+    state.agent_options_pending()
+}
+
+fn agent_options_tick(state: &mut State) -> bool {
+    state.poll_agent_options()
 }
 
 fn mcp_auth_pending(state: &State) -> bool {

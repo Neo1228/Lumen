@@ -39,7 +39,7 @@ fn options_are_asked_before_any_session_exists() {
         );
     });
     let caps = initialize(&mut wire).expect("initialize");
-    let found = session_options(&mut wire, &caps, Path::new("/work"));
+    let found = session_options(&mut wire, &caps, Path::new("/work")).expect("answer");
     assert_eq!(found.models[0].id, "model-1");
     assert_eq!(found.speed, Some(false));
 }
@@ -66,7 +66,7 @@ fn neither_method_is_called_without_its_capability() {
         assert!(agent.read().is_none(), "nothing follows");
     });
     let caps = initialize(&mut wire).expect("initialize");
-    let found = session_options(&mut wire, &caps, Path::new("/work"));
+    let found = session_options(&mut wire, &caps, Path::new("/work")).expect("answer");
     assert!(found.models.is_empty());
     assert!(!set_title(&mut wire, &caps, "s1", "Fix login"));
 }

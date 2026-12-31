@@ -19,6 +19,8 @@ mod agent_backend;
 mod agent_history;
 mod agent_launch;
 mod agent_maintain;
+#[cfg(unix)]
+mod agent_options;
 mod agent_protocols;
 mod agent_reach;
 mod agents_approvals;

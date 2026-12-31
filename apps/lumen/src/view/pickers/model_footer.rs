@@ -1,32 +1,40 @@
-//! The model popover's footer: the effort slider and, for an agent that offers a speed option,
-//! the fast switch.
+//! What sits under the model popover's list: the line about an agent's list still loading or
+//! failed, the effort slider and, for an agent with a speed option, the fast switch.
 
+use crate::state::AgentOptionsLine;
 use crate::theme_tokens::{SPACE_MD, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::text_width_px;
-use crate::view::theme::{FS_BODY, RADIUS_XXS, edges, fg_text, wash};
-use crate::view::widgets::{hairline, is_hovered, switch_control};
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_XXS, edges, fg_text, wash, yellow};
+use crate::view::widgets::{fixed_label, hairline, is_hovered, loading_row, switch_control};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
 use lumen_provider::Effort;
 
-const FOOTER_H: f32 = 37.0;
+pub(super) const FOOTER_H: f32 = 37.0;
 /// Slider geometry (`NativeChatEffortSlider`): `h-7` hit area, `h-4` track, `size-5.5` thumb.
 const SLIDER_H: f32 = 28.0;
 const TRACK_H: f32 = 16.0;
 const THUMB: f32 = 22.0;
 const STOP_GAP: f32 = 48.0;
+const LINE_H: f32 = 28.0;
 
 /// The footer's height, its top rules included.
 pub(super) fn height(state: &State, stops: &[Effort]) -> f32 {
     let rows = u8::from(stops.len() > 1) + u8::from(state.fast_switch().is_some());
-    f32::from(rows) * FOOTER_H
+    let line = state.agent_options_line().map_or(0.0, |_| LINE_H);
+    f32::from(rows) * FOOTER_H + line
 }
 
 /// `panel` with a ruled row for each control the selected model has.
 pub(super) fn append(mut panel: El, state: &State, stops: &[Effort], w: f32) -> El {
     let rule = || hairline(t().menu_border, 1.0);
+    if let Some(line) = state.agent_options_line() {
+        panel = panel
+            .child(rule())
+            .child(options_line(&line, w, LINE_H - 1.0));
+    }
     if stops.len() > 1 {
         panel = panel
             .child(rule())
@@ -38,6 +46,24 @@ pub(super) fn append(mut panel: El, state: &State, stops: &[Effort], w: f32) -> 
             .child(fast_footer(state, fast, w, FOOTER_H - 1.0));
     }
     panel
+}
+
+/// One line about the agent's list; what the picker already had stays above it.
+fn options_line(line: &AgentOptionsLine, w: f32, h: f32) -> El {
+    let named = |id, agent: &str| tr_args(id, &[("agent", Arg::Str(agent))]);
+    let line = match line {
+        AgentOptionsLine::Loading(agent) => {
+            return loading_row(&named("ui_polish.agent_models_loading", agent), w, h);
+        }
+        AgentOptionsLine::Failed(agent) => named("ui_polish.agent_models_failed", agent),
+    };
+    let text = fit_text(&line, FS_SMALL, w - 2.0 * SPACE_XL, false);
+    row()
+        .key("agent.options.failed")
+        .size(Size::Fixed(w), Size::Fixed(h))
+        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .align(Align::Center)
+        .child(fixed_label(&text, FS_SMALL, yellow(), 16.0))
 }
 
 /// Label column, then the switch.

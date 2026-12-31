@@ -32,7 +32,7 @@ impl State {
         let data_dir = self.host.data_dir.clone();
         self.models.model_catalog.job = Some(Job::spawn(move || {
             let reported = lumen_provider::save_reported(&data_dir).unwrap_or(false);
-            let asked = registry.refresh_catalog() | registry.refresh_agent_options();
+            let asked = registry.refresh_catalog();
             (reported || asked).then(|| ProviderRegistry::discover_in(&data_dir))
         }));
     }

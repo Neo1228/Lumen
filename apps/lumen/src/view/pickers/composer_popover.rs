@@ -322,12 +322,16 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
     let list = items(state, &models);
     let active = state.picker().index.min(models.len().saturating_sub(1));
     let connected = state.has_connection();
+    let stops = state.effort_stops();
+    let footer_h = model_footer::height(state, &stops);
+    // Rows below the slider's take their room from the list, so the panel stays in the window.
+    let list_max = LIST_MAX_H - (footer_h - model_footer::FOOTER_H).max(0.0);
     let (start, end, rows_h) = if !connected {
         (0, 0, super::rows::CONNECT_EMPTY_H)
     } else if models.is_empty() {
         (0, 0, 56.0)
     } else {
-        window(&list, active, LIST_MAX_H - 2.0 * LIST_PAD)
+        window(&list, active, list_max - 2.0 * LIST_PAD)
     };
     let providers = if connected {
         state.model_providers().len()
@@ -339,9 +343,7 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
     } else {
         0.0
     };
-    let list_h = (rows_h + 2.0 * LIST_PAD).max(rail_need.min(LIST_MAX_H + 8.0));
-    let stops = state.effort_stops();
-    let footer_h = model_footer::height(state, &stops);
+    let list_h = (rows_h + 2.0 * LIST_PAD).max(rail_need.min(list_max + 8.0));
     // Border 1 + search + rule + list + footer.
     let h = 2.0 + SEARCH_H + 1.0 + list_h + footer_h;
     let inner_w = width - 2.0;

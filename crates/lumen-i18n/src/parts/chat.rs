@@ -2745,6 +2745,10 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         tr: "Dosya yaz",
         de: "Datei schreiben",
     ),
+    msg!("ui_polish.agent_models_failed",
+        en: "Could not list models from {agent}", ko: "{agent}의 모델 목록을 가져오지 못했습니다", zh: "无法获取 {agent} 的模型列表", zh_hant: "無法取得 {agent} 的模型清單", ja: "{agent} のモデル一覧を取得できませんでした", es: "No se pudieron listar los modelos de {agent}", fr: "Impossible de lister les modèles de {agent}", pt: "Não foi possível listar os modelos do {agent}", ru: "Не удалось получить список моделей {agent}", tr: "{agent} modelleri listelenemedi", de: "Modelle von {agent} konnten nicht aufgelistet werden"),
+    msg!("ui_polish.agent_models_loading",
+        en: "Loading models from {agent}…", ko: "{agent}의 모델을 불러오는 중…", zh: "正在加载 {agent} 的模型…", zh_hant: "正在載入 {agent} 的模型…", ja: "{agent} のモデルを読み込み中…", es: "Cargando modelos de {agent}…", fr: "Chargement des modèles de {agent}…", pt: "Carregando modelos do {agent}…", ru: "Загрузка моделей {agent}…", tr: "{agent} modelleri yükleniyor…", de: "Modelle von {agent} werden geladen…"),
     msg!(
         "ui_polish.audit.accept_edits",
         en: "Accept edits",
