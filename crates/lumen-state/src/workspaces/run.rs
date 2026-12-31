@@ -28,12 +28,7 @@ impl State {
     pub(crate) fn install_worktree_env(&self) {
         let data_dir = self.host.data_dir.clone();
         lumen_common::proc::install_cwd_env(move |cwd| {
-            // A child started after the data folder was removed must not make it again.
-            if data_dir.is_dir() {
-                lumen_workspace::worktree_env::env_for(&data_dir, cwd)
-            } else {
-                Vec::new()
-            }
+            lumen_workspace::worktree_env::env_for(&data_dir, cwd)
         });
     }
 

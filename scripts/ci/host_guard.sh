@@ -230,7 +230,7 @@ if [ -n "$entries" ]; then
   sed -e 's|.*/||' -e 's/-[0-9][0-9-]*.*$//' <<<"$entries" | sort | uniq -c | sort -rn | head -n 30 >&2
   while IFS= read -r entry; do
     id="${entry%/*}"
-    holds="$(find "$entry" -type f 2>/dev/null | head -n 3 | while IFS= read -r file; do
+    holds="$(find "$entry" -mindepth 1 2>/dev/null | head -n 4 | while IFS= read -r file; do
       printf ' %s' "${file#"$entry"/}"
     done || true)"
     printf '  %s | %s%s\n' "$(test_of "${id##*/}")" "${entry##*/}" "${holds:+ (holds$holds)}"
