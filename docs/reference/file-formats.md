@@ -23,6 +23,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `plugin-state.json` | JSON | Plugin trust and enable state |
 | `plugin-state.lock` | Lock file | Plugin state lock |
 | `plugin-consent.json`, `plugin-consent.backup.json` | JSON, mode 0600 | What you allowed your format-2 plugins, in two copies |
+| `plugin-copies/` | Directory, mode 0700 | The checked copies that running plugins judge from; closed to agent commands |
 | `plugin-notices.jsonl` | JSON Lines, mode 0600 | Plugins that were passed over in a process without a window, until the app shows them |
 | `automations.json` | JSON | Automation definitions |
 | `automations.runs.jsonl` | JSON Lines | Automation run history |
@@ -493,7 +494,7 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 `workspace-trust.json` stores grants keyed by `<kind>:<canonical workspace path>` with file hashes. `plugin-state.json` is `{ "version": 2, "plugins": [...] }` with one entry per plugin: `source` (`local`, `dev` or `repo`), `repo` (the canonical path, for a repository plugin), `id`, `trusted`, `enabled` and `manifest_hash`. A file without `version` is an object keyed by id alone; it is read, and its entries count for every plugin of that id until the plugin has an entry of its own.
 
-This is format 1. Format 2 (`"manifestVersion": 2`) is described by `docs/schemas/plugins/lumen-plugin.v2.schema.json`. Its `contributes.hooks` holds up to 8 entries `{ "event", "onError" }`; `onError` is `"pass"` (the default) or `"deny"`, and `"deny"` is accepted only on `on_pre_tool_use` ([meaning](../guide/plugins.md#hooks)). `plugin-consent.json` (mode `0600`) has the same outer form, and stores what you allowed per format-2 plugin: `content_hash`, `fingerprint` of the capabilities, `granted`, `at`, and for a plugin that may stop tool calls `stops_tool_calls` with its `on_error`. `plugin-consent.backup.json` is a second copy, read when the first cannot be; when neither can, tool calls are refused.
+This is format 1. Format 2 (`"manifestVersion": 2`) is described by `docs/schemas/plugins/lumen-plugin.v2.schema.json`. Its `contributes.hooks` holds up to 8 entries `{ "event", "onError" }`; `onError` is `"pass"` (the default) or `"deny"`, and `"deny"` is accepted only on `on_pre_tool_use` ([meaning](../guide/plugins.md#hooks)). `plugin-consent.json` (mode `0600`) has the same outer form, and stores what you allowed per format-2 plugin: `content_hash`, `fingerprint` of the capabilities, `programs` (a hash of which files are programs), `granted`, `at`, and for a plugin that may stop tool calls `stops_tool_calls` with its `on_error`. `plugin-consent.backup.json` is a second copy, read when the first cannot be; when neither can, tool calls are refused.
 
 ## `agent_sessions.json` and `acp_agents.json`
 
