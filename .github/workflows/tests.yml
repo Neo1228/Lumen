@@ -182,6 +182,24 @@ jobs:
           if [ -f "$report/junit.xml" ]; then mv "$report/junit.xml" "$report/junit-slow.xml"; fi
           part "($FILTER) & ($OTHERS)" --partition slice:${{ matrix.slice }}/${{ strategy.job-total }} || status=1
           exit "$status"
+      # The runners have no bubblewrap, so every test above ran without a sandbox. These two
+      # groups need a real one and fail without it. They stay out of the report, which counts
+      # each test once.
+      - name: bubblewrap
+        if: inputs.system == 'linux' && matrix.slice == 1
+        uses: ./.github/actions/system-packages
+        with:
+          packages: bubblewrap
+      - name: Tests in the real sandbox
+        if: inputs.system == 'linux' && matrix.slice == 1
+        env:
+          LUMEN_REQUIRE_SANDBOX: "1"
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          scripts/ci/host_guard.sh --workspace-remap . --target-dir-remap target \
+            --binaries-metadata target/nextest/binaries-metadata.json \
+            --cargo-metadata target/nextest/cargo-metadata.json --profile default \
+            --no-fail-fast -E 'test(real_sandbox) | test(sandbox::tests::enforced)'
       # The guard can fail a slice whose report names no failed test; the marker holds what it found.
       - name: Mark a failed slice
         if: failure()
