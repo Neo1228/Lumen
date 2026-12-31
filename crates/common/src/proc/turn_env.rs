@@ -3,16 +3,29 @@
 //! thread the turn starts.
 
 use std::cell::RefCell;
-use std::process::Command;
-use std::sync::Arc;
+use std::process::{Child, Command};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use super::identity::Group;
 
 /// The variables of a turn. `Debug` shows their names only.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct TurnEnv {
     vars: Arc<[(String, String)]>,
     /// Names whose value is not to appear in anything kept.
     secret: Arc<[String]>,
+    /// The process groups the turn started, in every clone alike.
+    groups: Arc<Mutex<Vec<Group>>>,
 }
+
+/// By what a process sees; what was started says nothing about it.
+impl PartialEq for TurnEnv {
+    fn eq(&self, other: &Self) -> bool {
+        self.vars == other.vars && self.secret == other.secret
+    }
+}
+
+impl Eq for TurnEnv {}
 
 impl std::fmt::Debug for TurnEnv {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -40,6 +53,19 @@ impl TurnEnv {
         Self {
             vars: vars.into(),
             secret: secret.iter().map(|&name| name.to_owned()).collect(),
+            groups: Arc::default(),
+        }
+    }
+
+    /// End what the turn started and still runs, for a caller whose turn does not return.
+    pub fn end_started(&self) {
+        let groups =
+            std::mem::take(&mut *self.groups.lock().unwrap_or_else(PoisonError::into_inner));
+        let live = super::live_groups();
+        for (group, started) in groups {
+            if live.as_ref().is_none_or(|live| live.contains(&group)) {
+                super::identity::end_tree(group, started.as_ref());
+            }
         }
     }
 
@@ -52,15 +78,6 @@ impl TurnEnv {
         self.vars
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_str()))
-    }
-
-    /// Tells two environments apart without showing a value.
-    #[must_use]
-    pub fn fingerprint(&self) -> String {
-        if self.is_empty() {
-            return String::new();
-        }
-        crate::hash::sha256_hex(format!("{:?}", self.vars).as_bytes())
     }
 
     /// `text` without the values of the secret variables.
@@ -101,6 +118,25 @@ pub fn apply(command: &mut Command) {
     });
 }
 
+/// Start `command`, which leads a process group of its own, as part of the turn on this thread:
+/// [`TurnEnv::end_started`] ends it. A turn without variables is not ended from outside.
+///
+/// # Errors
+/// The command cannot be started.
+pub fn spawn(command: &mut Command) -> std::io::Result<Child> {
+    let child = command.spawn()?;
+    CURRENT.with_borrow(|env| {
+        if !env.is_empty() {
+            let started = super::process_start(child.id());
+            env.groups
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((child.id(), started));
+        }
+    });
+    Ok(child)
+}
+
 /// `work`, to be run on another thread as part of this turn.
 pub fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
     let env = current();
@@ -108,6 +144,7 @@ pub fn carried<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failed unwrap is a failed test")]
 mod tests {
     use super::*;
 
@@ -142,5 +179,25 @@ mod tests {
         assert!(added().is_empty());
         assert_eq!(env.redact("key s3cret."), "key [A_PROOF].");
         assert!(!format!("{env:?}").contains("s3cret"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_a_turn_started_can_be_ended_from_outside() {
+        let sleep = || {
+            let mut command = crate::proc::command("sleep");
+            command.arg("600");
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            spawn(&mut command)
+        };
+        let env = TurnEnv::new(vec![("A".to_owned(), "1".to_owned())], &[]);
+        let kept = env.clone();
+        let mut ours = env.scope(sleep).unwrap();
+        let mut other = sleep().unwrap();
+        kept.end_started();
+        assert!(!ours.wait().unwrap().success());
+        assert!(other.try_wait().unwrap().is_none(), "not of the turn");
+        other.kill().unwrap();
+        other.wait().unwrap();
     }
 }

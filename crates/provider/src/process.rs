@@ -162,10 +162,11 @@ impl StreamingChild {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        let mut child = cmd.spawn().map_err(|source| ProviderError::Io {
-            context: "failed to spawn process",
-            source,
-        })?;
+        let mut child =
+            lumen_common::proc::turn_env::spawn(&mut cmd).map_err(|source| ProviderError::Io {
+                context: "failed to spawn process",
+                source,
+            })?;
         let stdin = child.stdin.take();
         let Some(stdout) = child.stdout.take() else {
             kill_child_tree(&mut child);

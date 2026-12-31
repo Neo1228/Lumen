@@ -80,8 +80,7 @@ const MAX_BACKOFF: Duration = Duration::from_secs(15);
 /// A configured server: its connection (when running), its tools and its restart bookkeeping.
 struct Server {
     config: McpServerConfig,
-    /// The variables of the turn that started it: a process is shared only between turns of
-    /// the same ones.
+    /// The variables of the turn that started it. A shared process has none.
     turn: TurnEnv,
     cwd: PathBuf,
     client: Option<Box<dyn McpSession>>,
@@ -119,12 +118,7 @@ impl Server {
     }
 
     fn key(&self) -> String {
-        format!(
-            "{}\0{:?}\0{}",
-            self.cwd.display(),
-            self.config,
-            self.turn.fingerprint()
-        )
+        format!("{}\0{:?}", self.cwd.display(), self.config)
     }
 
     /// Start (or restart) the process and list its tools. After a failure the next attempt waits out an
@@ -316,8 +310,11 @@ fn bounded_result(result: String) -> String {
 impl McpManager {
     /// Start every configured server, reusing a live one from an earlier turn when the same workspace
     /// and configuration started it. Servers are returned to the pool when the manager is dropped.
+    /// Those of a turn with variables of its own fit no other turn and end with it.
     pub(crate) fn start_with_config(cwd: &Path, config: McpConfig) -> Self {
-        Self::start(cwd, config, SHARE_PROCESSES.load(Ordering::Relaxed))
+        let shared = SHARE_PROCESSES.load(Ordering::Relaxed)
+            && lumen_common::proc::turn_env::current().is_empty();
+        Self::start(cwd, config, shared)
     }
 
     /// Like [`start_with_config`](Self::start_with_config), but every server is spawned fresh and

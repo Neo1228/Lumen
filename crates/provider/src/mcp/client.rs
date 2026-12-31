@@ -241,7 +241,7 @@ impl McpClient {
             .cloned()
             .chain(turn.vars().map(|(_, value)| value.to_owned()))
             .collect();
-        let mut child = cmd.spawn().map_err(|err| {
+        let mut child = lumen_common::proc::turn_env::spawn(&mut cmd).map_err(|err| {
             redact(
                 &format!("failed to spawn '{}': {err}", config.command),
                 &secrets,

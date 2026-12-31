@@ -44,6 +44,9 @@ pub enum ProcessStart {
     Epoch(u64),
 }
 
+/// A process group by its id and its leader's start.
+pub(super) type Group = (u32, Option<ProcessStart>);
+
 /// What is left of a process group recorded earlier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupState {
@@ -362,37 +365,78 @@ pub fn end_group(pgid: u32, leader_start: Option<&ProcessStart>, grace: Duration
     group_state(pgid, leader_start)
 }
 
+/// End the recorded group at once, and what its leader started in other groups.
+pub(super) fn end_tree(group: u32, leader_start: Option<&ProcessStart>) {
+    #[cfg(unix)]
+    let strays = if group_state(group, leader_start) == GroupState::Running {
+        strays_of(group)
+    } else {
+        Vec::new()
+    };
+    let _ = end_group(group, leader_start, Duration::ZERO);
+    #[cfg(unix)]
+    end_strays(&strays, Instant::now());
+}
+
+/// The other groups in the tree of the unreaped process `root_pid`. Look before it is
+/// signalled: once it is gone, nothing tells they were its own.
+#[cfg(unix)]
+fn strays_of(root_pid: u32) -> Vec<Group> {
+    crate::proc::tree::other_groups(root_pid)
+        .into_iter()
+        .map(|group| (group, process_start(group)))
+        .collect()
+}
+
 /// End a running child and what it started, the same way: `SIGTERM` to its group first, so that
 /// it can end its own command trees, then after `grace` the `SIGKILL` of [`crate::proc::kill_tree`].
-/// What it started in other process groups and did not end itself is ended with it.
+/// What it started in other process groups and did not end itself gets the rest of `grace`.
 pub fn end_child(child: &mut Child, grace: Duration) {
-    // Looked up before the signal: once the child ends, nothing tells they were its own.
+    #[cfg(unix)]
+    let deadline = Instant::now() + grace;
     #[cfg(unix)]
     let mut strays = Vec::new();
     #[cfg(unix)]
     if let Ok(group) = i32::try_from(child.id())
         && matches!(child.try_wait(), Ok(None))
     {
-        strays = crate::proc::tree::other_groups(child.id())
-            .into_iter()
-            .map(|other| (other, process_start(other)))
-            .collect();
+        strays = strays_of(child.id());
         crate::proc::tree::terminate_group(group);
-        let deadline = Instant::now() + grace;
-        while Instant::now() < deadline
-            && !out_of_time()
-            && (matches!(child.try_wait(), Ok(None)) || has_members(child.id()))
-        {
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        wait_until(deadline, || {
+            !matches!(child.try_wait(), Ok(None)) && !has_members(child.id())
+        });
     }
     #[cfg(not(unix))]
     let _ = grace;
     crate::proc::kill_tree(child);
-    // Only a group whose leader still is the one seen above.
     #[cfg(unix)]
-    for (other, started) in strays {
-        let _ = end_group(other, started.as_ref(), Duration::ZERO);
+    end_strays(&strays, deadline);
+}
+
+/// Look every 20 ms whether it is `done`, until `deadline` or this process is out of time.
+#[cfg(unix)]
+fn wait_until(deadline: Instant, mut done: impl FnMut() -> bool) {
+    while Instant::now() < deadline && !out_of_time() && !done() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Ask the groups that are left to leave, and kill what stays past `deadline`. Only a group
+/// whose leader still is the one seen when it was looked up.
+#[cfg(unix)]
+fn end_strays(strays: &[Group], deadline: Instant) {
+    let left = || {
+        strays
+            .iter()
+            .filter(|(group, _)| has_members(*group))
+            .filter(|(group, start)| group_state(*group, start.as_ref()) == GroupState::Running)
+    };
+    for group in left().filter_map(|(group, _)| i32::try_from(*group).ok()) {
+        crate::proc::tree::terminate_group(group);
+    }
+    wait_until(deadline, || left().next().is_none());
+    for (group, start) in left() {
+        let _ = end_group(*group, start.as_ref(), Duration::ZERO);
     }
 }
 
@@ -540,6 +584,39 @@ mod tests {
         let status = child.wait().ok().and_then(|status| status.code());
         assert_eq!(status, Some(0), "the leader left by itself");
         wait_for("the other group", || !has_members(other));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_the_leader_leaves_in_another_group_is_asked_before_it_is_killed() {
+        let dir = crate::testutil::TestDir::with_prefix("lumen-term", "strays");
+        let (polite, deaf, left) = (dir.join("polite"), dir.join("deaf"), dir.join("left"));
+        // Each job says when its trap is set; the leader leaves without ending either.
+        let script = format!(
+            "set -m; (trap 'echo asked > \"{left}\"; exit 0' TERM; \
+             sh -c 'echo $PPID' > '{polite}'; while :; do sleep 0.05; done) & \
+             (trap '' TERM; sh -c 'echo $PPID' > '{deaf}'; while :; do sleep 0.05; done) & \
+             set +m; trap 'exit 0' TERM; while :; do sleep 0.05; done",
+            left = left.display(),
+            polite = polite.display(),
+            deaf = deaf.display(),
+        );
+        let mut child = group(&script);
+        let read = |path: &std::path::Path| {
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|text| text.trim().parse::<u32>().ok())
+        };
+        wait_for("both jobs", || {
+            read(&polite).is_some() && read(&deaf).is_some()
+        });
+        end_child(&mut child, Duration::from_secs(3));
+        let _ = child.wait();
+        assert!(left.exists(), "asked to leave first");
+        for job in [polite, deaf] {
+            let job = read(&job).unwrap_or_default();
+            assert!(!has_members(job), "still runs: {job}");
+        }
     }
 
     #[cfg(unix)]

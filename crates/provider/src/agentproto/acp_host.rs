@@ -301,8 +301,7 @@ impl Terminals {
                     .unwrap_or(DEFAULT_OUTPUT_LIMIT)
                     .clamp(1, 16 * DEFAULT_OUTPUT_LIMIT)
             });
-        let mut child = cmd
-            .spawn()
+        let mut child = lumen_common::proc::turn_env::spawn(&mut cmd)
             .map_err(|err| format!("cannot start {command}: {err}"))?;
         let buf = Arc::new(Mutex::new(Vec::new()));
         let truncated = Arc::new(AtomicBool::new(false));

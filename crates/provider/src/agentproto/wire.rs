@@ -302,10 +302,11 @@ impl Wire {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        let mut child = cmd.spawn().map_err(|source| ProviderError::Io {
-            context: "failed to spawn agent process",
-            source,
-        })?;
+        let mut child =
+            lumen_common::proc::turn_env::spawn(&mut cmd).map_err(|source| ProviderError::Io {
+                context: "failed to spawn agent process",
+                source,
+            })?;
         let (stdin, stdout, stderr) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let (Some(stdin), Some(stdout), Some(stderr)) = (stdin, stdout, stderr) else {
