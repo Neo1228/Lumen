@@ -258,6 +258,6 @@ pub struct State {
     pub(crate) pages: pages::Pages,
     /// The test folder the data directory lies in. Last, so it is removed after everything
     /// above has written what it writes when dropped.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     _test_dir: Option<lumen_common::testutil::TestDir>,
 }

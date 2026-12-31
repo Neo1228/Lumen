@@ -57,4 +57,4 @@ lumen-platform = { workspace = true, features = ["test-support"] }
 
 [features]
 # Test hooks (`State::raw`, `apply_scene`, `seed_*`) for the app's view tests. Additive; never enable in release builds.
-test-support = ["lumen-provider/test-support", "lumen-bots/test-support", "lumen-agent-status/test-support", "lumen-git/test-support", "lumen-store/test-support", "lumen-keymap/test-support", "lumen-dictation/test-support", "lumen-workspace/test-support"]
+test-support = ["lumen-common/test-support", "lumen-provider/test-support", "lumen-bots/test-support", "lumen-agent-status/test-support", "lumen-git/test-support", "lumen-store/test-support", "lumen-keymap/test-support", "lumen-dictation/test-support", "lumen-workspace/test-support"]
