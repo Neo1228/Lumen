@@ -146,11 +146,16 @@ fn approved(home: &Path) -> BTreeMap<String, Addresses> {
 /// The file could not be written.
 pub fn approve_hosts(home: &Path, hosts: &SignInHosts) -> Result<(), String> {
     let _lock = lock_records(home).ok_or("another sign-in update is in progress")?;
-    let mut all = approved(home);
+    let (mut all, seen): (BTreeMap<String, Addresses>, _) =
+        lumen_common::store_file::load_json_seen(&home.join(SIGN_IN_HOSTS_FILE), 1024 * 1024);
+    let sound =
+        lumen_common::guarded::agrees(&home.join(SIGN_IN_HOSTS_FILE), seen.as_deref());
     all.insert(hosts.server.clone(), hosts.addresses.clone());
     let text = serde_json::to_string_pretty(&all).map_err(|err| err.to_string())?;
     let path = home.join(SIGN_IN_HOSTS_FILE);
     // The file is guarded during tool calls: this write is the person's, not the agent's.
-    lumen_common::guarded::wrote(&path);
-    lumen_core::fsutil::write_private(&path, text).map_err(|err| err.to_string())
+    lumen_common::guarded::write(&path, text.as_bytes(), sound, || {
+        lumen_core::fsutil::write_private(&path, &text)
+    })
+    .map_err(|err| err.to_string())
 }
