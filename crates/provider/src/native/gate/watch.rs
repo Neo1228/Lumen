@@ -1,6 +1,7 @@
 //! The guarded files as they were before a call, and putting back what the call changed in them
 //! without the user's say.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use lumen_common::guarded::{self, Watched};
@@ -241,12 +242,20 @@ impl Watch {
         let mut room = Room::default();
         let mut lost: usize = files
             .iter()
+            .filter(|(file, _)| file.first.home.check().is_ok())
             .map(|(file, _)| room.would_lose(&file.first.path))
             .sum();
         for (tree, changes) in &trees {
             lost += tree.would_lose(changes, &mut room);
         }
-        if approved(what, &names, lost, hook) {
+        // Neither is what it cannot undo.
+        let ways = files.iter().map(|(file, _)| &file.first.home);
+        let ways = ways.map(|home| home.check().is_err().then(|| home.why()));
+        let ways: Vec<Option<String>> = ways
+            .chain(trees.iter().map(|(tree, _)| tree.stuck()))
+            .collect();
+        let question = question(lost, &ways);
+        if approved(what, &names, question, hook) {
             // Accounted for: another call watching the same files does not ask about it again.
             for (file, seen) in &files {
                 guarded::accept(&file.first.path, &seen.content());
@@ -302,21 +311,41 @@ pub(super) fn list(paths: &[PathBuf]) -> String {
     names.join(", ")
 }
 
-fn approved(what: &str, names: &str, lost: usize, hook: Option<&ApprovalHook>) -> bool {
-    hook.is_some_and(|hook| {
-        let mut reason = "These files decide what the agent may do. Allow keeps the change, also \
-                          one you made yourself meanwhile; deny puts the files back."
+/// What the person has to know to decide: `lost` files are deleted without a copy, and each of
+/// `ways` that says something leads to a place Lumen will not touch.
+fn question(lost: usize, ways: &[Option<String>]) -> String {
+    let stuck: BTreeSet<&str> = ways.iter().flatten().map(String::as_str).collect();
+    let mut text =
+        "These files decide what the agent may do. Allow keeps the change, also one you \
+                    made yourself meanwhile"
             .to_owned();
-        if lost > 0 {
-            reason.push_str(&format!(
-                " Lumen keeps a copy of what deny takes away, but not of {lost} of these files: \
-                 there are too many, or they are too large or cannot be read. Deny deletes those \
-                 for good."
-            ));
-        }
+    if ways.iter().any(Option::is_none) {
+        let which = if stuck.is_empty() { "the" } else { "the other" };
+        text.push_str(&format!("; deny puts {which} files back"));
+    }
+    text.push('.');
+    if !stuck.is_empty() {
+        let stuck: Vec<&str> = stuck.into_iter().collect();
+        text.push_str(&format!(
+            " Lumen cannot undo this: {}. Deny leaves that as it is, and the next call starts from \
+             it. To undo it, stop the agent and put back yourself what was there.",
+            stuck.join("; ")
+        ));
+    }
+    if lost > 0 {
+        text.push_str(&format!(
+            " Lumen keeps a copy of what deny takes away, but not of {lost} of these files: there \
+             are too many, or they are too large or cannot be read. Deny deletes those for good."
+        ));
+    }
+    text
+}
+
+fn approved(what: &str, names: &str, question: String, hook: Option<&ApprovalHook>) -> bool {
+    hook.is_some_and(|hook| {
         let request = ApprovalRequest {
             context: ApprovalContext {
-                reason: Some(reason),
+                reason: Some(question),
                 explicit: true,
                 ..ApprovalContext::default()
             },

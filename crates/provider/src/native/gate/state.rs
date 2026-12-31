@@ -15,6 +15,18 @@ pub(super) struct Home {
     folder: PathBuf,
     /// `None` when that cannot be told.
     pub(super) real: Option<PathBuf>,
+    /// The links on the way to it, and where they led.
+    links: Vec<(PathBuf, PathBuf)>,
+}
+
+/// The links among `folder` and the folders above it, the highest first.
+fn links(folder: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let mut found: Vec<_> = folder
+        .ancestors()
+        .filter_map(|path| Some((path.to_path_buf(), std::fs::read_link(path).ok()?)))
+        .collect();
+    found.reverse();
+    found
 }
 
 impl Home {
@@ -22,6 +34,7 @@ impl Home {
         let folder = path.parent().unwrap_or(path).to_path_buf();
         Self {
             real: real(&folder),
+            links: links(&folder),
             folder,
         }
     }
@@ -37,16 +50,28 @@ impl Home {
         if self.real.is_some() && !self.moved() {
             Ok(())
         } else {
-            Err(moved())
+            Err(moved(&self.why()))
+        }
+    }
+
+    /// What is wrong with the way to the folder, for the person who has to put it right.
+    pub(super) fn why(&self) -> String {
+        let new = links(&self.folder)
+            .into_iter()
+            .find(|link| !self.links.contains(link));
+        match new {
+            Some((link, target)) => {
+                format!("{} is now a link to {}", link.display(), target.display())
+            }
+            None => format!("{} now leads elsewhere", self.folder.display()),
         }
     }
 }
 
-pub(super) fn moved() -> std::io::Error {
-    std::io::Error::other(
-        "a folder on the way to it now leads elsewhere, so nothing was written or removed there; \
-         put that folder back yourself",
-    )
+pub(super) fn moved(why: &str) -> std::io::Error {
+    std::io::Error::other(format!(
+        "{why}, so nothing was written or removed there; put back yourself what was there"
+    ))
 }
 
 /// `path` without links, also while its last folders do not exist. `None` for a link that leads

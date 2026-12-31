@@ -180,6 +180,11 @@ impl Tree {
         found
     }
 
+    /// Why nothing in the folder can be put back; `None` when it can.
+    pub(super) fn stuck(&self) -> Option<String> {
+        (!self.is_ours(&self.folder)).then(|| self.home.why())
+    }
+
     /// Whether `path`, the folder or something in it, still is inside the folder that was recorded.
     /// Nothing is written or removed anywhere else.
     fn is_ours(&self, path: &Path) -> bool {
@@ -228,7 +233,7 @@ impl Tree {
         }
         // Asked anew before every step: the commands of a turn may still run.
         if !self.is_ours(&self.folder) {
-            undone.failed(&self.folder, &moved());
+            undone.failed(&self.folder, &moved(&self.home.why()));
             return;
         }
         if self.place == Place::Folder && Place::of(&self.folder) == Place::Folder {
@@ -239,7 +244,10 @@ impl Tree {
         for change in same {
             let path = change.path.as_path();
             if !self.is_ours(path) {
-                undone.failed(path, &moved());
+                undone.failed(
+                    path,
+                    &moved("a folder on the way to it now leads elsewhere"),
+                );
                 continue;
             }
             match change.what {
@@ -275,7 +283,10 @@ impl Tree {
                     }
                     for folder in self.folders.iter().filter(|known| known.starts_with(path)) {
                         if !self.is_ours(folder) {
-                            undone.failed(folder, &moved());
+                            undone.failed(
+                                folder,
+                                &moved("a folder on the way to it now leads elsewhere"),
+                            );
                             continue;
                         }
                         if Place::of(folder) != Place::Folder {
@@ -326,7 +337,10 @@ impl Tree {
                 );
             for path in more {
                 if !self.is_ours(path) {
-                    undone.failed(path, &moved());
+                    undone.failed(
+                        path,
+                        &moved("a folder on the way to it now leads elsewhere"),
+                    );
                     continue;
                 }
                 backup.keep(path);

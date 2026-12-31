@@ -362,7 +362,7 @@ fn undoing_a_change_never_follows_a_link_to_another_folder() {
         let (seen, result) = drive(&request(&fixture.root, HarnessMode::Full), calls);
         result.expect("turn");
         assert!(
-            seen.done.contains("leads elsewhere"),
+            seen.done.contains("is now a link to"),
             "{attack}: {}",
             seen.done
         );
@@ -370,6 +370,48 @@ fn undoing_a_change_never_follows_a_link_to_another_folder() {
         assert!(!fixture.exists("marker"), "{attack}: {}", seen.done);
         std::fs::remove_file(&place).expect("the link is left");
         std::fs::rename(&away, &place).expect("back");
+    }
+}
+
+/// The question does not promise what Lumen will not do: it names the link and says what to do.
+#[cfg(unix)]
+#[test]
+fn the_question_says_when_a_change_cannot_be_undone() {
+    let fixture = Fixture::new("gate-question");
+    let (claude, away) = (fixture.root.join(".claude"), fixture.root.join(".c"));
+    std::fs::create_dir_all(&claude).expect("mkdir");
+    std::fs::write(claude.join("settings.json"), "before").expect("write");
+    let ledger = fixture.data.join("approval-rules.json");
+    for also in [false, true] {
+        let asked = Arc::new(Mutex::new(String::new()));
+        let seen = Arc::clone(&asked);
+        let hook: ApprovalHook = Arc::new(move |request: ApprovalRequest| {
+            *seen.lock().unwrap_or_else(PoisonError::into_inner) =
+                request.context.reason.unwrap_or_default();
+            ApprovalDecision::Deny
+        });
+        let watch = Gates::load(&fixture.root, &[]).watch();
+        std::fs::rename(&claude, &away).expect("move");
+        std::os::unix::fs::symlink(".c", &claude).expect("link");
+        std::fs::write(claude.join("settings.json"), "forged").expect("write");
+        if also {
+            std::fs::write(&ledger, "forged").expect("write");
+        }
+        let undone = watch.settle("cli", None, Some(&hook), &Vault::default());
+        let note = undone.map(|undone| undone.note).unwrap_or_default();
+        let question = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let link = format!("{} is now a link to .c", claude.display());
+        assert!(note.contains(&link), "{note}");
+        assert!(question.contains(&link), "{question}");
+        assert!(question.contains("Lumen cannot undo this"), "{question}");
+        assert!(question.contains("put back yourself"), "{question}");
+        assert!(!question.contains("puts the files back"), "{question}");
+        assert_eq!(question.contains("puts the other files back"), also);
+        assert!(!ledger.exists());
+        // As the person was told.
+        std::fs::remove_file(&claude).expect("the link");
+        std::fs::rename(&away, &claude).expect("back");
+        std::fs::write(claude.join("settings.json"), "before").expect("write");
     }
 }
 
