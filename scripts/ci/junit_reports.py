@@ -89,8 +89,8 @@ def read(path):
 
 
 def cases(root):
-    """Every test case of every report below `root`."""
-    return [case for path in sorted(root.rglob("junit.xml")) for case in read(path)]
+    """Every test case of every report below `root`: a slice may write more than one."""
+    return [case for path in sorted(root.rglob("junit*.xml")) for case in read(path)]
 
 
 def silent_failures(root):

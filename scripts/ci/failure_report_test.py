@@ -85,6 +85,13 @@ class Reports(unittest.TestCase):
         self.assertIn("left no report", said)
         self.assertEqual(failure_report.unexplained([], [], ["success", "skipped"]), [])
 
+    def test_both_reports_of_a_slice_count(self):
+        self.report("junit-linux-1-try1", "x", case("t"))
+        folder = self.root / "junit-linux-1-try1"
+        (folder / "junit.xml").rename(folder / "junit-slow.xml")
+        (folder / "junit.xml").write_text("<testsuites/>")
+        self.assertEqual(len(junit_reports.cases(self.root)), 1)
+
     def test_annotations_stay_within_what_github_shows(self):
         self.report("junit-linux-1-try1", "x", *(case(f"t{n:02}", FAILED) for n in range(14)))
         lines = list(failure_report.annotations(self.verdicts()))
