@@ -137,10 +137,12 @@ def declaration_attrs(path, seen=()):
 
 def findings(path, lines):
     source = read(path)
-    if not source:
+    text = source.split("\n")
+    wanted = text if lines is None else [text[n - 1] for n in lines if n <= len(text)]
+    # Reading the scopes is the slow part, and few files have a line to judge.
+    if not any(NEEDS_UNIX.search(line) for line in wanted):
         return []
     per_line = scopes(source)
-    text = source.split("\n")
     outer = None
     test_file = bool(TEST_FILE.search(path))
     found = []

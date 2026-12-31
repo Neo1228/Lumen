@@ -38,16 +38,17 @@ sources() {
 # "<count> <file>" for every file over the limit. rustfmt closes a top-level block with a `}` in
 # the first column, which ends a skipped test module.
 current() {
-  sources | while IFS= read -r file; do
-    awk -v file="$file" -v limit="$LIMIT" '
-      skipping { if ($0 == "}") skipping = 0; next }
-      /^#\[cfg\((all\()?test[,)]/ { held++; pending = 1; next }
-      pending && /^(#\[|\/\/)/ { held++; next }
-      pending && /^(pub(\([a-z]+\))? )?mod [a-z_0-9]+ \{$/ { pending = 0; held = 0; skipping = 1; next }
-      { count += held + 1; held = 0; pending = 0 }
-      END { count += held; if (count > limit) print count, file }
-    ' "$file"
-  done
+  # One awk for all files: starting one for each took four fifths of the time.
+  sources | tr '\n' '\0' | xargs -0 awk -v limit="$LIMIT" '
+    function finish() { count += held; if (count > limit) print count, file }
+    FNR == 1 { finish(); file = FILENAME; count = held = pending = skipping = 0 }
+    skipping { if ($0 == "}") skipping = 0; next }
+    /^#\[cfg\((all\()?test[,)]/ { held++; pending = 1; next }
+    pending && /^(#\[|\/\/)/ { held++; next }
+    pending && /^(pub(\([a-z]+\))? )?mod [a-z_0-9]+ \{$/ { pending = 0; held = 0; skipping = 1; next }
+    { count += held + 1; held = 0; pending = 0 }
+    END { finish() }
+  '
 }
 
 now="$(current)"
