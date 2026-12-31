@@ -155,6 +155,8 @@ fn an_origin_is_scheme_host_and_port() {
         "https://a.test.evil.test/x",
         "https://a.test/x#part",
         "a.test",
+        // A host that only looks like the other one is no host here.
+        "https://\u{430}.test/x",
     ] {
         assert!(!same_origin("https://a.test/x", other), "{other}");
     }

@@ -391,6 +391,14 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(true);
         state.scene_settings_mcp_sign_in();
     }),
+    ("settings-mcp-hosts", |state| {
+        state.scene_settings_mcp_hosts();
+    }),
+    ("ko-settings-mcp-hosts", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.set_theme(true);
+        state.scene_settings_mcp_hosts();
+    }),
     ("ko-settings-provider-key", |state| {
         state.set_language(crate::Lang::Ko);
         state.scene_settings_provider_key();
@@ -503,6 +511,12 @@ impl State {
             self.mcp_form_submit();
         }
         self.mcp_auth_scene();
+    }
+
+    /// Scene: a sign-in that leads to other hosts asks first.
+    pub(crate) fn scene_settings_mcp_hosts(&mut self) {
+        self.scene_settings_mcp_sign_in();
+        self.ask_mcp_hosts("issues.invalid", "login.invalid", "tokens.login.invalid");
     }
 
     /// Scene: the AI Accounts form ready for an OpenAI-compatible key.

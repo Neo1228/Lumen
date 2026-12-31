@@ -1,6 +1,7 @@
 //! Servers whose metadata or answers try to misuse a sign-in. The stand-ins run on this computer;
 //! `as_public` treats one as a server on the internet.
 
+use super::hosts::prepare_within;
 use super::reach::{Nearness, TOO_NEAR};
 use super::*;
 use crate::fakes::{FakeHttp, HttpRequest, HttpResponse};
@@ -55,8 +56,10 @@ fn as_public(fake: &FakeHttp) -> Reach {
     reach
 }
 
+/// Start a sign-in with nobody there to approve anything.
 fn sign_in(fake: &FakeHttp) -> Result<SignInSession, String> {
-    begin_as("", &mcp(fake), REDIRECT, "state-1")
+    let home = TestDir::new("tool-oauth-empty");
+    begin(prepare(&mcp(fake))?, &home, REDIRECT, "state-1")
 }
 
 fn redirect_to(address: String) -> HttpResponse {
@@ -127,27 +130,126 @@ fn a_resource_is_the_server_or_vouched_for_by_the_address_above_it() {
     assert!(describes_server(SERVER, own, &tenant));
 }
 
-#[test]
-fn endpoints_outside_the_issuer_need_an_issuer_in_the_redirect() {
-    let one = server(|_| {}, |_| None);
-    let session = sign_in(&one).expect("one origin");
-    assert!(session.expected_issuer().accepts(None));
+/// The addresses of the metadata, each of which may lie on another host.
+const ENDPOINTS: [&str; 3] = [
+    "authorization_endpoint",
+    "token_endpoint",
+    "registration_endpoint",
+];
 
-    // The metadata does not promise `iss`: a hostile server would not say so.
-    let victim = server(|_| {}, |_| None);
-    for endpoint in [
-        "authorization_endpoint",
-        "token_endpoint",
-        "registration_endpoint",
-    ] {
-        let elsewhere = format!("{}/register", victim.url());
-        let evil = server(move |doc| doc[endpoint] = json!(elsewhere), |_| None);
-        let session = sign_in(&evil).expect("allowed by RFC 8414");
+/// A server whose `endpoint` is at `address`, and which promises `iss` when `promised`.
+fn with_endpoint(endpoint: &'static str, address: String, promised: bool) -> FakeHttp {
+    server(
+        move |doc| {
+            doc[endpoint] = json!(address);
+            doc["authorization_response_iss_parameter_supported"] = json!(promised);
+        },
+        |_| None,
+    )
+}
+
+#[test]
+fn a_person_is_asked_only_when_a_sign_in_leaves_the_server_without_proof() {
+    let home = TestDir::new("tool-oauth-hosts");
+    let one = prepare(&mcp(&server(|_| {}, |_| None))).expect("prepare");
+    assert_eq!(one.question(&home), None, "one origin");
+
+    let other = server(|_| {}, |_| None);
+    for endpoint in ENDPOINTS {
+        let address = format!("{}/register", other.url());
+        let promising = with_endpoint(endpoint, address.clone(), true);
+        let pending = prepare(&mcp(&promising)).expect("prepare");
+        assert_eq!(pending.question(&home), None, "{endpoint}");
+        let session = begin(pending, &home, REDIRECT, "s").expect("begin");
+        assert!(!session.expected_issuer().accepts(None), "{endpoint}");
+
+        let silent = with_endpoint(endpoint, address, false);
+        let pending = prepare(&mcp(&silent)).expect("prepare");
+        let hosts = pending.question(&home).expect(endpoint);
+        let bare = |fake: &FakeHttp| fake.url().replace("http://", "");
+        assert_eq!(hosts.server, bare(&silent));
+        for (shown, name) in [
+            (&hosts.authorization, "authorization_endpoint"),
+            (&hosts.token, "token_endpoint"),
+        ] {
+            let at = if name == endpoint { &other } else { &silent };
+            assert_eq!(*shown, bare(at), "{endpoint}: {name}");
+        }
+        let refused = begin(pending.clone(), &home, REDIRECT, "s").expect_err("nobody there");
+        assert!(refused.contains("in the Lumen app"), "{refused}");
+        let sent = |fake: &FakeHttp| fake.requests().iter().any(|r| r.path == "/register");
+        assert!(!sent(&silent), "nothing was registered");
+
+        approve_hosts(&home, &hosts).expect("approve");
+        let session = begin(pending, &home, REDIRECT, "s").expect("approved");
         let expected = session.expected_issuer();
-        assert!(!expected.accepts(None), "{endpoint}");
-        assert!(!expected.accepts(Some(&victim.url())), "{endpoint}");
-        assert!(expected.accepts(Some(&evil.url())), "{endpoint}");
+        assert!(expected.accepts(None) && expected.accepts(Some(&silent.url())));
+        assert!(!expected.accepts(Some(&other.url())), "{endpoint}");
     }
+}
+
+/// Two servers that share an authorization server of its own: every address of the sign-in is
+/// the same, and still each server is its own question.
+#[test]
+fn servers_with_one_authorization_server_are_asked_about_one_by_one() {
+    let home = TestDir::new("tool-oauth-separate");
+    let issuer = server(|_| {}, |_| None);
+    let resource = || {
+        let address = issuer.url();
+        server(
+            |_| {},
+            move |request| {
+                request.path.contains("oauth-protected-resource").then(|| {
+                    HttpResponse::json(&json!({
+                        "resource": mcp_of(request), "authorization_servers": [address]
+                    }))
+                })
+            },
+        )
+    };
+    let (first, second) = (resource(), resource());
+    let ask = |fake: &FakeHttp| prepare(&mcp(fake)).expect("prepare").question(&home);
+    let hosts = ask(&first).expect("asked");
+    assert_ne!(hosts.server, hosts.authorization);
+    assert_eq!(hosts.authorization, hosts.token);
+    approve_hosts(&home, &hosts).expect("approve");
+    assert_eq!(ask(&first), None);
+    assert!(ask(&second).is_some());
+}
+
+#[test]
+fn an_approval_holds_for_exactly_the_hosts_it_named() {
+    let home = TestDir::new("tool-oauth-approved");
+    let (first, second) = (server(|_| {}, |_| None), server(|_| {}, |_| None));
+    // One server whose endpoints move between two others.
+    let moved = std::sync::Arc::new(std::sync::Mutex::new([0_usize; 3]));
+    let places = std::sync::Arc::clone(&moved);
+    let urls = [first.url(), second.url()];
+    let fake = server(
+        move |doc| {
+            let places = places.lock().expect("places");
+            for (endpoint, place) in ENDPOINTS.iter().zip(*places) {
+                doc[*endpoint] = json!(format!("{}/x", urls[place]));
+            }
+        },
+        |_| None,
+    );
+    let ask = || prepare(&mcp(&fake)).expect("prepare").question(&home);
+    let hosts = ask().expect("the first time");
+    approve_hosts(&home, &hosts).expect("approve");
+    assert_eq!(ask(), None, "remembered");
+    for (changed, endpoint) in ENDPOINTS.iter().enumerate() {
+        moved.lock().expect("places")[changed] = 1;
+        assert!(ask().is_some(), "{endpoint} moved");
+        moved.lock().expect("places")[changed] = 0;
+        assert_eq!(ask(), None);
+    }
+    // The answer for the changed hosts takes the place of the old one.
+    moved.lock().expect("places")[1] = 1;
+    approve_hosts(&home, &ask().expect("asked again")).expect("approve");
+    assert_eq!(ask(), None);
+    moved.lock().expect("places")[1] = 0;
+    assert!(ask().is_some());
 }
 
 #[test]
@@ -164,13 +266,12 @@ fn a_public_server_cannot_send_lumen_to_this_computer() {
             })
         },
     );
-    let refused =
-        begin_within(as_public(&evil), "", &mcp(&evil), REDIRECT, "state-1").expect_err("refused");
+    let refused = prepare_within(as_public(&evil), &mcp(&evil)).expect_err("refused");
     assert!(refused.starts_with(TOO_NEAR), "{refused}");
     assert!(is_refusal(&refused));
     assert!(near.requests().is_empty(), "nothing reached it");
     // A server on this computer may do the same.
-    assert!(sign_in(&evil).is_ok());
+    assert!(prepare(&mcp(&evil)).is_ok());
 }
 
 fn mcp_of(request: &HttpRequest) -> String {
@@ -180,15 +281,10 @@ fn mcp_of(request: &HttpRequest) -> String {
 #[test]
 fn no_endpoint_of_a_public_server_is_on_this_computer() {
     let near = server(|_| {}, |_| None);
-    for endpoint in [
-        "authorization_endpoint",
-        "token_endpoint",
-        "registration_endpoint",
-    ] {
+    for endpoint in ENDPOINTS {
         let address = format!("{}/register", near.url());
         let evil = server(move |doc| doc[endpoint] = json!(address), |_| None);
-        let refused = begin_within(as_public(&evil), "", &mcp(&evil), REDIRECT, "state-1")
-            .expect_err("refused");
+        let refused = prepare_within(as_public(&evil), &mcp(&evil)).expect_err("refused");
         assert!(refused.starts_with(TOO_NEAR), "{endpoint}: {refused}");
         assert!(evil.requests().iter().all(|r| r.path != "/register"));
     }

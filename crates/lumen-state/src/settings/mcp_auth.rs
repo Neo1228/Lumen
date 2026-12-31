@@ -6,20 +6,25 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::Duration;
 
-use lumen_bots::tool_oauth;
+use lumen_bots::tool_oauth::{self, PendingSignIn, SignInHosts};
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::timeutil::now_secs;
 use lumen_integrations::oauth::{Loopback, Pkce};
 
 use crate::State;
+use crate::overlay_dialogs::{ConfirmFocus, ConfirmKind, ConfirmState};
 use crate::status::StatusMessage;
+use lumen_common::visible::foreign_line;
 use lumen_i18n::Arg;
 
 /// How long the browser sign-in may take.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Longest host name shown: more is no host name (RFC 1035).
+const MAX_HOST_CHARS: usize = 253;
 
 /// Where one server stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -39,6 +44,8 @@ pub enum McpAuth {
 }
 
 enum Event {
+    /// The sign-in leads to other hosts: a person has to say whether it goes on.
+    Ask(Box<Asked>),
     Open(String),
     Done(Result<(), String>),
 }
@@ -78,10 +85,29 @@ impl Default for Browser {
     }
 }
 
+/// The confirmation of the hosts a sign-in leads to.
+#[derive(Debug, Default)]
+enum Question {
+    #[default]
+    None,
+    /// To be shown once no other confirmation is up.
+    Waiting(Box<Asked>),
+    Shown(Box<Asked>),
+}
+
+/// A sign-in that goes on only once a person knows its hosts. Dropped, it leaves nothing behind.
+#[derive(Debug)]
+struct Asked {
+    worker: Worker,
+    pending: PendingSignIn,
+    hosts: SignInHosts,
+}
+
 #[derive(Debug)]
 struct McpSignIn {
     name: String,
     outcome: Arc<Outcome>,
+    question: Question,
     events: Receiver<Event>,
 }
 
@@ -89,6 +115,7 @@ impl std::fmt::Debug for Event {
     /// The authorization URL carries the state token.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::Ask(_) => "Ask",
             Self::Open(_) => "Open",
             Self::Done(_) => "Done",
         })
@@ -130,6 +157,68 @@ fn probe(url: &str) -> McpAuth {
             Err(reason) if tool_oauth::is_refusal(&reason) => McpAuth::Failed(reason),
             Err(_) => McpAuth::NeedsKey,
         },
+    }
+}
+
+/// One sign-in on its own thread.
+#[derive(Debug)]
+struct Worker {
+    url: String,
+    data_dir: PathBuf,
+    listener: Loopback,
+    settled: Arc<Outcome>,
+    send: Sender<Event>,
+}
+
+impl Worker {
+    /// Find out where the sign-in leads, and go on unless a person has to know that first.
+    fn start(self) {
+        let send = self.send.clone();
+        let event = match tool_oauth::prepare(&self.url) {
+            Err(reason) => Event::Done(Err(reason)),
+            Ok(pending) => match pending.question(&self.data_dir) {
+                None => Event::Done(self.sign_in(pending)),
+                Some(hosts) => Event::Ask(Box::new(Asked {
+                    worker: self,
+                    pending,
+                    hosts,
+                })),
+            },
+        };
+        let _ = send.send(event);
+    }
+
+    fn sign_in(&self, pending: PendingSignIn) -> Result<(), String> {
+        let redirect = self.listener.redirect_uri();
+        let token = Pkce::generate().challenge;
+        let session = tool_oauth::begin(pending, &self.data_dir, &redirect, &token)?;
+        let _ = self.send.send(Event::Open(session.authorize_url.clone()));
+        let issuer = session.expected_issuer();
+        let callback = self
+            .listener
+            .wait_from(&token, Some(&issuer), SIGN_IN_TIMEOUT, &|| {
+                self.settled.is_cancelled()
+            })
+            .map_err(|err| err.to_string())?;
+        let record = tool_oauth::finish(&session, &self.url, &callback.code, now_secs())?;
+        if !self.settled.settle(Outcome::KEPT) {
+            return Err("sign-in cancelled".to_owned());
+        }
+        tool_oauth::save_record(&self.data_dir, &record).map(|_| ())
+    }
+}
+
+impl Asked {
+    /// Remember the hosts and go on.
+    fn approved(self) {
+        let Self {
+            worker,
+            pending,
+            hosts,
+        } = self;
+        let result = tool_oauth::approve_hosts(&worker.data_dir, &hosts)
+            .and_then(|()| worker.sign_in(pending));
+        let _ = worker.send.send(Event::Done(result));
     }
 }
 
@@ -202,33 +291,23 @@ impl State {
         };
         let outcome = Arc::new(Outcome::default());
         let settled = Arc::clone(&outcome);
-        // Unbounded: two events, the sign-in page and the outcome.
+        // Unbounded: three events, the question, the sign-in page and the outcome.
         let (send, events) = std::sync::mpsc::channel();
         let data_dir = self.host.data_dir.clone();
-        std::thread::spawn(move || {
-            let redirect = listener.redirect_uri();
-            let token = Pkce::generate().challenge;
-            let result = tool_oauth::begin(&url, &redirect, &token).and_then(|session| {
-                let _ = send.send(Event::Open(session.authorize_url.clone()));
-                let issuer = session.expected_issuer();
-                let callback = listener
-                    .wait_from(&token, Some(&issuer), SIGN_IN_TIMEOUT, &|| {
-                        settled.is_cancelled()
-                    })
-                    .map_err(|err| err.to_string())?;
-                let record = tool_oauth::finish(&session, &url, &callback.code, now_secs())?;
-                if !settled.settle(Outcome::KEPT) {
-                    return Err("sign-in cancelled".to_owned());
-                }
-                tool_oauth::save_record(&data_dir, &record).map(|_| ())
-            });
-            let _ = send.send(Event::Done(result));
-        });
+        let worker = Worker {
+            url,
+            data_dir,
+            listener,
+            settled,
+            send,
+        };
+        std::thread::spawn(move || worker.start());
         let auth = &mut self.app.settings_ui.mcp.auth;
         auth.status.insert(name.to_owned(), McpAuth::SigningIn);
         auth.sign_in = Some(McpSignIn {
             name: name.to_owned(),
             outcome,
+            question: Question::default(),
             events,
         });
     }
@@ -241,6 +320,77 @@ impl State {
             .take_if(|sign_in| sign_in.outcome.settle(Outcome::CANCELLED))
         {
             auth.status.insert(sign_in.name, McpAuth::NeedsSignIn);
+            if self.asks_about_mcp_hosts() {
+                self.confirm_cancel();
+            }
+        }
+    }
+
+    fn asks_about_mcp_hosts(&self) -> bool {
+        self.confirm_state()
+            .is_some_and(|confirm| matches!(confirm.kind, ConfirmKind::McpSignInHosts))
+    }
+
+    /// Ask whether the sign-in of `server` may go on to the other hosts.
+    pub(crate) fn ask_mcp_hosts(&mut self, server: &str, authorization: &str, token: &str) {
+        let shown = |host: &str| foreign_line(host, MAX_HOST_CHARS);
+        self.set_confirm(ConfirmState {
+            kind: ConfirmKind::McpSignInHosts,
+            title: lumen_i18n::tr("chat_agents.mcp.hosts_title"),
+            body: lumen_i18n::tr_args(
+                "chat_agents.mcp.hosts_body",
+                &[
+                    ("server", Arg::Str(&shown(server))),
+                    ("authorization", Arg::Str(&shown(authorization))),
+                    ("token", Arg::Str(&shown(token))),
+                ],
+            ),
+            confirm_label: lumen_i18n::tr("chat_agents.mcp.hosts_continue"),
+            destructive: false,
+            input: None,
+            input_cursor: 0,
+            focus: ConfirmFocus::Cancel,
+            error: None,
+            warning: None,
+            dont_ask: false,
+            show_dont_ask: false,
+            details: None,
+        });
+    }
+
+    /// The person knows the hosts: the sign-in goes on, and does not ask about them again.
+    pub(crate) fn mcp_hosts_approved(&mut self) {
+        let sign_in = self.app.settings_ui.mcp.auth.sign_in.as_mut();
+        if let Some(sign_in) = sign_in
+            && let Question::Shown(asked) = std::mem::take(&mut sign_in.question)
+        {
+            std::thread::spawn(move || asked.approved());
+        }
+    }
+
+    /// Show a waiting question; one that was closed without an answer ends the sign-in.
+    fn settle_mcp_hosts(&mut self) -> bool {
+        let free = self.confirm_state().is_none();
+        let asked = self.asks_about_mcp_hosts();
+        let Some(sign_in) = &mut self.app.settings_ui.mcp.auth.sign_in else {
+            return false;
+        };
+        match std::mem::take(&mut sign_in.question) {
+            Question::None => false,
+            Question::Waiting(waiting) if free => {
+                let hosts = waiting.hosts.clone();
+                sign_in.question = Question::Shown(waiting);
+                self.ask_mcp_hosts(&hosts.server, &hosts.authorization, &hosts.token);
+                true
+            }
+            Question::Shown(_) if !asked => {
+                self.mcp_sign_in_cancel();
+                true
+            }
+            other => {
+                sign_in.question = other;
+                false
+            }
         }
     }
 
@@ -307,6 +457,11 @@ impl State {
         while let Some(sign_in) = &self.app.settings_ui.mcp.auth.sign_in {
             let name = sign_in.name.clone();
             match sign_in.events.try_recv() {
+                Ok(Event::Ask(asked)) => {
+                    if let Some(sign_in) = &mut self.app.settings_ui.mcp.auth.sign_in {
+                        sign_in.question = Question::Waiting(asked);
+                    }
+                }
                 Ok(Event::Open(url)) => {
                     let auth = &mut self.app.settings_ui.mcp.auth;
                     auth.opened.push(url.clone());
@@ -338,7 +493,7 @@ impl State {
                 }
             }
         }
-        changed
+        self.settle_mcp_hosts() || changed
     }
 
     /// Fixed sign-in states for the listed servers, one of each kind.

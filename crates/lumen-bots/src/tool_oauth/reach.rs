@@ -94,6 +94,18 @@ impl Place {
         Self::of(url.trim().split('#').next()?)
     }
 
+    /// The host, with its port when that is not the usual one.
+    pub(super) fn shown_host(&self) -> String {
+        match (self.scheme.as_str(), self.port) {
+            ("https", 443) | ("http", 80) => self.host.clone(),
+            (_, port) => format!("{}:{port}", self.host),
+        }
+    }
+
+    pub(super) fn origin(&self) -> String {
+        format!("{}://{}:{}", self.scheme, self.host, self.port)
+    }
+
     pub(super) fn same_origin(&self, other: &Self) -> bool {
         (&self.scheme, &self.host, self.port) == (&other.scheme, &other.host, other.port)
     }

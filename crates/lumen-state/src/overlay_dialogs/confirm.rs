@@ -71,6 +71,8 @@ pub enum ConfirmKind {
     SwitchUnsaved {
         path: PathBuf,
     },
+    /// Let the running MCP sign-in go on to hosts other than the server's.
+    McpSignInHosts,
     /// Run the command line a plugin sent.
     PluginSlash {
         line: String,
@@ -623,6 +625,7 @@ impl State {
             ConfirmKind::SwitchUnsaved { path } => self.switch_discarding(&path),
             ConfirmKind::RestoreUnsaved => self.restore_unsaved(),
             ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
+            ConfirmKind::McpSignInHosts => self.mcp_hosts_approved(),
             ConfirmKind::PluginSlash { line } => self.run_confirmed_slash(&line),
             ConfirmKind::OrchestrationSettings { config } => {
                 self.save_confirmed_orchestration_settings(&config);

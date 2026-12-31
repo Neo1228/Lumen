@@ -4,6 +4,8 @@
 //! each with the `issuer` whose client and tokens they are. A token goes only to the server it was
 //! issued for, and `reach` says where the other requests may go.
 
+use std::path::Path;
+
 use lumen_common::percent::encode;
 use serde_json::{Value, json};
 
@@ -11,14 +13,17 @@ use crate::connector::net::{MAX_RETRY_WAIT, Reply};
 use lumen_common::visible::foreign_line;
 use lumen_integrations::oauth::{ExpectedIssuer, Pkce};
 
+mod hosts;
 mod reach;
 mod records;
+
+pub use hosts::{PendingSignIn, SignInHosts, approve_hosts, prepare};
 
 pub use records::{
     OAUTH_FILE, ToolOAuthRecord, forget, load_records, refresh_record, save_record, usable_token,
 };
 
-use reach::{Place, Reach, is_redirect, same_origin};
+use reach::{Place, Reach, is_redirect};
 
 /// Client name sent in dynamic registration.
 pub const CLIENT_NAME: &str = "Lumen";
@@ -104,20 +109,9 @@ impl SignInSession {
     pub fn expected_issuer(&self) -> ExpectedIssuer {
         ExpectedIssuer {
             issuer: self.discovery.issuer.clone(),
-            required: self.discovery.iss_parameter_supported || !self.discovery.is_one_origin(),
+            // Hosts that need more than this were approved by a person before the sign-in began.
+            required: self.discovery.iss_parameter_supported,
         }
-    }
-}
-
-impl Discovery {
-    /// Whether every endpoint has the issuer's origin. RFC 8414 lets them live elsewhere, and so
-    /// can hostile metadata that joins another server's sign-in page to its own token endpoint
-    /// (RFC 9700 section 4.4): then only an `iss` in the redirect tells the two apart.
-    fn is_one_origin(&self) -> bool {
-        [&self.authorization_endpoint, &self.token_endpoint]
-            .into_iter()
-            .chain(&self.registration_endpoint)
-            .all(|endpoint| same_origin(&self.issuer, endpoint))
     }
 }
 
@@ -605,38 +599,31 @@ fn exchange_code(
     )
 }
 
-/// Start a sign-in: discovery, the client id, PKCE and the browser URL.
+/// Start a prepared sign-in: the client id, PKCE and the browser URL.
 ///
 /// # Errors
-/// Discovery or registration failed.
-pub fn begin(server_url: &str, redirect_uri: &str, state: &str) -> Result<SignInSession, String> {
-    begin_as(CLIENT_METADATA_URL, server_url, redirect_uri, state)
+/// The registration failed, or the sign-in leads to hosts nobody approved in `home`
+/// ([`PendingSignIn::question`]): without a person present that is the end of it.
+pub fn begin(
+    pending: PendingSignIn,
+    home: &Path,
+    redirect_uri: &str,
+    state: &str,
+) -> Result<SignInSession, String> {
+    begin_as(CLIENT_METADATA_URL, pending, home, redirect_uri, state)
 }
 
 fn begin_as(
     document_url: &str,
-    server_url: &str,
+    pending: PendingSignIn,
+    home: &Path,
     redirect_uri: &str,
     state: &str,
 ) -> Result<SignInSession, String> {
-    let server_url = server_url.trim();
-    begin_within(
-        Reach::of(server_url)?,
-        document_url,
-        server_url,
-        redirect_uri,
-        state,
-    )
-}
-
-fn begin_within(
-    reach: Reach,
-    document_url: &str,
-    server_url: &str,
-    redirect_uri: &str,
-    state: &str,
-) -> Result<SignInSession, String> {
-    let discovery = discover_within(&reach, server_url)?;
+    if let Some(refusal) = pending.refusal(home) {
+        return Err(refusal);
+    }
+    let (discovery, reach) = (pending.discovery, pending.reach);
     let registration = client_for(&reach, &discovery, document_url, redirect_uri)?;
     let pkce = Pkce::generate();
     let authorize_url = authorize_url(&discovery, &registration, redirect_uri, state, &pkce);
@@ -739,7 +726,10 @@ mod tests {
         assert_eq!(discovery.resource, server);
         assert_eq!(discovery.issuer, inner.url());
         assert_eq!(discovery.scope, "read");
-        let session = begin(&server, "http://127.0.0.1:9/callback", "state-1").expect("begin");
+        let home = TestDir::new("tool-oauth");
+        let pending = prepare(&server).expect("prepare");
+        let session =
+            begin(pending, &home, "http://127.0.0.1:9/callback", "state-1").expect("begin");
         assert!(session.authorize_url.contains("code_challenge_method=S256"));
         assert!(session.authorize_url.contains("resource="));
         assert_eq!(session.state, "state-1");
@@ -747,7 +737,6 @@ mod tests {
         assert_eq!(record.access_token, "access-1");
         assert_eq!(record.refresh_token.as_deref(), Some("refresh-1"));
         assert_eq!(record.expires_at, 3700);
-        let home = TestDir::new("tool-oauth");
         save_record(&home, &record).expect("save");
         let mode = std::fs::metadata(home.join(OAUTH_FILE))
             .ok()
@@ -958,10 +947,12 @@ mod tests {
     fn the_client_id_document_is_preferred_and_registration_is_the_fallback() {
         const DOCUMENT: &str = "https://lumen.test/oauth/client.json";
         let redirect = "http://127.0.0.1:9/callback";
+        let home = TestDir::new("tool-oauth-client");
         let client = |documents, dynamic, document: &str| {
             let fake = registering_server(documents, dynamic);
             let server = format!("{}/mcp", fake.url());
-            begin_as(document, &server, redirect, "s").map(|session| {
+            let pending = prepare(&server).expect("prepare");
+            begin_as(document, pending, &home, redirect, "s").map(|session| {
                 let registered = fake.requests().iter().any(|r| r.path == "/register");
                 (session.registration.client_id, registered)
             })

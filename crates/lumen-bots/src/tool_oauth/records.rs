@@ -74,7 +74,7 @@ fn stored_records(home: &Path) -> BTreeMap<String, ToolOAuthRecord> {
 }
 
 /// Serialise read-modify-write cycles of one bot home across threads and processes.
-fn lock_records(home: &Path) -> Option<lumen_core::fsutil::FileLock> {
+pub(super) fn lock_records(home: &Path) -> Option<lumen_core::fsutil::FileLock> {
     let _ = std::fs::create_dir_all(home);
     lumen_core::fsutil::FileLock::acquire(&home.join(".tool-oauth.lock"), Duration::from_secs(3))
 }

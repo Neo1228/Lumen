@@ -112,6 +112,18 @@ Keys Lumen reads from its provider config or the credential store are never put 
 - Non-loopback `http://` requires `LUMEN_ALLOW_INSECURE_HTTP=1` (or `true`/`yes`).
 - Other schemes and missing schemes are rejected.
 
+### MCP sign-in
+
+The metadata of an MCP server says where a sign-in leads, so a hostile server chooses those addresses.
+
+- A token goes only to the server it was issued for. Metadata that names another server is refused (RFC 9728 section 3.3).
+- Token and registration requests follow no redirect. Every address and every redirect of a metadata document is resolved, checked and connected to as resolved. A server cannot name an address closer to this computer than its own.
+- The authorization server should name itself with `iss` in the redirect (RFC 9207). A wrong `iss` is refused, and so is a missing one that the metadata promised.
+- When any address of the sign-in (issuer, sign-in page, token or registration endpoint) is outside the server's origin and no `iss` is promised, Lumen asks before the browser opens. The question names the server, the host of the sign-in page and the host that gets the sign-in code. **Continue** is remembered in `<data dir>/tool-oauth-hosts.json` for that server and exactly those origins; any change asks again. **Cancel** registers nothing and sends nothing.
+- Without a person present such a sign-in is refused, with a message that says to approve it in the app.
+
+Remaining risk: a hostile server that keeps every address on its own origin is not asked about. Its page can forward the browser to an honest server, and when that server sends no `iss`, Lumen cannot tell and sends the code to the hostile one. The MCP specification accepts this. Behind a proxy, a name this computer cannot resolve is left to the proxy.
+
 ### Secret files
 
 | File | Protection |
