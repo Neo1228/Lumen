@@ -84,8 +84,9 @@ struct Kept {
 impl Kept {
     /// Whether the path still names the folder this process made.
     fn stands(&self) -> bool {
-        std::fs::symlink_metadata(&self.dir)
-            .is_ok_and(|meta| is_own_folder(&meta) && identity(&meta) == self.identity)
+        std::fs::symlink_metadata(&self.dir).is_ok_and(|meta| {
+            is_own_folder(&meta) && is_private(&meta) && identity(&meta) == self.identity
+        })
     }
 }
 
@@ -329,6 +330,22 @@ fn is_own(meta: &Metadata) -> bool {
     {
         use std::os::unix::fs::MetadataExt as _;
         meta.uid() == rustix::process::geteuid().as_raw()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        true
+    }
+}
+
+/// Whether only its owner can enter the folder, as [`create_folder`] makes it. A file system
+/// may give a new folder the number of the one just removed, so the identity alone does not
+/// tell a replaced folder from ours.
+fn is_private(meta: &Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        meta.permissions().mode() & 0o077 == 0
     }
     #[cfg(not(unix))]
     {
