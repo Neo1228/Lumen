@@ -65,7 +65,7 @@ impl Orchestrator {
         let Some(slot) = self.claim_slot(&run, true)? else {
             return Ok(());
         };
-        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+        let Some(ticket) = quit::enter(self.store.data_dir()) else {
             return Ok(());
         };
         let gate = task.gates.get(index).cloned();

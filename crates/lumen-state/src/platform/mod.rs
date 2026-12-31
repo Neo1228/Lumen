@@ -109,7 +109,6 @@ impl State {
             &[("ipc", if with_ipc { "on" } else { "off" })],
         );
         self.report_install_outcome();
-        self.orchestration_find_unresumed();
         self.load_crash_dialog();
         if with_ipc && lumen_common::proc::login_env::var_os("LUMEN_NO_IPC").is_none() {
             self.app.platform.ipc =

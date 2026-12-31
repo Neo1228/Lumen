@@ -75,8 +75,6 @@ pub(crate) struct OrchestrationUi {
     drivers: BTreeMap<String, Driver>,
     /// Resumes running in the background, by run id: ending a leftover process takes seconds.
     resumes: BTreeMap<String, JoinHandle<Result<Vec<String>, String>>>,
-    /// The runs that stood still at this start, until somebody carries them on.
-    unresumed: Vec<lumen_orchestration::PersonWait>,
     /// Ending what this app started, once it closes.
     quit: Option<lumen_orchestration::quit::Quit>,
     /// When the drivers were last looked at.

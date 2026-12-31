@@ -7,13 +7,14 @@ use lumen_common::testutil::TestDir;
 #[test]
 fn closing_asks_ends_the_agents_and_the_next_start_says_the_run_waits() {
     use lumen_common::testutil::{is_pid_alive, wait_for};
-    use lumen_orchestration::{AgentConfig, Orchestrator, TaskSpec};
+    use lumen_orchestration::{AgentConfig, AgentKind, Orchestrator, TaskSpec};
 
     let dir = TestDir::with_prefix("lumen-waits", "quit");
     let (data, work) = (dir.join("data"), dir.join("work"));
     std::fs::create_dir_all(&work).unwrap();
     let mut engine = Orchestrator::open(&data);
     let mut config = engine.config().clone();
+    config.worker_kind = AgentKind::Command;
     config.worker_agent =
         AgentConfig::new("sh", &["-c", "sleep 600 & echo \"$$ $!\" > pids; wait"]);
     engine.save_config(config).unwrap();
@@ -60,7 +61,6 @@ fn closing_asks_ends_the_agents_and_the_next_start_says_the_run_waits() {
     // The next start.
     lumen_orchestration::quit::reopen(&data);
     let mut next = State::new_with_data_dir(data);
-    next.orchestration_find_unresumed();
     assert!(next.orchestration_note_waits());
     let told: Vec<&str> = next
         .attention

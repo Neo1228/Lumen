@@ -147,20 +147,25 @@ impl Note {
     }
 
     fn start(&self, check: Result<Check, CheckResult>) -> Result<RunningCheck, CheckResult> {
+        self.ticket.launching();
         // Quitting: the next command of the gate does not start.
-        if self.ticket.stops() {
-            return Err(CheckResult::default());
+        let running = if self.ticket.too_late() {
+            Err(CheckResult::default())
+        } else {
+            check.and_then(Check::spawn)
+        };
+        if let Ok(running) = &running {
+            self.ticket.spawned(running.id());
+            // Best effort: an unrecorded command still runs under this driver.
+            let _ = self.record(running.id());
         }
-        let running = check?.spawn()?;
-        self.ticket.spawned(running.id());
-        // Best effort: an unrecorded command still runs under this driver.
-        let _ = self.record(running.id());
-        Ok(running)
+        self.ticket.waiting();
+        running
     }
 
     fn finish(&self, running: Result<RunningCheck, CheckResult>, timeout_secs: u64) -> CheckResult {
         match running {
-            Ok(running) => running.wait(timeout_secs, || self.stop()),
+            Ok(running) => running.wait(timeout_secs, self.ticket.end_flag(), || self.stop()),
             Err(refused) => refused,
         }
     }
@@ -201,7 +206,7 @@ impl Orchestrator {
         }
         let folder = self.folder_hold(run_id, task_id);
         let gated = Gated::of(task, cwd);
-        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+        let Some(ticket) = quit::enter(self.store.data_dir()) else {
             return Ok(());
         };
         let note = Note {
@@ -213,8 +218,9 @@ impl Orchestrator {
             ticket,
         };
         // Policy, hooks and the sandbox are asked on this thread, before anything starts.
+        let end = note.ticket.end_flag();
         let prepare =
-            |command: &[String]| Check::prepare(self.store.data_dir(), command, &gated.cwd);
+            |command: &[String]| Check::prepare(self.store.data_dir(), command, &gated.cwd, end);
         let mut plan = match task.gates.get(index) {
             Some(GateSpec::Tests { command }) => Plan::Tests {
                 command: command.clone(),
@@ -428,7 +434,12 @@ fn prove(note: &Note, mut judged: Judgement, baseline: Baseline, timeout_secs: u
             &baseline.tests,
         );
         if ready.is_ok() {
-            let check = Check::prepare(&baseline.data_dir, &baseline.command, &baseline.folder);
+            let check = Check::prepare(
+                &baseline.data_dir,
+                &baseline.command,
+                &baseline.folder,
+                note.ticket.end_flag(),
+            );
             let before = note.finish(note.start(check), timeout_secs);
             if before.passed && !before.unstarted {
                 *proves_nothing = true;

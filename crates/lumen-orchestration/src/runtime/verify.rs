@@ -194,7 +194,7 @@ impl Orchestrator {
         let in_process = kind == AgentKind::Provider;
         let program = self.worker_agent(task).program;
         let capped = self.takes_cost_cap(kind, &program);
-        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+        let Some(ticket) = quit::enter(self.store.data_dir()) else {
             return Ok(false);
         };
         let relaunched = self.store.with_lock(|store| {
@@ -499,7 +499,7 @@ impl Orchestrator {
             self.keep_folders(&run);
             return Ok(false);
         };
-        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+        let Some(ticket) = quit::enter(self.store.data_dir()) else {
             return Ok(false);
         };
         let dispatch_id = fresh_id("d");

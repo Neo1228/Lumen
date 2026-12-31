@@ -18,6 +18,8 @@ pub struct PersonWait {
     pub tasks: Vec<String>,
     /// One of them waits for the budget to be raised.
     pub budget: bool,
+    /// The driver quit: they go on once somebody resumes the run.
+    pub resume: bool,
 }
 
 type Waits = HashMap<PathBuf, (Stamp, Option<PersonWait>)>;
@@ -52,6 +54,7 @@ fn wait_of(run: &Run) -> Option<PersonWait> {
         run_id: run.meta.id.clone(),
         repo: run.meta.repo.clone(),
         budget: waiting.iter().any(|task| task.waits_for_budget()),
+        resume: false,
         tasks: waiting.iter().map(|task| task.id.clone()).collect(),
     })
 }
@@ -78,28 +81,19 @@ fn resume_of(run: &Run) -> Option<PersonWait> {
         run_id: run.meta.id.clone(),
         repo: run.meta.repo.clone(),
         budget: false,
+        resume: true,
         tasks: left,
     })
 }
 
 impl Store {
-    /// The run `run_id` if it stands still until somebody resumes it: nobody drives it and work
-    /// of it is left that waits for nothing else.
-    #[must_use]
-    pub fn resume_wait(&self, run_id: &str) -> Option<PersonWait> {
-        let wait = self.inspect_run(run_id, resume_of).ok().flatten()?;
-        (!self.driver_held(run_id)).then_some(wait)
-    }
-
-    /// Every run that stands still until somebody resumes it, newest first. It reads every
-    /// run: ask once, at a start.
-    #[must_use]
-    pub fn resume_waits(&self) -> Vec<PersonWait> {
-        self.list_run_ids()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|id| self.resume_wait(id))
-            .collect()
+    /// The run `run_id` if its driver quit and nobody has driven it since, with work left that
+    /// waits for nothing else.
+    fn resume_wait(&self, run_id: &str) -> Option<PersonWait> {
+        if !self.quit_marked(run_id) || self.driver_held(run_id) {
+            return None;
+        }
+        self.inspect_run(run_id, resume_of).ok().flatten()
     }
 
     /// The unfinished runs that wait for a person, newest first. Cheap to ask often.
@@ -127,7 +121,8 @@ impl Store {
                 };
                 known.insert(path.clone(), (stamp, wait));
             }
-            found.extend(known.get(&path).and_then(|(_, wait)| wait.clone()));
+            let wait = known.get(&path).and_then(|(_, wait)| wait.clone());
+            found.extend(wait.or_else(|| self.resume_wait(&id)));
         }
         found
     }

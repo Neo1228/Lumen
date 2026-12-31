@@ -95,6 +95,7 @@ impl Orchestrator {
         let data_dir = self.store.data_dir().to_path_buf();
         let permission_wait = self.permission_wait;
         let grace = self.done_grace;
+        ticket.runs_turn(env.clone());
         ticket.waiting();
         thread::spawn(move || {
             let stuck_at = (
@@ -146,6 +147,12 @@ impl Orchestrator {
             drop((lock, folder, slot));
             let _ = tx.send(Report::Agent(report));
         });
+    }
+
+    /// Quitting: the dispatch stays as recorded, for a resume to start it again.
+    fn leave_recorded(&self, report: Finished, ticket: Ticket) {
+        let ticket = Some(ticket);
+        let _ = self.tx.send(Report::Agent(Finished { ticket, ..report }));
     }
 
     /// Start the agent of a recorded dispatch on this thread, record its process, and hand it
@@ -206,6 +213,10 @@ impl Orchestrator {
             fail(report, why);
             return Ok(());
         }
+        if ticket.too_late() {
+            self.leave_recorded(report, ticket);
+            return Ok(());
+        }
         let timeout =
             (request.timeout_secs != 0).then(|| Duration::from_secs(request.timeout_secs));
         let env = self.agent_env(&request).set(PROOF_VAR, proof.clone());
@@ -229,7 +240,11 @@ impl Orchestrator {
                     // Unrecorded, it could not be ended after a crash.
                     ticket.waiting();
                     let _ = launched.wait(None, || Watch::Stop);
-                    fail(report, err.to_string());
+                    if ticket.too_late() {
+                        self.leave_recorded(report, ticket);
+                    } else {
+                        fail(report, err.to_string());
+                    }
                     return Ok(());
                 }
                 self.step(DispatchStep::PidRecorded);

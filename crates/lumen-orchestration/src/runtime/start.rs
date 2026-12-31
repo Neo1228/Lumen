@@ -137,7 +137,7 @@ impl Orchestrator {
         run_id: &str,
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<TaskSpec>, String> {
-        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+        let Some(ticket) = quit::enter(self.store.data_dir()) else {
             return Err(crate::PLANNING_CANCELLED.to_owned());
         };
         ticket.waiting();

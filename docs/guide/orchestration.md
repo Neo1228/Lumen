@@ -176,9 +176,9 @@ Settings → Orchestration edits `<data>/orchestration/config.json`: maximum par
 
 ## Quitting
 
-Quitting Lumen ends the agents, reviewers, gate commands and planner the app itself started, with everything they started: closing the window, **Quit**, `SIGTERM`, `SIGHUP` and a restart for an update all do. While they work, the quit question says so. Lumen first records that they are ended on purpose, then asks them to leave (`SIGTERM`; a provider agent gets an interrupt) and kills what is left after 2 seconds, one bound for all of them. Quitting takes at most about 4 seconds longer, and no longer when nothing runs. On Windows there is no polite request for a command agent or a gate command: its process tree is killed at once.
+Quitting Lumen ends the agents, reviewers, gate commands and planner the app itself started, with everything they started: closing the window, **Quit**, `SIGTERM`, `SIGHUP` and a restart for an update all do. While they work, the quit question says so. Lumen first marks the runs as ended on purpose, then asks what works to leave (`SIGTERM`; a provider agent is cancelled as **Stop** does) and kills what is left after 2 seconds, one bound for all of them. Quitting takes at most about 5 seconds longer, also when another process holds the store's lock, and no longer when nothing runs. On Windows there is no polite request for a command agent or a gate command: its process tree is killed at once. A plan that was being made is dropped.
 
-At the next start the inbox names the runs that stopped before they finished. **Resume** continues them: interrupted workers go on in their worktrees as they left them, without using an attempt.
+At the next start the inbox names the runs that a quit stopped before they finished. **Resume** continues them: interrupted workers go on in their worktrees as they left them, without using an attempt.
 
 `lumen orchestrate start`, `run`, `tick`, `recover --drive`, `done`, `serve` and `mcp`, and `lumen serve`, treat Ctrl+C, `SIGTERM` and `SIGHUP` the same way for what they started; `lumen orchestrate recover --run ID --drive` carries such a run on. A second signal ends the command at once and leaves its agents running. What another running process drives is never touched.
 

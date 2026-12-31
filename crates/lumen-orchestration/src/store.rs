@@ -6,6 +6,7 @@
 //! - `runs/<run-id>/events.v2.jsonl`: append-only run log (RunCreated, TaskAdded, TaskUpdated, ...)
 //!   (`events.jsonl` for a format 1 run, converted when a run is first changed)
 //! - `runs/<run-id>/driver.lock`: held by the one process that drives the run
+//! - `runs/<run-id>/quit`: its last driver quit on purpose; the next one removes it
 //! - `.lock`: short-lived cross-process write lock
 //!
 //! Each line ends with `\n`; a trailing line without a newline (or one that is not valid JSON) is
@@ -18,7 +19,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +47,8 @@ use self::replay::{CACHE, Replay, Stamp};
 pub(crate) use self::slots::{Slot, Waiter};
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long the store's lock is waited for at once, and at most when this process quits.
+const LOCK_SLICE: Duration = Duration::from_millis(100);
 /// Largest log still replayed, so one written before the cap was enforced can be compacted.
 const MAX_READ_BYTES: u64 = 8 * log::MAX_LOG_BYTES;
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
@@ -245,7 +248,17 @@ impl Store {
         work: impl FnOnce(&Self) -> Result<T, OrchestrationError>,
     ) -> Result<T, OrchestrationError> {
         let lock_path = self.lock_path();
-        let _guard = lumen_common::fslock::lock_file(&lock_path, LOCK_TIMEOUT).map_err(|err| {
+        let deadline = Instant::now() + LOCK_TIMEOUT;
+        let locked = loop {
+            match lumen_common::fslock::lock_file(&lock_path, LOCK_SLICE) {
+                Err(err)
+                    if err.kind() == std::io::ErrorKind::WouldBlock
+                        && Instant::now() < deadline
+                        && !crate::quit::closed(self.data_dir()) => {}
+                locked => break locked,
+            }
+        };
+        let _guard = locked.map_err(|err| {
             if err.kind() == std::io::ErrorKind::WouldBlock {
                 OrchestrationError::Busy(lock_path.clone())
             } else {
