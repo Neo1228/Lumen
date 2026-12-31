@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Tests of junit_reports.py and failure_report.py: what counts as failed, and how it is said."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import failure_report
+import junit_reports
+
+PANIC = (
+    "thread 'a::b' (7) panicked at crates\\x\\src\\lib.rs:12:5:\n"
+    "assertion failed: left == right\nnote: run with `RUST_BACKTRACE=1`"
+)
+
+
+def case(name, inner=""):
+    return f'<testcase name="{name}" time="0.5">{inner}</testcase>'
+
+
+FAILED = f'<failure message="boom">{PANIC.replace("`", "")}</failure>'
+
+
+class Reports(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def report(self, folder, suite, *cases):
+        (self.root / folder).mkdir()
+        text = f'<testsuites><testsuite name="{suite}">{"".join(cases)}</testsuite></testsuites>'
+        (self.root / folder / "junit.xml").write_text(text)
+
+    def verdicts(self):
+        return junit_reports.verdicts(junit_reports.cases(self.root))
+
+    def test_a_failure_carries_system_place_and_message(self):
+        self.report("junit-windows-3-try1", "x::bin/x", case("a::b", FAILED), case("c"))
+        [(verdict, failed)] = self.verdicts()
+        self.assertEqual(verdict, "fail")
+        self.assertEqual((failed.system, failed.slice, failed.attempt), ("windows", 3, 1))
+        self.assertEqual((failed.path, failed.line), ("crates/x/src/lib.rs", 12))
+        self.assertEqual(failed.message, "assertion failed: left == right")
+        self.assertIn("-p x -E 'binary_id(x::bin/x) & test(=a::b)'", junit_reports.command(failed.suite, failed.name))
+
+    def test_a_pass_on_a_later_attempt_is_flaky(self):
+        self.report("junit-linux-1-try1", "x", case("t", FAILED))
+        self.report("junit-linux-1-try2", "x", case("t"))
+        self.assertEqual([v for v, _ in self.verdicts()], ["flaky"])
+
+    def test_a_pass_on_a_retry_is_flaky(self):
+        self.report("junit-linux-1-try1", "x", case("t", "<flakyFailure>once</flakyFailure>"))
+        self.assertEqual([v for v, _ in self.verdicts()], ["flaky"])
+
+    def test_the_same_name_on_another_system_is_another_test(self):
+        self.report("junit-linux-1-try1", "x", case("t"))
+        self.report("junit-windows-1-try2", "x", case("t", FAILED))
+        self.assertEqual([v for v, _ in self.verdicts()], ["fail"])
+
+    def test_a_repeated_iteration_belongs_to_its_suite(self):
+        self.report("junit-linux-0-try1", "x@stress-4", case("t", FAILED))
+        [(_, failed)] = self.verdicts()
+        self.assertEqual((failed.suite, failed.stressed), ("x", True))
+
+    def test_annotations_stay_within_what_github_shows(self):
+        self.report("junit-linux-1-try1", "x", *(case(f"t{n:02}", FAILED) for n in range(14)))
+        lines = list(failure_report.annotations(self.verdicts()))
+        self.assertEqual(len(lines), 10)
+        self.assertTrue(lines[0].startswith("::error file=crates/x/src/lib.rs,line=12,title=linux fail%3A t00::"))
+        self.assertIn("5 more failed tests", lines[-1])
+
+    def test_the_summary_names_the_command_and_the_artifacts(self):
+        self.report("junit-linux-1-try1", "x", case("t", FAILED))
+        text = failure_report.summary(self.verdicts(), "https://h/o/r/actions/runs/9")
+        self.assertIn("cargo nextest run -p x -E 'binary_id(x) & test(=t)' --stress-count 20", text)
+        self.assertIn("(https://h/o/r/actions/runs/9#artifacts)", text)
+        self.assertIn("gh run download 9 -n tests-SYSTEM", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
