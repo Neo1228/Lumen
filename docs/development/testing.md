@@ -124,7 +124,7 @@ Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts
 
 ## Fit sweeps and token ratchet
 
-- The `fit_*` tests (`apps/lumen/src/view/tests/fit_audit.rs`, `robustness.rs`) render scenes across widths and fail on clipped or overflowing content. `LUMEN_FIT_WIDTHS=480,700,960` narrows the widths. They only report outside macOS unless `LUMEN_STRICT_FIT=1`.
+- The `fit_*` tests (`apps/lumen/src/view/tests/fit_audit.rs`, `robustness.rs`) render scenes across widths and fail on clipped or overflowing content. `LUMEN_FIT_WIDTHS=480,700,960` narrows the widths. Outside macOS they return without rendering unless `LUMEN_STRICT_FIT=1`.
 - `token_guard.rs` counts raw colours, sizes and private widget copies per view file against `token_ratchet.txt`; a count may only fall. `UPDATE_TOKEN_RATCHET=1` rewrites the baseline. `TOKEN_RATCHET_STRICT=1` (set by `ui_guards.sh`) also fails when a count fell and the baseline did not.
 
 ## Fuzz-style and boundary tests
@@ -212,11 +212,11 @@ Timing runs are ignored tests; run them in release with `-- --ignored --nocaptur
 
 ## Continuous integration
 
-Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (the tests, plus `linux-smoke` with the doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and `windows-tests` pass (profile `ci-windows`, 20 minute global timeout; the `fit_*` sweeps, which only report outside macOS, are skipped). It is not a required check. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.
+Pull requests have five required checks. Four run on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (the tests, plus `linux-smoke` with the doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and `windows-tests` pass (profile `ci-windows`, 20 minute global timeout; the `fit_*` sweeps, which can fail on macOS only, are left out). It is required too. A skipped job counts as passed only when the path filter found no code in the change. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.
 
 The `portability` step and the `fmt` job run the tests of the CI scripts themselves (`scripts/ci/*_test.py`).
 
-macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night all tests run on all three systems. The text-fit suites can fail on macOS only and render nothing elsewhere, except at night, when Linux and Windows render every scene in English and Korean to catch crashes. The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night the tests of all crates run on all three systems, joined by the `nightly-tests` check; the `fit_*` sweeps run on macOS only. The other text-fit suites can fail on macOS only and render nothing elsewhere, except that `layout_geometry` renders every scene in English and Korean on Linux and Windows at night to catch crashes. The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
 
 ### After a run
 
@@ -232,11 +232,11 @@ macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.gith
 
 ### Keeping CI fast
 
-- **Documentation-only changes**, and changes to workflows other than `ci.yml`, skip the Rust jobs (`scripts/ci/changed-paths.sh`). A pull request is judged by its own changes since the merge base. Documents that a Rust test reads (`docs/reference/telemetry.md`, `docs/schemas/`) count as code. Add a path there when a test starts to read it.
+- **Documentation-only changes**, and changes to workflows that `ci.yml` does not run (the list is in `scripts/ci/changed-paths.sh`), skip the Rust jobs. A pull request is judged by its own changes since the merge base. Documents that a Rust test reads (`docs/reference/telemetry.md`, `docs/schemas/`, `docs/development/i18n-coverage.md`) count as code. Add a path there when a test starts to read it.
 - **Compile once.** `.github/workflows/tests.yml` compiles the tests in one job and hands a nextest archive to the slices. Before, 14 slices compiled for themselves: about 115 of the 160 to 250 machine minutes of a run (December 2026). A slice that failed for a passing reason repeats with "Re-run failed jobs" and compiles nothing.
 - **Workspace crates are compiled anew in every run**; only dependencies are cached. Carrying their build output over was tried on the runners (December 2026): without the test executables it saved nothing measurable, with them 60 to 100 s when only `lumen` had changed, and it cost time when a lower crate had. Of the last 40 merges, 4 would have gained clearly.
 - **Workspace crates stay at opt-level 0.** Optimizing all of them (opt-level 1, December 2026) cost about five times the compile CPU and more than the tests could save; one small crate costs three to six times its own. Before trying again, sample the slow tests: the scene tests then spent their time in the file system, and the large gains came from fixing hot code. On the runners, level 1 for eight low crates alone took a full run from 8.8 to 11.9 minutes (compile on Windows 150 to 378 s).
-- **Slices are dealt out by time.** A slice first takes its share of the slow tests (`SLOW_TESTS` in `tests.yml`), then its share of the rest, so no slice draws most of the long ones.
+- **Slices are dealt out by count in two groups.** A slice takes every n-th of the slow tests (`SLOW_TESTS` in `tests.yml`), then every n-th of the rest, so no slice draws most of the long ones.
 - **A pull request tests what it can change.** `scripts/ci/test_plan.py` takes the diff and picks the crates that have a changed file as an input: their own files, those of the workspace crates they depend on, and what all share (lockfile, assets, test configuration). No earlier result is remembered. Pushes to `main` and nightly runs test everything.
 - **A test that reads a file outside its crate** needs that file to be known as an input. `scripts/ci/test_plan.py check` (part of the `fmt` job and of `preflight.sh portability`) fails when it is not. It sees literal paths only, so do not build such a path at run time.
 - **Add a slice** when the slices take longer than the compile job. Change the `slices` list in `ci.yml` or `extended.yml`; the aggregate check keeps its name. The account runs at most 40 jobs at once, 5 of them on macOS.

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Show where the test time of a CI run went, and fail when one test takes too much of it.
+"""Show where the test time of a CI run went, and fail when one test takes too much of it, or when
+no test ran at all.
 
 Half of the tests need about 20 ms. A run is slow because of the few that need many seconds, and
 those come back one at a time unless something says so.
@@ -52,6 +53,10 @@ def main():
         with open(summary, "a", encoding="utf-8") as out:
             out.write(text)
 
+    # A slice may be empty, so nextest accepts a filter that matches nothing. All of them may not.
+    if not tests:
+        print("::error::no test ran: the filter in the workflow matches none, or no slice reported")
+        sys.exit(1)
     slow = [test for test in tests if test[0] > args.limit]
     for seconds, suite, name in slow:
         print(f"::error::{suite} {name} took {seconds:.1f} s, the limit is {args.limit:.0f} s")

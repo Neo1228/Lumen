@@ -106,6 +106,23 @@ jobs:
       runner: macos-latest
       slices: "[1, 2, 3, 4]"
 
+  # GitHub ends a job at its time limit as cancelled, and a run without a failed job is not red.
+  # This job fails instead, so that red-main.yml sees it.
+  nightly-tests:
+    needs: [nightly-linux, nightly-windows, nightly-macos]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          LINUX: ${{ needs.nightly-linux.result }}
+          WINDOWS: ${{ needs.nightly-windows.result }}
+          MACOS: ${{ needs.nightly-macos.result }}
+        run: |
+          for result in "$LINUX" "$WINDOWS" "$MACOS"; do
+            test "$result" = success
+          done
+
   # One stable check for all macOS slices.
   nextest-macos:
     needs: macos
@@ -149,9 +166,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.ref_name }}
+        # Only the runs that write a trend: a fork may have a branch of the same name, and its
+        # pull request a run with an artifact of the same name.
         run: |
           mkdir -p perf-trend
-          for run in $(gh run list --workflow extended.yml --branch "$BRANCH" --limit 20 --json databaseId --jq '.[].databaseId'); do
+          runs="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/extended.yml/runs" \
+            -f branch="$BRANCH" -F per_page=100 --jq '.workflow_runs[]
+              | select(.head_repository.full_name == env.GITHUB_REPOSITORY)
+              | select(.event == "schedule" or .event == "workflow_dispatch") | .id')"
+          for run in $runs; do
             if gh run download "$run" --name perf-trend --dir perf-trend 2>/dev/null; then break; fi
           done
       - name: Trend
