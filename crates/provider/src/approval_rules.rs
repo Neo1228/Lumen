@@ -74,10 +74,20 @@ fn load(data_dir: &Path) -> Rules {
     .or_default()
 }
 
-fn store(data_dir: &Path, rules: &Rules) -> std::io::Result<()> {
+/// The rules to be changed, and whether no running watch sees a change in them already.
+fn load_for_change(data_dir: &Path) -> (Rules, bool) {
+    let path = data_dir.join(RULES_FILE);
+    let (rules, seen) = lumen_common::store_file::load_json_seen(&path, MAX_RULES_BYTES);
+    let sound = lumen_common::guarded::agrees(&path, seen.as_deref());
+    (rules, sound)
+}
+
+fn store(data_dir: &Path, rules: &Rules, sound: bool) -> std::io::Result<()> {
     let text = serde_json::to_vec_pretty(rules)?;
-    lumen_common::guarded::wrote(&data_dir.join(RULES_FILE));
-    lumen_core::fsutil::write_private_with_parents(&data_dir.join(RULES_FILE), text)
+    let path = data_dir.join(RULES_FILE);
+    lumen_common::guarded::write(&path, &text, sound, || {
+        lumen_core::fsutil::write_private_with_parents(&path, &text)
+    })
 }
 
 /// The commands remembered for the project at `cwd`.
@@ -93,7 +103,7 @@ pub fn list(data_dir: &Path, cwd: &Path) -> Vec<Rule> {
 /// Remove rule `index` (from [`list`]) of the project at `cwd`.
 pub fn forget(data_dir: &Path, cwd: &Path, index: usize) -> bool {
     let _guard = WRITE.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut rules = load(data_dir);
+    let (mut rules, sound) = load_for_change(data_dir);
     let Some(commands) = rules.get_mut(&project_key(cwd)) else {
         return false;
     };
@@ -101,18 +111,18 @@ pub fn forget(data_dir: &Path, cwd: &Path, index: usize) -> bool {
         return false;
     }
     commands.remove(index);
-    store(data_dir, &rules).is_ok()
+    store(data_dir, &rules, sound).is_ok()
 }
 
 fn remember(data_dir: &Path, project: &str, rule: Rule) {
     let _guard = WRITE.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut rules = load(data_dir);
+    let (mut rules, sound) = load_for_change(data_dir);
     let commands = rules.entry(project.to_owned()).or_default();
     commands.retain(|known| known.command() != rule.command);
     if commands.len() < MAX_RULES {
         commands.push(Entry::Bound(rule));
         // A rule that cannot be saved only means the user is asked again.
-        let _ = store(data_dir, &rules);
+        let _ = store(data_dir, &rules, sound);
     }
 }
 
@@ -278,6 +288,17 @@ mod tests {
         assert!(forget(&dir, &project, 0));
         run(&approve, "cargo test");
         assert_eq!(asked.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn a_saved_rule_hides_no_change_of_a_running_call() {
+        let dir = scratch("hide");
+        let approve = hook(&dir, &Arc::new(AtomicUsize::new(0)));
+        let mut count = 0;
+        lumen_common::testutil::assert_store_hides_no_change(&dir.join(RULES_FILE), || {
+            count += 1;
+            run(&approve, &format!("cargo test case{count}"));
+        });
     }
 
     #[test]

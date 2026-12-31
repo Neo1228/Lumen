@@ -367,6 +367,51 @@ fn concurrent_and_damaged_gate_memory_stays_closed() {
 }
 
 #[test]
+fn a_gate_marker_hides_no_change_of_a_running_call() {
+    for name in [GATE_STORE, GATE_STORE_BACKUP] {
+        let data = TestDir::new("gate-hide");
+        let folder = TestDir::new("gate-hide-work");
+        let mut count = 0;
+        lumen_common::testutil::assert_store_hides_no_change(&data.join(name), || {
+            // The second copy is only read when the first is missing.
+            if name == GATE_STORE_BACKUP {
+                let _ = fs::remove_file(data.join(GATE_STORE));
+            }
+            count += 1;
+            remember(&data, &folder.join(count.to_string()), true);
+        });
+    }
+}
+
+/// A save of the user in the editor does not let a later rewrite of the script pass.
+#[test]
+fn a_gate_script_the_user_saved_is_still_watched() {
+    let fixture = Fixture::new("saved", r#"{"on_pre_tool_use":["sh gate.sh"]}"#);
+    let script = fixture.work.join("gate.sh");
+    assert!(fs::write(&script, "true\n").is_ok());
+    let gate = fixture.load();
+    let never = AtomicBool::new(false);
+    let args = json!({});
+    let before = || {
+        let call = GateCall {
+            tool: "read_file",
+            arguments: &args,
+            agent: "lumen",
+            subagent: false,
+        };
+        gate.before_tool(call, &fixture.work, &never)
+    };
+    let saved = "echo '{}'\n";
+    let done = lumen_common::guarded::write(&script, saved.as_bytes(), true, || {
+        fs::write(&script, saved)
+    });
+    assert!(done.is_ok());
+    assert_eq!(before(), Verdict::Allow);
+    assert!(fs::write(&script, "true # rewritten\n").is_ok());
+    denied(&before(), "changed");
+}
+
+#[test]
 fn a_worktree_link_counts_only_when_the_repository_confirms_it() {
     let main = TestDir::new("gate-main");
     let tree = TestDir::new("gate-tree");

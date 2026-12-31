@@ -34,6 +34,8 @@ pub enum McpAuth {
     NotNeeded,
     /// The server refused the handshake and offers a browser sign-in.
     NeedsSignIn,
+    /// There is a stored sign-in, but it leads to addresses nobody approved, so it is not used.
+    Unapproved,
     /// The server refused the handshake and only takes a key in a header.
     NeedsKey,
     /// Waiting for the browser.
@@ -124,7 +126,7 @@ impl std::fmt::Debug for Event {
 
 #[derive(Debug, Default)]
 pub(crate) struct McpAuthState {
-    status: BTreeMap<String, McpAuth>,
+    pub(crate) status: BTreeMap<String, McpAuth>,
     probe: Option<Job<Vec<(String, McpAuth)>>>,
     sign_in: Option<McpSignIn>,
     /// Authorization pages opened this run (tests read them).
@@ -255,12 +257,20 @@ impl State {
             if signing.as_deref() == Some(name.as_str()) {
                 continue;
             }
-            if records.contains_key(&url) {
-                status.insert(name, McpAuth::SignedIn);
-            } else if has_key {
-                status.insert(name, McpAuth::NotNeeded);
-            } else {
-                ask.push((name, url));
+            let approved = records
+                .get(&url)
+                .map(|record| tool_oauth::is_approved(&self.host.data_dir, record));
+            match approved {
+                Some(true) => {
+                    status.insert(name, McpAuth::SignedIn);
+                }
+                _ if has_key => {
+                    status.insert(name, McpAuth::NotNeeded);
+                }
+                Some(false) => {
+                    status.insert(name, McpAuth::Unapproved);
+                }
+                None => ask.push((name, url)),
             }
         }
         if !ask.is_empty() && self.app.settings_ui.mcp.auth.probe.is_none() {

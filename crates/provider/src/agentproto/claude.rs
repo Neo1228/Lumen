@@ -265,9 +265,8 @@ mod preview_tests {
             std::fs::write(&path, encode("{}", encoding)).expect("write");
             let before = super::settings_text(&path);
             let now = r#"{"permissions":{"allow":["Bash(ls)"]}}"#;
-            std::fs::write(&path, encode(now, encoding)).expect("write");
             assert!(
-                super::only_grants(before.as_deref(), &path, &rules),
+                super::only_grants(before.as_deref(), Some(&encode(now, encoding)), &rules),
                 "{encoding:?}"
             );
         }

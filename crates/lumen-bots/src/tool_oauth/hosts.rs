@@ -7,13 +7,17 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use lumen_common::guarded;
 use lumen_common::visible::foreign_line;
 use lumen_core::paths::SIGN_IN_HOSTS_FILE;
 use serde::{Deserialize, Serialize};
 
 use super::reach::{Place, Reach};
-use super::records::lock_records;
+use super::records::{ToolOAuthRecord, lock_records};
 use super::{Discovery, SHOWN_CHARS, discover_within};
+
+/// Most bytes of the remembered answers that are read.
+const MAX_HOSTS_BYTES: u64 = 1024 * 1024;
 
 /// The addresses of one sign-in, whole: when one of them changes, it has to be approved again.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,13 +77,64 @@ pub(super) fn prepare_within(reach: Reach, server_url: &str) -> Result<PendingSi
     })
 }
 
-/// Whether `address` is the server's own: on its origin, and either below the server's path or
-/// of an issuer that stands for the whole host. The metadata of such an issuer is at the root of
-/// the host, while an issuer with a path may be another tenant of a shared host.
-fn is_own(server: &Place, issuer: &Place, address: &Place) -> bool {
-    let of_the_host =
-        issuer.same_origin(server) && issuer.path.is_empty() && issuer.query.is_none();
-    address.same_origin(server) && (of_the_host || address.is_below(server))
+/// Whether `address` is the server's own. It has to be on the server's origin. There it is the
+/// server's when it lies below the server's path, with the same query if the server has one:
+/// another path or query of a shared host may be another tenant. An issuer without a path stands
+/// for the whole host, so its addresses may be anywhere on it, but only when `host_vouches`: a
+/// tenant can name that issuer too, and would get a token that is good for its neighbours.
+fn is_own(server: &Place, issuer: &Place, address: &Place, host_vouches: bool) -> bool {
+    let of_the_host = host_vouches
+        && issuer.same_origin(server)
+        && issuer.path.is_empty()
+        && issuer.query.is_none();
+    let below =
+        address.is_below(server) && (server.query.is_none() || address.query == server.query);
+    address.same_origin(server) && (of_the_host || below)
+}
+
+impl Addresses {
+    fn of_record(record: &ToolOAuthRecord) -> Self {
+        Self {
+            issuer: record.issuer.clone(),
+            authorization: record.authorization_endpoint.clone(),
+            token: record.token_endpoint.clone(),
+            registration: record.registration_endpoint.clone(),
+        }
+    }
+
+    /// Those that are not the own ones of the server at `server_url`.
+    fn outside(&self, server_url: &str, host_vouches: bool) -> Vec<(AddressRole, String)> {
+        let places = Place::of_server(server_url).zip(Place::of(&self.issuer));
+        [
+            (AddressRole::Issuer, &self.issuer),
+            (AddressRole::SignInPage, &self.authorization),
+            (AddressRole::Token, &self.token),
+            (AddressRole::Registration, &self.registration),
+        ]
+        .into_iter()
+        .filter(|(_, address)| !address.is_empty())
+        .filter(|(_, address)| {
+            !places
+                .as_ref()
+                .zip(Place::of(address))
+                .is_some_and(|((server, issuer), place)| {
+                    is_own(server, issuer, &place, host_vouches)
+                })
+        })
+        .map(|(role, address)| (role, address.clone()))
+        .collect()
+    }
+}
+
+/// Whether the token of `record` may be used: its addresses are the server's own, or a person
+/// approved them in `home`. Earlier builds signed in without asking. They did not note who named
+/// the issuer either; that is found out when the token is refreshed.
+#[must_use]
+pub fn is_approved(home: &Path, record: &ToolOAuthRecord) -> bool {
+    let addresses = Addresses::of_record(record);
+    let host_vouches = record.host_vouches.unwrap_or(true);
+    addresses.outside(&record.server, host_vouches).is_empty()
+        || approved(home).0.get(&record.server) == Some(&addresses)
 }
 
 impl PendingSignIn {
@@ -95,24 +150,8 @@ impl PendingSignIn {
             token: found.token_endpoint.clone(),
             registration: found.registration_endpoint.clone().unwrap_or_default(),
         };
-        let places = Place::of_server(&self.server_url).zip(Place::of(&found.issuer));
-        let outside: Vec<_> = [
-            (AddressRole::Issuer, &addresses.issuer),
-            (AddressRole::SignInPage, &addresses.authorization),
-            (AddressRole::Token, &addresses.token),
-            (AddressRole::Registration, &addresses.registration),
-        ]
-        .into_iter()
-        .filter(|(_, address)| !address.is_empty())
-        .filter(|(_, address)| {
-            !places
-                .as_ref()
-                .zip(Place::of(address))
-                .is_some_and(|((server, issuer), place)| is_own(server, issuer, &place))
-        })
-        .map(|(role, address)| (role, address.clone()))
-        .collect();
-        if outside.is_empty() || approved(home).get(&self.server_url) == Some(&addresses) {
+        let outside = addresses.outside(&self.server_url, found.host_vouches);
+        if outside.is_empty() || approved(home).0.get(&self.server_url) == Some(&addresses) {
             return None;
         }
         Some(SignInHosts {
@@ -134,10 +173,10 @@ impl PendingSignIn {
     }
 }
 
-/// What a person approved, by MCP server URL. A file that cannot be used counts as nothing, so
-/// the question comes again.
-fn approved(home: &Path) -> BTreeMap<String, Addresses> {
-    lumen_common::store_file::load_json(&home.join(SIGN_IN_HOSTS_FILE))
+/// What a person approved, by MCP server URL, with the bytes it was read from. A file that cannot
+/// be used counts as nothing, so the question comes again.
+fn approved(home: &Path) -> (BTreeMap<String, Addresses>, Option<Vec<u8>>) {
+    lumen_common::store_file::load_json_seen(&home.join(SIGN_IN_HOSTS_FILE), MAX_HOSTS_BYTES)
 }
 
 /// Remember that a person approved `hosts`, in place of what they approved for that server before.
@@ -146,11 +185,15 @@ fn approved(home: &Path) -> BTreeMap<String, Addresses> {
 /// The file could not be written.
 pub fn approve_hosts(home: &Path, hosts: &SignInHosts) -> Result<(), String> {
     let _lock = lock_records(home).ok_or("another sign-in update is in progress")?;
-    let mut all = approved(home);
+    let path = home.join(SIGN_IN_HOSTS_FILE);
+    let (mut all, seen) = approved(home);
+    // The file is guarded during tool calls. This write is the person's, not the agent's, unless
+    // the agent changed the file before.
+    let sound = guarded::agrees(&path, seen.as_deref());
     all.insert(hosts.server.clone(), hosts.addresses.clone());
     let text = serde_json::to_string_pretty(&all).map_err(|err| err.to_string())?;
-    let path = home.join(SIGN_IN_HOSTS_FILE);
-    // The file is guarded during tool calls: this write is the person's, not the agent's.
-    lumen_common::guarded::wrote(&path);
-    lumen_core::fsutil::write_private(&path, text).map_err(|err| err.to_string())
+    guarded::write(&path, text.as_bytes(), sound, || {
+        lumen_core::fsutil::write_private(&path, &text)
+    })
+    .map_err(|err| err.to_string())
 }

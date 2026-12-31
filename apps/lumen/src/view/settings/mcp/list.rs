@@ -127,7 +127,7 @@ pub(super) fn sign_in_controls(state: &State, kp: &str, entry: &McpEntry) -> Vec
     match state.mcp_auth(&entry.name) {
         McpAuth::NotNeeded => vec![slot(status_w), slot(button_w)],
         McpAuth::NeedsKey => vec![word("chat_agents.mcp.needs_key", yellow()), slot(button_w)],
-        McpAuth::NeedsSignIn => vec![
+        McpAuth::NeedsSignIn | McpAuth::Unapproved => vec![
             word("chat_agents.mcp.needs_sign_in", yellow()),
             sized(button(
                 "signin",
@@ -174,15 +174,16 @@ pub(super) const AUTH_ACTIONS: [&str; 3] = [
     "settings.cancel",
 ];
 
-/// Under a server's row: what its tools cost, when they were last used, and a launch that fetches
+/// Under a server's row: why a stored sign-in is not used, what its tools cost, when they were last used, and a launch that fetches
 /// whatever is newest.
 pub(super) fn note_lines(state: &State, cols: SettingsCols, name: &str) -> Vec<El> {
     let ui = state.settings_ui().mcp();
-    let Some(note) = ui.note(name) else {
-        return Vec::new();
-    };
+    let note = ui.note(name);
     let mut lines = Vec::new();
-    if let Some(stats) = note.stats {
+    if state.mcp_auth(name) == McpAuth::Unapproved {
+        lines.push(BlockLine::plain(tr("chat_agents.mcp.unapproved"), yellow()));
+    }
+    if let Some(stats) = note.and_then(|note| note.stats) {
         let last = stats.last_call.map_or_else(
             || tr("settings_a.mcp.never_called"),
             |then| {
@@ -202,7 +203,7 @@ pub(super) fn note_lines(state: &State, cols: SettingsCols, name: &str) -> Vec<E
         );
         lines.push(BlockLine::plain([cost, last].join(" \u{b7} "), muted()));
     }
-    if let Some(package) = &note.unpinned {
+    if let Some(package) = note.and_then(|note| note.unpinned.as_ref()) {
         let warning = tr_args("settings_a.mcp.unpinned", &[("package", Arg::Str(package))]);
         lines.push(BlockLine::plain(warning, yellow()));
     }

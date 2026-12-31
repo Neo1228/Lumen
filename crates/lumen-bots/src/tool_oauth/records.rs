@@ -6,11 +6,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::hosts::is_approved;
 use super::reach::{Place, Reach};
 use super::{covers, handshake, protected_resource, strings_of, token_call};
 
 /// File holding tool OAuth records in a bot home.
 pub const OAUTH_FILE: &str = "tool-oauth.json";
+const UNAPPROVED: &str = "nobody approved the addresses this sign-in leads to; sign in again";
 /// Refresh this many seconds before expiry.
 const REFRESH_MARGIN: u64 = 60;
 
@@ -25,6 +27,10 @@ pub struct ToolOAuthRecord {
     pub authorization_endpoint: String,
     pub token_endpoint: String,
     pub registration_endpoint: String,
+    /// Whether the host itself named the issuer for this server. Absent in records of earlier
+    /// builds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_vouches: Option<bool>,
     pub client_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_secret: Option<String>,
@@ -97,10 +103,12 @@ pub fn save_record(
     Ok(records)
 }
 
-/// The stored record for `server` when its token is not about to expire.
+/// The stored record for `server` when its token may be used and is not about to expire.
 #[must_use]
 pub fn usable_token(home: &Path, server: &str, now: u64) -> Option<ToolOAuthRecord> {
-    let record = load_records(home).remove(server)?;
+    let record = load_records(home)
+        .remove(server)
+        .filter(|record| is_approved(home, record))?;
     (record.expires_at == 0 || now.saturating_add(REFRESH_MARGIN) < record.expires_at)
         .then_some(record)
 }
@@ -108,7 +116,8 @@ pub fn usable_token(home: &Path, server: &str, now: u64) -> Option<ToolOAuthReco
 /// Refresh a stored record when its access token is due or `force` is set, saving rotated tokens.
 ///
 /// # Errors
-/// No refresh token was stored or the token endpoint refused the refresh.
+/// No refresh token was stored, nobody approved the addresses of the sign-in or the token endpoint
+/// refused the refresh.
 pub fn refresh_record(
     home: &Path,
     server: &str,
@@ -123,11 +132,15 @@ pub fn refresh_record(
         Duration::from_secs(30),
     )
     .ok_or("another sign-in update is in progress")?;
-    let record = load_records(home)
+    let mut record = load_records(home)
         .remove(server)
         .ok_or("no stored sign-in for this server")?;
     if !force && record.expires_at != 0 && now.saturating_add(REFRESH_MARGIN) < record.expires_at {
-        return Ok(record);
+        return if is_approved(home, &record) {
+            Ok(record)
+        } else {
+            Err(UNAPPROVED.to_owned())
+        };
     }
     let reach = Reach::of(server)?;
     // A client and its tokens belong to one issuer. When the server now names others, they are
@@ -135,11 +148,20 @@ pub fn refresh_record(
     let challenge = handshake(&reach, server)
         .ok()
         .and_then(|(_, header)| header);
-    if let Ok(doc) = protected_resource(&reach, server, challenge.as_deref())
-        && !strings_of(&doc, "authorization_servers").contains(&record.issuer)
-    {
-        forget(home, server)?;
-        return Err("the server moved to another authorization server; sign in again".to_owned());
+    if let Ok((doc, host_vouches)) = protected_resource(&reach, server, challenge.as_deref()) {
+        if !strings_of(&doc, "authorization_servers").contains(&record.issuer) {
+            forget(home, server)?;
+            return Err(
+                "the server moved to another authorization server; sign in again".to_owned(),
+            );
+        }
+        if record.host_vouches != Some(host_vouches) {
+            record.host_vouches = Some(host_vouches);
+            save_record(home, &record)?;
+        }
+    }
+    if !is_approved(home, &record) {
+        return Err(UNAPPROVED.to_owned());
     }
     let refresh = record
         .refresh_token

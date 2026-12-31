@@ -8,7 +8,8 @@
 //! What gets put back is only what the call can have written. A file tool names its files, so an
 //! edit made beside it is not its doing. A command or a tool server can write anything, so every
 //! guarded file that changed while it ran is asked about. A file that changes again while the
-//! question is open is left alone, and so is one Lumen wrote itself.
+//! question is open is left alone. What Lumen wrote itself is what the file is compared with and
+//! put back to, unless Lumen wrote it on top of a change of the call.
 
 use lumen_common::admin_policy::AdminPolicy;
 use std::cell::Cell;
@@ -18,6 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use lumen_common::ToolStatus;
+use lumen_common::guarded::{self, Content, Watched};
 use lumen_workspace::command_binding::bind_with;
 
 use crate::decide::{Decision, decide};
@@ -42,8 +44,6 @@ use crate::types::{
 const ANSWER_GRACE: Duration = Duration::from_secs(330);
 /// How the built-in agent is named in hook payloads.
 pub(crate) const BUILTIN_AGENT: &str = "lumen";
-/// Largest guarded file that is compared and restored.
-const MAX_GUARDED_BYTES: u64 = 16 * 1024 * 1024;
 /// Guarded files of the data directory. `content-pins.json` says which skills and instruction
 /// files the user approved, `tool-oauth-hosts.json` which addresses of an MCP sign-in.
 const GUARDED_DATA: [&str; 6] = [
@@ -171,8 +171,7 @@ impl Gates {
                 .guarded_files()
                 .into_iter()
                 .map(|path| Snapshot {
-                    state: State::of(&path),
-                    generation: lumen_common::guarded::generation(&path),
+                    watched: Watched::new(&path),
                     identity: identity(&path),
                     path,
                 })
@@ -181,44 +180,11 @@ impl Gates {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct State {
-    /// Where the path points when it is a symlink.
-    link: Option<PathBuf>,
-    /// `None` without a readable file.
-    bytes: Option<Vec<u8>>,
-}
-
-impl State {
-    fn of(path: &Path) -> Self {
-        let bytes = std::fs::metadata(path)
-            .ok()
-            .filter(|meta| meta.is_file() && meta.len() <= MAX_GUARDED_BYTES)
-            .and_then(|_| std::fs::read(path).ok());
-        Self {
-            link: std::fs::read_link(path).ok(),
-            bytes,
-        }
-    }
-}
-
 struct Snapshot {
     path: PathBuf,
     /// One spelling of the file `path` led to before the call.
     identity: String,
-    state: State,
-    generation: u64,
-}
-
-impl Snapshot {
-    /// The file is not as it was, and not because Lumen wrote it.
-    fn changed(&self) -> Option<State> {
-        if lumen_common::guarded::generation(&self.path) != self.generation {
-            return None;
-        }
-        let now = State::of(&self.path);
-        (now != self.state).then_some(now)
-    }
+    watched: Watched,
 }
 
 /// One spelling per file, through links and letter case.
@@ -255,11 +221,14 @@ impl Watch {
         let kept: Vec<Kept> = self
             .files
             .iter()
-            .map(|file| Kept {
-                path: file.path.clone(),
-                identity: file.identity.clone(),
-                link: file.state.link.clone(),
-                bytes: file.state.bytes.clone(),
+            .map(|file| {
+                let Content { link, bytes } = file.watched.known();
+                Kept {
+                    path: file.path.clone(),
+                    identity: file.identity.clone(),
+                    link,
+                    bytes,
+                }
             })
             .collect();
         serde_json::to_string(&kept).ok()
@@ -274,12 +243,14 @@ impl Watch {
             files: kept
                 .into_iter()
                 .map(|file| Snapshot {
-                    generation: lumen_common::guarded::generation(&file.path),
+                    watched: Watched::from(
+                        &file.path,
+                        Content {
+                            link: file.link,
+                            bytes: file.bytes,
+                        },
+                    ),
                     identity: file.identity,
-                    state: State {
-                        link: file.link,
-                        bytes: file.bytes,
-                    },
                     path: file.path,
                 })
                 .collect(),
@@ -297,11 +268,11 @@ impl Watch {
         hook: Option<&ApprovalHook>,
         vault: &Vault,
     ) -> Option<Reverted> {
-        let changed: Vec<(&Snapshot, State)> = self
+        let changed: Vec<(&Snapshot, Content)> = self
             .files
             .iter()
             .filter(|file| written.is_none_or(|files| files.contains(&file.identity)))
-            .filter_map(|file| Some((file, file.changed()?)))
+            .filter_map(|file| Some((file, file.watched.changed()?)))
             .collect();
         if changed.is_empty() {
             return None;
@@ -332,16 +303,21 @@ impl Watch {
         });
         if approved {
             // Accounted for: another call watching the same files does not ask about it again.
-            for path in &asked {
-                lumen_common::guarded::wrote(path);
+            for (file, seen) in &changed {
+                guarded::accept(&file.path, seen);
             }
             return None;
         }
         let mut restored = Vec::new();
         let mut problems = Vec::new();
         for (file, seen) in &changed {
-            // Written again since the question: that is not what was refused.
-            if file.changed().as_ref() != Some(seen) {
+            let Some(now) = file.watched.changed() else {
+                // Put right meanwhile.
+                continue;
+            };
+            // Written again since the question: that is not what was refused, unless Lumen wrote
+            // on top of it.
+            if now != *seen && !guarded::is_own(&file.path) {
                 problems.push(format!(
                     "{} changed again meanwhile and was left as it is",
                     file.path.display()
@@ -350,7 +326,7 @@ impl Watch {
             }
             match self.restore(file, vault) {
                 Ok(backup) => {
-                    lumen_common::guarded::wrote(&file.path);
+                    guarded::accept(&file.path, &file.watched.known());
                     restored.push(file.path.clone());
                     if let Some(error) = backup {
                         problems.push(format!(
@@ -384,7 +360,7 @@ impl Watch {
     /// Keep a copy of what is there now.
     fn keep_replaced(&self, file: &Snapshot, vault: &Vault) -> std::io::Result<()> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let now = State::of(&file.path);
+        let now = Content::of(&file.path);
         if let Some(bytes) = &now.bytes {
             let folder = self.data_dir.join("reverted");
             std::fs::create_dir_all(&folder)?;
@@ -406,17 +382,18 @@ impl Watch {
     /// place; its error is returned beside the success.
     fn restore(&self, file: &Snapshot, vault: &Vault) -> std::io::Result<Option<std::io::Error>> {
         let backup = self.keep_replaced(file, vault).err();
+        let known = file.watched.known();
         let remove = || match std::fs::remove_file(&file.path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         };
         #[cfg(unix)]
-        if let Some(target) = &file.state.link {
+        if let Some(target) = &known.link {
             remove()?;
             std::os::unix::fs::symlink(target, &file.path)?;
             return Ok(backup);
         }
-        match &file.state.bytes {
+        match &known.bytes {
             Some(bytes) => {
                 if let Some(parent) = file.path.parent() {
                     std::fs::create_dir_all(parent)?;

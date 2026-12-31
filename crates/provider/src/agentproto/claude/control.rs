@@ -212,8 +212,12 @@ impl Turn<'_> {
                     })
                 })
                 .collect();
-            if !rules.is_empty() && only_grants(before.as_deref(), path, &rules) {
-                lumen_common::guarded::wrote(path);
+            if rules.is_empty() {
+                continue;
+            }
+            let now = lumen_common::guarded::Content::of(path);
+            if only_grants(before.as_deref(), now.bytes.as_deref(), &rules) {
+                lumen_common::guarded::accept(path, &now);
             }
         }
     }
@@ -581,15 +585,18 @@ impl Turn<'_> {
 
 /// The text of a settings file as it is now, `None` when it cannot be read as text.
 pub(super) fn settings_text(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path).ok()?;
-    let (text, _) = lumen_common::text_encoding::decode(&bytes).ok()?;
+    decoded(&std::fs::read(path).ok()?)
+}
+
+fn decoded(bytes: &[u8]) -> Option<String> {
+    let (text, _) = lumen_common::text_encoding::decode(bytes).ok()?;
     Some(text)
 }
 
-/// Whether the settings file at `path` is `before` plus the allow `rules` and nothing else.
-pub(super) fn only_grants(before: Option<&str>, path: &Path, rules: &[String]) -> bool {
+/// Whether the settings `now` are `before` plus the allow `rules` and nothing else.
+pub(super) fn only_grants(before: Option<&str>, now: Option<&[u8]>, rules: &[String]) -> bool {
     let parse = |text: &str| serde_json::from_str::<Value>(text).ok();
-    let now = settings_text(path).and_then(|text| parse(&text));
+    let now = now.and_then(decoded).and_then(|text| parse(&text));
     let before = before.map_or_else(|| Some(json!({})), parse);
     let (Some(mut now), Some(mut before)) = (now, before) else {
         return false;
