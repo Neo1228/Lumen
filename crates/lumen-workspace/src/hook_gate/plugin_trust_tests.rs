@@ -341,11 +341,11 @@ fn patch(pipeline: &Pipeline, root: &Path, count: usize) -> Verdict {
 #[test]
 fn a_call_that_takes_too_long_to_judge_is_refused_and_switches_nothing_off() {
     let slow = PASS_ALL.replace("*) printf", "*'\"method\":\"hook\"'*'rm -r build'*) printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"decision\":\"refuse\"}}\\n' \"$id\" ;;\n*'\"method\":\"hook\"'*) sleep 1; printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"decision\":\"pass\"}}\\n' \"$id\" ;;\n*) printf");
-    for on_error in ["pass", "deny"] {
+    // Under `pass` more often than a plugin is started in a minute.
+    for (on_error, times) in [("pass", 4), ("deny", 1)] {
         let (fixture, _) = made_of(on_error, &slow, &[]);
         let pipeline = pipeline(fixture.gates(Duration::from_secs(5)));
-        // More often than a plugin is started in a minute.
-        for _ in 0..4 {
+        for _ in 0..times {
             let reason = refusal(patch(&pipeline, &fixture.work, 40));
             assert!(reason.contains("split the call"), "{reason}");
         }
