@@ -218,7 +218,7 @@ macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.gith
 
 ### Flaky tests
 
-- **Before the merge.** The `stress` job repeats the tests a pull request adds or changes for two minutes on Linux and Windows, with half of the cores kept busy (`scripts/ci/stress_changed.py`). It does not find tests that a macro generates, or tests of which only a helper changed, and it repeats at most 200.
+- **Before the merge.** The `stress` job repeats the tests a pull request adds or changes for 90 seconds on Linux and Windows, with half of the cores kept busy (`scripts/ci/stress_changed.py`). It leaves out the slow suites (`SLOW_TESTS`), and does not find tests that a macro generates, or tests of which only a helper changed, and it repeats at most 200.
 - **History.** `.github/workflows/ci-health.yml` runs once a day (`scripts/ci/ci_health.py`). Its job summary shows, by month, wall, compile and test time and the share of crates a pull request selected, and the tests that passed when repeated or failed on two or more branches in the last 30 days. The history is the `ci-trend` artifact; after 90 days without a run it starts again.
 - **Quarantine.** Fix first. A test that has to be retried for a while gets its own override in `.config/nextest.toml` with `# quarantine-owner:` and `# quarantine-until: YYYY-MM-DD` (at most 30 days ahead) above it; `scripts/ci/quarantine_check.py` in the `fmt` job fails without them and after the date. Retries for a whole profile are refused.
 

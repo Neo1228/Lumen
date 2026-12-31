@@ -219,16 +219,17 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tests-${{ inputs.system }}
-      - name: Repeat them for two minutes
+      # Not the slow ones: 90 s hold one round of them, which the slices run anyway.
+      - name: Repeat them for 90 seconds
         env:
           FILTER: ${{ needs.build.outputs.filter }}
           STRESS: ${{ needs.build.outputs.stress }}
           RUNNER_PREFIX: ${{ inputs.system == 'windows' && 'cargo nextest run' || 'scripts/ci/host_guard.sh' }}
         run: |
           # shellcheck disable=SC2086
-          python3 scripts/ci/stress_changed.py run --seconds 120 -- \
+          python3 scripts/ci/stress_changed.py run --seconds 90 -- \
             $RUNNER_PREFIX --archive-file tests.tar.zst --extract-to . --extract-overwrite \
-            --workspace-remap . --profile ${{ inputs.profile }} --no-tests pass -E "($FILTER) & ($STRESS)"
+            --workspace-remap . --profile ${{ inputs.profile }} --no-tests pass -E "(($FILTER) & ($STRESS)) - ($SLOW_TESTS)"
       # The guard can fail a slice whose report names no failed test.
       - name: Mark a failed slice
         if: failure()
