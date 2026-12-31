@@ -29,7 +29,7 @@ Each bot lives in `<data dir>/bots/<folder>/`:
 | `avatar.png` (or `.jpg`, `.gif`, `.webp`) | Uploaded avatar, shown in the bot list, settings navigation and sidebar. |
 | `tool-oauth.json` | Tool OAuth sign-ins for the bot's MCP servers (mode `0600`), when tool OAuth is used. |
 
-The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`) and never in the bot's files, logs or events.
+The bot list is `bots.json`; connector tokens and webhook secrets are in the system's credential store, or in the data folder's `secrets.json` (mode `0600`) when there is none, and never in the bot's files, logs or events.
 
 ## The bot's page
 
