@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Read the junit.xml files that the slices of a run upload.
 
-Each lies in a folder named after its artifact, junit-SYSTEM-SLICE-tryATTEMPT. "Re-run failed
-jobs" adds the folders of a further attempt beside the earlier ones.
+Each lies in a folder named after its artifact, junit-SYSTEM-SLICE-tryATTEMPT; slice 0 repeats
+the new and changed tests. "Re-run failed jobs" adds the folders of a further attempt beside the
+earlier ones.
 """
 
 import re
@@ -12,6 +13,8 @@ from dataclasses import dataclass
 FOLDER = re.compile(r"^junit(?:-([a-z]+))?-(\d+)(?:-try(\d+))?$")
 PANIC = re.compile(r"panicked at ([^\n]+?):(\d+):\d+")
 STRESS = "@stress-"
+# The file a failed slice adds to its artifact.
+FAILED_SLICE = "slice-failed"
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,20 @@ def read(path):
 def cases(root):
     """Every test case of every report below `root`."""
     return [case for path in sorted(root.rglob("junit.xml")) for case in read(path)]
+
+
+def silent_failures(root):
+    """(system, slice) of the slices whose last attempt failed although no test in it did."""
+    last = {}
+    for folder in root.iterdir() if root.is_dir() else []:
+        system, slice_, attempt = origin(folder.name)
+        if attempt >= last.get((system, slice_), (0, None))[0]:
+            last[(system, slice_)] = (attempt, folder)
+    return [
+        key
+        for key, (_, folder) in sorted(last.items())
+        if (folder / FAILED_SLICE).exists() and all(c.outcome == "pass" for c in cases(folder))
+    ]
 
 
 def latest(found):

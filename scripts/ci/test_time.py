@@ -12,18 +12,19 @@ REPORTS holds the junit.xml files of all slices. The table goes to the job summa
 import argparse
 import os
 import sys
-import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
+
+import junit_reports
 
 ROWS = 15
 
 
 def cases(reports):
-    for report in sorted(reports.rglob("junit.xml")):
-        for suite in ET.parse(report).getroot().iter("testsuite"):
-            for case in suite.iter("testcase"):
-                yield float(case.get("time", 0)), suite.get("name", ""), case.get("name", "")
+    """Each test once: not the repetitions of the changed ones, nor a replaced attempt."""
+    for case in junit_reports.latest(junit_reports.cases(reports)):
+        if not case.stressed:
+            yield case.seconds, case.suite, case.name
 
 
 def table(title, rows):

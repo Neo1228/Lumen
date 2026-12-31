@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Say what failed in a run, where, and how to repeat it: the job summary and annotations.
 
-  failure_report.py REPORTS --run-url URL
+  failure_report.py REPORTS --run-url URL [--results "success failure"]
 
 REPORTS holds the junit-SYSTEM-SLICE-tryN folders of all slices. It reports and never fails:
 the slice that ran the test has failed already. A test that a retry or "Re-run failed jobs"
-passed is shown as flaky.
+passed is shown as flaky. A slice can fail with no failed test (the host guard, a leftover
+process, a crash); that is said too, so that the report never reads as green.
 """
 
 import argparse
@@ -28,6 +29,19 @@ def property_(text):
     return data(text).replace(":", "%3A").replace(",", "%2C")
 
 
+def slice_name(system, number):
+    return f"{system} slice {number}" if number else f"{system} repeat of changed tests"
+
+
+def unexplained(silent, verdicts, results):
+    """What failed without a failed test to show for it."""
+    why = "the host guard or its leftover check, a crash, or a step around the tests; see its log"
+    out = [f"{slice_name(*key)} failed although no test in it did: {why}" for key in silent]
+    if not out and not verdicts and "failure" in results:
+        out.append("A test job failed and left no report: see its log.")
+    return out
+
+
 def annotations(verdicts):
     shown = verdicts if len(verdicts) <= ANNOTATIONS else verdicts[: ANNOTATIONS - 1]
     for verdict, case in shown:
@@ -44,9 +58,10 @@ def annotations(verdicts):
 
 def summary(verdicts, run_url):
     words = {"fail": "failed", "flaky": "flaky (passed when repeated)"}
+    how = {(v, c): "failed when repeated on a busy machine" for v, c in verdicts if c.stressed and v == "fail"}
     out = [f"## Tests that did not simply pass: {len(verdicts)}", ""]
     out += ["| system | test | result |", "|---|---|---|"]
-    out += [f"| {c.system} | `{c.suite} {c.name}` | {words[v]} |" for v, c in verdicts]
+    out += [f"| {c.system} | `{c.suite} {c.name}` | {how.get((v, c), words[v])} |" for v, c in verdicts]
     for verdict, case in verdicts[:DETAILS]:
         out += ["", f"<details><summary>{case.system}: {case.name}</summary>", ""]
         if case.path:
@@ -65,23 +80,34 @@ def summary(verdicts, run_url):
     return "\n".join(out)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("reports", type=Path)
-    parser.add_argument("--run-url", required=True)
-    args = parser.parse_args()
-    verdicts = junit_reports.verdicts(junit_reports.cases(args.reports))
-    if not verdicts:
-        print("no test failed")
-        return
-    for line in annotations(verdicts):
-        print(line)
-    text = summary(verdicts, args.run_url)
+def publish(text):
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as out:
             out.write(text)
     else:
         print(text)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("reports", type=Path)
+    parser.add_argument("--run-url", required=True)
+    parser.add_argument("--results", default="", help="the results of the test jobs")
+    args = parser.parse_args()
+    verdicts = junit_reports.verdicts(junit_reports.cases(args.reports))
+    silent = junit_reports.silent_failures(args.reports)
+    other = unexplained(silent, verdicts, args.results.split())
+    for line in other:
+        print(f"::error::{data(line)}")
+    if other:
+        publish("\n".join(["## Failed without a failed test", "", *(f"- {o}" for o in other), "", ""]))
+    if not verdicts:
+        if not other:
+            print("no test failed")
+        return
+    for line in annotations(verdicts):
+        print(line)
+    publish(summary(verdicts, args.run_url))
 
 
 if __name__ == "__main__":

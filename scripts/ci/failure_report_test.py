@@ -63,6 +63,28 @@ class Reports(unittest.TestCase):
         [(_, failed)] = self.verdicts()
         self.assertEqual((failed.suite, failed.stressed), ("x", True))
 
+    def test_a_slice_that_failed_without_a_failed_test_is_not_green(self):
+        self.report("junit-linux-1-try1", "x", case("t"))
+        self.report("junit-linux-2-try1", "x", case("u", FAILED))
+        for folder in ("junit-linux-1-try1", "junit-linux-2-try1"):
+            (self.root / folder / "slice-failed").touch()
+        (self.root / "junit-linux-0-try1").mkdir()
+        (self.root / "junit-linux-0-try1" / "slice-failed").touch()
+        self.assertEqual(junit_reports.silent_failures(self.root), [("linux", 0), ("linux", 1)])
+        said = failure_report.unexplained([("linux", 1)], self.verdicts(), ["failure"])
+        self.assertIn("linux slice 1 failed although no test in it did", said[0])
+
+    def test_a_later_attempt_that_passed_clears_the_mark(self):
+        self.report("junit-linux-1-try1", "x", case("t"))
+        (self.root / "junit-linux-1-try1" / "slice-failed").touch()
+        self.report("junit-linux-1-try2", "x", case("t"))
+        self.assertEqual(junit_reports.silent_failures(self.root), [])
+
+    def test_a_failed_job_without_any_report_is_said(self):
+        [said] = failure_report.unexplained([], [], ["failure", "skipped"])
+        self.assertIn("left no report", said)
+        self.assertEqual(failure_report.unexplained([], [], ["success", "skipped"]), [])
+
     def test_annotations_stay_within_what_github_shows(self):
         self.report("junit-linux-1-try1", "x", *(case(f"t{n:02}", FAILED) for n in range(14)))
         lines = list(failure_report.annotations(self.verdicts()))
