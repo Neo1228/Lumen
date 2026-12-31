@@ -274,6 +274,17 @@ fn oversized_results_are_rejected_or_capped_and_the_stream_keeps_working() {
 }
 
 #[test]
+fn a_crash_message_carries_a_reason_written_after_stdout_closed() {
+    let fx = Fixture::new("crash-late");
+    let mut manager = fx.manager(&[]);
+    let crashed = manager_call_unlisted(&mut manager, "crash_late_stderr")
+        .err()
+        .unwrap_or_default();
+    assert!(crashed.contains("exited"), "{crashed}");
+    assert!(crashed.contains("late reason"), "{crashed}");
+}
+
+#[test]
 fn a_crash_fails_the_call_without_leaking_secrets_then_restarts_with_backoff() {
     let fx = Fixture::new("crash");
     let mut manager = fx.manager(&[("API_TOKEN", "hunter2-credential")]);

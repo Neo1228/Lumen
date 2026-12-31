@@ -429,6 +429,14 @@ impl McpClient {
             .flatten()
             .map(|status| format!(" ({status})"))
             .unwrap_or_default();
+        // Stdout can close before the last stderr bytes are read: give the stderr reader a
+        // moment to reach the end, so the reason the server gave is in the message.
+        if let Some(handle) = self.stderr_reader.as_ref() {
+            let deadline = Instant::now() + STDERR_SETTLE;
+            while !handle.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
         let tail = self
             .stderr_tail
             .lock()
@@ -636,6 +644,9 @@ impl Drop for McpClient {
         }
     }
 }
+
+/// Longest wait for a dead server's last stderr bytes before its exit message is built.
+const STDERR_SETTLE: Duration = Duration::from_millis(500);
 
 /// Wait up to `limit` for `handle`; a helper stuck on a descendant-held pipe is left detached.
 fn join_for(handle: JoinHandle<()>, limit: Duration) {
