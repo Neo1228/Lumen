@@ -359,12 +359,9 @@ pub(super) const RADIUS_XS: f32 = crate::theme_tokens::RADIUS_XS;
 pub(super) const RADIUS_SM: f32 = crate::theme_tokens::RADIUS_SM;
 pub(super) const RADIUS_MD: f32 = crate::theme_tokens::RADIUS_MD;
 pub(super) const RADIUS_LG: f32 = crate::theme_tokens::RADIUS_LG;
-#[allow(dead_code, reason = "design-token step for composer and sheet radii")]
 pub(super) const RADIUS_XL: f32 = crate::theme_tokens::RADIUS_XL;
-#[allow(dead_code, reason = "design-token step documented for view owners")]
 pub(super) const RADIUS_2XL: f32 = crate::theme_tokens::RADIUS_2XL;
 /// Square corners, stated where a shared control rounds by default.
-#[allow(dead_code, reason = "design-token step adopted as call sites migrate")]
 pub(super) const RADIUS_NONE: f32 = 0.0;
 /// Fully rounded pill ends.
 pub(super) const RADIUS_PILL: f32 = 999.0;
@@ -378,29 +375,18 @@ pub(super) const FS_SMALL: f32 = 12.0;
 pub(super) const FS_LABEL: f32 = 12.5;
 pub(super) const FS_BODY: f32 = 13.0;
 pub(super) const FS_MD: f32 = 14.0;
-#[allow(
-    dead_code,
-    reason = "type-scale steps above body adopted as call sites migrate"
-)]
 pub(super) const FS_LG: f32 = 16.0;
 pub(super) const FS_XL: f32 = 18.0;
-#[allow(
-    dead_code,
-    reason = "type-scale steps above body adopted as call sites migrate"
-)]
 pub(super) const FS_2XL: f32 = 22.0;
 /// Metadata scale (diff/menu chips, source-control badges, agent status): the 10px step.
 pub(super) const FS_MICRO: f32 = FS_3XS;
 
 /// Icon sizes (px) on the SVG grid: `size-2.5`, `size-3`, `size-3.5`, `size-4`
 /// and `size-5`. Stroke width stays 2 on the 24px grid at every size.
-#[allow(dead_code, reason = "design-token step documented for view owners")]
 pub(super) const ICON_XS: f32 = 10.0;
 pub(super) const ICON_SM: f32 = 12.0;
 pub(super) const ICON_MD: f32 = 14.0;
-#[allow(dead_code, reason = "design-token step documented for view owners")]
 pub(super) const ICON_LG: f32 = 16.0;
-#[allow(dead_code, reason = "design-token step documented for view owners")]
 pub(super) const ICON_XL: f32 = 20.0;
 
 /// Single-line text box heights (px) shared by chips, labels and rows.

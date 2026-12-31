@@ -18,8 +18,6 @@ impl State {
         self.show_settings_pane(pane);
         self.app.settings_ui.pending_anchor = Some(anchor);
         self.app.settings_ui.highlight = Some((anchor, self.store.clock.now()));
-        self.app.settings_ui.highlight_serial =
-            self.app.settings_ui.highlight_serial.wrapping_add(1);
     }
 
     pub fn settings_select_pane(&mut self, pane: SettingsPane) {
@@ -145,8 +143,6 @@ impl State {
         }
         self.app.settings_ui.pending_anchor = Some(anchor);
         self.app.settings_ui.highlight = Some((anchor, self.store.clock.now()));
-        self.app.settings_ui.highlight_serial =
-            self.app.settings_ui.highlight_serial.wrapping_add(1);
         if anchor == "mcp-add" {
             self.mcp_form_open(None);
         }
@@ -163,8 +159,6 @@ impl State {
     pub(crate) fn settings_reveal(&mut self, anchor: &'static str) {
         self.app.settings_ui.pending_anchor = Some(anchor);
         self.app.settings_ui.highlight = Some((anchor, self.store.clock.now()));
-        self.app.settings_ui.highlight_serial =
-            self.app.settings_ui.highlight_serial.wrapping_add(1);
     }
 
     pub fn settings_focus_field(&mut self, field: SettingsField) {
@@ -272,6 +266,7 @@ impl State {
         false
     }
 
+    #[cfg(test)]
     pub fn settings_cancel_confirm(&mut self) {
         self.app.settings_ui.confirm = None;
     }

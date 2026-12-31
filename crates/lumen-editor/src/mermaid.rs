@@ -1,4 +1,4 @@
-//! Mermaid diagrams: fenced block extraction, the `mmdc` CLI plan and an SVG cache.
+//! Mermaid diagrams: fenced block extraction and the `mmdc` CLI plan.
 //!
 //! Diagrams render through the optional `mmdc` executable when it is installed on PATH; when
 //! it is absent the Markdown view keeps the original code block.
@@ -6,7 +6,6 @@
 //! A diagram comes from a file or a model and `mmdc` draws it in a browser, so by default that
 //! browser gets no network: nothing the diagram names is fetched until the user asks for it.
 
-use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -256,44 +255,6 @@ pub fn source_hash(source: &str) -> u64 {
     hash
 }
 
-/// Bounded FIFO cache of rendered diagram SVGs keyed by source hash.
-#[derive(Debug, Default)]
-pub struct DiagramCache {
-    capacity: usize,
-    entries: VecDeque<(u64, String)>,
-}
-
-impl DiagramCache {
-    /// Cache holding at most `capacity` diagrams.
-    #[must_use]
-    pub fn new(capacity: usize) -> Self {
-        Self {
-            capacity: capacity.max(1),
-            entries: VecDeque::new(),
-        }
-    }
-
-    /// Cached SVG for `source`.
-    #[must_use]
-    pub fn get(&self, source: &str) -> Option<&str> {
-        let key = source_hash(source);
-        self.entries
-            .iter()
-            .find(|(known, _)| *known == key)
-            .map(|(_, svg)| svg.as_str())
-    }
-
-    /// Store a rendered diagram, evicting the oldest when full.
-    pub fn insert(&mut self, source: &str, svg: String) {
-        let key = source_hash(source);
-        self.entries.retain(|(known, _)| *known != key);
-        while self.entries.len() >= self.capacity {
-            self.entries.pop_front();
-        }
-        self.entries.push_back((key, svg));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,18 +296,6 @@ mod tests {
         assert_eq!(plan.output, Path::new("/tmp/w/diagram-7.svg"));
         assert_eq!(plan.args[0], "-i");
         assert_eq!(plan.args[2], "-o");
-    }
-
-    #[test]
-    fn cache_is_bounded_and_hits_by_source() {
-        let mut cache = DiagramCache::new(2);
-        cache.insert("a", "<svg>a</svg>".into());
-        cache.insert("b", "<svg>b</svg>".into());
-        assert_eq!(cache.get("a"), Some("<svg>a</svg>"));
-        cache.insert("c", "<svg>c</svg>".into());
-        assert_eq!(cache.get("a"), None);
-        assert_eq!(cache.get("b"), Some("<svg>b</svg>"));
-        assert_eq!(cache.get("c"), Some("<svg>c</svg>"));
     }
 
     #[cfg(unix)]

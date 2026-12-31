@@ -253,11 +253,6 @@ impl Rule {
         })
     }
 
-    #[must_use]
-    pub fn grammar(&self) -> Grammar {
-        self.grammar
-    }
-
     /// Matches in source order, outermost first and never overlapping, at most `limit`.
     #[must_use]
     pub fn find(&self, source: &str, limit: usize) -> Vec<Hit> {

@@ -785,7 +785,6 @@ pub(in crate::view) fn session_row(
         } else {
             FontWeight::Regular
         },
-        selected,
     ));
     row_el = row_el.child(spacer());
     if unread {

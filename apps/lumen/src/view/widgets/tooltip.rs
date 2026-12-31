@@ -1,5 +1,5 @@
 //! Central tooltip content registry. All key -> label/rich-tooltip lookups go through
-//! `TooltipSpec` here; `overlays::tooltip_overlay` remains the single renderer.
+//! [`rich`] and [`label`] here; `overlays::tooltip_overlay` remains the single renderer.
 #![allow(clippy::type_complexity, reason = "boxed press handlers")]
 
 use crate::state::PickerKind;

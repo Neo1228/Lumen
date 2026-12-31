@@ -33,11 +33,6 @@ impl State {
         self.palette.quick_symbol_loading
     }
 
-    /// Error of the last `#symbol` search, if it failed.
-    pub fn quick_symbol_error(&self) -> Option<&lumen_workspace::quick::SymbolSearchError> {
-        self.palette.quick_symbol_error.as_ref()
-    }
-
     /// Whether the last symbol search failed because ripgrep is not installed.
     pub fn quick_symbol_missing_rg(&self) -> bool {
         matches!(

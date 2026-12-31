@@ -315,6 +315,7 @@ impl State {
 
     /// Point a connector at another API base (a self-hosted gateway). Only `https`, or `http` on
     /// this computer, is accepted. An empty text restores the real service.
+    #[cfg(test)]
     pub fn bots_set_connector_endpoint(&mut self, kind: ConnectorKind, url: &str) -> bool {
         let url = url.trim().trim_end_matches('/').to_owned();
         if !url.is_empty() && lumen_bots::connector::validate_endpoint(&url).is_err() {

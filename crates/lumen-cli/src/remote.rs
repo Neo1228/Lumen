@@ -287,7 +287,7 @@ enum Route {
     Prompt,
 }
 
-/// Decide what `trimmed` is. The composer behind `State::submit_text` runs `!shell` lines and
+/// Decide what `trimmed` is. The composer behind `State::submit` runs `!shell` lines and
 /// every slash command (`/run`, `/rm`, `/cd`, ...), so anything outside [`REMOTE_COMMANDS`]
 /// that looks like a command is refused here rather than forwarded.
 fn route(trimmed: &str) -> Route {

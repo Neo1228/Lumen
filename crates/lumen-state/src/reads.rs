@@ -185,10 +185,6 @@ impl State {
         &self.fleet.agents
     }
 
-    pub fn selected_agent(&self) -> Option<u32> {
-        self.fleet.selected_agent
-    }
-
     pub fn streaming(&self) -> Option<(usize, usize)> {
         self.turn_slot(&self.active_session_id()).or_else(|| {
             self.chat

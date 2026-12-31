@@ -103,6 +103,7 @@ impl State {
     }
 
     /// The row's Remove button: the first press arms it, the second moves the skill to the Trash.
+    #[cfg(test)]
     pub fn skills_remove_press(&mut self, path: &str) {
         if !self.skills_remove_armed(path) {
             self.pages.skills.remove_armed = Some(path.to_owned());

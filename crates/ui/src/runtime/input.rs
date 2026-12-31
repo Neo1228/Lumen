@@ -133,6 +133,7 @@ impl<S: 'static> Runtime<S> {
     }
 
     /// The IME composition shown in the input `key`.
+    #[cfg(test)]
     pub fn text_preedit(&self, key: &str) -> Option<&str> {
         self.fields
             .get(key)?

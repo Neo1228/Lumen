@@ -168,6 +168,12 @@ fn open_csv(tag: &str, text: &str) -> (State, TestDir) {
     (state, dir)
 }
 
+/// The text of a data cell of the open table.
+fn table_cell(state: &State, row: usize, column: usize) -> Option<String> {
+    let table = state.viewer_table_editable()?;
+    table.cell(row, column).map(str::to_owned)
+}
+
 #[test]
 fn table_cells_are_selected_edited_and_saved_without_leaving_the_table() {
     let (mut state, dir) = open_csv("table-cells", "name,note\nAda,first\nGrace,second\n");
@@ -185,13 +191,13 @@ fn table_cells_are_selected_edited_and_saved_without_leaving_the_table() {
         state.viewer_table_active(),
         "the grid stays after the first edit"
     );
-    assert_eq!(state.viewer_table_cell(0, 1).as_deref(), Some("first!"));
+    assert_eq!(table_cell(&state, 0, 1).as_deref(), Some("first!"));
 
     // Typing on a selected cell replaces it; Escape drops a half-typed value.
     state.handle_key(lumen_input::KeyInput::Text("x".into()));
     assert_eq!(state.table_cell_edit().expect("editing").text, "x");
     state.handle_key(lumen_input::KeyInput::Escape);
-    assert_eq!(state.viewer_table_cell(1, 1).as_deref(), Some("second"));
+    assert_eq!(table_cell(&state, 1, 1).as_deref(), Some("second"));
 
     // Header cells rename columns.
     state.table_select(0, 0);
@@ -219,9 +225,11 @@ fn table_edit_is_refused_when_the_table_is_capped() {
         text.push_str(&format!("{index},x\n"));
     }
     let (mut state, dir) = open_csv("table-capped", &text);
-    assert!(!state.viewer_table_set_cell(0, 1, "changed"));
-    assert!(!state.viewer_table_remove_row(0));
-    assert!(!state.viewer_table_insert_row(0));
+    state.table_select(1, 1);
+    state.handle_key(lumen_input::KeyInput::Text("changed".into()));
+    assert!(!state.table_commit_edit());
+    assert!(!state.table_remove_row());
+    assert!(!state.table_add_row());
     assert!(
         state.code.editor.is_none(),
         "a refused edit must not open the buffer"

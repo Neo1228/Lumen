@@ -500,10 +500,7 @@ fn endpoint_excerpt(line: &str) -> Option<String> {
     ];
     let lower = line.to_ascii_lowercase();
     let at = MARKS.iter().filter_map(|mark| lower.find(mark)).min()?;
-    let mut start = at.saturating_sub(40);
-    while !line.is_char_boundary(start) {
-        start -= 1;
-    }
+    let start = line.floor_char_boundary(at.saturating_sub(40));
     Some(line[start..].trim().chars().take(MAX_LINE_CHARS).collect())
 }
 

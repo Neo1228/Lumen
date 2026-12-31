@@ -316,7 +316,6 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
             fg_body(),
             21.0,
             FontWeight::Medium,
-            true,
         ))
         .child(spacer());
     if let Some(expires) = item.expires {

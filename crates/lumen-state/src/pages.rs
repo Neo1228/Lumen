@@ -28,11 +28,6 @@ impl PageKind {
     }
 
     #[must_use]
-    pub const fn subtitle(self) -> &'static str {
-        self.spec().subtitle
-    }
-
-    #[must_use]
     pub const fn key(self) -> &'static str {
         self.spec().key
     }

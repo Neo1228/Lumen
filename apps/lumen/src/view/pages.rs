@@ -25,7 +25,7 @@ const PAGE_HEADER_H: f32 = 51.0;
 pub(in crate::view) const PAGE_BODY_TOP: f32 = 16.0;
 
 /// The open page covering the centre card, if any.
-pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> Option<El> {
+pub(in crate::view) fn page_overlay(state: &State, height: f32) -> Option<El> {
     // Pages without a body here are laid out in the centre slot itself.
     let kind = state.page().filter(|kind| !kind.hosts_itself())?;
     let page = crate::view::panes::page_view(kind);

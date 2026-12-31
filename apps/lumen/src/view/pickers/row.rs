@@ -40,11 +40,11 @@ pub(in super::super) fn picker_panel_height(kind: PickerKind, rows: usize) -> f3
     }
 }
 
-pub(in super::super) fn picker_total_height(state: &State, chat_w: f32, height: f32) -> f32 {
+pub(in super::super) fn picker_total_height(state: &State, height: f32) -> f32 {
     if state.picker().kind == PickerKind::None || is_anchored(state.picker().kind) {
         return 0.0;
     }
-    let (rows, _) = picker_rows_cols(state, chat_w);
+    let (rows, _) = picker_rows_cols(state);
     let desired = 12.0 + picker_panel_height(state.picker().kind, rows);
     let max_total = (height - COMPOSER_H - 160.0).max(160.0);
     desired.min(max_total)

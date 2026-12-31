@@ -595,7 +595,6 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 fg_text(),
                 20.0,
                 FontWeight::Medium,
-                false,
             ));
         for line in hint_lines {
             intro = intro.child(fixed_label(&line, 12.0, muted(), 16.0));

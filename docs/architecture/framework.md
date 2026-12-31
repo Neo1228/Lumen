@@ -90,7 +90,7 @@ The macOS first-key Hangul issue is repaired in `framework/src/window/first_key.
 - `El::access(AccessInfo)` reports role, label, checked, selection, text value and selection range, numeric value with min/max, expanded, disabled, and heading level. `El::heading(level)` sets `Role::Heading` and level.
 - `El::accessible_tree(children)` lays out as a container, marks a hit `access_tree`, and assigns structural keys.
 - Live regions: `AppSpec::announce(fn(&mut S) -> Vec<Announce>)` drains once after a frame. A non-empty drain marks the frame dirty so the next accessibility update carries it.
-- Focus: `AppSpec::focus_request` polls `FocusRequest::{Key, Clear}` every frame. `focus_read` mirrors current focus into app state.
+- Focus: `AppSpec::focus_request` polls `FocusRequest::{Key, Clear}` every frame.
 
 ## 7. Text measurement
 

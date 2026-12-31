@@ -38,7 +38,6 @@ pub(super) fn foreign_row(state: &State, chat_w: f32, session: String, title: &s
             fg_body(),
             text_w,
             FontWeight::Regular,
-            false,
         ))
         .child(text_button(
             state,

@@ -118,12 +118,6 @@ impl Renderer {
     pub fn set_translucent(&mut self, translucent: bool) {
         self.translucent = translucent;
     }
-
-    /// The texture format this renderer draws into.
-    #[must_use]
-    pub const fn format(&self) -> TextureFormat {
-        self.format
-    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Shared drag affordances: `ResizeHandle`, `DragGrip` and `DropIndicator`.
+//! Shared drag affordances: `ResizeHandle` and `DropIndicator`.
 #![allow(clippy::type_complexity, reason = "boxed press handlers")]
 
 use crate::view::i18n::tr;

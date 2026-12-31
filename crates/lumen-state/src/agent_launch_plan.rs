@@ -187,10 +187,7 @@ impl State {
         if text.len() <= FULL_OUTPUT_BYTES {
             return text;
         }
-        let mut start = text.len() - FULL_OUTPUT_BYTES;
-        while !text.is_char_boundary(start) {
-            start += 1;
-        }
+        let start = text.ceil_char_boundary(text.len() - FULL_OUTPUT_BYTES);
         text[start..].to_owned()
     }
 

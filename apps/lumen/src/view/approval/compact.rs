@@ -120,7 +120,6 @@ pub(super) fn approval_card_compact(
             fg_body(),
             20.0,
             FontWeight::Medium,
-            true,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))

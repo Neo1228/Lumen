@@ -649,10 +649,6 @@ impl State {
     }
 
     /// Seed fixed sessions and ledger rows shared by the Stats, Session history and Artifacts scenes.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one deterministic scene builder for the insights captures"
-    )]
     pub(crate) fn scene_usage_sessions(&mut self) {
         use crate::model::{Msg, Session};
         let entries = scene_ledger_entries(self.ws.cwd.display().to_string());

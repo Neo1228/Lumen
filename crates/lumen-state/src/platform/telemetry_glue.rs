@@ -96,6 +96,7 @@ impl State {
     }
 
     /// Flip the Privacy toggle.
+    #[cfg(test)]
     pub fn toggle_telemetry(&mut self) {
         let on = self.app.platform.telemetry.effective().enabled();
         self.set_telemetry_choice(!on);

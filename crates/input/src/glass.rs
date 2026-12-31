@@ -27,10 +27,4 @@ impl GlassStatus {
     pub const fn new(phase: GlassPhase, code: &'static str) -> Self {
         Self { phase, code }
     }
-
-    /// The preference can ever take effect on this system (everything but a blocker).
-    #[must_use]
-    pub const fn supported(self) -> bool {
-        !matches!(self.phase, GlassPhase::Unavailable)
-    }
 }

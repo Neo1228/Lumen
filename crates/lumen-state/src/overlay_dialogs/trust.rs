@@ -79,6 +79,7 @@ impl State {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn trust_dialog_open(&self) -> bool {
         self.app.overlay_dialogs.trust.open
     }

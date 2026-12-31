@@ -16,14 +16,11 @@ use crate::view::widgets::{ElExt, is_hovered, loading_spinner};
 
 /// Visual variants of the shared button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code, reason = "reference variant set, adopted per call site")]
 pub(in crate::view) enum ButtonVariant {
     Primary,
     #[default]
     Secondary,
     Outline,
-    /// The dialog-input outline (`bg-input/30`, `border-input`).
-    OutlineQuiet,
     Ghost,
     Text,
     Danger,
@@ -34,7 +31,6 @@ pub(in crate::view) enum ButtonVariant {
 
 /// Reference button sizes (24, 32 and 36 px high).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code, reason = "reference variant set, adopted per call site")]
 pub(in crate::view) enum ButtonSize {
     Sm24,
     #[default]
@@ -69,14 +65,9 @@ pub(in crate::view) const DIALOG_TITLE_LINE: f32 = 24.0;
 
 /// What pressing the button means for accessibility.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code, reason = "reference variant set, adopted per call site")]
 pub(in crate::view) enum ButtonSemantics {
     #[default]
     Action,
-    Toggle,
-    Disclosure,
-    Menu,
-    Selected,
     /// One of a set of filter chips, or an on/off mode switch.
     Checked,
 }
@@ -221,10 +212,6 @@ impl<'a> ButtonSpec<'a> {
         self
     }
 
-    #[allow(
-        dead_code,
-        reason = "kit state; dialogs adopt it as they gain in-flight flags"
-    )]
     pub(in crate::view) fn busy(mut self, busy: bool) -> Self {
         self.busy = busy;
         self
@@ -304,13 +291,6 @@ impl<'a> Button<'a> {
         }
         if spec.busy {
             access = access.with_live(lumen_framework::Live::Polite);
-        }
-        match spec.semantics {
-            ButtonSemantics::Toggle => access = access.with_pressed(spec.active),
-            ButtonSemantics::Disclosure => access = access.with_expanded(spec.active),
-            ButtonSemantics::Menu => access = access.with_menu_popup(),
-            ButtonSemantics::Selected => access = access.with_selected(spec.active),
-            ButtonSemantics::Action | ButtonSemantics::Checked => {}
         }
         let content_w = text_w + icon_w + hint_w;
         let pad_x = if width < content_w + 24.0 {
@@ -418,18 +398,6 @@ fn variant_colors(variant: ButtonVariant, hovered: bool) -> (Color, Color, Color
             };
             (fill, ink, border)
         }
-        ButtonVariant::OutlineQuiet => {
-            let i = t().input;
-            let wash = |k: f32| Color::rgba(i.r, i.g, i.b, (f32::from(i.a) * k) as u8);
-            let fill = if t().dark {
-                wash(if hovered { 0.5 } else { 0.3 })
-            } else if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            };
-            (fill, fg_text(), over(i, t().dialog_surface))
-        }
         ButtonVariant::Ghost => (
             if hovered {
                 fg_u8(ALPHA_HOVER)
@@ -488,16 +456,13 @@ fn variant_colors(variant: ButtonVariant, hovered: bool) -> (Color, Color, Color
 
 /// Icon-button tones.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code, reason = "reference variant set, adopted per call site")]
 pub(in crate::view) enum IconButtonTone {
     #[default]
     Ghost,
-    Subtle,
     Accent,
-    Danger,
 }
 
-/// Description of one icon-only button (`Ghost`/`Subtle`/`Accent`/`Danger`, 24/28/32 targets).
+/// Description of one icon-only button (`Ghost`/`Accent`, 24/28/32 targets).
 #[derive(Clone, Debug)]
 pub(in crate::view) struct IconButtonSpec<'a> {
     pub key: &'a str,
@@ -506,7 +471,6 @@ pub(in crate::view) struct IconButtonSpec<'a> {
     pub tone: IconButtonTone,
     pub size: f32,
     pub enabled: bool,
-    pub active: bool,
     pub busy: bool,
     /// Painted square inside the 24px pointer target, for glyph chips smaller than the target.
     pub chip: Option<f32>,
@@ -514,7 +478,7 @@ pub(in crate::view) struct IconButtonSpec<'a> {
     pub radius: Option<f32>,
     pub ink_override: Option<Color>,
     pub fill_override: Option<Color>,
-    /// Glyph colour while neither hovered nor active, when the tone's own does not fit.
+    /// Glyph colour while not hovered, when the tone's own does not fit.
     pub rest_ink: Option<Color>,
     /// An on/off switch reports its state.
     pub checked: Option<bool>,
@@ -551,7 +515,6 @@ impl<'a> IconButtonSpec<'a> {
             tone: IconButtonTone::Ghost,
             size: 24.0,
             enabled: true,
-            active: false,
             busy: false,
             chip: None,
             icon_size: None,
@@ -571,13 +534,6 @@ impl<'a> IconButtonSpec<'a> {
 
     pub(in crate::view) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
-        self
-    }
-
-    /// A toggle that is on.
-    #[allow(dead_code, reason = "kit state for toolbar toggles")]
-    pub(in crate::view) fn active(mut self, active: bool) -> Self {
-        self.active = active;
         self
     }
 
@@ -631,36 +587,23 @@ pub(in crate::view) fn icon_button(
             } else {
                 Color::TRANSPARENT
             },
-            if hovered || spec.active {
-                fg_text()
-            } else {
-                muted()
-            },
+            if hovered { fg_text() } else { muted() },
         ),
-        IconButtonTone::Subtle => (if hovered { t().accent } else { t().secondary }, fg_text()),
         IconButtonTone::Accent => (
-            if spec.active || hovered {
+            if hovered {
                 t().accent
             } else {
                 Color::TRANSPARENT
             },
-            if spec.active || hovered {
+            if hovered {
                 t().accent_foreground
             } else {
                 fg_text()
             },
         ),
-        IconButtonTone::Danger => (
-            if hovered {
-                Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 26)
-            } else {
-                Color::TRANSPARENT
-            },
-            if spec.enabled { t().destructive } else { dim() },
-        ),
     };
     let icon_color = match spec.rest_ink {
-        Some(ink) if !hovered && !spec.active => ink,
+        Some(ink) if !hovered => ink,
         _ => spec.ink_override.unwrap_or(icon_color),
     };
     let icon_color = if spec.enabled {
@@ -671,10 +614,6 @@ pub(in crate::view) fn icon_button(
     let fill = spec.fill_override.unwrap_or(fill);
     let icon_size = spec.icon_size.unwrap_or_else(|| (size * 0.58).ceil());
     let mut access = lumen_framework::AccessInfo::default().with_disabled(!live);
-    // Only a toggle reports a pressed state.
-    if spec.active {
-        access = access.with_pressed(true);
-    }
     if spec.busy {
         access = access.with_live(lumen_framework::Live::Polite);
     }

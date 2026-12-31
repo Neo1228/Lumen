@@ -43,11 +43,6 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
-    /// Whether scrollbar auto-hide is on.
-    pub const fn scrollbar_autohide(&self) -> bool {
-        self.scrollbar_autohide
-    }
-
     /// Record scroll or thumb activity now (wakes hidden scrollbars).
     pub(super) fn note_scroll_activity(&mut self) {
         self.scroll_activity = self.time;

@@ -167,7 +167,7 @@ impl CompanionServer {
         let handle = lock(&self.inner.join).take();
         if let Some(handle) = handle {
             // The accept thread blocks in `accept`; a loopback connect wakes it
-            // so it observes `stop` (audit R16: no 10 ms polling).
+            // so it observes `stop` (no 10 ms polling).
             wake_listener(self.addr);
             let _ = handle.join();
         }

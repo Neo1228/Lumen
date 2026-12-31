@@ -258,6 +258,7 @@ impl State {
     }
 
     /// Zero-based breakpoint lines of the open file.
+    #[cfg(test)]
     pub fn editor_breakpoints(&self) -> Vec<usize> {
         let Some(editor) = self.code.editor.as_ref() else {
             return Vec::new();
@@ -352,6 +353,7 @@ impl State {
     }
 
     /// Breakpoint lines of `path` (the gutter and the debug panel both draw these).
+    #[cfg(test)]
     pub fn breakpoints_in(&self, path: &Path) -> Vec<usize> {
         self.code
             .tools
