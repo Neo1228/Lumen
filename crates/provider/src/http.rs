@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use ureq::config::ConfigBuilder;
 use ureq::typestate::{AgentScope, WithBody};
-use ureq::unversioned::transport::DefaultConnector;
 
 use crate::registry::{
     FailureKind, classify_error, delay_before_retry, retry_base_ms, retry_jitter, sleep_with_cancel,
@@ -44,18 +43,12 @@ pub(crate) fn streaming_agent() -> ureq::Agent {
     })
 }
 
-/// A ureq agent with native TLS that reports HTTP error statuses as responses, not errors.
+/// A ureq agent with the app's TLS and proxy settings that reports HTTP error statuses as responses, not errors.
 pub(crate) fn new_agent(
     configure: impl FnOnce(ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope>,
 ) -> ureq::Agent {
-    let builder = ureq::Agent::config_builder()
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .build(),
-        )
-        .http_status_as_error(false);
-    ureq::Agent::new_with_config(configure(lumen_common::net_proxy::apply(builder)).build())
+    let builder = ureq::Agent::config_builder().http_status_as_error(false);
+    lumen_common::net_tls::agent(configure(lumen_common::net_proxy::apply(builder)).build())
 }
 
 /// A ureq agent that connects only to `addrs` instead of resolving names again.
@@ -63,18 +56,11 @@ pub(crate) fn pinned_agent(
     configure: impl FnOnce(ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope>,
     addrs: &[SocketAddr],
 ) -> ureq::Agent {
-    let builder = ureq::Agent::config_builder()
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .build(),
-        )
-        .http_status_as_error(false);
+    let builder = ureq::Agent::config_builder().http_status_as_error(false);
     // Pinned to pre-validated addresses: a relay would resolve the target itself.
     let builder = lumen_common::net_proxy::direct(builder);
-    ureq::Agent::with_parts(
+    lumen_common::net_tls::agent_with_resolver(
         configure(builder).build(),
-        DefaultConnector::default(),
         PinnedResolver {
             addrs: addrs.to_vec(),
         },

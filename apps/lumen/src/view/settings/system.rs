@@ -495,49 +495,15 @@ fn removal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     rows
 }
 
-pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let doctor = state.settings_ui().doctor();
-    let diagnostics = if state.diagnostics_has_run() {
-        tr_args(
-            "settings.n_plural_one_finding_other_findings_cargo_check",
-            &[("n", Arg::Usize(state.inspector().diagnostics.len()))],
-        )
-    } else {
-        tr_args(
-            "settings.status_cargo_check",
-            &[("status", Arg::Str(&tr("settings.not_run")))],
-        )
-    };
-    let found = doctor
-        .results()
-        .iter()
-        .filter(|probe| probe.found())
-        .count();
-    let summary = if doctor.running() {
-        tr("settings.checking")
-    } else if doctor.ran() {
-        tr_args(
-            "settings.found_total",
-            &[
-                ("found", Arg::Usize(found)),
-                ("total", Arg::Usize(doctor.results().len())),
-            ],
-        )
-    } else {
-        tr("settings.not_run")
-    };
-    let field_w = if cols.stacked {
-        (cols.content_w - 8.0 - 76.0).max(120.0)
-    } else {
-        240.0
-    };
+/// The network group of the Advanced pane: the proxy, and a replaced certificate store.
+fn proxy_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
+    let trust_notice = state.certificate_override_notice();
     let proxy_url = state.pane_prefs().http_proxy_url.clone();
     let proxy_bypass = state.pane_prefs().http_proxy_bypass.clone();
     let proxy_bypass_placeholder = tr("settings_a.advanced.proxy_bypass_placeholder");
     // Lumen's network code speaks HTTP/1.1 only (no HTTP/2 stack is linked), so there is no
     // protocol switch to offer here.
-    let mut rows: Vec<El> = Vec::new();
-    rows.extend([
+    let mut rows = vec![
         settings_group_marker_desc(
             "settings_a.advanced.network",
             "settings_a.advanced.network_row_desc",
@@ -605,6 +571,53 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
                 ],
             ),
         ),
+    ];
+    rows.extend(trust_notice.map(|notice| {
+        let title = "settings_a.advanced.cert_override_title";
+        settings_action_row(cols, title, &notice, Vec::new())
+    }));
+    rows
+}
+
+pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let doctor = state.settings_ui().doctor();
+    let diagnostics = if state.diagnostics_has_run() {
+        tr_args(
+            "settings.n_plural_one_finding_other_findings_cargo_check",
+            &[("n", Arg::Usize(state.inspector().diagnostics.len()))],
+        )
+    } else {
+        tr_args(
+            "settings.status_cargo_check",
+            &[("status", Arg::Str(&tr("settings.not_run")))],
+        )
+    };
+    let found = doctor
+        .results()
+        .iter()
+        .filter(|probe| probe.found())
+        .count();
+    let summary = if doctor.running() {
+        tr("settings.checking")
+    } else if doctor.ran() {
+        tr_args(
+            "settings.found_total",
+            &[
+                ("found", Arg::Usize(found)),
+                ("total", Arg::Usize(doctor.results().len())),
+            ],
+        )
+    } else {
+        tr("settings.not_run")
+    };
+    let field_w = if cols.stacked {
+        (cols.content_w - 8.0 - 76.0).max(120.0)
+    } else {
+        240.0
+    };
+    let mut rows: Vec<El> = Vec::new();
+    rows.extend(proxy_rows(state, cols, kp, field_w));
+    rows.extend([
         settings_group_marker_desc(
             "settings_a.advanced.uninstall",
             "settings_a.advanced.uninstall_desc",

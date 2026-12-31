@@ -1,16 +1,20 @@
 //! Minimal RFC 6455 client: handshake, masked client frames and message
-//! reassembly. Speaks `ws://` and `wss://` (TLS through `native-tls`).
+//! reassembly. Speaks `ws://` and `wss://` (TLS through rustls, see
+//! `lumen_common::net_tls`).
 
 use crate::error::IntegrationsError;
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
+
+use rustls::{ClientConnection, StreamOwned};
+
+use super::ws_proxy::{self, Socket};
 
 use crate::codec::{base64_encode, sha1};
 use crate::error::ResultExt;
 
 const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
-const MAX_HANDSHAKE_BYTES: usize = 32 * 1024;
+pub(super) const MAX_HANDSHAKE_BYTES: usize = 32 * 1024;
 /// Read timeout for the rest of a frame once its first byte arrived: a timeout must mean
 /// "no new frame started", never a half-consumed header.
 const FRAME_READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -22,11 +26,11 @@ const OP_PING: u8 = 0x9;
 const OP_PONG: u8 = 0xA;
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /// TCP connect timeout for a DevTools websocket.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Socket read timeout while waiting for CDP frames.
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Socket write timeout while sending CDP frames.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Default port for `wss://` URLs without an explicit port.
 const TLS_PORT: u16 = 443;
 /// Default port for `ws://` URLs without an explicit port.
@@ -339,6 +343,20 @@ impl WsUrl {
     }
 }
 
+/// The scheme and host of a URL for a message: its path and query may carry a ticket or token.
+fn shown(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return "(not a URL)".to_owned();
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    format!("{scheme}://{host}")
+}
+
+fn invalid_url(url: &str) -> IntegrationsError {
+    format!("invalid websocket url: {}", shown(url)).into()
+}
+
 /// Parse a `ws://` or `wss://` URL into TLS flag, host, port and request path.
 fn parse_url(ws_url: &str, default_port: u16) -> Result<WsUrl, IntegrationsError> {
     let (tls, rest) = if let Some(rest) = ws_url.strip_prefix("wss://") {
@@ -346,7 +364,7 @@ fn parse_url(ws_url: &str, default_port: u16) -> Result<WsUrl, IntegrationsError
     } else if let Some(rest) = ws_url.strip_prefix("ws://") {
         (false, rest)
     } else {
-        return Err(format!("unsupported websocket url: {ws_url}").into());
+        return Err(format!("unsupported websocket url: {}", shown(ws_url)).into());
     };
     let (authority, path) = match rest.split_once('/') {
         Some((authority, tail)) => (authority, format!("/{tail}")),
@@ -358,37 +376,37 @@ fn parse_url(ws_url: &str, default_port: u16) -> Result<WsUrl, IntegrationsError
         || authority.contains('@')
         || path.contains(unsafe_char)
     {
-        return Err(format!("invalid websocket url: {ws_url}").into());
+        return Err(invalid_url(ws_url));
     }
     let (host, port_text) = if let Some(after_bracket) = authority.strip_prefix('[') {
         let Some((host, tail)) = after_bracket.split_once(']') else {
-            return Err(format!("invalid websocket url: {ws_url}").into());
+            return Err(invalid_url(ws_url));
         };
         if host.is_empty() {
-            return Err(format!("invalid websocket url: {ws_url}").into());
+            return Err(invalid_url(ws_url));
         }
         let port_text = match tail.strip_prefix(':') {
             Some(port) => Some(port),
             None if tail.is_empty() => None,
-            None => return Err(format!("invalid websocket url: {ws_url}").into()),
+            None => return Err(invalid_url(ws_url)),
         };
         (host.to_owned(), port_text)
     } else if let Some((host, port)) = authority.rsplit_once(':') {
         if host.contains(':') || host.is_empty() {
-            return Err(format!("invalid websocket url: {ws_url}").into());
+            return Err(invalid_url(ws_url));
         }
         (host.to_owned(), Some(port))
     } else {
         (authority.to_owned(), None)
     };
     if host.is_empty() || host.contains(unsafe_char) {
-        return Err(format!("invalid websocket url: {ws_url}").into());
+        return Err(invalid_url(ws_url));
     }
     let default = if tls { TLS_PORT } else { default_port };
     let port = match port_text {
         Some(port_text) => port_text
             .parse::<u16>()
-            .map_err(|_| format!("invalid websocket port in {ws_url}"))?,
+            .map_err(|_| format!("invalid websocket port in {}", shown(ws_url)))?,
         None => default,
     };
     Ok(WsUrl {
@@ -407,8 +425,8 @@ pub(super) struct WsStream {
 
 #[derive(Debug)]
 enum StreamKind {
-    Plain(TcpStream),
-    Tls(Box<native_tls::TlsStream<TcpStream>>),
+    Plain(Socket),
+    Tls(Box<StreamOwned<ClientConnection, Socket>>),
 }
 
 impl WsStream {
@@ -417,8 +435,8 @@ impl WsStream {
         timeout: Option<Duration>,
     ) -> Result<(), IntegrationsError> {
         let result = match &self.inner {
-            StreamKind::Plain(stream) => stream.set_read_timeout(timeout),
-            StreamKind::Tls(stream) => stream.get_ref().set_read_timeout(timeout),
+            StreamKind::Plain(stream) => stream.tcp().set_read_timeout(timeout),
+            StreamKind::Tls(stream) => stream.sock.tcp().set_read_timeout(timeout),
         };
         Ok(result
             .ctx("failed to set websocket read timeout")
@@ -427,8 +445,8 @@ impl WsStream {
 
     fn set_write_timeout(&self, timeout: Option<Duration>) -> Result<(), IntegrationsError> {
         let result = match &self.inner {
-            StreamKind::Plain(stream) => stream.set_write_timeout(timeout),
-            StreamKind::Tls(stream) => stream.get_ref().set_write_timeout(timeout),
+            StreamKind::Plain(stream) => stream.tcp().set_write_timeout(timeout),
+            StreamKind::Tls(stream) => stream.sock.tcp().set_write_timeout(timeout),
         };
         Ok(result
             .ctx("failed to set websocket write timeout")
@@ -459,30 +477,6 @@ impl Write for WsStream {
             StreamKind::Tls(stream) => stream.flush(),
         }
     }
-}
-
-fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, IntegrationsError> {
-    let addr = if host == "localhost" {
-        SocketAddr::from(([127, 0, 0, 1], port))
-    } else if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        SocketAddr::new(ip, port)
-    } else {
-        (host, port)
-            .to_socket_addrs()
-            .ctx(format_args!("failed to resolve CDP websocket host {host}"))?
-            .next()
-            .ok_or_else(|| format!("CDP websocket host {host} resolved to no address"))?
-    };
-    let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
-        .ctx(format_args!("failed to connect to CDP websocket at {addr}"))?;
-    let _ = stream.set_nodelay(true);
-    stream
-        .set_read_timeout(Some(READ_TIMEOUT))
-        .ctx("failed to set websocket read timeout")?;
-    stream
-        .set_write_timeout(Some(WRITE_TIMEOUT))
-        .ctx("failed to set websocket write timeout")?;
-    Ok(stream)
 }
 
 fn handshake<S: Read + Write>(
@@ -523,22 +517,13 @@ fn handshake<S: Read + Write>(
 /// Connect to a `ws://` or `wss://` endpoint and finish the upgrade.
 pub(super) fn connect(ws_url: &str, default_port: u16) -> Result<WsStream, IntegrationsError> {
     let parsed = parse_url(ws_url, default_port)?;
-    let mut tcp = connect_tcp(&parsed.host, parsed.port)?;
-    let mut stream = if parsed.tls {
-        let connector = native_tls::TlsConnector::builder()
-            .build()
-            .ctx("failed to initialise TLS for websocket")?;
-        let tls = connector
-            .connect(&parsed.host, tcp)
-            .ctx(format_args!("TLS handshake with {} failed", parsed.host))?;
-        WsStream {
-            inner: StreamKind::Tls(Box::new(tls)),
-        }
-    } else {
-        let _ = &mut tcp;
-        WsStream {
-            inner: StreamKind::Plain(tcp),
-        }
+    let socket = ws_proxy::open(&parsed.host, parsed.port)?;
+    let mut stream = WsStream {
+        inner: if parsed.tls {
+            StreamKind::Tls(Box::new(ws_proxy::tls(&parsed.host, socket)?))
+        } else {
+            StreamKind::Plain(socket)
+        },
     };
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
@@ -623,6 +608,32 @@ pub(super) mod test_support {
 mod tests {
     use super::test_support::*;
     use super::*;
+
+    #[test]
+    fn a_refused_url_is_named_without_its_ticket() {
+        for url in [
+            "wss://user:pw@host.test:99999/link?ticket=s3cret",
+            "wss://host test/link?ticket=s3cret",
+            "http://host.test/link?ticket=s3cret",
+        ] {
+            let text = parse_url(url, 80)
+                .err()
+                .map(String::from)
+                .unwrap_or_default();
+            assert!(text.contains("host"), "{url}: {text}");
+            assert!(!text.contains("s3cret") && !text.contains("pw"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_wss_socket_offers_tls_1_3() -> Result<(), String> {
+        use lumen_common::testutil::tls_hello::{TLS13, capture_client_hello};
+        let hello = capture_client_hello(|port| {
+            let _ = connect(&format!("wss://127.0.0.1:{port}/devtools"), 0);
+        })?;
+        assert!(hello.offers(TLS13), "{hello:04x?}");
+        Ok(())
+    }
 
     #[test]
     fn accept_key_matches_rfc_vector() {

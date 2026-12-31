@@ -125,9 +125,9 @@ cargo check --offline --workspace --all-targets --target aarch64-unknown-linux-g
 
 - `-p lumen-framework` keeps the check to the window host (no C build scripts): `cargo check --offline -p lumen-framework --all-targets --target x86_64-pc-windows-msvc` (and the two Linux targets) type-checks the Windows and Linux translucency code from macOS.
 - Install `rust-std` for each target in the toolchain sysroot (unpack `rust-std-<ver>-<target>.tar.xz` from static.rust-lang.org into `lib/rustlib/<target>`).
-- `check` still runs C build scripts (`ring` via russh and rustls, `openssl-sys` via ureq/native-tls on Linux). Without a cross C toolchain, point `CC_<target>`/`AR_<target>` at no-op wrappers (touch the output, pass `-E` through to clang), put a no-op `nasm` on `PATH` for Windows, and set `<TARGET>_OPENSSL_DIR` to any OpenSSL 3 prefix. This proves type-checking only, not linking.
-- Real Linux builds need `libssl-dev` and `pkg-config`. Windows uses SChannel.
-- The CI Linux package set (`libx11-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libxcb1-dev`, `libasound2-dev`, `libssl-dev`, `pkg-config`) compiles and runs headless tests only; it is not verified in a local desktop session.
+- `check` still runs C build scripts (`aws-lc-sys` through rustls, rcgen and russh). Without a cross C toolchain, point `CC_<target>`/`AR_<target>` at no-op wrappers (touch the output, pass `-E` through to clang) and put a no-op `nasm` on `PATH` for Windows. This proves type-checking only, not linking.
+- Real builds need only the platform's C compiler for TLS: no OpenSSL, CMake or NASM (Windows links the prebuilt NASM objects that ship with `aws-lc-sys`). `.cargo/config.toml` sets `AWS_LC_SYS_NO_JITTER_ENTROPY=1`. Linux also needs `pkg-config` for the desktop libraries, and `ca-certificates` at run time.
+- The CI Linux package set (`libx11-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libxcb1-dev`, `libasound2-dev`, `pkg-config`) compiles and runs headless tests only; it is not verified in a local desktop session.
 
 ## Unverified list
 

@@ -125,6 +125,7 @@ impl ErrorKind {
                 FailureCause::Auth if has(FORBIDDEN) => Self::Other,
                 FailureCause::Auth => Self::SignIn,
                 FailureCause::Server => Self::ServiceBusy,
+                FailureCause::Certificate => Self::Network,
                 _ if has(SIGN_IN) => Self::SignIn,
                 FailureCause::Other if has(NETWORK) || has(TLS) => Self::Network,
                 FailureCause::Cancelled | FailureCause::Other => Self::Other,
@@ -147,6 +148,15 @@ fn friendly_error_in(language: crate::Language, failure: &Failure, agent: &str) 
     let raw = failure.message.as_str();
     if failure.cause == FailureCause::Cancelled {
         return lumen_i18n::error_text::localize_in(language, raw);
+    }
+    let raw_line = raw.replace('`', "'").replace(['\r', '\n'], " ");
+    // The typed cause, not the words: a server's own text must not pose as a refusal.
+    if failure.cause == FailureCause::Certificate
+        && let Some(host) = lumen_common::net_tls::refused_host(raw)
+    {
+        let args = [("agent", Arg::Str(agent)), ("host", Arg::Str(host))];
+        let lead = lumen_i18n::text_args(language, "ui_polish.error.certificate", &args);
+        return format!("{lead}\n\n`{}`", raw_line.trim());
     }
     let key = match ErrorKind::of_failure(failure) {
         ErrorKind::UsageLimit => "state.status.usage_limit",
@@ -174,8 +184,7 @@ fn friendly_error_in(language: crate::Language, failure: &Failure, agent: &str) 
         }
     };
     let lead = lumen_i18n::text_args(language, key, &[("agent", Arg::Str(agent))]);
-    let raw = raw.replace('`', "'").replace(['\r', '\n'], " ");
-    format!("{lead}\n\n`{}`", raw.trim())
+    format!("{lead}\n\n`{}`", raw_line.trim())
 }
 
 /// An errored reply in its three parts: what the model had said, the sentence about the failure
@@ -333,6 +342,29 @@ mod tests {
         ] {
             assert_eq!(ErrorKind::of(raw), kind, "{raw}");
         }
+    }
+
+    #[test]
+    fn a_refused_certificate_names_the_server_and_who_decides() {
+        let cause = lumen_common::net_tls::Refused::new("api.test", &"UnknownIssuer");
+        let io = std::io::Error::other(cause);
+        let error = lumen_provider::ProviderError::Request(Box::new(ureq::Error::Io(io)));
+        let failure = Failure::from(&error);
+        assert_eq!(failure.cause, FailureCause::Certificate);
+        assert_eq!(ErrorKind::of_failure(&failure), ErrorKind::Network);
+        let shown = friendly_error_in(crate::Language::En, &failure, "Claude");
+        let (_, lead, detail) = split_error_detail(&shown).expect("detail");
+        assert!(lead.contains("certificate of api.test"), "{lead}");
+        assert!(lead.contains("this computer"), "{lead}");
+        assert!(detail.contains("UnknownIssuer"), "{detail}");
+
+        // The same words from a server are only text.
+        let posing = Failure::from_text(format!("API error: HTTP 400: {}", failure.message));
+        let shown = friendly_error_in(crate::Language::En, &posing, "Claude");
+        assert!(
+            !shown.contains("was refused. The trust settings"),
+            "{shown}"
+        );
     }
 
     #[test]

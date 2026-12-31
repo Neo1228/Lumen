@@ -12,6 +12,7 @@ mod mcp;
 mod mcp_auth;
 mod mobile;
 mod nav;
+mod network;
 mod prefs;
 pub(crate) mod quick_commands;
 mod repo;

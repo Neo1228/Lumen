@@ -200,6 +200,8 @@ fn main() {
     // `lumen_common::proc::login_env`). From the main thread, before any other thread exists.
     if !headless {
         lumen_core::proc::login_env::begin();
+        // Off the main thread: it waits for the login shell's answer.
+        std::thread::spawn(lumen_cli::log_trust_override);
     }
     if !headless {
         // Those of earlier processes that crashed or were killed.
