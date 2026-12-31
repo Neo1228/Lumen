@@ -160,8 +160,8 @@ Priority: optional
 Architecture: $DEB_ARCH
 Installed-Size: $INSTALLED_KB
 Maintainer: Lumen contributors <noreply@lumen.invalid>
-Depends: libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, libssl3t64 | libssl3
-Recommends: git, ca-certificates
+Depends: libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, ca-certificates
+Recommends: git
 Homepage: https://github.com/Neo1228/Lumen
 Description: Native GPU coding-agent workspace
  Lumen is an all-Rust desktop coding-agent IDE with editor tabs, terminals,

@@ -139,7 +139,7 @@ fn read_copy(data_dir: &Path, name: &str) -> Result<Option<Records>, Damaged> {
     if file.take(MAX_BYTES + 1).read_to_string(&mut raw).is_err() || raw.len() as u64 > MAX_BYTES {
         return Err(Damaged);
     }
-    let value = serde_json::from_str(&raw).map_err(|_| Damaged)?;
+    let value = serde_json::from_str(&raw).map_err(|_damage| Damaged)?;
     let mut records = Records::new();
     // One entry that cannot be read may be the one that stops calls.
     for (key, entry) in key::entries(value).ok_or(Damaged)? {

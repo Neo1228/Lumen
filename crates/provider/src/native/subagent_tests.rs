@@ -195,10 +195,11 @@ pub(super) fn run(
     request: &ChatRequest,
     mut watch: impl FnMut(&ToolActivity),
 ) -> (Run, Result<(), ProviderError>) {
-    let agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
+    let agent = lumen_common::net_tls::agent(
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build(),
+    );
     let mut seen = Run::default();
     let result = send_native(&agent, base, "k", request, &mut |event| match event {
         ChatEvent::Tool(row) => {

@@ -105,6 +105,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
     }
     match command {
         "status" => run_status(args, data_dir),
+        "doctor" => run_doctor(args, data_dir),
         "sessions" if args.get(1).map(String::as_str) == Some("show") => {
             live::run_session_show(&args[2..], data_dir)
         }
@@ -196,6 +197,29 @@ fn run_help(command: &str, args: &[String]) -> Result<i32, CliError> {
         print!("{text}");
     }
     Ok(code)
+}
+
+/// What outgoing HTTPS trusts and where it goes, as this process would do it.
+fn run_doctor(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    let json = match &args[1..] {
+        [] => false,
+        [flag] if flag == "--json" => true,
+        _ => return Err(invalid_argument("usage: lumen doctor [--json]")),
+    };
+    // Loading the state applies the proxy setting.
+    let _state = state_with_data_dir(data_dir);
+    let certificates = lumen_common::net_trust::cert_override().map_or_else(
+        || "the system's certificate store".to_owned(),
+        |replaced| replaced.notice(),
+    );
+    let proxy = lumen_common::net_proxy::describe();
+    if json {
+        let value = json!({"certificates": certificates, "proxy": proxy});
+        println!("{}", json_result(&value)?);
+    } else {
+        println!("certificates: {certificates}\nproxy: {proxy}");
+    }
+    Ok(0)
 }
 
 /// Readiness of the app, live when it is running.

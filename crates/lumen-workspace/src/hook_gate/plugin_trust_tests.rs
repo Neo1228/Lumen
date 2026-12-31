@@ -173,12 +173,6 @@ fn a_damaged_record_refuses_every_call_until_the_user_clears_it() {
     assert_eq!(fixture.admit("rm -r build"), Verdict::Allow);
 }
 
-/// The key of the plugin `judge` that is listed in the work folder.
-fn listed(fixture: &Fixture) -> PluginKey {
-    let found = discover(&fixture.work, &fixture.data);
-    named(&fixture.data, &fixture.work, &found, "judge").expect("a plugin")
-}
-
 #[test]
 fn plugins_of_one_id_have_records_of_their_own() {
     let fixture = Fixture::new("gate-no-rm", Some("deny")).trust();
@@ -194,7 +188,8 @@ fn plugins_of_one_id_have_records_of_their_own() {
     };
     // Allowing the plugin of the repository leaves the user's as it was.
     let fixture = fixture.trust();
-    let theirs = listed(&fixture);
+    let found = discover(&fixture.work, &fixture.data);
+    let theirs = named(&fixture.data, &fixture.work, &found, "judge").expect("a plugin");
     assert_ne!(theirs, mine);
     let records = consent::load(&fixture.data).expect("records");
     let on_error = |key| {

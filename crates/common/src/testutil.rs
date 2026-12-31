@@ -5,6 +5,8 @@
 //! every crate that dev-depends on `lumen-common` or `lumen-core` with it. No production build enables it.
 
 pub mod http;
+pub mod proxy;
+pub mod tls_hello;
 
 use std::io::Write as _;
 use std::ops::Deref;
@@ -12,6 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// A `ureq` agent for loopback servers: direct, with the program's TLS setup.
+#[must_use]
+pub fn http_agent() -> ureq::Agent {
+    let builder = ureq::Agent::config_builder();
+    crate::net_tls::agent(crate::net_proxy::direct(builder).build())
+}
 
 /// Upper bound for every wait in a test. A passing run returns at the first success, so the
 /// ceiling only costs time when something is really stuck.

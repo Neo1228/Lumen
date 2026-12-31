@@ -52,7 +52,7 @@ pub(super) fn run(ctx: &HostContext, params: &Value) -> HostResult {
     );
     let cwd = cwd_for(ctx, params)?;
     let exe = if program.starts_with("./") {
-        let dir = lumen_common::paths::canonicalize(&ctx.dir())
+        let dir = lumen_common::paths::canonicalize(ctx.dir())
             .map_err(|err| HostError::failed(format!("plugin folder: {err}")))?;
         let path = lumen_common::paths::canonicalize(dir.join(&program))
             .map_err(|err| HostError::failed(format!("{program}: {err}")))?;

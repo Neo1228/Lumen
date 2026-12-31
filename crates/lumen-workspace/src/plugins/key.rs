@@ -111,9 +111,11 @@ impl fmt::Display for PluginKey {
     }
 }
 
-/// The records of a file: the key and the fields of each. A key that cannot be read is `None`; the
-/// whole is `None` for a file that is not one of these.
-pub(crate) fn entries(file: Value) -> Option<Vec<(Option<PluginKey>, Map<String, Value>)>> {
+/// One record of a file: its key, `None` when that cannot be read, and its fields.
+pub(crate) type Entry = (Option<PluginKey>, Map<String, Value>);
+
+/// The records of a file; `None` for a file that is not one of these.
+pub(crate) fn entries(file: Value) -> Option<Vec<Entry>> {
     let Value::Object(mut file) = file else {
         return None;
     };

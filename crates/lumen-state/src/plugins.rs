@@ -360,9 +360,7 @@ impl State {
             "trust" => Box::new(move |dir| {
                 lumen_workspace::plugins::set_trusted(dir, &named(dir)?, true, &hash)
             }),
-            "untrust" if id == "all" => {
-                Box::new(|dir| lumen_workspace::plugins::v2::consent::revoke_all(dir))
-            }
+            "untrust" if id == "all" => Box::new(lumen_workspace::plugins::v2::consent::revoke_all),
             "untrust" => Box::new(move |dir| {
                 let key = named(dir)?;
                 lumen_workspace::plugins::set_trusted(dir, &key, false, "")?;

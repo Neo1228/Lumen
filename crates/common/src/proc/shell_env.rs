@@ -17,6 +17,7 @@ use super::{CaptureLimits, WaitOutcome, capture, spawn_group};
 /// Variables imported from the login shell when the process does not have them: what provider
 /// discovery, agent CLIs and the forge tools read.
 pub const IMPORTED_VARS: &[&str] = &[
+    "ALL_PROXY",
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_API_KEYS",
     "ANTHROPIC_AUTH_TOKEN",
@@ -45,7 +46,10 @@ pub const IMPORTED_VARS: &[&str] = &[
     "OPENGATEWAY_API_KEYS",
     "OPENROUTER_API_KEY",
     "SSH_AUTH_SOCK",
+    "SSL_CERT_DIR",
+    "SSL_CERT_FILE",
     "XDG_CONFIG_HOME",
+    "all_proxy",
     "https_proxy",
     "http_proxy",
     "no_proxy",

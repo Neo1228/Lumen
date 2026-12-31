@@ -178,6 +178,16 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - `sessions.lock`, `workspace-trust.json`, and `plugin-state.lock` coordinate concurrent writers.
 - Corrupt files leave a `.corrupt` copy before overwrite.
 
+## Outgoing HTTPS
+
+Every HTTPS and `wss://` connection Lumen opens uses rustls with the aws-lc-rs provider (`lumen_common::net_tls`): TLS 1.3, TLS 1.2 still allowed, X25519MLKEM768 key exchange offered first. The trust settings of the system decide which certificates are accepted, so a company proxy or an internal model server works once the computer trusts its authority. Nothing accepts an invalid certificate, and a refusal names the server.
+
+**This is a change.** Earlier builds judged HTTPS with a Mozilla list of authorities shipped inside Lumen. Now the list is the computer's, as for browsers, curl and git. Any authority installed there (by an administrator, antivirus software or a debugging proxy) can read what Lumen sends over HTTPS, provider keys and bot tokens included. The updater still requires a signed release, whatever the certificates say.
+
+On Linux and BSD, `SSL_CERT_FILE` or `SSL_CERT_DIR`, when set, **replaces** the system's certificate store rather than adding to it, and `openssl.cnf` is not read. Whoever sets the variable (a shell profile, a project script) decides whom Lumen trusts, so it is never silent: Settings → Advanced → Network, `lumen doctor` and the start-up log name the variable and the path. macOS and Windows ignore both. A desktop start imports them, and the proxy variables, from the login shell, as a terminal start has them.
+
+HTTPS requests and websockets (browser control and the chat connectors) use the proxy in force; loopback never does. A proxy URL that cannot be used refuses requests instead of sending them directly.
+
 ## Open risks and unverified areas
 
 - Some `lumen-state` APIs still return `Result<_, String>`.

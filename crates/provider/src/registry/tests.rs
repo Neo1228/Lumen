@@ -133,6 +133,14 @@ fn classifies_http_and_transport_failures() {
         )))),
         FailureKind::Permanent
     );
+    // A refused certificate is the same on every attempt.
+    let refused = lumen_common::net_tls::Refused::new("api.test", &"UnknownIssuer");
+    assert_eq!(
+        classify_error(&ProviderError::Request(Box::new(ureq::Error::Io(
+            std::io::Error::other(refused)
+        )))),
+        FailureKind::Permanent
+    );
     // An error object inside a 200 stream is classified by the status it carries, not by
     // what its message says.
     for (status, kind) in [

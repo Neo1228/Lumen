@@ -4,9 +4,9 @@
 //! [`configure`]. Every agent builder then calls [`apply`] (or [`direct`] when the connection is
 //! pinned to pre-validated addresses and must never be relayed).
 //!
-//! With nothing configured, `ureq`'s own default stays in force: it reads `ALL_PROXY`,
-//! `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the environment. A configured proxy wins over the
-//! environment, and its bypass list replaces `NO_PROXY` entirely.
+//! With nothing configured, `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` of the
+//! environment decide, including what a desktop start imports from the login shell. A configured
+//! proxy wins over the environment, and its bypass list replaces `NO_PROXY` entirely.
 
 use std::sync::RwLock;
 
@@ -62,7 +62,36 @@ struct Configured {
     bypass: Vec<String>,
 }
 
-static CONFIG: RwLock<Option<Configured>> = RwLock::new(None);
+/// What the settings say about the proxy.
+#[derive(Debug)]
+enum Setting {
+    Unset,
+    Set(Configured),
+    /// A proxy is set but cannot be used: requests are refused rather than sent around it.
+    Unusable,
+}
+
+static CONFIG: RwLock<Setting> = RwLock::new(Setting::Unset);
+
+/// Where a connection goes.
+#[derive(Debug)]
+pub enum Route {
+    Direct,
+    Via(Proxy),
+    Unusable,
+}
+
+/// Environment variables that name a proxy, in `ureq`'s order.
+const PROXY_VARS: [&str; 6] = [
+    "ALL_PROXY",
+    "all_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+];
+/// Host of the stand-in proxy of [`Setting::Unusable`]; `.invalid` never resolves.
+const UNUSABLE_HOST: &str = "unusable-proxy.invalid";
 
 fn protocol_for(scheme: &str) -> Option<ProxyProtocol> {
     Some(match scheme.to_ascii_lowercase().as_str() {
@@ -132,7 +161,11 @@ pub fn validate_url(value: &str) -> Result<(), ProxyUrlError> {
     if value.trim().is_empty() {
         return Ok(());
     }
-    parse(value).map(|_| ())
+    let configured = Configured {
+        parsed: parse(value)?,
+        bypass: Vec::new(),
+    };
+    build(&configured).map(drop).ok_or(ProxyUrlError::Invalid)
 }
 
 /// Split a bypass list on `;`, `,` and newlines, trim each rule and drop empties.
@@ -149,25 +182,26 @@ pub(crate) fn split_bypass(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// Install the proxy every later [`apply`] uses. An empty or invalid `url` clears it, which hands
-/// the decision back to the environment.
+/// Install the proxy every later [`apply`] uses. An empty `url` hands the decision back to the
+/// environment. A `url` that cannot be used makes every later request fail, so a typo neither
+/// leaves a stale proxy active nor sends traffic around the proxy the user asked for.
 ///
 /// # Errors
-/// Returns the reason when a non-empty `url` is refused; the previous proxy is then cleared too, so
-/// a typo never leaves a stale proxy active.
+///
+/// Returns the reason when a non-empty `url` is refused.
 pub fn configure(url: &str, bypass: &str) -> Result<(), ProxyUrlError> {
     let (next, result) = if url.trim().is_empty() {
-        (None, Ok(()))
+        (Setting::Unset, Ok(()))
     } else {
-        match parse(url) {
+        match validate_url(url).and_then(|()| parse(url)) {
             Ok(parsed) => (
-                Some(Configured {
+                Setting::Set(Configured {
                     parsed,
                     bypass: split_bypass(bypass),
                 }),
                 Ok(()),
             ),
-            Err(err) => (None, Err(err)),
+            Err(err) => (Setting::Unusable, Err(err)),
         }
     };
     let mut slot = CONFIG
@@ -198,30 +232,127 @@ fn build(configured: &Configured) -> Option<Proxy> {
     builder.build().ok()
 }
 
-/// The configured proxy as a `ureq` value, or `None` when the settings hold none.
+/// The proxy the environment names, read through `lookup`.
+fn env_proxy(lookup: impl Fn(&str) -> Option<String>) -> Option<Proxy> {
+    let bypass = lookup("NO_PROXY")
+        .or_else(|| lookup("no_proxy"))
+        .unwrap_or_default();
+    PROXY_VARS.iter().find_map(|name| {
+        let value = lookup(name)?;
+        let value = value.trim();
+        if value.is_empty() {
+            return None;
+        }
+        let url = if value.contains("://") {
+            value.to_owned()
+        } else {
+            format!("http://{value}")
+        };
+        build(&Configured {
+            parsed: parse(&url).ok()?,
+            bypass: split_bypass(&bypass),
+        })
+    })
+}
+
+/// The stand-in that keeps loopback reachable and lets nothing else out.
+fn unusable() -> Option<Proxy> {
+    let mut builder = Proxy::builder(ProxyProtocol::Http)
+        .host(UNUSABLE_HOST)
+        .port(9);
+    for rule in IMPLICIT_BYPASS {
+        builder = builder.no_proxy(rule);
+    }
+    builder.build().ok()
+}
+
+/// Whether `proxy` stands for a setting that cannot be used.
 #[must_use]
-pub fn current() -> Option<Proxy> {
+pub fn is_unusable(proxy: &Proxy) -> bool {
+    proxy.host() == UNUSABLE_HOST
+}
+
+/// The proxy in force: the settings', else the one of the environment (as a terminal start and a
+/// desktop start both see it, through [`crate::proc::login_env`]).
+fn chosen() -> Route {
     let slot = CONFIG
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    slot.as_ref().and_then(build)
+    match &*slot {
+        Setting::Set(configured) => build(configured).map_or(Route::Unusable, Route::Via),
+        Setting::Unusable => Route::Unusable,
+        Setting::Unset => env_proxy(|name| crate::proc::login_env::var(name).ok())
+            .map_or(Route::Direct, Route::Via),
+    }
 }
 
-/// Route the agent through the configured proxy. Leaves `ureq`'s environment default untouched when
-/// the settings hold no proxy.
+/// The proxy in force in words, without credentials.
+#[must_use]
+pub fn describe() -> String {
+    let from = match *CONFIG
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        Setting::Unset => "environment",
+        Setting::Set(_) | Setting::Unusable => "settings",
+    };
+    match chosen() {
+        Route::Direct => "none".to_owned(),
+        Route::Unusable => {
+            "the URL in the settings cannot be used; requests are refused".to_owned()
+        }
+        Route::Via(proxy) => {
+            let scheme = format!("{:?}", proxy.protocol()).to_ascii_lowercase();
+            format!("{scheme}://{}:{} ({from})", proxy.host(), proxy.port())
+        }
+    }
+}
+
+/// How a socket that is not a `ureq` agent reaches `host`. Loopback is never proxied.
+#[must_use]
+pub fn route(host: &str, port: u16) -> Route {
+    let loopback = host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    if loopback {
+        return Route::Direct;
+    }
+    let authority = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    let bypassed = |proxy: &Proxy| {
+        format!("https://{authority}/")
+            .parse::<ureq::http::Uri>()
+            .is_ok_and(|uri| proxy.is_no_proxy(&uri))
+    };
+    match chosen() {
+        Route::Via(proxy) if bypassed(&proxy) => Route::Direct,
+        route => route,
+    }
+}
+
+/// Give the agent the app's TLS settings ([`crate::net_tls`]) and route it through the proxy in
+/// force.
 #[must_use]
 pub fn apply(builder: ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope> {
-    match current() {
-        Some(proxy) => builder.proxy(Some(proxy)),
-        None => builder,
-    }
+    let proxy = match chosen() {
+        Route::Via(proxy) => Some(proxy),
+        Route::Direct => None,
+        Route::Unusable => unusable(),
+    };
+    builder
+        .tls_config(crate::net_tls::tls_config())
+        .proxy(proxy)
 }
 
 /// Force a direct connection, ignoring settings and environment. For agents whose resolver pins
 /// pre-validated addresses: a relay would resolve the target itself and defeat the pin.
 #[must_use]
 pub fn direct(builder: ConfigBuilder<AgentScope>) -> ConfigBuilder<AgentScope> {
-    builder.proxy(None)
+    builder.tls_config(crate::net_tls::tls_config()).proxy(None)
 }
 
 #[cfg(test)]
@@ -318,7 +449,7 @@ mod tests {
         let _turn = serial();
         let (proxy_listener, proxy_port) = listener();
         configure(&format!("http://127.0.0.1:{proxy_port}"), "").expect("configure");
-        let agent = ureq::Agent::new_with_config(
+        let agent = crate::net_tls::agent(
             apply(ureq::Agent::config_builder())
                 .http_status_as_error(false)
                 .timeout_global(Some(std::time::Duration::from_secs(5)))
@@ -347,7 +478,7 @@ mod tests {
         // `direct` ignores the setting even for a remote host.
         let (blocked, blocked_port) = listener();
         configure(&format!("http://127.0.0.1:{blocked_port}"), "").expect("configure");
-        let pinned = ureq::Agent::new_with_config(
+        let pinned = crate::net_tls::agent(
             direct_builder()
                 .http_status_as_error(false)
                 .timeout_global(Some(std::time::Duration::from_secs(2)))
@@ -367,6 +498,63 @@ mod tests {
     }
 
     #[test]
+    fn a_proxy_that_cannot_be_built_refuses_requests_instead_of_going_around_it() {
+        let _turn = serial();
+        let typo = "http://pr\u{f8}xy.corp:3128";
+        assert!(validate_url(typo).is_err());
+        assert!(configure(typo, "").is_err());
+        let agent = crate::net_tls::agent(apply(ureq::Agent::config_builder()).build());
+        let refused = agent.get("http://upstream.invalid/").call();
+        assert!(
+            matches!(refused, Err(ureq::Error::InvalidProxyUrl)),
+            "{refused:?}"
+        );
+        assert!(matches!(route("upstream.invalid", 443), Route::Unusable));
+        // Loopback stays reachable.
+        let (origin, port) = listener();
+        let served = std::thread::spawn(move || first_line(&origin));
+        let _ = agent.get(&format!("http://127.0.0.1:{port}/y")).call();
+        let line = served.join().expect("origin thread");
+        assert!(line.starts_with("GET /y "), "{line}");
+        configure("", "").expect("clear");
+    }
+
+    #[test]
+    fn a_desktop_start_reads_proxy_and_certificates_like_a_terminal_start() {
+        let shell: std::collections::BTreeMap<String, String> = [
+            ("ALL_PROXY", "socks5://all.corp:1080"),
+            ("HTTPS_PROXY", "secure.corp:3128"),
+            ("NO_PROXY", "intranet.corp"),
+            ("SSL_CERT_FILE", "/corp/ca.pem"),
+            ("SSL_CERT_DIR", "/corp/certs"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+        // A launcher start has none of them; the import adds what the shell exports.
+        let imported: std::collections::BTreeMap<String, String> =
+            crate::proc::launch_environment(Some(&shell), |_| None, &[])
+                .into_iter()
+                .filter_map(|(name, value)| Some((name, value.into_string().ok()?)))
+                .collect();
+        for (name, value) in &shell {
+            assert_eq!(imported.get(name), Some(value), "{name}");
+        }
+        let desktop = env_proxy(|name| imported.get(name).cloned()).expect("proxy");
+        let terminal = env_proxy(|name| shell.get(name).cloned()).expect("proxy");
+        assert_eq!((desktop.host(), desktop.port()), ("all.corp", 1080));
+        assert_eq!(desktop.protocol(), terminal.protocol());
+        assert!(desktop.is_no_proxy(&"https://intranet.corp/".parse().expect("uri")));
+        assert!(desktop.is_no_proxy(&"http://127.0.0.1/".parse().expect("uri")));
+        let trust = crate::net_trust::override_from(|name| imported.get(name).map(Into::into))
+            .expect("override");
+        assert_eq!(
+            trust.sources(),
+            "SSL_CERT_FILE=/corp/ca.pem, SSL_CERT_DIR=/corp/certs"
+        );
+    }
+
+    #[test]
     fn configure_sets_and_clears() {
         let _turn = serial();
         assert!(configure("http://proxy.local:3128", "").is_ok());
@@ -375,6 +563,9 @@ mod tests {
             Err(ProxyUrlError::UnsupportedProtocol)
         );
         assert!(configure("", "").is_ok());
-        assert!(current().is_none());
+        assert!(matches!(
+            route("api.test", 443),
+            Route::Direct | Route::Via(_)
+        ));
     }
 }

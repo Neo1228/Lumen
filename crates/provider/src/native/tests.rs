@@ -244,7 +244,7 @@ mod send_native_loop {
         let root = temp_root(tag);
         let base = stub_server(replies)?;
         let request = request(root.to_path_buf(), mode);
-        let agent = ureq::Agent::new_with_defaults();
+        let agent = lumen_common::testutil::http_agent();
         let mut lines = Vec::new();
         let result =
             super::super::agent_loop::send_native(&agent, &base, "k", &request, &mut |e| {
@@ -290,7 +290,7 @@ mod send_native_loop {
     #[test]
     fn empty_working_directory_fails_before_any_request() {
         let mut lines = Vec::new();
-        let agent = ureq::Agent::new_with_defaults();
+        let agent = lumen_common::testutil::http_agent();
         let request = request(PathBuf::new(), HarnessMode::Build);
         let result = super::super::agent_loop::send_native(
             &agent,
@@ -333,7 +333,7 @@ mod send_native_loop {
         };
         let mut request = request(root.to_path_buf(), HarnessMode::Build);
         request.budget.subagent = 100;
-        let agent = ureq::Agent::new_with_defaults();
+        let agent = lumen_common::testutil::http_agent();
         let mut rows = Vec::new();
         let mut done = String::new();
         let result =
@@ -596,7 +596,7 @@ mod send_native_loop {
             side: true,
             ..request(root.to_path_buf(), HarnessMode::Full)
         };
-        let agent = ureq::Agent::new_with_defaults();
+        let agent = lumen_common::testutil::http_agent();
         let mut done = None;
         let result =
             super::super::agent_loop::send_native(&agent, &base, "k", &request, &mut |e| {
