@@ -364,11 +364,19 @@ pub fn end_group(pgid: u32, leader_start: Option<&ProcessStart>, grace: Duration
 
 /// End a running child and what it started, the same way: `SIGTERM` to its group first, so that
 /// it can end its own command trees, then after `grace` the `SIGKILL` of [`crate::proc::kill_tree`].
+/// What it started in other process groups and did not end itself is ended with it.
 pub fn end_child(child: &mut Child, grace: Duration) {
+    // Looked up before the signal: once the child ends, nothing tells they were its own.
+    #[cfg(unix)]
+    let mut strays = Vec::new();
     #[cfg(unix)]
     if let Ok(group) = i32::try_from(child.id())
         && matches!(child.try_wait(), Ok(None))
     {
+        strays = crate::proc::tree::other_groups(child.id())
+            .into_iter()
+            .map(|other| (other, process_start(other)))
+            .collect();
         crate::proc::tree::terminate_group(group);
         let deadline = Instant::now() + grace;
         while Instant::now() < deadline
@@ -381,6 +389,11 @@ pub fn end_child(child: &mut Child, grace: Duration) {
     #[cfg(not(unix))]
     let _ = grace;
     crate::proc::kill_tree(child);
+    // Only a group whose leader still is the one seen above.
+    #[cfg(unix)]
+    for (other, started) in strays {
+        let _ = end_group(other, started.as_ref(), Duration::ZERO);
+    }
 }
 
 #[cfg(unix)]
