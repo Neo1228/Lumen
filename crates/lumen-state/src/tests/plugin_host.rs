@@ -417,7 +417,12 @@ fn the_consent_dialog_says_that_a_plugin_can_stop_tool_calls() {
             .any(|row| row.title == "Stop tool calls" && row.granted)
     );
     assert!(matches!(judged(&state), Verdict::Deny(_)));
-    // With `pass` the call goes on and the status line says so.
+    // With `pass` the call goes on when the plugin ends by itself, and the status line says so.
+    manifest["main"] = if cfg!(windows) {
+        json!({"program": "cmd", "args": ["/C", "exit 3"]})
+    } else {
+        json!({"program": "sh", "args": ["-c", "exit 3"]})
+    };
     manifest["contributes"]["hooks"] = json!([{"event": "on_pre_tool_use"}]);
     write_plugin(&state, "judge", &manifest);
     assert!(!allow(&mut state).contains("the call is refused"));

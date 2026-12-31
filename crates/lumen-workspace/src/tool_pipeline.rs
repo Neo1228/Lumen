@@ -178,7 +178,7 @@ impl GateSet {
                 reason: why.clone(),
             };
             note(data_dir, notice);
-            return Some(format!("{why}. Until then every tool call is refused"));
+            return Some(format!("every tool call is refused: {why}"));
         }
         self.plugins.iter().find_map(|plugin| {
             let mut shown: Vec<Value> = Vec::new();

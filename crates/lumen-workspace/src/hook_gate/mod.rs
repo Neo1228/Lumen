@@ -22,6 +22,8 @@ mod matcher;
 mod notices;
 mod parse;
 mod pinned;
+#[cfg(test)]
+mod plugin_python_tests;
 #[cfg(all(test, unix))]
 mod plugin_tests;
 #[cfg(all(test, unix))]

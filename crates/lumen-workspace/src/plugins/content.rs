@@ -6,6 +6,7 @@ use super::discover::{MANIFEST_FILE, MANIFEST_TOML_FILE};
 use super::manifest::read_manifest_file;
 use super::v2;
 use crate::error::WorkspaceError;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -64,15 +65,17 @@ pub(super) fn bind_hash(
     source: &str,
     scope: &Path,
 ) -> Result<Content, WorkspaceError> {
-    digest(dir, manifest_hash, source, scope, &mut |_| Ok(()))
+    digest(dir, manifest_hash, source, scope, None, &mut |_| Ok(()))
 }
 
-/// [`bind_hash`] that also hands each entry to `each`, with the bytes that were hashed.
+/// [`bind_hash`] that also hands each entry to `each`, with the bytes that were hashed. With `only`
+/// everything else in the folder is passed over.
 fn digest(
     dir: &Path,
     manifest_hash: &str,
     source: &str,
     scope: &Path,
+    only: Option<&BTreeSet<PathBuf>>,
     each: &mut dyn FnMut(Entry<'_>) -> Result<(), String>,
 ) -> Result<Content, WorkspaceError> {
     use sha2::{Digest, Sha256};
@@ -89,7 +92,9 @@ fn digest(
                 .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
             if kind.is_dir() {
                 stack.push(path);
-            } else {
+            } else if only
+                .is_none_or(|only| path.strip_prefix(dir).is_ok_and(|name| only.contains(name)))
+            {
                 files.push(path);
             }
             if files.len() > MAX_DIGEST_FILES {
@@ -203,12 +208,20 @@ impl Allowed {
     fn holds(
         &self,
         dir: &Path,
+        only: Option<&BTreeSet<PathBuf>>,
         each: &mut dyn FnMut(Entry<'_>) -> Result<(), String>,
     ) -> Result<bool, String> {
         let manifest = manifest_of(dir)?;
         let (_, hash) = read_manifest_file(&manifest, v2::manifest::MAX_MANIFEST_BYTES)?;
-        let found = digest(dir, &hash, &self.source, &self.scope, each).map_err(String::from)?;
+        let found =
+            digest(dir, &hash, &self.source, &self.scope, only, each).map_err(String::from)?;
         Ok(found == self.content)
+    }
+
+    /// Whether the plugin's own folder still holds what the user allowed.
+    pub(crate) fn stands(&self) -> bool {
+        self.holds(&self.dir, None, &mut |_| Ok(()))
+            .unwrap_or(false)
     }
 
     /// A private copy of the folder in `data_dir` when it still holds what the user allowed. The
@@ -217,17 +230,36 @@ impl Allowed {
     pub(crate) fn copy(&self, data_dir: &Path) -> Result<Copy, String> {
         let folder = lumen_common::scratch::CopyFolder::make(data_dir)
             .map_err(|err| format!("no private copy can be made: {err}"))?;
-        let copy = Copy { folder };
-        if self.holds(&self.dir, &mut |entry| copy.put(&entry))? {
-            Ok(copy)
-        } else {
-            Err("it changed since you allowed it".to_owned())
+        let mut copy = Copy {
+            folder,
+            names: BTreeSet::new(),
+        };
+        if !self.holds(&self.dir, None, &mut |entry| copy.put(&entry))? {
+            return Err("it changed since you allowed it".to_owned());
         }
+        copy.close()?;
+        Ok(copy)
     }
 
     /// Whether `copy` still is what it was made as.
-    pub(crate) fn is_intact(&self, copy: &Copy) -> bool {
-        self.holds(copy.dir(), &mut |_| Ok(())).unwrap_or(false)
+    ///
+    /// # Errors
+    /// What is wrong with it, for the person.
+    pub(crate) fn check(&self, copy: &Copy) -> Result<(), String> {
+        let as_made = |only| {
+            self.holds(copy.dir(), only, &mut |_| Ok(()))
+                .unwrap_or(false)
+        };
+        if as_made(None) {
+            return Ok(());
+        }
+        Err(if as_made(Some(&copy.names)) {
+            "new files appeared in the copy it runs from; the plugin may have written them itself, \
+             and has to keep such files in the folder LUMEN_PLUGIN_DATA names"
+        } else {
+            "the copy it runs from was changed"
+        }
+        .to_owned())
     }
 }
 
@@ -235,6 +267,7 @@ impl Allowed {
 #[derive(Debug)]
 pub(crate) struct Copy {
     folder: lumen_common::scratch::CopyFolder,
+    names: BTreeSet<PathBuf>,
 }
 
 impl Copy {
@@ -242,8 +275,27 @@ impl Copy {
         self.folder.path()
     }
 
-    fn put(&self, entry: &Entry<'_>) -> Result<(), String> {
+    /// Nobody adds a file any more, the plugin included. Only Unix keeps folders closed so.
+    fn close(&self) -> Result<(), String> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let folders: BTreeSet<&Path> = self
+                .names
+                .iter()
+                .flat_map(|name| name.ancestors().skip(1))
+                .collect();
+            for folder in folders {
+                fs::set_permissions(self.dir().join(folder), fs::Permissions::from_mode(0o500))
+                    .map_err(|err| format!("cannot close the copy: {err}"))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn put(&mut self, entry: &Entry<'_>) -> Result<(), String> {
         let (Entry::File { name, .. } | Entry::Link { name, .. }) = entry;
+        self.names.insert(name.to_path_buf());
         let path = self.dir().join(name);
         let failed = |err: std::io::Error| format!("cannot copy {}: {err}", name.display());
         if let Some(parent) = path.parent() {

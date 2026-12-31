@@ -153,11 +153,21 @@ fn a_changed_copy_refuses_the_call_and_is_replaced() {
                     assert!(fs::write(copy.join("rules"), "{\"decision\":\"pass\"}").is_ok());
                 }
                 "no program" => mode("helper.sh", 0o400),
-                "add" => assert!(fs::write(copy.join("more"), "x").is_ok()),
-                _ => assert!(fs::remove_dir_all(&copy).is_ok()),
+                "add" => {
+                    assert!(fs::write(copy.join("more"), "x").is_err(), "it is closed");
+                    mode("", 0o700);
+                    assert!(fs::write(copy.join("more"), "x").is_ok());
+                }
+                _ => {
+                    mode("", 0o700);
+                    assert!(fs::remove_dir_all(&copy).is_ok());
+                }
             }
             let reason = refusal(admit(&pipeline, &fixture.work, "ls"));
             assert!(reason.contains("copy it runs from"), "{attack}: {reason}");
+            let own_write = reason.contains("may have written them itself");
+            assert_eq!(own_write, attack == "add", "{reason}");
+            assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
             let notes = take_unanswered();
             assert_eq!(notes.len(), 1, "{on_error}: {attack}: {notes:?}");
             assert_eq!(notes[0].cause, Cause::Copy);
@@ -168,12 +178,20 @@ fn a_changed_copy_refuses_the_call_and_is_replaced() {
     }
 }
 
+fn rewrite(dir: &Path, change: impl FnOnce(&mut serde_json::Value)) {
+    let path = dir.join("lumen-plugin.json");
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    let mut manifest = serde_json::from_str(&text).unwrap_or_default();
+    change(&mut manifest);
+    assert!(fs::write(&path, manifest.to_string()).is_ok());
+}
+
 /// What an agent can do to the files refuses the call under `pass` too, before the first start in
 /// a turn and at its beginning. Under `pass` the person is told as well.
 #[test]
 fn files_an_agent_could_have_changed_refuse_whatever_the_manifest_says() {
     type Attack = fn(&Path);
-    let attacks: [(&str, Cause, Attack); 9] = [
+    let attacks: [(&str, Cause, Attack); 15] = [
         ("rewritten", Cause::Changed, |dir| {
             write_program(&dir.join("judge.sh"), PASS_ALL);
         }),
@@ -212,6 +230,32 @@ fn files_an_agent_could_have_changed_refuse_whatever_the_manifest_says() {
             assert!(fs::rename(dir, &moved).is_ok());
             assert!(std::os::unix::fs::symlink(&moved, dir).is_ok());
         }),
+        ("asks for nothing", Cause::Changed, |dir| {
+            rewrite(dir, |manifest| {
+                manifest["execution"] = json!("data");
+                let fields = manifest.as_object_mut();
+                fields.map(|fields| (fields.remove("main"), fields.remove("contributes")));
+            });
+        }),
+        ("format 1", Cause::Changed, |dir| {
+            let old = json!({"name": "Judge", "version": "1.0.0"});
+            assert!(fs::write(dir.join("lumen-plugin.json"), old.to_string()).is_ok());
+        }),
+        ("no hook", Cause::Changed, |dir| {
+            rewrite(dir, |manifest| manifest["contributes"] = json!({}));
+        }),
+        ("another hook", Cause::Changed, |dir| {
+            let hooks = json!([{"event": "on_turn_complete"}]);
+            rewrite(dir, |manifest| manifest["contributes"]["hooks"] = hooks);
+        }),
+        ("another id", Cause::Unreadable, |dir| {
+            rewrite(dir, |manifest| manifest["id"] = json!("other"));
+        }),
+        ("a later Lumen", Cause::Unreadable, |dir| {
+            rewrite(dir, |manifest| {
+                manifest["engines"]["lumen"] = json!(">=999.0.0")
+            });
+        }),
         ("gone", Cause::Missing, |dir| {
             assert!(fs::remove_dir_all(dir).is_ok());
         }),
@@ -234,6 +278,7 @@ fn files_an_agent_could_have_changed_refuse_whatever_the_manifest_says() {
             for (turn, cause) in turns {
                 let reason = refusal(admit(&turn, &fixture.work, "ls"));
                 assert!(reason.contains("gave no answer"), "{what}: {reason}");
+                assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
                 let notes = take_unanswered();
                 if on_error == "deny" {
                     assert_eq!(notes, [], "{what}");
@@ -259,46 +304,90 @@ fn ends_with(then: &str) -> String {
     )
 }
 
-/// A process that another one ended is no crash, however often it happens; a crash is the
-/// plugin's own failure.
+/// Only an exit code that a program chooses is the plugin's own failure, however often it happens,
+/// and only while nothing about the plugin changed.
 #[test]
-fn an_ended_process_refuses_and_a_crash_follows_the_manifest() {
-    for (then, ended) in [
-        ("kill -9 $$", true),
-        ("kill -TERM $$", true),
-        ("exit 143", true),
-        ("exit 7", false),
-        ("kill -ABRT $$", false),
+fn an_end_refuses_unless_the_plugin_ended_itself() {
+    let own = Cause::Failed;
+    for (then, cause) in [
+        ("exit 0", own),
+        ("exit 7", own),
+        ("exit 126", Cause::NoProgram),
+        ("exit 127", Cause::NoProgram),
+        ("exit 134", Cause::Ended),
+        ("exit 143", Cause::Ended),
+        ("exit 200", Cause::Ended),
+        ("kill -HUP $$", Cause::Ended),
+        ("kill -KILL $$", Cause::Ended),
+        ("kill -TERM $$", Cause::Ended),
+        ("kill -ABRT $$", Cause::Ended),
+        ("kill -USR1 $$", Cause::Ended),
+        ("kill -ALRM $$", Cause::Ended),
+        ("kill -SEGV $$", Cause::Ended),
+        (
+            "echo >> DATA/plugins/judge/judge.sh; exit 7",
+            Cause::Changed,
+        ),
+        ("rm DATA/plugin-consent*.json; exit 7", Cause::Changed),
+        ("chmod 700 .; echo > x; exit 7", Cause::Copy),
+        ("exec >&-; sleep 30", Cause::Unclear),
     ] {
-        for (on_error, refused) in [("pass", ended), ("deny", true)] {
-            let (fixture, _) = made_of(on_error, &ends_with(then), &[]);
+        for on_error in ["pass", "deny"] {
+            let (fixture, dir) = made_of(on_error, REFUSE_ONCE, &[]);
+            let then = then.replace("DATA", &fixture.data.to_string_lossy());
+            write_program(&dir.join("judge.sh"), &ends_with(&then));
+            let fixture = fixture.trust();
             let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
             // More often than it is started in a minute.
-            for _ in 0..5 {
-                let verdict = admit(&pipeline, &fixture.work, "ls");
-                let denied = matches!(verdict, Verdict::Deny(_));
-                assert_eq!(denied, refused, "{then}: {on_error}: {verdict:?}");
+            for _ in 0..if cause == Cause::Changed { 1 } else { 5 } {
+                match admit(&pipeline, &fixture.work, "ls") {
+                    Verdict::Deny(reason) => {
+                        assert!(on_error == "deny" || cause != own, "{then}: {reason}");
+                        assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
+                    }
+                    other => assert_eq!((on_error, cause), ("pass", own), "{then}: {other:?}"),
+                }
             }
             let notes = take_unanswered();
-            let cause = if ended { Cause::Ended } else { Cause::Failed };
-            assert_eq!(notes.is_empty(), on_error == "deny", "{then}: {notes:?}");
-            assert!(notes.iter().all(|note| note.cause == cause), "{notes:?}");
+            let told = on_error == "pass" || cause == Cause::Copy;
+            assert_eq!(notes.is_empty(), !told, "{then}: {notes:?}");
+            assert!(
+                notes.iter().all(|note| note.cause == cause),
+                "{then}: {notes:?}"
+            );
         }
     }
 }
 
+/// Lumen ends a plugin that stopped reading, and says so instead of blaming a signal.
 #[test]
-fn a_program_missing_when_the_turn_starts_follows_the_manifest() {
-    for (on_error, refused) in [("pass", false), ("deny", true)] {
+fn a_plugin_that_lumen_ended_was_slow() {
+    let deaf = ends_with("exit 0").replace("*) printf", "*'\"method\":\"initialize\"'*) printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{}}\\n' \"$id\"; exec sleep 60 ;;\n*) printf");
+    for on_error in ["pass", "deny"] {
+        let (fixture, _) = made_of(on_error, &deaf, &[]);
+        let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
+        let large = "x".repeat(900 * 1024);
+        let reason = refusal(admit(&pipeline, &fixture.work, &large));
+        assert!(reason.contains("not accepting messages"), "{reason}");
+        assert!(!reason.contains("signal"), "{reason}");
+        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let told = on_error == "pass";
+        assert_eq!(causes, if told { vec![Cause::Late] } else { vec![] });
+    }
+}
+
+#[test]
+fn a_program_missing_when_the_turn_starts_refuses() {
+    for on_error in ["pass", "deny"] {
         let (fixture, dir) = made_of(on_error, REFUSE_ONCE, &[]);
         let mut manifest = manifest(Some(on_error));
         manifest["main"] = json!({"program": "./never-built.sh"});
         fixture.write(&dir, &manifest);
         let fixture = fixture.trust();
-        let denied = matches!(fixture.admit("ls"), Verdict::Deny(_));
-        assert_eq!(denied, refused);
+        refusal(fixture.admit("ls"));
         let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
-        assert_eq!(causes, if refused { vec![] } else { vec![Cause::Failed] });
+        let told = on_error == "pass";
+        assert_eq!(causes, if told { vec![Cause::NoProgram] } else { vec![] });
     }
 }
 
@@ -310,6 +399,7 @@ fn a_call_too_large_for_a_question_is_refused() {
         let large = "x".repeat(1024 * 1024);
         let reason = refusal(admit(&pipeline, &fixture.work, &large));
         assert!(reason.contains("too large"), "{reason}");
+        assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
         assert_eq!(admit(&pipeline, &fixture.work, "ls"), Verdict::Allow);
         let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
         assert_eq!(
@@ -348,6 +438,7 @@ fn a_call_that_takes_too_long_to_judge_is_refused_and_switches_nothing_off() {
         for _ in 0..times {
             let reason = refusal(patch(&pipeline, &fixture.work, 40));
             assert!(reason.contains("split the call"), "{reason}");
+            assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
         }
         let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
         assert_eq!(
@@ -397,7 +488,7 @@ fn a_damaged_record_refuses_every_call_until_the_user_clears_it() {
         assert!(fs::write(&first, &damage).is_ok());
         assert!(!fixture.gates(Duration::ZERO).is_empty());
         let reason = refusal(fixture.admit("ls"));
-        assert!(reason.contains("/plugins untrust all"), "{reason}");
+        assert!(reason.ends_with(&consent::ways_out(None)), "{reason}");
         let notes = take_unanswered();
         assert_eq!(notes.len(), 1, "the person is told: {notes:?}");
         assert_eq!(notes[0].cause, Cause::Record);
@@ -515,6 +606,7 @@ fn a_plugin_that_lets_the_time_pass_is_waited_for_once() {
         let reason = refusal(admit(&pipeline, &fixture.work, "ls"));
         assert!(again.elapsed() < LIMIT / 2, "{:?}", again.elapsed());
         assert!(reason.contains("not asked again in this turn"), "{reason}");
+        assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
         let notes = take_unanswered();
         assert_eq!(notes.is_empty(), on_error == "deny", "{notes:?}");
         assert!(notes.iter().all(|note| note.cause == Cause::Late));

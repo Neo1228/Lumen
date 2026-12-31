@@ -8,6 +8,7 @@
 //! child is also confined by an operating-system sandbox built from the granted capabilities
 //! (see `sandbox`); the consent dialog states which case applies.
 
+use super::fault::{End, Fault, Silence};
 use super::host::HostContext;
 use super::rpc::{self, Incoming, MAX_LINE_BYTES, RpcError};
 use lumen_core::proc::{kill_tree, spawn_group};
@@ -84,31 +85,19 @@ impl Writer {
 #[derive(Debug)]
 pub(super) struct NotStarted {
     pub(super) why: String,
-    /// Another process ended it.
-    pub(super) ended: bool,
+    pub(super) fault: Fault,
 }
 
 impl NotStarted {
-    pub(super) fn own(why: String) -> Self {
-        Self { why, ended: false }
+    pub(super) fn no_program(why: String) -> Self {
+        let fault = Fault::NoProgram;
+        Self { why, fault }
     }
-}
 
-/// Whether a process that ended so was told to by another one: a signal that no program gets from
-/// its own faults, or the exit code a launcher makes of it.
-fn told_to_end(status: std::process::ExitStatus) -> bool {
-    // HUP, INT, QUIT, KILL and TERM.
-    const SENT: [i32; 5] = [1, 2, 3, 9, 15];
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt as _;
-        if status.signal().is_some_and(|signal| SENT.contains(&signal)) {
-            return true;
-        }
+    fn unknown(why: String) -> Self {
+        let fault = Fault::Unknown;
+        Self { why, fault }
     }
-    status
-        .code()
-        .is_some_and(|code| cfg!(unix) && SENT.contains(&(code - 128)))
 }
 
 #[derive(Debug)]
@@ -119,6 +108,8 @@ pub struct PluginProcess {
     next_id: AtomicU64,
     logs: Arc<Mutex<VecDeque<String>>>,
     alive: Arc<AtomicBool>,
+    /// Lumen ended the process while it ran.
+    ended_here: AtomicBool,
 }
 
 fn push_log(logs: &Mutex<VecDeque<String>>, file: Option<&PathBuf>, line: &str) {
@@ -187,7 +178,7 @@ impl PluginProcess {
             ctx.workspace.as_deref(),
         );
         let (program, args) = super::sandbox::wrap(spec.sandbox, &plan, &spec.program, &spec.args)
-            .map_err(NotStarted::own)?;
+            .map_err(NotStarted::unknown)?;
         let mut command = lumen_common::proc::command(program);
         command
             .args(args)
@@ -204,6 +195,11 @@ impl PluginProcess {
         for (key, value) in &spec.env {
             command.env(key, value);
         }
+        if ctx.dir() != ctx.plugin_dir {
+            // A cache beside the source would change the checked copy. Node.js and Ruby keep none
+            // there by themselves.
+            command.env("PYTHONDONTWRITEBYTECODE", "1");
+        }
         command
             .env("LUMEN_PLUGIN_ID", &ctx.plugin_id)
             .env("LUMEN_PLUGIN_DIR", ctx.dir())
@@ -218,12 +214,12 @@ impl PluginProcess {
             );
         let mut child = spawn_group(&mut command)
             .map_err(|err| format!("could not start {}: {err}", spec.program.display()))
-            .map_err(NotStarted::own)?;
+            .map_err(NotStarted::no_program)?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             kill_tree(&mut child);
-            return Err(NotStarted::own(
+            return Err(NotStarted::unknown(
                 "could not attach to the plugin's pipes".into(),
             ));
         };
@@ -264,6 +260,7 @@ impl PluginProcess {
             next_id: AtomicU64::new(1),
             logs,
             alive,
+            ended_here: AtomicBool::new(false),
         };
         let init = json!({
             "hostApi": format!("{}.{}", super::manifest::HOST_API.0, super::manifest::HOST_API.1),
@@ -273,12 +270,12 @@ impl PluginProcess {
         });
         match process.request_unless("initialize", &init, spec.init_timeout, cancel) {
             Ok(_) => Ok(process),
-            Err(err) => {
-                let ended = process.ended_by_another();
+            Err((silence, err)) => {
+                let fault = process.fault(silence);
                 process.kill();
                 Err(NotStarted {
                     why: format!("the plugin did not initialize: {}", err.message),
-                    ended,
+                    fault,
                 })
             }
         }
@@ -309,6 +306,7 @@ impl PluginProcess {
         timeout: Duration,
     ) -> Result<Value, RpcError> {
         self.request_unless(method, params, timeout, &AtomicBool::new(false))
+            .map_err(|(_, err)| err)
     }
 
     /// [`Self::request`], given up at once when `cancel` is set.
@@ -318,14 +316,17 @@ impl PluginProcess {
         params: &Value,
         timeout: Duration,
         cancel: &AtomicBool,
-    ) -> Result<Value, RpcError> {
-        let fail = |message: String| RpcError {
-            code: -32000,
-            message,
-            data: None,
+    ) -> Result<Value, (Silence, RpcError)> {
+        let fail = |silence, message: String| {
+            let error = RpcError {
+                code: -32000,
+                message,
+                data: None,
+            };
+            Err((silence, error))
         };
         if !self.is_alive() {
-            return Err(fail("the plugin process has exited".into()));
+            return fail(Silence::Gone, "the plugin process has exited".into());
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
@@ -338,7 +339,7 @@ impl PluginProcess {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&id);
-            return Err(fail(err));
+            return fail(Silence::Gone, err);
         }
         let until = Instant::now() + timeout;
         let answer = loop {
@@ -360,14 +361,18 @@ impl PluginProcess {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
         match answer {
-            Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(fail(format!(
-                "the plugin did not answer {method} in {} s",
-                timeout.as_secs()
-            ))),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(fail("the plugin process exited before answering".into()))
-            }
+            Ok(result) => result.map_err(|error| (Silence::Answered, error)),
+            Err(mpsc::RecvTimeoutError::Timeout) => fail(
+                Silence::Timeout,
+                format!(
+                    "the plugin did not answer {method} in {} s",
+                    timeout.as_secs()
+                ),
+            ),
+            Err(mpsc::RecvTimeoutError::Disconnected) => fail(
+                Silence::Gone,
+                "the plugin process exited before answering".into(),
+            ),
         }
     }
 
@@ -384,14 +389,23 @@ impl PluginProcess {
             .collect()
     }
 
-    /// Whether the process is gone because another one ended it.
-    pub(super) fn ended_by_another(&self) -> bool {
-        if self.is_alive() {
-            return false;
-        }
+    /// Why a request that ended in `silence` got no result.
+    pub(super) fn fault(&self, silence: Silence) -> Fault {
+        let end = match silence {
+            Silence::Gone => self.end(),
+            Silence::Answered | Silence::Timeout => End::Unknown,
+        };
+        Fault::of(silence, end)
+    }
+
+    /// How the process ended.
+    fn end(&self) -> End {
         // Its output closed, so its end is a matter of moments.
         let until = Instant::now() + Duration::from_millis(500);
         loop {
+            if self.ended_here.load(Ordering::SeqCst) {
+                return End::Host;
+            }
             let status = {
                 let mut child = self
                     .child
@@ -400,21 +414,24 @@ impl PluginProcess {
                 child.try_wait()
             };
             match status {
-                Ok(Some(status)) => return told_to_end(status),
-                Ok(None) if Instant::now() < until => {
+                Ok(Some(status)) => return End::of(status),
+                Ok(None) if !self.is_alive() && Instant::now() < until => {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                _ => return false,
+                _ => return End::Unknown,
             }
         }
     }
 
     pub(super) fn kill(&self) {
-        self.alive.store(false, Ordering::SeqCst);
         let mut child = self
             .child
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(child.try_wait(), Ok(None)) {
+            self.ended_here.store(true, Ordering::SeqCst);
+        }
+        self.alive.store(false, Ordering::SeqCst);
         kill_tree(&mut child);
         let _ = child.wait();
     }

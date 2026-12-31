@@ -22,6 +22,7 @@ pub mod v2;
 
 use std::path::PathBuf;
 
+pub(crate) use content::Allowed;
 pub use discover::{dev_paths_file, discover, load_dev_paths, problems};
 pub use key::{Origin, PluginKey};
 pub use resolve::{hook_commands, mcp_servers, resolve_alias};

@@ -17,6 +17,7 @@ pub mod catalog;
 pub mod consent;
 pub mod contrib;
 pub mod devtools;
+pub(crate) mod fault;
 mod fields;
 mod hooks;
 pub mod host;

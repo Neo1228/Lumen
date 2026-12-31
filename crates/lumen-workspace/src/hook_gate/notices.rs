@@ -24,7 +24,8 @@ const MAX_BYTES: u64 = 256 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cause {
-    /// It could not start, ended early or answered something else, all by itself.
+    /// It ended by itself or answered something else, while nothing about it had changed: the only
+    /// cause for which `onError` counts.
     Failed,
     Changed,
     Missing,
@@ -37,19 +38,24 @@ pub enum Cause {
     Split,
     /// The call does not fit into a question.
     TooLarge,
-    /// Another process ended it.
+    /// A signal ended it.
     Ended,
+    /// Its program, or what runs it, is not there.
+    NoProgram,
     /// The record of what the user allowed is damaged. Every call is refused, and no plugin is
     /// named.
     Record,
+    /// Anything else, also what a newer Lumen calls by another name.
+    #[serde(other)]
+    Unclear,
 }
 
 impl Cause {
-    /// Whether the call is refused whatever the plugin's `onError` says: an agent can bring this
-    /// about, and would otherwise rid itself of its judge.
+    /// Whether the call is refused whatever the plugin's `onError` says. Every cause does but the
+    /// one, so that an agent cannot rid itself of its judge in a way nobody thought of.
     #[must_use]
     pub fn refuses(self) -> bool {
-        self != Self::Failed
+        !matches!(self, Self::Failed)
     }
 }
 

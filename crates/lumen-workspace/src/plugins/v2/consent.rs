@@ -100,10 +100,28 @@ impl fmt::Display for Damaged {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "the record of what you allowed your plugins ({FILE}) cannot be read; `/plugins untrust \
-             all` clears it, and every plugin asks again"
+            "the record of what you allowed your plugins ({FILE}) cannot be read. {}",
+            ways_out(None)
         )
     }
+}
+
+/// How the person ends the say of the plugin `name`, or clears the whole record. Every refusal
+/// for want of an answer ends with it.
+#[must_use]
+pub(crate) fn ways_out(name: Option<&str>) -> String {
+    let (does, name) = match name {
+        Some(name) => ("take its say away", name),
+        None => (
+            "clear the record, after which every plugin asks again",
+            "all",
+        ),
+    };
+    let quoted = name.replace('\'', r"'\''");
+    format!(
+        "To {does}, use `/plugins untrust {name}` in Lumen, or at a terminal while no Lumen window \
+         is open `lumen plugin untrust '{quoted}'`"
+    )
 }
 
 fn record_from(entry: &Map<String, Value>) -> Option<Record> {
@@ -319,7 +337,8 @@ pub fn evaluate(
     content_hash: &str,
     record: Option<&Record>,
 ) -> ConsentState {
-    if manifest.profile == Profile::Data {
+    // A plugin that was allowed to judge calls does not get rid of that by asking for nothing.
+    if manifest.profile == Profile::Data && record.is_none_or(|record| record.judge.is_none()) {
         return ConsentState::NotRequired;
     }
     let Some(record) = record else {
@@ -438,6 +457,35 @@ mod tests {
             panic!("granted");
         };
         assert!(granted.is_empty());
+    }
+
+    #[test]
+    fn a_plugin_allowed_to_judge_stays_bound_when_it_asks_for_nothing() {
+        let data = manifest(json!([]), "data");
+        let command = manifest(json!([]), "command");
+        let mut record = record_for(&command, "h1", None);
+        assert_eq!(
+            evaluate(&data, "h2", Some(&record)),
+            ConsentState::NotRequired
+        );
+        record.judge = Some(Judge {
+            on_error: OnError::Pass,
+        });
+        let changed = evaluate(&data, "h2", Some(&record));
+        assert_eq!(changed, ConsentState::Stale(Stale::Content));
+        assert!(!evaluate(&data, "h1", Some(&record)).is_active());
+    }
+
+    #[test]
+    fn the_ways_out_can_be_pasted() {
+        let ways = ways_out(Some("repo:/it's here:judge"));
+        assert!(ways.contains("`/plugins untrust repo:/it's here:judge`"));
+        assert!(ways.ends_with(r"`lumen plugin untrust 'repo:/it'\''s here:judge'`"));
+        assert!(
+            Damaged
+                .to_string()
+                .ends_with("`lumen plugin untrust 'all'`")
+        );
     }
 
     #[test]

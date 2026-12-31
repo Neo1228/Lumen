@@ -167,3 +167,18 @@ mod running {
         runtime.stop_all();
     }
 }
+
+#[test]
+fn a_plugin_that_is_not_registered_counts_as_changed() {
+    let data = TestDir::new("no-slot");
+    let runtime = PluginRuntime::detached(&data);
+    let asked = runtime.ask_hook(
+        "judge",
+        "on_pre_tool_use",
+        &serde_json::Value::Null,
+        (std::time::Duration::from_secs(1), true),
+        &std::sync::atomic::AtomicBool::new(false),
+    );
+    let fault = asked.map_err(|none| none.fault);
+    assert_eq!(fault, Err(super::fault::Fault::Changed));
+}

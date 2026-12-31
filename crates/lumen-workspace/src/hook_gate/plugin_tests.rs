@@ -179,20 +179,14 @@ fn without_an_answer_the_default_lets_the_call_go_on_and_leaves_a_note() {
 }
 
 #[test]
-fn a_program_that_cannot_start_counts_as_no_answer() {
-    for (on_error, refused) in [("deny", true), ("pass", false)] {
+fn a_program_that_cannot_start_refuses_whatever_the_manifest_says() {
+    for on_error in ["deny", "pass"] {
         let fixture = Fixture::new("echo", Some(on_error)).trust();
         TEST_SPEC.with(|hook| *hook.borrow_mut() = None);
-        match fixture.admit("ls") {
-            Verdict::Deny(reason) if refused => {
-                assert!(reason.contains("could not start"), "{reason}");
-            }
-            Verdict::Allow if !refused => {
-                let notes = take_unanswered();
-                assert!(notes[0].reason.contains("could not start"), "{notes:?}");
-            }
-            other => panic!("{on_error}: {other:?}"),
-        }
+        let reason = refusal(fixture.admit("ls"));
+        assert!(reason.contains("could not start"), "{reason}");
+        assert!(reason.ends_with(&consent::ways_out(Some("judge"))));
+        assert_eq!(take_unanswered().is_empty(), on_error == "deny");
     }
 }
 
