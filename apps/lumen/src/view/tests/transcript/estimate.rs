@@ -181,9 +181,7 @@ fn the_priors_alone_are_already_accurate_and_unseen_texts_too() {
 fn estimates_hold_on_the_repositorys_own_docs() {
     // Text nobody wrote for this test: looser bounds, the same shape of result.
     let messages = docs_corpus();
-    if messages.len() < 100 {
-        return;
-    }
+    assert!(messages.len() >= 100, "{} messages", messages.len());
     for width in [360.0, 760.0, 1800.0] {
         let report = report(&messages, width, true);
         let all = &report.all;
@@ -246,31 +244,11 @@ fn estimates_follow_a_message_that_changes_when_details_open() {
 
 /// The repository's own Markdown (README and docs, English and Korean, with tables, code, lists)
 /// cut at `## ` headings: assistant messages of text nobody wrote for this test, and every
-/// fifth one cut down to a user-sized first paragraph.
+/// fifth one cut down to a user-sized first paragraph. A copy (documents separated by a form
+/// feed), so that editing a document neither changes this test nor empties it.
 fn docs_corpus() -> Vec<(Kind, Msg)> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut files = vec![root.join("README.md")];
-    for dir in [
-        "docs/refactor",
-        "docs/architecture",
-        "docs/design",
-        "docs/agent",
-    ] {
-        if let Ok(entries) = std::fs::read_dir(root.join(dir)) {
-            let mut paths: Vec<_> = entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-                .collect();
-            paths.sort();
-            files.extend(paths);
-        }
-    }
     let mut out = Vec::new();
-    for file in files {
-        let Ok(text) = std::fs::read_to_string(&file) else {
-            continue;
-        };
+    for text in include_str!("docs_corpus.txt").split('\u{c}') {
         for (n, section) in text.split("\n## ").enumerate() {
             let section = section.trim();
             if section.is_empty() {

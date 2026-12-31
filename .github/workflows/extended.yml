@@ -84,7 +84,7 @@ jobs:
       runner: macos-latest
       slices: "[1, 2, 3, 4, 5]"
 
-  # Every test on every system, whatever has passed before: the check on the test plan itself.
+  # Every test on every system: the check on the test plan, and on what changes around us.
   nightly-linux:
     if: github.event_name == 'schedule'
     uses: ./.github/workflows/tests.yml
@@ -93,7 +93,6 @@ jobs:
       runner: ubuntu-latest
       slices: "[1, 2, 3, 4]"
       filter: not test(/^view::tests::sweeps::fit_/)
-      fresh: true
   nightly-windows:
     if: github.event_name == 'schedule'
     uses: ./.github/workflows/tests.yml
@@ -103,7 +102,6 @@ jobs:
       slices: "[1, 2, 3, 4, 5, 6, 7, 8]"
       profile: ci-windows
       filter: not test(/^view::tests::sweeps::fit_/)
-      fresh: true
   nightly-macos:
     if: github.event_name == 'schedule'
     uses: ./.github/workflows/tests.yml
@@ -111,7 +109,6 @@ jobs:
       system: macos
       runner: macos-latest
       slices: "[1, 2, 3, 4, 5]"
-      fresh: true
 
   # One stable check for all macOS slices.
   nextest-macos:
