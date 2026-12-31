@@ -276,11 +276,11 @@ First public release of the Lumen coding-agent workspace and its native UI frame
 
 ### Changed
 
-- Default tool approval is `ask`; earlier stores migrate.
+- Default tool approval is `ask`.
 - Session store schema version 4 with delta recovery log, per-session serialization cache, atomic writes under a cooperative lock, streaming parse above 8 MiB, and multi-process merge.
 - Long idle sessions with 2,000+ messages spill to cold transcripts under `<data dir>/transcripts/<pid>/`.
 - `lumen-state` exposes no public fields on `State`; the view uses borrowed read views and intent methods.
-- Status messages are typed; run, tool, and automation statuses use typed values with legacy JSON compatibility.
+- Status messages are typed; run, tool, and automation statuses use typed values.
 - UI interactions move to real elapsed time; caret blink is paint-only.
 - Trackpad, wheel, pointer, and resize handling coalesce redraws and idle polling.
 - Text measurement is shared through one process-wide cache across layout, hit testing, rendering, and accessibility.
@@ -295,7 +295,7 @@ First public release of the Lumen coding-agent workspace and its native UI frame
 - Pressed buttons and menu rows keep a pressed tint while the pointer is held, exposed by the UI runtime (`Runtime::pressed_key`), and the tint no longer requires hover; windows shorter than 640 px no longer clip vertically because the height floor is gone from layout and overlays; wrapped editor lines no longer produce duplicate `edit.gutter.*` accessibility keys; caret blink and springs honour reduced motion.
 - Session fingerprint hashes the full content, not only the first 32 bytes.
 - Picker backspace deletes by grapheme cluster.
-- Companion device tokens use SHA-256 with constant-time comparison and legacy migration; companion responses add `nosniff`, CSP, frame denial, and clean 431 close; 500 bodies leak no paths.
+- Companion device tokens use SHA-256 with constant-time comparison; companion responses add `nosniff`, CSP, frame denial, and clean 431 close; 500 bodies leak no paths.
 - Companion pairing requires a JSON POST body, enforces a TTL, and burns the code after 10 failures per minute or 30 total.
 - Companion request deadline, transcript and approval caps, and bounded channels prevent unbounded growth.
 - Streamable HTTP MCP, MCP reader bounds, MCP status/trust/untrust commands, and bounded tool-JSON repair.
@@ -352,5 +352,4 @@ First public release of the Lumen coding-agent workspace and its native UI frame
 - Single-crate application layout; code now lives in focused workspace crates.
 - Unbounded caches, queues, channels, history, and output reads.
 - Ad-hoc string statuses, duplicated process helpers, duplicated function-status helpers, and hand-rolled LSP/DAP framing copies.
-- Legacy vendor-specific design and planning notes.
 

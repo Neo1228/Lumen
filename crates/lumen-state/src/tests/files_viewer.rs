@@ -113,7 +113,7 @@ const VIEW_CAP: usize = 8 * 1024 * 1024;
 #[test]
 fn build_history_keeps_compaction_summary_and_read_file_handles_utf8_truncation() {
     let messages = vec![
-        Msg::system("[Compacted earlier conversation]\n- User: hi"),
+        Msg::system("[Compacted earlier session context]\n- User: hi"),
         Msg::system("Noise"),
         Msg::user("next"),
         Msg::assistant("reply"),

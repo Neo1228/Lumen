@@ -2,7 +2,7 @@
 
 ## Data directory and path rules
 
-Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Windows `%APPDATA%\lumen\lumen`, otherwise `~/.local/share/lumen/lumen` (`lumen_provider::lumen_data_dir`). A directory left by an earlier release is used in place when the current one does not exist (see [Environment variables](../reference/environment.md)). The data directory is created and tightened to `0700`.
+Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Windows `%APPDATA%\lumen\lumen`, otherwise `~/.local/share/lumen/lumen` (`lumen_provider::lumen_data_dir`). The data directory is created and tightened to `0700`.
 
 | Purpose | Location |
 | --- | --- |
@@ -56,16 +56,9 @@ Desktop windows are separate processes sharing one data directory. Each desktop 
 
 `Store<'a, S>` in `persist/store.rs` declares reads and writes once. Field order is disk order, pinned byte-for-byte by `crates/lumen-state/src/tests/persist_golden.rs`.
 
-### Versions
+### Version
 
-| Version | Change |
-| --- | --- |
-| 0 | No IDs (assigned on load) |
-| 1–2 | Pre-dock-tree layouts |
-| 3 | Current layout baseline golden fixture |
-| 4 | Default tool approval changed from `auto` to `ask`. Earlier stores storing `auto` migrate to `ask` with a notice |
-
-Older versions are upgraded by `migrate`. Stores written by a newer build are left intact and backed up before overwrite.
+The store is at version 4, the only version Lumen has written. Stores written by a newer build are left intact and backed up before overwrite.
 
 ### Write path
 
@@ -82,7 +75,7 @@ Older versions are upgraded by `migrate`. Stores written by a newer build are le
 - Files up to 8 MiB are parsed in memory. Larger files stream-parse the top-level `sessions` array in chunks and run batched `from_slice` on up to 8 threads.
 - When a journal header names the loaded snapshot's digest, the parser skips the recovery checkpoint without holding it and replays only the delta lines (patches and whole sessions) into the snapshot.
 - When the header names another snapshot (a crash between snapshot and journal replacement) or the snapshot is damaged, the journal's own checkpoint and deltas recover the state. `sessions.json` is quarantined as `.corrupt-<timestamp>` when unreadable.
-- A legacy `sessions.json` without a journal loads unchanged; the first save writes the snapshot and journal (schema migration from v3/v4 happens on load).
+- A `sessions.json` without a journal loads unchanged; the first save writes the snapshot and journal.
 - A large store still loads. The history notice in General settings asks to delete old chats from 200 MiB. Only a file past `MAX_STORE_BYTES` = 2 GiB (a runaway writer or hostile replacement) is never read and is set aside.
 - Log fallback reads lines backwards and does not read the whole store text into memory; a journal line over that guard is skipped like a torn one.
 

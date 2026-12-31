@@ -36,8 +36,6 @@ Settings search matches titles and keywords across all panes and shows up to 12 
 | `muted_workspaces` | array of strings | empty | Repository → Mute this workspace; `/notify mute\|unmute [path]` |
 | `vim_mode` | bool | false | Editor → Editor keybindings; `/vim` |
 | `format_on_save` | bool | false | Editor → Format on save; `/format-on-save` |
-| `split_terminal` | bool | false | Terminal split; `/split` |
-| `split_ratio` | number | 0.5 | Legacy root split ratio; the dock tree in `dock` stores each split seam's ratio independently |
 | `tabs`, `open_tabs`, `dock` | object, array, object | runtime layout | Tab and dock restoration |
 | `cwd` | string | process directory | General → Working directory; `/workspace`, `/cwd` |
 | `draft`, `cursor` | string, number | empty, 0 | Composer draft sidecar and caret |

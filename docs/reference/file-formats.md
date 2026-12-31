@@ -93,7 +93,7 @@ The store is declared once in `crates/lumen-state/src/persist/store.rs` with `PE
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `version` | number | Schema version; migrated on load when older |
+| `version` | number | Schema version |
 | `sessions` | array | Session objects with transcript, title, ids, parent id, usage, timestamps |
 | `active` | number | Active session index |
 | `provider`, `model`, `effort`, `mode` | strings | Active agent selection and harness mode |
@@ -109,7 +109,6 @@ The store is declared once in `crates/lumen-state/src/persist/store.rs` with `PE
 | `sidebar_open`, `sidebar_width` | bool, number | Sidebar state; default width 280 px |
 | `inspector_open`, `inspector_width`, `inspector_wide`, `inspector_tab` | bool, number, bool, string | Inspector state; default width 350 px, default tab `files` |
 | `ui_zoom` | number | Default 1.0; omitted while default |
-| `split_terminal`, `split_ratio` | bool, number | Split terminal state; default ratio 0.5 |
 | `dock` | object | `SplitDock` tree |
 | `approval` | string | `ask`, `auto`, or `deny` |
 | `focus` | string | Focus area |
@@ -123,9 +122,9 @@ The store is declared once in `crates/lumen-state/src/persist/store.rs` with `PE
 | `diag_completed` | bool | Diagnostics run marker |
 | `vim_mode`, `format_on_save` | bool | Editor toggles |
 
-Migration from versions below 4 changes a stored `approval: "auto"` default to `ask` and shows a notice. Newer stores are kept and backed up before overwrite.
+Newer stores are kept and backed up before overwrite.
 
-Sessions are written incrementally once the snapshot exceeds 512 KiB. Each delta line has `version`, `ts`, and `delta` with `upsert` (whole sessions), `patches` (`id`, unchanged message `prefix`, `meta`, `tail` messages), `order` and `rest` (the settings part of the store). The journal starts with `{"journal":1,"base":<snapshot digest>}` followed by a full checkpoint line; large stores compact after 4 MiB of deltas and keep the previous journal as `sessions.log.jsonl.1`. Small stores compact per save. A legacy store with only `sessions.json` reads unchanged.
+Sessions are written incrementally once the snapshot exceeds 512 KiB. Each delta line has `version`, `ts`, and `delta` with `upsert` (whole sessions), `patches` (`id`, unchanged message `prefix`, `meta`, `tail` messages), `order` and `rest` (the settings part of the store). The journal starts with `{"journal":1,"base":<snapshot digest>}` followed by a full checkpoint line; large stores compact after 4 MiB of deltas and keep the previous journal as `sessions.log.jsonl.1`. Small stores compact per save. A store with only `sessions.json` reads unchanged.
 
 The store also includes an internal starter-data seed marker. Recovery files may appear beside the store: `sessions.json.corrupt.<timestamp>` for damaged input, `sessions.log.jsonl.1` for the previous journal, and a torn last journal line is ignored while earlier records remain usable.
 

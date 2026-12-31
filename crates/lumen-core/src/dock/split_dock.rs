@@ -428,42 +428,7 @@ impl SplitDock {
         self.sanitize();
     }
 
-    /// Compatibility wrappers for the earlier two-group API.
-    pub fn open_secondary(&mut self, tab: TabKind, primary: &mut TabModel) {
-        let existing = self.leaf_groups();
-        if let Some(group) = existing.into_iter().find(|group| *group != PRIMARY_GROUP)
-            && self.groups.contains_key(&group)
-        {
-            let _ = self.move_tab_to_group(&tab, primary, group);
-            return;
-        }
-        self.detach_tab(primary, &tab, None);
-        let new_group = self.allocate_id();
-        let split_id = self.allocate_id();
-        let mut model = TabModel::default();
-        model.set_active(tab);
-        self.groups.insert(new_group, model);
-        let replacement = DockLayout::Split {
-            id: split_id,
-            axis: SplitAxis::Horizontal,
-            ratio: DEFAULT_RATIO,
-            first: Box::new(DockLayout::Leaf {
-                group: PRIMARY_GROUP,
-            }),
-            second: Box::new(DockLayout::Leaf { group: new_group }),
-        };
-        self.layout.replace_leaf(PRIMARY_GROUP, replacement);
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn secondary(&self) -> Option<&TabModel> {
-        self.layout
-            .leaf_groups()
-            .into_iter()
-            .find(|group| *group != PRIMARY_GROUP)
-            .and_then(|group| self.groups.get(&group))
-    }
-
+    /// Close every group but the primary one.
     pub fn close_secondary(&mut self, primary: &mut TabModel) {
         let groups: Vec<u32> = self
             .layout

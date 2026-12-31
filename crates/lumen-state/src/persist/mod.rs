@@ -56,7 +56,7 @@ use crate::util::plain_path_text;
 use self::read::{LoadFailure, parse_persisted};
 use self::store::PERSIST_VERSION;
 pub(crate) use self::store::{
-    Persisted, SessionsCache, default_inspector_width, default_sidebar_width, default_split_ratio,
+    Persisted, SessionsCache, default_inspector_width, default_sidebar_width,
 };
 pub use self::writer::SaveStatus;
 pub(crate) use self::ws_state::WorkspaceSession;
@@ -417,9 +417,6 @@ impl State {
         if persisted.sessions.is_empty() {
             return false;
         }
-        if let Some(note) = store::migrate(&mut persisted) {
-            self.host.note(note);
-        }
         self.restore_ui_prefs(&persisted);
         self.store.extra = std::mem::take(persisted.extra.to_mut());
         self.chats.sessions = persisted.sessions;
@@ -481,11 +478,7 @@ impl State {
             .pinned
             .retain(|tab| !matches!(tab, TabKind::Diff | TabKind::Browser));
         self.host.sample_data = persisted.sample_data;
-        let mut dock = persisted.dock.into_owned();
-        if !dock.is_split() && persisted.split_terminal {
-            dock.open_secondary(TabKind::Terminal, &mut primary);
-            dock.set_ratio(persisted.split_ratio);
-        }
+        let dock = persisted.dock.into_owned();
         let area = match &*persisted.focus {
             "Files" => FocusArea::Files,
             "Viewer" => FocusArea::Viewer,
@@ -531,7 +524,6 @@ impl State {
         }
         self.restore_split_editor(persisted.split_editor);
         self.store.session_sync.shared = shared::SharedFields::of(self);
-        // v0 -> v1 migration: assign stable ids + parent links when missing.
         self.chats.assign_missing_ids();
         true
     }

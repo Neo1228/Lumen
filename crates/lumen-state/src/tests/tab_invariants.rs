@@ -366,7 +366,6 @@ fn corrupted_persisted_tabs_dock_and_focus_still_start_a_consistent_state() {
         });
         broken["focus"] =
             serde_json::json!(["Terminal", "Viewer", "Files", "nonsense"][rng.below(4)]);
-        broken["split_terminal"] = serde_json::json!(rng.below(2) == 0);
         fs::write(&store, serde_json::to_string(&broken).unwrap()).unwrap();
         let mut state = State::new_with_data_dir(data.clone());
         state.tick();
