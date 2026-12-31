@@ -26,7 +26,9 @@ env:
   RUSTFLAGS: -D warnings
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # A push to a pull request replaces the run before it. On main every commit keeps its own
+  # result: a cancelled run would hide which merge broke it.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -61,7 +63,9 @@ jobs:
       - name: Architecture ratchet (dependency directions, crate graph in the docs)
         run: scripts/ci/arch_check.sh
       - name: Every file a test reads is an input of the test plan
-        run: scripts/ci/test_plan.py check
+        run: |
+          python3 scripts/ci/test_plan_test.py
+          scripts/ci/test_plan.py check
 
   # Clippy, rustdoc and the documentation link check share one job and one target cache.
   # On documentation-only PRs only the static guards run, which include the link check.

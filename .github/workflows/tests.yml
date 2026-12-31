@@ -78,7 +78,9 @@ jobs:
           restore-keys: test-ledger-${{ inputs.system }}-
       - name: What has to run
         id: plan
-        run: python3 scripts/ci/test_plan.py plan --ledger test-ledger.txt --os "${{ inputs.system }}-$ImageOS" --out plan.json
+        env:
+          CONTEXT: ${{ inputs.system }} ${{ inputs.profile }} ${{ inputs.filter }}
+        run: python3 scripts/ci/test_plan.py plan --ledger test-ledger.txt --context "$ImageOS $CONTEXT" --out plan.json
       - name: Linux system packages
         if: steps.plan.outputs.any == 'true' && inputs.system == 'linux'
         run: |
@@ -171,7 +173,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-${{ inputs.system }}-${{ matrix.slice }}
+          name: junit-${{ inputs.system }}-${{ matrix.slice }}-try${{ github.run_attempt }}
           path: target/nextest/${{ inputs.profile }}/junit.xml
           if-no-files-found: ignore
           retention-days: 7

@@ -7,14 +7,15 @@ toolchain, assets, test configuration). The inputs of each crate are hashed; a c
 is in the ledger has passed with exactly these inputs and is left out. After a failed run only
 the crates that failed, or that the fix touches, run again.
 
-  test_plan.py plan --ledger FILE --os NAME --out plan.json    what to run
+  test_plan.py plan --ledger FILE --context TEXT --out plan.json    what to run
   test_plan.py record --plan plan.json --reports DIR --ledger FILE
                                                                add what passed to the ledger
   test_plan.py check                                           every file a test reads is hashed
 
 `plan` writes `any`, `packages` (arguments for cargo) and the plan file. `record` adds a crate
-only when every slice finished, all planned tests are in the reports and none of the crate's
-failed. The nightly run of extended.yml ignores the ledger.
+only when every planned test is in the reports and none of the crate's failed in any attempt of
+the run: a test that passes on "Re-run failed jobs" is a flaky one and has to show itself again.
+A crate that failed also leaves the ledger. The nightly run of extended.yml ignores the ledger.
 """
 
 import argparse
@@ -91,8 +92,8 @@ def inputs(folders, needs):
     return out
 
 
-def digest(system, name, files):
-    text = "\n".join([system, name, *(f"{entry} {path}" for path, entry in files)])
+def digest(context, name, files):
+    text = "\n".join([context, name, *(f"{entry} {path}" for path, entry in files)])
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -106,9 +107,11 @@ def read_ledger(path):
 def plan(args):
     folders, needs = workspace()
     passed = set(read_ledger(args.ledger))
-    hashes = {n: digest(args.os, n, files) for n, files in inputs(folders, needs).items()}
+    hashes = {n: digest(args.context, n, files) for n, files in inputs(folders, needs).items()}
     chosen = sorted(n for n, value in hashes.items() if value not in passed)
-    args.out.write_text(json.dumps({"tests": 0, "hashes": {n: hashes[n] for n in chosen}}))
+    attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    document = {"tests": 0, "attempt": attempt, "hashes": {n: hashes[n] for n in chosen}}
+    args.out.write_text(json.dumps(document))
     everything = len(chosen) == len(folders)
     packages = "--workspace" if everything else " ".join(f"-p {name}" for name in chosen)
     print(f"{len(chosen)} of {len(folders)} crates to test: {' '.join(chosen) or 'none'}")
@@ -131,21 +134,31 @@ def count(args):
     print(f"{tests} tests planned")
 
 
+# What nextest writes for a test that failed at least once, also when a retry passed.
+BAD = ("failure", "error", "flakyFailure", "flakyError", "rerunFailure", "rerunError")
+
+
 def record(args):
     document = json.loads(args.plan.read_text())
-    seen, failed = 0, set()
-    for report in sorted(args.reports.rglob("junit.xml")):
+    seen, failed = set(), set()
+    for report in sorted(args.reports.glob("junit-*/junit.xml")):
+        # junit-SYSTEM-SLICE-tryATTEMPT; attempts before the plan ran other tests.
+        if int(report.parent.name.rsplit("-try", 1)[1]) < document["attempt"]:
+            continue
         for suite in ET.parse(report).getroot().iter("testsuite"):
+            name = suite.get("name", "")
             for case in suite.iter("testcase"):
-                seen += 1
-                if case.find("failure") is not None or case.find("error") is not None:
-                    failed.add(suite.get("name", "").split("::")[0])
-    if not document["tests"] or seen != document["tests"]:
-        print(f"nothing recorded: {seen} of {document['tests']} tests reported")
-        return
-    good = [value for name, value in document["hashes"].items() if name not in failed]
-    kept = [value for value in read_ledger(args.ledger) if value not in good] + good
+                seen.add((name, case.get("name")))
+                if any(case.find(tag) is not None for tag in BAD):
+                    failed.add(name.split("::")[0])
+    hashes = document["hashes"]
+    complete = document["tests"] and len(seen) == document["tests"]
+    good = [value for name, value in hashes.items() if complete and name not in failed]
+    gone = {hashes[name] for name in failed if name in hashes} | set(good)
+    kept = [value for value in read_ledger(args.ledger) if value not in gone] + good
     args.ledger.write_text("\n".join(kept[-KEPT:]) + "\n")
+    if not complete:
+        print(f"nothing recorded: {len(seen)} of {document['tests']} tests reported")
     print(f"{len(good)} crates passed and will not run again unless their inputs change")
     if failed:
         print(f"to run again: {' '.join(sorted(failed))}")
@@ -186,7 +199,7 @@ def main():
     commands = parser.add_subparsers(required=True)
     one = commands.add_parser("plan")
     one.add_argument("--ledger", type=Path, required=True)
-    one.add_argument("--os", required=True)
+    one.add_argument("--context", required=True, help="system, profile and filter of the run")
     one.add_argument("--out", type=Path, required=True)
     one.set_defaults(run=plan)
     one = commands.add_parser("count")
