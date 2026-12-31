@@ -9,6 +9,10 @@ use super::McpServerConfig;
 /// refresh), so it is only called off the UI thread.
 pub type BearerSource = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+/// Held by a test that sets the source, which is one for the process.
+#[cfg(test)]
+pub(crate) static TEST_SOURCE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 static SOURCE: RwLock<Option<BearerSource>> = RwLock::new(None);
 
 /// Use `source` for every later connection.

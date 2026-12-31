@@ -33,6 +33,7 @@ pub(super) use composer_popover::{composer_popover, is_anchored, provider_glyph}
 
 mod header;
 mod jump;
+mod model_footer;
 mod panel;
 mod quick_open;
 mod row;

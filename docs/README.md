@@ -98,6 +98,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 
 | Page | Contents |
 | --- | --- |
+| [MCP client metadata](development/mcp-client-metadata.md) | The client ID document to publish for MCP sign-in |
 | [Testing](development/testing.md) | Test layers and how to run them |
 | [Benchmarks](development/benchmarks.md) | Hot-path benches, binary size budget |
 | [Frame timing](development/performance.md) | Per-stage frame times of the real window, measured settings |

@@ -89,7 +89,16 @@ fn the_add_key_form_saves_the_section_the_provider_reads() {
 
 /// An MCP server that wants sign-in, with its own authorization server. It promises `iss`.
 fn sign_in_server() -> FakeHttp {
-    FakeHttp::start(|request| {
+    sign_in_server_with(|_| {}, || {})
+}
+
+/// [`sign_in_server`] whose metadata `change` edits, and which calls `before_token` before it
+/// hands out a token.
+fn sign_in_server_with(
+    change: impl Fn(&mut Value) + Send + Sync + 'static,
+    before_token: impl Fn() + Send + Sync + 'static,
+) -> FakeHttp {
+    FakeHttp::start(move |request| {
         let origin = format!("http://{}", request.header("host").unwrap_or("127.0.0.1"));
         match request.path.as_str() {
             "/mcp" => HttpResponse::status_json(401, &json!({"error": "unauthorized"})),
@@ -97,25 +106,32 @@ fn sign_in_server() -> FakeHttp {
                 "resource": format!("{origin}/mcp"),
                 "authorization_servers": [origin],
             })),
-            "/.well-known/oauth-authorization-server" => HttpResponse::json(&json!({
-                "issuer": origin,
-                "authorization_endpoint": format!("{origin}/authorize"),
-                "token_endpoint": format!("{origin}/token"),
-                "registration_endpoint": format!("{origin}/register"),
-                "code_challenge_methods_supported": ["S256"],
-                "authorization_response_iss_parameter_supported": true
-            })),
+            "/.well-known/oauth-authorization-server" => {
+                let mut doc = json!({
+                    "issuer": origin,
+                    "authorization_endpoint": format!("{origin}/authorize"),
+                    "token_endpoint": format!("{origin}/token"),
+                    "registration_endpoint": format!("{origin}/register"),
+                    "code_challenge_methods_supported": ["S256"],
+                    "authorization_response_iss_parameter_supported": true
+                });
+                change(&mut doc);
+                HttpResponse::json(&doc)
+            }
             "/register" => HttpResponse::json(&json!({"client_id": "client-1"})),
-            "/token" => HttpResponse::json(&json!({
-                "access_token": "access-1", "expires_in": 3600
-            })),
+            "/token" => {
+                before_token();
+                HttpResponse::json(&json!({
+                    "access_token": "access-1", "expires_in": 3600
+                }))
+            }
             _ => HttpResponse::status_json(404, &json!({})),
         }
     })
 }
 
-/// Start the sign-in of `url` and answer the redirect with `answer` after the `state`.
-fn redirect_back(name: &str, url: &str, answer: &str) -> (State, TestDir) {
+/// Ask the server at `url` whether it wants a sign-in.
+fn probed(name: &str, url: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(name);
     let data = dir.join("data");
     std::fs::create_dir_all(&data).unwrap();
@@ -129,11 +145,35 @@ fn redirect_back(name: &str, url: &str, answer: &str) -> (State, TestDir) {
     wait_for(&mut state, |state| {
         state.mcp_auth("tracker") == McpAuth::NeedsSignIn
     });
+    (state, dir)
+}
+
+/// Start the sign-in of `url` and answer the redirect with `answer` after the `state`.
+fn redirect_back(name: &str, url: &str, answer: &str) -> (State, TestDir) {
+    let (mut state, dir) = probed(name, url);
+    answer_redirect(&mut state, answer);
+    wait_for(&mut state, |state| {
+        state.mcp_auth("tracker") != McpAuth::SigningIn
+    });
+    (state, dir)
+}
+
+/// Start the sign-in, which asks nothing, and send the browser back with `answer` after the
+/// `state`.
+fn answer_redirect(state: &mut State, answer: &str) {
     state.mcp_sign_in("tracker");
-    wait_for(&mut state, |state| !state.mcp_opened_pages().is_empty());
+    send_browser_back(state, 1, answer);
+}
+
+/// Wait for the sign-in page number `pages` and send the browser back from it.
+fn send_browser_back(state: &mut State, pages: usize, answer: &str) {
+    wait_for(state, |state| {
+        assert!(state.confirm_state().is_none(), "nothing is asked");
+        state.mcp_opened_pages().len() == pages
+    });
+    let page = state.mcp_opened_pages()[pages - 1].clone();
     // The authorization URL carries the resource it asks a token for.
-    assert!(state.mcp_opened_pages()[0].contains("&resource="));
-    let page = state.mcp_opened_pages()[0].clone();
+    assert!(page.contains("&resource="));
     let param = |name: &str| {
         page.split(['?', '&'])
             .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
@@ -158,10 +198,6 @@ fn redirect_back(name: &str, url: &str, answer: &str) -> (State, TestDir) {
     browser.write_all(request.as_bytes()).unwrap();
     let mut reply = Vec::new();
     let _ = browser.read_to_end(&mut reply);
-    wait_for(&mut state, |state| {
-        state.mcp_auth("tracker") != McpAuth::SigningIn
-    });
-    (state, dir)
 }
 
 #[test]
@@ -208,4 +244,193 @@ fn a_sign_in_redirect_from_another_issuer_never_reaches_the_token_endpoint() {
         );
         assert!(lumen_bots::tool_oauth::load_records(&dir.join("data")).is_empty());
     }
+}
+
+/// Whether the sign-in is asking about its hosts.
+fn asks(state: &State) -> bool {
+    state
+        .confirm_state()
+        .is_some_and(|confirm| matches!(confirm.kind, ConfirmKind::McpSignInHosts))
+}
+
+/// A server whose sign-in page is on another host, and whose token endpoint is where `token`
+/// says. It does not promise `iss`.
+fn through_another_host(token: &Arc<Mutex<Option<String>>>) -> (FakeHttp, FakeHttp) {
+    let other = sign_in_server();
+    let page = format!("{}/authorize", other.url());
+    let token = Arc::clone(token);
+    let server = sign_in_server_with(
+        move |doc| {
+            doc["authorization_endpoint"] = json!(page);
+            doc["authorization_response_iss_parameter_supported"] = json!(false);
+            if let Some(url) = &*token.lock().unwrap() {
+                doc["token_endpoint"] = json!(url);
+            }
+        },
+        || {},
+    );
+    (server, other)
+}
+
+#[test]
+fn a_sign_in_through_another_host_is_asked_about_until_the_hosts_are_known() {
+    let token = Arc::new(Mutex::new(None));
+    let (server, other) = through_another_host(&token);
+    let url = format!("{}/mcp", server.url());
+    let (mut state, dir) = probed("mcp-other-host", &url);
+    let data = dir.join("data");
+    state.mcp_sign_in("tracker");
+    wait_for(&mut state, asks);
+    let body = state.confirm_state().unwrap().body.clone();
+    assert!(
+        body.starts_with(&format!("The access token will be sent to {url}. ")),
+        "{body}"
+    );
+    let page = format!("Sign-in page: {}/", other.url());
+    assert!(body.contains(&page), "{body}");
+    assert!(!body.contains("issues the token"), "its own: {body}");
+    assert!(state.mcp_opened_pages().is_empty(), "asked first");
+    state.confirm_accept();
+    // Such a server sends no `iss`, and the person let it.
+    send_browser_back(&mut state, 1, "&code=c1");
+    wait_for(&mut state, |state| {
+        state.mcp_auth("tracker") == McpAuth::SignedIn
+    });
+
+    // The same hosts are known now.
+    state.mcp_sign_out("tracker");
+    state.mcp_sign_in("tracker");
+    send_browser_back(&mut state, 2, "&code=c1");
+    wait_for(&mut state, |state| {
+        state.mcp_auth("tracker") == McpAuth::SignedIn
+    });
+
+    // Another token host is not.
+    state.mcp_sign_out("tracker");
+    let third = sign_in_server();
+    *token.lock().unwrap() = Some(format!("{}/token", third.url()));
+    state.mcp_sign_in("tracker");
+    wait_for(&mut state, asks);
+    let body = state.confirm_state().unwrap().body.clone();
+    let line = format!("issues the token: {}/token", third.url());
+    assert!(body.contains(&line), "{body}");
+    state.confirm_cancel();
+    wait_for(&mut state, |state| {
+        state.mcp_auth("tracker") == McpAuth::NeedsSignIn
+    });
+    assert!(third.requests().is_empty());
+    assert_eq!(state.mcp_opened_pages().len(), 2);
+    assert!(lumen_bots::tool_oauth::load_records(&data).is_empty());
+}
+
+#[test]
+fn a_sign_in_whose_hosts_are_declined_sends_nothing() {
+    let (server, other) = through_another_host(&Arc::default());
+    let url = format!("{}/mcp", server.url());
+    let (mut state, dir) = probed("mcp-declined", &url);
+    for by_row in [false, true] {
+        state.mcp_sign_in("tracker");
+        wait_for(&mut state, asks);
+        let worker = state.mcp_sign_in_worker().expect("a sign-in");
+        if by_row {
+            state.mcp_sign_in_cancel();
+            assert!(!asks(&state), "the question goes with it");
+        } else {
+            state.confirm_cancel();
+        }
+        wait_for(&mut state, |state| {
+            state.mcp_auth("tracker") == McpAuth::NeedsSignIn
+        });
+        assert!(wait_until(|| worker.strong_count() == 0), "it ends");
+    }
+    assert!(!state.mcp_auth_pending());
+    assert!(state.mcp_opened_pages().is_empty());
+    let sent = server.requests();
+    assert!(
+        sent.iter()
+            .all(|r| r.path != "/token" && r.path != "/register")
+    );
+    assert!(other.requests().is_empty());
+    assert!(!dir.join("data").join("tool-oauth-hosts.json").exists());
+}
+
+/// Knowing the hosts does not let an answer of another issuer through.
+#[test]
+fn an_approved_host_still_answers_for_itself() {
+    let (evil, victim) = through_another_host(&Arc::default());
+    let url = format!("{}/mcp", evil.url());
+    let (mut state, dir) = probed("mcp-mixed-up", &url);
+    state.mcp_sign_in("tracker");
+    wait_for(&mut state, asks);
+    state.confirm_accept();
+    let issuer = victim.url().replace(':', "%3A").replace('/', "%2F");
+    send_browser_back(&mut state, 1, &format!("&code=victims-code&iss={issuer}"));
+    wait_for(&mut state, |state| {
+        state.mcp_auth("tracker") != McpAuth::SigningIn
+    });
+    let McpAuth::Failed(reason) = state.mcp_auth("tracker") else {
+        panic!("{:?}", state.mcp_auth("tracker"));
+    };
+    assert!(reason.contains("issuer mismatch"), "{reason}");
+    assert!(evil.requests().iter().all(|r| r.path != "/token"));
+    assert!(lumen_bots::tool_oauth::load_records(&dir.join("data")).is_empty());
+}
+
+#[test]
+fn an_error_in_the_redirect_is_shown_short_and_visible() {
+    let server = sign_in_server();
+    let issuer = server.url().replace(':', "%3A").replace('/', "%2F");
+    let answer = format!(
+        "&iss={issuer}&error=denied%0A%E2%80%AE{}",
+        "x".repeat(5_000)
+    );
+    let url = format!("{}/mcp", server.url());
+    let (state, _dir) = redirect_back("mcp-long-error", &url, &answer);
+    let McpAuth::Failed(reason) = state.mcp_auth("tracker") else {
+        panic!("{:?}", state.mcp_auth("tracker"));
+    };
+    assert!(reason.contains("denied ‹U+202E›xxx"), "{reason}");
+    assert!(reason.chars().count() < 400, "{}", reason.len());
+}
+
+#[test]
+fn a_sign_in_cancelled_during_the_token_exchange_leaves_no_token() {
+    let (asked, waits) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let server = sign_in_server_with(
+        |_| {},
+        move || {
+            let _ = asked.send(());
+            let _ = released.lock().map(|gate| gate.recv());
+        },
+    );
+    let url = format!("{}/mcp", server.url());
+    let issuer = server.url().replace(':', "%3A").replace('/', "%2F");
+    let (mut state, dir) = probed("mcp-cancel-late", &url);
+    answer_redirect(&mut state, &format!("&code=c1&iss={issuer}"));
+    waits
+        .recv_timeout(CEILING)
+        .expect("the token was asked for");
+    let worker = state.mcp_sign_in_worker().expect("a sign-in");
+    state.mcp_sign_in_cancel();
+    assert_eq!(state.mcp_auth("tracker"), McpAuth::NeedsSignIn);
+    release.send(()).expect("release");
+    assert!(wait_until(|| worker.strong_count() == 0), "it ends");
+    assert!(lumen_bots::tool_oauth::load_records(&dir.join("data")).is_empty());
+}
+
+#[test]
+fn a_browser_that_does_not_start_ends_the_sign_in_at_once() {
+    let server = sign_in_server();
+    let url = format!("{}/mcp", server.url());
+    let (mut state, _dir) = probed("mcp-no-browser", &url);
+    state.app.settings_ui.mcp.auth.browser = settings::mcp_auth::Browser(|_| false);
+    state.mcp_sign_in("tracker");
+    wait_for(&mut state, |state| !state.mcp_opened_pages().is_empty());
+    let McpAuth::Failed(reason) = state.mcp_auth("tracker") else {
+        panic!("{:?}", state.mcp_auth("tracker"));
+    };
+    assert!(reason.contains("could not be opened"), "{reason}");
+    assert!(!state.mcp_auth_pending(), "nothing waits for a redirect");
 }

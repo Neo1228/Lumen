@@ -156,6 +156,16 @@ impl AgentSessions {
             .is_some_and(|(k, _)| k.starts_with(&prefix))
     }
 
+    /// Every `(provider, agent session id)` remembered for `session_id`.
+    pub(crate) fn ids_of(&mut self, dir: &Path, session_id: &str) -> Vec<(String, String)> {
+        self.ensure_loaded(dir);
+        let prefix = key(session_id, "");
+        self.entries
+            .range(prefix.clone()..)
+            .map_while(|(k, stored)| Some((k.strip_prefix(&prefix)?.to_owned(), stored.id.clone())))
+            .collect()
+    }
+
     /// Tie `session_id` to a conversation the agent already has, whose transcript the chat
     /// holds `history_len` messages of, so the next turn resumes it.
     pub(crate) fn bind(
@@ -364,6 +374,24 @@ fn answers_of(questions: &[AgentQuestion], ui: &QuestionUi) -> Vec<QuestionAnswe
 }
 
 impl State {
+    /// Show a renamed session under its new title in the agents that hold it. Starting an agent
+    /// takes a while, so it happens off the UI thread; a refusal changes nothing here.
+    pub(crate) fn rename_in_agents(&mut self, session_id: &str, title: &str) {
+        let folder = self.turn_folder(session_id);
+        let sessions = &mut self.chat.approval.agent_sessions;
+        for (provider, id) in sessions.ids_of(&self.host.data_dir, session_id) {
+            if !provider.starts_with(lumen_provider::ACP_PREFIX) {
+                continue;
+            }
+            let providers = Arc::clone(&self.models.providers);
+            let (title, folder) = (title.to_owned(), folder.clone());
+            let calls = self.models.agent_options.calls.clone();
+            std::thread::spawn(move || {
+                providers.rename_agent_session(&provider, &id, &title, &folder, &calls)
+            });
+        }
+    }
+
     /// Kind and remember-choice label of pending request `id`.
     #[must_use]
     pub fn approval_extra(&self, id: u64) -> ApprovalExtra {

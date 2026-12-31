@@ -23,7 +23,10 @@ fn turn(updates: Vec<(&'static str, Value)>, response: Value) -> Vec<ChatEvent> 
     let wire = connect(move |mut agent| {
         let init = agent.expect_method("initialize");
         let caps = &init["params"]["clientCapabilities"];
-        assert_eq!(caps["session"], json!({"notices": {}, "compaction": {}}));
+        assert_eq!(
+            caps["session"],
+            json!({"notices": {}, "compaction": {}, "configOptions": {"boolean": {}}})
+        );
         assert_eq!(caps["plan"], json!({}));
         assert_eq!(caps["subagents"], json!({}));
         answer(

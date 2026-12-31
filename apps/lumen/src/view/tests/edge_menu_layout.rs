@@ -303,6 +303,42 @@ fn a_long_dialog_error_is_read_whole() {
     assert!(y + h <= SMALL.1, "Delete ends at {}", y + h);
 }
 
+/// The addresses of a sign-in come from its server, which may pick names of any length: the
+/// answers stay on screen, and every address can be read.
+#[test]
+fn long_host_names_leave_the_answers_of_a_sign_in_on_screen() {
+    for lang in [Lang::En, Lang::De, Lang::Ru, Lang::Ko] {
+        let (_dir, _spec, mut runtime) = open("settings-mcp-long-hosts", SMALL, lang);
+        let on_screen = |runtime: &Runtime<State>, key: &str| {
+            let (x, y, w, h) = rect(runtime, key);
+            assert!(
+                x >= 0.0 && y >= 0.0 && x + w <= SMALL.0 && y + h <= SMALL.1 && h >= 24.0,
+                "{lang:?} {key}: {x},{y} {w}x{h}"
+            );
+        };
+        for key in ["confirm.cancel", "confirm.accept", "confirm.dialog"] {
+            on_screen(&runtime, key);
+        }
+        // The body scrolls to its last word, and the answers stay where they are.
+        let answers = rect(&runtime, "confirm.accept");
+        let advice = lumen_i18n::tr("chat_agents.mcp.hosts_advice");
+        let word = advice.split_whitespace().last().expect("words");
+        let end = |runtime: &Runtime<State>| {
+            let tree = runtime.tree_text();
+            let dialog = tree.find("key=confirm.dialog ").expect("the dialog");
+            let (_, y, _, h) = tree_rect(&tree[dialog..], &format!("{word}\""));
+            y + h
+        };
+        assert!(end(&runtime) > answers.1, "{lang:?}: it all fits");
+        runtime
+            .state_mut()
+            .handle_scroll_at(300.0, 200.0, -10_000.0);
+        redraw(&mut runtime);
+        assert_eq!(rect(&runtime, "confirm.accept"), answers, "{lang:?}");
+        assert!(end(&runtime) <= answers.1, "{lang:?}: {}", end(&runtime));
+    }
+}
+
 /// Fill of a tinted diff row, and of its line-number gutter, over the card.
 fn diff_fills(kind: lumen_provider::ChangeKindLine) -> (Color, Color) {
     let (row, gutter) = crate::view::inspector::diff_preview::tint(kind);

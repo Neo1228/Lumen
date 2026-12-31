@@ -124,6 +124,8 @@ pub(crate) struct PluginHost {
     pub(super) last_publish: Option<Instant>,
     pub(super) calls: Vec<Call>,
     pub(crate) selected: Option<String>,
+    /// An effect of a plugin is being performed: what follows is not the person's act.
+    pub(crate) acting: bool,
     pub(crate) surface: Option<Surface>,
     /// The panel the inspector's Plugins tab shows; `None` shows the first one.
     pub(crate) dock: Option<Surface>,
@@ -177,6 +179,7 @@ impl PluginHost {
             last_publish: None,
             calls: Vec::new(),
             selected: None,
+            acting: false,
             surface: None,
             dock: None,
             dock_scroll: 0.0,

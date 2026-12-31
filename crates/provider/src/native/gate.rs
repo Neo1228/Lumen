@@ -51,8 +51,8 @@ const ANSWER_GRACE: Duration = Duration::from_secs(330);
 /// How the built-in agent is named in hook payloads.
 pub(crate) const BUILTIN_AGENT: &str = "lumen";
 /// Guarded files of the data directory. `content-pins.json` says which skills and instruction
-/// files the user approved.
-const GUARDED_DATA: [&str; 8] = [
+/// files the user approved, `tool-oauth-hosts.json` which addresses of an MCP sign-in.
+const GUARDED_DATA: [&str; 9] = [
     "approval-rules.json",
     "workspace-trust.json",
     "content-pins.json",
@@ -60,6 +60,7 @@ const GUARDED_DATA: [&str; 8] = [
     consent::FILE,
     consent::BACKUP,
     "plugin-state.json",
+    lumen_core::paths::SIGN_IN_HOSTS_FILE,
     GATE_STORE,
     GATE_STORE_BACKUP,
 ];

@@ -6,6 +6,7 @@ use lumen_provider::Effort;
 use lumen_provider::HarnessMode;
 use lumen_provider::ProviderRegistry;
 
+use crate::agent_options;
 use crate::model_catalog;
 use crate::provider_headers;
 
@@ -17,6 +18,7 @@ pub(crate) struct ModelChoice {
     pub(crate) effort: Effort,
     pub(crate) mode: HarnessMode,
     pub(crate) model_catalog: model_catalog::ModelCatalogState,
+    pub(crate) agent_options: agent_options::AgentOptionsState,
     /// The login shell's answer this window last read keys and logins after
     /// (`lumen_common::proc::login_env::generation`).
     login_env_seen: u64,
@@ -37,6 +39,7 @@ impl ModelChoice {
             effort: Effort::High,
             mode: HarnessMode::Build,
             model_catalog: model_catalog::ModelCatalogState::default(),
+            agent_options: agent_options::AgentOptionsState::default(),
             login_env_seen,
             model_auto: false,
             chat_only_picked: false,

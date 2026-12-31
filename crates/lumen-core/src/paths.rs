@@ -31,6 +31,9 @@ pub const MCP_FILE: &str = "mcp.json";
 /// Workspace trust grant store (`workspace-trust.json`).
 pub const WORKSPACE_TRUST_FILE: &str = "workspace-trust.json";
 
+/// Addresses a person approved for an MCP sign-in (`tool-oauth-hosts.json`).
+pub const SIGN_IN_HOSTS_FILE: &str = "tool-oauth-hosts.json";
+
 /// File listing paths copied into a new worktree (`.worktreeinclude`).
 pub const WORKTREE_INCLUDE_FILE: &str = ".worktreeinclude";
 

@@ -137,6 +137,15 @@ pub(super) const MODEL_CATALOG: JobSlot = slot(
     false,
 );
 
+pub(super) const AGENT_OPTIONS: JobSlot = slot(
+    "agent_options",
+    &["AgentOptionsState.jobs"],
+    &["poll_agent_options"],
+    Some(State::agent_options_pending),
+    State::poll_agent_options,
+    false,
+);
+
 pub(super) const MCP_AUTH: JobSlot = slot(
     "mcp_auth",
     &["McpAuthState.probe", "McpSignIn.events"],

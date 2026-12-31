@@ -58,6 +58,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `provider.json` | JSON, mode 0600 | Account profiles and the active provider block when `LUMEN_PROVIDER_CONFIG` is unset |
 | `model-catalog.json` | JSON | Models and commands the CLIs and endpoints reported, reported context windows, and typed model ids; no secrets |
 | `tool-oauth.json` | JSON, mode 0600 | Sign-in tokens of HTTP MCP servers |
+| `tool-oauth-hosts.json` | JSON, mode 0600 | Addresses approved for a sign-in, by MCP server URL |
 | `skills-state.json` | JSON | Disabled skill and command paths from the Skills page |
 | `content-pins.json` | JSON | Approved contents of skills, commands and instruction files: per item the SHA-256, commit, approval time, earlier approved hashes and file texts for the difference view |
 | `exports/` | Directory | Markdown exports and `usage-<timestamp>.csv` |
