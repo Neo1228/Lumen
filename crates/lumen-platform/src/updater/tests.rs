@@ -130,6 +130,23 @@ fn a_configured_key_requires_a_valid_signature() {
 }
 
 #[test]
+fn a_signature_that_cannot_be_fetched_is_not_reported_as_unsigned() {
+    let server = FakeServer::start();
+    let secret = SecretKey::from_seed([3u8; 32]);
+    publish(&server, "0.2.0", &bundle(), Some(&secret));
+    server.set("/dl/SHA256SUMS.minisig", Route::Status(500));
+    let err = check(
+        &server.url("/releases"),
+        Channel::Stable,
+        &current(),
+        Some(&secret.public()),
+    )
+    .expect_err("server error");
+    assert!(err.to_string().contains("HTTP 500"), "{err}");
+    assert!(!err.to_string().contains("signature could not"), "{err}");
+}
+
+#[test]
 fn tampered_sums_fail_signature_verification() {
     let server = FakeServer::start();
     let secret = SecretKey::from_seed([3u8; 32]);

@@ -1,6 +1,6 @@
 //! What agents offer in their first TLS message, and which certificates they accept.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -15,13 +15,15 @@ use rustls::{ClientConnection, ServerConfig, ServerConnection, StreamOwned};
 use rustls_platform_verifier::Verifier;
 use ureq::{Proxy, ProxyProtocol};
 
+use super::{Refused, provider_for, refused_host, tls_config_for};
 use super::{agent, agent_with_resolver, client_config, client_config_with, provider};
-use super::{refusal, refused_host};
 use crate::net_proxy::{apply, direct};
-use crate::testutil::CEILING;
+use crate::net_trust::CertOverride;
+use crate::testutil::proxy::{open_connect, open_socks5};
 use crate::testutil::tls_hello::{
     ClientHello, TLS12, TLS13, capture_client_hello, read_client_hello,
 };
+use crate::testutil::{CEILING, TestDir, temp_dir};
 use crate::web_policy::PinnedResolver;
 
 /// Code point of the X25519MLKEM768 post-quantum key exchange.
@@ -66,7 +68,7 @@ fn a_pinned_agent_offers_tls_1_3() -> Result<(), String> {
 /// Answer the proxy's part of the exchange, then read what arrives through the tunnel.
 fn tunnelled_hello(
     protocol: ProxyProtocol,
-    open: fn(&mut TcpStream) -> std::io::Result<()>,
+    open: fn(&mut TcpStream) -> std::io::Result<String>,
 ) -> Result<ClientHello, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|err| err.to_string())?;
     let port = listener.local_addr().map_err(|err| err.to_string())?.port();
@@ -94,25 +96,6 @@ fn tunnelled_hello(
         .unwrap_or_else(|_| Err("proxy thread died".into()))
 }
 
-fn open_connect(stream: &mut TcpStream) -> std::io::Result<()> {
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut line = String::new();
-    while reader.read_line(&mut line)? > 0 && !line.ends_with("\r\n\r\n") {}
-    stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n")
-}
-
-fn open_socks5(stream: &mut TcpStream) -> std::io::Result<()> {
-    let mut greeting = [0u8; 2];
-    stream.read_exact(&mut greeting)?;
-    stream.read_exact(&mut vec![0u8; usize::from(greeting[1])])?;
-    stream.write_all(&[5, 0])?;
-    // Version, command, reserved, address type 3 (a name), name length.
-    let mut request = [0u8; 5];
-    stream.read_exact(&mut request)?;
-    stream.read_exact(&mut vec![0u8; usize::from(request[4]) + 2])?;
-    stream.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0])
-}
-
 #[test]
 fn tls_1_3_is_offered_through_http_and_socks_proxies() -> Result<(), String> {
     assert_offer(&tunnelled_hello(ProxyProtocol::Http, open_connect)?);
@@ -123,7 +106,6 @@ fn tls_1_3_is_offered_through_http_and_socks_proxies() -> Result<(), String> {
 /// A private root and an HTTPS server for `127.0.0.1` whose certificate chains to it.
 struct PrivateServer {
     root: CertificateDer<'static>,
-    #[cfg(all(unix, not(target_os = "macos")))]
     root_pem: String,
     port: u16,
     /// What the server read after the handshake; an error when the client gave up.
@@ -171,7 +153,7 @@ fn certificates()
 }
 
 fn serve_once() -> Result<PrivateServer, String> {
-    let (root, _root_pem, config) = certificates().map_err(|err| err.to_string())?;
+    let (root, root_pem, config) = certificates().map_err(|err| err.to_string())?;
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|err| err.to_string())?;
     let port = listener.local_addr().map_err(|err| err.to_string())?.port();
     let served = std::thread::spawn(move || {
@@ -192,8 +174,7 @@ fn serve_once() -> Result<PrivateServer, String> {
     });
     Ok(PrivateServer {
         root,
-        #[cfg(all(unix, not(target_os = "macos")))]
-        root_pem: _root_pem,
+        root_pem,
         port,
         served,
     })
@@ -249,9 +230,122 @@ fn an_unknown_root_is_refused_and_the_text_says_why() -> Result<(), String> {
 #[test]
 fn the_refused_host_is_read_back_from_a_wrapped_message() {
     let cause = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
-    let text = format!("request failed: io: {}", refusal("api.test", &cause));
+    let text = format!("request failed: io: {}", Refused::new("api.test", &cause));
     assert_eq!(refused_host(&text), Some("api.test"));
     assert_eq!(refused_host("io: connection refused"), None);
+    let posing = "refused the TLS certificate of <b>pay here</b> (x)";
+    assert_eq!(refused_host(posing), None);
+}
+
+#[test]
+fn certificate_text_is_one_bounded_line() {
+    let names = format!("a\u{1b}[2J\nb\u{202e}c{}", "name ".repeat(1000));
+    let text = Refused::new("api.test", &names).to_string();
+    assert!(!text.contains(['\u{1b}', '\n', '\u{202e}']), "{text:?}");
+    assert!(text.len() < 400 && text.contains("..."), "{}", text.len());
+}
+
+#[test]
+fn the_classical_provider_leaves_out_the_post_quantum_group() -> Result<(), String> {
+    let hello = capture_client_hello(|port| {
+        let config = direct(ureq::Agent::config_builder())
+            .tls_config(tls_config_for(None, provider_for(false)))
+            .build();
+        let _ = get(&agent(config), format!("https://127.0.0.1:{port}/"));
+    })?;
+    assert!(hello.offers(TLS13), "{hello:04x?}");
+    assert!(!hello.groups.contains(&X25519MLKEM768), "{hello:04x?}");
+    assert!(!hello.key_shares.contains(&X25519MLKEM768), "{hello:04x?}");
+    Ok(())
+}
+
+/// The roots of `SSL_CERT_FILE`, as the override gives them to a real agent.
+fn listed(server: &PrivateServer) -> Result<(TestDir, CertOverride), String> {
+    let dir = temp_dir("tls-listed-root");
+    let file = dir.join("roots.pem");
+    std::fs::write(&file, &server.root_pem).map_err(|err| err.to_string())?;
+    let replaced = CertOverride {
+        file: Some(file),
+        dirs: Vec::new(),
+    };
+    Ok((dir, replaced))
+}
+
+fn listed_agent(
+    replaced: &CertOverride,
+    port: u16,
+    proxy: Option<Proxy>,
+) -> Result<ureq::Agent, String> {
+    let config = direct(ureq::Agent::config_builder())
+        .tls_config(tls_config_for(Some(replaced), provider()))
+        .proxy(proxy)
+        .timeout_global(Some(CEILING))
+        .build();
+    let resolver = PinnedResolver {
+        addrs: vec![SocketAddr::from(([127, 0, 0, 1], port))],
+    };
+    Ok(agent_with_resolver(config, resolver))
+}
+
+#[test]
+fn a_listed_root_is_trusted_but_not_for_another_name() -> Result<(), String> {
+    let server = serve_once()?;
+    let (_dir, replaced) = listed(&server)?;
+    let url = format!("https://127.0.0.1:{}/", server.port);
+    get(&listed_agent(&replaced, server.port, None)?, url).map_err(|err| err.to_string())?;
+    assert!(server.served()?.starts_with("GET / "));
+
+    let server = serve_once()?;
+    let (_dir, replaced) = listed(&server)?;
+    let url = format!("https://wrong.test:{}/", server.port);
+    let Err(error) = get(&listed_agent(&replaced, server.port, None)?, url) else {
+        return Err("a certificate for another name was accepted".into());
+    };
+    let text = error.to_string();
+    assert_eq!(refused_host(&text), Some("wrong.test"), "{text}");
+    assert!(server.served().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_trusted_root_does_not_excuse_a_wrong_name_on_the_platform_path() -> Result<(), String> {
+    let server = serve_once()?;
+    let verifier = Verifier::new_with_extra_roots([server.root.clone()], provider())
+        .map_err(|err| err.to_string())?;
+    let config = client_config_with(verifier).map_err(|err| err.to_string())?;
+    let name = ServerName::try_from("wrong.test").map_err(|err| err.to_string())?;
+    let mut connection =
+        ClientConnection::new(Arc::new(config), name).map_err(|err| err.to_string())?;
+    let mut socket =
+        TcpStream::connect(("127.0.0.1", server.port)).map_err(|err| err.to_string())?;
+    let Err(error) = connection.complete_io(&mut socket) else {
+        return Err("a certificate for another name was accepted".into());
+    };
+    assert!(super::certificate_error(&error).is_some(), "{error}");
+    drop(socket);
+    assert!(server.served().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_refused_https_proxy_certificate_names_the_proxy() -> Result<(), String> {
+    let server = serve_once()?;
+    let proxy = Proxy::builder(ProxyProtocol::Https)
+        .host("127.0.0.1")
+        .port(server.port)
+        .build()
+        .map_err(|err| err.to_string())?;
+    let config = direct(ureq::Agent::config_builder())
+        .proxy(Some(proxy))
+        .timeout_global(Some(CEILING))
+        .build();
+    let Err(error) = get(&agent(config), "https://upstream.invalid/".to_owned()) else {
+        return Err("an unknown proxy certificate was accepted".into());
+    };
+    let text = error.to_string();
+    assert_eq!(refused_host(&text), Some("127.0.0.1"), "{text}");
+    assert!(server.served().is_err());
+    Ok(())
 }
 
 /// The system verifier reads `SSL_CERT_FILE` on Linux and BSD, so the whole agent path can be

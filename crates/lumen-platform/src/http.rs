@@ -172,15 +172,25 @@ pub fn get(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<Rep
 
 /// `GET url` as text (200 only), capped at [`TEXT_CAP`].
 pub fn get_text(url: &str, headers: &[(&str, &str)], timeout: Duration) -> Result<String> {
+    get_text_if_found(url, headers, timeout)?.ok_or_else(|| status_error(404, url))
+}
+
+/// [`get_text`] where a document the server does not have (404) is `None` rather than an error.
+pub fn get_text_if_found(
+    url: &str,
+    headers: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<Option<String>> {
     let reply = get(url, headers, timeout)?;
-    if reply.status != 200 {
-        return Err(PlatformError::Http(format!(
-            "HTTP {} from {}",
-            reply.status,
-            redact_url(url)
-        )));
+    match reply.status {
+        200 => reply.text(TEXT_CAP).map(Some),
+        404 => Ok(None),
+        status => Err(status_error(status, url)),
     }
-    reply.text(TEXT_CAP)
+}
+
+fn status_error(status: u16, url: &str) -> PlatformError {
+    PlatformError::Http(format!("HTTP {status} from {}", redact_url(url)))
 }
 
 /// `POST` a JSON body; returns the status code. Redirects are not followed.

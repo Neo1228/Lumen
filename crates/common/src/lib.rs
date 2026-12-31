@@ -29,6 +29,7 @@ pub mod kill_switch;
 pub mod mcp_server;
 pub mod net_proxy;
 pub mod net_tls;
+pub mod net_trust;
 pub mod open_files;
 pub mod paths;
 pub mod percent;

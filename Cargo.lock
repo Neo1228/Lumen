@@ -2934,6 +2934,7 @@ dependencies = [
  "rcgen",
  "rustix 1.1.7",
  "rustls",
+ "rustls-native-certs",
  "rustls-platform-verifier",
  "serde",
  "serde_json",
@@ -3220,6 +3221,7 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-segmentation",
+ "ureq",
 ]
 
 [[package]]

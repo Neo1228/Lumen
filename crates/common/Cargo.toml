@@ -24,6 +24,8 @@ zeroize.workspace = true
 ureq.workspace = true
 rustls.workspace = true
 rustls-platform-verifier.workspace = true
+# Reads the certificates that `SSL_CERT_FILE` and `SSL_CERT_DIR` name, as the verifier does.
+rustls-native-certs = "0.8.5"
 
 [features]
 # Exposes `testutil` to other crates' tests. Additive; never enable in release builds.

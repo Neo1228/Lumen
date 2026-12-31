@@ -82,6 +82,7 @@ impl PanePrefs {
         // An invalid URL is rejected when typed (see `set_http_proxy_url`); a hand-edited file
         // simply yields a direct connection.
         let _ = lumen_common::net_proxy::configure(&self.http_proxy_url, &self.http_proxy_bypass);
+        lumen_common::net_tls::set_post_quantum(!self.tls_disable_post_quantum);
     }
 
     /// Push the browser settings that live outside the panel: which profile new browsers launch
@@ -191,6 +192,22 @@ mod tests {
             PanePrefs::from_json_keeping_valid_fields("not json"),
             PanePrefs::default()
         );
+    }
+
+    #[test]
+    fn the_settings_file_can_leave_out_the_post_quantum_group() {
+        let offered = || {
+            lumen_common::net_tls::provider()
+                .kx_groups
+                .iter()
+                .any(|group| u16::from(group.name()) == 0x11ec)
+        };
+        let file = r#"{"tls_disable_post_quantum": true}"#;
+        let prefs: PanePrefs = serde_json::from_str(file).expect("settings file");
+        prefs.apply_http_proxy();
+        assert!(!offered());
+        PanePrefs::default().apply_http_proxy();
+        assert!(offered());
     }
 
     #[test]
