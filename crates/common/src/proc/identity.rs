@@ -44,6 +44,23 @@ pub enum ProcessStart {
     Epoch(u64),
 }
 
+/// When the process `pid` started, for the caller that started it at about `at`. Where only
+/// another process could tell, `at` is taken for it: both readings agree to the second.
+#[cfg(unix)]
+pub(super) fn started_about(pid: u32, at: std::time::SystemTime) -> Option<ProcessStart> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = at;
+        process_start(pid)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        let since = at.duration_since(std::time::UNIX_EPOCH).ok()?;
+        Some(ProcessStart::Epoch(since.as_secs()))
+    }
+}
+
 /// A process group by its id and its leader's start.
 pub(super) type Group = (u32, Option<ProcessStart>);
 
@@ -402,9 +419,14 @@ pub fn end_child(child: &mut Child, grace: Duration) {
     {
         strays = strays_of(child.id());
         crate::proc::tree::terminate_group(group);
-        wait_until(deadline, || {
+        let gone = wait_until(deadline, || {
             !matches!(child.try_wait(), Ok(None)) && !has_members(child.id())
         });
+        // The number of a group that is gone may be another's by now.
+        if gone {
+            end_strays(&strays, deadline);
+            return;
+        }
     }
     #[cfg(not(unix))]
     let _ = grace;
@@ -414,9 +436,16 @@ pub fn end_child(child: &mut Child, grace: Duration) {
 }
 
 /// Look every 20 ms whether it is `done`, until `deadline` or this process is out of time.
+/// Whether it was.
 #[cfg(unix)]
-fn wait_until(deadline: Instant, mut done: impl FnMut() -> bool) {
-    while Instant::now() < deadline && !out_of_time() && !done() {
+fn wait_until(deadline: Instant, mut done: impl FnMut() -> bool) -> bool {
+    loop {
+        if done() {
+            return true;
+        }
+        if Instant::now() >= deadline || out_of_time() {
+            return false;
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
 }

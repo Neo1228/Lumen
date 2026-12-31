@@ -14,7 +14,8 @@ pub struct TurnEnv {
     vars: Arc<[(String, String)]>,
     /// Names whose value is not to appear in anything kept.
     secret: Arc<[String]>,
-    /// The process groups the turn started, in every clone alike.
+    /// The process groups the turn started, in every clone alike. Unix only: elsewhere there
+    /// are none to end.
     groups: Arc<Mutex<Vec<Group>>>,
 }
 
@@ -124,10 +125,13 @@ pub fn apply(command: &mut Command) {
 /// # Errors
 /// The command cannot be started.
 pub fn spawn(command: &mut Command) -> std::io::Result<Child> {
+    #[cfg(unix)]
+    let asked = std::time::SystemTime::now();
     let child = command.spawn()?;
+    #[cfg(unix)]
     CURRENT.with_borrow(|env| {
         if !env.is_empty() {
-            let started = super::process_start(child.id());
+            let started = super::identity::started_about(child.id(), asked);
             env.groups
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
