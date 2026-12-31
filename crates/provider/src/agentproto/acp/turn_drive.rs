@@ -309,7 +309,7 @@ impl Turn<'_> {
             self.begin_cancel()?;
         }
         if let Some(at) = self.cancel_at
-            && at.elapsed() > CANCEL_GRACE
+            && (at.elapsed() > CANCEL_GRACE || lumen_common::proc::out_of_time())
         {
             return Err(ProviderError::Cancelled);
         }

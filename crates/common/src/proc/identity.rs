@@ -5,10 +5,8 @@
 //! Windows needs no such record: a command runs in a job that ends with the process that made it.
 
 use std::process::Child;
-use std::sync::LazyLock;
-use std::time::Duration;
-#[cfg(unix)]
-use std::time::Instant;
+use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +15,24 @@ pub const TERM_GRACE: Duration = Duration::from_secs(5);
 /// How long killed processes may take to leave.
 #[cfg(unix)]
 const KILL_WAIT: Duration = Duration::from_secs(5);
+
+/// When this process has to be done, once it is quitting.
+static LEAVE_BY: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// This process is quitting and has to be done by `by`: from then on nothing waits for a child
+/// to leave by itself. `None` takes it back.
+pub fn leave_by(by: Option<Instant>) {
+    *LEAVE_BY.lock().unwrap_or_else(PoisonError::into_inner) = by;
+}
+
+/// Whether the time [`leave_by`] set has passed: a cancelled child is killed at once.
+#[must_use]
+pub fn out_of_time() -> bool {
+    LEAVE_BY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some_and(|by| Instant::now() >= by)
+}
 
 /// When a group's leader started, in the form this system can compare exactly.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -356,6 +372,7 @@ pub fn end_child(child: &mut Child, grace: Duration) {
         crate::proc::tree::terminate_group(group);
         let deadline = Instant::now() + grace;
         while Instant::now() < deadline
+            && !out_of_time()
             && (matches!(child.try_wait(), Ok(None)) || has_members(child.id()))
         {
             std::thread::sleep(Duration::from_millis(20));
