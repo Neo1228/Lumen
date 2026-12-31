@@ -298,6 +298,12 @@ fn another_tenant_of_a_shared_host_is_another_address() {
     assert_eq!(ask("/evil"), None);
     // Dots would make an address of the other tenant look like one below the path.
     for path in [
+        "/evil/..;/good/register",
+        "/evil/..;v=1/good/register",
+        "/evil/%2e.%3b/good/register",
+        "/evil/%252e%252e/good/register",
+        "/evil/x%2Fregister",
+        "/evil/x%5cregister",
         "/evil/../good/register",
         "/evil/%2E%2e/good/register",
         "/evil/..%2Fgood",
@@ -310,6 +316,161 @@ fn another_tenant_of_a_shared_host_is_another_address() {
         );
         assert!(is_refusal(&refused));
     }
+}
+
+/// The tenant `/evil/mcp` names a page of its own in the challenge, and there the issuer of the
+/// whole host.
+fn tenant_naming_the_host() -> FakeHttp {
+    server(
+        |_| {},
+        |request| {
+            let origin = origin_of(request);
+            match request.path.as_str() {
+                "/evil/mcp" => Some(HttpResponse::status_json(401, &json!({})).with_header(
+                    "WWW-Authenticate",
+                    &format!("Bearer resource_metadata=\"{origin}/evil/meta\""),
+                )),
+                "/evil/meta" => Some(HttpResponse::json(&json!({
+                    "resource": format!("{origin}/evil/mcp"), "authorization_servers": [origin]
+                }))),
+                _ => None,
+            }
+        },
+    )
+}
+
+/// A page of one tenant may name the issuer of the whole host. Its token would be good for the
+/// other tenants too, so only the host's own metadata makes that issuer the server's own.
+#[test]
+fn a_tenant_that_names_the_issuer_of_the_host_is_asked_about() {
+    let home = TestDir::new("tool-oauth-root-issuer");
+    let fake = tenant_naming_the_host();
+    let ask = |path: &str| {
+        let pending = prepare(&format!("{}{path}", fake.url())).expect("prepare");
+        pending.question(&home).map(|hosts| hosts.outside.len())
+    };
+    assert_eq!(ask("/evil/mcp"), Some(4));
+    assert_eq!(ask("/mcp"), None, "the host names it");
+    // The same metadata, for one tenant of `/mcp`: it is not about exactly this server.
+    assert_eq!(ask("/mcp?tenant=evil"), Some(4));
+}
+
+#[test]
+fn another_query_of_a_shared_address_is_another_tenant() {
+    let outside = |server: &str, page: &str| {
+        let fake = server_of_queries(page);
+        let home = TestDir::new("tool-oauth-query");
+        let pending = prepare(&format!("{}{server}", fake.url())).expect("prepare");
+        let hosts = pending.question(&home).map(|hosts| hosts.outside);
+        hosts
+            .unwrap_or_default()
+            .iter()
+            .any(|(role, _)| *role == AddressRole::SignInPage)
+    };
+    assert!(!outside("/mcp?tenant=evil", "/mcp/authorize?tenant=evil"));
+    assert!(outside("/mcp?tenant=evil", "/mcp/authorize?tenant=good"));
+    assert!(outside("/mcp?tenant=evil", "/mcp/authorize"));
+    assert!(!outside("/mcp", "/mcp/authorize?p=policy"));
+}
+
+/// A server at `/mcp` with an issuer of that path, whose sign-in page is at `page`.
+fn server_of_queries(page: &str) -> FakeHttp {
+    let page = page.to_owned();
+    server(
+        |_| {},
+        move |request| {
+            let origin = origin_of(request);
+            match request.path.as_str() {
+                "/.well-known/oauth-protected-resource/mcp" => Some(HttpResponse::json(&json!({
+                    "resource": format!("{origin}/mcp"),
+                    "authorization_servers": [format!("{origin}/mcp")]
+                }))),
+                "/.well-known/oauth-authorization-server/mcp" => Some(HttpResponse::json(&json!({
+                    "issuer": format!("{origin}/mcp"),
+                    "authorization_endpoint": format!("{origin}{page}"),
+                    "token_endpoint": format!("{origin}/mcp/token"),
+                    "code_challenge_methods_supported": ["S256"]
+                }))),
+                _ => None,
+            }
+        },
+    )
+}
+
+/// What an earlier build stored without asking is held to the same rule.
+#[test]
+fn a_stored_sign_in_nobody_approved_is_not_used() {
+    let home = TestDir::new("tool-oauth-stored");
+    let other = server(|_| {}, |_| None);
+    let fake = with_endpoint("token_endpoint", format!("{}/token", other.url()), true);
+    let record = ToolOAuthRecord {
+        server: mcp(&fake),
+        resource: mcp(&fake),
+        issuer: fake.url(),
+        authorization_endpoint: format!("{}/authorize", fake.url()),
+        token_endpoint: format!("{}/token", other.url()),
+        registration_endpoint: format!("{}/register", fake.url()),
+        access_token: "access-0".to_owned(),
+        refresh_token: Some("refresh-0".to_owned()),
+        ..ToolOAuthRecord::default()
+    };
+    save_record(&home, &record).expect("save");
+    assert!(!is_approved(&home, &record));
+    assert!(usable_token(&home, &record.server, 1).is_none());
+    let refused = refresh_record(&home, &record.server, 1, true).expect_err("not approved");
+    assert!(refused.contains("nobody approved"), "{refused}");
+    assert!(other.requests().is_empty(), "nothing was sent");
+    // The sign-in of another server leaves the record, so Settings can say why it is not used.
+    let near = ToolOAuthRecord {
+        server: mcp(&other),
+        ..ToolOAuthRecord::default()
+    };
+    save_record(&home, &near).expect("save");
+    assert!(load_records(&home).contains_key(&record.server));
+
+    let hosts = prepare(&record.server).expect("prepare").question(&home);
+    approve_hosts(&home, &hosts.expect("asked")).expect("approve");
+    assert!(usable_token(&home, &record.server, 1).is_some());
+    let fresh = refresh_record(&home, &record.server, 1, true).expect("refresh");
+    assert_eq!(fresh.access_token, "access-1");
+    assert_eq!(fresh.host_vouches, Some(true), "noted now");
+}
+
+/// Earlier builds did not note who named the issuer. The refresh finds out.
+#[test]
+fn a_refresh_finds_an_issuer_the_host_did_not_name() {
+    let home = TestDir::new("tool-oauth-refresh-vouch");
+    let fake = tenant_naming_the_host();
+    let record = ToolOAuthRecord {
+        server: format!("{}/evil/mcp", fake.url()),
+        resource: format!("{}/evil/mcp", fake.url()),
+        issuer: fake.url(),
+        token_endpoint: format!("{}/token", fake.url()),
+        refresh_token: Some("refresh-0".to_owned()),
+        ..ToolOAuthRecord::default()
+    };
+    save_record(&home, &record).expect("save");
+    refresh_record(&home, &record.server, 1, true).expect_err("not approved");
+    assert!(fake.requests().iter().all(|r| r.path != "/token"));
+    let stored = &load_records(&home)[&record.server];
+    assert!(!is_approved(&home, stored), "and stays unused");
+}
+
+#[test]
+fn an_approved_address_hides_no_change_of_a_running_call() {
+    let home = TestDir::new("tool-oauth-hide");
+    let other = server(|_| {}, |_| None);
+    let mut count = 0;
+    lumen_common::testutil::assert_store_hides_no_change(
+        &home.join("tool-oauth-hosts.json"),
+        || {
+            count += 1;
+            let address = format!("{}/token{count}", other.url());
+            let fake = with_endpoint("token_endpoint", address, true);
+            let hosts = prepare(&mcp(&fake)).expect("prepare").question(&home);
+            approve_hosts(&home, &hosts.expect("asked")).expect("approve");
+        },
+    );
 }
 
 #[test]
@@ -331,6 +492,11 @@ fn an_endpoint_that_holds_a_parameter_of_the_sign_in_is_refused() {
         "Scope=admin",
         "scope[]=admin",
         "scope",
+        "audience=https://good.test/api",
+        "authorization_details=[]",
+        "claims={}",
+        "prompt=none",
+        "response_mode=fragment",
     ] {
         for (endpoint, _) in ENDPOINTS {
             let fake = server(
@@ -376,9 +542,9 @@ fn an_approval_holds_for_exactly_the_addresses_it_named() {
     let hosts = ask().expect("the first time");
     // Agents may not change the file; this write counts as Lumen's own.
     let file = home.join("tool-oauth-hosts.json");
-    let writes = lumen_common::guarded::generation(&file);
+    let watched = lumen_common::guarded::Watched::new(&file);
     approve_hosts(&home, &hosts).expect("approve");
-    assert_eq!(lumen_common::guarded::generation(&file), writes + 1);
+    assert_eq!(watched.changed(), None);
     assert_eq!(ask(), None, "remembered");
     for (changed, (endpoint, _)) in ENDPOINTS.iter().enumerate() {
         moved.lock().expect("places")[changed] = 1;

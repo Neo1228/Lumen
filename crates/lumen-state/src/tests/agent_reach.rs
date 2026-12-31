@@ -323,6 +323,39 @@ fn a_sign_in_through_another_host_is_asked_about_until_the_hosts_are_known() {
     assert!(lumen_bots::tool_oauth::load_records(&data).is_empty());
 }
 
+/// An earlier build signed in without asking. Its token is not used, and Settings says so.
+#[test]
+fn a_stored_sign_in_nobody_approved_wants_a_new_one() {
+    let (server, other) = through_another_host(&Arc::default());
+    let url = format!("{}/mcp", server.url());
+    let (mut state, dir) = probed("mcp-stored-unapproved", &url);
+    let data = dir.join("data");
+    let record = lumen_bots::tool_oauth::ToolOAuthRecord {
+        server: url.clone(),
+        issuer: server.url(),
+        authorization_endpoint: format!("{}/authorize", other.url()),
+        token_endpoint: format!("{}/token", server.url()),
+        registration_endpoint: format!("{}/register", server.url()),
+        access_token: "access-0".to_owned(),
+        ..Default::default()
+    };
+    lumen_bots::tool_oauth::save_record(&data, &record).unwrap();
+    state.mcp_auth_probe();
+    assert_eq!(state.mcp_auth("tracker"), McpAuth::Unapproved);
+    assert!(lumen_bots::tool_oauth::usable_token(&data, &url, 0).is_none());
+    state.mcp_sign_in("tracker");
+    wait_for(&mut state, asks);
+    state.confirm_accept();
+    send_browser_back(&mut state, 1, "&code=c1");
+    wait_for(&mut state, |state| {
+        state.mcp_auth("tracker") == McpAuth::SignedIn
+    });
+    state.mcp_auth_probe();
+    assert_eq!(state.mcp_auth("tracker"), McpAuth::SignedIn);
+    let token = lumen_bots::tool_oauth::usable_token(&data, &url, 0).unwrap();
+    assert_eq!(token.access_token, "access-1");
+}
+
 #[test]
 fn a_sign_in_whose_hosts_are_declined_sends_nothing() {
     let (server, other) = through_another_host(&Arc::default());

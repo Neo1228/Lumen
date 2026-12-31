@@ -361,3 +361,24 @@ pub fn rerun_with_env(module: &str, test: &str, env: &[(&str, &std::ffi::OsStr)]
     );
     true
 }
+
+/// Check that a store that lives at `path` tells its own writes from those of others while a tool
+/// call runs. `store` makes it save something new each time it is called.
+///
+/// # Panics
+/// When a write of the store is taken for a change, or hides one that was there before it.
+pub fn assert_store_hides_no_change(path: &Path, mut store: impl FnMut()) {
+    use crate::guarded::{Content, Watched};
+    store();
+    let watched = Watched::new(path);
+    let first = watched.known();
+    store();
+    let own = Content::of(path);
+    assert_ne!(first, own, "the store saved nothing new");
+    assert_eq!(watched.changed(), None, "its own write");
+    let planted = [own.bytes.as_deref().unwrap_or_default(), b"\n"].concat();
+    assert!(std::fs::write(path, planted).is_ok());
+    store();
+    assert!(watched.changed().is_some(), "a change below its own write");
+    assert_eq!(watched.known(), own);
+}

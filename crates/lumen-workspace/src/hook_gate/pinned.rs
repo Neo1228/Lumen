@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::command_binding::{Binding, bind_with};
+use lumen_common::guarded;
 
 /// The content of the scripts of one command, so a rewritten script is not believed.
 #[derive(Clone, Debug)]
@@ -20,7 +21,7 @@ impl Pinned {
             .iter()
             .map(|file| {
                 let path = workspace.join(&file.path);
-                let generation = lumen_common::guarded::generation(&path);
+                let generation = guarded::generation(&path);
                 (path, generation)
             })
             .collect();
@@ -40,7 +41,9 @@ impl Pinned {
                 let path = workspace.join(&file.path);
                 !now.files.contains(file)
                     && self.generations.iter().any(|(known, generation)| {
-                        *known == path && lumen_common::guarded::generation(known) == *generation
+                        *known == path
+                            && (guarded::generation(known) == *generation
+                                || !guarded::is_own(known))
                     })
             })
             .map(|file| file.path.clone())

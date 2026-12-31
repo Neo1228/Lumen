@@ -437,7 +437,7 @@ impl Loopback {
     /// Wait up to `timeout` for the redirect carrying `expected_state`; other requests get a 404.
     ///
     /// # Errors
-    /// Timeout, cancellation, a provider error in the redirect, or a state mismatch.
+    /// Timeout, cancellation, a provider error in the redirect, or a redirect without a code.
     pub fn wait(
         &self,
         expected_state: &str,
@@ -548,14 +548,14 @@ fn handle(
             });
     }
     let state = query_value(query, "state").unwrap_or_default();
+    // Without the request's state anyone on this machine could abort the sign-in.
+    if state != expected_state {
+        respond(stream, "400 Bad Request", "Invalid sign-in response.");
+        return None;
+    }
     let from_issuer =
         issuer.is_none_or(|expected| expected.accepts(query_value(query, "iss").as_deref()));
     if let Some(error) = query_value(query, "error") {
-        // Without the request's state anyone on this machine could abort the sign-in.
-        if state != expected_state {
-            respond(stream, "400 Bad Request", "Invalid sign-in response.");
-            return None;
-        }
         // Another server's error text is neither shown nor acted on.
         if !from_issuer {
             return Some(wrong_issuer(stream));
@@ -571,14 +571,14 @@ fn handle(
         ))));
     }
     let code = query_value(query, "code").unwrap_or_default();
-    if state != expected_state || code.is_empty() {
+    if code.is_empty() {
         respond(
             stream,
             "400 Bad Request",
             "Invalid sign-in response. You can close this tab.",
         );
         return Some(Err(IntegrationsError::Protocol(
-            "the sign-in redirect did not match the request (state mismatch)".into(),
+            "the sign-in redirect has no code".into(),
         )));
     }
     if !from_issuer {
@@ -708,6 +708,47 @@ mod tests {
         assert_eq!(outcome("error=access_denied"), None);
         assert_eq!(outcome("error=access_denied&state=other"), None);
         assert_eq!(outcome("error=access_denied&state=s1"), Some(true));
+    }
+
+    #[test]
+    fn a_redirect_without_the_state_does_not_end_the_sign_in() {
+        let loopback = Loopback::bind().unwrap();
+        let url = loopback.redirect_uri();
+        let address = url
+            .trim_start_matches("http://")
+            .trim_end_matches("/callback")
+            .to_owned();
+        let browser = std::thread::spawn(move || {
+            for query in [
+                "code=x",
+                "code=x&state=other",
+                "state=other",
+                "code=c1&state=s1",
+            ] {
+                let mut client = std::net::TcpStream::connect(&address).unwrap();
+                write!(client, "GET /callback?{query} HTTP/1.1\r\n\r\n").unwrap();
+                let mut answer = String::new();
+                let _ = std::io::Read::read_to_string(&mut client, &mut answer);
+                let real = query == "code=c1&state=s1";
+                assert_eq!(
+                    answer.starts_with("HTTP/1.1 200"),
+                    real,
+                    "{query}: {answer}"
+                );
+            }
+        });
+        let callback = loopback.wait("s1", Duration::from_secs(60), &|| false);
+        assert_eq!(callback.unwrap().code, "c1");
+        browser.join().unwrap();
+    }
+
+    #[test]
+    fn a_redirect_with_the_state_and_no_code_ends_the_sign_in() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        write!(client, "GET /callback?state=s1 HTTP/1.1\r\n\r\n").unwrap();
+        let outcome = handle(listener.accept().unwrap().0, "s1", None).expect("it ends");
+        assert!(outcome.unwrap_err().to_string().contains("no code"));
     }
 
     #[test]

@@ -17,7 +17,7 @@ mod hosts;
 mod reach;
 mod records;
 
-pub use hosts::{AddressRole, PendingSignIn, SignInHosts, approve_hosts, prepare};
+pub use hosts::{AddressRole, PendingSignIn, SignInHosts, approve_hosts, is_approved, prepare};
 
 pub use records::{
     OAUTH_FILE, ToolOAuthRecord, forget, load_records, refresh_record, save_record, usable_token,
@@ -60,6 +60,9 @@ pub struct Discovery {
     pub resource: String,
     /// Authorization server issuer.
     pub issuer: String,
+    /// The host's own metadata names that issuer for exactly this server, not a page that any
+    /// tenant of the host could have written.
+    pub host_vouches: bool,
     /// Authorization endpoint.
     pub authorization_endpoint: String,
     /// Token endpoint.
@@ -275,13 +278,25 @@ fn describes_server(resource: &str, address: &str, server_url: &str) -> bool {
                 .is_some_and(|own| Place::of(address) == Some(own)))
 }
 
-/// The server's protected-resource metadata that names an authorization server: the address the
-/// `WWW-Authenticate` challenge gives, else the well-known ones.
+/// Whether metadata read at `address` is what the host itself says about exactly this server: it
+/// is at the well-known address of the server, and `resource` is the server, query included.
+fn host_vouches(resource: &str, address: &str, server_url: &str) -> bool {
+    let own = resource_metadata_urls(server_url)
+        .first()
+        .and_then(|own| Place::of(own));
+    own.is_some()
+        && Place::of(address) == own
+        && Place::of(resource) == Place::of_server(server_url)
+}
+
+/// The server's protected-resource metadata that names an authorization server, with whether the
+/// host vouches for it: the address the `WWW-Authenticate` challenge gives, else the well-known
+/// ones.
 fn protected_resource(
     reach: &Reach,
     server_url: &str,
     challenge: Option<&str>,
-) -> Result<Value, String> {
+) -> Result<(Value, bool), String> {
     let mut refused = None;
     let addresses = challenge
         .and_then(|header| challenge_param(header, "resource_metadata"))
@@ -302,7 +317,8 @@ fn protected_resource(
             continue;
         }
         if describes_server(&resource, &address, server_url) {
-            return Ok(doc);
+            let vouched = host_vouches(&resource, &address, server_url);
+            return Ok((doc, vouched));
         }
         let shown = foreign_line(&resource, SHOWN_CHARS);
         refused = Some(format!("{OTHER_RESOURCE}{shown}"));
@@ -356,7 +372,7 @@ fn discover_within(reach: &Reach, server_url: &str) -> Result<Discovery, String>
     let challenge = handshake(reach, server_url)
         .ok()
         .and_then(|(_, header)| header);
-    let doc = protected_resource(reach, server_url, challenge.as_deref())?;
+    let (doc, host_vouches) = protected_resource(reach, server_url, challenge.as_deref())?;
     let issuer = strings_of(&doc, "authorization_servers")
         .into_iter()
         .next()
@@ -403,6 +419,7 @@ fn discover_within(reach: &Reach, server_url: &str) -> Result<Discovery, String>
     Ok(Discovery {
         resource: str_of(&doc, "resource"),
         issuer,
+        host_vouches,
         authorization_endpoint,
         token_endpoint,
         registration_endpoint,
@@ -441,15 +458,23 @@ fn unusable(key: &str) -> String {
 }
 
 /// Whether an address of the metadata can be used as it is shown. A person reads it whole, so it
-/// is bounded and leads where it says, without `..`. A parameter Lumen sends itself must not be
-/// in its query already: a server may take the first of two (RFC 6749 section 3.1 forbids both).
+/// is bounded and its path is the one the host sees: no `..`, also not as `..;` (some servers drop
+/// what follows a `;`), and no escaped `/`, `\` or `%`. A parameter of an authorization request
+/// must not be in its query already. Lumen sends some of them itself, and a server may take the
+/// first of two (RFC 6749 section 3.1 forbids both). The others widen the token or skip the page
+/// that asks the person.
 fn is_usable_endpoint(url: &str) -> bool {
-    const OWN: [&str; 8] = [
+    const RESERVED: [&str; 13] = [
+        "audience",
+        "authorization_details",
+        "claims",
         "client_id",
+        "prompt",
         "redirect_uri",
         "request",
         "request_uri",
         "resource",
+        "response_mode",
         "response_type",
         "scope",
         "state",
@@ -457,19 +482,22 @@ fn is_usable_endpoint(url: &str) -> bool {
     let Some(place) = Place::of(url).filter(|_| url.len() <= MAX_ENDPOINT_BYTES) else {
         return false;
     };
+    let raw = place.path.to_ascii_lowercase();
     let path = decode_lossy(&place.path, false);
+    let hidden = ["%25", "%2f", "%5c"].iter().any(|code| raw.contains(code))
+        || path.split(['/', '\\']).any(|part| {
+            let name = part.split(';').next().unwrap_or_default();
+            name == "." || name == ".."
+        });
     let query = place.query.unwrap_or_default();
     let planted = query.split(['&', ';']).any(|pair| {
         let name = decode_lossy(pair.split('=').next().unwrap_or_default(), true);
         // `state[]` and `state` are one parameter to some servers.
         let name = name.split('[').next().unwrap_or_default();
         let name = name.trim().to_ascii_lowercase();
-        OWN.contains(&name.as_str()) || name.starts_with("code_challenge")
+        RESERVED.contains(&name.as_str()) || name.starts_with("code_challenge")
     });
-    !planted
-        && !path
-            .split(['/', '\\'])
-            .any(|part| part == "." || part == "..")
+    !hidden && !planted
 }
 
 /// Register a public PKCE client at `discovery.registration_endpoint` (RFC 7591).
@@ -707,6 +735,7 @@ pub fn finish(
         server: server_url.to_owned(),
         resource: session.discovery.resource.clone(),
         issuer: session.discovery.issuer.clone(),
+        host_vouches: Some(session.discovery.host_vouches),
         authorization_endpoint: session.discovery.authorization_endpoint.clone(),
         token_endpoint: session.discovery.token_endpoint.clone(),
         registration_endpoint: session
@@ -824,6 +853,7 @@ mod tests {
         let home = TestDir::new("tool-oauth-refresh");
         let record = ToolOAuthRecord {
             server: format!("{}/mcp", fake.url()),
+            issuer: fake.url(),
             client_id: "client-1".into(),
             token_endpoint: format!("{}/token", fake.url()),
             access_token: "access-1".into(),

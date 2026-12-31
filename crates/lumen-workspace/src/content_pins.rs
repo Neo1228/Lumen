@@ -464,17 +464,26 @@ impl ContentPins {
     }
 
     fn load(&self) -> Result<Store, String> {
+        self.load_seen().map(|(store, _)| store)
+    }
+
+    /// The store with the bytes it was made from.
+    fn load_seen(&self) -> Result<(Store, Option<Vec<u8>>), String> {
         let path = self.path();
         let file = match fs::File::open(&path) {
             Ok(file) => file,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Store::default()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((Store::default(), None));
+            }
             Err(err) => return Err(format!("{}: {err}", path.display())),
         };
         let mut text = String::new();
         file.take(MAX_STORE_BYTES)
             .read_to_string(&mut text)
             .map_err(|err| format!("{}: {err}", path.display()))?;
-        serde_json::from_str(&text).map_err(|err| format!("{}: {err}", path.display()))
+        serde_json::from_str(&text)
+            .map(|store| (store, Some(text.into_bytes())))
+            .map_err(|err| format!("{}: {err}", path.display()))
     }
 
     /// Read, change and (if something changed) atomically rewrite the store under its lock.
@@ -483,13 +492,17 @@ impl ContentPins {
         let _lock =
             lumen_core::fsutil::FileLock::acquire(&self.dir.join("content-pins.lock"), LOCK_WAIT)
                 .ok_or_else(|| "content-pins.json is locked by another process".to_owned())?;
-        let mut store = self.load()?;
+        let path = self.path();
+        let (mut store, seen) = self.load_seen()?;
+        let sound = lumen_common::guarded::agrees(&path, seen.as_deref());
         let (out, dirty) = change(&mut store);
         if dirty {
             let text = serde_json::to_string(&store).map_err(|err| err.to_string())?;
             // Lumen's own write, not one a running tool call made.
-            lumen_common::guarded::wrote(&self.path());
-            lumen_core::fsutil::write_private(&self.path(), text).map_err(|err| err.to_string())?;
+            lumen_common::guarded::write(&path, text.as_bytes(), sound, || {
+                lumen_core::fsutil::write_private(&path, &text)
+            })
+            .map_err(|err| err.to_string())?;
         }
         Ok(out)
     }
@@ -638,6 +651,19 @@ mod tests {
         // Going back to a version approved before asks nothing.
         skill(&dir, "echo one\n");
         assert_eq!(look(&pins, &path), Verdict::Approved);
+    }
+
+    #[test]
+    fn a_pin_hides_no_change_of_a_running_call() {
+        let dir = temp("hide");
+        let pins = ContentPins::new(dir.join("data"));
+        let mut count = 0;
+        lumen_common::testutil::assert_store_hides_no_change(&pins.path(), || {
+            count += 1;
+            let path = skill(&dir, &format!("echo {count}\n"));
+            let now = Snapshot::of_dir(&path).unwrap();
+            pins.approve(&skill_key(&path), &now, &path).unwrap();
+        });
     }
 
     #[test]

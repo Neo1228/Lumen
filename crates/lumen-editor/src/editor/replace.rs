@@ -30,13 +30,16 @@ pub(super) fn is_read_only(target: &Path) -> bool {
 /// Replace the content of `target` with `bytes`. `keep` says which buffer the old bytes belong
 /// to; without it no safety copy is made.
 pub(super) fn write(target: &Path, bytes: &[u8], keep: Option<&Kept>) -> Result<(), String> {
+    // The user's own save of what the editor shows: no tool call running meanwhile wrote it.
+    lumen_core::guarded::write(target, bytes, true, || put(target, bytes, keep))
+}
+
+fn put(target: &Path, bytes: &[u8], keep: Option<&Kept>) -> Result<(), String> {
     #[cfg(unix)]
     // Not `is_file`: the target was resolved, so a link here appeared since and must not be
     // written through. The rename below replaces the link itself.
     if std::fs::symlink_metadata(target).is_ok_and(|meta| meta.is_file()) {
-        in_place(target, bytes, keep)?;
-        lumen_core::guarded::wrote(target);
-        return Ok(());
+        return in_place(target, bytes, keep);
     }
     #[cfg(not(unix))]
     let _ = keep;
@@ -47,10 +50,7 @@ pub(super) fn write(target: &Path, bytes: &[u8], keep: Option<&Kept>) -> Result<
             Step::Write | Step::Flush => format!("could not write temp file: {err}"),
             Step::Rename => format!("could not replace file: {err}"),
         }
-    })?;
-    // The user's own save: a tool call running meanwhile did not write it.
-    lumen_core::guarded::wrote(target);
-    Ok(())
+    })
 }
 
 /// The user chose to overwrite a read-only file: allow the owner to write it for this one save.
