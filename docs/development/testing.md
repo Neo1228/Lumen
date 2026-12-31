@@ -206,28 +206,15 @@ Timing runs are ignored tests; run them in release with `-- --ignored --nocaptur
 
 Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (the tests, plus `linux-smoke` with the doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and `windows-tests` pass (profile `ci-windows`, 20 minute global timeout; the `fit_*` sweeps, which only report outside macOS, are skipped). It is not a required check. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.
 
-macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night all tests run on all three systems, whatever has passed before. The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Every night all tests run on all three systems. The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
 
 ### Keeping CI fast
 
 - **Documentation-only changes**, and changes to workflows other than `ci.yml`, skip the Rust jobs (`scripts/ci/changed-paths.sh`). A pull request is judged by its own changes since the merge base. Documents that a Rust test reads (`docs/reference/telemetry.md`, `docs/schemas/`) count as code. Add a path there when a test starts to read it.
 - **Compile once.** `.github/workflows/tests.yml` compiles the tests in one job and hands a nextest archive to the slices. Before, 14 slices compiled for themselves: about 115 of the 160 to 250 machine minutes of a run (December 2026). A slice that failed for a passing reason repeats with "Re-run failed jobs" and compiles nothing.
-- **Nothing passes twice.** `scripts/ci/test_plan.py` hashes the inputs of each crate: its files, those of the workspace crates it depends on, and what all share (lockfile, assets, test configuration). A crate that has passed on that system with the same hash is left out, so a fix pushed after a failed run tests the crates that failed and those the fix touches. A test whose inputs changed is never left out. The list of passed hashes is kept in the Actions cache; a pull request sees its own and the one of `main`.
-- **Unchanged crates are not compiled again.** `scripts/ci/workspace_cache.py` carries the build output of the
-  workspace crates (not the test executables) from the last run on `main`, beside a record of the content id
-  of every tracked file and folder. A file with the same content gets its recorded time, every other file the
-  present, so cargo's own checks decide what to compile whatever a commit's date says. The entry is keyed by
-  lock file, manifests, toolchain pin, cargo configuration and `tests.yml`. The nightly run restores nothing
-  and replaces the entry. A change to the script is proved by `scripts/ci/workspace_cache_test.py`.
-- **A passed tree is not tested again.** A pull request that passed uploads `passed-tree-<tree id>`. A push to
-  `main` with that tree compiles (to seed the caches) and runs no Linux or Windows test or smoke. It happens
-  when the branch was up to date with `main` at the merge. Lint jobs and the macOS tests still run. Only the
-  `ci.yml` run of the merged pull request's own head counts (`scripts/ci/tree_proof.sh`), that is the run the
-  merge itself trusted.
-- **Smoke jobs run when their inputs changed** (`scripts/ci/test_plan.py smoke`). Integration tests and
-  benchmarks are not inputs.
-- **A test that reads a file outside its crate** needs that file in the hash. `scripts/ci/test_plan.py check` (part of the `fmt` job and of `preflight.sh portability`) fails when it is not.
+- **Unchanged crates are not compiled again.** `scripts/ci/workspace_cache.py` carries the build output of the workspace crates (not the test executables) from the last run on `main`, beside a record of the content id of every tracked file and folder. A file with the same content gets its recorded time, every other file the present, so cargo's own checks decide what to compile whatever a commit's date says. The entry is keyed by lock file, manifests, toolchain pin, cargo configuration and `tests.yml`. Nightly runs restore nothing and replace the entry. A change to the script is proved by `scripts/ci/workspace_cache_test.py`.
+- **Slices are dealt out by time.** A slice first takes its share of the slow tests (`SLOW_TESTS` in `tests.yml`), then its share of the rest, so no slice draws most of the long ones.
+- **A pull request tests what it can change.** `scripts/ci/test_plan.py` takes the diff and picks the crates that have a changed file as an input: their own files, those of the workspace crates they depend on, and what all share (lockfile, assets, test configuration). No earlier result is remembered. Pushes to `main` and nightly runs test everything.
+- **A test that reads a file outside its crate** needs that file to be known as an input. `scripts/ci/test_plan.py check` (part of the `fmt` job and of `preflight.sh portability`) fails when it is not. It sees literal paths only, so do not build such a path at run time.
 - **Add a slice** when the slices take longer than the compile job. Change the `slices` list in `ci.yml` or `extended.yml`; the aggregate check keeps its name. The account runs at most 40 jobs at once, 5 of them on macOS.
-- **Caches** are written by `main` only; pull requests restore them. `.github/workflows/cache-cleanup.yml` deletes entries of closed pull requests, removed branches, older lock files and replaced copies of the workspace output
-  (`scripts/ci/cache_sweep.sh`; `DRY_RUN=1` lists them), also after every run on `main`, so the live entries
-  stay under the 10 GB repository limit.
+- **Caches** are written by `main` only; pull requests restore them. `.github/workflows/cache-cleanup.yml` deletes entries of closed pull requests, removed branches, older lock files and replaced copies of the workspace output (`scripts/ci/cache_sweep.sh`; `DRY_RUN=1` lists them), also after every run on `main`, so the live entries stay under the 10 GB repository limit.
