@@ -29,7 +29,7 @@ READS_EVERY_CRATE = {"lumen", "lumen-i18n", "lumen-state"}
 
 # Files outside the crates that no test reads. Everything else out there counts for every crate.
 INERT = re.compile(
-    r"^(changelog\.d/|website/|LICENSE|[^/]+\.md$|\.github/(?!workflows/tests\.yml)|\.gitignore$"
+    r"^(changelog\.d/|website/|LICENSE|[^/]+\.md$|\.github/(?!workflows/tests\.yml|actions/)|\.gitignore$"
     r"|scripts/(?!ci/(host_guard\.sh|test_plan\.py)$)"
     r"|tests/pixel-gate-"
     r"|docs/(?!schemas/|reference/telemetry\.md$|development/i18n-coverage\.md$))"

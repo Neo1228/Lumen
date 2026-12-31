@@ -218,7 +218,7 @@ macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.gith
 
 ### Flaky tests
 
-- **Before the merge.** The `stress` job repeats the tests a pull request adds or changes for three minutes on Linux and Windows, with half of the cores kept busy (`scripts/ci/stress_changed.py`). It does not find tests that a macro generates, or tests of which only a helper changed, and it repeats at most 200.
+- **Before the merge.** The `stress` job repeats the tests a pull request adds or changes for two minutes on Linux and Windows, with half of the cores kept busy (`scripts/ci/stress_changed.py`). It does not find tests that a macro generates, or tests of which only a helper changed, and it repeats at most 200.
 - **History.** `.github/workflows/ci-health.yml` runs once a day (`scripts/ci/ci_health.py`). Its job summary shows, by month, wall, compile and test time and the share of crates a pull request selected, and the tests that passed when repeated or failed on two or more branches in the last 30 days. The history is the `ci-trend` artifact; after 90 days without a run it starts again.
 - **Quarantine.** Fix first. A test that has to be retried for a while gets its own override in `.config/nextest.toml` with `# quarantine-owner:` and `# quarantine-until: YYYY-MM-DD` (at most 30 days ahead) above it; `scripts/ci/quarantine_check.py` in the `fmt` job fails without them and after the date. Retries for a whole profile are refused.
 
@@ -231,4 +231,5 @@ macOS tests run on pushes to `main`, joined by the `nextest-macos` check (`.gith
 - **A pull request tests what it can change.** `scripts/ci/test_plan.py` takes the diff and picks the crates that have a changed file as an input: their own files, those of the workspace crates they depend on, and what all share (lockfile, assets, test configuration). No earlier result is remembered. Pushes to `main` and nightly runs test everything.
 - **A test that reads a file outside its crate** needs that file to be known as an input. `scripts/ci/test_plan.py check` (part of the `fmt` job and of `preflight.sh portability`) fails when it is not. It sees literal paths only, so do not build such a path at run time.
 - **Add a slice** when the slices take longer than the compile job. Change the `slices` list in `ci.yml` or `extended.yml`; the aggregate check keeps its name. The account runs at most 40 jobs at once, 5 of them on macOS.
+- **System packages** of the Linux jobs come from `.github/actions/system-packages`, which keeps the package files in the cache. A new runner image downloads them once. Release builds download them each time.
 - **Caches** are written by `main` only; pull requests restore them. `.github/workflows/cache-cleanup.yml` deletes entries of closed pull requests, removed branches, older lock files and replaced copies (`scripts/ci/cache_sweep.sh`; `DRY_RUN=1` lists them), also after every run on `main`, so the live entries stay under the 10 GB repository limit.

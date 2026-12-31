@@ -21,7 +21,8 @@ class Affected(unittest.TestCase):
     def test_shared_and_unknown_files_reach_every_crate(self):
         for path in (
             "Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml",
-            ".config/nextest.toml", ".github/workflows/tests.yml", "assets/x.svg",
+            ".config/nextest.toml", ".github/workflows/tests.yml", ".github/actions/a/action.yml",
+            "assets/x.svg",
             "docs/schemas/s.json", "scripts/ci/host_guard.sh", "crates/removed/a.rs", "new/file",
         ):
             self.assertEqual(self.affected(path), EVERYTHING, path)

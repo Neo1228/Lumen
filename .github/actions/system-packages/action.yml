@@ -1,0 +1,56 @@
+name: Linux system packages
+description: >-
+  Installs the libraries Lumen links against. The package files come from the Actions cache, so a
+  slow Ubuntu mirror cannot hold up every job: one download once stood still for 203 s
+  (December 2026). Not for release builds, which take nothing from a cache.
+
+inputs:
+  packages:
+    description: The packages to install
+    default: >-
+      libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+      libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+
+runs:
+  using: composite
+  steps:
+    # The image version is part of the key: what is already installed decides what is missing.
+    - id: key
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        list="$(tr -s ' \n' ' ' <<<"$PACKAGES" | sha256sum | cut -c1-16)"
+        echo "key=apt-$ImageOS-$(uname -m)-${ImageVersion//./}-$list" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/system-packages
+        key: ${{ steps.key.outputs.key }}
+    - id: install
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+        CACHED: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        files=~/system-packages
+        if [ "$CACHED" = true ]; then
+          if sudo apt-get install -y --no-install-recommends --no-download "$files"/*.deb; then
+            exit 0
+          fi
+          echo "::warning::the cached packages did not install, downloading them"
+        fi
+        mkdir -p "$files/partial"
+        limits=(-o Acquire::http::Timeout=15 -o Acquire::Retries=5)
+        sudo apt-get "${limits[@]}" update
+        # shellcheck disable=SC2086
+        sudo apt-get "${limits[@]}" install -y --no-install-recommends \
+          -o Dir::Cache::archives="$files" -o APT::Keep-Downloaded-Packages=true $PACKAGES
+        sudo rm -rf "$files/partial" "$files/lock"
+        sudo chown -R "$USER" "$files"
+        echo "downloaded=true" >> "$GITHUB_OUTPUT"
+    - if: steps.install.outputs.downloaded == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/system-packages
+        key: ${{ steps.key.outputs.key }}
