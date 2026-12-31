@@ -149,6 +149,7 @@ pub fn orchestrate_main() -> i32 {
     if args.first().map(String::as_str) != Some("orchestrate") {
         args.insert(0, "orchestrate".to_owned());
     }
+    let _folders = lumen_common::scratch::ProcessFolders::hold();
     match cli::orchestrate::run_orchestrate(&args[1..], None) {
         Ok(code) => code,
         Err(err) => {

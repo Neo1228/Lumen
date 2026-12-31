@@ -154,7 +154,10 @@ fn main() {
     if let Some(code) = state::askpass_helper(&args) {
         std::process::exit(code);
     }
+    // Removes this process's temporary folders (command output, sandbox) however `main` ends.
+    let folders = lumen_core::scratch::ProcessFolders::hold();
     if let Some(code) = lumen_cli::dispatch(&args) {
+        drop(folders);
         std::process::exit(code);
     }
     #[cfg(windows)]
@@ -199,6 +202,8 @@ fn main() {
         lumen_core::proc::login_env::begin();
     }
     if !headless {
+        // Those of earlier processes that crashed or were killed.
+        std::thread::spawn(lumen_core::scratch::sweep);
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.
         // Off the launch path: registering spawns `reg` on Windows.
         std::thread::spawn(|| {

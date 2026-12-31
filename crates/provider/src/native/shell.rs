@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -196,7 +196,7 @@ pub(crate) fn active_readers() -> usize {
 
 /// Where this process saves the full output of long commands.
 fn saved_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("lumen-command-output-{}", std::process::id()))
+    lumen_common::scratch::Folder::CommandOutput.path()
 }
 
 /// `path` when it names a saved command output of this process.
@@ -346,18 +346,14 @@ pub fn run_shell_bounded(
 
 /// An empty per-process directory (mode 0700) that stands in for `$HOME` of model-run commands.
 fn scratch_home() -> PathBuf {
-    static HOME: OnceLock<PathBuf> = OnceLock::new();
-    HOME.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("lumen-command-home-{}", std::process::id()));
-        let _ = fs::create_dir_all(&dir);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-        }
-        dir
-    })
-    .clone()
+    let dir = lumen_common::scratch::Folder::CommandHome.path();
+    let _ = fs::create_dir_all(&dir);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
+    }
+    dir
 }
 
 fn run_command_bounded(

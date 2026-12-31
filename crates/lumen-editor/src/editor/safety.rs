@@ -58,6 +58,12 @@ impl Copy {
     pub(super) fn remove(self) {
         let _ = std::fs::remove_dir_all(&self.dir);
         drop(self.lock);
+        // Without a data folder the copies go to a temporary one, which is not left behind empty.
+        if ROOT.get().is_none()
+            && let Some(top) = self.dir.parent()
+        {
+            let _ = std::fs::remove_dir(top);
+        }
     }
 }
 

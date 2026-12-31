@@ -169,7 +169,7 @@ fn hidden(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
 }
 
 fn scratch_tmp() -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join(format!("lumen-sandbox-{}", std::process::id()));
+    let dir = crate::scratch::Folder::Sandbox.path();
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

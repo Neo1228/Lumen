@@ -146,7 +146,7 @@ pub fn confine(program: &OsStr, args: &[OsString], policy: &Policy) -> Result<Co
 /// most its own.
 #[must_use]
 pub fn secret_root() -> PathBuf {
-    std::env::temp_dir().join(format!("lumen-secret-{}", std::process::id()))
+    crate::scratch::Folder::Secret.path()
 }
 
 /// The message for a command that is refused because the sandbox cannot be enforced.
