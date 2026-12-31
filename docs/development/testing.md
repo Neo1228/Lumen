@@ -27,7 +27,7 @@ cargo test --doc --workspace
 
 ## Preflight
 
-`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names). Before the long steps it runs `scripts/ci/prune_build.sh`, which drops incremental caches and older build hash folders; the test step stops when less than 30 GB are free, and the tests run under a temp root it removes afterwards. `scripts/clean_artifacts.sh` lists, and with `--apply` removes, the build folders of all worktrees that nothing uses. `scripts/ci/ui_guards.sh --clean-temp` removes Chrome code-signing clones older than 30 minutes.
+`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names). Before the long steps it runs `scripts/ci/prune_build.sh`, which drops incremental caches and older build hash folders; the test step stops when less than 30 GB are free, and the tests run under a temp root it removes afterwards. `scripts/clean_artifacts.sh` lists, and with `--apply` removes, the build folders of all worktrees that nothing uses.
 
 | Step | Stands in for |
 | --- | --- |
