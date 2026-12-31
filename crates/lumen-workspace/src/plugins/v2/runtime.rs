@@ -11,6 +11,7 @@ use super::process::{PluginProcess, REQUEST_TIMEOUT, SpawnSpec};
 use super::profile::Profile;
 use super::registry::{PluginV2, active};
 use crate::plugins::Plugin;
+use crate::plugins::content::{Allowed, Copy};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -53,10 +54,38 @@ struct Slot {
     plugin: PluginV2,
     ctx: Arc<HostContext>,
     process: Option<Arc<PluginProcess>>,
+    /// A plugin that judges tool calls runs from a checked copy of what the user allowed.
+    judged: Option<Allowed>,
+    /// Dropped after the process that runs from it.
+    copy: Option<Copy>,
+    /// The last start failed because the plugin let the time pass.
+    late: bool,
+    /// The last start failed because the files are not what the user allowed.
+    changed: bool,
     starts: VecDeque<Instant>,
     state: RunState,
     last_error: Option<String>,
     total_restarts: usize,
+}
+
+/// Why a question got no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NoAnswer {
+    pub(crate) why: String,
+    /// The plugin let the time pass.
+    pub(crate) late: bool,
+    /// The files are not what the user allowed.
+    pub(crate) changed: bool,
+}
+
+impl NoAnswer {
+    fn failed(why: impl Into<String>) -> Self {
+        Self {
+            why: why.into(),
+            late: false,
+            changed: false,
+        }
+    }
 }
 
 pub struct PluginRuntime {
@@ -189,6 +218,10 @@ impl PluginRuntime {
                     plugin: v2.clone(),
                     ctx,
                     process: None,
+                    judged: v2.manifest.judges_calls().map(|_| Allowed::of(plugin)),
+                    copy: None,
+                    late: false,
+                    changed: false,
                     starts: VecDeque::new(),
                     state: RunState::Idle,
                     last_error: None,
@@ -199,13 +232,14 @@ impl PluginRuntime {
         eager
     }
 
-    fn spawn_spec(plugin: &PluginV2, data_dir: &Path) -> Result<SpawnSpec, String> {
+    /// `folder` is where the plugin runs from: its own folder or a copy of it.
+    fn spawn_spec(plugin: &PluginV2, folder: &Path, data_dir: &Path) -> Result<SpawnSpec, String> {
         let main = plugin
             .manifest
             .main
             .as_ref()
             .ok_or("the plugin has no main")?;
-        let dir = lumen_common::paths::canonicalize(&plugin.dir)
+        let dir = lumen_common::paths::canonicalize(folder)
             .map_err(|err| format!("plugin folder: {err}"))?;
         let program = if main.program.starts_with("./") {
             let path = lumen_common::paths::canonicalize(dir.join(&main.program))
@@ -263,8 +297,14 @@ impl PluginRuntime {
         if slot.process.take().is_some() {
             slot.total_restarts += 1;
         }
+        if let Err(err) = Self::take_copy(slot) {
+            slot.last_error = Some(err);
+            return false;
+        }
         slot.starts.push_back(now);
-        let started = Self::spawn_spec(&slot.plugin, &slot.data_dir).and_then(|spec| {
+        let mut allowed_time = limit;
+        let folder = slot.ctx.dir();
+        let started = Self::spawn_spec(&slot.plugin, &folder, &slot.data_dir).and_then(|spec| {
             #[cfg(test)]
             let spec = match TEST_SPEC
                 .with(|hook| hook.borrow().as_ref().map(|apply| apply(spec.clone())))
@@ -276,6 +316,7 @@ impl PluginRuntime {
                 init_timeout: spec.init_timeout.min(limit),
                 ..spec
             };
+            allowed_time = spec.init_timeout;
             PluginProcess::start_unless(&spec, Arc::clone(&slot.ctx), cancel)
         });
         match started {
@@ -286,6 +327,7 @@ impl PluginRuntime {
                 true
             }
             Err(err) => {
+                slot.late = now.elapsed() >= allowed_time;
                 if slot.starts.len() >= MAX_RESTARTS {
                     slot.state = RunState::Failed;
                     slot.last_error = Some(format!(
@@ -297,6 +339,27 @@ impl PluginRuntime {
                 false
             }
         }
+    }
+
+    /// Before every start of a plugin that judges tool calls: a new copy of the files the user
+    /// allowed. Fails when they are not what is there now.
+    fn take_copy(slot: &mut Slot) -> Result<(), String> {
+        slot.late = false;
+        let Some(judged) = &slot.judged else {
+            return Ok(());
+        };
+        slot.changed = true;
+        let copy = judged.copy()?;
+        slot.changed = false;
+        let mut dir = slot
+            .ctx
+            .copy_dir
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *dir = Some(copy.dir().to_path_buf());
+        drop(dir);
+        slot.copy = Some(copy);
+        Ok(())
     }
 
     /// Run a contributed command that has no declarative action.
@@ -359,28 +422,36 @@ impl PluginRuntime {
         payload: &Value,
         limit: Duration,
         cancel: &AtomicBool,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, NoAnswer> {
         let until = Instant::now() + limit;
         let left = || until.saturating_duration_since(Instant::now());
         let process = {
             let mut slots = self.slots();
             let slot = slots
                 .get_mut(id)
-                .ok_or("it is not running or not enabled")?;
+                .ok_or_else(|| NoAnswer::failed("it is not running or not enabled"))?;
             if !Self::ensure_running_unless(slot, left(), cancel) {
-                return Err(slot
-                    .last_error
-                    .clone()
-                    .unwrap_or_else(|| "it could not be started".into()));
+                let why = slot.last_error.clone();
+                return Err(NoAnswer {
+                    late: slot.late,
+                    changed: slot.changed,
+                    ..NoAnswer::failed(why.unwrap_or_else(|| "it could not be started".into()))
+                });
             }
-            slot.process.clone().ok_or("it is not running")?
+            slot.process
+                .clone()
+                .ok_or_else(|| NoAnswer::failed("it is not running"))?
         };
         let params = json!({"event": event, "payload": payload});
         let answer = process.request_unless("hook", &params, left(), cancel);
-        if answer.is_err() && left().is_zero() {
+        let late = answer.is_err() && left().is_zero();
+        if late {
             process.kill();
         }
-        answer.map_err(|err| err.message)
+        answer.map_err(|err| NoAnswer {
+            late,
+            ..NoAnswer::failed(err.message)
+        })
     }
 
     /// Bring a failed plugin back (the "reload" action).

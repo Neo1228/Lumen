@@ -216,6 +216,8 @@ pub struct HostContext {
     pub plugin_id: String,
     pub manifest: Arc<ManifestV2>,
     pub plugin_dir: PathBuf,
+    /// The checked copy the process runs from, instead of `plugin_dir`.
+    pub(super) copy_dir: Mutex<Option<PathBuf>>,
     pub workspace: Option<PathBuf>,
     pub store: PluginStore,
     pub granted: Vec<Capability>,
@@ -258,6 +260,7 @@ impl HostContext {
             audit: Audit::new(&data_dir.join("plugins")),
             manifest,
             plugin_dir,
+            copy_dir: Mutex::default(),
             workspace,
             granted,
             bridge,
@@ -266,6 +269,14 @@ impl HostContext {
             subscriptions: Mutex::new(BTreeSet::new()),
             limiter: Mutex::new(Limiter::default()),
         }
+    }
+
+    /// The plugin's folder as its process and the host methods see it.
+    pub(super) fn dir(&self) -> PathBuf {
+        let copy = self.copy_dir.lock();
+        copy.unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .unwrap_or_else(|| self.plugin_dir.clone())
     }
 
     pub(super) fn granted_cap(&self, kind: CapabilityKind) -> Option<&Capability> {

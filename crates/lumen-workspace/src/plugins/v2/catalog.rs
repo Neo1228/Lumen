@@ -613,6 +613,7 @@ pub fn install_entry(
         expect_id: Some(entry.id.clone()),
         expect_version: Some(entry.version.clone()),
         catalog: Some(catalog.provenance_label()),
+        ..InstallOptions::default()
     };
     match &entry.source {
         EntrySource::Bundled { files } => {

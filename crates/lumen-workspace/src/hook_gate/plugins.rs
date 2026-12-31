@@ -4,79 +4,52 @@
 //!
 //! The consent record says that the user let a plugin judge calls. While it does, a plugin that
 //! changed, disappeared or cannot be read counts as one that gives no answer, so its `onError`
-//! decides. Turning the plugin off or withdrawing the consent ends that.
+//! decides. Turning the plugin off or withdrawing the consent ends that. While the record itself
+//! cannot be read, every call is refused.
 //!
-//! The plugin runs as a copy of its own, in the same sandbox and with the same grants as in the
-//! app, from the first call of a turn to the end of it.
+//! The plugin runs as a copy of its own, made of the files the user allowed, in the same sandbox
+//! and with the same grants as in the app, from the first call of a turn to the end of it.
 
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::notices::{Cause, Unanswered, clean, note};
 use super::parse::TOOL_HOOK_TIMEOUT;
 use super::{GateCall, PRE_TOOL_EVENT, checkout::main_checkout};
-use crate::plugins::Plugin;
-use crate::plugins::discover::{plugins_of_data_dir, plugins_of_repo};
-use crate::plugins::v2::consent::{self, Judge};
+use crate::plugins::discover::{folder_at, plugin_at};
+use crate::plugins::v2::consent;
 use crate::plugins::v2::contrib::OnError;
 use crate::plugins::v2::runtime::PluginRuntime;
 use crate::plugins::v2::standalone;
-
-/// Longest reason of a plugin that is shown, in characters.
-const MAX_REASON_CHARS: usize = 1_000;
-/// Notes kept until someone reads them.
-const MAX_NOTES: usize = 16;
-
-/// A plugin that gave no usable answer, whose `onError` let the call go on.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Unanswered {
-    pub plugin: String,
-    pub reason: String,
-}
-
-static NOTES: Mutex<VecDeque<Unanswered>> = Mutex::new(VecDeque::new());
-
-/// Take what was noted since the last call, oldest first.
-#[must_use]
-pub fn take_unanswered() -> Vec<Unanswered> {
-    let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
-    notes.drain(..).collect()
-}
-
-fn note(unanswered: Unanswered) {
-    {
-        let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
-        if notes.back() == Some(&unanswered) {
-            return;
-        }
-        if notes.len() >= MAX_NOTES {
-            notes.pop_front();
-        }
-        notes.push_back(unanswered);
-    }
-    lumen_core::jobs::notify_completion();
-}
+use crate::plugins::{Origin, Plugin, PluginKey};
 
 /// One plugin that judges the calls of a turn.
 #[derive(Debug)]
 pub(crate) struct PluginGate {
-    /// The folder whose calls it judges; `None` for every call.
-    pub(crate) folder: Option<PathBuf>,
-    id: String,
+    /// The folders of the turn whose calls it judges; `None` for every call.
+    pub(crate) folders: Option<Vec<PathBuf>>,
+    key: PluginKey,
+    /// How the user names it in a command.
+    name: String,
     on_error: OnError,
     limit: Duration,
+    data_dir: PathBuf,
+    /// Where its files are, or would be.
+    files: Option<PathBuf>,
     asked: Asked,
+    /// Set once it let the time pass: it is not asked again in this turn.
+    late: OnceLock<String>,
 }
 
 #[derive(Debug)]
 enum Asked {
     Plugin(Box<Lazy>),
     /// Why the plugin the user allowed cannot be asked.
-    Unusable(String),
+    Unusable(Cause, String),
 }
 
 /// A plugin whose process starts with the first question.
@@ -101,73 +74,116 @@ impl Lazy {
 }
 
 /// The plugins that judge the calls of a turn working in `roots`.
-pub(crate) fn load(data_dir: &Path, roots: &[PathBuf]) -> Vec<PluginGate> {
+///
+/// # Errors
+/// The record of the plugins that may judge cannot be read: no call may run.
+pub(crate) fn load(data_dir: &Path, roots: &[PathBuf]) -> Result<Vec<PluginGate>, String> {
     if lumen_common::safe_mode::active() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
+    let records = consent::load(data_dir).map_err(|damaged| damaged.to_string())?;
     let mut gates = Vec::new();
-    for (id, record) in consent::load(data_dir) {
-        let Some(judge) = record.judge else { continue };
-        if !crate::plugins::is_enabled(data_dir, &id) {
+    for (key, record) in &records {
+        let Some(judge) = &record.judge else { continue };
+        if !crate::plugins::is_enabled(data_dir, key) {
             continue;
         }
-        let Some(folder) = folder_of(&judge, roots) else {
-            continue;
+        let (folders, repo) = match &key.origin {
+            Origin::Repo(_) => match folders_of(key, roots) {
+                Some((folders, repo)) => (Some(folders), repo),
+                None => continue,
+            },
+            _ => (None, PathBuf::new()),
         };
-        let (found, skipped) = match &judge.repo {
-            Some(repo) => plugins_of_repo(repo, data_dir),
-            None => plugins_of_data_dir(data_dir),
+        let shared = records
+            .keys()
+            .any(|other| other.id == key.id && other != key)
+            || (folders.is_none()
+                && roots.iter().any(|root| {
+                    lumen_core::paths::workspace_file(root, "plugins")
+                        .join(&key.id)
+                        .exists()
+                }));
+        let here = folders.is_none() || roots.first().is_some_and(|root| key.is_of(root));
+        let name = if here && !shared {
+            key.id.clone()
+        } else {
+            key.to_string()
         };
-        let asked = usable(&id, found, &skipped).map_or_else(Asked::Unusable, |plugin| {
-            Asked::Plugin(Box::new(Lazy {
+        let (found, skipped) = plugin_at(key, &repo, data_dir);
+        let workspace = folders.as_deref().unwrap_or(roots).first().cloned();
+        let asked = match usable(&name, found, &skipped) {
+            Ok(plugin) => Asked::Plugin(Box::new(Lazy {
                 plugin,
                 data_dir: data_dir.to_path_buf(),
-                workspace: folder.clone().or_else(|| roots.first().cloned()),
+                workspace,
                 runtime: OnceLock::new(),
-            }))
-        });
+            })),
+            Err((cause, why)) => Asked::Unusable(cause, why),
+        };
         gates.push(PluginGate {
-            folder,
-            id,
+            folders,
+            files: folder_at(key, &repo, data_dir),
+            key: key.clone(),
+            name,
             on_error: judge.on_error,
             limit: TOOL_HOOK_TIMEOUT,
+            data_dir: data_dir.to_path_buf(),
             asked,
+            late: OnceLock::new(),
         });
     }
-    gates
+    Ok(gates)
 }
 
-/// The folder of the turn the plugin was allowed for: outer `None` when it is none of them, inner
-/// `None` for a plugin of the data folder. A linked worktree keeps the plugins of its repository.
-#[expect(
-    clippy::option_option,
-    reason = "not here, everywhere and one folder are three answers"
-)]
-fn folder_of(judge: &Judge, roots: &[PathBuf]) -> Option<Option<PathBuf>> {
-    let Some(repo) = &judge.repo else {
-        return Some(None);
-    };
-    roots
-        .iter()
-        .find(|root| *root == repo || main_checkout(root).as_ref() == Some(repo))
-        .map(|root| Some(root.clone()))
-}
-
-/// The plugin `id` as the user allowed it, or why it cannot be asked.
-fn usable(id: &str, found: Vec<Plugin>, skipped: &[(String, String)]) -> Result<Plugin, String> {
-    let lift = format!("`/plugins untrust {id}` ends its say");
-    if let Some((_, reason)) = skipped.iter().find(|(skipped, _)| skipped == id) {
-        return Err(format!("it cannot be read ({reason}); {lift}"));
+/// The folders of the turn that a repository's plugin was allowed for, and the repository; `None`
+/// when it is none of them. A linked worktree keeps the plugins of its repository.
+fn folders_of(key: &PluginKey, roots: &[PathBuf]) -> Option<(Vec<PathBuf>, PathBuf)> {
+    let mut repo = None;
+    let mut folders = Vec::new();
+    for root in roots {
+        let own = key.is_of(root).then(|| root.clone());
+        let Some(of) = own.or_else(|| main_checkout(root).filter(|main| key.is_of(main))) else {
+            continue;
+        };
+        repo.get_or_insert(of);
+        folders.push(root.clone());
     }
-    let Some(plugin) = found.into_iter().find(|plugin| plugin.id == id) else {
-        return Err(format!("its folder is gone; {lift}"));
+    Some((folders, repo?))
+}
+
+/// The plugin `name` as the user allowed it, or why it cannot be asked.
+fn usable(
+    name: &str,
+    found: Vec<Plugin>,
+    skipped: &[(String, String)],
+) -> Result<Plugin, (Cause, String)> {
+    let lift = format!("`/plugins untrust {name}` ends its say");
+    if let Some((_, reason)) = skipped.first() {
+        let why = format!("it cannot be read ({reason}); {lift}");
+        return Err((Cause::Unreadable, why));
+    }
+    let Some(plugin) = found.into_iter().next() else {
+        return Err((Cause::Missing, format!("its folder is gone; {lift}")));
     };
     if plugin.trusted {
         Ok(plugin)
     } else {
-        Err(format!(
-            "it changed since you allowed it; review it with `/plugins trust {id}`, or {lift}"
+        Err((
+            Cause::Changed,
+            changed("it changed since you allowed it", name),
         ))
+    }
+}
+
+/// What to do about files that are not what the user allowed. A plugin that is not listed in the
+/// folder of the turn has a longer name and is reviewed elsewhere.
+fn changed(why: &str, name: &str) -> String {
+    let lift = format!("`/plugins untrust {name}` ends its say");
+    if name.contains(':') {
+        format!("{why}; {lift}")
+    } else {
+        format!("{why}; review it with `/plugins trust {name}`, or {lift}")
     }
 }
 
@@ -177,23 +193,15 @@ enum Answer {
 }
 
 fn answer(value: &Value) -> Result<Answer, String> {
-    let reason = || {
-        let text: String = value
-            .get("reason")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .take(MAX_REASON_CHARS)
-            .collect();
-        match text.trim() {
-            "" => "no reason given".to_owned(),
-            text => text.to_owned(),
-        }
-    };
     match value.get("decision").and_then(Value::as_str) {
         Some("pass") => Ok(Answer::Pass),
-        Some("refuse") => Ok(Answer::Refuse(reason())),
+        Some("refuse") => Ok(Answer::Refuse(
+            value
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        )),
         _ => Err("its answer is neither \"refuse\" nor \"pass\"".to_owned()),
     }
 }
@@ -203,43 +211,88 @@ impl PluginGate {
         self.limit
     }
 
-    fn ask(&self, payload: &Value, cancel: &AtomicBool) -> Result<Answer, String> {
-        match &self.asked {
-            Asked::Unusable(why) => Err(why.clone()),
-            Asked::Plugin(lazy) => lazy
-                .runtime()
-                .ask_hook(&self.id, PRE_TOOL_EVENT, payload, self.limit, cancel)
-                .and_then(|value| answer(&value)),
+    /// The folder that holds what the plugin does.
+    pub(crate) fn files(&self) -> Option<&Path> {
+        self.files.as_deref()
+    }
+
+    /// What the plugin says until `until`. Every text that comes from it is cleaned and cut here,
+    /// those of errors too.
+    fn ask(
+        &self,
+        payload: &Value,
+        until: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<Answer, (Cause, String)> {
+        let lazy = match &self.asked {
+            Asked::Unusable(cause, why) => return Err((*cause, why.clone())),
+            Asked::Plugin(lazy) => lazy,
+        };
+        if let Some(why) = self.late.get() {
+            return Err((Cause::Late, why.clone()));
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        let said = lazy
+            .runtime()
+            .ask_hook(&self.key.id, PRE_TOOL_EVENT, payload, left, cancel);
+        match said {
+            Ok(value) => match answer(&value) {
+                Ok(Answer::Refuse(reason)) => Ok(Answer::Refuse(match clean(&reason).as_str() {
+                    "" => "no reason given".to_owned(),
+                    text => text.to_owned(),
+                })),
+                Ok(pass) => Ok(pass),
+                Err(why) => Err((Cause::Failed, why)),
+            },
+            Err(none) if none.late => {
+                let why = format!(
+                    "{} (it had {} s and is not asked again in this turn)",
+                    clean(&none.why),
+                    self.limit.as_secs()
+                );
+                Err((Cause::Late, self.late.get_or_init(|| why).clone()))
+            }
+            Err(none) if none.changed => {
+                Err((Cause::Changed, changed(&clean(&none.why), &self.name)))
+            }
+            Err(none) => Err((Cause::Failed, clean(&none.why))),
         }
     }
 
-    /// Why the plugin keeps `call`, which runs in `dir`, from running; `None` lets it go on.
+    /// Why the plugin keeps `call`, which runs in `dir`, from running; `None` lets it go on. It has
+    /// until `until` to say so.
     pub(crate) fn refuses(
         &self,
         call: GateCall<'_>,
         dir: &Path,
+        until: Instant,
         cancel: &AtomicBool,
     ) -> Option<String> {
         let payload = super::run::pre_tool_payload(call, dir);
-        let answer = self.ask(&payload, cancel);
+        let answer = self.ask(&payload, until, cancel);
         if cancel.load(Ordering::SeqCst) {
             return Some("stopped while a hook was running".to_owned());
         }
-        let id = &self.id;
+        let name = &self.name;
         match (answer, self.on_error) {
             (Ok(Answer::Pass), _) => None,
             (Ok(Answer::Refuse(reason)), _) => Some(format!(
-                "denied by hook `{PRE_TOOL_EVENT}` of plugin `{id}`: {reason}"
+                "denied by hook `{PRE_TOOL_EVENT}` of plugin `{name}`: {reason}"
             )),
-            (Err(why), OnError::Deny) => Some(format!(
-                "hook `{PRE_TOOL_EVENT}` of plugin `{id}` gave no answer: {why}. Its manifest \
+            (Err((_, why)), OnError::Deny) => Some(format!(
+                "hook `{PRE_TOOL_EVENT}` of plugin `{name}` gave no answer: {why}. Its manifest \
                  says to refuse the call then (\"onError\": \"deny\")"
             )),
-            (Err(reason), OnError::Pass) => {
-                note(Unanswered {
-                    plugin: id.clone(),
-                    reason,
-                });
+            (Err((cause, reason)), OnError::Pass) => {
+                let plugin = name.clone();
+                note(
+                    &self.data_dir,
+                    Unanswered {
+                        plugin,
+                        cause,
+                        reason,
+                    },
+                );
                 None
             }
         }

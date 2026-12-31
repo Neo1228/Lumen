@@ -4,7 +4,7 @@
 use super::manifest::{Format, ManifestV2, parse_text};
 use super::profile::Profile;
 use super::zip;
-use crate::plugins::discover::installed_content_hash;
+use crate::plugins::content::installed_content_hash;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};

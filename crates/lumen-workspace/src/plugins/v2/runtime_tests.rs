@@ -5,7 +5,7 @@ use super::consent;
 use super::fakeplugin::spec;
 #[cfg(unix)]
 use super::runtime::{PluginRuntime, RunState, TEST_SPEC};
-use crate::plugins::{Plugin, discover, resolve_alias, set_enabled};
+use crate::plugins::{Plugin, PluginKey, discover, resolve_alias, set_enabled};
 use lumen_common::testutil::TestDir;
 use serde_json::json;
 use std::fs;
@@ -64,7 +64,7 @@ fn v2_plugins_need_consent_before_anything_is_contributed() {
     let plugins = discover(&cwd, &data);
     assert!(plugins[0].trusted && !plugins[0].changed);
     assert_eq!(resolve_alias(&plugins, "/hello"), Some("/help".to_owned()));
-    assert!(set_enabled(&data, "fake-one", false).is_ok());
+    assert!(set_enabled(&data, &PluginKey::data("fake-one"), false).is_ok());
     assert_eq!(resolve_alias(&discover(&cwd, &data), "/hello"), None);
 }
 

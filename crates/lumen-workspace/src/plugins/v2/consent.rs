@@ -9,14 +9,18 @@ use super::contrib::OnError;
 use super::manifest::ManifestV2;
 use super::profile::Profile;
 use crate::plugins::Plugin;
+use crate::plugins::key::{self, Origin, PluginKey};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const FILE: &str = "plugin-consent.json";
+/// The record, in two copies so that one damaged file forgets nothing.
+pub const FILE: &str = "plugin-consent.json";
+pub const BACKUP: &str = "plugin-consent.backup.json";
 const LOCK_FILE: &str = "plugin-consent.lock";
 const MAX_BYTES: u64 = 512 * 1024;
 
@@ -34,25 +38,18 @@ pub struct Record {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Judge {
     pub on_error: OnError,
-    /// The repository a repository plugin was allowed in; `None` for a plugin of the data folder.
-    pub repo: Option<PathBuf>,
 }
 
 impl Judge {
-    fn from_json(value: &Value) -> Option<Self> {
-        Some(Self {
-            // A value that cannot be read is the stricter one.
-            on_error: value
-                .get("on_error")?
-                .as_str()
-                .and_then(OnError::parse)
-                .unwrap_or(OnError::Deny),
-            repo: value.get("repo").and_then(Value::as_str).map(PathBuf::from),
-        })
-    }
-
-    fn to_json(&self) -> Value {
-        json!({"on_error": self.on_error.name(), "repo": self.repo})
+    fn from_json(value: &Value) -> Self {
+        // A value that cannot be read is the stricter one.
+        let on_error = value
+            .get("on_error")
+            .and_then(Value::as_str)
+            .and_then(OnError::parse);
+        Self {
+            on_error: on_error.unwrap_or(OnError::Deny),
+        }
     }
 }
 
@@ -81,69 +78,163 @@ impl ConsentState {
     }
 }
 
-pub fn load(data_dir: &Path) -> BTreeMap<String, Record> {
-    let path = data_dir.join(FILE);
-    let Ok(file) = fs::File::open(&path) else {
-        return BTreeMap::new();
+pub type Records = BTreeMap<PluginKey, Record>;
+
+/// The record exists and neither copy can be read, so nobody can say which plugins may stop a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Damaged;
+
+impl fmt::Display for Damaged {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the record of what you allowed your plugins ({FILE}) cannot be read; `/plugins untrust \
+             all` clears it, and every plugin asks again"
+        )
+    }
+}
+
+fn record_from(entry: &Map<String, Value>) -> Option<Record> {
+    let text = |name: &str| Some(entry.get(name)?.as_str()?.to_owned());
+    let granted = entry.get("granted")?.as_array()?;
+    Some(Record {
+        content_hash: text("content_hash")?,
+        fingerprint: text("fingerprint")?,
+        granted: granted
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect(),
+        judge: entry.get("stops_tool_calls").map(Judge::from_json),
+        at: entry.get("at").and_then(Value::as_u64).unwrap_or(0),
+    })
+}
+
+/// Where a plugin with a record from before origins were kept comes from. Only one that judges
+/// calls has to be found without its folder at hand; any other is known by its content.
+fn origin_of_old(data_dir: &Path, id: &str, entry: &Map<String, Value>) -> Origin {
+    let Some(judge) = entry.get("stops_tool_calls") else {
+        return Origin::Unknown;
+    };
+    if let Some(repo) = judge.get("repo").and_then(Value::as_str) {
+        return Origin::Repo(PathBuf::from(repo));
+    }
+    let listed = |path: &String| Path::new(path).file_name().is_some_and(|name| name == id);
+    if !data_dir.join("plugins").join(id).exists()
+        && crate::plugins::load_dev_paths(data_dir).iter().any(listed)
+    {
+        Origin::Dev
+    } else {
+        Origin::Data
+    }
+}
+
+/// One copy of the record; `Ok(None)` when it was never written.
+fn read_copy(data_dir: &Path, name: &str) -> Result<Option<Records>, Damaged> {
+    let file = match fs::File::open(data_dir.join(name)) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(Damaged),
     };
     let mut raw = String::new();
     if file.take(MAX_BYTES + 1).read_to_string(&mut raw).is_err() || raw.len() as u64 > MAX_BYTES {
-        return BTreeMap::new();
+        return Err(Damaged);
     }
-    let Ok(Value::Object(object)) = serde_json::from_str::<Value>(&raw) else {
-        lumen_core::fsutil::preserve_corrupt(&path);
-        return BTreeMap::new();
-    };
-    object
-        .into_iter()
-        .filter_map(|(id, entry)| {
-            let granted = entry
-                .get("granted")?
-                .as_array()?
-                .iter()
-                .filter_map(|item| item.as_str().map(str::to_owned))
-                .collect();
-            Some((
-                id,
-                Record {
-                    content_hash: entry.get("content_hash")?.as_str()?.to_owned(),
-                    fingerprint: entry.get("fingerprint")?.as_str()?.to_owned(),
-                    granted,
-                    judge: entry.get("stops_tool_calls").and_then(Judge::from_json),
-                    at: entry.get("at").and_then(Value::as_u64).unwrap_or(0),
-                },
-            ))
-        })
-        .collect()
+    let value = serde_json::from_str(&raw).map_err(|_| Damaged)?;
+    let mut records = Records::new();
+    // One entry that cannot be read may be the one that stops calls.
+    for (key, entry) in key::entries(value).ok_or(Damaged)? {
+        let mut key = key.ok_or(Damaged)?;
+        if key.origin == Origin::Unknown {
+            key.origin = origin_of_old(data_dir, &key.id, &entry);
+        }
+        records.insert(key, record_from(&entry).ok_or(Damaged)?);
+    }
+    Ok(Some(records))
 }
 
-fn save(data_dir: &Path, records: &BTreeMap<String, Record>) -> Result<(), String> {
-    let mut object = Map::new();
-    for (id, record) in records {
+/// What the user allowed, from the first copy that can be read.
+///
+/// # Errors
+/// A record exists and no copy of it can be read.
+pub fn load(data_dir: &Path) -> Result<Records, Damaged> {
+    let first = read_copy(data_dir, FILE);
+    if let Ok(Some(records)) = first {
+        return Ok(records);
+    }
+    match (first, read_copy(data_dir, BACKUP)) {
+        (_, Ok(Some(records))) => Ok(records),
+        (Ok(None), Ok(None)) => Ok(Records::new()),
+        _ => Err(Damaged),
+    }
+}
+
+/// The record of the plugin `key` whose content is `content_hash`. One that does not tell its
+/// origin counts for the content it was given to.
+pub(crate) fn record_of<'a>(
+    records: &'a Records,
+    key: &PluginKey,
+    content_hash: &str,
+) -> Option<&'a Record> {
+    let old = || {
+        records
+            .get(&key.unknown())
+            .filter(|record| record.content_hash == content_hash)
+    };
+    records.get(key).or_else(old)
+}
+
+/// Whether the user let the plugin `key` judge tool calls. A record that cannot be read may say so.
+#[must_use]
+pub fn may_judge(data_dir: &Path, key: &PluginKey) -> bool {
+    load(data_dir).map_or(true, |records| {
+        records
+            .get(key)
+            .is_some_and(|record| record.judge.is_some())
+    })
+}
+
+fn save(data_dir: &Path, records: &Records) -> Result<(), String> {
+    let entries = records.iter().map(|(key, record)| {
         let mut entry = json!({"content_hash": record.content_hash, "fingerprint": record.fingerprint, "granted": record.granted, "at": record.at});
         if let Some(judge) = &record.judge {
-            entry["stops_tool_calls"] = judge.to_json();
+            entry["stops_tool_calls"] = json!({"on_error": judge.on_error.name()});
         }
-        object.insert(id.clone(), entry);
-    }
-    let body = serde_json::to_string_pretty(&Value::Object(object))
+        (key, entry)
+    });
+    let body = serde_json::to_string_pretty(&key::file(entries))
         .map_err(|err| format!("encode consent: {err}"))?;
-    let path = data_dir.join(FILE);
-    lumen_common::guarded::wrote(&path);
-    lumen_core::fsutil::write_private(&path, body).map_err(|err| format!("write consent: {err}"))
+    for name in [FILE, BACKUP] {
+        let path = data_dir.join(name);
+        // A copy that cannot be read is kept aside before it is replaced.
+        if read_copy(data_dir, name).is_err() {
+            lumen_core::fsutil::preserve_corrupt(&path);
+        }
+        lumen_common::guarded::wrote(&path);
+        lumen_core::fsutil::write_private(&path, &body)
+            .map_err(|err| format!("write consent: {err}"))?;
+    }
+    Ok(())
 }
 
-fn update(
-    data_dir: &Path,
-    apply: impl FnOnce(&mut BTreeMap<String, Record>),
-) -> Result<(), String> {
+fn locked<T>(data_dir: &Path, apply: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     fs::create_dir_all(data_dir).map_err(|err| format!("create the data folder: {err}"))?;
     let _lock =
         lumen_core::fsutil::FileLock::acquire(&data_dir.join(LOCK_FILE), Duration::from_secs(3))
             .ok_or("consent is locked by another Lumen process")?;
-    let mut records = load(data_dir);
-    apply(&mut records);
-    save(data_dir, &records)
+    apply()
+}
+
+fn update(data_dir: &Path, apply: impl FnOnce(&mut Records)) -> Result<(), String> {
+    locked(data_dir, || {
+        let mut records = load(data_dir).map_err(|err| err.to_string())?;
+        apply(&mut records);
+        save(data_dir, &records)
+    })
+}
+
+/// Withdraw every consent, also when the record cannot be read; such a record is kept aside.
+pub fn revoke_all(data_dir: &Path) -> Result<(), String> {
+    locked(data_dir, || save(data_dir, &Records::new()))
 }
 
 /// Allow `plugin` as it is on disk: everything its manifest declares.
@@ -151,23 +242,23 @@ pub fn grant_plugin(data_dir: &Path, plugin: &Plugin) -> Result<(), String> {
     let Some(v2) = &plugin.v2 else {
         return Err("only a format-2 plugin asks for consent".into());
     };
-    // `<repository>/.lumen/plugins/<id>`
-    let repo = (plugin.source == "repo")
-        .then(|| plugin.dir.ancestors().nth(3))
-        .flatten()
-        .map(|repo| lumen_common::paths::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf()));
-    grant(data_dir, &v2.manifest, &plugin.manifest_hash, None, repo)
+    grant(
+        data_dir,
+        &v2.manifest,
+        &plugin.manifest_hash,
+        None,
+        plugin.key(),
+    )
 }
 
 /// Record a grant for `manifest` at `content_hash`. `granted` lists the capabilities (canonical
-/// form) to allow; `None` grants everything the manifest declares. `repo` is where a repository
-/// plugin lives.
+/// form) to allow; `None` grants everything the manifest declares.
 fn grant(
     data_dir: &Path,
     manifest: &ManifestV2,
     content_hash: &str,
     granted: Option<&[String]>,
-    repo: Option<PathBuf>,
+    key: PluginKey,
 ) -> Result<(), String> {
     let declared: Vec<String> = manifest
         .capabilities
@@ -185,24 +276,30 @@ fn grant(
         content_hash: content_hash.to_owned(),
         fingerprint: fingerprint(&manifest.capabilities),
         granted: chosen,
-        judge: manifest
-            .judges_calls()
-            .map(|on_error| Judge { on_error, repo }),
+        judge: manifest.judges_calls().map(|on_error| Judge { on_error }),
         at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
     };
-    let id = manifest.id.clone();
     update(data_dir, move |records| {
-        records.insert(id, record);
+        // The same consent, from before its origin was kept.
+        let old = key.unknown();
+        if records
+            .get(&old)
+            .is_some_and(|known| known.content_hash == record.content_hash)
+        {
+            records.remove(&old);
+        }
+        records.insert(key, record);
     })
 }
 
 /// Withdraw consent (`untrust`, uninstall).
-pub fn revoke(data_dir: &Path, id: &str) -> Result<(), String> {
-    let id = id.to_owned();
-    update(data_dir, move |records| {
-        records.remove(&id);
+pub fn revoke(data_dir: &Path, key: &PluginKey) -> Result<(), String> {
+    update(data_dir, |records| {
+        if records.remove(key).is_none() {
+            records.remove(&key.unknown());
+        }
     })
 }
 
@@ -262,15 +359,15 @@ mod tests {
         let caps = json!(["storage:own", {"kind": "net:fetch", "hosts": ["a.dev"]}]);
         let m = manifest(caps, "command");
         assert_eq!(evaluate(&m, "h1", None), ConsentState::Missing);
-        assert!(grant(&dir, &m, "h1", None, None).is_ok());
-        let records = load(&dir);
-        let state = evaluate(&m, "h1", records.get("p"));
+        assert!(grant(&dir, &m, "h1", None, PluginKey::data("p")).is_ok());
+        let records = load(&dir).unwrap_or_default();
+        let state = evaluate(&m, "h1", records.get(&PluginKey::data("p")));
         assert!(
             matches!(&state, ConsentState::Granted(granted) if granted.len() == 2),
             "{state:?}"
         );
         assert_eq!(
-            evaluate(&m, "h2", records.get("p")),
+            evaluate(&m, "h2", records.get(&PluginKey::data("p"))),
             ConsentState::Stale(Stale::Content)
         );
         let wider = manifest(
@@ -278,12 +375,16 @@ mod tests {
             "command",
         );
         assert_eq!(
-            evaluate(&wider, "h1", records.get("p")),
+            evaluate(&wider, "h1", records.get(&PluginKey::data("p"))),
             ConsentState::Stale(Stale::Capabilities)
         );
-        assert!(revoke(&dir, "p").is_ok());
+        assert!(revoke(&dir, &PluginKey::data("p")).is_ok());
         assert_eq!(
-            evaluate(&m, "h1", load(&dir).get("p")),
+            evaluate(
+                &m,
+                "h1",
+                load(&dir).unwrap_or_default().get(&PluginKey::data("p"))
+            ),
             ConsentState::Missing
         );
     }
@@ -296,16 +397,24 @@ mod tests {
             "command",
         );
         let only_storage = vec![m.capabilities[0].canonical()];
-        assert!(grant(&dir, &m, "h", Some(&only_storage), None).is_ok());
-        let ConsentState::Granted(granted) = evaluate(&m, "h", load(&dir).get("p")) else {
+        assert!(grant(&dir, &m, "h", Some(&only_storage), PluginKey::data("p")).is_ok());
+        let ConsentState::Granted(granted) = evaluate(
+            &m,
+            "h",
+            load(&dir).unwrap_or_default().get(&PluginKey::data("p")),
+        ) else {
             panic!("granted");
         };
         assert_eq!(granted.len(), 1);
         assert_eq!(granted[0].kind.name(), "storage:own");
         // A scope the user never saw cannot be smuggled in through a forged canonical string.
         let forged = vec!["{\"hosts\":[\"evil.dev\"],\"kind\":\"net:fetch\"}".to_owned()];
-        assert!(grant(&dir, &m, "h", Some(&forged), None).is_ok());
-        let ConsentState::Granted(granted) = evaluate(&m, "h", load(&dir).get("p")) else {
+        assert!(grant(&dir, &m, "h", Some(&forged), PluginKey::data("p")).is_ok());
+        let ConsentState::Granted(granted) = evaluate(
+            &m,
+            "h",
+            load(&dir).unwrap_or_default().get(&PluginKey::data("p")),
+        ) else {
             panic!("granted");
         };
         assert!(granted.is_empty());
@@ -321,7 +430,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt as _;
             let dir = TestDir::new("consent-mode");
             let c = manifest(json!(["storage:own"]), "command");
-            assert!(grant(&dir, &c, "h", None, None).is_ok());
+            assert!(grant(&dir, &c, "h", None, PluginKey::data("p")).is_ok());
             let mode = fs::metadata(dir.join(FILE)).map(|m| m.permissions().mode() & 0o777);
             assert_eq!(mode.ok(), Some(0o600));
         }

@@ -13,16 +13,16 @@ use super::{Verdict, take_unanswered};
 use crate::plugins::v2::fakeplugin::spec;
 use crate::plugins::v2::runtime::TEST_SPEC;
 use crate::plugins::v2::{consent, contrib::OnError};
-use crate::plugins::{discover, set_enabled};
+use crate::plugins::{PluginKey, discover, set_enabled};
 use crate::tool_pipeline::{GateSet, Pipeline, ToolCall};
 
-struct Fixture {
-    root: TestDir,
-    work: PathBuf,
-    data: PathBuf,
+pub(super) struct Fixture {
+    pub(super) root: TestDir,
+    pub(super) work: PathBuf,
+    pub(super) data: PathBuf,
 }
 
-fn manifest(on_error: Option<&str>) -> Value {
+pub(super) fn manifest(on_error: Option<&str>) -> Value {
     let mut hook = json!({"event": "on_pre_tool_use"});
     if let Some(on_error) = on_error {
         hook["onError"] = json!(on_error);
@@ -36,7 +36,7 @@ fn manifest(on_error: Option<&str>) -> Value {
 
 impl Fixture {
     /// A data folder with the plugin `judge`, run as the fake plugin in `mode`.
-    fn new(mode: &'static str, on_error: Option<&str>) -> Self {
+    pub(super) fn new(mode: &'static str, on_error: Option<&str>) -> Self {
         let root = TestDir::new("plugin-gate").canonical();
         let (work, data) = (root.join("work"), root.join("data"));
         assert!(fs::create_dir_all(&work).is_ok());
@@ -49,12 +49,12 @@ impl Fixture {
         fixture
     }
 
-    fn write(&self, dir: &Path, manifest: &Value) {
+    pub(super) fn write(&self, dir: &Path, manifest: &Value) {
         assert!(fs::create_dir_all(dir).is_ok());
         assert!(fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).is_ok());
     }
 
-    fn trust(self) -> Self {
+    pub(super) fn trust(self) -> Self {
         for plugin in discover(&self.work, &self.data) {
             assert_eq!(consent::grant_plugin(&self.data, &plugin), Ok(()));
         }
@@ -71,23 +71,23 @@ impl Fixture {
     }
 
     /// The gates of a turn in the work folder; a plugin may take `limit`.
-    fn gates(&self, limit: Duration) -> GateSet {
+    pub(super) fn gates(&self, limit: Duration) -> GateSet {
         let mut set = GateSet::load(&self.data, &self.work, &[]);
         set.plugins = set.plugins.into_iter().map(|p| p.limited(limit)).collect();
         set
     }
 
-    fn admit(&self, command: &str) -> Verdict {
+    pub(super) fn admit(&self, command: &str) -> Verdict {
         self.admit_within(command, Duration::from_secs(20))
     }
 
-    fn admit_within(&self, command: &str, limit: Duration) -> Verdict {
+    pub(super) fn admit_within(&self, command: &str, limit: Duration) -> Verdict {
         let pipeline = Pipeline::new(Arc::new(self.gates(limit)), "lumen", Arc::default());
         admit(&pipeline, &self.work, command)
     }
 }
 
-fn admit(pipeline: &Pipeline, root: &Path, command: &str) -> Verdict {
+pub(super) fn admit(pipeline: &Pipeline, root: &Path, command: &str) -> Verdict {
     pipeline.admit(&ToolCall {
         agent: "lumen",
         subagent: false,
@@ -98,7 +98,7 @@ fn admit(pipeline: &Pipeline, root: &Path, command: &str) -> Verdict {
     })
 }
 
-fn refusal(verdict: Verdict) -> String {
+pub(super) fn refusal(verdict: Verdict) -> String {
     assert!(matches!(verdict, Verdict::Deny(_)), "{verdict:?}");
     match verdict {
         Verdict::Deny(reason) => reason,
@@ -238,11 +238,20 @@ fn a_plugin_allowed_to_judge_keeps_its_say_until_the_user_takes_it_away() {
     assert!(fs::remove_dir_all(&dir).is_ok());
     assert!(refusal(fixture.admit("ls")).contains("its folder is gone"));
     // Off, on again, and the consent withdrawn.
-    assert_eq!(set_enabled(&fixture.data, "judge", false), Ok(()));
+    assert_eq!(
+        set_enabled(&fixture.data, &PluginKey::data("judge"), false),
+        Ok(())
+    );
     assert_eq!(fixture.admit("ls"), Verdict::Allow);
-    assert_eq!(set_enabled(&fixture.data, "judge", true), Ok(()));
+    assert_eq!(
+        set_enabled(&fixture.data, &PluginKey::data("judge"), true),
+        Ok(())
+    );
     assert!(matches!(fixture.admit("ls"), Verdict::Deny(_)));
-    assert_eq!(consent::revoke(&fixture.data, "judge"), Ok(()));
+    assert_eq!(
+        consent::revoke(&fixture.data, &PluginKey::data("judge")),
+        Ok(())
+    );
     assert_eq!(fixture.admit("ls"), Verdict::Allow);
 }
 
@@ -261,11 +270,12 @@ fn a_plugin_that_starts_to_judge_needs_the_consent_again() {
     assert_eq!(fixture.admit("rm -r build"), Verdict::Allow, "no say yet");
     let fixture = fixture.trust();
     let record = consent::load(&fixture.data)
-        .remove("judge")
+        .expect("readable")
+        .remove(&PluginKey::data("judge"))
         .expect("record");
     assert_eq!(
-        record.judge.map(|judge| (judge.on_error, judge.repo)),
-        Some((OnError::Deny, None)),
+        record.judge.map(|judge| judge.on_error),
+        Some(OnError::Deny),
         "the consent names the ability"
     );
     assert!(matches!(fixture.admit("rm -r build"), Verdict::Deny(_)));
@@ -282,7 +292,10 @@ fn a_repository_plugin_judges_its_repository_and_hides_no_other() {
     assert_eq!(discover(&fixture.work, &fixture.data)[0].source, "repo");
     assert!(matches!(fixture.admit("rm -r build"), Verdict::Deny(_)));
     // Allowed in this repository, it judges here and nowhere else.
-    assert_eq!(consent::revoke(&fixture.data, "judge"), Ok(()));
+    assert_eq!(
+        consent::revoke(&fixture.data, &PluginKey::data("judge")),
+        Ok(())
+    );
     fixture.write(&own, &manifest(None));
     let fixture = fixture.trust();
     assert!(matches!(fixture.admit("rm -r build"), Verdict::Deny(_)));

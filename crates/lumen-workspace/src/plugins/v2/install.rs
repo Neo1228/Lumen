@@ -13,7 +13,8 @@ use super::manifest::{Format, ManifestV2, parse_text};
 use super::semver::Version;
 use super::store::PluginStore;
 use super::zip;
-use crate::plugins::discover::installed_content_hash;
+use crate::plugins::PluginKey;
+use crate::plugins::content::installed_content_hash;
 use lumen_core::proc::{CaptureLimits, WaitOutcome, capture, spawn_group};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -439,6 +440,9 @@ pub struct InstallOptions {
     pub expect_version: Option<String>,
     /// The catalog the plugin comes from, recorded in the lock file.
     pub catalog: Option<String>,
+    /// Refuse, with [`JUDGES`], to replace a plugin the user lets judge tool calls: the new one has
+    /// no say until the user allows it.
+    pub keep_judges: bool,
 }
 
 /// Install `source` into `<data_dir>/plugins/<id>`. `lumen` is this build's version.
@@ -450,6 +454,9 @@ pub fn install(
 ) -> Res<Installed> {
     install_with(data_dir, source, git, lumen, &InstallOptions::default())
 }
+
+/// Why [`InstallOptions::keep_judges`] refused.
+pub const JUDGES: &str = "the installed plugin judges the tool calls of agents";
 
 /// [`install`] with expectations and a catalog label.
 pub fn install_with(
@@ -546,8 +553,12 @@ fn install_staged(
     // Hash what will be installed, then move it into place; the hash is what consent binds to.
     let content_hash = installed_content_hash(&root)?;
     let dest = plugins.join(&id);
+    if options.keep_judges && consent::may_judge(data_dir, &PluginKey::data(&id)) {
+        return Err(JUDGES.into());
+    }
     let backup = stage.join("previous");
     let replaced = installed_version(&dest);
+    lumen_common::guarded::wrote(&dest);
     if dest.exists() {
         fs::rename(&dest, &backup)
             .map_err(|err| format!("cannot move the old version aside: {err}"))?;
@@ -618,8 +629,9 @@ pub fn uninstall(data_dir: &Path, id: &str, keep_data: bool) -> Res<()> {
     if fs::symlink_metadata(&dir).is_ok_and(|meta| meta.file_type().is_symlink()) {
         return Err("the plugin folder is a symbolic link; remove it by hand".into());
     }
+    lumen_common::guarded::wrote(&dir);
     fs::remove_dir_all(&dir).map_err(|err| format!("cannot remove the plugin: {err}"))?;
-    consent::revoke(data_dir, id)?;
+    consent::revoke(data_dir, &PluginKey::data(id))?;
     lock::forget(data_dir, id)?;
     if !keep_data {
         PluginStore::new(data_dir, id).wipe()?;

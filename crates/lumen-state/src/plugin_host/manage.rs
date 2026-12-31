@@ -375,11 +375,14 @@ impl State {
     }
 
     pub(crate) fn revoke_plugin_consent(&mut self, id: &str) {
-        let id = id.to_owned();
+        let Some(plugin) = self.ext.plugins.iter().find(|plugin| plugin.id == id) else {
+            return;
+        };
+        let (plugin, id) = (plugin.clone(), id.to_owned());
         let shown = id.clone();
         self.change_plugins(
             lumen_i18n::tr_with("korean.msg.plugin_withdrawing_consent", &[("id", &id)]),
-            move |dir| consent::revoke(dir, &id),
+            move |dir| consent::revoke(dir, &plugin.key()),
             move |_| lumen_i18n::tr_with("korean.msg.withdrew_consent_from", &[("shown", &shown)]),
         );
     }

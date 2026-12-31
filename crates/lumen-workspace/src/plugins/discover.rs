@@ -1,10 +1,11 @@
 //! Plugin discovery from `<repo>/.lumen/plugins` and `<data>/plugins`.
 
 use super::Plugin;
+use super::content::bind_hash;
+use super::key::{Origin, PluginKey};
 use super::manifest::{parse_manifest, read_manifest_file};
-use super::trust::load_state;
+use super::trust::{States, load_state, state_of};
 use super::v2;
-use crate::error::WorkspaceError;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,9 +15,9 @@ const MAX_PLUGINS: usize = 64;
 /// Directory name holding one subdirectory per plugin under the repo's `.lumen` or the data dir.
 const PLUGINS_DIR: &str = "plugins";
 /// Manifest file name inside each plugin directory.
-const MANIFEST_FILE: &str = "lumen-plugin.json";
+pub(super) const MANIFEST_FILE: &str = "lumen-plugin.json";
 /// TOML form of a format-2 manifest.
-const MANIFEST_TOML_FILE: &str = "lumen-plugin.toml";
+pub(super) const MANIFEST_TOML_FILE: &str = "lumen-plugin.toml";
 /// File in `<data>/plugins` listing extra plugin folders for development.
 const DEV_PATHS_FILE: &str = "dev-paths.json";
 /// Most development plugin folders accepted.
@@ -25,7 +26,7 @@ const MAX_DEV_PATHS: usize = 16;
 /// Extra development plugin folders saved for this data directory (absolute, existing folders).
 #[must_use]
 pub fn load_dev_paths(data_dir: &Path) -> Vec<String> {
-    let path = data_dir.join(PLUGINS_DIR).join(DEV_PATHS_FILE);
+    let path = dev_paths_file(data_dir);
     let Ok(text) = fs::read_to_string(&path) else {
         return Vec::new();
     };
@@ -81,25 +82,57 @@ fn scan(cwd: &Path, data_dir: &Path) -> Scan {
         (lumen_core::paths::workspace_file(cwd, PLUGINS_DIR), "repo"),
         (data_dir.join(PLUGINS_DIR), "local"),
     ];
-    scan_in(&bases, cwd, data_dir, true)
+    scan_in(&bases, cwd, data_dir, true, None)
 }
 
-/// Only the plugins of the data folder: a repository plugin of the same id does not hide one.
-pub(crate) fn plugins_of_data_dir(data_dir: &Path) -> Scan {
-    let bases = [(data_dir.join(PLUGINS_DIR), "local")];
-    scan_in(&bases, data_dir, data_dir, true)
+/// The plugin `key` names as it is on disk, whichever others share its id. `repo` is the folder a
+/// repository plugin is read from.
+pub(crate) fn plugin_at(key: &PluginKey, repo: &Path, data_dir: &Path) -> Scan {
+    let only = Some(key.id.as_str());
+    match key.origin {
+        Origin::Repo(_) => {
+            let bases = [(lumen_core::paths::workspace_file(repo, PLUGINS_DIR), "repo")];
+            scan_in(&bases, repo, data_dir, false, only)
+        }
+        Origin::Dev => scan_in(&[], data_dir, data_dir, true, only),
+        Origin::Data | Origin::Unknown => {
+            let bases = [(data_dir.join(PLUGINS_DIR), "local")];
+            scan_in(&bases, data_dir, data_dir, false, only)
+        }
+    }
 }
 
-/// Only the plugins of the repository `repo`.
-pub(crate) fn plugins_of_repo(repo: &Path, data_dir: &Path) -> Scan {
-    let bases = [(lumen_core::paths::workspace_file(repo, PLUGINS_DIR), "repo")];
-    scan_in(&bases, repo, data_dir, false)
+/// The folder [`plugin_at`] reads; `None` for a development plugin that is no longer listed.
+pub(crate) fn folder_at(key: &PluginKey, repo: &Path, data_dir: &Path) -> Option<PathBuf> {
+    match key.origin {
+        Origin::Repo(_) => Some(lumen_core::paths::workspace_file(repo, PLUGINS_DIR).join(&key.id)),
+        Origin::Dev => load_dev_paths(data_dir)
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| path.file_name().is_some_and(|name| name == key.id.as_str())),
+        Origin::Data | Origin::Unknown => Some(data_dir.join(PLUGINS_DIR).join(&key.id)),
+    }
+}
+
+/// The file that lists the development folders.
+#[must_use]
+pub fn dev_paths_file(data_dir: &Path) -> PathBuf {
+    data_dir.join(PLUGINS_DIR).join(DEV_PATHS_FILE)
 }
 
 /// Load the plugins of `bases`, the first of an id winning, and with `dev` the development folders.
-fn scan_in(bases: &[(PathBuf, &str)], cwd: &Path, data_dir: &Path, dev: bool) -> Scan {
-    let state = load_state(data_dir);
-    let consents = v2::consent::load(data_dir);
+/// `only` leaves out every other id.
+fn scan_in(
+    bases: &[(PathBuf, &str)],
+    cwd: &Path,
+    data_dir: &Path,
+    dev: bool,
+    only: Option<&str>,
+) -> Scan {
+    let left_out = |id: &str| only.is_some_and(|only| only != id);
+    let states = load_state(data_dir);
+    // Without a readable record nothing is allowed; the gates say so (`hook_gate::plugins`).
+    let consents = v2::consent::load(data_dir).unwrap_or_default();
     let locks = v2::lock::load(data_dir);
     let mut found: BTreeMap<String, Plugin> = BTreeMap::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
@@ -120,7 +153,7 @@ fn scan_in(bases: &[(PathBuf, &str)], cwd: &Path, data_dir: &Path, dev: bool) ->
             let Some(id) = dir.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
-            if !valid_id(id) || found.contains_key(id) {
+            if !valid_id(id) || left_out(id) || found.contains_key(id) {
                 continue;
             }
             if fs::symlink_metadata(&dir)
@@ -147,16 +180,16 @@ fn scan_in(bases: &[(PathBuf, &str)], cwd: &Path, data_dir: &Path, dev: bool) ->
                 (false, true) => toml_path,
                 (false, false) => continue,
             };
-            let plugin_state = state.get(id).cloned().unwrap_or_default();
             let ctx = LoadCtx {
                 dir: &dir,
                 id,
                 source,
                 scope: &scope,
+                states: &states,
                 consents: &consents,
                 locks: &locks,
             };
-            let plugin = match load_plugin(&ctx, &manifest_path, &plugin_state) {
+            let plugin = match load_plugin(&ctx, &manifest_path) {
                 Ok(plugin) => plugin,
                 Err(reason) => {
                     skipped.push((id.to_string(), reason));
@@ -184,7 +217,7 @@ fn scan_in(bases: &[(PathBuf, &str)], cwd: &Path, data_dir: &Path, dev: bool) ->
         else {
             continue;
         };
-        if !valid_id(&id) || found.contains_key(&id) {
+        if !valid_id(&id) || left_out(&id) || found.contains_key(&id) {
             continue;
         }
         let json_path = path.join(MANIFEST_FILE);
@@ -194,16 +227,16 @@ fn scan_in(bases: &[(PathBuf, &str)], cwd: &Path, data_dir: &Path, dev: bool) ->
             (false, true) => toml_path,
             _ => continue,
         };
-        let plugin_state = state.get(&id).cloned().unwrap_or_default();
         let ctx = LoadCtx {
             dir: &path,
             id: &id,
             source: "dev",
             scope: &scope,
+            states: &states,
             consents: &consents,
             locks: &locks,
         };
-        if let Ok(plugin) = load_plugin(&ctx, &manifest_path, &plugin_state) {
+        if let Ok(plugin) = load_plugin(&ctx, &manifest_path) {
             found.insert(id, plugin);
         }
     }
@@ -216,22 +249,21 @@ struct LoadCtx<'a> {
     id: &'a str,
     source: &'a str,
     scope: &'a Path,
-    consents: &'a BTreeMap<String, v2::consent::Record>,
+    states: &'a States,
+    consents: &'a v2::consent::Records,
     locks: &'a BTreeMap<String, v2::lock::Provenance>,
 }
 
 /// Load one plugin folder, format 1 or 2, into a [`Plugin`].
-fn load_plugin(
-    ctx: &LoadCtx<'_>,
-    manifest_path: &Path,
-    plugin_state: &super::trust::PluginState,
-) -> Result<Plugin, String> {
+fn load_plugin(ctx: &LoadCtx<'_>, manifest_path: &Path) -> Result<Plugin, String> {
     let is_toml = manifest_path.extension().is_some_and(|ext| ext == "toml");
     let (raw, hash) = read_manifest_file(manifest_path, v2::manifest::MAX_MANIFEST_BYTES)?;
     let declares_v2 = is_toml
         || serde_json::from_str::<serde_json::Value>(&raw)
             .is_ok_and(|value| v2::manifest::is_v2(&value));
     let manifest_hash = bind_hash(ctx.dir, &hash, ctx.source, ctx.scope).map_err(String::from)?;
+    let key = PluginKey::new(ctx.source, ctx.scope, ctx.id);
+    let plugin_state = state_of(ctx.states, &key);
     if declares_v2 {
         let format = if is_toml {
             v2::manifest::Format::Toml
@@ -248,7 +280,11 @@ fn load_plugin(
         let lumen = v2::semver::Version::parse(env!("CARGO_PKG_VERSION"))
             .unwrap_or_else(|| v2::semver::Version::new(0, 0, 0));
         manifest.check_host(&lumen)?;
-        let consent = v2::consent::evaluate(&manifest, &manifest_hash, ctx.consents.get(ctx.id));
+        let consent = v2::consent::evaluate(
+            &manifest,
+            &manifest_hash,
+            v2::consent::record_of(ctx.consents, &key, &manifest_hash),
+        );
         let v2_plugin = v2::registry::PluginV2 {
             manifest: std::sync::Arc::new(manifest),
             dir: ctx.dir.to_path_buf(),
@@ -283,95 +319,6 @@ fn load_plugin(
         source: ctx.source.to_string(),
         v2: None,
     })
-}
-
-/// The content hash a plugin folder has once it sits in the data directory: what consent binds to.
-pub(crate) fn installed_content_hash(dir: &Path) -> Result<String, String> {
-    let manifest = [MANIFEST_FILE, MANIFEST_TOML_FILE]
-        .into_iter()
-        .map(|name| dir.join(name))
-        .find(|path| path.exists())
-        .ok_or_else(|| {
-            format!(
-                "no {MANIFEST_FILE} or {MANIFEST_TOML_FILE} in {}",
-                dir.display()
-            )
-        })?;
-    let (_, hash) = read_manifest_file(&manifest, v2::manifest::MAX_MANIFEST_BYTES)?;
-    bind_hash(dir, &hash, "local", Path::new("")).map_err(String::from)
-}
-
-const MAX_DIGEST_FILES: usize = 256;
-const MAX_DIGEST_BYTES: u64 = 8 * 1024 * 1024;
-
-/// SHA-256 over the manifest hash, the scope and every regular file under `dir` (sorted, relative names).
-/// Symbolic links are hashed by name and target, never followed. A directory too large to digest is
-/// refused: trust must cover everything that could run.
-fn bind_hash(
-    dir: &Path,
-    manifest_hash: &str,
-    source: &str,
-    scope: &Path,
-) -> Result<String, WorkspaceError> {
-    use sha2::{Digest, Sha256};
-    let mut files: Vec<PathBuf> = Vec::new();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(current) = stack.pop() {
-        let entries =
-            fs::read_dir(&current).map_err(|err| format!("cannot read plugin directory: {err}"))?;
-        for entry in entries.filter_map(|entry| entry.ok()) {
-            let path = entry.path();
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_dir() {
-                stack.push(path);
-            } else {
-                files.push(path);
-            }
-            if files.len() > MAX_DIGEST_FILES {
-                return Err(format!(
-                    "the plugin has more than {MAX_DIGEST_FILES} files; trust must cover all of them, so it is not loaded"
-                ).into());
-            }
-        }
-    }
-    files.sort();
-    let mut hasher = Sha256::new();
-    hasher.update(manifest_hash.as_bytes());
-    hasher.update(source.as_bytes());
-    if source == "repo" {
-        hasher.update(scope.to_string_lossy().as_bytes());
-    }
-    let mut total = 0u64;
-    for path in files {
-        let relative = path.strip_prefix(dir).unwrap_or(&path);
-        hasher.update(relative.to_string_lossy().as_bytes());
-        hasher.update([0]);
-        let meta = fs::symlink_metadata(&path)
-            .map_err(|err| format!("cannot read {}: {err}", relative.display()))?;
-        if meta.file_type().is_symlink() {
-            let target = fs::read_link(&path)
-                .map(|t| t.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            hasher.update(b"->");
-            hasher.update(target.as_bytes());
-            continue;
-        }
-        total += meta.len();
-        if total > MAX_DIGEST_BYTES {
-            return Err(format!(
-                "the plugin is larger than {} MiB; it is not loaded",
-                MAX_DIGEST_BYTES / (1024 * 1024)
-            )
-            .into());
-        }
-        let bytes =
-            fs::read(&path).map_err(|err| format!("cannot read {}: {err}", relative.display()))?;
-        hasher.update(&bytes);
-        hasher.update([0xff]);
-    }
-    Ok(lumen_core::hash::hex_encode(&hasher.finalize()))
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
@@ -432,11 +379,10 @@ mod trust_scope_tests {
     }
 
     fn trust(cwd: &Path, data: &Path) {
-        let hash = discover(cwd, data)
-            .first()
-            .map(|plugin| plugin.manifest_hash.clone())
-            .unwrap_or_default();
-        assert!(crate::plugins::set_trusted(data, "p", true, &hash).is_ok());
+        let found = discover(cwd, data);
+        let plugin = found.first().expect("plugin");
+        let hash = &plugin.manifest_hash;
+        assert!(crate::plugins::set_trusted(data, &plugin.key(), true, hash).is_ok());
     }
 
     #[test]
@@ -479,7 +425,7 @@ mod trust_scope_tests {
         let (cwd, data) = (root.join("repo"), root.join("data"));
         let base = cwd.join(".lumen").join("plugins");
         write_manifest(&base, "big", r#"{"name":"B","version":"1"}"#);
-        for index in 0..(MAX_DIGEST_FILES + 5) {
+        for index in 0..(crate::plugins::content::MAX_DIGEST_FILES + 5) {
             assert!(fs::write(base.join("big").join(format!("f{index}")), "x").is_ok());
         }
         assert!(discover(&cwd, &data).is_empty());

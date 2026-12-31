@@ -14,13 +14,13 @@ use lumen_workspace::plugins::v2::registry::summarize;
 use lumen_workspace::plugins::v2::sandbox;
 use lumen_workspace::plugins::v2::schema;
 use lumen_workspace::plugins::v2::semver::Version;
-use lumen_workspace::plugins::{self, Plugin};
+use lumen_workspace::plugins::{self, Plugin, PluginKey};
 
 use super::{invalid_argument, spec};
 use crate::error::CliError;
 
 mod trust;
-use trust::{set_plugin_enabled, trust_plugin};
+use trust::{set_plugin_enabled, trust_plugin, untrust_plugin};
 
 mod catalogs;
 use catalogs::catalog;
@@ -108,13 +108,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             Ok(0)
         }
         "trust" => trust_plugin(&parsed, &data),
-        "untrust" => {
-            let id = one(&parsed, sub, "<id>")?;
-            plugins::set_trusted(&data, &id, false, "").map_err(io_err)?;
-            consent::revoke(&data, &id).map_err(io_err)?;
-            println!("untrusted {id}");
-            Ok(0)
-        }
+        "untrust" => untrust_plugin(&parsed, &data),
         "enable" | "disable" => set_plugin_enabled(&parsed, &data, sub),
         "update" => update(&parsed, &data, json_out),
         "catalog" => catalog(&parsed, &data, json_out),
@@ -387,7 +381,7 @@ fn install_plugin(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<
             _ => source_text,
         };
         let source = Source::parse(&source_text).map_err(io_err)?;
-        install::install(data, &source, &SystemGit, &lumen_version()).map_err(io_err)?
+        install_source(data, &source)?
     };
     if json_out {
         println!(
@@ -411,6 +405,24 @@ fn install_plugin(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<
         }
     }
     Ok(0)
+}
+
+/// Install from `source`. Which plugin it holds is known only once it is unpacked.
+fn install_source(data: &Path, source: &Source) -> Result<install::Installed, CliError> {
+    let options = |keep_judges| install::InstallOptions {
+        keep_judges,
+        ..install::InstallOptions::default()
+    };
+    let install = |keep_judges| {
+        let options = options(keep_judges);
+        install::install_with(data, source, &SystemGit, &lumen_version(), &options)
+    };
+    match install(true) {
+        Err(why) if why == install::JUDGES => {
+            install(false).map_err(io_err)
+        }
+        done => done.map_err(io_err),
+    }
 }
 
 /// The recent host calls plugins made.

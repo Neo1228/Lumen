@@ -151,7 +151,7 @@ impl PluginProcess {
     ) -> Result<Self, String> {
         let plan = super::sandbox::plan_for(
             &ctx.granted,
-            &ctx.plugin_dir,
+            &ctx.dir(),
             ctx.store.dir(),
             ctx.workspace.as_deref(),
         );
@@ -174,7 +174,7 @@ impl PluginProcess {
         }
         command
             .env("LUMEN_PLUGIN_ID", &ctx.plugin_id)
-            .env("LUMEN_PLUGIN_DIR", &ctx.plugin_dir)
+            .env("LUMEN_PLUGIN_DIR", ctx.dir())
             .env("LUMEN_PLUGIN_DATA", ctx.store.dir())
             .env(
                 "LUMEN_HOST_API",

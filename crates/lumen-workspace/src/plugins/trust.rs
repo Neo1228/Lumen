@@ -2,8 +2,9 @@
 //! manifest hash recorded when it was granted.
 
 use super::discover::valid_id;
+use super::key::{self, PluginKey};
 use crate::error::WorkspaceError;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read as _;
@@ -36,38 +37,58 @@ impl Default for PluginState {
     }
 }
 
-/// Persist trust state for a plugin id in `$data_dir/plugin-state.json`, bound to `manifest_hash`
+pub(super) type States = BTreeMap<PluginKey, PluginState>;
+
+/// The state of the plugin `key`: its own, else what a record from before origins were kept says
+/// about every plugin of this id.
+pub(super) fn state_of(states: &States, key: &PluginKey) -> PluginState {
+    let own = states.get(key).or_else(|| states.get(&key.unknown()));
+    own.cloned().unwrap_or_default()
+}
+
+/// Persist trust state for a plugin in `$data_dir/plugin-state.json`, bound to `manifest_hash`
 /// (the plugin's `manifest_hash`) so a later manifest edit revokes trust.
 pub fn set_trusted(
     data_dir: &Path,
-    id: &str,
+    key: &PluginKey,
     trusted: bool,
     manifest_hash: &str,
 ) -> Result<(), String> {
-    update_state(data_dir, id, |state| {
+    update_state(data_dir, key, |state| {
         state.trusted = trusted;
         state.manifest_hash = trusted.then(|| manifest_hash.to_owned());
     })
     .map_err(String::from)
 }
 
-/// Persist enable state for a plugin id in `$data_dir/plugin-state.json`.
-pub fn set_enabled(data_dir: &Path, id: &str, enabled: bool) -> Result<(), String> {
-    update_state(data_dir, id, |state| state.enabled = enabled).map_err(String::from)
+/// Persist enable state for a plugin in `$data_dir/plugin-state.json`.
+pub fn set_enabled(data_dir: &Path, key: &PluginKey, enabled: bool) -> Result<(), String> {
+    update_state(data_dir, key, |state| state.enabled = enabled).map_err(String::from)
 }
 
 /// Whether the user left the plugin on.
-pub(crate) fn is_enabled(data_dir: &Path, id: &str) -> bool {
-    load_state(data_dir)
-        .get(id)
-        .is_none_or(|state| state.enabled)
+pub(crate) fn is_enabled(data_dir: &Path, key: &PluginKey) -> bool {
+    state_of(&load_state(data_dir), key).enabled
 }
 
-pub(super) fn load_state(data_dir: &Path) -> BTreeMap<String, PluginState> {
-    let mut states = BTreeMap::new();
+fn state_from(entry: &Map<String, Value>) -> PluginState {
+    let flag = |name, default| entry.get(name).and_then(Value::as_bool).unwrap_or(default);
+    PluginState {
+        trusted: flag("trusted", false),
+        enabled: flag("enabled", true),
+        manifest_hash: entry
+            .get("manifest_hash")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    }
+}
+
+/// The stored states. A file that cannot be read turns every plugin on and trusts none of format
+/// 1, so it never takes a plugin that judges calls out of the way.
+pub(super) fn load_state(data_dir: &Path) -> States {
     let path = data_dir.join(STATE_FILE);
     let Ok(file) = fs::File::open(&path) else {
-        return states;
+        return States::new();
     };
     let mut raw = String::new();
     if file
@@ -76,61 +97,33 @@ pub(super) fn load_state(data_dir: &Path) -> BTreeMap<String, PluginState> {
         .is_err()
         || raw.len() as u64 > MAX_STATE_BYTES
     {
-        return states;
+        return States::new();
     }
-    let Some(object) = serde_json::from_str::<Value>(&raw)
+    let Some(entries) = serde_json::from_str::<Value>(&raw)
         .ok()
-        .and_then(|value| value.as_object().cloned())
+        .and_then(key::entries)
     else {
         // Keep the unreadable file aside: the next save would otherwise overwrite it silently.
         lumen_core::fsutil::preserve_corrupt(&path);
-        return states;
+        return States::new();
     };
-    for (id, entry) in object {
-        let Some(entry) = entry.as_object() else {
-            continue;
-        };
-        let trusted = entry
-            .get("trusted")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let enabled = entry
-            .get("enabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        let manifest_hash = entry
-            .get("manifest_hash")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        states.insert(
-            id,
-            PluginState {
-                trusted,
-                enabled,
-                manifest_hash,
-            },
-        );
-    }
-    states
+    entries
+        .into_iter()
+        .filter_map(|(key, entry)| Some((key?, state_from(&entry))))
+        .collect()
 }
 
-fn write_state(
-    data_dir: &Path,
-    states: &BTreeMap<String, PluginState>,
-) -> Result<(), WorkspaceError> {
+fn write_state(data_dir: &Path, states: &States) -> Result<(), WorkspaceError> {
     fs::create_dir_all(data_dir).map_err(|err| format!("create plugin state dir: {err}"))?;
-    let mut object = serde_json::Map::new();
-    for (id, state) in states {
-        object.insert(
-            id.clone(),
-            serde_json::json!({
-                "trusted": state.trusted,
-                "enabled": state.enabled,
-                "manifest_hash": state.manifest_hash,
-            }),
-        );
-    }
-    let body = serde_json::to_string_pretty(&Value::Object(object))
+    let entries = states.iter().map(|(key, state)| {
+        let fields = serde_json::json!({
+            "trusted": state.trusted,
+            "enabled": state.enabled,
+            "manifest_hash": state.manifest_hash,
+        });
+        (key, fields)
+    });
+    let body = serde_json::to_string_pretty(&key::file(entries))
         .map_err(|err| format!("encode plugin state: {err}"))?;
     let path = data_dir.join(STATE_FILE);
     lumen_common::guarded::wrote(&path);
@@ -140,11 +133,11 @@ fn write_state(
 
 fn update_state(
     data_dir: &Path,
-    id: &str,
+    key: &PluginKey,
     apply: impl FnOnce(&mut PluginState),
 ) -> Result<(), WorkspaceError> {
-    if !valid_id(id) {
-        return Err(format!("invalid plugin id: {id}").into());
+    if !valid_id(&key.id) {
+        return Err(format!("invalid plugin id: {}", key.id).into());
     }
     fs::create_dir_all(data_dir).map_err(|err| format!("create plugin state dir: {err}"))?;
     // Two windows (or a window and the CLI) can change plugins at once: without the lock the
@@ -153,8 +146,9 @@ fn update_state(
         lumen_core::fsutil::FileLock::acquire(&data_dir.join(STATE_LOCK_FILE), STATE_LOCK_TIMEOUT)
             .ok_or_else(|| "plugin state is locked by another Lumen process".to_owned())?;
     let mut states = load_state(data_dir);
-    let entry = states.entry(id.to_string()).or_default();
-    apply(entry);
+    let mut state = state_of(&states, key);
+    apply(&mut state);
+    states.insert(key.clone(), state);
     write_state(data_dir, &states)
 }
 
@@ -164,6 +158,12 @@ mod tests {
     use crate::plugins::discover::discover;
     use crate::plugins::test_support::{test_dir, trust_current, write_manifest};
     use crate::plugins::{hook_commands, mcp_servers, resolve_alias};
+
+    /// The plugin `tools` of the repository `cwd`.
+    fn tools(cwd: &Path) -> PluginKey {
+        let repo = lumen_common::paths::canonicalize(cwd).expect("repository");
+        PluginKey::new("repo", &repo, "tools")
+    }
 
     #[test]
     fn trust_and_enable_gate_commands_hooks_and_mcp() {
@@ -209,7 +209,7 @@ mod tests {
         };
         assert_eq!(server.name, "srv");
 
-        assert!(set_enabled(&data, "tools", false).is_ok());
+        assert!(set_enabled(&data, &tools(&cwd), false).is_ok());
         let plugins = discover(&cwd, &data);
         let Some(plugin) = plugins.first() else {
             return;
@@ -220,7 +220,7 @@ mod tests {
         assert!(hook_commands(&plugins, "on_turn_complete").is_empty());
         assert!(mcp_servers(&plugins).is_empty());
 
-        assert!(set_enabled(&data, "tools", true).is_ok());
+        assert!(set_enabled(&data, &tools(&cwd), true).is_ok());
         let plugins = discover(&cwd, &data);
         assert_eq!(resolve_alias(&plugins, "go"), Some("run go".to_string()));
         let _ = fs::remove_dir_all(&root);
@@ -261,7 +261,7 @@ mod tests {
         let data = test_dir("corrupt-state");
         let state_path = data.join("plugin-state.json");
         assert!(fs::write(&state_path, "{not json").is_ok());
-        assert!(set_enabled(&data, "tools", false).is_ok());
+        assert!(set_enabled(&data, &PluginKey::data("tools"), false).is_ok());
         let kept = fs::read_to_string(lumen_core::fsutil::corrupt_copy_path(&state_path));
         assert_eq!(kept.unwrap_or_default(), "{not json");
         let _ = fs::remove_dir_all(&data);

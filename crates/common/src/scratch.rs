@@ -26,14 +26,17 @@ pub enum Folder {
     Sandbox,
     /// Secret files while their command runs.
     Secret,
+    /// Checked copies of the plugins that judge tool calls.
+    Plugin,
 }
 
 impl Folder {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::CommandHome,
         Self::CommandOutput,
         Self::Sandbox,
         Self::Secret,
+        Self::Plugin,
     ];
 
     fn prefix(self) -> &'static str {
@@ -42,6 +45,7 @@ impl Folder {
             Self::CommandOutput => "lumen-command-output-",
             Self::Sandbox => "lumen-sandbox-",
             Self::Secret => "lumen-secret-",
+            Self::Plugin => "lumen-plugin-",
         }
     }
 

@@ -8,9 +8,12 @@
 //! `trust` persisted trust/enable state, `resolve` aliases, hooks and MCP
 //! servers of active plugins, [`summary()`] the `/plugin` text.
 
+mod content;
 pub(crate) mod discover;
+pub(crate) mod key;
 pub(crate) mod manifest;
 mod resolve;
+mod select;
 mod summary;
 #[cfg(test)]
 mod test_support;
@@ -19,8 +22,10 @@ pub mod v2;
 
 use std::path::PathBuf;
 
-pub use discover::{discover, load_dev_paths, problems};
+pub use discover::{dev_paths_file, discover, load_dev_paths, problems};
+pub use key::{Origin, PluginKey};
 pub use resolve::{hook_commands, mcp_servers, resolve_alias};
+pub use select::named;
 pub use summary::summary;
 pub(crate) use trust::is_enabled;
 pub use trust::{set_enabled, set_trusted};
@@ -78,5 +83,22 @@ impl Plugin {
     /// Trusted and enabled: only active plugins contribute commands, hooks and MCP servers.
     fn is_active(&self) -> bool {
         self.trusted && self.enabled
+    }
+
+    /// What the records of this plugin are kept under. It reads the disk.
+    #[must_use]
+    pub fn key(&self) -> PluginKey {
+        PluginKey::new(&self.source, &self.repo(), &self.id)
+    }
+
+    /// The repository of a repository plugin (`<repository>/.lumen/plugins/<id>`); else empty.
+    pub(crate) fn repo(&self) -> PathBuf {
+        let repo = (self.source == "repo")
+            .then(|| self.dir.ancestors().nth(3))
+            .flatten();
+        repo.map(|repo| {
+            lumen_common::paths::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf())
+        })
+        .unwrap_or_default()
     }
 }

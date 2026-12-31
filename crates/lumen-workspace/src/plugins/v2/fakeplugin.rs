@@ -123,6 +123,12 @@ fn fake_plugin_main() {
                 "shutdown" => {
                     send(&rpc::response_ok(&id, &Value::Null));
                 }
+                "hook" if mode == "gate-error" => send(&rpc::response_err(
+                    &id,
+                    -32000,
+                    &format!("\u{1b}[2Jred\nline\u{202e} {}", "x".repeat(5_000)),
+                    None,
+                )),
                 "hook" if mode.starts_with("gate-") => {
                     let call = &params["payload"];
                     let refuse = |reason: &str| json!({"decision": "refuse", "reason": reason});

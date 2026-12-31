@@ -44,6 +44,19 @@ pub(crate) fn runtime(
     runtime
 }
 
+/// Tell the plugins of the repository `repo` that its worktree `path` was made on `branch`.
+/// Returns what went wrong.
+pub fn worktree_created(data_dir: &Path, repo: &Path, path: &Path, branch: &str) -> Vec<String> {
+    let event = crate::hooks::SETUP_EVENT;
+    let payload = serde_json::json!({
+        "event": event,
+        "workspace": path.to_string_lossy(),
+        "repository": repo.to_string_lossy(),
+        "branch": branch,
+    });
+    announce(data_dir, repo, path, event, &payload)
+}
+
 /// Tell the active plugins of `workspace` about `event`, from a process that keeps no plugins
 /// running. Commands of format-1 plugins run in `cwd`. Returns one line per command that failed.
 #[must_use]
@@ -134,7 +147,7 @@ done
             let done = if plugin.v2.is_some() {
                 consent::grant_plugin(&data, &plugin)
             } else {
-                set_trusted(&data, &plugin.id, true, &plugin.manifest_hash)
+                set_trusted(&data, &plugin.key(), true, &plugin.manifest_hash)
             };
             assert_eq!(done, Ok(()));
         }

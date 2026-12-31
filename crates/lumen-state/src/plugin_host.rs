@@ -130,6 +130,7 @@ fn chord_matches(key: &str, pressed: lumen_input::Chord) -> bool {
 mod manage;
 mod model;
 mod net;
+mod notices;
 mod programs;
 mod state;
 mod text;

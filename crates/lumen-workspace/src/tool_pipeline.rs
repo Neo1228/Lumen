@@ -8,13 +8,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lumen_common::admin_policy;
 use serde_json::Value;
 
 use crate::hook_gate::plugins::{self, PluginGate};
-use crate::hook_gate::{GateCall, HookGate, PRE_TOOL_EVENT, StopFailure, Verdict, main_checkout};
+use crate::hook_gate::{
+    Cause, GateCall, HookGate, PRE_TOOL_EVENT, StopFailure, Unanswered, Verdict, main_checkout,
+    note,
+};
 
 mod shown_paths;
 pub use shown_paths::shown_paths;
@@ -34,6 +37,14 @@ pub struct GateSet {
     everywhere: Vec<PathBuf>,
     /// The plugins asked after the gates; they can only refuse.
     pub(crate) plugins: Vec<PluginGate>,
+    /// Why nobody can say which plugins judge: every call is refused.
+    unreadable: Option<Unreadable>,
+}
+
+#[derive(Debug)]
+struct Unreadable {
+    data_dir: PathBuf,
+    why: String,
 }
 
 impl GateSet {
@@ -57,7 +68,15 @@ impl GateSet {
             }
             set.roots.push(folder);
         }
-        set.plugins = plugins::load(data_dir, &set.roots);
+        match plugins::load(data_dir, &set.roots) {
+            Ok(plugins) => set.plugins = plugins,
+            Err(why) => {
+                set.unreadable = Some(Unreadable {
+                    data_dir: data_dir.to_path_buf(),
+                    why,
+                });
+            }
+        }
         set
     }
 
@@ -142,7 +161,8 @@ impl GateSet {
     }
 
     /// Why a plugin keeps a call from running; asked once nothing else refused it. `views` holds
-    /// the argument objects of the call, for a plugin of a folder also those relative to it.
+    /// the argument objects of the call, for a plugin of a folder also those relative to it. Each
+    /// plugin has one time limit for the whole call.
     fn refused_by_plugin(
         &self,
         call: GateCall<'_>,
@@ -151,26 +171,54 @@ impl GateSet {
         views: impl Fn(Option<&Path>) -> Vec<Value>,
         cancel: &AtomicBool,
     ) -> Option<String> {
-        self.plugins
-            .iter()
-            .filter(|plugin| {
-                let folder = plugin.folder.as_deref();
-                folder.is_none_or(|folder| self.judges(folder, root, targets))
-            })
-            .find_map(|plugin| {
-                views(plugin.folder.as_deref())
+        if let Some(Unreadable { data_dir, why }) = &self.unreadable {
+            let notice = Unanswered {
+                plugin: String::new(),
+                cause: Cause::Record,
+                reason: why.clone(),
+            };
+            note(data_dir, notice);
+            return Some(format!("{why}. Until then every tool call is refused"));
+        }
+        self.plugins.iter().find_map(|plugin| {
+            let mut shown: Vec<Value> = Vec::new();
+            let folders: Vec<Option<&Path>> = match &plugin.folders {
+                None => vec![None],
+                Some(folders) => folders
                     .iter()
-                    .find_map(|arguments| {
-                        plugin.refuses(GateCall { arguments, ..call }, root, cancel)
-                    })
+                    .filter(|folder| self.judges(folder, root, targets))
+                    .map(|folder| Some(folder.as_path()))
+                    .collect(),
+            };
+            for view in folders.into_iter().flat_map(&views) {
+                if !shown.contains(&view) {
+                    shown.push(view);
+                }
+            }
+            let until = Instant::now() + plugin.limit();
+            shown.iter().find_map(|arguments| {
+                plugin.refuses(GateCall { arguments, ..call }, root, until, cancel)
             })
+        })
+    }
+
+    /// The folders with the files of the plugins that judge calls.
+    #[must_use]
+    pub fn plugin_folders(&self) -> Vec<PathBuf> {
+        let folders = self.plugins.iter().filter_map(PluginGate::files);
+        folders.map(Path::to_path_buf).collect()
+    }
+
+    /// Whether the plugins, or the record of them, have a say.
+    fn asks_plugins(&self) -> bool {
+        self.unreadable.is_some() || !self.plugins.is_empty()
     }
 
     /// Whether `event` has anything to run or refuse.
     #[must_use]
     pub fn has(&self, event: &str) -> bool {
         self.gates.iter().any(|(_, gate)| gate.has(event))
-            || (event == PRE_TOOL_EVENT && !self.plugins.is_empty())
+            || (event == PRE_TOOL_EVENT && self.asks_plugins())
     }
 
     /// The longest `event` may take, for hosts that need to say how long they will wait.
@@ -187,13 +235,13 @@ impl GateSet {
     /// Whether there is nothing to run.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.gates.is_empty() && self.plugins.is_empty()
+        self.gates.is_empty() && !self.asks_plugins()
     }
 
     /// Whether calls have to be screened one by one before they run.
     #[must_use]
     pub fn screens_calls(&self) -> bool {
-        !self.plugins.is_empty() || self.gates.iter().any(|(_, gate)| gate.screens_calls())
+        self.asks_plugins() || self.gates.iter().any(|(_, gate)| gate.screens_calls())
     }
 
     /// Deny wins over ask, ask over allow. The plugins are asked last.
@@ -879,7 +927,7 @@ mod tests {
                 result: "ok",
                 failed: false,
             };
-            let start = std::time::Instant::now();
+            let start = Instant::now();
             for _ in 0..CALLS {
                 assert_eq!(pipeline.admit(&call), Verdict::Allow);
                 assert_eq!(pipeline.settle(&call, &outcome), Report::default());
