@@ -18,7 +18,7 @@ needed. A run above `--max-load` (8) is made again up to `--repeats` (2) times a
 attempt is kept. The script writes `summary.md`, `summary.json` and the reports of each run.
 
 The scenarios: 171 characters typed into the composer at 12 a second; a transcript of eight long
-replies scrolled up and down; one paced answer of 500 pieces, 20 ms apart; settings opened and
+replies scrolled up and down; one paced answer of 500 pieces on a 20 ms timetable; settings opened and
 closed ten times; a 30,000-line Rust file scrolled down and up.
 
 ## The instrument
@@ -89,16 +89,28 @@ What the numbers say:
 
 - The processor's own work (`update`, `layout`, `sync`, `prepare`) is a few milliseconds at the
   median. In continuous motion most of `total` is `acquire`, the wait for the display.
-- While scrolling, many redraws run the whole frame and present nothing (`unchanged` in the
-  reports: a median of 1,166 per run for the transcript and 7,053 for the file, beside 159 and 482
-  presented frames). Reading the code, `Runtime::animating` stays true while an overlay scrollbar
-  waits to fade, and the next redraw is then asked for at once, with no frame to pace it.
-- **The streaming scenario is not repeatable yet.** Presented frames ranged from 50 to more than
-  600 between runs of the same build; the cause is not known. Do not compare its numbers.
+- **The transcript and streaming rows above are not what their names say.** The runner did not pick
+  a model, so the app answered with the agent CLI it found on the machine (here one that was not
+  logged in): the replies were error rows, and streaming varied from 50 to more than 600 presented
+  frames with the CLI. The runner now picks its own server's model and sends the paced answer on a
+  fixed timetable.
 
-The version of the scenario that is in the script also scrolls back to the newest reply before the
-paced answer. Five runs of it (load 9 to 23) gave the same order of magnitude in every scenario and
-did not make streaming repeatable.
+### Redraws that present nothing
+
+While scrolling, many redraws ran the whole frame and presented nothing (`unchanged` in the
+reports): an overlay scrollbar waiting to fade asked for the next redraw at once. It now wakes the
+window when the fade starts, and a redraw that changed nothing while an effect runs waits 4 ms.
+Same machine, 3 runs of each build, load average 5 to 8; medians of one run.
+
+| Scenario | Presented before | Presented after | Unchanged before | Unchanged after |
+| --- | --- | --- | --- | --- |
+| typing | 197 | 174 | 207 | 198 |
+| scroll transcript | 477 | 480 | 7,675 | 352 |
+| streaming | 605 | 598 | 57 | 53 |
+| settings | 491 | 490 | 381 | 379 |
+| scroll file | 736 | 614 | 34,569 | 1,492 |
+
+An idle window with a blinking caret used about 0.6% of one core before and after.
 
 ## GPU settings
 
