@@ -201,10 +201,6 @@ impl AgentStatusStore {
     }
 
     /// Apply one normalised hook update. Returns the row state after the update.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "the hook transition rules read as one ordered table; extracting helpers hides which field wins"
-    )]
     pub fn apply_hook(&mut self, update: HookUpdate, now: u64) -> Option<AgentStatusState> {
         let pane_key = update.pane_key.clone();
         if pane_key.is_empty() {

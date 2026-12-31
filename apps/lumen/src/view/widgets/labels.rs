@@ -63,10 +63,6 @@ pub(in crate::view) fn fixed_label_medium(text: &str, size: f32, color: Color, h
 }
 
 /// Width of a [`badge_pill`], measured with the weight it paints and symmetric padding.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "pill geometry is explicit at the call site"
-)]
 pub(in crate::view) fn badge_pill_width(
     label: &str,
     font: f32,

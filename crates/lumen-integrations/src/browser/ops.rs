@@ -159,10 +159,6 @@ pub fn screenshot_stamp() -> u64 {
         .unwrap_or(0)
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "one match over worker operations sharing outcome bookkeeping"
-)]
 pub fn run_op(
     client: &mut CdpClient,
     op: &BrowserOp,

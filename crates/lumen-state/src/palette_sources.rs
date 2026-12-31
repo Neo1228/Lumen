@@ -198,10 +198,6 @@ impl State {
         true
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one pass over every Jump source keeps the ranking in one place"
-    )]
     pub(super) fn build_jump_entries(&self, query: &str) -> Vec<JumpEntry> {
         let mut entries: Vec<(i32, JumpEntry)> = Vec::new();
         let now = lumen_core::timeutil::now_secs();

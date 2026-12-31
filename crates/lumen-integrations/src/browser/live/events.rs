@@ -237,10 +237,6 @@ impl Session {
         });
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one flat match over CDP page events, grouped by concern"
-    )]
     pub(super) fn handle_event(
         &mut self,
         method: &str,
