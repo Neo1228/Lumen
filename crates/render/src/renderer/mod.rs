@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 
 use glyphon::{SwashCache, TextAtlas, TextRenderer, Viewport};
 
@@ -91,6 +92,8 @@ pub struct Renderer {
     icon_draws: Vec<(u8, IconKey, u32, u32)>,
     icon_buffer: wgpu::Buffer,
     icon_capacity: u64,
+    /// When the last command buffer was finished; `None` until a host asks for frame timing.
+    encoded_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -117,6 +120,17 @@ impl Renderer {
     /// fills draw identically either way.
     pub fn set_translucent(&mut self, translucent: bool) {
         self.translucent = translucent;
+    }
+
+    /// Record, from the next frame on, when its command buffer is finished (frame timing).
+    pub fn mark_submits(&mut self) {
+        self.encoded_at.get_or_insert_with(Instant::now);
+    }
+
+    /// The time the last [`Renderer::render_scene`] finished encoding, when marking is on.
+    #[must_use]
+    pub const fn encoded_at(&self) -> Option<Instant> {
+        self.encoded_at
     }
 }
 
