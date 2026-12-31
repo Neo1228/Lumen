@@ -200,6 +200,42 @@ fn cancel_sends_interrupt_and_denies_pending_prompts() {
     assert!(matches!(result, Err(ProviderError::Cancelled)));
 }
 
+#[cfg(unix)]
+#[test]
+fn an_agent_that_ignores_the_interrupt_is_killed_once_the_app_is_out_of_time() {
+    use lumen_common::testutil::{TestDir, is_pid_alive, wait_for};
+
+    let dir = TestDir::with_prefix("lumen-agent", "out-of-time");
+    let mut command = lumen_common::proc::command("sh");
+    // A child in the agent's group and one outside it.
+    let script = "trap '' TERM; sleep 600 & a=$!; set -m; sleep 600 & b=$!; set +m; \
+                  echo \"$$ $a $b\" > pids.new; mv pids.new pids; while :; do sleep 0.05; done";
+    command.args(["-c", script]).current_dir(&*dir);
+    let wire = super::wire::Wire::spawn(command).unwrap();
+    let pids = || -> Vec<u32> {
+        std::fs::read_to_string(dir.join("pids"))
+            .unwrap_or_default()
+            .split_whitespace()
+            .filter_map(|pid| pid.parse().ok())
+            .collect()
+    };
+    wait_for("the agent", || pids().len() == 3);
+    let req = request(HarnessMode::Build, None);
+    req.cancel.store(true, Ordering::Relaxed);
+    lumen_common::proc::leave_by(Some(std::time::Instant::now()));
+    let started = std::time::Instant::now();
+    let result = run(wire, &req, false, &mut collect(&mut Vec::new()));
+    lumen_common::proc::leave_by(None);
+    assert!(matches!(result, Err(ProviderError::Cancelled)));
+    assert!(
+        started.elapsed() < super::CANCEL_GRACE,
+        "it waited for the agent to leave"
+    );
+    wait_for("the agent and its children to be gone", || {
+        !pids().into_iter().any(is_pid_alive)
+    });
+}
+
 #[test]
 fn a_missing_conversation_on_resume_asks_the_caller_to_start_fresh() {
     let wire = connect(|mut agent| {

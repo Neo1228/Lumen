@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use glyphon::{
     Attrs, Buffer, Color as TextColor, Metrics, Resolution, Shaping, Style, TextArea, Weight,
 };
@@ -66,7 +68,11 @@ impl Renderer {
         }
         self.encode_layer_pass(&mut encoder, main_bind_group, view)?;
         self.encode_shape_pass(&mut encoder, main_bind_group, view, &layout);
-        queue.submit(Some(encoder.finish()));
+        let commands = encoder.finish();
+        if let Some(encoded) = &mut self.encoded_at {
+            *encoded = Instant::now();
+        }
+        queue.submit(Some(commands));
         if let Some(targets) = targets {
             self.targets = Some(targets);
         }

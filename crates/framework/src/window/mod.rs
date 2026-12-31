@@ -22,6 +22,7 @@ const MIN_WINDOW_H_PX: f32 = 400.0;
 
 mod a11y;
 mod chord;
+mod drive;
 mod events;
 mod first_key;
 mod glass;
@@ -38,6 +39,7 @@ mod os_open;
 mod pointer;
 pub(crate) use self::pointer::is_text_key;
 mod present;
+mod probe;
 mod resize;
 mod schedule;
 mod state;
@@ -73,6 +75,8 @@ pub(crate) enum UserEvent {
     SystemRequest,
     /// A background worker has a result: tick now instead of at the next idle poll.
     Wake,
+    /// A step of the frame timing script, with the time it was sent.
+    Drive(drive::Action, Instant),
 }
 
 /// The running window's event loop, for [`wake`].
@@ -250,6 +254,8 @@ struct WindowState<S: 'static> {
     chrome: menu::Chrome<S>,
     /// Skips frames whose painted content did not change.
     gate: present::PresentGate,
+    /// The frame timing instrument; `None` unless the developer switch is set.
+    probe: Option<Box<probe::Probe>>,
     scaled_scene: Option<(u64, f32, Scene)>,
     // Keep the window last so the surface is dropped before the native handle.
     window: Arc<Window>,
@@ -284,6 +290,10 @@ impl<S: 'static> WindowApp<S> {
 
 impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // A system quit ends the process without unwinding: write the frame report now.
+        if let Some(state) = self.state.as_mut() {
+            state.probe = None;
+        }
         // A start that failed is not a normal end.
         if self.error.is_none()
             && let (Some(on_exit), Some(state)) = (self.spec.on_exit, self.state.as_mut())
@@ -294,6 +304,14 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
+            UserEvent::Drive(action, sent) => {
+                if let Some(state) = self.state.as_mut() {
+                    state.drive(action, sent);
+                    if state.close_requested {
+                        event_loop.exit();
+                    }
+                }
+            }
             UserEvent::SystemRequest => self.deliver_system_requests(event_loop),
             UserEvent::Wake => match self.state.as_mut() {
                 // Right after a frame the next one waits: a flood costs one frame per
@@ -475,6 +493,9 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
         state.sync_ime_area();
         state.window.set_visible(true);
         state.window.request_redraw();
+        if state.probe.is_some() {
+            drive::start(self.proxy.clone());
+        }
         self.state = Some(state);
         // The file or link that launched the app.
         self.deliver_system_requests(event_loop);
@@ -493,7 +514,15 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             return;
         }
         state.adapter.process_event(&state.window, &event);
+        let input = state
+            .probe
+            .is_some()
+            .then(|| probe::Input::of(&event))
+            .flatten();
         let Outcome { exit, error } = state.handle_event(event);
+        if let (Some(input), Some(probe)) = (input, state.probe.as_mut()) {
+            probe.handled(input);
+        }
         if let Some(failure) = error {
             self.error = Some(failure);
             event_loop.exit();

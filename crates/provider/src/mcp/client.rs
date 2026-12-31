@@ -170,6 +170,8 @@ impl Writer {
 
 pub(super) struct McpClient {
     child: Child,
+    /// Until the child is reaped, its turn can end it.
+    _listed: lumen_common::proc::turn_env::Listed,
     stdin: Option<Writer>,
     rx: Receiver<Result<Incoming, McpError>>,
     reader: Option<JoinHandle<()>>,
@@ -241,7 +243,7 @@ impl McpClient {
             .cloned()
             .chain(turn.vars().map(|(_, value)| value.to_owned()))
             .collect();
-        let mut child = cmd.spawn().map_err(|err| {
+        let (mut child, listed) = lumen_common::proc::turn_env::spawn(&mut cmd).map_err(|err| {
             redact(
                 &format!("failed to spawn '{}': {err}", config.command),
                 &secrets,
@@ -283,6 +285,7 @@ impl McpClient {
         };
         Ok(Self {
             child,
+            _listed: listed,
             stdin: Some(writer),
             rx,
             reader: Some(reader),

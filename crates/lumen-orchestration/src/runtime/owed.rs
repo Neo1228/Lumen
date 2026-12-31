@@ -186,7 +186,7 @@ impl Orchestrator {
 
     /// Queue the gates and reviewers the stored state says are owed and nothing works on.
     pub(super) fn queue_owed(&mut self, run_id: &str) -> Result<(), OrchestrationError> {
-        if !self.locks.contains_key(run_id) {
+        if !self.locks.contains_key(run_id) || quit::closed(self.store.data_dir()) {
             return Ok(());
         }
         let run = self.store.load_run(run_id)?;

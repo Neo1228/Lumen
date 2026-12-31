@@ -123,11 +123,13 @@ pub(crate) struct Check {
 }
 
 impl Check {
-    /// Ask the policy and the hooks about `command` (argv, no shell) in `cwd`.
+    /// Ask the policy and the hooks about `command` (argv, no shell) in `cwd`. `cancel` ends a
+    /// hook that runs.
     pub(crate) fn prepare(
         data_dir: &Path,
         command: &[String],
         cwd: &Path,
+        cancel: &AtomicBool,
     ) -> Result<Self, CheckResult> {
         let Some((program, args)) = command.split_first() else {
             return Err(CheckResult::refused("empty gate command".to_owned()));
@@ -137,10 +139,9 @@ impl Check {
             .check_tool(TOOL, Some(&line))
             .map_err(CheckResult::refused)?;
         let gates = gates(data_dir, cwd);
-        let cancel = AtomicBool::new(false);
         let arguments = serde_json::json!({ "command": line });
         for gate in &gates {
-            match gate.before_tool(call(&arguments), cwd, &cancel) {
+            match gate.before_tool(call(&arguments), cwd, cancel) {
                 Verdict::Allow => {}
                 Verdict::Deny(reason) => return Err(CheckResult::refused(reason)),
                 // Nobody is at hand to ask while a gate runs.
@@ -191,8 +192,17 @@ impl RunningCheck {
         self.launched.id()
     }
 
-    /// Wait for the end and let the hooks see what it printed.
-    pub(crate) fn wait(self, timeout_secs: u64, stop: impl FnMut() -> bool) -> CheckResult {
+    pub(crate) fn unreaped(&self) -> lumen_common::proc::Unreaped {
+        self.launched.unreaped()
+    }
+
+    /// Wait for the end and let the hooks see what it printed. `cancel` ends a hook that runs.
+    pub(crate) fn wait(
+        self,
+        timeout_secs: u64,
+        cancel: &AtomicBool,
+        stop: impl FnMut() -> bool,
+    ) -> CheckResult {
         let timeout = (timeout_secs != 0).then(|| Duration::from_secs(timeout_secs));
         let mut stop = stop;
         let output = self.launched.wait(
@@ -210,11 +220,10 @@ impl RunningCheck {
             }
             text.push_str(err);
         }
-        let cancel = AtomicBool::new(false);
         let arguments = serde_json::json!({ "command": self.line });
         for gate in &self.gates {
             if let Some(report) =
-                gate.after_tool(call(&arguments), &text, !passed, &self.cwd, &cancel)
+                gate.after_tool(call(&arguments), &text, !passed, &self.cwd, cancel)
             {
                 text.push('\n');
                 text.push_str(&report);

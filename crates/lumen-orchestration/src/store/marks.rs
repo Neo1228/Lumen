@@ -1,4 +1,5 @@
-//! Files beside a run's log that other processes look at: who drives it and what was cancelled.
+//! Files beside a run's log that other processes look at: who drives it, what was cancelled and
+//! whether its driver quit.
 
 use std::fs::{self, File};
 use std::path::PathBuf;
@@ -7,11 +8,14 @@ use std::time::Duration;
 
 use super::Store;
 use crate::error::OrchestrationError;
+use crate::quit::{self, Driven};
 
 /// The right to drive a run: to start its agents and gates and to recover it. Every agent and
 /// gate thread shares it, so it frees when the last of them ends, or when the process dies.
 #[derive(Debug)]
 pub(crate) struct DriverLock {
+    /// Goes before the file is unlocked: what is listed is still this process's.
+    _driven: Driven,
     _file: File,
 }
 
@@ -33,7 +37,10 @@ impl Store {
         })?;
         let path = self.driver_path(run_id)?;
         match lumen_common::fslock::lock_file(&path, wait) {
-            Ok(file) => Ok(Some(Arc::new(DriverLock { _file: file }))),
+            Ok(file) => Ok(Some(Arc::new(DriverLock {
+                _driven: quit::drives(self.data_dir(), run_id),
+                _file: file,
+            }))),
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
             Err(err) => Err(OrchestrationError::io(
                 format!("cannot lock {}", path.display()),
@@ -70,6 +77,41 @@ impl Store {
         dispatch_id: &str,
     ) -> Result<(), OrchestrationError> {
         self.write_mark(run_id, self.dispatch_mark(run_id, dispatch_id)?)
+    }
+
+    fn quit_path(&self, run_id: &str) -> Result<PathBuf, OrchestrationError> {
+        Ok(self.run_dir(run_id)?.join("quit"))
+    }
+
+    /// Mark that the driver of `run_id`, which is this process, quits on purpose. It takes no
+    /// lock, so nothing keeps the mark from being on disk before the agents are ended.
+    pub(crate) fn mark_quit(&self, run_id: &str) -> Result<(), OrchestrationError> {
+        self.write_mark(run_id, self.quit_path(run_id)?)
+    }
+
+    /// Mark a run whose driver came after the quit. Nothing when somebody else drives it.
+    pub(crate) fn mark_left(&self, run_id: &str) {
+        if let Ok(Some(_lock)) = self.lock_driver(run_id, Duration::ZERO) {
+            // Best effort: unmarked, the next start does not mention the run.
+            let _ = self.mark_quit(run_id);
+        }
+    }
+
+    /// Whether the last driver of the run quit on purpose and nobody has driven it since.
+    #[must_use]
+    pub fn quit_marked(&self, run_id: &str) -> bool {
+        self.quit_path(run_id).is_ok_and(|path| path.exists())
+    }
+
+    /// For the next driver, before it starts anything: write what the mark says into the log.
+    pub(crate) fn take_quit_mark(&self, run_id: &str) -> Result<(), OrchestrationError> {
+        if !self.quit_marked(run_id) {
+            return Ok(());
+        }
+        self.note_quit(run_id)?;
+        let path = self.quit_path(run_id)?;
+        fs::remove_file(&path)
+            .map_err(|err| OrchestrationError::io(format!("cannot remove {}", path.display()), err))
     }
 
     fn write_mark(&self, run_id: &str, path: PathBuf) -> Result<(), OrchestrationError> {

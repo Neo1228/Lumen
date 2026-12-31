@@ -544,8 +544,9 @@ impl Drop for State {
     /// A normal exit disconnects a live debug session and writes what the debounce was still
     /// holding back.
     fn drop(&mut self) {
-        // Told first, so that they end while the rest is written; waited for last.
+        // Told first, so that the agents leave while the rest is written; waited for last.
         self.models.agent_options.calls.stop();
+        self.orchestration_quit();
         self.interrupt_turn_for_exit();
         self.stop_dap_and_wait();
         self.flush_saves();
@@ -560,6 +561,7 @@ impl Drop for State {
         }
         self.remove_spill_dir();
         self.models.agent_options.calls.end(AGENT_END_WAIT);
+        self.orchestration_quit_done();
     }
 }
 

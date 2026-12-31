@@ -180,7 +180,12 @@ pub(crate) fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         .map_err(runtime)?;
     if let Some(next) = next {
         // With no driver the owed gates run here; otherwise the driver runs them.
-        match orchestrator.resume(next) {
+        end_on_signal(dir);
+        let resumed = orchestrator.resume(next);
+        if interrupted(dir) {
+            return Ok(INTERRUPTED);
+        }
+        match resumed {
             Ok(resumed) => run = resumed,
             // The report stands; nothing is started until the folder is reviewed.
             Err(err @ lumen_orchestration::OrchestrationError::Untrusted(_)) => {

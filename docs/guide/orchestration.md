@@ -174,6 +174,18 @@ Settings → Orchestration edits `<data>/orchestration/config.json`: maximum par
 
 `start` and `run` work on `--repo`, else on the Git checkout around the shell's folder. When the desktop app is running, every `lumen orchestrate` verb goes through its control endpoint (`orchestration.*` methods) so the app owns the engine and its dashboard stays current; the app also exposes the same operations as `lumen_orchestration_*` MCP tools when `lumen mcp serve --caps orchestrate` (plus `lumen ipc issue --caps orchestrate` for a scoped token) grants that capability. Read-only `lumen_orchestration_list|status|config` need only `read`. Without the app, the CLI uses the JSONL store directly as before.
 
+## Quitting
+
+Quitting Lumen ends the agents, reviewers, gate commands and planner the app itself started, with everything they started: closing the window, **Quit**, `SIGTERM`, `SIGHUP` and a restart for an update all do. While they work, the quit question says so. Lumen first marks the runs as ended on purpose, then asks what works to leave (`SIGTERM`; a provider agent is cancelled as **Stop** does) and kills what is left after 2 seconds, one bound for all of them. Quitting takes at most about 5 seconds longer, also when another process holds the store's lock, and no longer when nothing runs: what is killed is killed at once for all of them, and Lumen does not wait for a killed process to be gone, so one that hangs in the system holds no quit up. On Windows there is no polite request for a command agent or a gate command: its process tree is killed at once. A plan that was being made is dropped, and a worktree that was being checked out is taken back.
+
+An agent or a gate command that ends while Lumen quits was ended by the quit, also when the same signal reached it before Lumen could ask: its task is not failed, and no attempt is used. Only a result that says the work is done still counts.
+
+At the next start the inbox names the runs that a quit stopped before they finished, also a run that waits for your answer as well. **Resume** continues them: interrupted workers go on in their worktrees as they left them, without using an attempt.
+
+`lumen orchestrate start`, `run`, `tick`, `recover --drive`, `done`, `serve` and `mcp`, and `lumen serve`, treat Ctrl+C, `SIGTERM` and `SIGHUP` the same way for what they started; `lumen orchestrate recover --run ID --drive` carries such a run on. A second Ctrl+C or `SIGTERM`, a second or more after the first, ends the command at once and leaves its agents running. What comes sooner belongs to the first, and so does every `SIGHUP`: a closing terminal sends two. On Windows, Ctrl+C in a console goes to the command only, which then ends its agents itself; any second signal ends the command. What another running process drives is never touched.
+
+After a crash or `kill -9` nothing can be ended: the agents keep running until **Resume** or `recover` ends them.
+
 ## Recovery
 
 `lumen orchestrate retry --task ID`, or **Retry** on the Orchestration page, runs a failed or cancelled task again.

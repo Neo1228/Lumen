@@ -5,7 +5,6 @@
 //! [`Plan`]. A plan file uses the same schema and lets callers skip the coordinator entirely.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::agent::{AgentEnv, extract_json, run_agent_until};
@@ -31,16 +30,16 @@ pub fn decompose_with_agent(
     cwd: Option<&Path>,
     run_id: &str,
 ) -> Result<Vec<TaskSpec>, String> {
-    decompose_until(config, goal, cwd, run_id, &AtomicBool::new(false))
+    decompose_until(config, goal, cwd, run_id, &|| false)
 }
 
-/// [`decompose_with_agent`] that kills the coordinator and what it started once `stop` is set.
+/// [`decompose_with_agent`] that kills the coordinator and what it started once `stop` says so.
 pub(crate) fn decompose_until(
     config: &OrchestrationConfig,
     goal: &str,
     cwd: Option<&Path>,
     run_id: &str,
-    stop: &AtomicBool,
+    stop: &dyn Fn() -> bool,
 ) -> Result<Vec<TaskSpec>, String> {
     let prompt = coordinator_prompt(config, goal);
     let answer = ask_coordinator(config, &prompt, cwd, run_id, stop)?;
@@ -94,7 +93,7 @@ fn ask_coordinator(
     prompt: &str,
     cwd: Option<&Path>,
     run_id: &str,
-    stop: &AtomicBool,
+    stop: &dyn Fn() -> bool,
 ) -> Result<String, String> {
     let timeout = if config.timeout_secs == 0 {
         None
@@ -105,19 +104,11 @@ fn ask_coordinator(
         .set("LUMEN_ORCHESTRATION_ROLE", "coordinator")
         .set("LUMEN_ORCHESTRATION_RUN_ID", run_id)
         .set("LUMEN_PROMPT", prompt);
-    let stopped = || stop.load(Ordering::SeqCst);
-    if stopped() {
+    if stop() {
         return Err(PLANNING_CANCELLED.to_owned());
     }
-    let output = run_agent_until(
-        &config.coordinator_agent,
-        prompt,
-        cwd,
-        &env,
-        timeout,
-        stopped,
-    )?;
-    if stopped() {
+    let output = run_agent_until(&config.coordinator_agent, prompt, cwd, &env, timeout, stop)?;
+    if stop() {
         return Err(PLANNING_CANCELLED.to_owned());
     }
     if output.timed_out {

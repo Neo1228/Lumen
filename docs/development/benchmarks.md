@@ -13,6 +13,7 @@ cargo test --release -p lumen-provider perf_snapshot -- --ignored --nocapture
 
 Each bench case runs for about one second and prints the median, 95th percentile and minimum of one
 call. Compare two runs on the same idle machine; numbers from different machines do not compare.
+Whole frames of the real window, stage by stage, are in [performance.md](performance.md).
 The hot paths have no performance gate, because shared CI runners are too noisy. Whole-app frames
 (transcript, context usage, ticks, saves) need `lumen-state`, so they are the ignored `perf_budget`
 tests, which have generous limits.

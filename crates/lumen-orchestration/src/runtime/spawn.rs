@@ -71,7 +71,7 @@ impl Orchestrator {
         request: SpawnRequest,
         env: TurnEnv,
         report: Finished,
-        (lock, slot): (Arc<DriverLock>, Option<Slot>),
+        (lock, slot, ticket): (Arc<DriverLock>, Option<Slot>, Ticket),
     ) {
         let Some(host) = self.host.clone() else {
             let why = "this process cannot run provider agents; set the agent kind to command";
@@ -88,13 +88,15 @@ impl Orchestrator {
         // Without them the turn runs uncapped in a new session.
         let (cost_cap_microusd, session) = limits.unwrap_or_default();
         let heard = Arc::new(AtomicU64::new(0));
-        let watch = self.watch(&request, Arc::clone(&heard));
+        let mut watch = self.watch(&request, Arc::clone(&heard));
         let kind = request.kind;
         let store = Store::new(self.store.data_dir());
         let folder = self.folder_hold(&request.run_id, &request.task_id);
         let data_dir = self.store.data_dir().to_path_buf();
         let permission_wait = self.permission_wait;
         let grace = self.done_grace;
+        ticket.runs_turn(env.clone());
+        ticket.waiting();
         thread::spawn(move || {
             let stuck_at = (
                 Store::new(&data_dir),
@@ -129,22 +131,38 @@ impl Orchestrator {
                 // Best effort: the task stays held whether or not it can say so.
                 let _ = note_stuck(&store, &run_id, &task_id);
             };
+            let watch = || {
+                if ticket.stops() { Watch::Stop } else { watch() }
+            };
             let mut output = run_provider(host.as_ref(), &task, timeout, grace, watch, stuck);
             output.stdout = env.redact(&output.stdout);
             output.stderr = env.redact(&output.stderr);
+            ticket.reporting();
             let mut report = Finished { output, ..report };
             // The snapshot of the work, while the folder still is the task's.
-            report.taken = results::take_if_done(&store, &report, kind);
+            if !ticket.ended() {
+                report.taken = results::take_if_done(&store, &report, kind);
+            }
+            report.ticket = Some(ticket);
             drop((lock, folder, slot));
             let _ = tx.send(Report::Agent(report));
         });
     }
 
+    /// Quitting: the dispatch stays as recorded, for a resume to start it again.
+    fn leave_recorded(&self, report: Finished, ticket: Ticket) {
+        ticket.reporting();
+        let ticket = Some(ticket);
+        let _ = self.tx.send(Report::Agent(Finished { ticket, ..report }));
+    }
+
     /// Start the agent of a recorded dispatch on this thread, record its process, and hand it
     /// to a thread that waits for it. What goes wrong is reported as the agent's result.
+    /// `ticket` was taken before the dispatch was recorded.
     pub(super) fn spawn_request(
         &mut self,
         mut request: SpawnRequest,
+        ticket: Ticket,
     ) -> Result<(), OrchestrationError> {
         let Some(lock) = self.locks.get(&request.run_id).cloned() else {
             return Err("only the driver of a run starts its agents"
@@ -180,6 +198,7 @@ impl Orchestrator {
             task_id: request.task_id.clone(),
             output: failed_output(String::new()),
             taken: results::Taken::Nothing,
+            ticket: None,
         };
         let fail = |report: Finished, why: String| {
             let _ = self.tx.send(Report::Agent(Finished {
@@ -193,6 +212,10 @@ impl Orchestrator {
                 request.depth, self.config.max_worker_depth
             );
             fail(report, why);
+            return Ok(());
+        }
+        if ticket.too_late() {
+            self.leave_recorded(report, ticket);
             return Ok(());
         }
         let timeout =
@@ -212,26 +235,43 @@ impl Orchestrator {
                         return Ok(());
                     }
                 };
+                ticket.spawned(launched.unreaped());
                 self.step(DispatchStep::Spawned);
                 if let Err(err) = self.record_process(&request, launched.id()) {
                     // Unrecorded, it could not be ended after a crash.
+                    ticket.waiting();
                     let _ = launched.wait(None, || Watch::Stop);
-                    fail(report, err.to_string());
+                    if ticket.too_late() {
+                        self.leave_recorded(report, ticket);
+                    } else {
+                        fail(report, err.to_string());
+                    }
                     return Ok(());
                 }
                 self.step(DispatchStep::PidRecorded);
                 let folder = self.folder_hold(&request.run_id, &request.task_id);
                 let kind = request.kind;
                 let store = Store::new(self.store.data_dir());
-                let watch = self.watch(&request, launched.heard());
+                let mut watch = self.watch(&request, launched.heard());
+                ticket.waiting();
                 thread::spawn(move || {
-                    let mut output = launched.wait(timeout, watch);
+                    let mut output =
+                        launched.wait(
+                            timeout,
+                            || {
+                                if ticket.stops() { Watch::Stop } else { watch() }
+                            },
+                        );
                     // What the agent printed is kept and shown: its key is not.
                     output.stdout = output.stdout.replace(&proof, "[dispatch key]");
                     output.stderr = output.stderr.replace(&proof, "[dispatch key]");
+                    ticket.reporting();
                     let mut report = Finished { output, ..report };
                     // The snapshot of the work, while the folder still is the task's.
-                    report.taken = results::take_if_done(&store, &report, kind);
+                    if !ticket.ended() {
+                        report.taken = results::take_if_done(&store, &report, kind);
+                    }
+                    report.ticket = Some(ticket);
                     drop((lock, folder, slot));
                     let _ = tx.send(Report::Agent(report));
                 });
@@ -243,7 +283,7 @@ impl Orchestrator {
                     .filter(|(name, _)| name != "LUMEN_PROMPT")
                     .collect();
                 let env = TurnEnv::new(vars, &[PROOF_VAR]);
-                self.spawn_provider(request, env, report, (lock, slot));
+                self.spawn_provider(request, env, report, (lock, slot, ticket));
             }
         }
         self.step(DispatchStep::HandedOver);

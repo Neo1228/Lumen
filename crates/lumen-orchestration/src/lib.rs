@@ -25,6 +25,7 @@ pub mod ledger;
 pub mod mcp;
 pub mod model;
 mod provider;
+pub mod quit;
 pub mod runtime;
 pub mod server;
 pub mod store;
