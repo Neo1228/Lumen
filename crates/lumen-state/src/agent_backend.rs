@@ -377,14 +377,18 @@ impl State {
     /// Show a renamed session under its new title in the agents that hold it. Starting an agent
     /// takes a while, so it happens off the UI thread; a refusal changes nothing here.
     pub(crate) fn rename_in_agents(&mut self, session_id: &str, title: &str) {
+        let folder = self.turn_folder(session_id);
         let sessions = &mut self.chat.approval.agent_sessions;
         for (provider, id) in sessions.ids_of(&self.host.data_dir, session_id) {
             if !provider.starts_with(lumen_provider::ACP_PREFIX) {
                 continue;
             }
             let providers = Arc::clone(&self.models.providers);
-            let title = title.to_owned();
-            std::thread::spawn(move || providers.rename_agent_session(&provider, &id, &title));
+            let (title, folder) = (title.to_owned(), folder.clone());
+            let calls = self.models.agent_options.calls.clone();
+            std::thread::spawn(move || {
+                providers.rename_agent_session(&provider, &id, &title, &folder, &calls)
+            });
         }
     }
 

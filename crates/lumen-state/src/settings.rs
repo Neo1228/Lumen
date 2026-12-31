@@ -119,6 +119,39 @@ impl State {
         }
     }
 
+    /// The chosen model is gone: take its provider's own default, and another provider's only when
+    /// this one has none to offer. Says so, unless nothing was chosen yet.
+    fn replace_missing_model(&mut self) {
+        let (provider, model) = (&self.models.provider, &self.models.model);
+        let registry = &self.models.providers;
+        let own = |spec: &&lumen_provider::ModelSpec| spec.provider == *provider && spec.available;
+        let fallback = registry
+            .find(provider, "default")
+            .filter(own)
+            .or_else(|| registry.models().iter().find(own))
+            .or_else(|| registry.default_model())
+            .cloned();
+        let Some(fallback) = fallback else {
+            return;
+        };
+        if !provider.is_empty() {
+            self.status = StatusMessage::info(lumen_i18n::text_args(
+                self.lang(),
+                "chat_agents.model.gone",
+                &[
+                    ("model", Arg::Str(model)),
+                    ("fallback", Arg::Str(&fallback.label)),
+                    ("provider", Arg::Str(&fallback.provider_label)),
+                ],
+            ));
+        }
+        if fallback.provider != self.models.provider {
+            self.models.provider = fallback.provider;
+            self.models.model_auto = true;
+        }
+        self.models.model = fallback.id;
+    }
+
     pub(super) fn ensure_valid_model(&mut self) {
         let found = self
             .models
@@ -135,16 +168,7 @@ impl State {
                 .iter()
                 .any(|spec| spec.provider == self.models.provider);
         if !found && movable {
-            let fallback = self
-                .models
-                .providers
-                .default_model()
-                .map(|m| (m.provider.clone(), m.id.clone()));
-            if let Some((provider, model)) = fallback {
-                self.models.provider = provider;
-                self.models.model = model;
-                self.models.model_auto = true;
-            }
+            self.replace_missing_model();
         }
         let efforts = self
             .models

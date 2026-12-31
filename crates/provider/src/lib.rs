@@ -60,6 +60,7 @@ mod tokens;
 mod types;
 mod wire;
 
+pub use agentproto::acp::AgentCalls;
 pub use agentproto::hosted::{
     AgentHost, AgentLaunch, HostLink, HostedAgent, HostedControl, HostedEvent,
 };

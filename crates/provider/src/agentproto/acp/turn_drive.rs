@@ -104,11 +104,7 @@ pub(super) fn report_session_models(provider: &str, session: &Value) {
         .filter_map(|model| {
             let id = model.get("modelId").and_then(Value::as_str)?;
             let label = model.get("name").and_then(Value::as_str).unwrap_or(id);
-            crate::discovery::is_model_id(id).then(|| crate::discovery::CliModel {
-                id: id.to_string(),
-                label: truncate_chars(label, 80),
-                efforts: Vec::new(),
-            })
+            crate::discovery::agent_model(id, label)
         })
         .collect();
     crate::discovery::report_models(provider, models);
@@ -295,7 +291,7 @@ impl Turn<'_> {
             Err(CallErr::Rpc(err)) => Err(ProviderError::Api(format!(
                 "{} rejected {method}: {}",
                 self.label,
-                truncate_chars(&err.message, ERROR_TEXT_CHARS)
+                lumen_common::visible::foreign_line(&err.message, ERROR_TEXT_CHARS)
             ))),
             Err(CallErr::Fatal(err)) => Err(err),
         }

@@ -10,6 +10,7 @@
 //! leaves the turn running, and [`send_acp`] with a reattaching [`HostLink`] rebuilds it from
 //! the kept lines and answers what the agent still waits for.
 
+mod calls;
 mod caps;
 mod config_options;
 mod fs;
@@ -21,6 +22,7 @@ mod terminal;
 mod turn_drive;
 mod updates;
 mod usage;
+pub use calls::AgentCalls;
 pub(super) use caps::launch_args;
 use caps::{
     AgentCaps, asking_mode, call_files, client_capabilities, env_set, gate_name, keeps_asking,

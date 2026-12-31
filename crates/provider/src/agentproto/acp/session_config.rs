@@ -42,7 +42,7 @@ impl Turn<'_> {
                     let note = format!(
                         "Could not resume the {} session ({}); starting a new one",
                         self.label,
-                        truncate_chars(&err.message, 120)
+                        lumen_common::visible::foreign_line(&err.message, 120)
                     );
                     self.emit(ChatEvent::Status(note));
                 }
@@ -63,7 +63,7 @@ impl Turn<'_> {
                     return Err(ProviderError::Api(format!(
                         "{} needs you to sign in: {}",
                         self.label,
-                        truncate_chars(&err.message, 200)
+                        lumen_common::visible::foreign_line(&err.message, 200)
                     )));
                 };
                 self.call_fatal("authenticate", json!({"methodId": method}))?;
@@ -73,7 +73,7 @@ impl Turn<'_> {
                 return Err(ProviderError::Api(format!(
                     "{} rejected session/new: {}",
                     self.label,
-                    truncate_chars(&err.message, ERROR_TEXT_CHARS)
+                    lumen_common::visible::foreign_line(&err.message, ERROR_TEXT_CHARS)
                 )));
             }
             Err(CallErr::Fatal(err)) => return Err(err),
@@ -295,7 +295,7 @@ impl Turn<'_> {
                 let note = format!(
                     "{} refused the {wanted} permission level: {}",
                     self.label,
-                    truncate_chars(&err.message, 120)
+                    lumen_common::visible::foreign_line(&err.message, 120)
                 );
                 self.emit(ChatEvent::Status(note));
                 Ok(())

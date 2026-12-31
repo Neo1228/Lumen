@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use lumen_core::jobs::{Job, JobPoll};
-use lumen_provider::{ACP_PREFIX, ProviderRegistry};
+use lumen_provider::{ACP_PREFIX, AgentCalls, ProviderRegistry};
 
 use crate::State;
 
@@ -23,6 +23,8 @@ pub(crate) struct AgentOptionsState {
     jobs: BTreeMap<String, Option<Job<Listing>>>,
     /// Agents whose last listing failed.
     failed: BTreeSet<String>,
+    /// The agents started for a listing or a rename, so that closing ends them.
+    pub(crate) calls: AgentCalls,
     /// A scene's fast switch.
     scene_fast: Option<bool>,
 }
@@ -36,10 +38,11 @@ pub enum AgentOptionsLine {
 
 impl State {
     /// The person opened or chose `provider`: ask its agent what a session would offer, unless
-    /// the cached answer still holds.
+    /// the cached answer still holds. What a plugin does is no act of the person.
     pub(crate) fn list_agent_options(&mut self, provider: &str) {
         if !provider.starts_with(ACP_PREFIX)
             || self.host.scene_fixed
+            || self.ext.plugin_host.acting
             || self.models.agent_options.jobs.contains_key(provider)
         {
             return;
@@ -51,8 +54,11 @@ impl State {
         let registry = Arc::clone(&self.models.providers);
         let data_dir = self.host.data_dir.clone();
         let asked = provider.to_owned();
+        let chat = self.active_session().map(|session| session.id.as_str());
+        let folder = self.turn_folder(chat.unwrap_or_default());
+        let calls = self.models.agent_options.calls.clone();
         let job = Job::spawn(move || {
-            let changed = registry.list_agent_options(&asked);
+            let changed = registry.list_agent_options(&asked, &folder, &calls);
             Listing {
                 registry: (changed == Some(true)).then(|| ProviderRegistry::discover_in(&data_dir)),
                 failed: changed.is_none(),

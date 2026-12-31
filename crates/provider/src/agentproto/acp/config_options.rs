@@ -1,9 +1,10 @@
 //! Session config options (`configOptions`) a turn reads and sets, and the sign-in check made
 //! before a session is opened.
 
+use lumen_common::visible::foreign_line;
 use serde_json::{Value, json};
 
-use super::{AgentCaps, CallErr, Turn, truncate_chars};
+use super::{AgentCaps, CallErr, Turn};
 use crate::config::ERROR_TEXT_CHARS;
 use crate::discovery::{self, CliModel};
 use crate::types::ProviderError;
@@ -67,12 +68,7 @@ pub(super) fn offered(options: &Value) -> Offered {
         .map(choices)
         .unwrap_or_default()
         .into_iter()
-        .filter(|(id, _)| discovery::is_model_id(id))
-        .map(|(id, label)| CliModel {
-            id: id.to_owned(),
-            label: truncate_chars(label, 80),
-            efforts: Vec::new(),
-        })
+        .filter_map(|(id, label)| discovery::agent_model(id, label))
         .collect();
     Offered {
         models,
@@ -173,7 +169,7 @@ impl Turn<'_> {
                 let note = format!(
                     "{} refused a session option: {}",
                     self.label,
-                    truncate_chars(&err.message, ERROR_TEXT_CHARS)
+                    foreign_line(&err.message, ERROR_TEXT_CHARS)
                 );
                 self.emit(crate::types::ChatEvent::Status(note));
                 Ok(())
