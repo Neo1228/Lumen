@@ -1,10 +1,9 @@
-//! Program Status Protocol (OSC 7501): a program reports its own `idle | working | done |
-//! blocked | error` state (and `blocked` reasons `permission | question | auth`) into the
-//! terminal stream. The terminal answers the `OSC 7501 ; ?` probe with the states and kinds it
-//! understands; agents that ask first (Claude, pi, Grok) change what they paint once answered.
+//! Status reports that a program in the terminal sends about itself (`OSC 7501`).
 //!
-//! The scanner is stateful across PTY chunks and never edits the stream: the emulator consumes
-//! the same bytes for the screen and the shell-integration marker scanner.
+//! [`Osc7501Scanner`] is a byte-at-a-time state machine over the output stream. Everything it looks
+//! for starts with `ESC`: a status sequence, a prompt start (`OSC 133 ; A`) and a full reset
+//! (`ESC c`). It is not a general terminal parser, so these are found inside other control strings
+//! too. [`parse_program_status_body`] reads the text of one status sequence.
 
 use std::fmt;
 
@@ -12,95 +11,251 @@ use lumen_core::program_status::{
     BlockedKind, ProgramState, ProgramStatusEvent, ProgramStatusReport, ReportedState,
 };
 
-/// Prefix of every program status sequence.
+/// `ESC ] 7501 ;`, the start of every status sequence.
 pub const PROGRAM_STATUS_OSC_PREFIX: &[u8] = b"\x1b]7501;";
-/// The only bytes a supporting terminal writes back to a `?` probe.
+/// The answer a terminal writes back to a query.
 pub const PROGRAM_STATUS_QUERY_REPLY: &str =
     "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
-/// Longest body: the protocol allows 4096 bytes in all, 9 of which open and close the sequence.
+/// The longest body of one sequence, without prefix and terminator.
 pub const PROGRAM_STATUS_MAX_BODY_BYTES: usize = 4087;
 
-const MAX_KEY_BYTES: usize = 16;
-const MAX_MSG_ENCODED: usize = 2732;
-const MAX_MSG_DECODED: usize = 2048;
-const MAX_TITLE_ENCODED: usize = 256;
-const MAX_TITLE_DECODED: usize = 192;
-const MAX_ID_LENGTH: usize = 128;
-const MAX_ID_DEPTH: usize = 8;
-const MAX_APP_BYTES: usize = 32;
-const PROMPT_START_MARKER: &[u8] = b"\x1b]133;A";
-const FULL_RESET_MARKER: &[u8] = b"\x1bc";
-const MAX_PROMPT_START_OPTIONS_LENGTH: usize = 512;
+/// The most bytes between the `A` of a prompt start and its terminator.
+const MAX_PROMPT_OPTION_BYTES: usize = 511;
 
-/// A decoded OSC 7501 body.
+const ESC: u8 = 0x1b;
+const BEL: u8 = 0x07;
+const CAN: u8 = 0x18;
+const SUB: u8 = 0x1a;
+
+const MAX_KEY_BYTES: usize = 16;
+const MAX_ID_BYTES: usize = 128;
+const MAX_ID_SEGMENTS: usize = 8;
+const MAX_ID_SEGMENT_BYTES: usize = 32;
+const MAX_APP_BYTES: usize = 32;
+
+/// Size limits of a base64 text field, before and after decoding.
+#[derive(Clone, Copy)]
+struct TextLimit {
+    encoded: usize,
+    decoded: usize,
+}
+
+const TITLE_LIMIT: TextLimit = TextLimit {
+    encoded: 256,
+    decoded: 192,
+};
+const MSG_LIMIT: TextLimit = TextLimit {
+    encoded: 2732,
+    decoded: 2048,
+};
+
+/// What one status sequence says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProgramStatusMessage {
     Query,
     Report(ProgramStatusReport),
 }
 
-fn is_valid_id(id: &str) -> bool {
-    if id.len() > MAX_ID_LENGTH {
-        return false;
+/// A sequence that has its whole introducer and waits for its terminator.
+#[derive(Clone, Copy)]
+enum Frame {
+    /// A status sequence. Its body is kept in the scanner.
+    Status,
+    /// A prompt start. Only the number of option bytes matters.
+    Prompt { options: usize },
+}
+
+/// Where the scanner stands between two bytes.
+#[derive(Clone, Copy, Default)]
+enum State {
+    #[default]
+    Ground,
+    /// After `ESC`.
+    Escape,
+    /// After `ESC ]`.
+    Osc,
+    /// Inside an introducer, with `rest` still to match.
+    Introducer { rest: &'static [u8], frame: Frame },
+    /// Inside a frame. `escaped` marks an `ESC` whose next byte has not arrived; it does not count
+    /// toward the size limit.
+    Open { frame: Frame, escaped: bool },
+}
+
+/// Finds status sequences, prompt starts and full resets in terminal output, however the stream
+/// is cut into reads.
+#[derive(Default)]
+pub struct Osc7501Scanner {
+    state: State,
+    body: Vec<u8>,
+}
+
+impl fmt::Debug for Osc7501Scanner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The carried bytes are program output, so only their number is shown.
+        f.debug_struct("Osc7501Scanner")
+            .field("carried", &self.body.len())
+            .finish_non_exhaustive()
     }
-    id.split('/').count() <= MAX_ID_DEPTH
-        && id.split('/').all(|segment| {
-            (1..=32).contains(&segment.len())
-                && segment
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'+' | b'-'))
-        })
 }
 
-fn is_key(value: &str) -> bool {
-    !value.is_empty() && value.bytes().all(|b| b.is_ascii_lowercase())
-}
-
-fn is_value(value: &str) -> bool {
-    value.bytes().all(|b| {
-        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b',' | b'+' | b'/' | b'=' | b'-')
-    })
-}
-
-fn is_app(value: &str) -> bool {
-    !value.is_empty()
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'+' | b'-'))
-}
-
-fn decode_base64(encoded: &str) -> Option<Vec<u8>> {
-    // Padding is optional, but a lone trailing symbol carries no byte.
-    if encoded.trim_end_matches('=').len() % 4 == 1 {
-        return None;
+impl Osc7501Scanner {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
     }
-    lumen_common::base64::decode_lenient(encoded.as_bytes()).ok()
+
+    /// Takes the next bytes of terminal output and returns the events they complete, in stream
+    /// order.
+    pub fn feed(&mut self, mut bytes: &[u8]) -> Vec<ProgramStatusEvent> {
+        let mut events = Vec::new();
+        loop {
+            // Most output is plain text: jump to the next byte that can start something.
+            if matches!(self.state, State::Ground) {
+                let start = bytes.iter().position(|&byte| byte == ESC);
+                bytes = &bytes[start.unwrap_or(bytes.len())..];
+            }
+            let Some((&byte, rest)) = bytes.split_first() else {
+                return events;
+            };
+            bytes = rest;
+            self.step(byte, &mut events);
+        }
+    }
+
+    fn step(&mut self, byte: u8, events: &mut Vec<ProgramStatusEvent>) {
+        self.state = match self.state {
+            State::Ground => after_mismatch(byte),
+            State::Escape => match byte {
+                b'c' => {
+                    events.push(ProgramStatusEvent::FullReset);
+                    State::Ground
+                }
+                b']' => State::Osc,
+                _ => after_mismatch(byte),
+            },
+            State::Osc => match byte {
+                b'7' => State::Introducer {
+                    rest: &PROGRAM_STATUS_OSC_PREFIX[3..],
+                    frame: Frame::Status,
+                },
+                b'1' => State::Introducer {
+                    rest: b"33;A",
+                    frame: Frame::Prompt { options: 0 },
+                },
+                _ => after_mismatch(byte),
+            },
+            State::Introducer { rest, frame } => match rest.split_first() {
+                Some((&expected, rest)) if expected == byte => self.advance(rest, frame),
+                _ => after_mismatch(byte),
+            },
+            State::Open {
+                frame,
+                escaped: false,
+            } => self.inside(frame, byte, events),
+            State::Open {
+                frame,
+                escaped: true,
+            } => {
+                // Any byte after the `ESC` ends the frame. Unless it completes `ESC \`, that
+                // `ESC` starts whatever comes next.
+                self.finish(frame, events);
+                if byte == b'\\' {
+                    State::Ground
+                } else {
+                    self.state = State::Escape;
+                    return self.step(byte, events);
+                }
+            }
+        };
+    }
+
+    /// One more byte of an introducer has matched.
+    fn advance(&mut self, rest: &'static [u8], frame: Frame) -> State {
+        if rest.is_empty() {
+            self.body.clear();
+            State::Open {
+                frame,
+                escaped: false,
+            }
+        } else {
+            State::Introducer { rest, frame }
+        }
+    }
+
+    /// A byte of an open frame that does not follow an `ESC`.
+    fn inside(&mut self, frame: Frame, byte: u8, events: &mut Vec<ProgramStatusEvent>) -> State {
+        match byte {
+            ESC => State::Open {
+                frame,
+                escaped: true,
+            },
+            BEL => {
+                self.finish(frame, events);
+                State::Ground
+            }
+            CAN | SUB => {
+                self.body.clear();
+                State::Ground
+            }
+            _ => self.extend(frame, byte),
+        }
+    }
+
+    /// Adds a content byte, and forgets the frame once it can no longer be valid.
+    fn extend(&mut self, frame: Frame, byte: u8) -> State {
+        let frame = match frame {
+            Frame::Status if self.body.len() < PROGRAM_STATUS_MAX_BODY_BYTES => {
+                self.body.push(byte);
+                Frame::Status
+            }
+            // Options follow a `;`. Any other byte right after the `A` is another marker.
+            Frame::Prompt { options }
+                if options < MAX_PROMPT_OPTION_BYTES && (options > 0 || byte == b';') =>
+            {
+                Frame::Prompt {
+                    options: options + 1,
+                }
+            }
+            _ => {
+                self.body.clear();
+                return State::Ground;
+            }
+        };
+        State::Open {
+            frame,
+            escaped: false,
+        }
+    }
+
+    /// The terminator of `frame` has arrived.
+    fn finish(&mut self, frame: Frame, events: &mut Vec<ProgramStatusEvent>) {
+        match frame {
+            Frame::Prompt { .. } => events.push(ProgramStatusEvent::PromptStart),
+            Frame::Status => {
+                let body = String::from_utf8_lossy(&self.body);
+                events.extend(
+                    parse_program_status_body(&body).map(|message| match message {
+                        ProgramStatusMessage::Query => ProgramStatusEvent::Query,
+                        ProgramStatusMessage::Report(report) => ProgramStatusEvent::Report(report),
+                    }),
+                );
+                self.body.clear();
+            }
+        }
+    }
 }
 
-/// The text of a `msg` or `title` value. `None` rejects the report it came in.
-fn decode_text(encoded: &str, max_decoded: usize) -> Option<String> {
-    if !encoded
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
-    {
-        return None;
+/// The state after a byte that does not continue what was being matched.
+fn after_mismatch(byte: u8) -> State {
+    if byte == ESC {
+        State::Escape
+    } else {
+        State::Ground
     }
-    let bytes = decode_base64(encoded)?;
-    if bytes.len() > max_decoded {
-        return None;
-    }
-    let text = String::from_utf8(bytes).ok()?;
-    // The protocol forbids control characters in text.
-    if text
-        .chars()
-        .any(|c| matches!(c as u32, 0x00..=0x1f | 0x7f..=0x9f))
-    {
-        return None;
-    }
-    Some(text)
 }
 
-/// Read one sequence body. `None` when it is not a valid report or probe.
+/// Reads one sequence body, without prefix and terminator. `None` for an invalid message.
+#[must_use]
 pub fn parse_program_status_body(body: &str) -> Option<ProgramStatusMessage> {
     if body.len() > PROGRAM_STATUS_MAX_BODY_BYTES {
         return None;
@@ -108,405 +263,156 @@ pub fn parse_program_status_body(body: &str) -> Option<ProgramStatusMessage> {
     if body.trim() == "?" {
         return Some(ProgramStatusMessage::Query);
     }
-    let mut values: Vec<(String, String)> = Vec::new();
-    let mut texts: Vec<(String, String)> = Vec::new();
-    for pair in body.split(':') {
-        let Some(equals) = pair.find('=') else {
-            continue;
+    let mut fields = Fields::default();
+    for (key, value) in body.split(':').filter_map(|piece| piece.split_once('=')) {
+        fields.take(key.trim(), value.trim())?;
+    }
+    fields.into_report().map(ProgramStatusMessage::Report)
+}
+
+/// The winning value of each known key, which is the last pair that was not ignored.
+#[derive(Default)]
+struct Fields<'a> {
+    state: Option<&'a str>,
+    id: Option<&'a str>,
+    kind: Option<&'a str>,
+    progress: Option<&'a str>,
+    app: Option<&'a str>,
+    title: Option<String>,
+    msg: Option<String>,
+}
+
+impl<'a> Fields<'a> {
+    /// Takes one trimmed pair. `None` when the pair makes the whole message invalid.
+    fn take(&mut self, key: &'a str, value: &'a str) -> Option<()> {
+        // These limits hold for every pair, also one that is ignored for its characters.
+        let fits = match key {
+            "id" => is_id(value),
+            "app" => value.len() <= MAX_APP_BYTES,
+            "title" => value.len() <= TITLE_LIMIT.encoded,
+            "msg" => value.len() <= MSG_LIMIT.encoded,
+            _ => key.len() <= MAX_KEY_BYTES,
         };
-        let key = pair[..equals].trim();
-        let value = pair[equals + 1..].trim();
-        // Length limits come first and apply to repeated keys too: one value over its limit rejects
-        // the whole report. No oversized value is ever decoded.
-        if key.len() > MAX_KEY_BYTES
-            || (key == "app" && value.len() > MAX_APP_BYTES)
-            || (key == "msg" && value.len() > MAX_MSG_ENCODED)
-            || (key == "title" && value.len() > MAX_TITLE_ENCODED)
-            || (key == "id" && !is_valid_id(value))
-        {
+        if !fits {
             return None;
         }
-        // An unreadable pair is dropped and the others count.
-        if !is_key(key) || !is_value(value) {
-            continue;
+        if !value.bytes().all(is_value_byte) {
+            return Some(());
         }
-        if key == "msg" || key == "title" {
-            let limit = if key == "msg" {
-                MAX_MSG_DECODED
-            } else {
-                MAX_TITLE_DECODED
-            };
-            let text = decode_text(value, limit)?;
-            texts.push((key.to_owned(), text));
-            continue;
-        }
-        values.push((key.to_owned(), value.to_owned()));
-    }
-    let lookup = |key: &str| {
-        values
-            .iter()
-            .rev()
-            .find(|(name, _)| name == key)
-            .map(|(_, value)| value.as_str())
-    };
-    let state = lookup("state")?;
-    let state = if state == "clear" {
-        ReportedState::Clear
-    } else {
-        ReportedState::State(ProgramState::parse(state)?)
-    };
-    let mut report = ProgramStatusReport {
-        id: lookup("id").map(str::to_owned),
-        state,
-        kind: None,
-        progress: None,
-        app: None,
-        title: None,
-        msg: None,
-    };
-    if state == ReportedState::State(ProgramState::Blocked)
-        && let Some(kind) = lookup("kind").and_then(BlockedKind::parse)
-    {
-        report.kind = Some(kind);
-    }
-    if report.carries_progress()
-        && let Some(raw) = lookup("progress")
-    {
-        let digits = raw.trim_start_matches('0');
-        let digits = if digits.is_empty() { "0" } else { digits };
-        // Leading zeros collapse; more than three remaining digits are out of range.
-        if digits.len() <= 3
-            && let Ok(value) = digits.parse::<u16>()
-            && value <= 100
-        {
-            report.progress = u8::try_from(value).ok();
-        }
-    }
-    if let Some(app) = lookup("app")
-        && is_app(app)
-    {
-        report.app = Some(app.to_owned());
-    }
-    let last_text = |key: &str| {
-        texts
-            .iter()
-            .rev()
-            .find(|(name, _)| name == key)
-            .map(|(_, text)| text.as_str())
-            .filter(|text| !text.is_empty())
-    };
-    report.msg = last_text("msg").map(str::to_owned);
-    report.title = last_text("title").map(str::to_owned);
-    Some(ProgramStatusMessage::Report(report))
-}
-
-enum FrameEnd {
-    Bel(usize),
-    St(usize),
-    Aborted(usize),
-    Esc(usize),
-    Pending,
-}
-
-/// Find where an OSC frame starting at `from` ends within `limit`.
-fn find_osc_terminator(data: &[u8], from: usize, limit: usize) -> FrameEnd {
-    let end = limit.min(data.len());
-    let mut index = from;
-    while index < end {
-        match data[index] {
-            0x07 => return FrameEnd::Bel(index),
-            0x18 | 0x1a => return FrameEnd::Aborted(index),
-            0x1b => {
-                if index + 1 < data.len() {
-                    return if data[index + 1] == b'\\' {
-                        FrameEnd::St(index)
-                    } else {
-                        FrameEnd::Esc(index)
-                    };
-                }
-                return FrameEnd::Pending;
-            }
+        // An unknown key, or one that is not all lower case letters, matches no arm.
+        match key {
+            "state" => self.state = Some(value),
+            "id" => self.id = Some(value),
+            "kind" => self.kind = Some(value),
+            "progress" => self.progress = Some(value),
+            "app" => self.app = Some(value),
+            "title" => self.title = Some(decode_text(value, TITLE_LIMIT.decoded)?),
+            "msg" => self.msg = Some(decode_text(value, MSG_LIMIT.decoded)?),
             _ => {}
         }
-        index += 1;
-    }
-    FrameEnd::Pending
-}
-
-fn frame_end_index(end: &FrameEnd) -> Option<usize> {
-    match end {
-        FrameEnd::Bel(index) | FrameEnd::Aborted(index) => Some(*index + 1),
-        FrameEnd::Esc(index) => Some(*index),
-        FrameEnd::St(index) => Some(*index + 2),
-        FrameEnd::Pending => None,
-    }
-}
-
-fn frame_aborted(end: &FrameEnd) -> bool {
-    matches!(end, FrameEnd::Aborted(_))
-}
-
-fn starts_with_at(data: &[u8], at: usize, needle: &[u8]) -> bool {
-    data.get(at..at + needle.len()) == Some(needle)
-}
-
-/// Where a marker cut off at the end of `data` starts; `data.len()` when there is none.
-fn marker_prefix_carry(data: &[u8]) -> usize {
-    let Some(last_esc) = data.iter().rposition(|b| *b == 0x1b) else {
-        return data.len();
-    };
-    let suffix = &data[last_esc..];
-    if suffix.len() >= PROGRAM_STATUS_OSC_PREFIX.len() {
-        return data.len();
-    }
-    let markers: [&[u8]; 3] = [
-        PROGRAM_STATUS_OSC_PREFIX,
-        PROMPT_START_MARKER,
-        FULL_RESET_MARKER,
-    ];
-    for marker in markers {
-        if marker.len() > suffix.len() && marker.starts_with(suffix) {
-            return last_esc;
-        }
-    }
-    data.len()
-}
-
-/// Finds status sequences in the output of one terminal, which it reads but never changes.
-#[derive(Default)]
-pub struct Osc7501Scanner {
-    pending: Vec<u8>,
-}
-
-impl fmt::Debug for Osc7501Scanner {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Osc7501Scanner")
-            .field("pending", &self.pending.len())
-            .finish()
-    }
-}
-
-impl Osc7501Scanner {
-    pub fn new() -> Self {
-        Self::default()
+        Some(())
     }
 
-    /// Consume `bytes` and return every event in stream order.
-    pub fn feed(&mut self, bytes: &[u8]) -> Vec<ProgramStatusEvent> {
-        if self.pending.is_empty() && !bytes.contains(&0x1b) {
-            return Vec::new();
-        }
-        let mut data = std::mem::take(&mut self.pending);
-        data.extend_from_slice(bytes);
-        let mut events = Vec::new();
-        let mut cursor = 0usize;
-        let mut hold_from: Option<usize> = None;
-        while cursor < data.len() {
-            let Some(esc_rel) = data[cursor..].iter().position(|b| *b == 0x1b) else {
-                break;
-            };
-            let esc = cursor + esc_rel;
-            if starts_with_at(&data, esc, FULL_RESET_MARKER) {
-                cursor = esc + FULL_RESET_MARKER.len();
-                events.push(ProgramStatusEvent::FullReset);
-                continue;
-            }
-            if starts_with_at(&data, esc, PROMPT_START_MARKER) {
-                let after_mark = esc + PROMPT_START_MARKER.len();
-                let next = data.get(after_mark).copied();
-                // Only a finished `133;A` sequence counts: `133;AB` means something else, and the
-                // rest of a split sequence is still to come.
-                let is_prompt_start = matches!(next, None | Some(0x07 | 0x1b | b';'));
-                if is_prompt_start {
-                    let limit = after_mark + MAX_PROMPT_START_OPTIONS_LENGTH;
-                    let terminator = find_osc_terminator(&data, after_mark, limit);
-                    if let Some(after) = frame_end_index(&terminator) {
-                        cursor = after;
-                        if !frame_aborted(&terminator) {
-                            events.push(ProgramStatusEvent::PromptStart);
-                        }
-                        continue;
-                    }
-                    if data.len().saturating_sub(after_mark) < MAX_PROMPT_START_OPTIONS_LENGTH {
-                        hold_from = Some(esc);
-                        break;
-                    }
-                }
-                cursor = after_mark;
-                continue;
-            }
-            if starts_with_at(&data, esc, PROGRAM_STATUS_OSC_PREFIX) {
-                let body_start = esc + PROGRAM_STATUS_OSC_PREFIX.len();
-                let limit = body_start + PROGRAM_STATUS_MAX_BODY_BYTES + 1;
-                let terminator = find_osc_terminator(&data, body_start, limit);
-                let Some(after) = frame_end_index(&terminator) else {
-                    // One byte more than the longest body: the ESC of an unfinished terminator.
-                    let retainable =
-                        PROGRAM_STATUS_MAX_BODY_BYTES + usize::from(data.last() == Some(&0x1b));
-                    if data.len().saturating_sub(body_start) <= retainable {
-                        hold_from = Some(esc);
-                        break;
-                    }
-                    // Too long to be valid: skip the opening bytes and look on from there.
-                    cursor = body_start;
-                    continue;
-                };
-                if !frame_aborted(&terminator) {
-                    let body_end = match terminator {
-                        FrameEnd::Bel(index) | FrameEnd::Aborted(index) | FrameEnd::Esc(index) => {
-                            index
-                        }
-                        FrameEnd::St(index) => index,
-                        FrameEnd::Pending => body_start,
-                    };
-                    if let Some(body) = data.get(body_start..body_end) {
-                        let body = String::from_utf8_lossy(body);
-                        match parse_program_status_body(&body) {
-                            Some(ProgramStatusMessage::Query) => {
-                                events.push(ProgramStatusEvent::Query);
-                            }
-                            Some(ProgramStatusMessage::Report(report)) => {
-                                events.push(ProgramStatusEvent::Report(report));
-                            }
-                            None => {}
-                        }
-                    }
-                }
-                cursor = after;
-                continue;
-            }
-            // A truncated prefix of a marker at the end of the chunk waits for the next chunk.
-            let remaining = &data[esc..];
-            let markers: [&[u8]; 3] = [
-                PROGRAM_STATUS_OSC_PREFIX,
-                PROMPT_START_MARKER,
-                FULL_RESET_MARKER,
-            ];
-            if remaining.len() < PROGRAM_STATUS_OSC_PREFIX.len()
-                && markers
-                    .iter()
-                    .any(|marker| marker.len() > remaining.len() && marker.starts_with(remaining))
-            {
-                hold_from = Some(esc);
-                break;
-            }
-            cursor = esc + 1;
-        }
-        let keep_from = match hold_from {
-            Some(start) => start,
-            None => marker_prefix_carry(&data),
+    fn into_report(self) -> Option<ProgramStatusReport> {
+        let state = match self.state? {
+            "clear" => ReportedState::Clear,
+            name => ReportedState::State(ProgramState::parse(name)?),
         };
-        self.pending = data[keep_from..].to_vec();
-        if self.pending.len() > PROGRAM_STATUS_MAX_BODY_BYTES + 16 {
-            self.pending.clear();
+        let blocked = state == ReportedState::State(ProgramState::Blocked);
+        let mut report = ProgramStatusReport {
+            id: self.id.map(str::to_owned),
+            state,
+            kind: self.kind.filter(|_| blocked).and_then(BlockedKind::parse),
+            progress: None,
+            app: self.app.filter(|app| is_app(app)).map(str::to_owned),
+            title: self.title.filter(|text| !text.is_empty()),
+            msg: self.msg.filter(|text| !text.is_empty()),
+        };
+        if report.carries_progress() {
+            report.progress = self.progress.and_then(percent);
         }
-        events
+        Some(report)
     }
+}
+
+fn is_value_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"_.,+/=-".contains(&byte)
+}
+
+/// A byte of a program name or of an id segment.
+fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || b"_.+-".contains(&byte)
+}
+
+fn is_id(id: &str) -> bool {
+    id.len() <= MAX_ID_BYTES
+        && id.split('/').count() <= MAX_ID_SEGMENTS
+        && id.split('/').all(|segment| {
+            (1..=MAX_ID_SEGMENT_BYTES).contains(&segment.len()) && segment.bytes().all(is_name_byte)
+        })
+}
+
+fn is_app(app: &str) -> bool {
+    !app.is_empty() && app.bytes().all(is_name_byte)
+}
+
+/// A progress value from 0 to 100. Leading zeros are dropped first, so nothing left means 0.
+fn percent(value: &str) -> Option<u8> {
+    let digits = value.trim_start_matches('0');
+    if digits.is_empty() {
+        return Some(0);
+    }
+    // Parsing an unsigned number accepts one leading `+`, as the format does.
+    (digits.len() <= 3)
+        .then(|| digits.parse().ok())
+        .flatten()
+        .filter(|&percent| percent <= 100)
+}
+
+/// Decodes a `title` or `msg` value into text without control characters.
+fn decode_text(value: &str, max_bytes: usize) -> Option<String> {
+    // A single symbol in the last group cannot hold a byte; the lenient decoder would drop it.
+    if value.trim_end_matches('=').len() % 4 == 1 {
+        return None;
+    }
+    let bytes = lumen_common::base64::decode_lenient(value.as_bytes()).ok()?;
+    if bytes.len() > max_bytes {
+        return None;
+    }
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.chars().any(char::is_control))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn parse(body: &str) -> Option<ProgramStatusReport> {
-        match parse_program_status_body(body) {
-            Some(ProgramStatusMessage::Report(report)) => Some(report),
-            _ => None,
+    #[test]
+    fn percent_drops_leading_zeros_before_it_reads() {
+        assert_eq!(percent("000"), Some(0));
+        assert_eq!(percent("0+5"), Some(5));
+        assert_eq!(percent("0100"), Some(100));
+        assert_eq!(percent("0+"), None);
+        assert_eq!(percent("+100"), None);
+    }
+
+    #[test]
+    fn decode_text_refuses_a_lone_last_symbol() {
+        assert_eq!(decode_text("Zg", 1).as_deref(), Some("f"));
+        assert_eq!(decode_text("====", 1).as_deref(), Some(""));
+        assert_eq!(decode_text("Zm9vZ", 8), None);
+        assert_eq!(decode_text("Zm8", 1), None);
+    }
+
+    #[test]
+    fn scanner_carries_no_bytes_after_a_frame_ends() {
+        for end in [&b"\x07"[..], b"\x18", b"\x1b\\"] {
+            let mut scanner = Osc7501Scanner::new();
+            scanner.feed(b"\x1b]7501;state=idle");
+            scanner.feed(end);
+            assert!(scanner.body.is_empty(), "{end:?}");
+            assert!(matches!(scanner.state, State::Ground), "{end:?}");
         }
-    }
-
-    #[test]
-    fn parses_a_working_root_report() {
-        let report = parse("state=working:app=claude-code:msg=d29ybGQ=").expect("report");
-        assert_eq!(report.id, None);
-        assert_eq!(report.state, ReportedState::State(ProgramState::Working));
-        assert_eq!(report.app.as_deref(), Some("claude-code"));
-        assert_eq!(report.msg.as_deref(), Some("world"));
-    }
-
-    #[test]
-    fn blocked_kind_only_applies_when_blocked() {
-        let blocked = parse("state=blocked:kind=permission:progress=50").expect("blocked");
-        assert_eq!(blocked.kind, Some(BlockedKind::Permission));
-        assert_eq!(blocked.progress, Some(50));
-        let working = parse("state=working:kind=auth:progress=101").expect("working");
-        assert_eq!(working.kind, None);
-        assert_eq!(working.progress, None);
-    }
-
-    #[test]
-    fn rejects_malformed_reports_and_keeps_valid_pairs() {
-        assert!(parse("state=bogus").is_none());
-        assert!(parse("state=working:id=a//b").is_none());
-        assert!(parse("state=working:msg=abcde").is_none());
-        assert!(parse("state=working:msg=AA==").is_none());
-        assert!(parse("state=working:msg=***").is_some());
-        let report = parse("junk:state=working").expect("report");
-        assert_eq!(report.state, ReportedState::State(ProgramState::Working));
-        let clear = parse("state=clear").expect("clear");
-        assert_eq!(clear.state, ReportedState::Clear);
-    }
-
-    #[test]
-    fn query_and_reply() {
-        assert_eq!(
-            parse_program_status_body(" ? "),
-            Some(ProgramStatusMessage::Query)
-        );
-        assert_eq!(
-            PROGRAM_STATUS_QUERY_REPLY,
-            "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\"
-        );
-    }
-
-    #[test]
-    fn scanner_handles_split_chunks_and_lifetimes() {
-        let mut scanner = Osc7501Scanner::new();
-        let first = scanner.feed(b"hello \x1b]7501;state=work");
-        assert!(first.is_empty());
-        let second = scanner.feed(b"ing:app=codex\x07tail\x1b]133;A\x07\x1bc");
-        assert_eq!(
-            second,
-            vec![
-                ProgramStatusEvent::Report(ProgramStatusReport {
-                    id: None,
-                    state: ReportedState::State(ProgramState::Working),
-                    kind: None,
-                    progress: None,
-                    app: Some("codex".to_owned()),
-                    title: None,
-                    msg: None,
-                }),
-                ProgramStatusEvent::PromptStart,
-                ProgramStatusEvent::FullReset,
-            ]
-        );
-    }
-
-    #[test]
-    fn scanner_reads_query_with_st_and_ignores_oversize() {
-        let mut scanner = Osc7501Scanner::new();
-        let events = scanner.feed(b"\x1b]7501;?\x1b\\");
-        assert_eq!(events, vec![ProgramStatusEvent::Query]);
-        let mut big = Vec::new();
-        big.extend_from_slice(b"\x1b]7501;state=working:");
-        big.extend(std::iter::repeat_n(
-            b'a',
-            PROGRAM_STATUS_MAX_BODY_BYTES + 40,
-        ));
-        big.extend_from_slice(b"\x07\x1b]7501;state=done\x07");
-        let events = scanner.feed(&big);
-        assert_eq!(
-            events,
-            vec![ProgramStatusEvent::Report(ProgramStatusReport {
-                id: None,
-                state: ReportedState::State(ProgramState::Done),
-                kind: None,
-                progress: None,
-                app: None,
-                title: None,
-                msg: None,
-            })]
-        );
     }
 }
