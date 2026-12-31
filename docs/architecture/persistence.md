@@ -34,6 +34,8 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 | `projects.json` | Data directory | Multi-repository projects |
 | `agent_catalog.json` | Data directory | Agent catalog |
 | `plugin-state.json`, `plugin-state.lock` | Data directory | Plugin trust and enable state |
+| `plugin-consent.json`, `plugin-consent.backup.json`, `plugin-consent.lock` | Data directory | Consent per format-2 plugin, in two copies (0600) |
+| `plugin-notices.jsonl`, `plugin-notices.lock` | Data directory | Notices of plugins passed over outside the app (0600) |
 | `companion-state.json` | Data directory | Snapshot polled by the companion PWA and remote clients |
 | `serve.lock` | Data directory | Single-daemon lock for `lumen serve` |
 | `windows.json`, `windows.lock`, `window-locks/<id>.lock` | Data directory | Multi-window registry: live window entries (pid, workspace, title, start time), restore workspace list, one-slot focus request, locked read-modify-write and per-window lifetime locks |

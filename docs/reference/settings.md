@@ -149,7 +149,7 @@ A pause holds the next turn until you send again; a notice comes first at four f
 | `mcp.json` | `mcpServers`, `disabledMcpServers` | MCP servers; `/mcp` |
 | `workspace-trust.json` | `hooks:<canonical workspace>`, `mcp:<canonical workspace>` grants with file hashes | Repository trust rows; `/hooks`, `/mcp` |
 | `repo-trust.json` | canonical repository root → SHA-256 of `.lumen/repo.json` | Repository settings trust row; `lumen worktree trust` |
-| `plugin-state.json` | per-id `trusted`, `enabled`, `manifest_hash` | Plugins; `/plugins` |
+| `plugin-state.json` | per plugin (`source`, `repo`, `id`): `trusted`, `enabled`, `manifest_hash` | Plugins; `/plugins` |
 | `automations.json` | automation definitions | Automations; `/automate` |
 | `projects.json` | project list and active project | Projects; `/projects` |
 | `onboarding.json` | `seen` bool | Shown on first run; command palette **Show onboarding** |
