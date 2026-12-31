@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -43,10 +43,45 @@ enum Event {
     Done(Result<(), String>),
 }
 
+/// Whether a sign-in was cancelled or keeps its token: whichever comes first holds, so a
+/// cancelled one never leaves a token behind.
+#[derive(Debug, Default)]
+pub(crate) struct Outcome(AtomicU8);
+
+impl Outcome {
+    const OPEN: u8 = 0;
+    const CANCELLED: u8 = 1;
+    const KEPT: u8 = 2;
+
+    fn settle(&self, end: u8) -> bool {
+        self.0
+            .compare_exchange(Self::OPEN, end, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == Self::CANCELLED
+    }
+}
+
+/// What opens the sign-in page; `false` when nothing was started. Tests open none.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Browser(pub(crate) fn(&str) -> bool);
+
+impl Default for Browser {
+    fn default() -> Self {
+        if cfg!(any(test, feature = "test-support")) {
+            Self(|_| true)
+        } else {
+            Self(crate::os::open_in_browser)
+        }
+    }
+}
+
 #[derive(Debug)]
 struct McpSignIn {
     name: String,
-    cancel: Arc<AtomicBool>,
+    outcome: Arc<Outcome>,
     events: Receiver<Event>,
 }
 
@@ -67,6 +102,7 @@ pub(crate) struct McpAuthState {
     sign_in: Option<McpSignIn>,
     /// Authorization pages opened this run (tests read them).
     opened: Vec<String>,
+    pub(crate) browser: Browser,
 }
 
 /// Make every MCP connection send the stored token of its server, refreshed when due. Called on
@@ -91,7 +127,7 @@ fn probe(url: &str) -> McpAuth {
         Ok(false) | Err(_) => McpAuth::NotNeeded,
         Ok(true) => match tool_oauth::discover(url) {
             Ok(_) => McpAuth::NeedsSignIn,
-            Err(reason) if reason.ends_with(tool_oauth::NO_PKCE) => McpAuth::Failed(reason),
+            Err(reason) if tool_oauth::is_refusal(&reason) => McpAuth::Failed(reason),
             Err(_) => McpAuth::NeedsKey,
         },
     }
@@ -164,8 +200,8 @@ impl State {
             Ok(listener) => listener,
             Err(err) => return self.mcp_auth_failed(name, &err.to_string()),
         };
-        let cancel = Arc::new(AtomicBool::new(false));
-        let cancelled = Arc::clone(&cancel);
+        let outcome = Arc::new(Outcome::default());
+        let settled = Arc::clone(&outcome);
         // Unbounded: two events, the sign-in page and the outcome.
         let (send, events) = std::sync::mpsc::channel();
         let data_dir = self.host.data_dir.clone();
@@ -177,10 +213,13 @@ impl State {
                 let issuer = session.expected_issuer();
                 let callback = listener
                     .wait_from(&token, Some(&issuer), SIGN_IN_TIMEOUT, &|| {
-                        cancelled.load(Ordering::SeqCst)
+                        settled.is_cancelled()
                     })
                     .map_err(|err| err.to_string())?;
                 let record = tool_oauth::finish(&session, &url, &callback.code, now_secs())?;
+                if !settled.settle(Outcome::KEPT) {
+                    return Err("sign-in cancelled".to_owned());
+                }
                 tool_oauth::save_record(&data_dir, &record).map(|_| ())
             });
             let _ = send.send(Event::Done(result));
@@ -189,21 +228,19 @@ impl State {
         auth.status.insert(name.to_owned(), McpAuth::SigningIn);
         auth.sign_in = Some(McpSignIn {
             name: name.to_owned(),
-            cancel,
+            outcome,
             events,
         });
     }
 
-    /// Stop waiting for the browser.
+    /// Give up the sign-in. One whose token is already being kept ends as signed in instead.
     pub fn mcp_sign_in_cancel(&mut self) {
-        if let Some(sign_in) = self.app.settings_ui.mcp.auth.sign_in.take() {
-            sign_in.cancel.store(true, Ordering::SeqCst);
-            self.app
-                .settings_ui
-                .mcp
-                .auth
-                .status
-                .insert(sign_in.name, McpAuth::NeedsSignIn);
+        let auth = &mut self.app.settings_ui.mcp.auth;
+        if let Some(sign_in) = auth
+            .sign_in
+            .take_if(|sign_in| sign_in.outcome.settle(Outcome::CANCELLED))
+        {
+            auth.status.insert(sign_in.name, McpAuth::NeedsSignIn);
         }
     }
 
@@ -271,9 +308,11 @@ impl State {
             let name = sign_in.name.clone();
             match sign_in.events.try_recv() {
                 Ok(Event::Open(url)) => {
-                    self.app.settings_ui.mcp.auth.opened.push(url.clone());
-                    if cfg!(not(any(test, feature = "test-support"))) {
-                        let _ = crate::os::open_in_browser(&url);
+                    let auth = &mut self.app.settings_ui.mcp.auth;
+                    auth.opened.push(url.clone());
+                    if !(auth.browser.0)(&url) {
+                        self.mcp_sign_in_cancel();
+                        self.mcp_auth_failed(&name, &lumen_i18n::tr("chat_agents.mcp.no_browser"));
                     }
                     changed = true;
                 }
@@ -315,6 +354,13 @@ impl State {
         for (entry, state) in enabled.zip(states) {
             mcp.auth.status.insert(entry.name.clone(), state);
         }
+    }
+
+    /// Alive while the worker of the running sign-in is.
+    #[cfg(test)]
+    pub(crate) fn mcp_sign_in_worker(&self) -> Option<std::sync::Weak<Outcome>> {
+        let sign_in = self.app.settings_ui.mcp.auth.sign_in.as_ref()?;
+        Some(Arc::downgrade(&sign_in.outcome))
     }
 
     /// Authorization pages opened so far.

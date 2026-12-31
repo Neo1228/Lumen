@@ -383,15 +383,15 @@ pub(super) fn is_web_url(url: &str) -> bool {
     })
 }
 
-/// Windows hands the URL to `rundll32 url.dll,FileProtocolHandler`, never a shell. The remaining
-/// characters are rejected as defense in depth: they are shell/cmd metacharacters that a link in a
-/// terminal or chat message must never smuggle into a command line (`cmd /C start` split on `&`).
-#[cfg(windows)]
+/// Windows hands the URL to `rundll32 url.dll,FileProtocolHandler` as one argument, never to a
+/// shell, so `&` and `%` are plain characters there: every address with a query or an escape has
+/// them. Quotes, pipes and redirections have no place in a URL and stay refused.
+#[cfg(any(windows, test))]
 pub(super) fn is_windows_safe_url(url: &str) -> bool {
     is_web_url(url)
         && !url
             .chars()
-            .any(|ch| matches!(ch, '&' | '|' | '^' | '<' | '>' | '%' | '"'))
+            .any(|ch| matches!(ch, '|' | '^' | '<' | '>' | '"'))
 }
 
 pub(super) fn open_in_browser(url: &str) -> bool {
@@ -432,7 +432,6 @@ pub(super) fn open_in_browser(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::is_web_url;
-    #[cfg(windows)]
     use super::is_windows_safe_url;
 
     #[test]
@@ -505,21 +504,25 @@ mod tests {
         assert!(!super::chrome_translucent(false, false, false));
     }
 
-    #[cfg(windows)]
     #[test]
-    fn windows_url_validation_rejects_cmd_metacharacters() {
+    fn windows_opens_addresses_with_a_query_but_none_that_is_no_url() {
         for bad in [
-            "https://a.com/?a=1&b=2",
-            "https://a.com/%20",
             "https://a.com/|calc",
             "https://a.com/^x",
             "https://a.com/<x>",
             "https://a.com/\"x",
+            "https://a.com/ x",
             "file:///etc/passwd",
         ] {
             assert!(!is_windows_safe_url(bad), "{bad}");
         }
-        assert!(is_windows_safe_url("https://app.invalid/a?b=1"));
-        assert!(is_windows_safe_url("http://localhost:3000"));
+        for good in [
+            "https://app.invalid/a?b=1",
+            "http://localhost:3000",
+            // What every sign-in page looks like.
+            "https://as.invalid/authorize?p=x&response_type=code&redirect_uri=http%3A%2F%2F127.0.0.1",
+        ] {
+            assert!(is_windows_safe_url(good), "{good}");
+        }
     }
 }
