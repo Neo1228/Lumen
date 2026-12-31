@@ -3,7 +3,7 @@
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
-use super::{CaptureLimits, Captured, TERM_GRACE, capture_until, end_group, spawn_group};
+use super::{CaptureLimits, Captured, TERM_GRACE, ask_unreaped_group, capture_until, spawn_group};
 
 /// Ambient git variables that would point a child at a repository other than the workspace's own.
 pub const LOCATION_ENV: &[&str] = &[
@@ -56,8 +56,10 @@ pub fn run_git_bounded(
         if !cancelled() && deadline.is_none_or(|at| Instant::now() < at) {
             return false;
         }
-        // Asked to end first: git removes its lock files and half-made folders itself.
-        let _ = end_group(group, None, TERM_GRACE);
+        // Asked to end first: git removes its lock files and half-made folders itself. This is
+        // asked only while the child is not reaped, so the number is its own. What stays is
+        // killed by the caller.
+        let _ = ask_unreaped_group(group, TERM_GRACE);
         true
     };
     Ok(capture_until(&mut child, limits, &mut expired))
@@ -94,5 +96,21 @@ mod tests {
         let done = run_git_bounded(&mut wait, Stdio::null(), LIMITS, || true).unwrap();
         assert!(matches!(done.outcome, WaitOutcome::TimedOut));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_cancelled_command_is_asked_to_leave_before_it_is_killed() {
+        let dir = crate::testutil::TestDir::new("run-git-asked");
+        let (ready, asked) = (dir.join("ready"), dir.join("asked"));
+        // Stands in for git, which takes back what it was making when it is asked to leave.
+        let mut stand_in = crate::proc::command("/bin/sh");
+        stand_in.args([
+            "-c",
+            "trap ': > \"$1\"; exit 0' TERM; : > \"$0\"; while :; do sleep 0.05; done",
+        ]);
+        stand_in.arg(&ready).arg(&asked);
+        let done = run_git_bounded(&mut stand_in, Stdio::null(), LIMITS, || ready.exists());
+        assert!(matches!(done.unwrap().outcome, WaitOutcome::TimedOut));
+        assert!(asked.exists(), "killed without being asked");
     }
 }

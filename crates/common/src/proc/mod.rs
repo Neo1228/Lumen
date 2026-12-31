@@ -20,8 +20,9 @@ pub use env_policy::{
 };
 pub use git::{LOCATION_ENV, clear_location_env, run_git_bounded};
 pub use identity::{
-    GroupState, ProcessStart, TERM_GRACE, Unreaped, ancestry, end_child, end_child_asking,
-    end_group, group_state, leave_by, live_groups, machine_id, out_of_time, process_start,
+    GroupState, ProcessStart, TERM_GRACE, Unreaped, ancestry, ask_unreaped_group, end_child,
+    end_child_asking, end_group, group_state, leave_by, live_groups, machine_id, out_of_time,
+    process_start,
 };
 #[cfg(windows)]
 pub use job::{Containment, contain};

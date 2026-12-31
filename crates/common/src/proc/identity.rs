@@ -481,6 +481,22 @@ pub fn end_group(pgid: u32, leader_start: Option<&ProcessStart>, grace: Duration
     group_state(pgid, leader_start)
 }
 
+/// Ask the group of a child that is not reaped, so that the number is its own, to leave, and
+/// wait for it up to `grace`. Whether it is empty; the caller kills what stays.
+#[must_use]
+pub fn ask_unreaped_group(pgid: u32, grace: Duration) -> bool {
+    #[cfg(unix)]
+    if let Ok(group) = i32::try_from(pgid)
+        && own_group() != Some(pgid)
+    {
+        crate::proc::tree::terminate_group(group);
+        return wait_until(Instant::now() + grace, || !has_members(pgid));
+    }
+    #[cfg(not(unix))]
+    let _ = (pgid, grace);
+    false
+}
+
 /// Add to `strays` the other groups in the tree of the unreaped process `root_pid`. Look
 /// while it lives: once it is gone, nothing tells they were its own.
 #[cfg(unix)]
