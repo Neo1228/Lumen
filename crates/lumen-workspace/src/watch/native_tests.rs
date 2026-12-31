@@ -49,6 +49,22 @@ fn changes_are_notified_from_shown_folders_and_not_from_build_output() {
 }
 
 /// The per-folder watches inotify needs; run on every system.
+/// The new folder may get the old one's inode: the notice alone has to do.
+#[test]
+fn a_notice_that_the_root_went_away_is_enough_to_watch_again() {
+    use notify::event::{EventKind, RemoveKind};
+    let dir = lumen_common::testutil::TestDir::new("watch-root-gone");
+    let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+    let mut native = Native::start_with(&root, false, 1, |_| {}).expect("watch");
+    let removed = |path: &Path| {
+        Ok(notify::Event::new(EventKind::Remove(RemoveKind::Folder)).add_path(path.to_path_buf()))
+    };
+    native.heed_root(&root, &removed(&root.join("src")));
+    assert!(!native.root_replaced(&root));
+    native.heed_root(&root, &removed(&root));
+    assert!(native.root_replaced(&root));
+}
+
 #[test]
 fn folders_are_watched_one_by_one_without_the_skipped_ones() {
     let dir = lumen_common::testutil::TestDir::new("watch-folders");

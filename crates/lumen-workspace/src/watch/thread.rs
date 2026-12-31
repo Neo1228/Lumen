@@ -173,6 +173,9 @@ impl Watch {
             }
             Command::Focused(focused) => self.poller.set_focused(focused),
             Command::Notified(notified) => {
+                if let Some(native) = self.native.as_mut() {
+                    native.heed_root(&self.root, &notified);
+                }
                 let mut events = Vec::new();
                 native::translate(&self.root, notified, &mut events, &mut self.lost);
                 if self

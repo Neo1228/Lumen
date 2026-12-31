@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use notify::event::ModifyKind;
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 
 use super::{SKIP_DIRS, WatchEvent, WatchKind};
@@ -17,6 +18,8 @@ pub(super) struct Native {
     watcher: RecommendedWatcher,
     /// Which folder the root was when the watch began.
     identity: Option<(u64, u64)>,
+    /// The system said the root went away, and its watch with it.
+    root_gone: bool,
     /// The folders watched one by one; `None` when one recursive watch covers the tree.
     pub(super) folders: Option<BTreeSet<PathBuf>>,
     limit: usize,
@@ -45,6 +48,7 @@ impl Native {
         let mut native = Self {
             watcher: RecommendedWatcher::new(send, config).ok()?,
             identity: identity(root),
+            root_gone: false,
             folders: per_folder.then(BTreeSet::new),
             limit,
         };
@@ -150,7 +154,19 @@ impl Native {
 
     /// The root was deleted, or another folder took its place: an inotify watch does not follow.
     pub(super) fn root_replaced(&self, root: &Path) -> bool {
-        identity(root) != self.identity
+        self.root_gone || identity(root) != self.identity
+    }
+
+    /// Note when `notified` says that the root was deleted or moved. A folder made in its place
+    /// at once can get the same inode, so [`identity`] alone would miss it.
+    pub(super) fn heed_root(&mut self, root: &Path, notified: &notify::Result<Event>) {
+        self.root_gone |= notified.as_ref().is_ok_and(|event| {
+            let left = matches!(
+                event.kind,
+                EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+            );
+            left && event.paths.iter().any(|path| path == root)
+        });
     }
 }
 
