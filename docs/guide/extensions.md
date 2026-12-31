@@ -273,7 +273,7 @@ The provider's prompt cache matches a request from its start, and tools sit near
 
 ### Signing in
 
-An HTTP server that answers without credentials with `401` shows **Needs sign-in** in Settings → MCP servers when it offers the MCP authorization flow (RFC 9728/8414 discovery, dynamic client registration, PKCE), and **Needs a key** when it only takes a header. **Sign in** opens your browser; the token is stored in `<data dir>/tool-oauth.json` (mode 0600), refreshed when due, and used for every agent. Lumen's own loop sends it itself; for Claude Code, Codex and ACP agents `lumen mcp proxy` sends it, so the agent never holds it. **Sign out** or removing the server deletes it.
+An HTTP server that answers without credentials with `401` shows **Needs sign-in** in Settings → MCP servers when it offers the MCP authorization flow (RFC 9728/8414 discovery, a client ID metadata document or dynamic client registration, PKCE), and **Needs a key** when it only takes a header. **Sign in** opens your browser; the token is stored in `<data dir>/tool-oauth.json` (mode 0600), refreshed when due, and used for every agent. Lumen's own loop sends it itself; for Claude Code, Codex and ACP agents `lumen mcp proxy` sends it, so the agent never holds it. **Sign out** or removing the server deletes it.
 
 ## Related pages
 

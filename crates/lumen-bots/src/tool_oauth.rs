@@ -1,6 +1,6 @@
 //! Tool OAuth for bot MCP servers: RFC 9728 protected-resource metadata, RFC 8414 authorization
-//! server metadata, dynamic client registration (RFC 7591), PKCE authorization code, token
-//! exchange and refresh. Tokens are stored per bot home in `tool-oauth.json` (owner-only, 0600),
+//! server metadata, a Client ID Metadata Document or else dynamic client registration (RFC 7591),
+//! PKCE authorization code, token exchange and refresh. Tokens are stored per bot home in `tool-oauth.json` (owner-only, 0600),
 //! each with the `issuer` whose client and tokens they are.
 
 use lumen_common::percent::encode;
@@ -19,6 +19,14 @@ use lumen_integrations::oauth::{ExpectedIssuer, Pkce};
 pub const OAUTH_FILE: &str = "tool-oauth.json";
 /// Client name sent in dynamic registration.
 pub const CLIENT_NAME: &str = "Lumen";
+/// The HTTPS address of Lumen's Client ID Metadata Document, which servers that accept one take
+/// as the client id. Empty until the page is published
+/// (`docs/development/mcp-client-metadata.md`); Lumen then registers dynamically.
+pub const CLIENT_METADATA_URL: &str = "";
+/// The newest MCP revision that still opens with `initialize`, which the sign-in probe sends.
+const HANDSHAKE_VERSION: &str = "2025-11-25";
+/// Why a server that offers no way to identify Lumen cannot be signed in to.
+const NO_CLIENT_ID: &str = "Lumen cannot register with this authorization server: it offers no dynamic client registration and accepts no client ID document that Lumen has";
 /// Refresh this many seconds before expiry.
 const REFRESH_MARGIN: u64 = 60;
 /// Request timeout for discovery and token calls.
@@ -43,6 +51,8 @@ pub struct Discovery {
     pub code_challenge_methods: Vec<String>,
     /// The server promises an `iss` parameter on its redirects (RFC 9207).
     pub iss_parameter_supported: bool,
+    /// The server takes the address of a Client ID Metadata Document as the client id.
+    pub client_id_metadata_supported: bool,
 }
 
 /// A registered OAuth client.
@@ -221,7 +231,7 @@ fn get_json(url: &str) -> Result<Value, String> {
 fn handshake(server_url: &str) -> Result<(u16, Option<String>), String> {
     validate_endpoint(server_url)?;
     let handshake = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "protocolVersion": "2026-03-26", "capabilities": {},
+        "protocolVersion": HANDSHAKE_VERSION, "capabilities": {},
         "clientInfo": {"name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION")}}});
     let reply = http()
         .post_json(
@@ -319,6 +329,10 @@ pub fn discover(server_url: &str) -> Result<Discovery, String> {
         .get("authorization_response_iss_parameter_supported")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let client_id_metadata_supported = auth
+        .get("client_id_metadata_document_supported")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     Ok(Discovery {
         resource,
         issuer: issuer.to_owned(),
@@ -328,6 +342,7 @@ pub fn discover(server_url: &str) -> Result<Discovery, String> {
         scope,
         code_challenge_methods,
         iss_parameter_supported,
+        client_id_metadata_supported,
     })
 }
 
@@ -343,7 +358,7 @@ pub fn register_client(
     let endpoint = discovery
         .registration_endpoint
         .as_deref()
-        .ok_or("the authorization server does not support dynamic client registration")?;
+        .ok_or(NO_CLIENT_ID)?;
     let mut body = json!({
         "client_name": CLIENT_NAME,
         "redirect_uris": [redirect_uri],
@@ -380,6 +395,29 @@ pub fn register_client(
         client_id,
         client_secret,
     })
+}
+
+/// A Client ID Metadata Document address as the client id must be: HTTPS with a path.
+fn is_client_id_url(url: &str) -> bool {
+    url.strip_prefix("https://")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(host, path)| !host.is_empty() && !path.is_empty())
+}
+
+/// The client to sign in as: the metadata document at `document_url` when the server takes one,
+/// else a fresh dynamic registration.
+fn client_for(
+    discovery: &Discovery,
+    document_url: &str,
+    redirect_uri: &str,
+) -> Result<ClientRegistration, String> {
+    if discovery.client_id_metadata_supported && is_client_id_url(document_url) {
+        return Ok(ClientRegistration {
+            client_id: document_url.to_owned(),
+            client_secret: None,
+        });
+    }
+    register_client(discovery, redirect_uri, &discovery.scope)
 }
 
 /// Authorization URL for the browser (`response_type=code`, PKCE S256, `state`, `resource`).
@@ -492,13 +530,22 @@ pub fn exchange_code(
     )
 }
 
-/// Start a sign-in: discovery, dynamic registration, PKCE and the browser URL.
+/// Start a sign-in: discovery, the client id, PKCE and the browser URL.
 ///
 /// # Errors
 /// Discovery or registration failed.
 pub fn begin(server_url: &str, redirect_uri: &str, state: &str) -> Result<SignInSession, String> {
+    begin_as(CLIENT_METADATA_URL, server_url, redirect_uri, state)
+}
+
+fn begin_as(
+    document_url: &str,
+    server_url: &str,
+    redirect_uri: &str,
+    state: &str,
+) -> Result<SignInSession, String> {
     let discovery = discover(server_url)?;
-    let registration = register_client(&discovery, redirect_uri, &discovery.scope)?;
+    let registration = client_for(&discovery, document_url, redirect_uri)?;
     let pkce = Pkce::generate();
     let authorize_url = authorize_url(&discovery, &registration, redirect_uri, state, &pkce);
     Ok(SignInSession {
@@ -899,5 +946,67 @@ mod tests {
             .expect("corrupt copy");
         assert!(kept.contains("broken"));
         assert!(load_records(&home).contains_key("https://b.test/mcp"));
+    }
+
+    /// A server that wants sign-in, takes metadata documents when `documents`, and registers
+    /// clients when `dynamic`.
+    fn registering_server(documents: bool, dynamic: bool) -> FakeHttp {
+        FakeHttp::start(move |request| {
+            let origin = format!("http://{}", request.header("host").unwrap_or("127.0.0.1"));
+            match request.path.as_str() {
+                "/.well-known/oauth-protected-resource/mcp" => HttpResponse::json(&json!({
+                    "resource": format!("{origin}/mcp"), "authorization_servers": [origin]
+                })),
+                "/.well-known/oauth-authorization-server" => {
+                    let mut doc = json!({
+                        "issuer": origin,
+                        "authorization_endpoint": format!("{origin}/authorize"),
+                        "token_endpoint": format!("{origin}/token"),
+                        "code_challenge_methods_supported": ["S256"],
+                        "client_id_metadata_document_supported": documents
+                    });
+                    if dynamic {
+                        doc["registration_endpoint"] = json!(format!("{origin}/register"));
+                    }
+                    HttpResponse::json(&doc)
+                }
+                "/register" => HttpResponse::json(&json!({"client_id": "registered-1"})),
+                _ => HttpResponse::status_json(404, &json!({})),
+            }
+        })
+    }
+
+    #[test]
+    fn the_sign_in_probe_asks_for_a_protocol_version_that_exists() {
+        let fake = FakeHttp::start(|_| HttpResponse::status_json(401, &json!({})));
+        assert!(requires_sign_in(&format!("{}/mcp", fake.url())).expect("probe"));
+        let body: Value = serde_json::from_str(&fake.requests()[0].body).expect("json");
+        assert_eq!(body["params"]["protocolVersion"], "2025-11-25");
+    }
+
+    #[test]
+    fn the_client_id_document_is_preferred_and_registration_is_the_fallback() {
+        const DOCUMENT: &str = "https://lumen.test/oauth/client.json";
+        let redirect = "http://127.0.0.1:9/callback";
+        let client = |documents, dynamic, document: &str| {
+            let fake = registering_server(documents, dynamic);
+            let server = format!("{}/mcp", fake.url());
+            begin_as(document, &server, redirect, "s").map(|session| {
+                let registered = fake.requests().iter().any(|r| r.path == "/register");
+                (session.registration.client_id, registered)
+            })
+        };
+        let by_document = Ok((DOCUMENT.to_owned(), false));
+        assert_eq!(client(true, true, DOCUMENT), by_document);
+        assert_eq!(client(true, false, DOCUMENT), by_document);
+        let registered = Ok(("registered-1".to_owned(), true));
+        assert_eq!(client(false, true, DOCUMENT), registered);
+        // No published page yet, or an address that cannot be a client id.
+        assert_eq!(client(true, true, ""), registered);
+        assert_eq!(client(true, true, "https://lumen.test"), registered);
+        for (documents, document) in [(false, DOCUMENT), (true, "")] {
+            let refused = Err(NO_CLIENT_ID.to_owned());
+            assert_eq!(client(documents, false, document), refused);
+        }
     }
 }
