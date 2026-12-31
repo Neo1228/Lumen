@@ -27,7 +27,17 @@ pub fn set_worker_start_delay(delay: Duration) {
     WORKER_START_DELAY_MICROS.store(micros, Ordering::Relaxed);
 }
 
-/// How the window host is woken when a worker has a result waiting.
+/// Jobs started while this is set wait before they run their closure.
+#[cfg(any(test, feature = "test-support"))]
+static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Hold back every job started from now on, or let the held ones go: a test decides what
+/// happens before they run.
+#[cfg(any(test, feature = "test-support"))]
+pub fn hold_workers(hold: bool) {
+    HELD.store(hold, Ordering::SeqCst);
+}
+
 /// Job threads of this process that have not ended.
 #[cfg(any(test, feature = "test-support"))]
 static RUNNING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
@@ -52,18 +62,20 @@ impl Drop for Running {
     }
 }
 
-/// Wait, at most `limit`, until no job thread runs. Jobs write into data folders and are never
-/// joined, so a test waits here before its folder goes.
+/// Wait, at most `limit`, until no job thread runs; false when one still does. Jobs write into
+/// data folders and are never joined, so a test waits here before its folder goes.
 #[cfg(any(test, feature = "test-support"))]
-pub fn wait_idle(limit: Duration) {
+#[must_use]
+pub fn wait_idle(limit: Duration) -> bool {
     let running = RUNNING.0.lock().unwrap_or_else(PoisonError::into_inner);
-    drop(
-        RUNNING
-            .1
-            .wait_timeout_while(running, limit, |running| *running > 0),
-    );
+    let (running, _) = RUNNING
+        .1
+        .wait_timeout_while(running, limit, |running| *running > 0)
+        .unwrap_or_else(PoisonError::into_inner);
+    *running == 0
 }
 
+/// How the window host is woken when a worker has a result waiting.
 static COMPLETION_WAKER: OnceLock<fn()> = OnceLock::new();
 
 /// Set by the desktop app so a finished job wakes its event loop at once instead of waiting for
@@ -134,6 +146,10 @@ impl<T: Send + 'static> Job<T> {
             let delay = WORKER_START_DELAY_MICROS.load(Ordering::Relaxed);
             if delay > 0 {
                 thread::sleep(Duration::from_micros(delay));
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            while HELD.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(1));
             }
             // A closed receiver means the job was cancelled; the value drops here.
             let _ = tx.send(work());

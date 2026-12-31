@@ -73,7 +73,7 @@ struct Render {
     live_terminal: bool,
 }
 
-/// A scratch directory under `/tmp`, outside any checkout: a workspace inside another repository
+/// A scratch directory outside any checkout: a workspace inside another repository
 /// (agents point `TMPDIR` into one) would show that repository's branch and dirty count, and
 /// start its pull-request lookup, which moves as files are edited and needs the network.
 fn scratch_dir() -> TempDir {

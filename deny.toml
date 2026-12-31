@@ -25,8 +25,8 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "allow"
 highlight = "all"
-# Duplicate versions: every one is pinned by an upstream crate and cannot be removed with `cargo update -p`
-# (checked in docs/refactor/08-skills-and-oss.md section 3.2). The older copy is skipped, so a NEW
+# Duplicate versions: every one is pinned by an upstream crate and cannot be removed with `cargo update -p`.
+# The older copy is skipped, so a NEW
 # avoidable duplicate still warns. Re-check after bumping winit, glyphon, wgpu, portable-pty or png.
 skip = [
   # winit 0.30 / accesskit_macos still use the older objc2 0.5 set; arboard and wgpu-hal use the 0.6 set (needs winit 0.31)

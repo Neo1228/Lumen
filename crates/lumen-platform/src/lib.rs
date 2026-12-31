@@ -4,7 +4,6 @@
 //! Everything here is plain data and `std` I/O so it is testable against local fakes (a fake
 //! release server, a scripted IPC or MCP client). `lumen-state` owns the live instances and the
 //! desktop drives them from its tick; `lumen-cli` uses the client halves.
-//! See `docs/architecture/platform-services.md`.
 
 #![warn(unreachable_pub)]
 #![warn(unused_qualifications, rust_2018_idioms)]

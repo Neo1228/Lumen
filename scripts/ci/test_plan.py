@@ -27,12 +27,28 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 # Crates whose tests walk through the sources of other crates.
 READS_EVERY_CRATE = {"lumen", "lumen-i18n", "lumen-state"}
 
-# Files outside the crates that no test reads. Everything else out there counts for every crate.
+# Documents that Rust tests read. scripts/ci/changed-paths.sh and the `paths` of extended.yml list
+# them too; test_plan_test.py compares the three.
+DOCUMENTS = ("docs/schemas/", "docs/reference/telemetry.md", "docs/development/i18n-coverage.md")
+
+# What chooses, runs and judges the tests: a change here has to run the tests it steers.
+STEERING = (
+    ".github/actions/",
+    ".github/workflows/ci.yml",
+    ".github/workflows/tests.yml",
+    "scripts/ci/failure_report.py",
+    "scripts/ci/host_guard.sh",
+    "scripts/ci/junit_reports.py",
+    "scripts/ci/stress_changed.py",
+    "scripts/ci/test_plan.py",
+    "scripts/ci/test_time.py",
+)
+
+# Other files outside the crates that no test reads. What is in none of these lists counts for
+# every crate.
 INERT = re.compile(
-    r"^(changelog\.d/|website/|LICENSE|[^/]+\.md$|\.github/(?!workflows/tests\.yml|actions/)|\.gitignore$"
-    r"|scripts/(?!ci/(host_guard\.sh|test_plan\.py)$)"
-    r"|tests/pixel-gate-"
-    r"|docs/(?!schemas/|reference/telemetry\.md$|development/i18n-coverage\.md$))"
+    r"^(changelog\.d/|docs/|scripts/|website/|\.github/|\.gitignore$|LICENSE|[^/]+\.md$"
+    r"|tests/pixel-gate-)"
 )
 
 
@@ -65,6 +81,10 @@ def affected(changed, folders, needs):
     """The crates whose tests have one of the changed files as an input."""
     touched = set()
     for path in changed:
+        # The tests have the features of the whole workspace, so what one manifest asks of a
+        # dependency changes it for every crate.
+        if Path(path).name == "Cargo.toml" or path.startswith(DOCUMENTS + STEERING):
+            return set(folders)
         owner = next((n for n, folder in folders.items() if path.startswith(folder)), None)
         if owner:
             touched.add(owner)
@@ -92,34 +112,41 @@ def plan(args):
             out.write(f"any={'true' if chosen else 'false'}\nfilter={tests}\n")
 
 
+def unknown_reads(name, folder, path, text, covered, files):
+    """The literal paths in a source file that lead to something its crate does not have as input."""
+    include = re.compile(r'include_(?:str|bytes)!\(\s*"([^"]+)"')
+    outside = re.compile(r'CARGO_MANIFEST_DIR"\)\)?(?:\s*\.join\(|,\s*)"/?((?:\.\./?)+[^"]*)"')
+    for target in include.findall(text):
+        full = os.path.normpath(os.path.join(os.path.dirname(path), target))
+        if (ROOT / full).is_file() and Path(full).as_posix() not in covered:
+            yield target
+    # Two joins in a row are one path.
+    for target in outside.findall(re.sub(r'"\)\s*\.join\("', "/", text)):
+        full = Path(os.path.normpath(os.path.join(folder, target))).as_posix()
+        # A test may write below target/. From the root, these crates go on to the sources.
+        if full.split("/")[0] == "target" or (full == "." and name in READS_EVERY_CRATE):
+            continue
+        read = {p for p in files if p == full or p.startswith(full + "/")}
+        if not read or not read <= covered:
+            yield target
+
+
 def check(_args):
     """Fail when a crate reads a file by a path whose change would not select the crate."""
     folders, needs = workspace()
     files = [path for path in run("git", "ls-files", "-z").split("\0") if path]
     chosen = {path: affected([path], folders, needs) for path in files}
     covered = {name: {path for path in files if name in chosen[path]} for name in folders}
-    include = re.compile(r'include_(?:str|bytes)!\(\s*"([^"]+)"')
-    outside = re.compile(r'CARGO_MANIFEST_DIR"\)\)?(?:\s*\.join\(|,\s*)"/?((?:\.\./?)+[^"]*)"')
     bad = []
     for name, folder in folders.items():
         for path in sorted(p for p in covered[name] if p.startswith(folder) and p.endswith(".rs")):
             text = (ROOT / path).read_text(encoding="utf-8")
-            for target in include.findall(text):
-                full = os.path.normpath(os.path.join(os.path.dirname(path), target))
-                if (ROOT / full).is_file() and Path(full).as_posix() not in covered[name]:
-                    bad.append(f"{path}: {target}")
-            for target in outside.findall(text):
-                full = Path(os.path.normpath(os.path.join(folder, target))).as_posix()
-                # A test may write below target/; nothing there is an input.
-                known = full.startswith("target") or any(
-                    p == full or p.startswith(full + "/") for p in covered[name]
-                )
-                if name not in READS_EVERY_CRATE and not known:
-                    bad.append(f"{path}: {target}")
+            for target in unknown_reads(name, folder, path, text, covered[name], files):
+                bad.append(f"{path}: {target}")
     for line in bad:
         print(f"test plan: not an input of the crate: {line}")
     if bad:
-        print("Declare the file in scripts/ci/test_plan.py (INERT, READS_EVERY_CRATE).")
+        print("Declare the file in scripts/ci/test_plan.py (DOCUMENTS, READS_EVERY_CRATE).")
         sys.exit(1)
     print(f"test plan: ok ({len(folders)} crates)")
 

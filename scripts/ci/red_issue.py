@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Keep one open issue while a run on main, or the nightly run, is red.
 
-  red_issue.py --run-id ID [--dry-run]
+  red_issue.py [--dry-run]
 
-A red run opens the issue of its workflow, or comments on the open one: the commit, the failed
-jobs and tests, and whether the pull request had the same files and was green. A later green run
-of the same workflow closes it. GH_TOKEN and GITHUB_REPOSITORY must be set.
+Judges the newest finished run of each kind in WATCHED, whichever run started this one: GitHub
+drops a waiting start when another comes. A red run opens the issue of its kind, or comments on
+the open one: the commit, the failed jobs and tests, and whether the pull request had the same
+files and was green. A green run closes it. GH_TOKEN and GITHUB_REPOSITORY must be set.
 """
 
 import argparse
@@ -13,13 +14,17 @@ import json
 import os
 import re
 import subprocess
-import tempfile
-from pathlib import Path
 
 import junit_reports
 
 BOT = "github-actions[bot]"
+# Workflow and event. A fork can start neither event here.
+WATCHED = (("ci.yml", "push"), ("extended.yml", "push"), ("extended.yml", "schedule"))
+# Earlier runs had no slices of tests.yml: they would never count as green.
+SINCE = "2026-12-31T01:00:00Z"
 RED = {"failure", "timed_out", "startup_failure"}
+# The slices of tests.yml, "linux / run (1/4)".
+SLICE = re.compile(r" / run \(")
 # The checks that stand for the tests of a pull request.
 GATES = ("nextest", "windows")
 TESTS = 20
@@ -41,25 +46,51 @@ def marker(key, number):
     return f"<!-- red-run:{key} number={number} -->"
 
 
+def ended_red(event):
+    """The conclusions that count as red."""
+    # GitHub ends a job at its time limit as cancelled. After a push the aggregate jobs turn that
+    # into a failure for the tests, and a run that somebody cancelled is no news.
+    return RED | {"cancelled"} if event == "schedule" else RED
+
+
+def state(run, jobs):
+    """"red", "green", or None for a run that does not tell: cancelled, or without tests."""
+    if ended_red(run["event"]) & {run["conclusion"], *(job["conclusion"] for job in jobs)}:
+        return "red"
+    slices = [job["conclusion"] for job in jobs if SLICE.search(job["name"])]
+    if run["conclusion"] == "success" and slices and set(slices) == {"success"}:
+        return "green"
+    return None
+
+
+def newest(runs, jobs_of):
+    """The newest run that tells something, its jobs and its state."""
+    for run in sorted(runs, key=lambda run: run["run_number"], reverse=True):
+        jobs = jobs_of(run)
+        if found := state(run, jobs):
+            return run, jobs, found
+    return None, [], None
+
+
 def open_issue(issues, key):
     """The open issue of this workflow that the workflow itself opened, and its run number."""
     for issue in issues:
         # Anyone may open an issue with the same text in a public repository.
         if issue["user"]["login"] != BOT or "pull_request" in issue:
             continue
-        if found := re.search(rf"<!-- red-run:{re.escape(key)} number=(\d+) -->", issue["body"] or ""):
+        # Only the first line is the marker: a commit subject further down may look like one.
+        if found := re.match(rf"<!-- red-run:{re.escape(key)} number=(\d+) -->", issue["body"] or ""):
             return issue, int(found[1])
     return None, 0
 
 
-def action(run, issue, last):
-    """What to do about a finished run: "open", "comment", "close" or nothing."""
-    if run["event"] not in ("push", "schedule"):
-        return None
-    if run["conclusion"] in RED:
-        return "comment" if issue else "open"
-    # An older run may finish after a newer one; its green says nothing about that.
-    if run["conclusion"] == "success" and issue and run["run_number"] >= last:
+def action(found, number, issue, last):
+    """What to do about the state of run `number`: "open", "comment", "close" or nothing."""
+    if found == "red" and issue is None:
+        return "open"
+    if found == "red" and number > last:
+        return "comment"
+    if found == "green" and issue and number >= last:
         return "close"
     return None
 
@@ -98,19 +129,23 @@ def verdict(pull, same_tree, checks):
 
 
 def body(run, commit, said, jobs, verdicts):
+    """The text about a red run; `verdicts` is None when the test reports could not be read."""
     sha = run["head_sha"]
     revert = f"git revert {'-m 1 ' if len(commit['parents']) > 1 else ''}{sha[:12]}"
-    subject = commit["commit"]["message"].split("\n")[0]
+    # In a code span, which it cannot end, a subject mentions nobody and links nothing.
+    subject = commit["commit"]["message"].split("\n")[0].replace("`", "")
     out = [
         f"**{run['name']}** is red on `{sha[:8]}` ({run['event']}): [run]({run['html_url']})",
         "",
-        f"> {subject}",
+        f"> `{subject}`",
         "",
         said,
         "",
         "Failed jobs:",
         *(f"- {job}" for job in jobs),
     ]
+    if verdicts is None:
+        out += ["", "The test reports could not be read: see the run."]
     if verdicts:
         out += ["", "Failed tests:"]
         for kind, case in verdicts[:TESTS]:
@@ -125,29 +160,22 @@ def body(run, commit, said, jobs, verdicts):
     return "\n".join(out)
 
 
-def failed_jobs(repo, run):
-    jobs = gh(f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")["jobs"]
+def failed_jobs(run, jobs):
     out = []
     for job in jobs:
-        if job["conclusion"] in RED:
+        if job["conclusion"] in ended_red(run["event"]):
             steps = [s["name"] for s in job.get("steps", []) if s["conclusion"] == "failure"]
             out.append(f"{job['name']}" + (f": {steps[0]}" if steps else ""))
     return out
 
 
 def failed_tests(repo, run):
-    with tempfile.TemporaryDirectory() as folder:
-        done = subprocess.run(
-            ["gh", "run", "download", str(run["id"]), "--repo", repo, "--pattern", "junit-*"]
-            + ["--dir", folder],
-            capture_output=True,
-            text=True,
-        )
-        # A run that failed before any test has no report to fetch.
-        if done.returncode and "no artifact" not in done.stderr:
-            print(f"::warning::test reports not read: {done.stderr.strip()}")
-        found = junit_reports.cases(Path(folder))
-        return junit_reports.verdicts(junit_reports.latest(found))
+    try:
+        found = junit_reports.fetch(repo, run["id"])
+    except junit_reports.Unreadable as error:
+        print(f"::warning::test reports not read: {error}")
+        return None
+    return junit_reports.verdicts(junit_reports.latest(found))
 
 
 def pull_of(repo, sha, commit):
@@ -163,18 +191,25 @@ def pull_of(repo, sha, commit):
     return pull, tree == commit["commit"]["tree"]["sha"], checks
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--run-id", required=True)
-    parser.add_argument("--dry-run", action="store_true", help="print instead of writing")
-    args = parser.parse_args()
-    repo = os.environ["GITHUB_REPOSITORY"]
-    run = gh(f"repos/{repo}/actions/runs/{args.run_id}")
-    key = f"{run['name']}/{run['event']}"
-    issues = gh(f"repos/{repo}/issues?state=open&per_page=100&creator=github-actions%5Bbot%5D")
+def settle(repo, workflow, event, issues, dry_run):
+    """Bring the issue of one kind of run in line with its newest run."""
+    runs = gh(
+        f"repos/{repo}/actions/workflows/{workflow}/runs"
+        f"?branch=main&event={event}&status=completed&per_page=20&created=%3E%3D{SINCE}"
+    )["workflow_runs"]
+    run, jobs, found = newest(
+        runs,
+        lambda run: gh(
+            f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"
+        )["jobs"],
+    )
+    if run is None:
+        print(f"{workflow}/{event}: no run to judge")
+        return
+    key = f"{run['name']}/{event}"
     issue, last = open_issue(issues, key)
-    do = action(run, issue, last)
-    print(f"{key} #{run['run_number']} {run['conclusion']}: {do or 'nothing to do'}")
+    do = action(found, run["run_number"], issue, last)
+    print(f"{key} #{run['run_number']} {found}: {do or 'nothing to do'}")
     if do is None:
         return
     if do == "close":
@@ -183,22 +218,32 @@ def main():
         sha = run["head_sha"]
         commit = gh(f"repos/{repo}/commits/{sha}")
         said = verdict(*pull_of(repo, sha, commit))
-        text = body(run, commit, said, failed_jobs(repo, run), failed_tests(repo, run))
-    if args.dry_run:
+        text = body(run, commit, said, failed_jobs(run, jobs), failed_tests(repo, run))
+    if dry_run:
         print(text)
         return
     number = max(run["run_number"], last)
     if do == "open":
-        what = "nightly is red" if run["event"] == "schedule" else "main is red"
+        what = "nightly is red" if event == "schedule" else "main is red"
         title = f"{what}: {run['name']}"
         opened = {"title": title, "body": f"{marker(key, number)}\n{text}"}
         gh(f"repos/{repo}/issues", payload=opened)
         return
     gh(f"repos/{repo}/issues/{issue['number']}/comments", payload={"body": text})
-    change = {"body": issue["body"].replace(marker(key, last), marker(key, number))}
+    change = {"body": issue["body"].replace(marker(key, last), marker(key, number), 1)}
     if do == "close":
         change |= {"state": "closed", "state_reason": "completed"}
     gh(f"repos/{repo}/issues/{issue['number']}", "--method", "PATCH", payload=change)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--dry-run", action="store_true", help="print instead of writing")
+    args = parser.parse_args()
+    repo = os.environ["GITHUB_REPOSITORY"]
+    issues = gh(f"repos/{repo}/issues?state=open&per_page=100&creator=github-actions%5Bbot%5D")
+    for workflow, event in WATCHED:
+        settle(repo, workflow, event, issues, args.dry_run)
 
 
 if __name__ == "__main__":

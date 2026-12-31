@@ -254,13 +254,15 @@ pub fn temp_dir(label: &str) -> TestDir {
 }
 
 /// Like [`temp_dir`] with a short path: a unix socket path must stay under 104 bytes on macOS.
-/// It lies in the temp dir when that path is short enough, else in `/tmp`.
+/// It lies in the temp dir. On Unix it lies in `/tmp` instead when that path is too long or inside
+/// a repository, whose branch and changes a workspace in it would show.
 #[must_use]
 pub fn short_temp_dir() -> TestDir {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut base = std::env::temp_dir();
-    if base.as_os_str().len() > 46 {
+    let in_repository = || base.ancestors().any(|dir| dir.join(".git").exists());
+    if cfg!(unix) && (base.as_os_str().len() > 46 || in_repository()) {
         base = PathBuf::from("/tmp");
     }
     let dir = base.join(format!("hlts-{}-{sequence}", std::process::id()));

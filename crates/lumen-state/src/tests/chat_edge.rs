@@ -138,12 +138,17 @@ fn assert_no_placeholder(state: &State) {
 
 /// A model whose first summary never arrives and whose later ones do.
 fn stuck_once(state: &mut State) -> Seen {
+    stuck_until(state, Arc::default())
+}
+
+/// [`stuck_once`], whose first summary gives up when `release` is set.
+fn stuck_until(state: &mut State, release: Arc<AtomicBool>) -> Seen {
     let stuck = AtomicBool::new(true);
     fake(state, "fake", move |request, emit| {
         if !is_summary(request) {
             answer(emit, "reply");
         } else if stuck.swap(false, Ordering::SeqCst) {
-            hold(request, &AtomicBool::new(false));
+            hold(request, &release);
         } else {
             answer(emit, "SUMMARY");
         }
@@ -205,12 +210,14 @@ fn stopping_after_the_summary_arrived_keeps_it() {
 fn quitting_during_a_compaction_loses_nothing() {
     for command in ["go", "/compact"] {
         let (mut state, dir) = fresh("quit");
-        let seen = stuck_once(&mut state);
+        let release = Arc::new(AtomicBool::new(false));
+        let seen = stuck_until(&mut state, Arc::clone(&release));
         long_chat(&mut state);
         submit(&mut state, command);
         wait_for("the summary call", || asked(&seen) == 1);
         state.save();
-        drop(state);
+        state.quit_as_the_app_does();
+        release.store(true, Ordering::SeqCst);
         let mut state = open(&dir);
         assert_no_placeholder(&state);
         assert_eq!(live_start(messages(&state)), 0, "{command}");

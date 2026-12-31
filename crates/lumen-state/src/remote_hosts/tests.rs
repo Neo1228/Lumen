@@ -13,17 +13,17 @@ use super::*;
 use crate::settings::SettingsField;
 use crate::settings::{valid_host, valid_identity_file, valid_jump_host};
 
+/// Reads its requests with the shell alone: on a loaded machine the tools it would start for each
+/// line take longer than the product waits for an answer.
 #[cfg(unix)]
 const FAKE_SSH: &str = r#"#!/bin/sh
-dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+dir=${0%/*}
 printf '%s\n' "$*" >> "$dir/calls.log"
 if [ -f "$dir/fail_hostkey" ]; then
   echo "Host key verification failed." >&2
   exit 255
 fi
-if [ -f "$dir/hang" ]; then
-  sleep 30
-fi
+while [ -f "$dir/hang" ]; do sleep 0.05; done
 case "$*" in
   *'.lumen/drops'*)
     cat > "$dir/upload.bin"
@@ -60,8 +60,13 @@ if [ "$has_stdio" = 1 ]; then
   fi
   while IFS= read -r line; do
     printf '%s\n' "$line" >> "$dir/ops.log"
-    id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-    path=$(printf '%s' "$line" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
+    before=${line%\"id\":[0-9]*}
+    id=${line#"$before"\"id\":}
+    id=${id%%[!0-9]*}
+    before=${line%\"path\":\"*}
+    path=${line#"$before"}
+    path=${path#\"path\":\"}
+    path=${path%%\"*}
     case "$line" in
       *'"op":"search_files"'*)
         printf '{"id":%s,"ok":true,"paths":["src/main.rs"],"truncated":false}\n' "$id" ;;
@@ -783,7 +788,7 @@ fn a_remote_file_opens_in_the_editor_and_saves_back_to_the_host() {
     settle(&mut state);
     state.remote_open_file(0, "src/main.rs");
     settle(&mut state);
-    state.settle_for_snapshot(Duration::from_secs(10));
+    state.settle_for_snapshot(lumen_common::testutil::CEILING);
     let path = state.inspector().viewer.expect("viewer").path.clone();
     let label = state.remote_file_label(&path).expect("label");
     assert!(
@@ -887,6 +892,14 @@ fn a_hung_host_never_blocks_the_ui_thread() {
     assert!(
         started.elapsed() < Duration::from_secs(2),
         "disconnect blocked"
+    );
+    // The abandoned attempt ends once the host answers; nothing of it stays.
+    std::fs::remove_file(fake.dir.join("hang")).expect("remove marker");
+    settle(&mut state);
+    assert!(!state.has_running_tasks());
+    assert_eq!(
+        state.remote_session(0).map(|session| session.status),
+        Some(RemoteStatus::Disconnected)
     );
 }
 

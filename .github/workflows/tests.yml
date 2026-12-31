@@ -176,10 +176,12 @@ jobs:
             --binaries-metadata target/nextest/binaries-metadata.json \
             --cargo-metadata target/nextest/cargo-metadata.json --target-dir-remap target || status=1
           exit "$status"
-      # The guard can fail a slice whose report names no failed test.
+      # The guard can fail a slice whose report names no failed test; the marker holds what it found.
       - name: Mark a failed slice
         if: failure()
-        run: mkdir -p target/nextest/${{ inputs.profile }} && touch target/nextest/${{ inputs.profile }}/slice-failed
+        run: |
+          mkdir -p target/nextest/${{ inputs.profile }}
+          { cat target/host-guard-findings.txt 2>/dev/null || true; } > target/nextest/${{ inputs.profile }}/slice-failed
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -230,10 +232,12 @@ jobs:
           python3 scripts/ci/stress_changed.py run --seconds 90 -- \
             $RUNNER_PREFIX --archive-file tests.tar.zst --extract-to . --extract-overwrite \
             --workspace-remap . --profile ${{ inputs.profile }} --no-tests pass -E "(($FILTER) & ($STRESS)) - ($SLOW_TESTS)"
-      # The guard can fail a slice whose report names no failed test.
+      # The guard can fail a slice whose report names no failed test; the marker holds what it found.
       - name: Mark a failed slice
         if: failure()
-        run: mkdir -p target/nextest/${{ inputs.profile }} && touch target/nextest/${{ inputs.profile }}/slice-failed
+        run: |
+          mkdir -p target/nextest/${{ inputs.profile }}
+          { cat target/host-guard-findings.txt 2>/dev/null || true; } > target/nextest/${{ inputs.profile }}/slice-failed
       - name: Upload test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

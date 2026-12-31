@@ -4,6 +4,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import failure_report
 import junit_reports
@@ -74,6 +75,20 @@ class Reports(unittest.TestCase):
         said = failure_report.unexplained([("linux", 1)], self.verdicts(), ["failure"])
         self.assertIn("linux slice 1 failed although no test in it did", said[0])
 
+    def test_what_the_host_guard_found_is_shown_for_its_slice(self):
+        self.report("junit-linux-1-try1", "x", case("t"))
+        marker = self.root / "junit-linux-1-try1" / "slice-failed"
+        marker.write_text("host guard: the suite left 1 temporary entries\n  x t | lumen-a ~~~~\n")
+        key = ("linux", 1)
+        found = {key: junit_reports.findings(self.root, key)}
+        [said] = failure_report.unexplained([key], [], ["failure"], found)
+        self.assertIn("see the job summary", said)
+        shown = "\n".join(failure_report.guard_details([key], found))
+        self.assertIn("linux slice 1", shown)
+        self.assertIn("x t | lumen-a", shown)
+        self.assertEqual(shown.count("~~~~"), 2, "the findings cannot end the block")
+        self.assertEqual(failure_report.guard_details([key], {key: ""}), [])
+
     def test_a_later_attempt_that_passed_clears_the_mark(self):
         self.report("junit-linux-1-try1", "x", case("t"))
         (self.root / "junit-linux-1-try1" / "slice-failed").touch()
@@ -91,6 +106,43 @@ class Reports(unittest.TestCase):
         (folder / "junit.xml").rename(folder / "junit-slow.xml")
         (folder / "junit.xml").write_text("<testsuites/>")
         self.assertEqual(len(junit_reports.cases(self.root)), 1)
+
+    def test_a_name_cannot_act_as_markdown(self):
+        name = "a::b`&#10;![x](https://h/i) &lt;b> | @"
+        self.report("junit-linux-1-try1", "x::bin/y-z", case("m::t_1"), case(name, FAILED))
+        passed, failed = junit_reports.cases(self.root)
+        self.assertEqual((passed.suite, passed.name), ("x::bin/y-z", "m::t_1"))
+        self.assertRegex(failed.name, r"^[\w:.@/$?-]+$")
+
+    def fetched(self, code, said, *reports):
+        """fetch() with a `gh` that leaves these reports, says this and ends with this code."""
+
+        def gh(command, **_options):
+            folder = Path(command[-1], "junit-linux-1-try1")
+            folder.mkdir()
+            for number, text in enumerate(reports):
+                (folder / f"junit-{number}.xml").write_text(text)
+            return mock.Mock(returncode=code, stderr=said)
+
+        with mock.patch.object(junit_reports.subprocess, "run", gh):
+            return junit_reports.fetch("o/r", 1)
+
+    def test_a_run_without_a_report_has_no_cases(self):
+        for said in (
+            "no valid artifacts found to download",
+            "no artifact matches any of the names or patterns provided",
+        ):
+            self.assertEqual(self.fetched(1, said), [])
+
+    def test_what_cannot_be_read_is_not_an_empty_report(self):
+        good = '<testsuites><testsuite name="x"><testcase name="t" time="1"/></testsuite></testsuites>'
+        self.assertEqual(len(self.fetched(0, "", good)), 1)
+        broken = [good[:40], good.replace('"1"', '"nan"'), good.replace('"1"', '"x"'), ""]
+        for report in broken:
+            with self.assertRaises(junit_reports.Unreadable):
+                self.fetched(0, "", good, report)
+        with self.assertRaises(junit_reports.Unreadable):
+            self.fetched(1, "HTTP 403: API rate limit exceeded", good)
 
     def test_annotations_stay_within_what_github_shows(self):
         self.report("junit-linux-1-try1", "x", *(case(f"t{n:02}", FAILED) for n in range(14)))

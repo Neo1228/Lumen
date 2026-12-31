@@ -259,7 +259,8 @@ pub fn mark_restored_stopped(snapshot: &mut TerminalSnapshot) {
 ///
 /// Only a non-empty daemon socket that accepts a connection stays `"daemon"`.
 /// All other snapshots become `"restored-stopped"`. The cleaned store is saved
-/// back on a best-effort basis.
+/// back on a best-effort basis; with nothing to restore nothing is written, so a data folder
+/// that went meanwhile is not made again.
 pub fn restore_all(data_dir: &Path) -> Vec<TerminalSnapshot> {
     let mut store = load(data_dir);
     for snapshot in &mut store.snapshots {
@@ -271,7 +272,9 @@ pub fn restore_all(data_dir: &Path) -> Vec<TerminalSnapshot> {
             mark_restored_stopped(snapshot);
         }
     }
-    let _ = save(&store, data_dir);
+    if !store.snapshots.is_empty() {
+        let _ = save(&store, data_dir);
+    }
     store.snapshots
 }
 

@@ -33,12 +33,34 @@ def slice_name(system, number):
     return f"{system} slice {number}" if number else f"{system} repeat of changed tests"
 
 
-def unexplained(silent, verdicts, results):
+# Lines of the host guard's findings shown for one slice.
+FINDINGS = 60
+
+
+def unexplained(silent, verdicts, results, found=None):
     """What failed without a failed test to show for it."""
     why = "the host guard or its leftover check, a crash, or a step around the tests; see its log"
-    out = [f"{slice_name(*key)} failed although no test in it did: {why}" for key in silent]
+    told = "the host guard found what the tests left behind or called; see the job summary"
+    found = found or {}
+    out = [
+        f"{slice_name(*key)} failed although no test in it did: {told if found.get(key) else why}"
+        for key in silent
+    ]
     if not out and not verdicts and "failure" in results:
         out.append("A test job failed and left no report: see its log.")
+    return out
+
+
+def guard_details(silent, found):
+    """The findings of the host guard for each slice that has some."""
+    out = []
+    for key in silent:
+        lines = found.get(key, "").replace("~~~", "---").splitlines()
+        if not lines:
+            continue
+        more = [f"... and {len(lines) - FINDINGS} more lines in the log"] if len(lines) > FINDINGS else []
+        out += ["", f"<details open><summary>{slice_name(*key)}</summary>", "", "~~~~text"]
+        out += [*lines[:FINDINGS], *more, "~~~~", "", "</details>"]
     return out
 
 
@@ -96,11 +118,13 @@ def main():
     args = parser.parse_args()
     verdicts = junit_reports.verdicts(junit_reports.cases(args.reports))
     silent = junit_reports.silent_failures(args.reports)
-    other = unexplained(silent, verdicts, args.results.split())
+    found = {key: junit_reports.findings(args.reports, key) for key in silent}
+    other = unexplained(silent, verdicts, args.results.split(), found)
     for line in other:
         print(f"::error::{data(line)}")
     if other:
-        publish("\n".join(["## Failed without a failed test", "", *(f"- {o}" for o in other), "", ""]))
+        head = ["## Failed without a failed test", "", *(f"- {o}" for o in other)]
+        publish("\n".join([*head, *guard_details(silent, found), "", ""]))
     if not verdicts:
         if not other:
             print("no test failed")

@@ -1,7 +1,7 @@
 name: ci
 
-# Pull request gate. Tests run through tests.yml, which compiles once per system and skips the
-# crates that have passed with the same inputs. Slow, platform-specific and flaky checks live in
+# Pull request gate. Tests run through tests.yml, which compiles once per system and, on a
+# pull request, runs the crates its changes can reach (scripts/ci/test_plan.py). Slow, platform-specific and flaky checks live in
 # extended.yml (main push, nightly, manual).
 # Each system has one aggregate job with a stable name (`nextest`, `windows`), so
 # branch protection does not change with the number of slices.
@@ -157,8 +157,8 @@ jobs:
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help
 
-  # The required check. It passes only when every test passed, now or before with the same
-  # inputs, or when the path filter skipped them (documentation-only changes).
+  # The required check. It passes when every selected test passed, or when the path filter
+  # found no code in the change (documentation only) and so skipped them.
   nextest:
     needs: [changes, linux, linux-smoke]
     if: ${{ always() }}
@@ -167,13 +167,16 @@ jobs:
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
           TESTS: ${{ needs.linux.result }}
           SMOKE: ${{ needs.linux-smoke.result }}
-        # A failed path filter skips the tests, which must not read as a pass.
+        # Only the path filter may skip the tests: any other skip must not read as a pass.
         run: |
           test "$CHANGES" = success
+          wanted=success
+          if [ "$CODE" = false ]; then wanted=skipped; fi
           for result in "$TESTS" "$SMOKE"; do
-            test "$result" = success || test "$result" = skipped
+            test "$result" = "$wanted"
           done
 
   # Windows clippy and launch smoke, beside the test slices so that neither
@@ -272,11 +275,14 @@ jobs:
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
           LINT: ${{ needs.windows-lint.result }}
           TESTS: ${{ needs.windows-tests.result }}
           SMOKE: ${{ needs.windows-smoke.result }}
         run: |
           test "$CHANGES" = success
+          wanted=success
+          if [ "$CODE" = false ]; then wanted=skipped; fi
           for result in "$LINT" "$TESTS" "$SMOKE"; do
-            test "$result" = success || test "$result" = skipped
+            test "$result" = "$wanted"
           done

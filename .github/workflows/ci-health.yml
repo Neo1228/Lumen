@@ -1,9 +1,8 @@
 name: ci-health
 
-# Once a day: add the finished runs to the history (wall, compile and test time, crates selected,
-# tests that fail without a reason) and show it in the job summary (scripts/ci/ci_health.py). The
-# history travels in an artifact from one run to the next; after 90 days without a run it starts
-# again.
+# Once a day: add the finished runs of main to the history (wall, compile and test time, flaky
+# tests) and show it in the job summary (scripts/ci/ci_health.py). The history travels in an
+# artifact from one run to the next; after 90 days without a run it starts again.
 on:
   schedule:
     - cron: "23 2 * * *"

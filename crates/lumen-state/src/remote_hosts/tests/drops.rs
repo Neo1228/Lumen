@@ -102,7 +102,7 @@ fn files_of_remote_hosts_that_differ_in_case_keep_separate_copies() {
     let mut open = |name: &str| {
         state.remote_open_file(0, name);
         settle(&mut state);
-        state.settle_for_snapshot(Duration::from_secs(10));
+        state.settle_for_snapshot(lumen_common::testutil::CEILING);
         state.inspector().viewer.expect("viewer").path.clone()
     };
     let lower = open("src/main.rs");
