@@ -26,13 +26,8 @@ impl Fetcher for HttpFetcher {
             ImportSource::Url(url) => {
                 let validated = lumen_common::web_policy::validate_url(url)
                     .map_err(|err| ShareError::Import(format!("URL refused: {err}")))?;
-                let agent = ureq::Agent::new_with_config(
+                let agent = lumen_common::net_tls::agent(
                     lumen_common::net_proxy::apply(ureq::Agent::config_builder())
-                        .tls_config(
-                            ureq::tls::TlsConfig::builder()
-                                .provider(ureq::tls::TlsProvider::NativeTls)
-                                .build(),
-                        )
                         .http_status_as_error(false)
                         .timeout_global(Some(Duration::from_secs(20)))
                         .build(),

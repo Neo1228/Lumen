@@ -115,9 +115,12 @@ pub(crate) fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> 
     if args.switch("--drive") {
         let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
         let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
-        let run = orchestrator
-            .drive(&run_id, timeout, poll, false)
-            .map_err(runtime)?;
+        end_on_signal(dir);
+        let driven = orchestrator.drive(&run_id, timeout, poll, false);
+        if interrupted(dir) {
+            return Ok(INTERRUPTED);
+        }
+        let run = driven.map_err(runtime)?;
         if args.json() {
             print_json(&json!({"requeued": requeued, "run": run}))?;
         } else {

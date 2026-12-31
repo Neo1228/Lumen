@@ -136,6 +136,7 @@ pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
         platform::PLATFORM,
         agents::AGENT_LIMITS,
         chat::MODEL_CATALOG,
+        chat::AGENT_OPTIONS,
         chat::MCP_AUTH,
         chat::SHAKE_DETACH,
         platform::PERF_NOTICES,

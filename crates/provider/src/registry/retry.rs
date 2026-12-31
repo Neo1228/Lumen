@@ -27,6 +27,9 @@ fn classify_http_status(status: u16) -> FailureKind {
 
 /// Transport errors worth another attempt: everything except failures a retry cannot change.
 fn transport_is_transient(err: &ureq::Error) -> bool {
+    if matches!(err, ureq::Error::Io(io) if lumen_common::net_tls::is_refusal(io)) {
+        return false;
+    }
     !matches!(
         err,
         ureq::Error::Http(_)

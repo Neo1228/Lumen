@@ -573,13 +573,15 @@ fn post_run(request: &Request, state: &ServerState) -> Response {
         },
         None => None,
     };
-    let config = Store::new(&state.data_dir).load_config();
     let specs = match plan {
-        Some(specs) => {
-            let _ = config;
-            specs
-        }
-        None => match crate::decompose::decompose_with_agent(&config, &goal, repo.as_deref(), "") {
+        Some(specs) => specs,
+        // Its own engine: a plan can take minutes, and the shared one is not held for it.
+        None => match Orchestrator::open(&state.data_dir).coordinate(
+            &goal,
+            repo.as_deref(),
+            "",
+            &|| false,
+        ) {
             Ok(specs) => specs,
             Err(err) => return Response::err(400, err),
         },

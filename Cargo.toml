@@ -123,7 +123,12 @@ x11rb = { version = "0.13.2", default-features = false }
 wayland-client = "0.31.15"
 # macOS-only native NSMenu bar (framework crate, `cfg(target_os = "macos")`); no GTK feature, the other platforms keep the in-window bar
 muda = { version = "0.22.3", default-features = false }
-ureq = { version = "3.6.1", default-features = false, features = ["native-tls", "json", "gzip", "socks-proxy"] }
+ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-provider", "platform-verifier", "json", "gzip", "socks-proxy"] }
+# TLS for the whole program (`lumen_common::net_tls`, the phone app server): TLS 1.3 and 1.2, one
+# crypto provider. aws-lc-rs has the post-quantum key exchange that ring lacks and needs only the C
+# compiler; rustls turns on prebuilt NASM objects for Windows. Certificates are judged by the system.
+rustls = { version = "=0.23.49", default-features = false, features = ["std", "aws_lc_rs", "prefer-post-quantum", "tls12", "logging"] }
+rustls-platform-verifier = "0.7.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # CommonMark block and inline parsing for chat and hover; wiki links stay off.
@@ -150,14 +155,14 @@ cpal = "0.18.2"
 # terminal emulation core (grid, reflow, scrollback, modes, SGR incl. underline styles, OSC 8); the PTY and event loop stay ours (portable-pty)
 alacritty_terminal = { version = "0.26.0", default-features = false }
 sha2 = "0.11"
-# Overwrites API keys in memory when dropped (`lumen_common::secrets::Secret`); already in the lock through native-tls.
+# Overwrites API keys in memory when dropped (`lumen_common::secrets::Secret`); already in the lock through rustls.
 zeroize = "1"
 accesskit = "0.25.2"
 accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06"] }
 rand = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util"] }
-# `ring` as the one crypto library (rustls and rcgen already build it); the rest are russh's defaults.
-russh = { version = "0.67.1", default-features = false, features = ["ring", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1"] }
+# aws-lc-rs as the one crypto library (rustls builds it); the rest are russh's defaults.
+russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs", "flate2", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-mldsa", "key-rsa", "key-encryption", "hash-sha1"] }
 # Comment- and order-preserving edits of agent CLI TOML configs (folder trust); `lumen-agents`.
 toml_edit = "0.25.22"
 
@@ -171,9 +176,10 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
-# Measured on `lumen`: thin LTO + 1 codegen unit gives a 23% smaller
-# binary (32.8 -> 25.3 MB) for ~+6% cold build time and no change in `status`/`--snap` latency.
-# Fat LTO and `strip` were measured as not worth it; `panic = "abort"` stays off (jobs rely on unwinding).
+# Thin LTO + 1 codegen unit were chosen when `lumen` was about 25 MB (23% smaller, about 6% more
+# cold build time, fat LTO not worth it); neither was measured again since. The size now is recorded
+# in scripts/ci/size_budget.sh. `strip` would save about 13 MB and stays off: crash reports carry
+# backtraces that need the symbols. `panic = "abort"` stays off too (jobs rely on unwinding).
 [profile.release]
 lto = "thin"
 codegen-units = 1

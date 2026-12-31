@@ -126,7 +126,7 @@ test-group = "render-heavy"
 slow-timeout = { period = "60s", terminate-after = 5, grace-period = "5s" }
 
 # Longest first, so that no thread is left with one long test at the end (the CI slices run
-# the slow tests on their own, see SLOW_TESTS in .github/workflows/tests.yml).
+# the long tests on their own, see scripts/ci/slices.py).
 [[profile.default.overrides]]
 filter = 'package(lumen) & test(/determinism::scenes_are_deterministic_/)'
 priority = 100

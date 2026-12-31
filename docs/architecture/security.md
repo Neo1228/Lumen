@@ -112,6 +112,23 @@ Keys Lumen reads from its provider config or the credential store are never put 
 - Non-loopback `http://` requires `LUMEN_ALLOW_INSECURE_HTTP=1` (or `true`/`yes`).
 - Other schemes and missing schemes are rejected.
 
+### MCP sign-in
+
+The metadata of an MCP server says where a sign-in leads, so a hostile server chooses those addresses.
+
+- A token goes only to the server it was issued for. Metadata that names another server is refused (RFC 9728 section 3.3).
+- Token and registration requests follow no redirect. Every address and every redirect of a metadata document is resolved, checked and connected to as resolved. A server cannot name an address closer to this computer than its own.
+- An address of the metadata is refused when its query already holds a parameter of the sign-in (`client_id`, `redirect_uri`, `response_type`, `scope`, `state`, `resource`, `request`, `request_uri`, `code_challenge*`), when its path has a `..`, or when it is longer than 2,000 characters.
+- The authorization server should name itself with `iss` in the redirect (RFC 9207). A wrong `iss` is refused, and so is a missing one that the metadata promised. A redirect that has `iss`, `code`, `state` or `error` twice is refused.
+- Lumen asks before the browser opens whenever an address of the sign-in (authorization server, sign-in page, token or registration endpoint) is not the server's own. Its own are those on its origin, when they lie below the server's path or the authorization server stands for the whole host (its identifier has no path). Another path of a shared host may belong to someone else. A promised `iss` does not matter here: it says who sent the code, not who may have the token.
+- The question lists each such address in full with what it is for, and names the server that gets the access token. **Continue** is remembered in `<data dir>/tool-oauth-hosts.json` for that server and exactly those addresses; any change asks again. **Cancel** registers nothing and sends nothing. An agent cannot approve addresses itself: the file is a [protected file](../guide/extensions.md#protected-files).
+- Without a person present such a sign-in is refused, with a message that says to approve it in the app.
+
+Remaining risks:
+
+- A hostile server that keeps every address its own is not asked about. Its page can register a client at an honest authorization server and forward the browser there. When the honest server sends no `iss`, Lumen sends the code to the hostile one, which can exchange it. A promise of `iss` in the hostile metadata does not help, because the hostile server can put its own `iss` into the redirect address it registers. Only the honest server can close this, by sending `iss`: the redirect then has two, or the wrong one, and is refused. The MCP specification accepts this risk. What a person can do is read the consent page: it names the service that is about to give access.
+- An HTTP, `socks5h` or `socks4a` proxy looks names up itself, so Lumen cannot fix the address it checked, and a name this computer cannot resolve is left to the proxy. For `https` addresses the certificate still has to match the name. A `socks5` or `socks4` proxy is given the checked address.
+
 ### Secret files
 
 | File | Protection |
@@ -176,6 +193,16 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - Telemetry and crash reporting are local-first and opt-in. Events stay under `telemetry/` and redacted crash reports under `crashes/`; an optional upload endpoint is used only after opt-in, while `crash.json` remains the local panic record.
 - `sessions.lock`, `workspace-trust.json`, and `plugin-state.lock` coordinate concurrent writers.
 - Corrupt files leave a `.corrupt` copy before overwrite.
+
+## Outgoing HTTPS
+
+Every HTTPS and `wss://` connection Lumen opens uses rustls with the aws-lc-rs provider (`lumen_common::net_tls`): TLS 1.3, TLS 1.2 still allowed, X25519MLKEM768 key exchange offered first. The trust settings of the system decide which certificates are accepted, so a company proxy or an internal model server works once the computer trusts its authority. Nothing accepts an invalid certificate, and a refusal names the server.
+
+**This is a change.** Earlier builds judged HTTPS with a Mozilla list of authorities shipped inside Lumen. Now the list is the computer's, as for browsers, curl and git. Any authority installed there (by an administrator, antivirus software or a debugging proxy) can read what Lumen sends over HTTPS, provider keys and bot tokens included. The updater still requires a signed release, whatever the certificates say.
+
+On Linux and BSD, `SSL_CERT_FILE` or `SSL_CERT_DIR`, when set, **replaces** the system's certificate store rather than adding to it, and `openssl.cnf` is not read. Whoever sets the variable (a shell profile, a project script) decides whom Lumen trusts, so it is never silent: Settings → Advanced → Network, `lumen doctor` and the start-up log name the variable and the path. macOS and Windows ignore both. A desktop start imports them, and the proxy variables, from the login shell, as a terminal start has them.
+
+HTTPS requests and websockets (browser control and the chat connectors) use the proxy in force; loopback never does. A proxy URL that cannot be used refuses requests instead of sending them directly.
 
 ## Open risks and unverified areas
 

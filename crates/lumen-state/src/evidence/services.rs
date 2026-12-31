@@ -112,7 +112,10 @@ fn blocked_by(cause: FailureCause, reset: Option<u64>) -> Option<AgentBlock> {
         FailureCause::UsageLimit => Some(AgentBlock { until: reset }),
         FailureCause::Auth => Some(AgentBlock { until: None }),
         FailureCause::RateLimit => reset.map(|until| AgentBlock { until: Some(until) }),
-        FailureCause::Cancelled | FailureCause::Server | FailureCause::Other => None,
+        FailureCause::Cancelled
+        | FailureCause::Server
+        | FailureCause::Certificate
+        | FailureCause::Other => None,
     }
 }
 

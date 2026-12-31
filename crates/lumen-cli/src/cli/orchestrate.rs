@@ -34,6 +34,7 @@ mod messages;
 mod plan_commands;
 mod recover;
 mod run;
+mod signals;
 mod trust;
 use self::actor::{from_terminal, permit, permit_approval, permit_settings};
 use self::args::{Args, data_dir_of, invalid, runtime};
@@ -43,6 +44,7 @@ use self::messages::{cmd_done, cmd_inbox, cmd_send};
 use self::recover::{cmd_cancel, cmd_recover, cmd_retry, cmd_wait};
 pub(crate) use self::run::run_orchestrate;
 use self::run::{drive_live, live, live_run, parse_u64, print_json, wait_live};
+use self::signals::{INTERRUPTED, end_on_signal, interrupted};
 use self::trust::cmd_trust;
 
 const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|retry|recover|wait|config|budget|trust|serve|api|mcp> [options]";
@@ -337,18 +339,22 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         if args.switch(plan_commands::ALLOW) {
             plan_commands::allow_commands(&mut orchestrator, &run_id, &actor, true, false)?;
         }
-        if args.switch("--wait") {
-            orchestrator
-                .drive(&run_id, timeout, poll, false)
-                .map_err(runtime)?
+        end_on_signal(dir);
+        let stepped = if args.switch("--wait") {
+            orchestrator.drive(&run_id, timeout, poll, false)
         } else {
-            orchestrator.tick(&run_id).map_err(runtime)?;
-            if orchestrator.await_worktrees(&run_id) {
-                orchestrator.tick(&run_id).map_err(runtime)?;
-            }
-            // This process ends with the command: collect what the tick started.
-            orchestrator.settle(&run_id).map_err(runtime)?
+            orchestrator.tick(&run_id).and_then(|_| {
+                if orchestrator.await_worktrees(&run_id) {
+                    orchestrator.tick(&run_id)?;
+                }
+                // This process ends with the command: collect what the tick started.
+                orchestrator.settle(&run_id)
+            })
+        };
+        if interrupted(dir) {
+            return Ok(INTERRUPTED);
         }
+        stepped.map_err(runtime)?
     };
     if args.json() {
         print_json(&json!(run))?;

@@ -53,6 +53,7 @@ lumen-dictation = { workspace = true, features = ["test-support"] }
 lumen-keymap = { workspace = true, features = ["test-support"] }
 lumen-store = { workspace = true, features = ["test-support"] }
 lumen-platform = { workspace = true, features = ["test-support"] }
+ureq.workspace = true
 
 [features]
 # Test hooks (`State::raw`, `apply_scene`, `seed_*`) for the app's view tests. Additive; never enable in release builds.

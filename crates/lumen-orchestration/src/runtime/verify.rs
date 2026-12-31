@@ -22,6 +22,14 @@ impl Orchestrator {
             .collect();
 
         self.refresh_and_persist(run_id)?;
+        // Quitting: what was just ended stays as recorded, for a resume to take up.
+        if quit::closed(self.store.data_dir()) {
+            return Ok(TickReport {
+                run: self.store.load_run(run_id)?,
+                dispatched: Vec::new(),
+                finished: finished_ids,
+            });
+        }
         self.settle_lost(run_id)?;
         self.queue_owed(run_id)?;
         self.drain_finished()?;
@@ -119,6 +127,14 @@ impl Orchestrator {
         if let Some(asked) = dispatch.and_then(|dispatch| dispatch.asked.as_deref()) {
             return self.park(finished, asked).map(|()| None);
         }
+        // Ended because this process quits: not a result. The dispatch stays as noted. So
+        // does one that failed while Lumen is being stopped, whoever stopped it.
+        let stopping = quit::closed(self.store.data_dir());
+        if finished.ticket.as_ref().is_some_and(Ticket::ended)
+            || (stopping && !finished.output.ok())
+        {
+            return Ok(None);
+        }
         let kind = dispatch.map_or(DispatchKind::Worker, |dispatch| dispatch.kind);
         // A limit or a sign-in is neither the work's fault nor a passing fault of the machinery.
         if let Some(limit) = finished.output.blocked
@@ -127,13 +143,17 @@ impl Orchestrator {
             return self.hold_for_limit(finished, limit.until);
         }
         if kind == DispatchKind::Reviewer {
-            return self.handle_review(finished, task.current_spec());
+            return self.handle_review(finished, task.current_spec(), stopping);
         }
         let report = match worker_report(&finished.output, run.meta.config.worker_kind) {
             Ok(report) => report,
+            Err(_) if stopping => return Ok(None),
             Err(why) => return self.fail_dispatch(finished, &why),
         };
         let (ok, summary) = report;
+        if stopping && !ok {
+            return Ok(None);
+        }
         // In a folder that is no longer reviewed the mail stays unread and no process starts.
         let may_relaunch = graph::may_start(&run, task, now_secs())
             && self
@@ -182,6 +202,9 @@ impl Orchestrator {
         let in_process = kind == AgentKind::Provider;
         let program = self.worker_agent(task).program;
         let capped = self.takes_cost_cap(kind, &program);
+        let Some(ticket) = quit::enter(self.store.data_dir()) else {
+            return Ok(false);
+        };
         let relaunched = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if !is_active(&run, &task.id, &finished.dispatch_id)
@@ -213,7 +236,7 @@ impl Orchestrator {
             let mail = self.carry_mail(run_id, &task.id, &next)?;
             let run = self.store.load_run(run_id)?;
             let request = self.worker_request(&run, task, next, &mail);
-            self.spawn_request(request)?;
+            self.spawn_request(request, ticket)?;
         }
         Ok(relaunched)
     }
@@ -302,15 +325,20 @@ impl Orchestrator {
     }
 
     /// What a reviewer, or the verification session of a spec gate, decided. A verification
-    /// session has to approve every criterion it was asked about by number.
+    /// session has to approve every criterion it was asked about by number. While Lumen is
+    /// being stopped (`stopping`), only an approval counts: the review is asked again.
     fn handle_review(
         &mut self,
         finished: &Finished,
         spec: Option<&AcceptanceSpec>,
+        stopping: bool,
     ) -> Result<Option<Continuation>, OrchestrationError> {
         let (run_id, task_id) = (finished.run_id.as_str(), finished.task_id.as_str());
         let Some(spec) = spec else {
             let (approved, summary) = parse_reviewer_result(&finished.output);
+            if stopping && approved != Some(true) {
+                return Ok(None);
+            }
             let Some(approved) = approved else {
                 return self.fail_dispatch(finished, &summary);
             };
@@ -325,10 +353,16 @@ impl Orchestrator {
             })?;
             return Ok(continuation(run_id, task_id, outcome));
         };
-        let Some(results) = parse_verification(&finished.output, &spec.unbound()) else {
+        let results = parse_verification(&finished.output, &spec.unbound());
+        let approved = results
+            .as_ref()
+            .is_some_and(|results| results.iter().all(|result| result.passed));
+        if stopping && !approved {
+            return Ok(None);
+        }
+        let Some(results) = results else {
             return self.fail_dispatch(finished, "the verification session gave no judgement");
         };
-        let approved = results.iter().all(|result| result.passed);
         let status = if approved {
             DispatchStatus::Done
         } else {
@@ -484,6 +518,9 @@ impl Orchestrator {
             self.keep_folders(&run);
             return Ok(false);
         };
+        let Some(ticket) = quit::enter(self.store.data_dir()) else {
+            return Ok(false);
+        };
         let dispatch_id = fresh_id("d");
         let launch = WorkerLaunch {
             dispatch_id: &dispatch_id,
@@ -512,7 +549,7 @@ impl Orchestrator {
         };
         let mut request = self.worker_request(&run, task, dispatch_id, &mail);
         request.slot = Some(slot);
-        self.spawn_request(request)?;
+        self.spawn_request(request, ticket)?;
         Ok(true)
     }
 

@@ -6,19 +6,13 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use lumen_common::web_policy::{FetchLimits, PinnedResolver};
-use ureq::unversioned::transport::DefaultConnector;
 
 use crate::error::IntegrationsError;
 
 /// Build an agent with the given global and connect timeouts.
 pub(crate) fn agent(global: Duration, connect: Duration) -> ureq::Agent {
-    ureq::Agent::new_with_config(
+    lumen_common::net_tls::agent(
         lumen_common::net_proxy::apply(ureq::Agent::config_builder())
-            .tls_config(
-                ureq::tls::TlsConfig::builder()
-                    .provider(ureq::tls::TlsProvider::NativeTls)
-                    .build(),
-            )
             .http_status_as_error(false)
             .timeout_global(Some(global))
             .timeout_connect(Some(connect))
@@ -60,19 +54,13 @@ pub(crate) fn is_success(status: u16) -> bool {
 fn pinned_client(limits: FetchLimits, addrs: &[SocketAddr]) -> ureq::Agent {
     // Pinned to pre-validated addresses: a relay would resolve the target itself.
     let config = lumen_common::net_proxy::direct(ureq::Agent::config_builder())
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .build(),
-        )
         .http_status_as_error(false)
         .timeout_global(Some(limits.timeout))
         .timeout_connect(Some(limits.connect_timeout))
         .max_redirects(0)
         .build();
-    ureq::Agent::with_parts(
+    lumen_common::net_tls::agent_with_resolver(
         config,
-        DefaultConnector::default(),
         PinnedResolver {
             addrs: addrs.to_vec(),
         },
@@ -146,6 +134,23 @@ pub fn fetch_once_pinned(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_agents_offer_tls_1_3() -> Result<(), String> {
+        use lumen_common::testutil::tls_hello::{TLS13, capture_client_hello};
+        let shared = capture_client_hello(|port| {
+            let agent = agent(Duration::from_secs(10), Duration::from_secs(5));
+            let _ = agent.get(format!("https://127.0.0.1:{port}/")).call();
+        })?;
+        let pinned = capture_client_hello(|port| {
+            let addrs = [SocketAddr::from(([127, 0, 0, 1], port))];
+            let client = pinned_client(FetchLimits::default(), &addrs);
+            let _ = client.get(format!("https://pinned.invalid:{port}/")).call();
+        })?;
+        assert!(shared.offers(TLS13), "{shared:04x?}");
+        assert!(pinned.offers(TLS13), "{pinned:04x?}");
+        Ok(())
+    }
 
     #[test]
     fn pinned_fetch_talks_to_the_given_address_and_does_not_follow_redirects() {

@@ -43,7 +43,7 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. While th
 /usage                    token and cost summary
 ```
 
-- The Claude Code and Codex model lists are the ones the installed CLI reports (refreshed in the background, at most daily or after the CLI updates); ACP agents list theirs after their first turn. Type any other model id in the model picker and pick **Use model id** to keep it. The context meter uses the window the agent reports.
+- The Claude Code and Codex model lists are the ones the installed CLI reports (refreshed in the background, at most daily or after the CLI updates); An ACP agent that can report its options before a session exists (`session/options`) lists its models when you open its model picker or choose it (the answer is kept for a day, or until its program, arguments or environment change), the others after their first turn. An ACP agent with a speed option adds a **Fast** switch to the model picker, and renaming a session renames it in an agent that accepts titles. Type any other model id in the model picker and pick **Use model id** to keep it. The context meter uses the window the agent reports.
 - `openai` is any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, LM Studio): base URL and key from **Settings → AI Accounts**, or `LUMEN_OPENAI_BASE_URL` / `OPENAI_BASE_URL` and `OPENAI_API_KEY`. Its models come from `GET /models`, and turns run through Lumen's own agent loop.
 - Ollama is at `OLLAMA_HOST`, the address saved in AI Accounts, or this computer.
 - Providers: `opengateway`, `openai`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`, and one `acp-<agent>` provider per installed ACP agent (see [External agents](#external-agents)).
@@ -389,6 +389,8 @@ The context indicator, Context panel and `/usage` all read the same summary.
 | Tool call waiting | Pending approval card and status-bar approval policy; return with `/approvals ask` |
 | Reply stops at the tool budget | Send "continue" or raise `LUMEN_NATIVE_MAX_TURNS` (1–200) |
 | Quota error | The provider error appears in the thread. Check key and billing state |
+| Every HTTPS connection times out or is reset during the handshake, while a browser on the same network works | An old firewall or middlebox may drop the larger first message of the post-quantum key exchange. Quit Lumen, set `"tls_disable_post_quantum": true` in `pane_prefs.json` in the data directory, and start it again. TLS 1.3 stays on |
+| "the certificate of … was refused" | Add the issuing authority to the computer's trust settings. `lumen doctor` shows which certificate store and proxy are in force |
 
 ## Related pages
 

@@ -19,12 +19,14 @@ pub(crate) fn verify(label: &str, program: &Path, request: &ChatRequest) -> Resu
     verify_in(&data_dir, label, program, request)
 }
 
-fn verify_in(
-    data_dir: &Path,
-    label: &str,
-    program: &Path,
-    request: &ChatRequest,
-) -> Result<(), String> {
+/// Whether starting `program` would need a person's approval, which no one can give outside a
+/// turn. The programs allowed so far are those of `data_dir`.
+pub(crate) fn needs_approval(data_dir: &Path, program: &Path) -> bool {
+    !matches!(changed(data_dir, program), Ok(None))
+}
+
+/// The change to `program` since it was last allowed.
+fn changed(data_dir: &Path, program: &Path) -> Result<Option<Change>, String> {
     // A bare name is looked up on `PATH` by the spawn; pin the file that would run.
     let program = if program.components().count() > 1 {
         program.to_path_buf()
@@ -33,10 +35,22 @@ fn verify_in(
     };
     // A missing executable is the spawn's error to report.
     if !program.exists() {
-        return Ok(());
+        return Ok(None);
     }
     let program = std::path::absolute(&program).unwrap_or(program);
-    let Check::Changed(change) = pins::check(data_dir, &program)? else {
+    Ok(match pins::check(data_dir, &program)? {
+        Check::Changed(change) => Some(*change),
+        _ => None,
+    })
+}
+
+fn verify_in(
+    data_dir: &Path,
+    label: &str,
+    program: &Path,
+    request: &ChatRequest,
+) -> Result<(), String> {
+    let Some(change) = changed(data_dir, program)? else {
         return Ok(());
     };
     ask(label, &change, request)?;

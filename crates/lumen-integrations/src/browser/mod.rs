@@ -34,6 +34,7 @@ mod target;
 mod workspace;
 mod ws;
 mod ws_client;
+mod ws_proxy;
 
 pub use agent::{
     AGENT_CURSOR_INSTALL_JS, AgentBrowser, AgentCursor, BrowserPolicy, MAX_SCREENSHOT_BYTES,

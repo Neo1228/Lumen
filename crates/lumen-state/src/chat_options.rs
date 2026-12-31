@@ -161,6 +161,7 @@ impl State {
 
     /// Narrow the model list to one provider; pressing the same one again shows all.
     pub fn toggle_provider_filter(&mut self, provider: &str) {
+        self.list_agent_options(provider);
         let same = self.provider_filter() == Some(provider);
         self.transcript.chat_extras.provider_filter = (!same).then(|| provider.to_owned());
         self.palette.picker_index = 0;

@@ -70,6 +70,7 @@ pub(super) fn run_turn(
         reports: HashMap::new(),
         compactions: HashMap::new(),
         session_info: Value::Null,
+        config: Value::Null,
         left: false,
     };
     let outcome = match history {
@@ -103,14 +104,15 @@ pub(super) fn report_session_models(provider: &str, session: &Value) {
         .filter_map(|model| {
             let id = model.get("modelId").and_then(Value::as_str)?;
             let label = model.get("name").and_then(Value::as_str).unwrap_or(id);
-            crate::discovery::is_model_id(id).then(|| crate::discovery::CliModel {
-                id: id.to_string(),
-                label: truncate_chars(label, 80),
-                efforts: Vec::new(),
-            })
+            crate::discovery::agent_model(id, label)
         })
         .collect();
     crate::discovery::report_models(provider, models);
+    if let Some(options) = session.get("configOptions") {
+        let offered = config_options::offered(options);
+        crate::discovery::report_models(provider, offered.models);
+        crate::discovery::report_speed(provider, offered.speed);
+    }
 }
 
 impl Turn<'_> {
@@ -123,6 +125,7 @@ impl Turn<'_> {
             .call_fatal("initialize", client_capabilities())
             .map_err(|err| self.annotate(err))?;
         let caps = parse_caps(&init);
+        self.require_sign_in(&caps)?;
         let (session_id, resumed) = self.open_session(&caps)?;
         self.resumed = resumed;
         self.session_id = Some(session_id.clone());
@@ -288,7 +291,7 @@ impl Turn<'_> {
             Err(CallErr::Rpc(err)) => Err(ProviderError::Api(format!(
                 "{} rejected {method}: {}",
                 self.label,
-                truncate_chars(&err.message, ERROR_TEXT_CHARS)
+                lumen_common::visible::foreign_line(&err.message, ERROR_TEXT_CHARS)
             ))),
             Err(CallErr::Fatal(err)) => Err(err),
         }
@@ -309,7 +312,7 @@ impl Turn<'_> {
             self.begin_cancel()?;
         }
         if let Some(at) = self.cancel_at
-            && at.elapsed() > CANCEL_GRACE
+            && (at.elapsed() > CANCEL_GRACE || lumen_common::proc::out_of_time())
         {
             return Err(ProviderError::Cancelled);
         }

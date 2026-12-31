@@ -128,9 +128,8 @@ pub(crate) fn category(top: &str) -> &'static str {
             "Startup"
         }
         "ipc" | "mcp" | "telemetry" | "crash" | "diagnostics" | "terminal-daemon" | "serve"
-        | "uninstall" | "remote" | "companion" | "environment" | "host" | "vm" | "update" => {
-            "Diagnostics"
-        }
+        | "doctor" | "uninstall" | "remote" | "companion" | "environment" | "host" | "vm"
+        | "update" => "Diagnostics",
         "ask" | "run" | "send" | "agent" | "hook" | "session" | "orchestrate" | "orchestration"
         | "bot" | "automations" | "skills" | "artifacts" | "computer" | "emulator" | "linear"
         | "jira" | "slack" | "google" | "gmail" | "calendar" | "drive" | "docs" | "sheets"

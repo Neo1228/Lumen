@@ -20,6 +20,7 @@ pub mod accessibility;
 mod app;
 mod context_key;
 mod error;
+mod frame_stats;
 mod headless;
 mod host;
 mod input;

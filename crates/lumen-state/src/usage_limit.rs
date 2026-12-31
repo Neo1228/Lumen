@@ -81,6 +81,7 @@ pub(crate) fn classify_limit(failure: &Failure) -> Option<UsageLimitKind> {
         FailureCause::Auth
         | FailureCause::Cancelled
         | FailureCause::Server
+        | FailureCause::Certificate
         | FailureCause::Other => None,
     }
 }

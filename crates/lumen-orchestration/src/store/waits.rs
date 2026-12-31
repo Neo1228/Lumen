@@ -15,9 +15,13 @@ use crate::model::{Run, RunState, Task, TaskState};
 pub struct PersonWait {
     pub run_id: String,
     pub repo: Option<String>,
+    /// Those that wait for an answer of a person.
     pub tasks: Vec<String>,
     /// One of them waits for the budget to be raised.
     pub budget: bool,
+    /// Those the quit of the driver cut off: they go on once somebody resumes the run. A run
+    /// can have both kinds at once.
+    pub resume: Vec<String>,
 }
 
 type Waits = HashMap<PathBuf, (Stamp, Option<PersonWait>)>;
@@ -39,6 +43,8 @@ fn waits_for_person(run: &Run, task: &Task) -> bool {
     task.waits_for_person() || held || conflict || task.waits_for_budget()
 }
 
+/// What the run waits for, of both kinds. Whether a resume is due is not in the log: see
+/// [`Store::left_by_a_quit`].
 fn wait_of(run: &Run) -> Option<PersonWait> {
     if run.state != RunState::Running {
         return None;
@@ -48,16 +54,44 @@ fn wait_of(run: &Run) -> Option<PersonWait> {
         .iter()
         .filter(|task| waits_for_person(run, task))
         .collect();
-    (!waiting.is_empty()).then(|| PersonWait {
+    let wait = PersonWait {
         run_id: run.meta.id.clone(),
         repo: run.meta.repo.clone(),
         budget: waiting.iter().any(|task| task.waits_for_budget()),
+        resume: resume_of(run),
         tasks: waiting.iter().map(|task| task.id.clone()).collect(),
-    })
+    };
+    (!wait.tasks.is_empty() || !wait.resume.is_empty()).then_some(wait)
+}
+
+/// The tasks a resume would carry on: cut off, or ready for a driver that is not there.
+fn resume_of(run: &Run) -> Vec<String> {
+    if run.read_only {
+        return Vec::new();
+    }
+    run.tasks
+        .iter()
+        .filter(|task| {
+            !task.state.is_terminal()
+                && (task.active_dispatch().is_some()
+                    || task.gate_run.is_some()
+                    || (task.state != TaskState::Pending
+                        && task.blocked.is_none()
+                        && !waits_for_person(run, task)))
+        })
+        .map(|task| task.id.clone())
+        .collect()
 }
 
 impl Store {
-    /// The unfinished runs that wait for a person, newest first. Cheap to ask often.
+    /// Whether the driver of the run quit on purpose and nobody has driven it since. Asked on
+    /// every look: neither changes the log.
+    fn left_by_a_quit(&self, run_id: &str) -> bool {
+        self.quit_marked(run_id) && !self.driver_held(run_id)
+    }
+
+    /// The unfinished runs that wait for a person, newest first: for an answer, or to be
+    /// resumed after their driver quit. Cheap to ask often.
     #[must_use]
     pub fn person_waits(&self) -> Vec<PersonWait> {
         let Ok(ids) = self.list_run_ids() else {
@@ -82,7 +116,15 @@ impl Store {
                 };
                 known.insert(path.clone(), (stamp, wait));
             }
-            found.extend(known.get(&path).and_then(|(_, wait)| wait.clone()));
+            let Some(mut wait) = known.get(&path).and_then(|(_, wait)| wait.clone()) else {
+                continue;
+            };
+            if !wait.resume.is_empty() && !self.left_by_a_quit(&id) {
+                wait.resume.clear();
+            }
+            if !wait.tasks.is_empty() || !wait.resume.is_empty() {
+                found.push(wait);
+            }
         }
         found
     }

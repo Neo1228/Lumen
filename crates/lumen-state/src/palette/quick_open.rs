@@ -316,6 +316,8 @@ impl State {
             if picker == PickerKind::Models {
                 // The rows offer "Sign in" for a CLI without a login.
                 self.connections_probe();
+                let provider = self.models.provider.clone();
+                self.list_agent_options(&provider);
             }
             self.palette.picker = picker;
             self.palette.picker_query.clear();

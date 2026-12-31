@@ -14,6 +14,7 @@ use lumen_common::proc::turn_env::TurnEnv;
 
 use crate::agent::{AgentOutput, Watch};
 use crate::model::{AgentConfig, Decider, PermissionStatus, SessionRef};
+use crate::quit;
 use crate::runtime::Orchestrator;
 
 /// The longest a provider agent's tool call waits for an answer before it is denied. The
@@ -143,8 +144,9 @@ pub(crate) fn permission_queue(
         let deadline = Instant::now() + wait;
         loop {
             if cancel.load(Ordering::SeqCst) {
-                // Ended to wait for this very answer: the request stays open.
-                if orchestrator.store().is_parked(&run_id, &request.id) {
+                // Ended to wait for this very answer, or because this process quits: nobody
+                // denied it.
+                if orchestrator.store().is_parked(&run_id, &request.id) || quit::closed(&data_dir) {
                     return refused("cancelled");
                 }
                 let _ = orchestrator.decide_permission(

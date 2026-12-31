@@ -73,7 +73,7 @@ fn worktree_key(parsed: &spec::Parsed) -> Option<String> {
 
 fn gesture_points(raw: &str) -> Result<Vec<GesturePoint>, CliError> {
     let value: Value =
-        serde_json::from_str(raw).map_err(|_| invalid_argument("--points is not JSON"))?;
+        serde_json::from_str(raw).map_err(|_| invalid_argument("--points does not hold valid JSON"))?;
     let list = match &value {
         Value::Object(map) => map.get("points").unwrap_or(&Value::Null),
         other => other,

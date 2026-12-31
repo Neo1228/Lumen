@@ -244,7 +244,7 @@ jobs:
       - name: Linux system packages
         uses: ./.github/actions/system-packages
         with:
-          packages: libssl-dev pkg-config libdbus-1-dev
+          packages: pkg-config libdbus-1-dev
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
@@ -323,7 +323,7 @@ jobs:
         uses: ./.github/actions/system-packages
         with:
           packages: >-
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev
+            pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev
             libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev
             libegl-dev libgbm-dev libvulkan1 mesa-vulkan-drivers
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -331,9 +331,9 @@ jobs:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: render-smoke-${{ matrix.os }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
+          # The dependencies that the test build on main left (tests.yml).
+          shared-key: ${{ runner.os == 'Windows' && 'windows-test' || 'linux-nextest' }}
+          save-if: false
       - run: cargo build --locked -p lumen
       - name: Render smoke
         run: scripts/ci/render_smoke.sh

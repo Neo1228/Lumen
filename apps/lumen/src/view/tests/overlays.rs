@@ -29,7 +29,7 @@ fn approval_cards_are_titled_by_their_subject() {
             "ask",
             "Pick one in the terminal",
             ApprovalKind::Terminal,
-            "Ask is waiting for a choice in the terminal",
+            "Ask needs you to pick an option in the terminal",
             ("Allow", "Deny"),
         ),
         (

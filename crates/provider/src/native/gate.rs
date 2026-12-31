@@ -45,11 +45,12 @@ pub(crate) const BUILTIN_AGENT: &str = "lumen";
 /// Largest guarded file that is compared and restored.
 const MAX_GUARDED_BYTES: u64 = 16 * 1024 * 1024;
 /// Guarded files of the data directory. `content-pins.json` says which skills and instruction
-/// files the user approved.
-const GUARDED_DATA: [&str; 5] = [
+/// files the user approved, `tool-oauth-hosts.json` which addresses of an MCP sign-in.
+const GUARDED_DATA: [&str; 6] = [
     "approval-rules.json",
     "workspace-trust.json",
     "content-pins.json",
+    lumen_core::paths::SIGN_IN_HOSTS_FILE,
     GATE_STORE,
     GATE_STORE_BACKUP,
 ];

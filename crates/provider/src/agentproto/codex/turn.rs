@@ -200,7 +200,7 @@ impl Turn<'_> {
             self.begin_cancel()?;
         }
         if let Some(at) = self.cancel_at {
-            if at.elapsed() > CANCEL_GRACE {
+            if at.elapsed() > CANCEL_GRACE || lumen_common::proc::out_of_time() {
                 return Err(ProviderError::Cancelled);
             }
             // The turn id may arrive after the cancel click (turn/start still in flight).

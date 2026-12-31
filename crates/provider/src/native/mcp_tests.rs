@@ -72,10 +72,11 @@ fn turn(dir: &TestDir, prompt: &str, replies: Vec<Value>) -> (Vec<Value>, Vec<St
         approval: Some(auto_approve_hook()),
         ..ChatRequest::for_test()
     };
-    let agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
+    let agent = lumen_common::net_tls::agent(
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build(),
+    );
     let mut results = Vec::new();
     let done = send_native(&agent, &base, "k", &request, &mut |event| {
         if let ChatEvent::Tool(row) = event

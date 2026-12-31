@@ -123,6 +123,8 @@ impl Drop for AbortHandle {
 
 pub(crate) struct StreamingChild {
     child: AbortHandle,
+    /// Until the child is reaped, its turn can end it.
+    _listed: lumen_common::proc::turn_env::Listed,
     rx: Receiver<String>,
     reader: Option<JoinHandle<()>>,
     stderr: Option<JoinHandle<String>>,
@@ -162,10 +164,11 @@ impl StreamingChild {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        let mut child = cmd.spawn().map_err(|source| ProviderError::Io {
-            context: "failed to spawn process",
-            source,
-        })?;
+        let (mut child, listed) =
+            lumen_common::proc::turn_env::spawn(&mut cmd).map_err(|source| ProviderError::Io {
+                context: "failed to spawn process",
+                source,
+            })?;
         let stdin = child.stdin.take();
         let Some(stdout) = child.stdout.take() else {
             kill_child_tree(&mut child);
@@ -197,6 +200,7 @@ impl StreamingChild {
         };
         Ok(Self {
             child: AbortHandle::new(child),
+            _listed: listed,
             rx,
             reader: Some(reader),
             stderr: Some(stderr_handle),

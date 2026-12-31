@@ -115,6 +115,9 @@ pub struct PanePrefs {
     pub terminal_scrollback_custom: bool,
     pub http_proxy_url: String,
     pub http_proxy_bypass: String,
+    /// Settings file only: leave the post-quantum key exchange out of TLS connections, for a
+    /// network that drops the larger first message.
+    pub tls_disable_post_quantum: bool,
     pub mcp_share_process: bool,
     /// Send large sets of MCP tool definitions only as the model asks for them.
     pub mcp_defer_tools: bool,
@@ -255,6 +258,7 @@ impl Default for PanePrefs {
             terminal_scrollback_custom: false,
             http_proxy_url: String::new(),
             http_proxy_bypass: String::new(),
+            tls_disable_post_quantum: false,
             mcp_share_process: true,
             mcp_defer_tools: true,
             terminal_scroll_on_input: true,

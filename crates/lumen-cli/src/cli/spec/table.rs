@@ -11,6 +11,13 @@ pub(crate) const BASE_COMMANDS: &[Command] = &[
         summary: "Show the administrator policy in force",
     },
     Command {
+        path: &["doctor"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "Show which certificate store and proxy HTTPS uses",
+    },
+    Command {
         path: &["status"],
         aliases: &[],
         positional: "",

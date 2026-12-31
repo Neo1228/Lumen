@@ -97,7 +97,7 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
         |s: &mut State| s.close_context_menu(),
     ));
     let shadowed = |wrapper: El, left: f32, top: f32, w: f32, panel_h: f32| {
-        // `shadow-[0_12px_32px_rgba(0,0,0,0.45)]` behind the 12px-radius surface.
+        // The popover lift behind the 12px-radius surface.
         elevate(Elevation::Popover, left, top, w, panel_h, RADIUS_CARD)
             .into_iter()
             .fold(wrapper, El::child)

@@ -417,6 +417,9 @@ mod tests {
                 "headers":{"X-Api-Key":"configured-key"}}}}"#,
         )
         .expect("config");
+        let _turn = crate::mcp::TEST_SOURCE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         crate::mcp::set_mcp_bearer_source(Arc::new(|url: &str| {
             (url == "https://mcp.test/v1").then(|| "signed-in-token".to_owned())
         }));

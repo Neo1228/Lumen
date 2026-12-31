@@ -77,8 +77,9 @@ pub(super) fn confirm_warning_row(warning: &str, inner_w: f32) -> (El, f32) {
     (block, height)
 }
 
-/// The permission list of a plugin consent: one row per permission, a warning sign on the risky
-/// ones (`! ` in the dialog text) and a dot on the others (`- `).
+/// A body the decision rests on, whole however long it is: the permission list of a plugin
+/// consent, the addresses of a sign-in. A warning sign marks the risky rows (`! ` in the dialog
+/// text) and a dot other permissions (`- `).
 pub(super) fn consent_body(
     state: &State,
     body: &str,
@@ -165,6 +166,23 @@ pub(super) fn confirm_file_list(files: &[String], width: f32) -> (El, f32) {
     (list, height)
 }
 
+/// The text of a dialog. One that is made of what a stranger wrote scrolls, so the buttons stay on
+/// screen however long it is.
+fn confirm_body(
+    state: &State,
+    confirm: &ConfirmState,
+    width: f32,
+    line_h: f32,
+    window_h: f32,
+) -> (El, f32) {
+    match confirm.kind {
+        ConfirmKind::PluginConsent { .. } | ConfirmKind::McpSignInHosts => {
+            consent_body(state, &confirm.body, width, line_h, window_h)
+        }
+        _ => wrapped_lines(&confirm.body, FS_BODY, muted(), width, line_h),
+    }
+}
+
 pub(super) fn confirm_overlay(
     state: &State,
     confirm: &ConfirmState,
@@ -177,11 +195,7 @@ pub(super) fn confirm_overlay(
     // Unified dialog typography: 18px semibold title over a 13px/19.5 description line.
     let title_h = 24.0;
     let desc_line_h = 19.5;
-    let (body_el, body_h) = if matches!(confirm.kind, ConfirmKind::PluginConsent { .. }) {
-        consent_body(state, &confirm.body, inner_w, desc_line_h, height)
-    } else {
-        wrapped_lines(&confirm.body, FS_BODY, muted(), inner_w, desc_line_h)
-    };
+    let (body_el, body_h) = confirm_body(state, confirm, inner_w, desc_line_h, height);
     let title_fit = fit_text(&confirm.title, FS_XL, inner_w, true);
     let header_h = title_h + 2.0 + body_h;
     let mut content = col()

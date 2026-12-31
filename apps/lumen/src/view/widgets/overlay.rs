@@ -114,8 +114,8 @@ pub(in crate::view) fn elevate(
 }
 
 /// Soft drop shadow behind a panel at `(left, top)` of size `w x h`: offset `dy`, blur `blur`
-/// and the peak alpha of each theme, as in `shadow-[0_12px_32px_rgba(0,0,0,0.45)]`. Add the
-/// returned layer element to the overlay root before the panel.
+/// and the peak alpha of each theme. Add the returned layer element to the overlay root before
+/// the panel.
 #[allow(
     clippy::too_many_arguments,
     reason = "a panel rectangle, its radius, offset, blur and the two theme alphas"

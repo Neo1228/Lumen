@@ -261,6 +261,8 @@ Every listed command does its work or exits non-zero.
 - `computer` uses the computer-use tools and needs that switch turned on; `computer stop` works either way. Input commands take `--app`; coordinates are pixels of a `computer screenshot`.
 - `terminal` commands act on the running desktop app.
 
+`lumen doctor` prints the certificate store HTTPS uses (on Linux and BSD, `SSL_CERT_FILE` or `SSL_CERT_DIR` and its path when one replaces the system's) and the proxy in force, without credentials.
+
 ## Flags by command
 
 ### `status`, `sessions`
@@ -393,6 +395,16 @@ Prints a completion script generated from the command table. Source it from your
 
 ```text
 lumen policy [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--json` | `-` | Machine-readable output on stdout |
+
+### `doctor`
+
+```text
+lumen doctor [--json]
 ```
 
 | Flag | Value | Description |

@@ -26,6 +26,7 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_MODELS: usize = 200;
 const MAX_COMMANDS: usize = 500;
 const MAX_TEXT: usize = 200;
+const MAX_LABEL: usize = 80;
 /// A cached answer older than this is asked again.
 const FRESH_SECS: u64 = 24 * 60 * 60;
 /// Reported windows outside this range are a protocol error, not a model.
@@ -61,6 +62,23 @@ pub(crate) struct Entry {
     pub(crate) models: Vec<CliModel>,
     #[serde(default)]
     pub(crate) commands: Vec<CliCommand>,
+    /// The agent has a speed option; `true` when its faster setting is its own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) speed: Option<bool>,
+}
+
+impl Entry {
+    /// Take in a probe's answer, dropping what a `replaced` program offered.
+    fn take_probe(&mut self, replaced: bool, models: &[CliModel], speed: Option<bool>) {
+        if replaced {
+            self.models.clear();
+            self.speed = None;
+        }
+        if !models.is_empty() {
+            self.models = models.to_vec();
+        }
+        self.speed = speed.or(self.speed);
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +91,9 @@ pub(crate) struct Catalog {
     /// Context windows reported by the agent, by provider and model id.
     #[serde(default)]
     pub(crate) windows: BTreeMap<String, BTreeMap<String, u64>>,
+    /// The speed the user chose, by provider.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) fast: BTreeMap<String, bool>,
 }
 
 impl Catalog {
@@ -99,7 +120,22 @@ fn reported() -> MutexGuard<'static, Catalog> {
 }
 
 fn bounded(text: &str) -> String {
-    text.trim().chars().take(MAX_TEXT).collect()
+    lumen_common::visible::foreign_line(text, MAX_TEXT)
+}
+
+/// An id or a name that is sent back as it came: none when it holds a character no one sees.
+fn verbatim(text: &str) -> Option<String> {
+    let kept: String = text.trim().chars().take(MAX_TEXT).collect();
+    (!lumen_common::visible::has_hidden(&kept)).then_some(kept)
+}
+
+/// A model an ACP agent lists, when its id can be used.
+pub(crate) fn agent_model(id: &str, label: &str) -> Option<CliModel> {
+    is_model_id(id).then(|| CliModel {
+        id: id.to_owned(),
+        label: lumen_common::visible::foreign_line(label, MAX_LABEL),
+        efforts: Vec::new(),
+    })
 }
 
 /// A model id the CLIs and APIs accept: one word of printable characters.
@@ -143,6 +179,72 @@ pub(crate) fn report_models(provider: &str, mut models: Vec<CliModel>) {
             .or_default()
             .models = models;
     }
+}
+
+/// Remember whether an agent offers a speed option and where it is set.
+pub(crate) fn report_speed(provider: &str, speed: Option<bool>) {
+    let mut live = reported();
+    if speed.is_some() || live.providers.contains_key(provider) {
+        live.providers.entry(provider.to_owned()).or_default().speed = speed;
+    }
+}
+
+/// The fast switch of `provider`: `None` when its agent has no speed option, else whether the
+/// next turn runs fast.
+#[must_use]
+pub fn fast_switch(provider: &str) -> Option<bool> {
+    let live = reported();
+    let default = live.providers.get(provider)?.speed?;
+    Some(live.fast.get(provider).copied().unwrap_or(default))
+}
+
+/// The speed the user chose for `provider`.
+pub(crate) fn chosen_speed(provider: &str) -> Option<bool> {
+    reported().fast.get(provider).copied()
+}
+
+/// Keep the user's fast switch for `provider`.
+pub fn set_fast_switch(data_dir: &Path, provider: &str, fast: bool) -> io::Result<()> {
+    reported().fast.insert(provider.to_owned(), fast);
+    update(data_dir, |catalog| {
+        catalog.fast.insert(provider.to_owned(), fast);
+    })
+    .map(|_| ())
+}
+
+/// Cache what an ACP agent answered before any session. Models and speed are kept apart: an
+/// answer without one says nothing about it, so what turns reported stays. Neither outlives the
+/// program that offered it. `true` when discovering again would show something new.
+pub(crate) fn record_probe(
+    data_dir: &Path,
+    provider: &str,
+    stamp: String,
+    mut models: Vec<CliModel>,
+    speed: Option<bool>,
+) -> bool {
+    models.truncate(MAX_MODELS);
+    let mut replaced = false;
+    let saved = update(data_dir, |catalog| {
+        let entry = catalog.providers.entry(provider.to_owned()).or_default();
+        replaced = !entry.stamp.is_empty() && entry.stamp != stamp;
+        entry.stamp = stamp;
+        entry.fetched = now_secs();
+        entry.take_probe(replaced, &models, speed);
+    });
+    let answered = !models.is_empty() || speed.is_some();
+    if answered || replaced {
+        reported()
+            .providers
+            .entry(provider.to_owned())
+            .or_default()
+            .take_probe(replaced, &models, speed);
+    }
+    (answered || replaced) && saved.unwrap_or(false)
+}
+
+/// Whether the cached answer of `provider` is from this build and recent.
+pub(crate) fn is_fresh(data_dir: &Path, provider: &str, stamp: &str) -> bool {
+    read(data_dir).fresh(provider, stamp, now_secs())
 }
 
 /// Remember the slash commands an agent offered during a turn.
@@ -222,6 +324,10 @@ pub(crate) fn load(data_dir: &Path) -> Catalog {
         if known.commands.is_empty() {
             known.commands.clone_from(&entry.commands);
         }
+        known.speed = known.speed.or(entry.speed);
+    }
+    for (provider, fast) in &catalog.fast {
+        live.fast.entry(provider.clone()).or_insert(*fast);
     }
     catalog
 }
@@ -235,7 +341,9 @@ fn merge(into: &mut Catalog, from: &Catalog) {
         if !entry.commands.is_empty() {
             target.commands.clone_from(&entry.commands);
         }
+        target.speed = entry.speed.or(target.speed);
     }
+    into.fast.extend(from.fast.clone());
     for (provider, models) in &from.windows {
         into.windows.entry(provider.clone()).or_default().extend(
             models
@@ -305,6 +413,7 @@ pub(crate) fn refresh(data_dir: &Path, sources: &Sources) -> bool {
         fetched: now,
         models,
         commands,
+        speed: None,
     };
     if let Some(path) = &sources.claude {
         let stamp = binary_stamp(path);
@@ -368,17 +477,28 @@ fn ask<T>(
 }
 
 /// The protocol half of [`ask`], split out so tests can drive it over in-process streams.
-pub(crate) fn converse<T>(
+fn converse<T>(
     wire: &mut Wire,
     requests: &[Value],
     timeout: Duration,
+    pick: impl Fn(&Value) -> Option<T>,
+) -> Option<T> {
+    converse_until(wire, requests, timeout, || false, pick)
+}
+
+/// [`converse`] that also gives up as soon as `stopped` says so.
+pub(crate) fn converse_until<T>(
+    wire: &mut Wire,
+    requests: &[Value],
+    timeout: Duration,
+    stopped: impl Fn() -> bool,
     pick: impl Fn(&Value) -> Option<T>,
 ) -> Option<T> {
     for request in requests {
         wire.send(request).ok()?;
     }
     let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && !stopped() {
         match wire.recv(Duration::from_millis(100)) {
             Some(Inbox::Line(line)) => {
                 if let Ok(value) = serde_json::from_str::<Value>(line.trim())
@@ -443,7 +563,7 @@ pub(crate) fn parse_claude_initialize(value: &Value) -> Option<(Vec<CliModel>, V
                 format!("Claude {}", bounded(name))
             };
             Some(CliModel {
-                id: bounded(id),
+                id: verbatim(id)?,
                 label,
                 efforts: efforts_of(model.get("supportedEffortLevels"), |level| level.as_str()),
             })
@@ -465,8 +585,11 @@ pub(crate) fn parse_commands(list: Option<&Value>) -> Vec<CliCommand> {
                 .or_else(|| command.get("name").and_then(Value::as_str))?
                 .trim()
                 .trim_start_matches('/');
-            (!name.is_empty() && !name.contains(char::is_whitespace)).then(|| CliCommand {
-                name: bounded(name),
+            if name.is_empty() || name.contains(char::is_whitespace) {
+                return None;
+            }
+            Some(CliCommand {
+                name: verbatim(name)?,
                 description: command
                     .get("description")
                     .and_then(Value::as_str)
@@ -529,7 +652,7 @@ pub(crate) fn parse_codex_models(value: &Value) -> Option<Vec<CliModel>> {
             Some((
                 model.get("isDefault").and_then(Value::as_bool) == Some(true),
                 CliModel {
-                    id: bounded(id),
+                    id: verbatim(id)?,
                     label: bounded(label),
                     efforts: efforts_of(model.get("supportedReasoningEfforts"), |level| {
                         level.get("reasoningEffort").and_then(Value::as_str)
@@ -617,6 +740,92 @@ mod tests {
             crate::model_table::context_window("acp-persisttest", "default"),
             200_000
         );
+    }
+
+    fn listed(ids: &[&str]) -> Vec<CliModel> {
+        ids.iter()
+            .filter_map(|id| agent_model(id, &id.to_uppercase()))
+            .collect()
+    }
+
+    fn kept(dir: &Path, provider: &str) -> (Vec<String>, Option<bool>) {
+        let catalog = load(dir);
+        let entry = &catalog.providers[provider];
+        let ids = entry.models.iter().map(|model| model.id.clone()).collect();
+        (ids, entry.speed)
+    }
+
+    #[test]
+    fn a_probe_keeps_what_it_says_nothing_about() {
+        let dir = temp("probe-parts");
+        let probe = |models: &[&str], speed| {
+            record_probe(&dir, "acp-parts", "one".into(), listed(models), speed)
+        };
+        assert!(probe(&["model-a"], None));
+        assert!(probe(&[], Some(false)));
+        let both = (vec!["model-a".to_owned()], Some(false));
+        assert_eq!(kept(&dir, "acp-parts"), both);
+        assert!(probe(&["model-b"], None));
+        assert_eq!(fast_switch("acp-parts"), Some(false));
+        // An agent that cannot say changes nothing.
+        assert!(!probe(&[], None));
+        let both = (vec!["model-b".to_owned()], Some(false));
+        assert_eq!(kept(&dir, "acp-parts"), both);
+    }
+
+    #[test]
+    fn another_program_keeps_nothing_of_the_last_one() {
+        let dir = temp("probe-replaced");
+        let provider = "acp-replaced";
+        report_models(provider, listed(&["model-turn"]));
+        save_reported(&dir).expect("save");
+        assert!(record_probe(
+            &dir,
+            provider,
+            "one".into(),
+            listed(&["model-a"]),
+            Some(true)
+        ));
+        assert_eq!(fast_switch(provider), Some(true));
+        // The new one cannot say, so there is something new to show: nothing.
+        assert!(record_probe(&dir, provider, "two".into(), Vec::new(), None));
+        assert_eq!(kept(&dir, provider), (Vec::new(), None));
+        assert_eq!(fast_switch(provider), None);
+        // What turns of the old program reported does not come back with the next save.
+        save_reported(&dir).expect("save");
+        assert_eq!(kept(&dir, provider), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_probe_keeps_two_hundred_models_and_the_file_stays_readable() {
+        let dir = temp("probe-many");
+        add_custom(&dir, "claude-cli", "claude-typed").expect("typed");
+        let many = (0..20_000)
+            .filter_map(|n| agent_model(&format!("model-{n}"), &"x".repeat(80)))
+            .collect();
+        assert!(record_probe(&dir, "acp-many", "one".into(), many, None));
+        assert_eq!(kept(&dir, "acp-many").0.len(), MAX_MODELS);
+        assert_eq!(load(&dir).custom["claude-cli"], ["claude-typed"]);
+    }
+
+    #[test]
+    fn names_of_agents_are_one_short_visible_line() {
+        let model = agent_model("model-1", "Best\nmodel\u{202E}gnp.exe").expect("model");
+        assert_eq!(model.label, "Best model‹U+202E›gnp.exe");
+        let long = agent_model("model-1", &"x".repeat(9_000)).expect("model");
+        assert_eq!(long.label.chars().count(), MAX_LABEL);
+        assert!(agent_model("model\n1", "One").is_none());
+        let reply = json!({"id": 2, "result": {"data": [
+            {"model": "a", "displayName": "A\u{200B}"}, {"model": "a\u{200B}b"}
+        ]}});
+        let models = parse_codex_models(&reply).expect("models");
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].label, "A‹U+200B›");
+        let commands = parse_commands(Some(&json!([
+            {"name": "ok", "description": "a\u{202E}b"}, {"name": "no\u{202E}"}
+        ])));
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].description, "a‹U+202E›b");
     }
 
     #[test]

@@ -11,8 +11,8 @@ use crate::window::WindowState;
 use lumen_render::Renderer;
 use wgpu::{
     Backends, CompositeAlphaMode, Device, DeviceDescriptor, DeviceLostReason, Instance,
-    PowerPreference, PresentMode, Queue, RequestAdapterOptions, Surface, SurfaceColorSpace,
-    SurfaceConfiguration, TextureFormat, TextureUsages,
+    MemoryHints, PowerPreference, PresentMode, Queue, RequestAdapterOptions, Surface,
+    SurfaceColorSpace, SurfaceConfiguration, TextureFormat, TextureUsages,
 };
 
 /// A device, its queue and the surface configuration chosen for it.
@@ -68,6 +68,17 @@ pub(super) fn next_attempt(failed: Attempt, others: &[Backends], forced: bool) -
     })
 }
 
+/// Whether a frame timing run asks to try the GPU setting `name` (`scripts/perf/frames.py
+/// --compare`). Only with the instrument on; otherwise every setting keeps its default.
+fn tried(name: &str) -> bool {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a framework switch, not a login variable"
+    )]
+    let read = |key| std::env::var_os(key);
+    read("LUMEN_FRAME_STATS").is_some() && read("LUMEN_FRAME_TRY").is_some_and(|set| set == name)
+}
+
 /// Open the best adapter that can present to `surface` and configure the surface
 /// for `size` (physical px). `want_shape` (rounded window) and `want_glass` (translucent
 /// window) ask for a premultiplied-alpha surface; it is granted only when the surface supports it.
@@ -80,12 +91,23 @@ pub(super) fn init(
     software: bool,
 ) -> Result<Gpu, RunError> {
     let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
-        power_preference: PowerPreference::HighPerformance,
+        power_preference: if tried("adapter") {
+            PowerPreference::None
+        } else {
+            PowerPreference::HighPerformance
+        },
         force_fallback_adapter: software,
         compatible_surface: Some(surface),
         apply_limit_buckets: false,
     }))?;
-    let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor::default()))?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor {
+        memory_hints: if tried("memory") {
+            MemoryHints::MemoryUsage
+        } else {
+            MemoryHints::default()
+        },
+        ..DeviceDescriptor::default()
+    }))?;
 
     let lost = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&lost);
@@ -146,7 +168,7 @@ pub(super) fn init(
         present_mode,
         alpha_mode,
         view_formats: Vec::new(),
-        desired_maximum_frame_latency: 2,
+        desired_maximum_frame_latency: if tried("latency1") { 1 } else { 2 },
     };
     surface.configure(&device, &config);
     Ok(Gpu {

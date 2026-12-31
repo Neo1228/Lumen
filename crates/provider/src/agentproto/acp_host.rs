@@ -157,6 +157,8 @@ struct Terminal {
     buf: Arc<Mutex<Vec<u8>>>,
     truncated: Arc<AtomicBool>,
     exit: Option<ExitInfo>,
+    /// Until the child is reaped, its turn can end it.
+    listed: Option<lumen_common::proc::turn_env::Listed>,
 }
 
 impl Terminal {
@@ -165,6 +167,11 @@ impl Terminal {
             && let Ok(Some(status)) = self.child.try_wait()
         {
             self.exit = Some(exit_info(status));
+            // Its number may be another process's from here on. Elsewhere the listing is a
+            // job, which stays until the terminal goes, as what the command left running does.
+            if cfg!(unix) {
+                drop(self.listed.take());
+            }
         }
         self.exit.clone()
     }
@@ -301,8 +308,7 @@ impl Terminals {
                     .unwrap_or(DEFAULT_OUTPUT_LIMIT)
                     .clamp(1, 16 * DEFAULT_OUTPUT_LIMIT)
             });
-        let mut child = cmd
-            .spawn()
+        let (mut child, listed) = lumen_common::proc::turn_env::spawn(&mut cmd)
             .map_err(|err| format!("cannot start {command}: {err}"))?;
         let buf = Arc::new(Mutex::new(Vec::new()));
         let truncated = Arc::new(AtomicBool::new(false));
@@ -321,6 +327,7 @@ impl Terminals {
                 buf,
                 truncated,
                 exit: None,
+                listed: Some(listed),
             },
         );
         Ok(id)

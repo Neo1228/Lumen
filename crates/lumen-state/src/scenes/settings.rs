@@ -4,6 +4,7 @@ use super::*;
 use crate::data_removal::{self, Inventory};
 use crate::profile_backup::{self, ImportPlan};
 use crate::status::StatusMessage;
+use lumen_bots::tool_oauth::AddressRole;
 use lumen_editor::editor_import::{EditorPlan, EditorSource, Setting};
 use std::cell::OnceCell;
 use std::path::PathBuf;
@@ -391,6 +392,17 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(true);
         state.scene_settings_mcp_sign_in();
     }),
+    ("settings-mcp-hosts", |state| {
+        state.scene_settings_mcp_hosts();
+    }),
+    ("settings-mcp-long-hosts", |state| {
+        state.scene_settings_mcp_long_hosts();
+    }),
+    ("ko-settings-mcp-hosts", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.set_theme(true);
+        state.scene_settings_mcp_hosts();
+    }),
     ("ko-settings-provider-key", |state| {
         state.set_language(crate::Lang::Ko);
         state.scene_settings_provider_key();
@@ -503,6 +515,42 @@ impl State {
             self.mcp_form_submit();
         }
         self.mcp_auth_scene();
+    }
+
+    /// Scene: a sign-in that leads to other addresses asks first.
+    pub(crate) fn scene_settings_mcp_hosts(&mut self) {
+        self.scene_settings_mcp_sign_in();
+        self.ask_mcp_hosts(
+            "https://issues.invalid/mcp",
+            &[
+                (AddressRole::Issuer, "https://login.invalid".to_owned()),
+                (
+                    AddressRole::SignInPage,
+                    "https://login.invalid/authorize".to_owned(),
+                ),
+                (
+                    AddressRole::Token,
+                    "https://tokens.login.invalid/oauth/token".to_owned(),
+                ),
+            ],
+        );
+    }
+
+    /// Scene: the same question with the longest host names there are.
+    pub(crate) fn scene_settings_mcp_long_hosts(&mut self) {
+        self.scene_settings_mcp_sign_in();
+        let label = "a-rather-long-label-of-a-host-name-".repeat(2);
+        let labels = [&label[..60]; 4].join(".");
+        let at = |name: &str| format!("https://{name}.{labels}.invalid");
+        self.ask_mcp_hosts(
+            &format!("{}/mcp", at("mcp")),
+            &[
+                (AddressRole::Issuer, at("id")),
+                (AddressRole::SignInPage, format!("{}/authorize", at("id"))),
+                (AddressRole::Token, format!("{}/token", at("t"))),
+                (AddressRole::Registration, format!("{}/register", at("r"))),
+            ],
+        );
     }
 
     /// Scene: the AI Accounts form ready for an OpenAI-compatible key.

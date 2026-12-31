@@ -6,6 +6,7 @@ use crate::theme::{Theme, tok};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::time::Instant;
 
 mod a11y;
 mod animate;
@@ -188,6 +189,8 @@ pub struct Runtime<S: 'static> {
     /// Collapsible height reveals of [`crate::El::collapse`] elements by key.
     collapses: animate_collapse::Collapses,
     announcements: Vec<Announcement>,
+    /// When the last frame had built its view tree; `None` until a host asks for frame timing.
+    committed_at: Option<Instant>,
 }
 
 impl<S: 'static> std::fmt::Debug for Runtime<S> {
@@ -283,6 +286,7 @@ impl<S: 'static> Runtime<S> {
             flashes: animate_flash::Flashes::default(),
             collapses: animate_collapse::Collapses::default(),
             announcements: Vec::new(),
+            committed_at: None,
         };
         runtime.commit();
         runtime.rebuild_scene();
@@ -436,6 +440,9 @@ impl<S: 'static> Runtime<S> {
         if was_dirty {
             self.commit();
         }
+        if let Some(committed) = &mut self.committed_at {
+            *committed = Instant::now();
+        }
         let moved = self.step_motions(dt.min(MOTION_STEP_MAX));
         let moved = self.step_fades() || moved;
         let collapse_moved = self.step_collapses(self.time);
@@ -452,6 +459,16 @@ impl<S: 'static> Runtime<S> {
             self.sync_flashes();
         }
         std::mem::take(&mut self.scene_dirty)
+    }
+
+    /// Record, from the next frame on, when the view tree is built (frame timing).
+    pub fn mark_commits(&mut self) {
+        self.committed_at.get_or_insert_with(Instant::now);
+    }
+
+    /// The time [`Runtime::frame`] finished building the view tree, when marking is on.
+    pub const fn committed_at(&self) -> Option<Instant> {
+        self.committed_at
     }
 
     /// Seconds of real time the runtime has been advanced by.
