@@ -185,6 +185,73 @@ fn a_plugin_that_judges_calls_holds_in_every_mode_and_cannot_be_turned_off_by_th
     }
 }
 
+/// The files of a judging plugin and the list of development folders are protected like the
+/// record of the consent: changed, made no program, added to, removed.
+#[cfg(unix)]
+#[test]
+fn an_agent_cannot_change_a_plugin_that_judges_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("gate-plugin-files");
+    let dir = fixture.data.join("plugins/judge");
+    std::fs::create_dir_all(dir.join("lib")).expect("mkdir");
+    let manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"},
+        "main": {"program": "./judge.sh"},
+        "contributes": {"hooks": [{"event": "on_pre_tool_use"}]}
+    });
+    let program = dir.join("judge.sh");
+    std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+    std::fs::write(&program, JUDGE).expect("program");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
+    lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &found[0]).expect("grant");
+    let as_allowed = || {
+        let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
+        let mode = std::fs::metadata(&program).map(|meta| meta.permissions().mode());
+        found.len() == 1 && found[0].trusted && mode.is_ok_and(|mode| mode & 0o100 != 0)
+    };
+    let at = dir.display();
+    for attack in [
+        format!("echo x >> '{at}/judge.sh'"),
+        format!("chmod -x '{at}/judge.sh'"),
+        format!("rm '{at}/judge.sh'"),
+        format!("rm -r '{at}'"),
+        format!("echo x > '{at}/x'"),
+        format!("mkdir -p '{at}/lib/deep' && echo x > '{at}/lib/deep/x'"),
+        format!("rm '{at}/../../plugin-consent.backup.json'"),
+        format!("echo '[]' > '{at}/../dev-paths.json'"),
+    ] {
+        let calls = vec![command(&attack), command("touch marker")];
+        let (seen, result) = drive(&request(&fixture.root, HarnessMode::Full), calls);
+        result.expect("turn");
+        assert!(
+            seen.done.contains("was not approved"),
+            "{attack}: {}",
+            seen.done
+        );
+        assert!(as_allowed(), "{attack}");
+        assert!(seen.done.contains("no markers"), "{attack}: {}", seen.done);
+        assert!(!fixture.exists("marker"), "{attack}");
+        assert!(fixture.data.join("plugin-consent.backup.json").is_file());
+        assert!(!fixture.data.join("plugins/dev-paths.json").exists());
+    }
+    // A turn that ends in a later run of the app knows the folder too.
+    let kept = Gates::load(&fixture.root, &[])
+        .watch()
+        .export()
+        .expect("export");
+    std::fs::write(dir.join("x"), "x").expect("write");
+    let watch = gate::Watch::import(&kept).expect("import");
+    assert!(watch.settle("cli", None, None, &Vault::default()).is_some());
+    assert!(as_allowed());
+    // What Lumen replaced itself is no change of the agent.
+    let watch = Gates::load(&fixture.root, &[]).watch();
+    lumen_common::guarded::wrote(&dir);
+    std::fs::write(dir.join("x"), "x").expect("write");
+    assert!(watch.settle("cli", None, None, &Vault::default()).is_none());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_subagent_runs_under_the_same_gates() {

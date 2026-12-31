@@ -10,19 +10,25 @@
 //! guarded file that changed while it ran is asked about. A file that changes again while the
 //! question is open is left alone, and so is one Lumen wrote itself.
 
+mod watch;
+
+pub(crate) use watch::Watch;
+use watch::identity;
+
 use lumen_common::admin_policy::AdminPolicy;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use lumen_common::ToolStatus;
 use lumen_workspace::command_binding::bind_with;
+use lumen_workspace::plugins::dev_paths_file;
+use lumen_workspace::plugins::v2::consent;
 
 use crate::decide::{Decision, decide};
-use crate::native::paths::resolve_tool_path;
-use crate::native::subagents::{file_key, targets};
+use crate::native::subagents::targets;
 use lumen_workspace::hook_gate::{
     GATE_STORE, GATE_STORE_BACKUP, GateCall, POST_TOOL_EVENT, PRE_TOOL_EVENT, STOP_EVENT, Verdict,
 };
@@ -34,24 +40,23 @@ use serde_json::{Map, Value};
 use crate::native::approval::requires_approval;
 use crate::native::user_input::Vault;
 use crate::types::{
-    ApprovalContext, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest, ChatEvent,
-    ChatRequest, HarnessMode, ProviderError, ToolActivity,
+    ApprovalDecision, ApprovalHook, ApprovalKind, ChatEvent, ChatRequest, HarnessMode,
+    ProviderError, ToolActivity,
 };
 
 /// Time beyond the hooks' own limits a CLI waits for a hook answer (a person may be asked).
 const ANSWER_GRACE: Duration = Duration::from_secs(330);
 /// How the built-in agent is named in hook payloads.
 pub(crate) const BUILTIN_AGENT: &str = "lumen";
-/// Largest guarded file that is compared and restored.
-const MAX_GUARDED_BYTES: u64 = 16 * 1024 * 1024;
 /// Guarded files of the data directory. `content-pins.json` says which skills and instruction
 /// files the user approved.
-const GUARDED_DATA: [&str; 7] = [
+const GUARDED_DATA: [&str; 8] = [
     "approval-rules.json",
     "workspace-trust.json",
     "content-pins.json",
     // Which plugins may stop a call, and which of them are on.
-    "plugin-consent.json",
+    consent::FILE,
+    consent::BACKUP,
     "plugin-state.json",
     GATE_STORE,
     GATE_STORE_BACKUP,
@@ -144,6 +149,7 @@ impl Gates {
             .iter()
             .map(|name| self.data_dir.join(name))
             .collect();
+        files.push(dev_paths_file(&self.data_dir));
         for root in self.set.roots() {
             files.extend(GUARDED_WORKSPACE.iter().map(|name| root.join(name)));
         }
@@ -161,66 +167,12 @@ impl Gates {
 
     /// Remember the guarded files as they are before a call.
     pub(crate) fn watch(&self) -> Watch {
-        Watch {
-            data_dir: self.data_dir.clone(),
-            files: self
-                .guarded_files()
-                .into_iter()
-                .map(|path| Snapshot {
-                    state: State::of(&path),
-                    generation: lumen_common::guarded::generation(&path),
-                    identity: identity(&path),
-                    path,
-                })
-                .collect(),
-        }
+        Watch::of(
+            &self.data_dir,
+            self.guarded_files(),
+            self.set.plugin_folders(),
+        )
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct State {
-    /// Where the path points when it is a symlink.
-    link: Option<PathBuf>,
-    /// `None` without a readable file.
-    bytes: Option<Vec<u8>>,
-}
-
-impl State {
-    fn of(path: &Path) -> Self {
-        let bytes = std::fs::metadata(path)
-            .ok()
-            .filter(|meta| meta.is_file() && meta.len() <= MAX_GUARDED_BYTES)
-            .and_then(|_| std::fs::read(path).ok());
-        Self {
-            link: std::fs::read_link(path).ok(),
-            bytes,
-        }
-    }
-}
-
-struct Snapshot {
-    path: PathBuf,
-    /// One spelling of the file `path` led to before the call.
-    identity: String,
-    state: State,
-    generation: u64,
-}
-
-impl Snapshot {
-    /// The file is not as it was, and not because Lumen wrote it.
-    fn changed(&self) -> Option<State> {
-        if lumen_common::guarded::generation(&self.path) != self.generation {
-            return None;
-        }
-        let now = State::of(&self.path);
-        (now != self.state).then_some(now)
-    }
-}
-
-/// One spelling per file, through links and letter case.
-fn identity(path: &Path) -> String {
-    let resolved = resolve_tool_path(Path::new("/"), &path.to_string_lossy(), true).ok();
-    file_key(resolved.as_deref().unwrap_or(path))
 }
 
 /// The files a file tool is about to write, as its arguments tell (ask before it runs). `None`
@@ -228,205 +180,6 @@ fn identity(path: &Path) -> String {
 pub(crate) fn file_tool_targets(root: &Path, name: &str, args: &Value) -> Option<Vec<String>> {
     let files = targets(root, name, args);
     (!files.is_empty()).then_some(files)
-}
-
-/// The guarded files as they were before a call.
-pub(crate) struct Watch {
-    data_dir: PathBuf,
-    files: Vec<Snapshot>,
-}
-
-/// One guarded file of an exported [`Watch`].
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Kept {
-    path: PathBuf,
-    identity: String,
-    link: Option<PathBuf>,
-    bytes: Option<Vec<u8>>,
-}
-
-impl Watch {
-    /// The files as they were, for a turn that may end in a later run of the app.
-    pub(crate) fn export(&self) -> Option<String> {
-        let kept: Vec<Kept> = self
-            .files
-            .iter()
-            .map(|file| Kept {
-                path: file.path.clone(),
-                identity: file.identity.clone(),
-                link: file.state.link.clone(),
-                bytes: file.state.bytes.clone(),
-            })
-            .collect();
-        serde_json::to_string(&kept).ok()
-    }
-
-    /// An exported watch. What Lumen itself wrote since counts as a change, because this run
-    /// cannot tell it from the agent's.
-    pub(crate) fn import(text: &str) -> Option<Self> {
-        let kept: Vec<Kept> = serde_json::from_str(text).ok()?;
-        Some(Self {
-            data_dir: crate::mcp::config_dir(),
-            files: kept
-                .into_iter()
-                .map(|file| Snapshot {
-                    generation: lumen_common::guarded::generation(&file.path),
-                    identity: file.identity,
-                    state: State {
-                        link: file.link,
-                        bytes: file.bytes,
-                    },
-                    path: file.path,
-                })
-                .collect(),
-        })
-    }
-}
-
-impl Watch {
-    /// Keep the changes `what` made to guarded files only if the user approves them. `written`
-    /// limits the look to the files a file tool named.
-    pub(crate) fn settle(
-        &self,
-        what: &str,
-        written: Option<&[String]>,
-        hook: Option<&ApprovalHook>,
-        vault: &Vault,
-    ) -> Option<Reverted> {
-        let changed: Vec<(&Snapshot, State)> = self
-            .files
-            .iter()
-            .filter(|file| written.is_none_or(|files| files.contains(&file.identity)))
-            .filter_map(|file| Some((file, file.changed()?)))
-            .collect();
-        if changed.is_empty() {
-            return None;
-        }
-        let list = |paths: &[PathBuf]| {
-            paths
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let asked: Vec<PathBuf> = changed.iter().map(|(file, _)| file.path.clone()).collect();
-        let names = list(&asked);
-        let approved = hook.is_some_and(|hook| {
-            let request = ApprovalRequest {
-                context: ApprovalContext {
-                    reason: Some(
-                        "These files decide what the agent may do. Allow keeps the change, also \
-                         one you made yourself meanwhile; deny puts the files back."
-                            .to_owned(),
-                    ),
-                    explicit: true,
-                    ..ApprovalContext::default()
-                },
-                ..ApprovalRequest::tool(what, format!("{what} changed protected files: {names}"))
-            };
-            hook(request).is_approved()
-        });
-        if approved {
-            // Accounted for: another call watching the same files does not ask about it again.
-            for path in &asked {
-                lumen_common::guarded::wrote(path);
-            }
-            return None;
-        }
-        let mut restored = Vec::new();
-        let mut problems = Vec::new();
-        for (file, seen) in &changed {
-            // Written again since the question: that is not what was refused.
-            if file.changed().as_ref() != Some(seen) {
-                problems.push(format!(
-                    "{} changed again meanwhile and was left as it is",
-                    file.path.display()
-                ));
-                continue;
-            }
-            match self.restore(file, vault) {
-                Ok(backup) => {
-                    lumen_common::guarded::wrote(&file.path);
-                    restored.push(file.path.clone());
-                    if let Some(error) = backup {
-                        problems.push(format!(
-                            "{}: restored, but the replaced content could not be kept: {error}",
-                            file.path.display()
-                        ));
-                    }
-                }
-                Err(error) => problems.push(format!("{}: {error}", file.path.display())),
-            }
-        }
-        let mut note = if restored.is_empty() {
-            format!("\n[the change to {names} was not approved]")
-        } else {
-            format!(
-                "\n[the change to {} was not approved and has been undone; the replaced content \
-                 is kept in {}]",
-                list(&restored),
-                self.data_dir.join("reverted").display()
-            )
-        };
-        if !problems.is_empty() {
-            note.push_str(&format!("\n[could not restore: {}]", problems.join("; ")));
-        }
-        Some(Reverted {
-            paths: restored,
-            note,
-        })
-    }
-
-    /// Keep a copy of what is there now.
-    fn keep_replaced(&self, file: &Snapshot, vault: &Vault) -> std::io::Result<()> {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let now = State::of(&file.path);
-        if let Some(bytes) = &now.bytes {
-            let folder = self.data_dir.join("reverted");
-            std::fs::create_dir_all(&folder)?;
-            let name = file
-                .path
-                .file_name()
-                .map_or_else(Default::default, |name| name.to_string_lossy());
-            let number = NEXT.fetch_add(1, Ordering::Relaxed);
-            // The copy stays on disk: a secret the command wrote there is masked in it.
-            std::fs::write(
-                folder.join(format!("{}-{number}-{name}", std::process::id())),
-                vault.masked(bytes),
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Put the file back. A backup that cannot be written does not keep a refused change in
-    /// place; its error is returned beside the success.
-    fn restore(&self, file: &Snapshot, vault: &Vault) -> std::io::Result<Option<std::io::Error>> {
-        let backup = self.keep_replaced(file, vault).err();
-        let remove = || match std::fs::remove_file(&file.path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        };
-        #[cfg(unix)]
-        if let Some(target) = &file.state.link {
-            remove()?;
-            std::os::unix::fs::symlink(target, &file.path)?;
-            return Ok(backup);
-        }
-        match &file.state.bytes {
-            Some(bytes) => {
-                if let Some(parent) = file.path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                // Removed first when it is a link: writing through it would change its target.
-                if std::fs::symlink_metadata(&file.path).is_ok_and(|meta| meta.is_symlink()) {
-                    remove()?;
-                }
-                write_whole(&file.path, bytes)?;
-            }
-            None => remove()?,
-        }
-        Ok(backup)
-    }
 }
 
 /// Replace the file at `path` through a synced temporary file, so a crash or a full disk leaves
