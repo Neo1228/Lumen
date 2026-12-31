@@ -32,6 +32,7 @@ impl State {
     }
 
     /// Encoding label of the open editor buffer (`UTF-8`, `UTF-16 LE`, ...).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn editor_encoding_label(&self) -> Option<&'static str> {
         self.code
             .editor

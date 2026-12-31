@@ -19,6 +19,7 @@ impl State {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn whats_new_open(&self) -> bool {
         self.app.overlay_dialogs.whats_new
     }

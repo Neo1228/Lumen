@@ -5,6 +5,7 @@ use crate::persist::SharedSettings;
 
 impl State {
     /// All loaded custom themes, sorted by display name.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn custom_themes(&self) -> &[LoadedTheme] {
         &self.app.settings_ui.themes.loaded

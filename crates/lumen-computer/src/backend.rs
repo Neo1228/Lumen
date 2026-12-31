@@ -225,6 +225,7 @@ impl Computer {
     }
 
     /// Use `path` instead of the inherited `PATH` when locating helpers.
+    #[cfg(test)]
     #[must_use]
     pub fn with_path(mut self, path: OsString) -> Self {
         self.path = Some(path);
@@ -253,6 +254,7 @@ impl Computer {
     }
 
     /// Time limit for one helper process.
+    #[cfg(test)]
     #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;

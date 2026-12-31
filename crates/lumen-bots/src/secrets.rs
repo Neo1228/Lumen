@@ -170,6 +170,7 @@ impl KeychainSecretStore {
     }
 
     /// Like [`Self::new`] over an already opened store (tests, callers that probed already).
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn with_store(data_dir: PathBuf, legacy: PathBuf, store: Arc<CommonStore>) -> Self {
         let cell = OnceLock::new();

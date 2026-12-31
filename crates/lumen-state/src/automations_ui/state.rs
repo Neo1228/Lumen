@@ -123,6 +123,7 @@ impl State {
         self.pages.automations.editor = None;
     }
 
+    #[cfg(test)]
     pub fn automation_editor_draft_mut(&mut self) -> Option<&mut AutomationDraft> {
         self.pages.automations.editor.as_mut()
     }

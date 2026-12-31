@@ -266,6 +266,7 @@ impl State {
         false
     }
 
+    #[cfg(test)]
     pub fn settings_cancel_confirm(&mut self) {
         self.app.settings_ui.confirm = None;
     }

@@ -42,6 +42,7 @@ impl State {
     }
 
     /// Whether the active pane has its own zoom.
+    #[cfg(test)]
     pub fn terminal_pane_zoomed(&self) -> bool {
         self.terms.term.font_zoom.is_some()
     }

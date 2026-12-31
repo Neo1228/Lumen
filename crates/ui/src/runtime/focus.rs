@@ -110,6 +110,7 @@ impl<S: 'static> Runtime<S> {
 
     /// The opaque colour the default focus ring paints for the current theme (pulled from
     /// `theme.ring` toward the text colour until it clears 3:1 on every chrome surface).
+    #[cfg(test)]
     pub fn focus_ring_color(&self) -> Color {
         visible_ring(&self.theme)
     }
@@ -240,6 +241,7 @@ impl<S: 'static> Runtime<S> {
 
     /// True while a [`Runtime::request_focus`] or [`Runtime::request_focus_id`]
     /// is waiting for its target.
+    #[cfg(test)]
     pub const fn focus_request_pending(&self) -> bool {
         self.pending_focus.is_some() || self.pending_focus_id.is_some()
     }
