@@ -63,9 +63,29 @@ impl PluginStore {
         }
     }
 
+    /// Make the folder, for this user alone, before a sandbox is planned around it: one that is
+    /// not there cannot be opened to the plugin.
+    pub(super) fn prepare(&self) -> Res<()> {
+        let failed = |err: std::io::Error| format!("cannot create the plugin data folder: {err}");
+        if let Some(parent) = self.dir.parent() {
+            fs::create_dir_all(parent).map_err(failed)?;
+        }
+        match lumen_common::scratch::create_folder(&self.dir) {
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                // Followed, a link would open another folder to the plugin.
+                let meta = fs::symlink_metadata(&self.dir).map_err(failed)?;
+                if meta.is_dir() {
+                    Ok(())
+                } else {
+                    Err(format!("{} is not a folder", self.dir.display()))
+                }
+            }
+            made => made.map_err(failed),
+        }
+    }
+
     fn write_map(&self, name: &str, map: &Map<String, Value>) -> Res<()> {
-        fs::create_dir_all(&self.dir)
-            .map_err(|err| format!("cannot create the plugin data folder: {err}"))?;
+        self.prepare()?;
         let body = serde_json::to_string(map).map_err(|err| err.to_string())?;
         lumen_core::fsutil::write_private(&self.dir.join(name), body)
             .map_err(|err| format!("cannot write {name}: {err}"))

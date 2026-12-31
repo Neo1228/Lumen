@@ -175,6 +175,8 @@ mod enforced {
                     "macos",
                     "macOS must enforce: {reason}"
                 );
+                let required = crate::proc::login_env::var_os("LUMEN_REQUIRE_SANDBOX");
+                assert!(required.is_none(), "it is required here: {reason}");
                 eprintln!("skipped: {reason}");
                 false
             }

@@ -46,7 +46,7 @@ fn write_program(path: &Path, text: &str) {
 }
 
 /// The plugin `judge` as a real program, allowed by the user.
-fn scripted(on_error: &str) -> (Fixture, PathBuf) {
+pub(super) fn scripted(on_error: &str) -> (Fixture, PathBuf) {
     let fixture = Fixture::new("echo", None);
     TEST_SPEC.with(|hook| *hook.borrow_mut() = None);
     let dir = fixture.data.join("plugins/judge");
@@ -304,17 +304,28 @@ fn ends_with(then: &str) -> String {
     )
 }
 
-/// Only an exit code that a program chooses is the plugin's own failure, however often it happens,
-/// and only while nothing about the plugin changed.
+/// A plugin that is not there to answer refuses the call, however it went and however often: what
+/// it was told may have made it end. Only an answer that is none follows the manifest, and only
+/// while nothing about the plugin changed.
 #[test]
-fn an_end_refuses_unless_the_plugin_ended_itself() {
-    let own = Cause::Failed;
+fn a_plugin_that_is_gone_refuses_whatever_the_manifest_says() {
+    let own = Cause::BadAnswer;
+    let nonsense =
+        r#"printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"x"}}\n' "$id"; continue"#;
+    let error =
+        r#"printf '{"jsonrpc":"2.0","id":%s,"error":{"code":1,"message":"x"}}\n' "$id"; continue"#;
+    let changed = format!("echo >> DATA/plugins/judge/judge.sh; {nonsense}");
+    let unrecorded = format!("rm -f DATA/plugin-consent*.json; {nonsense}");
     for (then, cause) in [
-        ("exit 0", own),
-        ("exit 7", own),
+        (nonsense, own),
+        (error, own),
+        (&*changed, Cause::Changed),
+        (&*unrecorded, Cause::Changed),
+        ("exit 0", Cause::Ended),
+        ("exit 1", Cause::Ended),
+        ("exit 7", Cause::Ended),
         ("exit 126", Cause::NoProgram),
         ("exit 127", Cause::NoProgram),
-        ("exit 134", Cause::Ended),
         ("exit 143", Cause::Ended),
         ("exit 200", Cause::Ended),
         ("kill -HUP $$", Cause::Ended),
@@ -322,13 +333,7 @@ fn an_end_refuses_unless_the_plugin_ended_itself() {
         ("kill -TERM $$", Cause::Ended),
         ("kill -ABRT $$", Cause::Ended),
         ("kill -USR1 $$", Cause::Ended),
-        ("kill -ALRM $$", Cause::Ended),
         ("kill -SEGV $$", Cause::Ended),
-        (
-            "echo >> DATA/plugins/judge/judge.sh; exit 7",
-            Cause::Changed,
-        ),
-        ("rm DATA/plugin-consent*.json; exit 7", Cause::Changed),
         ("chmod 700 .; echo > x; exit 7", Cause::Copy),
         ("exec >&-; sleep 30", Cause::Unclear),
     ] {
@@ -339,7 +344,7 @@ fn an_end_refuses_unless_the_plugin_ended_itself() {
             let fixture = fixture.trust();
             let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
             // More often than it is started in a minute.
-            for _ in 0..if cause == Cause::Changed { 1 } else { 5 } {
+            for _ in 0..5 {
                 match admit(&pipeline, &fixture.work, "ls") {
                     Verdict::Deny(reason) => {
                         assert!(on_error == "deny" || cause != own, "{then}: {reason}");
@@ -355,6 +360,33 @@ fn an_end_refuses_unless_the_plugin_ended_itself() {
                 notes.iter().all(|note| note.cause == cause),
                 "{then}: {notes:?}"
             );
+        }
+    }
+}
+
+/// An agent chooses how much a plugin that repeats the call has to say. Neither a huge answer nor
+/// a long log ends the plugin or lets the call through.
+#[test]
+fn a_plugin_that_says_too_much_goes_on_judging() {
+    let program = REFUSE_ONCE.replace(
+        "*'\"method\":\"hook\"'*) ",
+        r#"*'"command":"huge"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"' "$id"; head -c 1500000 /dev/zero | tr '\0' x; echo '"}}' ;;
+*'"command":"log"'*) printf '\377\n' >&2; yes 0123456789012345678901234567890123456789 | head -c 9000000 >&2; echo end >&2 || exit 1; printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"pid %s"}}\n' "$id" "$$" ;;
+*'"method":"hook"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"pid %s"}}\n' "$id" "$$"; continue; "#,
+    );
+    for on_error in ["pass", "deny"] {
+        let (fixture, _) = made_of(on_error, &program, &[]);
+        let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
+        let ask = |command| refusal(admit(&pipeline, &fixture.work, command));
+        let first = ask("ls");
+        assert!(first.contains("pid "), "{first}");
+        let huge = ask("huge");
+        assert!(huge.contains("larger than 1 MiB; split the call"), "{huge}");
+        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let told = on_error == "pass";
+        assert_eq!(causes, if told { vec![Cause::TooLarge] } else { vec![] });
+        for command in ["ls", "log", "log", "ls"] {
+            assert_eq!(ask(command), first, "{command}: the same process");
         }
     }
 }

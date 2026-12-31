@@ -24,9 +24,9 @@ const MAX_BYTES: u64 = 256 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cause {
-    /// It ended by itself or answered something else, while nothing about it had changed: the only
-    /// cause for which `onError` counts.
-    Failed,
+    /// It answered in time with something that is no answer, while nothing about it had changed:
+    /// the only cause for which `onError` counts.
+    BadAnswer,
     Changed,
     Missing,
     Unreadable,
@@ -36,9 +36,9 @@ pub enum Cause {
     Late,
     /// The call has more files than it could judge in its time.
     Split,
-    /// The call does not fit into a question.
+    /// The call does not fit into a question, or what the plugin says of it into an answer.
     TooLarge,
-    /// A signal ended it.
+    /// Its process ended.
     Ended,
     /// Its program, or what runs it, is not there.
     NoProgram,
@@ -55,7 +55,7 @@ impl Cause {
     /// one, so that an agent cannot rid itself of its judge in a way nobody thought of.
     #[must_use]
     pub fn refuses(self) -> bool {
-        !matches!(self, Self::Failed)
+        !matches!(self, Self::BadAnswer)
     }
 }
 

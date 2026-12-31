@@ -14,7 +14,7 @@ use super::rpc::{self, Incoming, MAX_LINE_BYTES, RpcError};
 use lumen_core::proc::{kill_tree, spawn_group};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{BufRead, BufReader, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -24,6 +24,9 @@ use std::time::{Duration, Instant};
 
 const MAX_WORKERS: usize = 8;
 const LOG_LINES: usize = 200;
+/// How much of its stderr is kept, and of one line of it.
+const MAX_STDERR: usize = 8 * 1024 * 1024;
+const MAX_STDERR_LINE: usize = 64 * 1024;
 const LOG_LINE_CHARS: usize = 1000;
 pub const INIT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -51,7 +54,8 @@ pub struct SpawnSpec {
     pub sandbox: super::sandbox::SandboxMode,
 }
 
-type Pending = Arc<Mutex<BTreeMap<u64, Sender<Result<Value, RpcError>>>>>;
+/// Who waits for which answer. What the host says in place of one has its reason with it.
+type Pending = Arc<Mutex<BTreeMap<u64, Sender<Result<Value, (Silence, RpcError)>>>>>;
 
 /// The plugin's stdin, owned by one thread: a pipe write has no deadline of its own, so callers
 /// wait for that thread with one.
@@ -171,6 +175,7 @@ impl PluginProcess {
         ctx: Arc<HostContext>,
         cancel: &AtomicBool,
     ) -> Result<Self, NotStarted> {
+        ctx.store.prepare().map_err(NotStarted::unknown)?;
         let plan = super::sandbox::plan_for(
             &ctx.granted,
             &ctx.dir(),
@@ -233,11 +238,20 @@ impl PluginProcess {
             let logs = Arc::clone(&logs);
             let file = log_file.clone();
             std::thread::spawn(move || {
-                for line in BufReader::new(stderr.take(8 * 1024 * 1024))
-                    .lines()
-                    .map_while(Result::ok)
-                {
-                    push_log(&logs, Some(&file), &format!("stderr: {line}"));
+                // Read to the end, also what is not kept: a plugin that logs into a closed pipe
+                // dies of it.
+                let (mut stderr, mut line) = (BufReader::new(stderr), Vec::new());
+                let mut kept = 0;
+                while let Ok(Some(_)) = read_line(&mut stderr, MAX_STDERR_LINE, &mut line) {
+                    if kept >= MAX_STDERR {
+                        continue;
+                    }
+                    kept += line.len();
+                    let text = String::from_utf8_lossy(&line);
+                    push_log(&logs, Some(&file), &format!("stderr: {}", text.trim_end()));
+                    if kept >= MAX_STDERR {
+                        push_log(&logs, Some(&file), "host: no more of stderr is kept");
+                    }
                 }
             });
         }
@@ -361,7 +375,7 @@ impl PluginProcess {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
         match answer {
-            Ok(result) => result.map_err(|error| (Silence::Answered, error)),
+            Ok(result) => result,
             Err(mpsc::RecvTimeoutError::Timeout) => fail(
                 Silence::Timeout,
                 format!(
@@ -393,7 +407,7 @@ impl PluginProcess {
     pub(super) fn fault(&self, silence: Silence) -> Fault {
         let end = match silence {
             Silence::Gone => self.end(),
-            Silence::Answered | Silence::Timeout => End::Unknown,
+            Silence::Answered | Silence::Timeout | Silence::TooLarge => End::Unknown,
         };
         Fault::of(silence, end)
     }
@@ -457,6 +471,34 @@ impl Drop for PluginProcess {
     }
 }
 
+/// Read one line of at most `cap` bytes into `line`; the rest of a longer one is read and dropped.
+/// Says whether the line was complete; `None` at the end.
+fn read_line(
+    from: &mut impl BufRead,
+    cap: usize,
+    line: &mut Vec<u8>,
+) -> std::io::Result<Option<bool>> {
+    line.clear();
+    let mut whole = true;
+    let mut any = false;
+    loop {
+        let found = from.fill_buf()?;
+        if found.is_empty() {
+            return Ok(any.then_some(whole));
+        }
+        any = true;
+        let end = found.iter().position(|byte| *byte == b'\n');
+        let length = end.map_or(found.len(), |end| end + 1);
+        let fits = length.min(cap - line.len());
+        line.extend_from_slice(&found[..fits]);
+        whole &= fits == length;
+        from.consume(length);
+        if end.is_some() {
+            return Ok(Some(whole));
+        }
+    }
+}
+
 fn reader(
     stdout: std::process::ChildStdout,
     ctx: &Arc<HostContext>,
@@ -468,27 +510,29 @@ fn reader(
 ) {
     let workers = Arc::new(AtomicUsize::new(0));
     let mut reader = BufReader::new(stdout);
-    let mut line = String::new();
-    loop {
-        line.clear();
-        // `take` bounds one line; a longer one ends the session rather than growing memory.
-        let read = reader
-            .by_ref()
-            .take(MAX_LINE_BYTES as u64 + 1)
-            .read_line(&mut line);
-        match read {
-            Ok(0) | Err(_) => break,
-            Ok(_) if line.len() > MAX_LINE_BYTES => {
-                push_log(
-                    logs,
-                    Some(log_file),
-                    "host: a message exceeded 1 MiB; closing the plugin",
-                );
-                break;
+    let mut line = Vec::new();
+    while let Ok(Some(whole)) = read_line(&mut reader, MAX_LINE_BYTES, &mut line) {
+        if !whole {
+            let message = "the plugin sent a message larger than 1 MiB";
+            push_log(logs, Some(log_file), &format!("host: {message}"));
+            // Which question it was for cannot be told without reading it.
+            let waiting = std::mem::take(
+                &mut *pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            for (_, tx) in waiting {
+                let error = RpcError {
+                    code: -32000,
+                    message: message.to_owned(),
+                    data: None,
+                };
+                let _ = tx.send(Err((Silence::TooLarge, error)));
             }
-            Ok(_) => {}
+            continue;
         }
-        let text = line.trim_end();
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim_end();
         if text.is_empty() {
             continue;
         }
@@ -505,7 +549,7 @@ fn reader(
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .remove(&id)
                 }) {
-                    let _ = tx.send(result);
+                    let _ = tx.send(result.map_err(|error| (Silence::Answered, error)));
                 }
             }
             Ok(Incoming::Notification { method, params }) => {

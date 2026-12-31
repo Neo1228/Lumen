@@ -25,6 +25,8 @@ mod pinned;
 #[cfg(test)]
 mod plugin_python_tests;
 #[cfg(all(test, unix))]
+mod plugin_sandbox_tests;
+#[cfg(all(test, unix))]
 mod plugin_tests;
 #[cfg(all(test, unix))]
 mod plugin_trust_tests;

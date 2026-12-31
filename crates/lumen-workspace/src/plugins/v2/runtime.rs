@@ -4,7 +4,7 @@
 
 use super::bridge::SharedBridge;
 use super::caps::{Capability, fingerprint};
-use super::fault::{Fault, Own, Silence};
+use super::fault::{Answered, Fault, Silence};
 use super::host::{AppBridge, HostContext, HostParts, NetClient, NoNet};
 use super::live::LiveUi;
 use super::process::{NotStarted, PluginProcess, REQUEST_TIMEOUT, SpawnSpec};
@@ -61,9 +61,6 @@ struct Slot {
     copy: Option<Copy>,
     /// Why there is no process.
     fault: Fault,
-    /// The first end or failed start that was not the plugin's own. From then on a plugin that
-    /// starts no more is not down by its own fault.
-    blamed: Option<Fault>,
     starts: VecDeque<Instant>,
     state: RunState,
     last_error: Option<String>,
@@ -210,7 +207,6 @@ impl PluginRuntime {
                     judged: v2.manifest.judges_calls().map(|_| Allowed::of(plugin)),
                     copy: None,
                     fault: Fault::Unknown,
-                    blamed: None,
                     starts: VecDeque::new(),
                     state: RunState::Idle,
                     last_error: None,
@@ -278,22 +274,19 @@ impl PluginRuntime {
         }
         if slot.starts.len() >= MAX_RESTARTS {
             slot.state = RunState::Failed;
-            // Without anyone to blame every one of these processes ended by itself.
-            slot.fault = slot.blamed.unwrap_or(Fault::Own(Own::Exited));
+            if let Some(gone) = slot.process.as_ref().filter(|_| slot.judged.is_some()) {
+                slot.fault = gone.fault(Silence::Gone);
+            }
             slot.last_error = Some(format!(
                 "stopped after {MAX_RESTARTS} starts in a minute; reload the plugin to try again"
             ));
             return false;
         }
-        if let Some(gone) = slot.process.take() {
+        if slot.process.take().is_some() {
             slot.total_restarts += 1;
-            if slot.judged.is_some() {
-                Self::blame(slot, gone.fault(Silence::Gone));
-            }
         }
         if let Err(err) = Self::take_copy(slot) {
             slot.fault = Fault::Changed;
-            Self::blame(slot, Fault::Changed);
             slot.last_error = Some(err);
             return false;
         }
@@ -323,8 +316,7 @@ impl PluginRuntime {
                 true
             }
             Err(NotStarted { why: err, fault }) => {
-                Self::blame(slot, fault);
-                slot.fault = slot.blamed.unwrap_or(fault);
+                slot.fault = fault;
                 if slot.starts.len() >= MAX_RESTARTS {
                     slot.state = RunState::Failed;
                     slot.last_error = Some(format!(
@@ -408,13 +400,6 @@ impl PluginRuntime {
         }
     }
 
-    /// Remember the first fault that was not the plugin's own.
-    fn blame(slot: &mut Slot, fault: Fault) {
-        if !matches!(fault, Fault::Own(Own::BadAnswer | Own::Exited)) {
-            slot.blamed.get_or_insert(fault);
-        }
-    }
-
     /// Check that the files a judging plugin runs from are still those the user allowed. When they
     /// are not, the process is ended: what it read of them is unknown.
     fn check_copy(slot: &mut Slot) -> Result<(), NoAnswer> {
@@ -428,11 +413,11 @@ impl PluginRuntime {
             process.kill();
         }
         let fault = Fault::Copy;
-        Self::blame(slot, fault);
+        slot.fault = fault;
         Err(NoAnswer { why, fault })
     }
 
-    /// Ask plugin `id` about `event` and wait for its answer; an error says why there is none.
+    /// Ask plugin `id` about `event` and wait for its answer; the outer error says why there is none.
     /// Starting the plugin counts towards `limit`. With `whole` the limit is all a question gets:
     /// a plugin that lets it pass is ended, as a hook command is.
     pub(crate) fn ask_hook(
@@ -442,7 +427,7 @@ impl PluginRuntime {
         payload: &Value,
         (limit, whole): (Duration, bool),
         cancel: &AtomicBool,
-    ) -> Result<Value, NoAnswer> {
+    ) -> Result<Answered, NoAnswer> {
         let until = Instant::now() + limit;
         let left = || until.saturating_duration_since(Instant::now());
         let process = {
@@ -472,14 +457,18 @@ impl PluginRuntime {
         if let Some(slot) = self.slots().get_mut(id) {
             Self::check_copy(slot)?;
         }
-        answer.map_err(|(silence, err)| {
-            let fault = process.fault(silence);
-            if whole && left().is_zero() {
-                process.kill();
+        match answer {
+            Ok(value) => Ok(Ok(value)),
+            Err((Silence::Answered, err)) => Ok(Err(err.message)),
+            Err((silence, err)) => {
+                let fault = process.fault(silence);
+                if whole && left().is_zero() {
+                    process.kill();
+                }
+                let why = err.message;
+                Err(NoAnswer { why, fault })
             }
-            let why = err.message;
-            NoAnswer { why, fault }
-        })
+        }
     }
 
     /// Bring a failed plugin back (the "reload" action).
@@ -487,7 +476,6 @@ impl PluginRuntime {
         if let Some(slot) = self.slots().get_mut(id) {
             slot.state = RunState::Idle;
             slot.starts.clear();
-            slot.blamed = None;
             slot.last_error = None;
         }
     }

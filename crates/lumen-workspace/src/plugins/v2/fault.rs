@@ -1,34 +1,31 @@
-//! Why a plugin that judges tool calls gave no usable answer.
-//!
-//! Every reason refuses the call, except the two of [`Own`]. Three reviews in a row found one more
-//! way for an agent to make a plugin fail that was filed as the plugin's own, so that list is
-//! closed: a new reason belongs into [`Fault`].
+//! Why a plugin that judges tool calls is not there to answer. Every reason refuses the call,
+//! whatever the plugin's `onError` says. `onError` decides about an answer that is none, which is
+//! no [`Fault`]: see [`Answered`].
 
 use std::process::ExitStatus;
 
-/// The failures that are the plugin's own, for which its `onError` counts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Own {
-    /// It answered in time, with something that is no answer.
-    BadAnswer,
-    /// Its process ended by itself, with an exit code a program chooses.
-    Exited,
-}
+use serde_json::Value;
 
-/// Why a question got no usable answer.
+/// What a plugin answered in time; the error is the one it answered with.
+pub(crate) type Answered = Result<Value, String>;
+
+/// Why a question got no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Fault {
-    Own(Own),
     /// It let the time pass, or stopped reading and was ended by Lumen for it.
     Late,
     /// The files or the plugin itself are not what the user allowed, or cannot be checked.
     Changed,
     /// The copy it ran from was changed.
     Copy,
+    /// Its process ended, with whatever exit code. What it was told may have made it do so.
+    Exited,
     /// A signal ended it.
     Ended,
     /// Its program, or what runs it, is not there.
     NoProgram,
+    /// It sent more than fits into a message.
+    TooLarge,
     /// Anything else.
     Unknown,
 }
@@ -42,12 +39,14 @@ pub(super) enum Silence {
     Timeout,
     /// The process cannot be reached any more.
     Gone,
+    /// It sent more than fits into a message, so nobody can tell what it answered.
+    TooLarge,
 }
 
 /// How the process of a plugin came to its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum End {
-    /// With an exit code a program chooses.
+    /// With an exit code of its own or of what launched it.
     Itself,
     /// Lumen ended it.
     Host,
@@ -72,9 +71,9 @@ impl End {
 impl Fault {
     pub(super) fn of(silence: Silence, end: End) -> Self {
         match (silence, end) {
-            (Silence::Answered, _) => Self::Own(Own::BadAnswer),
+            (Silence::TooLarge, _) => Self::TooLarge,
             (Silence::Timeout, _) | (_, End::Host) => Self::Late,
-            (Silence::Gone, End::Itself) => Self::Own(Own::Exited),
+            (Silence::Gone, End::Itself) => Self::Exited,
             (_, End::Signal) => Self::Ended,
             (_, End::NoProgram) => Self::NoProgram,
             _ => Self::Unknown,
@@ -87,27 +86,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_bad_answer_and_an_exit_of_its_own_are_the_plugins() {
-        let ends = [
-            End::Itself,
-            End::Host,
-            End::Signal,
-            End::NoProgram,
-            End::Unknown,
-        ];
-        for end in ends {
-            let answered = Fault::of(Silence::Answered, end);
-            assert_eq!(answered, Fault::Own(Own::BadAnswer));
-            assert_eq!(Fault::of(Silence::Timeout, end), Fault::Late);
-            let own = matches!(Fault::of(Silence::Gone, end), Fault::Own(_));
-            assert_eq!(own, end == End::Itself, "{end:?}");
-        }
+    fn the_reason_is_told_apart() {
+        assert_eq!(Fault::of(Silence::Timeout, End::Itself), Fault::Late);
         assert_eq!(Fault::of(Silence::Gone, End::Host), Fault::Late);
+        assert_eq!(Fault::of(Silence::Gone, End::Itself), Fault::Exited);
+        assert_eq!(Fault::of(Silence::Gone, End::Signal), Fault::Ended);
+        assert_eq!(Fault::of(Silence::TooLarge, End::Unknown), Fault::TooLarge);
+        assert_eq!(Fault::of(Silence::Gone, End::Unknown), Fault::Unknown);
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_signal_and_what_a_launcher_makes_of_it_are_no_exit_of_its_own() {
+    fn a_signal_and_what_a_launcher_makes_of_it_are_told_from_an_exit() {
         use std::os::unix::process::ExitStatusExt as _;
         for signal in 1..32 {
             assert_eq!(End::of(ExitStatus::from_raw(signal)), End::Signal);

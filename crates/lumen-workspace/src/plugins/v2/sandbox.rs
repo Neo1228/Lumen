@@ -101,7 +101,7 @@ fn probe() -> SandboxStatus {
             return SandboxStatus::of(Mechanism::SandboxExec);
         }
     } else if cfg!(target_os = "linux") {
-        if let Some(bwrap) = lumen_common::proc::find_program("bwrap")
+        if let Some(bwrap) = lumen_common::sandbox::bwrap().map(PathBuf::from)
             && runs_ok(
                 &bwrap,
                 &[
@@ -332,8 +332,9 @@ pub fn wrap(
             Ok((PathBuf::from("/usr/bin/sandbox-exec"), out))
         }
         Mechanism::Bwrap => {
-            let bwrap =
-                lumen_common::proc::find_program("bwrap").ok_or("bubblewrap disappeared")?;
+            let bwrap = lumen_common::sandbox::bwrap()
+                .map(PathBuf::from)
+                .ok_or("bubblewrap disappeared")?;
             let mut out = bwrap_args(plan, program, |path| path.exists());
             out.push(program.display().to_string());
             out.extend(args.iter().cloned());

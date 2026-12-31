@@ -54,7 +54,7 @@ fn capability() -> Value {
 fn hook() -> Value {
     let mut hook = object(
         &["event"],
-        json!({"event": {"enum": HOOK_EVENTS}, "onError": {"enum": OnError::NAMES, "description": "What happens to the tool call when the plugin ends by itself or answers something else; pass when absent. Any other missing answer refuses the call"}}),
+        json!({"event": {"enum": HOOK_EVENTS}, "onError": {"enum": OnError::NAMES, "description": "What happens to the tool call when the plugin answers something else; pass when absent. Without any answer the call is refused"}}),
     );
     // The other events tell of something that already happened: there is nothing to refuse.
     hook["if"] = json!({"required": ["onError"], "properties": {"onError": {"const": OnError::Deny.name()}}});

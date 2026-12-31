@@ -346,7 +346,7 @@
                 ]
               },
               "onError": {
-                "description": "What happens to the tool call when the plugin ends by itself or answers something else; pass when absent. Any other missing answer refuses the call",
+                "description": "What happens to the tool call when the plugin answers something else; pass when absent. Without any answer the call is refused",
                 "enum": [
                   "pass",
                   "deny"

@@ -417,12 +417,24 @@ fn the_consent_dialog_says_that_a_plugin_can_stop_tool_calls() {
             .any(|row| row.title == "Stop tool calls" && row.granted)
     );
     assert!(matches!(judged(&state), Verdict::Deny(_)));
-    // With `pass` the call goes on when the plugin ends by itself, and the status line says so.
-    manifest["main"] = if cfg!(windows) {
-        json!({"program": "cmd", "args": ["/C", "exit 3"]})
+    // With `pass` the call goes on when the plugin answers something else, and the status line
+    // says so.
+    let (program, script, text) = if cfg!(windows) {
+        let text = "import json, sys\nfor line in sys.stdin:\n    asked = json.loads(line)\n    \
+                    if 'id' in asked:\n        print(json.dumps({'jsonrpc': '2.0', 'id': \
+                    asked['id'], 'result': {}}), flush=True)\n";
+        ("python", "judge.py", text)
     } else {
-        json!({"program": "sh", "args": ["-c", "exit 3"]})
+        let text = r#"while read -r line; do
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+[ -z "$id" ] || printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
+done
+"#;
+        ("sh", "judge.sh", text)
     };
+    manifest["main"] = json!({"program": program, "args": [script]});
+    let dir = write_plugin(&state, "judge", &manifest);
+    assert!(fs::write(dir.join(script), text).is_ok());
     manifest["contributes"]["hooks"] = json!([{"event": "on_pre_tool_use"}]);
     write_plugin(&state, "judge", &manifest);
     assert!(!allow(&mut state).contains("the call is refused"));
@@ -440,7 +452,7 @@ fn the_consent_dialog_says_that_a_plugin_can_stop_tool_calls() {
     };
     assert_eq!(entries(&state), 1);
     let body = &state.attention.inbox[0].body;
-    assert!(body.contains("did not initialize"), "{body}");
+    assert!(body.contains("neither"), "{body}");
     state.mark_all_inbox_read();
     assert_eq!(judged(&state), Verdict::Allow);
     state.tick();

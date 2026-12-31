@@ -2,8 +2,8 @@
 //! call runs. It is asked after the workspace's own gates and can only add a refusal: its answer
 //! is "refuse" or "pass", and nothing it says allows or changes a call.
 //!
-//! A plugin that gives no usable answer refuses the call. `onError: pass` lets it go on in two
-//! cases only, listed in [`Own`]: see [`PluginGate::own`].
+//! A plugin that is not there to answer refuses the call, whatever the reason. `onError: pass`
+//! lets a call go on in one case only: see [`PluginGate::bad_answer`].
 //!
 //! The consent record says that the user let a plugin judge calls. Turning the plugin off or withdrawing the consent ends that. While the record itself
 //! cannot be read, every call is refused.
@@ -25,7 +25,7 @@ use crate::plugins::Allowed;
 use crate::plugins::discover::{folder_at, plugin_at};
 use crate::plugins::v2::consent;
 use crate::plugins::v2::contrib::OnError;
-use crate::plugins::v2::fault::{Fault, Own};
+use crate::plugins::v2::fault::Fault;
 use crate::plugins::v2::rpc::MAX_LINE_BYTES;
 use crate::plugins::v2::runtime::PluginRuntime;
 use crate::plugins::v2::standalone;
@@ -266,8 +266,8 @@ impl PluginGate {
             .runtime()
             .ask_hook(&self.key.id, PRE_TOOL_EVENT, payload, time, cancel);
         let none = match said {
-            Ok(value) => {
-                return match answer(&value) {
+            Ok(answered) => {
+                return match answered.and_then(|value| answer(&value)) {
                     Ok(Answer::Refuse(reason)) => {
                         Ok(Answer::Refuse(match clean(&reason).as_str() {
                             "" => "no reason given".to_owned(),
@@ -275,20 +275,24 @@ impl PluginGate {
                         }))
                     }
                     Ok(pass) => Ok(pass),
-                    Err(why) => Err(self.own(Own::BadAnswer, &lazy.plugin, why)),
+                    Err(why) => Err(self.bad_answer(&lazy.plugin, clean(&why))),
                 };
             }
             Err(none) => none,
         };
         let why = clean(&none.why);
         Err(match none.fault {
-            Fault::Own(own) => self.own(own, &lazy.plugin, why),
             Fault::Changed => (Cause::Changed, changed(&why, &self.name)),
             Fault::Copy => (Cause::Copy, why),
             Fault::Ended => (Cause::Ended, format!("a signal ended it: {why}")),
             Fault::NoProgram => {
                 let why = format!("its program or what runs it is not there: {why}");
                 (Cause::NoProgram, why)
+            }
+            Fault::Exited => (Cause::Ended, format!("its process ended: {why}")),
+            Fault::TooLarge => {
+                let why = format!("{why}; split the call into smaller ones");
+                (Cause::TooLarge, why)
             }
             Fault::Unknown => (Cause::Unclear, why),
             Fault::Late if !first => split(),
@@ -309,16 +313,16 @@ impl PluginGate {
         })
     }
 
-    /// A failure of the plugin's own, the only kind that `onError` decides about. It is one while
-    /// the plugin and what the user allowed are what they were when the turn began.
-    fn own(&self, own: Own, plugin: &Plugin, why: String) -> (Cause, String) {
-        let (Own::BadAnswer | Own::Exited) = own;
+    /// The plugin answered in time with something that is no answer: the only thing `onError`
+    /// decides about, while the plugin and what the user allowed are what they were when the turn
+    /// began.
+    fn bad_answer(&self, plugin: &Plugin, why: String) -> (Cause, String) {
         let unchanged = consent::load(&self.data_dir)
             .is_ok_and(|records| records.get(&self.key) == Some(&self.record))
             && crate::plugins::is_enabled(&self.data_dir, &self.key)
             && Allowed::of(plugin).stands();
         if unchanged {
-            (Cause::Failed, why)
+            (Cause::BadAnswer, why)
         } else {
             let why = format!("{why}, and {CHANGED}");
             (Cause::Changed, changed(&why, &self.name))
