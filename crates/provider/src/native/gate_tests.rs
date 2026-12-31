@@ -203,6 +203,7 @@ fn an_agent_cannot_change_a_plugin_that_judges_it() {
     let program = dir.join("judge.sh");
     std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
     std::fs::write(&program, JUDGE).expect("program");
+    std::fs::write(dir.join("lib/rules"), "strict").expect("rules");
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
     lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &found[0]).expect("grant");
@@ -221,6 +222,23 @@ fn an_agent_cannot_change_a_plugin_that_judges_it() {
         format!("mkdir -p '{at}/lib/deep' && echo x > '{at}/lib/deep/x'"),
         format!("rm '{at}/../../plugin-consent.backup.json'"),
         format!("echo '[]' > '{at}/../dev-paths.json'"),
+        // What cannot be read back is a change too.
+        format!("dd if=/dev/zero of='{at}/x' bs=1048576 count=17 2>/dev/null"),
+        format!("echo x > '{at}/x'; chmod 000 '{at}/x'"),
+        format!("chmod 000 '{at}/judge.sh'"),
+        format!("chmod 000 '{at}'"),
+        format!("echo x > '{at}/lib/x'; chmod 000 '{at}/lib'"),
+        format!("chmod 600 '{at}'"),
+        format!("mkfifo '{at}/x'"),
+        format!("rm '{at}/judge.sh'; mkfifo '{at}/judge.sh'"),
+        format!("rm '{at}/judge.sh'; mkdir -p '{at}/judge.sh/deep'"),
+        format!("rm '{at}/../../plugin-consent.json'; mkfifo '{at}/../../plugin-consent.json'"),
+        // The same bytes through a link.
+        format!("mv '{at}' '{at}.moved'; ln -s '{at}.moved' '{at}'"),
+        format!("mv '{at}/lib' '{at}/../lib.moved'; ln -s '{at}/../lib.moved' '{at}/lib'"),
+        format!("rm -r '{at}'; echo x > '{at}'"),
+        // More than can be listed at once.
+        format!("cd '{at}'; mkdir more; for i in $(seq 1500); do : > x$i; : > more/x$i; done"),
     ] {
         let calls = vec![command(&attack), command("touch marker")];
         let (seen, result) = drive(&request(&fixture.root, HarnessMode::Full), calls);
@@ -230,7 +248,25 @@ fn an_agent_cannot_change_a_plugin_that_judges_it() {
             "{attack}: {}",
             seen.done
         );
-        assert!(as_allowed(), "{attack}");
+        assert!(as_allowed(), "{attack}: {}", seen.done);
+        assert_eq!(
+            std::fs::read_dir(&dir).expect("folder").count(),
+            3,
+            "{attack}"
+        );
+        assert!(dir.join("lib/rules").is_file(), "{attack}");
+        assert!(
+            std::fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir()),
+            "{attack}"
+        );
+        for moved in [
+            dir.with_file_name("judge.moved"),
+            dir.with_file_name("lib.moved"),
+        ] {
+            if moved.exists() {
+                std::fs::remove_dir_all(moved).expect("clean up");
+            }
+        }
         assert!(seen.done.contains("no markers"), "{attack}: {}", seen.done);
         assert!(!fixture.exists("marker"), "{attack}");
         assert!(fixture.data.join("plugin-consent.backup.json").is_file());

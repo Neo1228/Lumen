@@ -10,6 +10,8 @@
 //! guarded file that changed while it ran is asked about. A file that changes again while the
 //! question is open is left alone, and so is one Lumen wrote itself.
 
+mod state;
+mod tree;
 mod watch;
 
 pub(crate) use watch::Watch;
