@@ -27,6 +27,9 @@ pub const CLIENT_METADATA_URL: &str = "";
 const HANDSHAKE_VERSION: &str = "2025-11-25";
 /// Why a server that offers no way to identify Lumen cannot be signed in to.
 const NO_CLIENT_ID: &str = "Lumen cannot register with this authorization server: it offers no dynamic client registration and accepts no client ID document that Lumen has";
+/// Ends the message about a server whose authorization server cannot be shown to do PKCE.
+pub const NO_PKCE: &str =
+    ": its authorization server does not list S256 in code_challenge_methods_supported";
 /// Refresh this many seconds before expiry.
 const REFRESH_MARGIN: u64 = 60;
 /// Request timeout for discovery and token calls.
@@ -270,7 +273,7 @@ fn protected_resource(server_url: &str, challenge: Option<&str>) -> Option<Value
 /// Discover the authorization server for an MCP server URL (RFC 9728 then RFC 8414 / OIDC).
 ///
 /// # Errors
-/// The URL is not allowed, metadata is missing or malformed, or no PKCE S256 server is found.
+/// The URL is not allowed, metadata is missing or malformed, or it does not list PKCE S256.
 pub fn discover(server_url: &str) -> Result<Discovery, String> {
     validate_endpoint(server_url)?;
     let server_url = server_url.trim();
@@ -307,10 +310,9 @@ pub fn discover(server_url: &str) -> Result<Discovery, String> {
     validate_endpoint(&authorization_endpoint)?;
     validate_endpoint(&token_endpoint)?;
     let code_challenge_methods = strings_of(&auth, "code_challenge_methods_supported");
-    if !code_challenge_methods.is_empty()
-        && !code_challenge_methods.iter().any(|method| method == "S256")
-    {
-        return Err("the authorization server does not support PKCE S256".to_owned());
+    // An absent list means no PKCE: the client must not go on.
+    if !code_challenge_methods.iter().any(|method| method == "S256") {
+        return Err(format!("cannot sign in to {server_url}{NO_PKCE}"));
     }
     let registration_endpoint =
         Some(str_of(&auth, "registration_endpoint")).filter(|url| !url.is_empty());
@@ -865,6 +867,7 @@ mod tests {
                     "issuer": format!("{origin}/tenant"),
                     "authorization_endpoint": format!("{origin}/authorize"),
                     "token_endpoint": format!("{origin}/token"),
+                    "code_challenge_methods_supported": ["S256"],
                     "authorization_response_iss_parameter_supported": true
                 })),
                 _ => HttpResponse::status_json(404, &json!({})),
@@ -1007,6 +1010,37 @@ mod tests {
         for (documents, document) in [(false, DOCUMENT), (true, "")] {
             let refused = Err(NO_CLIENT_ID.to_owned());
             assert_eq!(client(documents, false, document), refused);
+        }
+    }
+
+    #[test]
+    fn a_server_that_does_not_list_pkce_s256_is_refused_by_name() {
+        for methods in [Value::Null, json!([]), json!(["plain"])] {
+            let fake = FakeHttp::start(move |request| {
+                let origin = format!("http://{}", request.header("host").unwrap_or("127.0.0.1"));
+                match request.path.as_str() {
+                    "/.well-known/oauth-protected-resource/mcp" => HttpResponse::json(&json!({
+                        "resource": format!("{origin}/mcp"), "authorization_servers": [origin]
+                    })),
+                    "/.well-known/oauth-authorization-server" => {
+                        let mut doc = json!({
+                            "issuer": origin,
+                            "authorization_endpoint": format!("{origin}/authorize"),
+                            "token_endpoint": format!("{origin}/token"),
+                            "registration_endpoint": format!("{origin}/register")
+                        });
+                        if !methods.is_null() {
+                            doc["code_challenge_methods_supported"] = methods.clone();
+                        }
+                        HttpResponse::json(&doc)
+                    }
+                    _ => HttpResponse::status_json(404, &json!({})),
+                }
+            });
+            let server = format!("{}/mcp", fake.url());
+            let refused = Err(format!("cannot sign in to {server}{NO_PKCE}"));
+            assert_eq!(discover(&server), refused);
+            assert!(fake.requests().iter().all(|r| r.path != "/register"));
         }
     }
 }

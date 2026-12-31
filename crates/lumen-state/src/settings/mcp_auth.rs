@@ -89,8 +89,11 @@ pub(crate) fn install_token_source(data_dir: PathBuf) {
 fn probe(url: &str) -> McpAuth {
     match tool_oauth::requires_sign_in(url) {
         Ok(false) | Err(_) => McpAuth::NotNeeded,
-        Ok(true) if tool_oauth::discover(url).is_ok() => McpAuth::NeedsSignIn,
-        Ok(true) => McpAuth::NeedsKey,
+        Ok(true) => match tool_oauth::discover(url) {
+            Ok(_) => McpAuth::NeedsSignIn,
+            Err(reason) if reason.ends_with(tool_oauth::NO_PKCE) => McpAuth::Failed(reason),
+            Err(_) => McpAuth::NeedsKey,
+        },
     }
 }
 
