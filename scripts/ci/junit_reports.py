@@ -6,15 +6,25 @@ the new and changed tests. "Re-run failed jobs" adds the folders of a further at
 earlier ones.
 """
 
+import math
 import re
+import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from pathlib import Path
 
 FOLDER = re.compile(r"^junit(?:-([a-z]+))?-(\d+)(?:-try(\d+))?$")
 PANIC = re.compile(r"panicked at ([^\n]+?):(\d+):\d+")
 STRESS = "@stress-"
 # The file a failed slice adds to its artifact.
 FAILED_SLICE = "slice-failed"
+# How `gh run download` says that a run has no reports: it failed before any test.
+NO_REPORT = re.compile(r"no (valid )?artifacts? (matches|found)")
+
+
+class Unreadable(Exception):
+    """The reports of a run are there, but what they say is not known."""
 
 
 @dataclass(frozen=True)
@@ -60,6 +70,18 @@ def explain(element):
     return "\n".join(kept).strip()[:600] or element.get("message", "")[:600], path, line
 
 
+def safe(name):
+    """A name that cannot act as Markdown or HTML where it is shown. Test names stay as they are."""
+    return re.sub(r"[^\w:.@/$-]", "?", name)[:300]
+
+
+def duration(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"not a duration: {text}")
+    return value
+
+
 def read(path):
     system, slice_, attempt = origin(path.parent.name)
     for suite in ET.parse(path).getroot().iter("testsuite"):
@@ -77,9 +99,9 @@ def read(path):
                 system,
                 slice_,
                 attempt,
-                binary,
-                case.get("name", ""),
-                float(case.get("time", 0)),
+                safe(binary),
+                safe(case.get("name", "")),
+                duration(case.get("time", 0)),
                 outcome,
                 bool(iteration),
                 message,
@@ -91,6 +113,23 @@ def read(path):
 def cases(root):
     """Every test case of every report below `root`: a slice may write more than one."""
     return [case for path in sorted(root.rglob("junit*.xml")) for case in read(path)]
+
+
+def fetch(repo, run_id):
+    """The test cases of a finished run, none when it has no report; or Unreadable."""
+    with tempfile.TemporaryDirectory() as folder:
+        done = subprocess.run(
+            ["gh", "run", "download", str(run_id), "--repo", repo, "--pattern", "junit-*"]
+            + ["--dir", folder],
+            capture_output=True,
+            text=True,
+        )
+        if done.returncode and not NO_REPORT.search(done.stderr):
+            raise Unreadable(done.stderr.strip())
+        try:
+            return cases(Path(folder))
+        except (ET.ParseError, LookupError, OSError, ValueError) as error:
+            raise Unreadable(f"{type(error).__name__}: {error}") from error
 
 
 def last_folders(root):
