@@ -254,13 +254,13 @@ pub fn temp_dir(label: &str) -> TestDir {
 }
 
 /// Like [`temp_dir`] with a short path: a unix socket path must stay under 104 bytes on macOS.
-/// It lies in the temp dir when that path is short enough, else in `/tmp`.
+/// It lies in the temp dir when that path is short enough, else (on Unix) in `/tmp`.
 #[must_use]
 pub fn short_temp_dir() -> TestDir {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut base = std::env::temp_dir();
-    if base.as_os_str().len() > 46 {
+    if cfg!(unix) && base.as_os_str().len() > 46 {
         base = PathBuf::from("/tmp");
     }
     let dir = base.join(format!("hlts-{}-{sequence}", std::process::id()));

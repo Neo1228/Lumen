@@ -454,7 +454,9 @@ mod tests {
 
     #[test]
     fn tailscale_serve_uses_loopback_and_marks_the_cookie_secure() {
-        let serve = parse_args(&args(&["--tailscale", "-w", "/tmp"]));
+        let dir = lumen_common::testutil::temp_dir("tailscale-args");
+        let workspace = dir.to_string_lossy().into_owned();
+        let serve = parse_args(&args(&["--tailscale", "-w", &workspace]));
         assert!(
             matches!(
                 serve,
@@ -474,13 +476,21 @@ mod tests {
                 "--bind",
                 "0.0.0.0:7341",
                 "-w",
-                "/tmp"
+                &workspace
             ]))
             .is_err()
         );
-        assert!(parse_args(&args(&["--tailscale", "--tailscale-cert", "-w", "/tmp"])).is_err());
         assert!(
-            parse_args(&args(&["--tailscale", "--insecure-http", "-w", "/tmp"])).is_ok(),
+            parse_args(&args(&[
+                "--tailscale",
+                "--tailscale-cert",
+                "-w",
+                &workspace
+            ]))
+            .is_err()
+        );
+        assert!(
+            parse_args(&args(&["--tailscale", "--insecure-http", "-w", &workspace])).is_ok(),
             "loopback plain HTTP with --tailscale is allowed"
         );
     }
