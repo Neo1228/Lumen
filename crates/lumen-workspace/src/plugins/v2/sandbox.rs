@@ -266,6 +266,8 @@ pub fn bwrap_args(
             args.extend(["--ro-bind".into(), system.into(), system.into()]);
         }
     }
+    // A bare name is looked up inside, in the system folders; there is no path to open for it.
+    let named = program.is_relative();
     let program = canon(program);
     let mut bound: Vec<&PathBuf> = Vec::new();
     for path in &plan.read {
@@ -289,11 +291,12 @@ pub fn bwrap_args(
         let git = path.join(".git").display().to_string();
         args.extend(["--ro-bind-try".into(), git.clone(), git]);
     }
-    if !plan
-        .read
-        .iter()
-        .chain(&plan.write)
-        .any(|dir| program.starts_with(dir))
+    if !named
+        && !plan
+            .read
+            .iter()
+            .chain(&plan.write)
+            .any(|dir| program.starts_with(dir))
         && !["/usr", "/bin", "/sbin", "/lib"]
             .iter()
             .any(|dir| program.starts_with(dir))
@@ -447,6 +450,8 @@ mod tests {
         assert!(joined.contains("--bind /p/data /p/data"));
         assert!(!joined.contains("--ro-bind /p/data"));
         assert_eq!(args.last().map(String::as_str), Some("--"));
+        let named = bwrap_args(&plan, Path::new("python3"), |_| true).join(" ");
+        assert!(!named.contains("python3"), "{named}");
     }
 
     #[test]

@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::PathBuf;
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
+#[cfg(target_os = "linux")]
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -217,7 +219,7 @@ impl PluginProcess {
                     super::manifest::HOST_API.1
                 ),
             );
-        let mut child = spawn_group(&mut command)
+        let mut child = spawn_kept(command)
             .map_err(|err| format!("could not start {}: {err}", spec.program.display()))
             .map_err(NotStarted::no_program)?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
@@ -469,6 +471,38 @@ impl Drop for PluginProcess {
     fn drop(&mut self) {
         self.kill();
     }
+}
+
+/// Start `command` from a thread that never ends. `bwrap --die-with-parent` dies with the thread
+/// that started it, and a plugin outlives the call or the job that needed it first.
+#[cfg(target_os = "linux")]
+fn spawn_kept(command: Command) -> std::io::Result<Child> {
+    type Job = (Command, Sender<std::io::Result<Child>>);
+    static STARTER: LazyLock<Mutex<Sender<Job>>> = LazyLock::new(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::spawn(move || {
+            for (mut command, done) in rx {
+                // Nobody waits any more: do not leave it running.
+                if let Err(mpsc::SendError(Ok(mut child))) = done.send(spawn_group(&mut command)) {
+                    kill_tree(&mut child);
+                }
+            }
+        });
+        Mutex::new(tx)
+    });
+    let gone = || std::io::Error::other("the thread that starts plugins has ended");
+    let (done, started) = mpsc::channel();
+    STARTER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .send((command, done))
+        .map_err(|_| gone())?;
+    started.recv().map_err(|_| gone())?
+}
+
+#[cfg(not(target_os = "linux"))]
+fn spawn_kept(mut command: Command) -> std::io::Result<Child> {
+    spawn_group(&mut command)
 }
 
 /// Read one line of at most `cap` bytes into `line`; the rest of a longer one is read and dropped.

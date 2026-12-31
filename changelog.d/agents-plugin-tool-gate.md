@@ -12,5 +12,5 @@ section: Fixed
 - A damaged record of plugin consent refuses tool calls instead of forgetting which plugins judge them. It has a second copy, and `/plugins untrust all` clears it.
 - The refusal after a removed hook file names the folder and the command that ends it.
 - Undoing a refused change to a protected file no longer follows a link that a command put in the place of a folder above it, and says how many of the files it took away it could not keep.
-- On Linux with bubblewrap a plugin that had stored nothing yet could not start.
+- On Linux with bubblewrap a plugin that had stored nothing yet could not start, nor one whose `main.program` is a name such as `python3`, and a plugin could end with the task that started it.
 - A plugin that logs more than 8 MiB, or sends one message larger than 1 MiB, goes on running.
