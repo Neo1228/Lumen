@@ -94,10 +94,6 @@ pub struct AppSpec<S: 'static> {
     /// wants, e.g. the first item of a menu it just opened. See
     /// [`FocusRequest`]; the runtime applies it as soon as the target exists.
     pub focus_request: Option<fn(&mut S) -> Option<FocusRequest>>,
-    /// Polled every frame: receives the focused element key as the runtime
-    /// sees it, so the app's read state always mirrors focus (not only on
-    /// transitions like `on_focus_change`).
-    pub focus_read: Option<fn(&mut S, Option<&str>)>,
     /// Polled every frame: messages the app wants announced. The runtime drains
     /// them into [`lumen_ui::Runtime::announce`] in order (one drain per frame).
     pub announce: Option<fn(&mut S) -> Vec<Announce>>,
@@ -112,16 +108,11 @@ pub struct AppSpec<S: 'static> {
     pub wants_ime: Option<fn(&S) -> bool>,
     pub on_resize: Option<fn(&mut S, f32, f32)>,
     pub on_hover: Option<fn(&mut S, Option<String>)>,
-    /// Called on every pointer move; the view is rebuilt after each call. Prefer
-    /// [`AppSpec::on_pointer_move_changed`] unless every move changes the view.
-    pub on_pointer_move: Option<fn(&mut S, f32, f32)>,
-    /// Like `on_pointer_move`, but the callback reports whether it changed
+    /// Called on every pointer move. The callback reports whether it changed
     /// anything visible (a drag, a live preview); the view is rebuilt only then.
     /// Hover changes always rebuild on their own.
     pub on_pointer_move_changed: Option<fn(&mut S, f32, f32) -> bool>,
-    pub on_pointer_down: Option<fn(&mut S, f32, f32, Option<String>)>,
-    /// Like `on_pointer_down` with modifiers and a click count (see
-    /// [`PointerDown`]). Called right after `on_pointer_down` when both are set.
+    /// A pointer press with modifiers and a click count (see [`PointerDown`]).
     pub on_pointer_down_ext: Option<fn(&mut S, PointerDown)>,
     /// Called for a middle-button press with the hit key under the pointer (tab close, etc.).
     pub on_pointer_middle: Option<fn(&mut S, f32, f32, Option<String>)>,
@@ -135,8 +126,7 @@ pub struct AppSpec<S: 'static> {
     /// A key the app wants delivered to the focused element, asked for after each frame (an
     /// edit-menu row: the menu has closed and focus is back on the field).
     pub queued_key: Option<fn(&mut S) -> Option<KeyInput>>,
-    pub on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
-    /// Like [`AppSpec::on_file_drop`], with the window pointer position at the drop.
+    /// A file was dropped on the window: its path and the pointer position at the drop.
     pub on_file_drop_at: Option<fn(&mut S, std::path::PathBuf, f32, f32)>,
     /// An OS drag hovered a file over the window (`None` when it left); pointer position.
     pub on_file_hover: Option<fn(&mut S, Option<std::path::PathBuf>, f32, f32)>,
@@ -259,15 +249,12 @@ impl<S: 'static> AppSpec<S> {
             on_chord: None,
             on_raw_chord: None,
             focus_request: None,
-            focus_read: None,
             announce: None,
             ime_cursor_area: None,
             wants_ime: None,
             on_resize: None,
             on_hover: None,
-            on_pointer_move: None,
             on_pointer_move_changed: None,
-            on_pointer_down: None,
             on_pointer_down_ext: None,
             on_pointer_middle: None,
             on_pointer_up: None,
@@ -275,7 +262,6 @@ impl<S: 'static> AppSpec<S> {
             on_context: None,
             on_keyboard_context: None,
             queued_key: None,
-            on_file_drop: None,
             on_file_drop_at: None,
             on_file_hover: None,
             on_focus_change: None,
@@ -383,12 +369,6 @@ impl<S: 'static> AppSpec<S> {
     /// Poll for a focus change the app wants; see [`AppSpec::focus_request`].
     pub const fn focus_request(mut self, callback: fn(&mut S) -> Option<FocusRequest>) -> Self {
         self.focus_request = Some(callback);
-        self
-    }
-
-    /// Read the current focused key into app state once per frame.
-    pub const fn focus_read(mut self, callback: fn(&mut S, Option<&str>)) -> Self {
-        self.focus_read = Some(callback);
         self
     }
 
@@ -507,21 +487,9 @@ impl<S: 'static> AppSpec<S> {
         self
     }
 
-    /// Callback for every pointer move (logical px); see [`AppSpec::on_pointer_move`].
-    pub const fn on_pointer_move(mut self, callback: fn(&mut S, f32, f32)) -> Self {
-        self.on_pointer_move = Some(callback);
-        self
-    }
-
     /// Callback for pointer moves that reports whether it changed the view; see [`AppSpec::on_pointer_move_changed`].
     pub const fn on_pointer_move_changed(mut self, callback: fn(&mut S, f32, f32) -> bool) -> Self {
         self.on_pointer_move_changed = Some(callback);
-        self
-    }
-
-    /// Callback for a pointer press: position and the key of the element under it.
-    pub const fn on_pointer_down(mut self, callback: fn(&mut S, f32, f32, Option<String>)) -> Self {
-        self.on_pointer_down = Some(callback);
         self
     }
 
@@ -555,12 +523,6 @@ impl<S: 'static> AppSpec<S> {
     /// Source of keys the app asks to deliver, see [`AppSpec::queued_key`].
     pub const fn queued_key(mut self, callback: fn(&mut S) -> Option<KeyInput>) -> Self {
         self.queued_key = Some(callback);
-        self
-    }
-
-    /// Callback for a file dropped on the window.
-    pub const fn on_file_drop(mut self, callback: fn(&mut S, std::path::PathBuf)) -> Self {
-        self.on_file_drop = Some(callback);
         self
     }
 

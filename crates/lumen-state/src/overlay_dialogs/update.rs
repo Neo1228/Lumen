@@ -51,6 +51,7 @@ impl State {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn update_dialog_open(&self) -> bool {
         self.app.overlay_dialogs.update.open
     }

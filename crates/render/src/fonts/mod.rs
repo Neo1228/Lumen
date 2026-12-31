@@ -9,7 +9,7 @@
 //! * the system scan is reloaded from [`scan_cache`] when no font file changed;
 //! * every system face's data is mapped once up front, on up to eight threads when the
 //!   scan comes from the cache ([`share_face_data`]; [`warm_face_data`] on one thread
-//!   otherwise; a cold start measured 117 -> 14 ms in `font_build_bench`, release).
+//!   otherwise).
 //!   cosmic-text decides each face's eligibility for a requested weight by
 //!   opening the face's file (`FontMatchKey::new`), once per face and distinct
 //!   weight, unless the file is already mapped; with ~1,000 faces that is

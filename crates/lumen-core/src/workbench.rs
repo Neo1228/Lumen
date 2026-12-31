@@ -458,12 +458,6 @@ impl Workbench {
         self.group(group)?.title_of(tab)
     }
 
-    /// The colour index of `tab`, in whichever group holds it.
-    pub fn tab_color(&self, tab: &TabKind) -> Option<u8> {
-        let group = self.group_of(tab)?;
-        self.group(group)?.color_of(tab)
-    }
-
     /// Drop session tabs whose session no longer exists, in every group.
     pub fn sync_sessions(&mut self, sessions: &[String]) {
         self.primary.sync_sessions(sessions);

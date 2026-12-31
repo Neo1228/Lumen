@@ -84,8 +84,8 @@ mod tests {
             Some("Moss Light")
         );
 
-        // Cycling returns to the built-in theme.
-        state.step_colour_theme(1);
+        // The empty id is the built-in theme.
+        state.set_theme_id("");
         assert_eq!(state.settings_ui().prefs().theme_id, "");
     }
 }

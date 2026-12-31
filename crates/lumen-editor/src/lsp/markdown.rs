@@ -213,10 +213,7 @@ pub fn blocks_from_contents(contents: &Value) -> Vec<Block> {
         }
     }
     fn push_markdown(text: &str, out: &mut Vec<Block>, budget: &mut usize) {
-        let mut end = text.len().min(*budget);
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = text.floor_char_boundary(*budget);
         *budget -= end;
         out.extend(parse_markdown(&text[..end]));
     }

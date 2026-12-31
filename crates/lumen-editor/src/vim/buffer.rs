@@ -78,11 +78,6 @@ impl Splice for Buffer {
 }
 
 impl Marks {
-    /// Every fold as (first line, last line, closed) for `text`, outermost first.
-    pub fn folds(&self, text: &str) -> Vec<(usize, usize, bool)> {
-        self.folds.report(|offset| boundary::line_of(text, offset))
-    }
-
     /// Outermost closed folds as (first line, last line): what folds into one row.
     pub fn closed_folds(&self, text: &str) -> Vec<(usize, usize)> {
         self.folds

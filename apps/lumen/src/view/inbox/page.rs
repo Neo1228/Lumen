@@ -32,7 +32,7 @@ fn action_width(label: &str) -> f32 {
 }
 
 pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
-    let (mut page, content_w) = page_column(state, main_w, height);
+    let (mut page, content_w) = page_column(main_w, height);
     let actions = header_actions(state, key_prefix);
     // The page header carries the title and the section headers carry the counts; this row holds
     // only the actions, and is left out when there are none.

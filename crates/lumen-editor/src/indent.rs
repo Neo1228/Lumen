@@ -221,51 +221,6 @@ pub const fn deletes_pair_backspace(prev: Option<char>, next: Option<char>) -> b
     )
 }
 
-/// Indentation folding: every line that opens a deeper-indented block as `(first, last)`
-/// (0-based, inclusive, outermost ranges included) so a view can fold each block. Blank lines
-/// belong to the block above them and trailing blank lines are not folded. Runs in O(lines).
-pub fn indent_folds(lines: &[String], tab_width: usize) -> Vec<(usize, usize)> {
-    let indent_of = |line: &str| -> usize {
-        let mut width = 0usize;
-        for ch in line.chars() {
-            match ch {
-                ' ' => width += 1,
-                '\t' => width += tab_width.max(1),
-                _ => break,
-            }
-        }
-        width
-    };
-    let mut stack: Vec<(usize, usize)> = Vec::new();
-    let mut folds: Vec<(usize, usize)> = Vec::new();
-    let mut last_content: Option<usize> = None;
-    for (index, line) in lines.iter().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let indent = indent_of(line);
-        while stack.last().is_some_and(|(_, open)| *open >= indent) {
-            if let Some((start, _)) = stack.pop()
-                && let Some(end) = last_content
-                && end > start
-            {
-                folds.push((start, end));
-            }
-        }
-        stack.push((index, indent));
-        last_content = Some(index);
-    }
-    while let Some((start, _)) = stack.pop() {
-        if let Some(end) = last_content
-            && end > start
-        {
-            folds.push((start, end));
-        }
-    }
-    folds.sort_by_key(|(start, _)| *start);
-    folds
-}
-
 /// Toggle line comments over whole lines. When every non-blank line already starts (after its
 /// indent) with `leader`, the leader is removed, otherwise it is added at the least common
 /// indent. Returns the new text for `lines_text` (lines joined by `\n`, no final break).
@@ -394,20 +349,5 @@ mod tests {
         assert!(deletes_pair_backspace(Some('('), Some(')')));
         assert!(deletes_pair_backspace(Some('"'), Some('"')));
         assert!(!deletes_pair_backspace(Some('('), Some(']')));
-    }
-
-    #[test]
-    fn indentation_folds_find_blocks_without_blanks() {
-        let lines: Vec<String> = "a\n  b\n    c\n  d\n\ne\nf\n  g\n"
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        assert_eq!(indent_folds(&lines, 4), vec![(0, 3), (1, 2), (6, 7)]);
-        let flat: Vec<String> = "x\ny\n  z\n".lines().map(str::to_owned).collect();
-        assert_eq!(indent_folds(&flat, 4), vec![(1, 2)]);
-        let tabs: Vec<String> = "a\n\tb\n\tc\n".lines().map(str::to_owned).collect();
-        assert_eq!(indent_folds(&tabs, 4), vec![(0, 2)]);
-        let empty: Vec<String> = Vec::new();
-        assert!(indent_folds(&empty, 4).is_empty());
     }
 }

@@ -456,6 +456,7 @@ impl State {
         self.set_pdf_zoom(PdfZoom::FitPage);
     }
 
+    #[cfg(test)]
     pub fn pdf_zoom_actual(&mut self) {
         self.set_pdf_zoom(PdfZoom::Percent(100));
     }

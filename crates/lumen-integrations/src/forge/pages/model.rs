@@ -518,13 +518,7 @@ pub struct PrFilesState {
     pub collapsed_dirs: BTreeSet<String>,
 }
 
-impl PrFilesState {
-    pub fn totals(&self) -> (u32, u32) {
-        self.files.iter().fold((0, 0), |(a, d), f| {
-            (a + f.file.additions, d + f.file.deletions)
-        })
-    }
-}
+impl PrFilesState {}
 
 /// What a typed reply or comment is for.
 #[derive(Clone, Debug, PartialEq, Eq)]

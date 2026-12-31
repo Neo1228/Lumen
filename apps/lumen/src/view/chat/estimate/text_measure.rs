@@ -3,7 +3,7 @@
 use super::*;
 
 /// Advance of printable ASCII (`0x20..=0x7e`) in the embedded sans at 13 px (measured with
-/// `glyph_width_table` in `view/tests/transcript/estimate.rs`).
+/// `the_glyph_table_matches_the_embedded_font` in `estimate.rs`).
 #[rustfmt::skip]
 pub(super) const ASCII_13: [f32; 95] = [
     3.25, 2.77, 4.50, 6.21, 8.18, 10.43, 8.06, 2.31, 3.56, 3.56, 5.59, 7.25,

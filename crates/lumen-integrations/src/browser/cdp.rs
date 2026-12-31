@@ -716,21 +716,6 @@ impl CdpClient {
             .map(|_| ())
     }
 
-    /// Set imported cookies in the browser profile with `Network.setCookies`.
-    pub fn import_cookies(
-        &mut self,
-        cookies: &[super::cookies::ImportedCookie],
-    ) -> Result<(), IntegrationsError> {
-        if cookies.is_empty() {
-            return Ok(());
-        }
-        self.call(
-            "Network.setCookies",
-            super::cookies::set_cookies_params(cookies),
-        )
-        .map(|_| ())
-    }
-
     /// Clear localStorage/sessionStorage and origin storage for the current page.
     pub fn clear_storage(&mut self) -> Result<(), IntegrationsError> {
         let _ = self.evaluate(

@@ -49,11 +49,7 @@ pub(super) fn keyword_arg<'a>(text: &'a str, keyword: &str) -> Option<&'a str> {
 }
 
 pub(super) fn clamp_boundary(text: &str, index: usize) -> usize {
-    let mut index = index.min(text.len());
-    while index > 0 && !text.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
+    text.floor_char_boundary(index)
 }
 
 /// Split a command argument string into tokens (shell-like, no expansion).

@@ -168,7 +168,6 @@ fn inbox_text_column(
             } else {
                 FontWeight::SemiBold
             },
-            !entry.read,
         ))
         .child(spacer())
         .child(

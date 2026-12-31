@@ -236,27 +236,12 @@ pub(super) fn table_view(
                     row_el = row_el.child(input);
                 } else {
                     // Select / iteration cell: its option list is the overlay.
-                    row_el = row_el.child(cell_value(
-                        state,
-                        project_row,
-                        row_index,
-                        col_idx,
-                        field,
-                        w,
-                        true,
-                    ));
+                    row_el =
+                        row_el.child(cell_value(project_row, row_index, col_idx, field, w, true));
                 }
                 continue;
             }
-            row_el = row_el.child(cell_value(
-                state,
-                project_row,
-                row_index,
-                col_idx,
-                field,
-                w,
-                false,
-            ));
+            row_el = row_el.child(cell_value(project_row, row_index, col_idx, field, w, false));
         }
         let ext_key = k(&format!("projects.row.external.{row_index}"));
         let ext_hover = is_hovered(state, &ext_key);
@@ -336,7 +321,6 @@ pub(super) fn table_view(
 }
 
 pub(super) fn cell_value(
-    _state: &State,
     project_row: &ProjectRow,
     row_index: usize,
     col_idx: usize,
