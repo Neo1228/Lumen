@@ -149,7 +149,7 @@ Deterministic seeded loops and adversarial inputs, with no external property-tes
 | Group | Condition | Tests |
 | --- | --- | --- |
 | Chrome | `LUMEN_CHROME_E2E=1` | `lumen-companion` `phone_page_e2e` (the phone page's approval flow at a 390x844 touch viewport; `LUMEN_BROWSER` names a browser outside the usual places). The `lumen-integrations` browser tests are ignored tests behind the same variable |
-| vim, less, top | All three installed | `lumen-terminal` `tests_programs` on a real PTY |
+| fish, PowerShell | Either installed | `lumen-terminal` `tests_integration`: shell integration on a real PTY |
 | Codex | `codex` on `PATH` | `lumen-provider`: the installed app server still accepts the `untrusted` approval policy |
 
 ## Render smoke

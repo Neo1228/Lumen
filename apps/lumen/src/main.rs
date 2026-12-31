@@ -1,6 +1,6 @@
 //! Lumen desktop application: a native GPU coding-agent workspace with multi-provider sessions, streaming, harness modes, slash commands and local persistence.
 //!
-//! See the [crate layout](../../../docs/architecture/crates.md) and the [architecture overview](../../../docs/architecture/overview.md).
+//! See the [crate layout](../../../docs/architecture/crates.md) and the [architecture overview](../../../docs/architecture/README.md).
 
 #![warn(unreachable_pub)]
 #![warn(unused_qualifications, rust_2018_idioms)]

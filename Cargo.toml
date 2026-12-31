@@ -52,7 +52,7 @@ lossy_float_literal = "warn"
 pathbuf_init_then_push = "warn"
 verbose_file_reads = "warn"
 semicolon_inside_block = "warn"
-# Zero hits when enabled (rust-skills audit, 2026-12-18; docs/refactor/10-rust-skills.md).
+# Zero hits when enabled.
 inefficient_to_string = "warn"
 flat_map_option = "warn"
 unused_async = "warn"
@@ -136,7 +136,7 @@ unicode-width = "0.2"
 unicode-segmentation = "1"
 # Structural search and the repository map (`lumen_editor::structural`): pattern matching with
 # metavariables over tree-sitter trees. Four grammar crates only; each adds parse tables to the
-# binary (see docs/development/dependencies.md).
+# binary.
 ast-grep-core = "0.51"
 tree-sitter-rust = "0.24"
 tree-sitter-typescript = "0.23"
@@ -170,7 +170,7 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
-# Measured on `lumen` (see docs/refactor/05-tooling.md): thin LTO + 1 codegen unit gives a 23% smaller
+# Measured on `lumen`: thin LTO + 1 codegen unit gives a 23% smaller
 # binary (32.8 -> 25.3 MB) for ~+6% cold build time and no change in `status`/`--snap` latency.
 # Fat LTO and `strip` were measured as not worth it; `panic = "abort"` stays off (jobs rely on unwinding).
 [profile.release]
