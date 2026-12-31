@@ -13,6 +13,7 @@
 //! if the user has since moved on; the user's own session is restored afterwards. Continuations
 //! that depend on the workspace ask [`State::task_workspace_is_current`].
 
+use std::any::Any;
 use std::path::{Path, PathBuf};
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -42,6 +43,12 @@ pub(crate) struct TaskOrigin {
 
 type Poll = Box<dyn FnMut() -> TaskPoll>;
 
+/// A task's result with its type erased, so that queueing and polling are compiled once.
+type Output = Box<dyn Any + Send>;
+
+/// What reports a task's result on the UI thread.
+type Report = Box<dyn FnOnce(&mut State, Output)>;
+
 enum Work {
     /// Waiting for a slot; starting it spawns the worker.
     Queued(Box<dyn FnOnce() -> Poll>),
@@ -64,7 +71,24 @@ impl State {
         work: impl FnOnce() -> T + Send + 'static,
         done: impl FnOnce(&mut State, T) + 'static,
     ) {
-        let label = label.into();
+        self.queue_task(
+            label.into(),
+            Box::new(move || Box::new(work()) as Output),
+            Box::new(move |state, output| {
+                // `work` made the value just above, so it is always a `T`.
+                if let Ok(value) = output.downcast() {
+                    done(state, *value);
+                }
+            }),
+        );
+    }
+
+    fn queue_task(
+        &mut self,
+        label: String,
+        work: Box<dyn FnOnce() -> Output + Send>,
+        done: Report,
+    ) {
         self.status = StatusMessage::working(&label);
         let language = self.lang();
         let start = move || -> Poll {
