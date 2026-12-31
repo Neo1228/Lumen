@@ -32,15 +32,10 @@ const ENTRY_COST: usize = 64;
 const POLL: Duration = Duration::from_millis(100);
 /// How long after the agent ended its exit is reported although something holds its output open.
 const EXIT_GRACE: Duration = Duration::from_secs(2);
+/// How long a client that left may keep the session for the lines it sent last.
+const LAST_LINES: Duration = Duration::from_secs(1);
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// What the writer thread does, in the order the client sent it.
-enum Input {
-    Line(Vec<u8>),
-    /// Never drop what was logged so far.
-    Pin,
-}
 
 #[derive(Clone)]
 struct Entry {
@@ -176,6 +171,17 @@ impl Shared {
         drop(log);
         self.changed.notify_all();
     }
+
+    /// Log a line of the client as it arrives: before the agent can answer it, and before the
+    /// next client can ask for the history. It never waits for room: the agent may be waiting
+    /// for this very line.
+    fn log_input(&self, line: &[u8]) {
+        let mut log = lock(&self.log);
+        log.evict(line.len() + ENTRY_COST, self.cap);
+        log.append(LineKind::Client, line);
+        drop(log);
+        self.changed.notify_all();
+    }
 }
 
 /// One agent held for clients.
@@ -185,7 +191,7 @@ pub(super) struct PipeSession {
     shared: Arc<Shared>,
     /// The single-writer lease: set while a client holds the session.
     held: AtomicBool,
-    input: Sender<Input>,
+    input: Sender<Vec<u8>>,
 }
 
 impl PipeSession {
@@ -285,7 +291,7 @@ fn start_threads(
     stdin: ChildStdin,
     stdout: impl Read + Send + 'static,
     stderr: impl Read + Send + 'static,
-    input: Receiver<Input>,
+    input: Receiver<Vec<u8>>,
 ) -> std::io::Result<()> {
     let named = |name: &str| thread::Builder::new().name(name.to_owned());
     let reader = Arc::clone(shared);
@@ -365,26 +371,14 @@ fn read_errors(shared: &Shared, stderr: impl Read) {
     }
 }
 
-fn write_input(shared: &Shared, mut stdin: ChildStdin, input: &Receiver<Input>) {
-    for item in input {
-        match item {
-            Input::Pin => lock(&shared.log).pin(shared.cap),
-            Input::Line(mut line) => {
-                // Logged before the agent can answer it, so the order of the log holds. It
-                // never waits for room: the agent may be waiting for this very line.
-                {
-                    let mut log = lock(&shared.log);
-                    log.evict(line.len() + ENTRY_COST, shared.cap);
-                    log.append(LineKind::Client, &line);
-                }
-                shared.changed.notify_all();
-                let len = line.len();
-                line.push(b'\n');
-                // An agent that ended takes nothing; its exit is reported by the output side.
-                let _ = stdin.write_all(&line).and_then(|()| stdin.flush());
-                shared.queued.fetch_sub(len, Ordering::AcqRel);
-            }
-        }
+/// Write the client's lines to the agent, which may be slow to read them.
+fn write_input(shared: &Shared, mut stdin: ChildStdin, input: &Receiver<Vec<u8>>) {
+    for mut line in input {
+        let len = line.len();
+        line.push(b'\n');
+        // An agent that ended takes nothing; its exit is reported by the output side.
+        let _ = stdin.write_all(&line).and_then(|()| stdin.flush());
+        shared.queued.fetch_sub(len, Ordering::AcqRel);
     }
 }
 
@@ -520,6 +514,12 @@ pub(super) fn serve(hub: &Hub, key: &str, session: &Arc<PipeSession>, mut out: S
     }
     if session.shared.stopped.load(Ordering::Acquire) {
         forget(hub, key, session);
+    } else if matches!(worker, Some(Ok(_))) && !hub.shutdown.load(Ordering::Acquire) {
+        // What the client sent before it left is still being read.
+        let left = Instant::now();
+        while !closed.load(Ordering::Acquire) && left.elapsed() < LAST_LINES {
+            thread::sleep(Duration::from_millis(5));
+        }
     }
     lock(&session.shared.log).detached_since = Instant::now();
     session.held.store(false, Ordering::Release);
@@ -544,11 +544,8 @@ fn read_client(session: &PipeSession, mut stream: Stream, closed: &AtomicBool) {
                     if shared.queued.fetch_add(len, Ordering::AcqRel) + len > MAX_QUEUED_INPUT {
                         break 'frames;
                     }
-                    if session
-                        .input
-                        .send(Input::Line(std::mem::take(&mut line)))
-                        .is_err()
-                    {
+                    shared.log_input(&line);
+                    if session.input.send(std::mem::take(&mut line)).is_err() {
                         break 'frames;
                     }
                 }
@@ -557,9 +554,7 @@ fn read_client(session: &PipeSession, mut stream: Stream, closed: &AtomicBool) {
                 }
             }
             Ok(Frame::Json(body)) => match serde_json::from_slice::<Request>(&body) {
-                Ok(Request::PipePin) => {
-                    let _ = session.input.send(Input::Pin);
-                }
+                Ok(Request::PipePin) => lock(&shared.log).pin(shared.cap),
                 Ok(Request::PipeNote { note }) if note.len() <= MAX_NOTE => {
                     lock(&shared.log).note = Some(note);
                 }
