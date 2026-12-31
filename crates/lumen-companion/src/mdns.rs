@@ -226,7 +226,8 @@ impl Advertiser {
     /// Stop advertising now (the `Drop` impl calls this too).
     pub fn stop(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) {
-            let _ = self.child.kill();
+            // With what it started, when the tool is a wrapper script.
+            lumen_common::proc::end_with_descendants(&mut self.child);
         }
         let _ = self.child.wait();
     }
@@ -268,5 +269,33 @@ mod tests {
         assert_eq!(record.args(MdnsTool::AvahiPublish)[0], "Lumen");
         record.path = "/pair".to_owned();
         assert!(record.txt()[0].starts_with("path=/pair"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stopping_ends_what_a_wrapper_script_started() {
+        use lumen_common::testutil::{is_pid_alive, temp_dir, wait_for, write_script};
+        let dir = temp_dir("mdns-wrapper");
+        let tool = dir.join("dns-sd");
+        let pid_file = dir.join("pid");
+        write_script(
+            &tool,
+            &format!(
+                "#!/bin/sh\nsleep 600 &\necho $! > '{}'\nwait\n",
+                pid_file.display()
+            ),
+        );
+        let record = ServiceRecord::companion(7341, "http", None);
+        let mut advertiser = Advertiser::spawn_with(&tool, MdnsTool::DnsSd, record).expect("spawn");
+        let mut pid = None;
+        wait_for("the tool's child", || {
+            let text = std::fs::read_to_string(&pid_file).unwrap_or_default();
+            pid = text
+                .strip_suffix('\n')
+                .and_then(|line| line.parse::<u32>().ok());
+            pid.is_some()
+        });
+        advertiser.stop();
+        wait_for("the child to end", || !pid.is_some_and(is_pid_alive));
     }
 }
