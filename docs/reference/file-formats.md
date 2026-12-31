@@ -491,6 +491,8 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 `workspace-trust.json` stores grants keyed by `<kind>:<canonical workspace path>` with file hashes. `plugin-state.json` stores per-plugin `{ "trusted", "enabled", "manifest_hash" }`.
 
+This is format 1. Format 2 (`"manifestVersion": 2`) is described by `docs/schemas/plugins/lumen-plugin.v2.schema.json`. Its `contributes.hooks` holds up to 8 entries `{ "event", "onError" }`; `onError` is `"pass"` (the default) or `"deny"`, and `"deny"` is accepted only on `on_pre_tool_use` ([meaning](../guide/plugins.md#hooks)). `plugin-consent.json` (mode `0600`) stores what you allowed per format-2 plugin: `content_hash`, `fingerprint` of the capabilities, `granted`, `at`, and for a plugin that may stop tool calls `stops_tool_calls` with its `on_error` and, for a repository plugin, `repo`.
+
 ## `agent_sessions.json` and `acp_agents.json`
 
 `agent_sessions.json` (mode `0600`) maps `<chat session id>|<provider>` to `{"id", "history_len", "updated", "cost"}`: the external agent's own session or thread id, the length of the chat history after the turn that produced it, and the cumulative session cost (USD) the agent had reported then (ACP agents count the whole session, so the next turn charges only the difference). The id is reused only while the history length still matches; the file keeps the 512 most recently used entries.

@@ -73,19 +73,39 @@ pub fn problems(cwd: &Path, data_dir: &Path) -> Vec<(String, String)> {
     scan(cwd, data_dir).1
 }
 
-fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
+/// The plugins found, and the folders skipped with the reason.
+type Scan = (Vec<Plugin>, Vec<(String, String)>);
+
+fn scan(cwd: &Path, data_dir: &Path) -> Scan {
+    let bases = [
+        (lumen_core::paths::workspace_file(cwd, PLUGINS_DIR), "repo"),
+        (data_dir.join(PLUGINS_DIR), "local"),
+    ];
+    scan_in(&bases, cwd, data_dir, true)
+}
+
+/// Only the plugins of the data folder: a repository plugin of the same id does not hide one.
+pub(crate) fn plugins_of_data_dir(data_dir: &Path) -> Scan {
+    let bases = [(data_dir.join(PLUGINS_DIR), "local")];
+    scan_in(&bases, data_dir, data_dir, true)
+}
+
+/// Only the plugins of the repository `repo`.
+pub(crate) fn plugins_of_repo(repo: &Path, data_dir: &Path) -> Scan {
+    let bases = [(lumen_core::paths::workspace_file(repo, PLUGINS_DIR), "repo")];
+    scan_in(&bases, repo, data_dir, false)
+}
+
+/// Load the plugins of `bases`, the first of an id winning, and with `dev` the development folders.
+fn scan_in(bases: &[(PathBuf, &str)], cwd: &Path, data_dir: &Path, dev: bool) -> Scan {
     let state = load_state(data_dir);
     let consents = v2::consent::load(data_dir);
     let locks = v2::lock::load(data_dir);
     let mut found: BTreeMap<String, Plugin> = BTreeMap::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
     let scope = lumen_common::paths::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
-    let bases = [
-        (lumen_core::paths::workspace_file(cwd, PLUGINS_DIR), "repo"),
-        (data_dir.join(PLUGINS_DIR), "local"),
-    ];
     for (base, source) in bases {
-        let Ok(entries) = fs::read_dir(&base) else {
+        let Ok(entries) = fs::read_dir(base) else {
             continue;
         };
         let mut dirs: Vec<PathBuf> = entries
@@ -147,7 +167,12 @@ fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
         }
     }
     // Development plugin folders saved by the user, loaded directly from their manifest.
-    for dir in load_dev_paths(data_dir) {
+    let dev_paths = if dev {
+        load_dev_paths(data_dir)
+    } else {
+        Vec::new()
+    };
+    for dir in dev_paths {
         if found.len() >= MAX_PLUGINS {
             break;
         }

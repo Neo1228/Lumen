@@ -174,6 +174,7 @@ impl State {
                 sensitive: row.sensitive,
                 granted: row.granted,
             })
+            .chain(gate_detail(v2))
             .collect();
         let settings = self
             .plugin_settings(id)
@@ -291,12 +292,16 @@ impl State {
         let name = v2.manifest.name.clone();
         // The title names the plugin; the body starts with how it runs.
         let mut body = profile_line(summary.profile);
-        if summary.capabilities.is_empty() {
+        let gate = gate_row(&v2.manifest);
+        if summary.capabilities.is_empty() && gate.is_none() {
             body.push_str("\n\n");
             body.push_str(&tr("plugins.consent.no_permissions"));
         } else {
             body.push_str("\n\n");
             body.push_str(&tr("plugins.consent.permissions"));
+            if let Some((title, desc)) = &gate {
+                body.push_str(&format!("\n! {title}: {desc}"));
+            }
             for row in &summary.capabilities {
                 let scope = if row.scope.is_empty() {
                     String::new()
@@ -359,15 +364,12 @@ impl State {
         let Some(plugin) = self.ext.plugins.iter().find(|plugin| plugin.id == id) else {
             return;
         };
-        let Some(v2) = plugin.v2.clone() else {
-            return;
-        };
-        let hash = plugin.manifest_hash.clone();
+        let plugin = plugin.clone();
         let id = id.to_owned();
-        let shown = v2.manifest.name.clone();
+        let shown = plugin.manifest.name.clone();
         self.change_plugins(
             lumen_i18n::tr_with("korean.msg.plugin_consent", &[("id", &id)]),
-            move |dir| consent::grant(dir, &v2.manifest, &hash, None),
+            move |dir| consent::grant_plugin(dir, &plugin),
             move |_| format!("Allowed {shown}"),
         );
     }

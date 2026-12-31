@@ -354,9 +354,10 @@ impl State {
             "trust" => Box::new(move |dir| {
                 lumen_workspace::plugins::set_trusted(dir, &work_id, true, &hash)
             }),
-            "untrust" => {
-                Box::new(move |dir| lumen_workspace::plugins::set_trusted(dir, &work_id, false, ""))
-            }
+            "untrust" => Box::new(move |dir| {
+                lumen_workspace::plugins::set_trusted(dir, &work_id, false, "")?;
+                lumen_workspace::plugins::v2::consent::revoke(dir, &work_id)
+            }),
             "enable" | "on" => {
                 Box::new(move |dir| lumen_workspace::plugins::set_enabled(dir, &work_id, true))
             }

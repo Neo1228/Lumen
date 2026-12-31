@@ -87,7 +87,7 @@ Create `.lumen/hooks.json` in the workspace. Both forms are accepted:
 
 ## Gate hooks
 
-The last three events are policy, not notifications. They run under the same trust as every other hook, and they fail closed.
+The last three events are policy, not notifications. They run under the same trust as every other hook, and they fail closed. Of these, a format-2 plugin can take `on_pre_tool_use`, and only to refuse a call: see [Plugins](plugins.md#hooks).
 
 ```json
 {
@@ -133,7 +133,7 @@ A linked worktree without trust of its own takes over the main checkout's `on_pr
 
 ### Protected files
 
-A tool call may not change these on its own: the hook and MCP files (`.lumen/hooks.json`, `.lumen/mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`), the workspace scripts the gate commands run, and the data directory's `approval-rules.json`, `workspace-trust.json`, `content-pins.json`, `hook-gates.json` and its copy `hook-gates.backup.json`. When both gate memory files are damaged, every folder stays refused until you delete them and trust your hook files again. An "always allow" that Claude Code saves in the project settings at your request is not asked about a second time. When a call changes one, Lumen asks you whether to keep the change, in every mode. Without your approval the file is put back and the replaced content is kept in `<data dir>/reverted/`, with a secret you typed for the turn masked. A process a command leaves running outside its process group is not watched.
+A tool call may not change these on its own: the hook and MCP files (`.lumen/hooks.json`, `.lumen/mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`), the workspace scripts the gate commands run, and the data directory's `approval-rules.json`, `workspace-trust.json`, `content-pins.json`, `plugin-consent.json`, `plugin-state.json`, `hook-gates.json` and its copy `hook-gates.backup.json`. When both gate memory files are damaged, every folder stays refused until you delete them and trust your hook files again. An "always allow" that Claude Code saves in the project settings at your request is not asked about a second time. When a call changes one, Lumen asks you whether to keep the change, in every mode. Without your approval the file is put back and the replaced content is kept in `<data dir>/reverted/`, with a secret you typed for the turn masked. A process a command leaves running outside its process group is not watched.
 
 For a file edit, only the files the edit names are looked at. A command, a tool server or an agent CLI turn can write anything, so every protected file that changed while it ran is put to you, including one you changed yourself in another program meanwhile: allow it then. A save in Lumen's editor is never counted, and a file that changes again while the question is open is left as it is.
 

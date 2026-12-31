@@ -6,17 +6,12 @@ use super::fields::{
     Obj, Res, display, field, index, object, only_keys, opt_array, opt_bool, opt_enum, opt_f64,
     opt_path, opt_str, req_ident, req_path, req_str, str_list,
 };
+use super::hooks::hook;
+pub use super::hooks::{Hook, OnError};
 use super::ui_tree::{UiNode, parse_tree};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) const HOOK_EVENTS: [&str; 5] = [
-    "on_agent_complete",
-    "on_turn_complete",
-    "on_git_output",
-    "on_worktree_checkpoint",
-    "on_worktree_created",
-];
 pub(crate) const PUSH_EVENTS: [&str; 4] = [
     "workspace.changed",
     "agent.status.changed",
@@ -234,12 +229,6 @@ pub struct ContextMenu {
     pub title: String,
     pub target: String,
     pub command: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hook {
-    pub event: String,
-    pub deny_on_error: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -905,16 +894,6 @@ fn context_menu(obj: &Obj, at: &str) -> Res<ContextMenu> {
     })
 }
 
-fn hook(obj: &Obj, at: &str) -> Res<Hook> {
-    only_keys(obj, &["event", "onError"], at)?;
-    let event = opt_enum(obj, "event", at, &HOOK_EVENTS)?
-        .ok_or_else(|| format!("{}: required", field(at, "event")))?;
-    Ok(Hook {
-        event,
-        deny_on_error: opt_enum(obj, "onError", at, &["pass", "deny"])?.as_deref() == Some("deny"),
-    })
-}
-
 fn events(obj: &Obj) -> Res<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
     for (i, item) in opt_array(obj, "events", "contributes", limit("events"))?
@@ -982,7 +961,7 @@ mod tests {
             "skills": [{"id": "sk", "title": "Skill", "path": "skills/a.md"}],
             "contextMenus": [{"id": "cm", "title": "Do", "target": "file", "command": "say"}],
             "languagePacks": [{"locale": "pt-BR", "path": "l/pt.json", "displayName": "Portugues"}],
-            "hooks": [{"event": "on_turn_complete", "onError": "deny"}],
+            "hooks": [{"event": "on_pre_tool_use", "onError": "deny"}, {"event": "on_turn_complete", "onError": "pass"}],
             "events": [{"on": "workspace.changed"}],
             "taskSources": []
         }));
@@ -991,7 +970,8 @@ mod tests {
         assert!(c.counts().iter().all(|(_, n)| *n > 0), "{:?}", c.counts());
         assert_eq!(c.commands[0].slash.as_deref(), Some("say"));
         assert_eq!(c.keybindings[0].key, "mod+shift+k");
-        assert!(c.hooks[0].deny_on_error);
+        assert_eq!(c.hooks[0].on_error, OnError::Deny);
+        assert_eq!(c.hooks[1].on_error, OnError::Pass);
     }
 
     #[test]
@@ -1028,6 +1008,18 @@ mod tests {
             (
                 json!({"themes": [{"id": "a", "title": "A", "path": "themes/CON.json"}]}),
                 "relative path",
+            ),
+            (
+                json!({"hooks": [{"event": "on_pre_tool_use", "onError": "refuse"}]}),
+                "contributes.hooks[0].onError: \"refuse\" is not one of: pass, deny",
+            ),
+            (
+                json!({"hooks": [{"event": "on_pre_tool_use", "onError": true}]}),
+                "contributes.hooks[0].onError",
+            ),
+            (
+                json!({"hooks": [{"event": "on_git_output", "onError": "deny"}]}),
+                "announces something that already happened",
             ),
             (json!({"hooks": [{"event": "on_nothing"}]}), "not one of"),
             (

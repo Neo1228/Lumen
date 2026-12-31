@@ -324,9 +324,20 @@
         "hooks": {
           "items": {
             "additionalProperties": false,
+            "if": {
+              "properties": {
+                "onError": {
+                  "const": "deny"
+                }
+              },
+              "required": [
+                "onError"
+              ]
+            },
             "properties": {
               "event": {
                 "enum": [
+                  "on_pre_tool_use",
                   "on_agent_complete",
                   "on_turn_complete",
                   "on_git_output",
@@ -335,6 +346,7 @@
                 ]
               },
               "onError": {
+                "description": "What happens to the tool call when on_pre_tool_use gets no usable answer; pass when absent",
                 "enum": [
                   "pass",
                   "deny"
@@ -344,6 +356,13 @@
             "required": [
               "event"
             ],
+            "then": {
+              "properties": {
+                "event": {
+                  "const": "on_pre_tool_use"
+                }
+              }
+            },
             "type": "object"
           },
           "maxItems": 8,

@@ -30,6 +30,7 @@
 - `.lumen/plugins/<name>/lumen-plugin.json` or `<data dir>/plugins/<name>/`.
 - Fingerprint: manifest SHA-256 plus the rest of the plugin directory, plus the repository path for repository plugins.
 - Trust and enabling are separate. Only active plugins contribute command aliases, hooks, and MCP servers.
+- The consent for a format-2 plugin that declares `on_pre_tool_use` names that ability. While it stands, a plugin that changed or disappeared gives no answer, so its `onError` decides; a repository plugin of the same id does not hide it.
 - Manage with `/plugin trust|enable|disable|reload`.
 
 ## Tool approval

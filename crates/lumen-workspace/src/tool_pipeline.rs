@@ -5,15 +5,19 @@
 //! [`Pipeline::watch`] right before it does, hands the finished call to [`Pipeline::settle`] and,
 //! when the agent wants to end its turn, asks [`Pipeline::finish_turn`].
 
-use lumen_common::paths::lexical_normalize;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use lumen_common::admin_policy;
 use serde_json::Value;
 
-use crate::hook_gate::{GateCall, HookGate, StopFailure, Verdict, main_checkout};
+use crate::hook_gate::plugins::{self, PluginGate};
+use crate::hook_gate::{GateCall, HookGate, PRE_TOOL_EVENT, StopFailure, Verdict, main_checkout};
+
+mod shown_paths;
+pub use shown_paths::shown_paths;
 
 /// Most follow-ups a turn gets for post-tool reports alone, so a check that always fails does not
 /// keep an agent busy for ever.
@@ -28,6 +32,8 @@ pub struct GateSet {
     gates: Vec<(PathBuf, HookGate)>,
     /// Folders whose gates judge every call, wherever it writes.
     everywhere: Vec<PathBuf>,
+    /// The plugins asked after the gates; they can only refuse.
+    pub(crate) plugins: Vec<PluginGate>,
 }
 
 impl GateSet {
@@ -51,6 +57,7 @@ impl GateSet {
             }
             set.roots.push(folder);
         }
+        set.plugins = plugins::load(data_dir, &set.roots);
         set
     }
 
@@ -122,28 +129,74 @@ impl GateSet {
         root: &'a Path,
         targets: &'a [PathBuf],
     ) -> impl Iterator<Item = (&'a Path, &'a HookGate)> {
-        let primary = self.roots.first();
-        self.iter().filter(move |(folder, _)| {
-            *folder == root
-                || primary.is_some_and(|primary| primary == folder)
-                || self.everywhere.iter().any(|known| known == folder)
-                || targets.iter().any(|target| target.starts_with(folder))
-        })
+        self.iter()
+            .filter(move |(folder, _)| self.judges(folder, root, targets))
+    }
+
+    /// Whether the rules of `folder` judge a call working in `root` on the files `targets`.
+    fn judges(&self, folder: &Path, root: &Path, targets: &[PathBuf]) -> bool {
+        folder == root
+            || self.roots.first().is_some_and(|primary| primary == folder)
+            || self.everywhere.iter().any(|known| known == folder)
+            || targets.iter().any(|target| target.starts_with(folder))
+    }
+
+    /// Why a plugin keeps a call from running; asked once nothing else refused it. `views` holds
+    /// the argument objects of the call, for a plugin of a folder also those relative to it.
+    fn refused_by_plugin(
+        &self,
+        call: GateCall<'_>,
+        root: &Path,
+        targets: &[PathBuf],
+        views: impl Fn(Option<&Path>) -> Vec<Value>,
+        cancel: &AtomicBool,
+    ) -> Option<String> {
+        self.plugins
+            .iter()
+            .filter(|plugin| {
+                let folder = plugin.folder.as_deref();
+                folder.is_none_or(|folder| self.judges(folder, root, targets))
+            })
+            .find_map(|plugin| {
+                views(plugin.folder.as_deref())
+                    .iter()
+                    .find_map(|arguments| {
+                        plugin.refuses(GateCall { arguments, ..call }, root, cancel)
+                    })
+            })
+    }
+
+    /// Whether `event` has anything to run or refuse.
+    #[must_use]
+    pub fn has(&self, event: &str) -> bool {
+        self.gates.iter().any(|(_, gate)| gate.has(event))
+            || (event == PRE_TOOL_EVENT && !self.plugins.is_empty())
+    }
+
+    /// The longest `event` may take, for hosts that need to say how long they will wait.
+    #[must_use]
+    pub fn timeout_of(&self, event: &str) -> Duration {
+        let gates: Duration = self.iter().map(|(_, gate)| gate.timeout_of(event)).sum();
+        if event == PRE_TOOL_EVENT {
+            gates + self.plugins.iter().map(PluginGate::limit).sum::<Duration>()
+        } else {
+            gates
+        }
     }
 
     /// Whether there is nothing to run.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.gates.is_empty()
+        self.gates.is_empty() && self.plugins.is_empty()
     }
 
     /// Whether calls have to be screened one by one before they run.
     #[must_use]
     pub fn screens_calls(&self) -> bool {
-        self.gates.iter().any(|(_, gate)| gate.screens_calls())
+        !self.plugins.is_empty() || self.gates.iter().any(|(_, gate)| gate.screens_calls())
     }
 
-    /// Deny wins over ask, ask over allow.
+    /// Deny wins over ask, ask over allow. The plugins are asked last.
     #[must_use]
     pub fn before(&self, call: GateCall<'_>, root: &Path, cancel: &AtomicBool) -> Verdict {
         let mut ask = None;
@@ -156,6 +209,10 @@ impl GateSet {
                 }
                 deny @ Verdict::Deny(_) => return deny,
             }
+        }
+        let views = |_: Option<&Path>| vec![call.arguments.clone()];
+        if let Some(reason) = self.refused_by_plugin(call, root, &[], views, cancel) {
+            return Verdict::Deny(reason);
         }
         ask.map_or(Verdict::Allow, Verdict::Ask)
     }
@@ -184,118 +241,6 @@ impl GateSet {
         self.gates
             .iter()
             .find_map(|(folder, gate)| gate.stop(agent, subagent, folder, cancel))
-    }
-}
-
-/// `path` as a gate rule reads it: links, `..`, letter case and Windows' verbatim prefix resolved
-/// as far as the path exists, then relative to `root` with `/` separators when inside it. A path
-/// whose `..` follows a link leads to two places, and both are returned.
-#[must_use]
-pub fn shown_paths(root: &Path, path: &str) -> Vec<String> {
-    let root = lumen_common::paths::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let written = root.join(path);
-    let lexical = lexical_normalize(&written);
-    let shown = |full: PathBuf| {
-        let full = plain(&full);
-        full.strip_prefix(plain(&root))
-            .unwrap_or(&full)
-            .to_string_lossy()
-            .replace('\\', "/")
-    };
-    let mut paths = vec![shown(on_disk(&lexical))];
-    // A write through a link whose target is missing creates that target.
-    if let Some(target) = through_broken_links(&lexical) {
-        let followed = shown(on_disk(&target));
-        if !paths.contains(&followed) {
-            paths.push(followed);
-        }
-    }
-    // The file tools resolve `..` as written; the system resolves it after following links.
-    if written
-        .components()
-        .any(|part| part == Component::ParentDir)
-        && let (Some(folder), Some(name)) = (written.parent(), written.file_name())
-        && let Ok(folder) = lumen_common::paths::canonicalize(folder)
-    {
-        let followed = shown(folder.join(name));
-        if !paths.contains(&followed) {
-            paths.push(followed);
-        }
-    }
-    paths
-}
-
-/// `path` without Windows' verbatim disk prefix, which only some spellings of a path keep.
-fn plain(path: &Path) -> PathBuf {
-    if cfg!(windows) {
-        let text = path.to_string_lossy();
-        if let Some(rest) = text.strip_prefix(r"\\?\")
-            && rest.as_bytes().get(1) == Some(&b':')
-        {
-            return PathBuf::from(rest);
-        }
-    }
-    path.to_path_buf()
-}
-
-/// `name` as Windows creates it: trailing dots and spaces are dropped.
-fn windows_name(name: &str) -> &str {
-    let trimmed = name.trim_end_matches(['.', ' ']);
-    if trimmed.is_empty() { name } else { trimmed }
-}
-
-/// Where `path` leads through links whose target does not exist; `None` without such a link.
-fn through_broken_links(path: &Path) -> Option<PathBuf> {
-    let mut current = path.to_path_buf();
-    let mut followed = false;
-    // As many hops as the system follows; a loop fails the write itself.
-    for _ in 0..16 {
-        let mut probe = PathBuf::new();
-        let mut rest = current.components();
-        let mut next = None;
-        while let Some(component) = rest.next() {
-            probe.push(component);
-            let broken = std::fs::symlink_metadata(&probe).is_ok_and(|meta| meta.is_symlink())
-                && std::fs::metadata(&probe).is_err();
-            if broken {
-                let mut target = probe.parent()?.join(std::fs::read_link(&probe).ok()?);
-                if rest.clone().next().is_some() {
-                    target.push(rest.as_path());
-                }
-                next = Some(lexical_normalize(&target));
-                break;
-            }
-        }
-        match next {
-            Some(next) => current = next,
-            None => break,
-        }
-        followed = true;
-    }
-    followed.then_some(current)
-}
-
-/// `path` with its existing part spelled as the file system spells it.
-fn on_disk(path: &Path) -> PathBuf {
-    let mut missing: Vec<std::ffi::OsString> = Vec::new();
-    let mut probe = path.to_path_buf();
-    loop {
-        if let Ok(mut real) = lumen_common::paths::canonicalize(&probe) {
-            for name in missing.iter().rev() {
-                match name.to_str() {
-                    Some(text) if cfg!(windows) => real.push(windows_name(text)),
-                    _ => real.push(name),
-                }
-            }
-            return real;
-        }
-        let Some(name) = probe.file_name().map(std::ffi::OsStr::to_os_string) else {
-            return path.to_path_buf();
-        };
-        missing.push(name);
-        if !probe.pop() {
-            return path.to_path_buf();
-        }
     }
 }
 
@@ -617,7 +562,8 @@ impl Pipeline {
         admin_policy::current().check_tool(name, command).err()
     }
 
-    /// Whether `call` may run. The administrator's policy is asked first, then the gate hooks.
+    /// Whether `call` may run. The administrator's policy is asked first, then the gate hooks, then
+    /// the plugins, which can only refuse.
     #[must_use]
     pub fn admit(&self, call: &ToolCall<'_>) -> Verdict {
         if self.cancel.load(Ordering::SeqCst) {
@@ -650,6 +596,23 @@ impl Pipeline {
                     Verdict::Deny(reason) => return Verdict::Deny(self.scrubbed(reason)),
                 }
             }
+        }
+        let asked = GateCall {
+            tool: call.name,
+            arguments: call.args,
+            agent: call.agent,
+            subagent: call.subagent,
+        };
+        let shown = |folder: Option<&Path>| {
+            let own = folder.map(|folder| Self::views_within(call, folder, &targets));
+            let own = own.unwrap_or_default();
+            views.iter().cloned().chain(own).collect()
+        };
+        let refusal = self
+            .gates
+            .refused_by_plugin(asked, call.root, &targets, shown, &self.cancel);
+        if let Some(reason) = refusal {
+            return Verdict::Deny(self.scrubbed(reason));
         }
         ask.map_or(Verdict::Allow, |reason| Verdict::Ask(self.scrubbed(reason)))
     }
@@ -880,7 +843,7 @@ mod tests {
         let started = root.join("started");
         let stop = std::thread::spawn(move || {
             while !started.exists() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
+                std::thread::sleep(Duration::from_millis(5));
             }
             cancel.store(true, Ordering::SeqCst);
         });
@@ -1023,9 +986,9 @@ mod tests {
 
     #[test]
     fn windows_drops_trailing_dots_and_spaces() {
-        assert_eq!(windows_name("key."), "key");
-        assert_eq!(windows_name("key . "), "key");
-        assert_eq!(windows_name(".."), "..");
+        assert_eq!(shown_paths::windows_name("key."), "key");
+        assert_eq!(shown_paths::windows_name("key . "), "key");
+        assert_eq!(shown_paths::windows_name(".."), "..");
     }
 
     #[cfg(windows)]
@@ -1033,7 +996,7 @@ mod tests {
     fn names_that_need_the_verbatim_form_stay_relative() {
         let root = TestDir::with_prefix("lumen-pipeline", "verbatim").canonical();
         std::fs::create_dir_all(root.join("dir")).expect("mkdir");
-        let verbatim = format!(r"\\?\{}\dir\CON", plain(&root).display());
+        let verbatim = format!(r"\\?\{}\dir\CON", shown_paths::plain(&root).display());
         std::fs::write(&verbatim, "x").expect("write");
         assert_eq!(shown_paths(&root, "dir/CON"), ["dir/CON"]);
         assert_eq!(shown_paths(&root, "dir/new."), ["dir/new"]);

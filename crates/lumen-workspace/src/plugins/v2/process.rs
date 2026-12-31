@@ -19,7 +19,7 @@ use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_WORKERS: usize = 8;
 const LOG_LINES: usize = 200;
@@ -31,6 +31,8 @@ pub(super) const STOP_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long a plugin may leave its input pipe full before it is closed.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How often a waiting request looks whether it was cancelled.
+const CANCEL_POLL: Duration = Duration::from_millis(50);
 /// Variables a plugin process inherits.
 const PASS_ENV: [&str; 6] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot"];
 
@@ -138,6 +140,15 @@ pub fn log_path(data_dir: &std::path::Path, id: &str) -> PathBuf {
 impl PluginProcess {
     /// Start the child, wait for its `initialize` answer (at most [`INIT_TIMEOUT`]).
     pub fn start(spec: &SpawnSpec, ctx: Arc<HostContext>) -> Result<Self, String> {
+        Self::start_unless(spec, ctx, &AtomicBool::new(false))
+    }
+
+    /// [`Self::start`], given up at once when `cancel` is set.
+    pub(super) fn start_unless(
+        spec: &SpawnSpec,
+        ctx: Arc<HostContext>,
+        cancel: &AtomicBool,
+    ) -> Result<Self, String> {
         let plan = super::sandbox::plan_for(
             &ctx.granted,
             &ctx.plugin_dir,
@@ -225,7 +236,7 @@ impl PluginProcess {
             "granted": ctx.granted.iter().map(|c| c.kind.name()).collect::<Vec<_>>(),
             "hasWorkspace": ctx.workspace.is_some(),
         });
-        match process.request("initialize", &init, spec.init_timeout) {
+        match process.request_unless("initialize", &init, spec.init_timeout, cancel) {
             Ok(_) => Ok(process),
             Err(err) => {
                 process.kill();
@@ -258,6 +269,17 @@ impl PluginProcess {
         params: &Value,
         timeout: Duration,
     ) -> Result<Value, RpcError> {
+        self.request_unless(method, params, timeout, &AtomicBool::new(false))
+    }
+
+    /// [`Self::request`], given up at once when `cancel` is set.
+    pub(super) fn request_unless(
+        &self,
+        method: &str,
+        params: &Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, RpcError> {
         let fail = |message: String| RpcError {
             code: -32000,
             message,
@@ -279,7 +301,21 @@ impl PluginProcess {
                 .remove(&id);
             return Err(fail(err));
         }
-        let answer = rx.recv_timeout(timeout);
+        let until = Instant::now() + timeout;
+        let answer = loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left.min(CANCEL_POLL)) {
+                // It ended between the look above and the question: nobody will answer.
+                Err(mpsc::RecvTimeoutError::Timeout) if !self.is_alive() => {
+                    break rx
+                        .try_recv()
+                        .map_err(|_ended| mpsc::RecvTimeoutError::Disconnected);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if left > CANCEL_POLL && !cancel.load(Ordering::SeqCst) => {}
+                answer => break answer,
+            }
+        };
         self.pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -309,7 +345,7 @@ impl PluginProcess {
             .collect()
     }
 
-    fn kill(&self) {
+    pub(super) fn kill(&self) {
         self.alive.store(false, Ordering::SeqCst);
         let mut child = self
             .child

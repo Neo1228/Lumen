@@ -22,6 +22,7 @@ use std::path::PathBuf;
 pub use discover::{discover, load_dev_paths, problems};
 pub use resolve::{hook_commands, mcp_servers, resolve_alias};
 pub use summary::summary;
+pub(crate) use trust::is_enabled;
 pub use trust::{set_enabled, set_trusted};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

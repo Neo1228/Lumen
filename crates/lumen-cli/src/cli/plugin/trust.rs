@@ -8,14 +8,14 @@ pub(super) fn trust_plugin(parsed: &spec::Parsed, data: &Path) -> Result<i32, Cl
     let found = plugins::discover(&cwd()?, data);
     let plugin = find(&found, &id)?;
     match &plugin.v2 {
-        Some(v2) => {
+        Some(_) => {
             if !parsed.has("--yes") {
                 print!("{}", inspect_text(plugin));
                 return Err(CliError::approval_required(
                     "this plugin asks for the capabilities listed above; run again with --yes to consent",
                 ));
             }
-            consent::grant(data, &v2.manifest, &plugin.manifest_hash, None).map_err(io_err)?;
+            consent::grant_plugin(data, plugin).map_err(io_err)?;
         }
         None => plugins::set_trusted(data, &id, true, &plugin.manifest_hash).map_err(io_err)?,
     }

@@ -21,6 +21,9 @@ mod load;
 mod matcher;
 mod parse;
 mod pinned;
+#[cfg(all(test, unix))]
+mod plugin_tests;
+pub(crate) mod plugins;
 mod run;
 mod store;
 #[cfg(all(test, unix))]
@@ -30,6 +33,7 @@ pub use checkout::main_checkout;
 use parse::Gate;
 pub(crate) use parse::declares_gates;
 pub use parse::unsandboxed;
+pub use plugins::{Unanswered, take_unanswered};
 pub(crate) use store::remember;
 pub use store::{GATE_STORE, GATE_STORE_BACKUP};
 

@@ -32,6 +32,30 @@ Network hosts are not filtered inside the sandbox: the child gets no socket, and
 
 Terminal profiles and agent entries are different: when you pick one, Lumen starts that program as you, in a normal terminal. The consent dialog warns about them.
 
+### Hooks
+
+A `command` plugin names the events it wants under `contributes.hooks`:
+
+```json
+{ "hooks": [{ "event": "on_pre_tool_use", "onError": "deny" }, { "event": "on_turn_complete" }] }
+```
+
+`on_turn_complete`, `on_agent_complete`, `on_git_output`, `on_worktree_checkpoint` and `on_worktree_created` are notices: the plugin gets a `hook` notification with `{event, payload}` after the fact and answers nothing.
+
+`on_pre_tool_use` lets the plugin stop tool calls. Before an agent's call runs, the plugin gets a `hook` request with the same `payload` as a [gate hook](extensions.md#gate-hooks) (`tool`, `arguments`, `cwd`, `agent`, `subagent`) and answers one of:
+
+```json
+{ "decision": "pass" }
+{ "decision": "refuse", "reason": "No deploys on Friday" }
+```
+
+- It is asked last, after the administrator policy and the gates in `.lumen/hooks.json`, and only when those did not refuse. `pass` allows nothing by itself: approval, sandbox and every other rule still apply. A plugin cannot change a call.
+- The agent and you see a refusal where a gate hook's refusal shows, with the plugin and its reason. The [same agents](extensions.md#which-agents-the-gates-reach) are reached.
+- `onError` says what happens without a usable answer: the plugin cannot start, crashes, takes longer than 30 seconds (its start included) or answers something else, or the call is larger than 1 MiB. `"deny"` refuses the call. `"pass"`, the default, lets it go on and the status line says so. The notices have nothing to refuse, so a manifest with `"deny"` on one of them is not accepted, nor is any other value.
+- The consent dialog lists **Stop tool calls** and says that the plugin sees every call with its arguments. A plugin you allowed before it declared the hook asks again.
+- Once allowed, a plugin that changed, was deleted or cannot be read counts as giving no answer. Allow it again, turn it off, or end its say with `/plugins untrust <id>`. Safe mode turns plugins off, this ability included.
+- The plugin that judges is a copy of its own, in the same sandbox and with the same permissions, from the first call of a turn to its end. Host methods that need the app (panels, terminals, notifications) fail there; storage, files and `net.fetch` work. A plugin of a repository judges only turns that work in that repository or a linked worktree of it.
+
 ## Install, update, remove
 
 `lumen plugin install <git URL | folder | .zip>` stages, validates and moves the plugin into `<data>/plugins/<id>`, records provenance in `plugins.lock.json`, and never grants consent. `lumen plugin update [--check]` compares with the origin; an update needs consent again.

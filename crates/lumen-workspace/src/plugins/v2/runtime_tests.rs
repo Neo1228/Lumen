@@ -37,16 +37,10 @@ fn command_manifest(id: &str) -> serde_json::Value {
 }
 
 fn grant_all(data: &Path, plugins: &[Plugin], id: &str) {
-    let plugin = plugins.iter().find(|p| p.id == id);
-    let Some(Plugin {
-        v2: Some(v2),
-        manifest_hash,
-        ..
-    }) = plugin
-    else {
+    let Some(plugin) = plugins.iter().find(|p| p.id == id) else {
         panic!("plugin {id} not found: {plugins:?}");
     };
-    assert!(consent::grant(data, &v2.manifest, manifest_hash, None).is_ok());
+    assert_eq!(consent::grant_plugin(data, plugin), Ok(()));
 }
 
 #[test]

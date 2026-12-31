@@ -14,6 +14,7 @@ use crate::plugins::Plugin;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,7 +24,7 @@ type SpecHook = Box<dyn Fn(SpawnSpec) -> SpawnSpec>;
 #[cfg(test)]
 thread_local! {
     /// Lets a test replace the program a plugin starts (the test binary acting as a fake plugin).
-    pub(super) static TEST_SPEC: std::cell::RefCell<Option<SpecHook>> = std::cell::RefCell::new(None);
+    pub(crate) static TEST_SPEC: std::cell::RefCell<Option<SpecHook>> = std::cell::RefCell::new(None);
 }
 
 const MAX_RESTARTS: usize = 3;
@@ -51,7 +52,7 @@ struct Slot {
     data_dir: PathBuf,
     plugin: PluginV2,
     ctx: Arc<HostContext>,
-    process: Option<PluginProcess>,
+    process: Option<Arc<PluginProcess>>,
     starts: VecDeque<Instant>,
     state: RunState,
     last_error: Option<String>,
@@ -233,7 +234,12 @@ impl PluginRuntime {
     }
 
     fn ensure_running(slot: &mut Slot) -> bool {
-        if slot.process.as_ref().is_some_and(PluginProcess::is_alive) {
+        Self::ensure_running_unless(slot, super::process::INIT_TIMEOUT, &AtomicBool::new(false))
+    }
+
+    /// [`Self::ensure_running`] for a caller that waits at most `limit`, less when `cancel` is set.
+    fn ensure_running_unless(slot: &mut Slot, limit: Duration, cancel: &AtomicBool) -> bool {
+        if slot.process.as_ref().is_some_and(|p| p.is_alive()) {
             return true;
         }
         if slot.state == RunState::Failed {
@@ -266,11 +272,15 @@ impl PluginRuntime {
                 Some(changed) => changed,
                 None => spec,
             };
-            PluginProcess::start(&spec, Arc::clone(&slot.ctx))
+            let spec = SpawnSpec {
+                init_timeout: spec.init_timeout.min(limit),
+                ..spec
+            };
+            PluginProcess::start_unless(&spec, Arc::clone(&slot.ctx), cancel)
         });
         match started {
             Ok(process) => {
-                slot.process = Some(process);
+                slot.process = Some(Arc::new(process));
                 slot.state = RunState::Running;
                 slot.last_error = None;
                 true
@@ -339,6 +349,40 @@ impl PluginRuntime {
         }
     }
 
+    /// Ask plugin `id` about `event` and wait for its answer; an error says why there is none.
+    /// Starting the plugin counts towards `limit`. One that lets the time pass is ended, as a hook
+    /// command is, and started again for the next question.
+    pub(crate) fn ask_hook(
+        &self,
+        id: &str,
+        event: &str,
+        payload: &Value,
+        limit: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, String> {
+        let until = Instant::now() + limit;
+        let left = || until.saturating_duration_since(Instant::now());
+        let process = {
+            let mut slots = self.slots();
+            let slot = slots
+                .get_mut(id)
+                .ok_or("it is not running or not enabled")?;
+            if !Self::ensure_running_unless(slot, left(), cancel) {
+                return Err(slot
+                    .last_error
+                    .clone()
+                    .unwrap_or_else(|| "it could not be started".into()));
+            }
+            slot.process.clone().ok_or("it is not running")?
+        };
+        let params = json!({"event": event, "payload": payload});
+        let answer = process.request_unless("hook", &params, left(), cancel);
+        if answer.is_err() && left().is_zero() {
+            process.kill();
+        }
+        answer.map_err(|err| err.message)
+    }
+
     /// Bring a failed plugin back (the "reload" action).
     pub fn reset(&self, id: &str) {
         if let Some(slot) = self.slots().get_mut(id) {
@@ -353,7 +397,7 @@ impl PluginRuntime {
             .iter()
             .map(|(id, slot)| RuntimeStatus {
                 id: id.clone(),
-                state: if slot.process.as_ref().is_some_and(PluginProcess::is_alive) {
+                state: if slot.process.as_ref().is_some_and(|p| p.is_alive()) {
                     RunState::Running
                 } else if slot.state == RunState::Failed {
                     RunState::Failed
@@ -370,7 +414,7 @@ impl PluginRuntime {
     pub fn logs(&self, id: &str) -> Vec<String> {
         self.slots()
             .get(id)
-            .and_then(|slot| slot.process.as_ref().map(PluginProcess::logs))
+            .and_then(|slot| slot.process.as_ref().map(|p| p.logs()))
             .unwrap_or_default()
     }
 

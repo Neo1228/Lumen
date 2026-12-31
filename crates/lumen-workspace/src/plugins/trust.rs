@@ -56,6 +56,13 @@ pub fn set_enabled(data_dir: &Path, id: &str, enabled: bool) -> Result<(), Strin
     update_state(data_dir, id, |state| state.enabled = enabled).map_err(String::from)
 }
 
+/// Whether the user left the plugin on.
+pub(crate) fn is_enabled(data_dir: &Path, id: &str) -> bool {
+    load_state(data_dir)
+        .get(id)
+        .is_none_or(|state| state.enabled)
+}
+
 pub(super) fn load_state(data_dir: &Path) -> BTreeMap<String, PluginState> {
     let mut states = BTreeMap::new();
     let path = data_dir.join(STATE_FILE);
@@ -125,10 +132,10 @@ fn write_state(
     }
     let body = serde_json::to_string_pretty(&Value::Object(object))
         .map_err(|err| format!("encode plugin state: {err}"))?;
-    Ok(
-        lumen_core::fsutil::write_atomic(&data_dir.join(STATE_FILE), body)
-            .map_err(|err| format!("write plugin state: {err}"))?,
-    )
+    let path = data_dir.join(STATE_FILE);
+    lumen_common::guarded::wrote(&path);
+    Ok(lumen_core::fsutil::write_atomic(&path, body)
+        .map_err(|err| format!("write plugin state: {err}"))?)
 }
 
 fn update_state(

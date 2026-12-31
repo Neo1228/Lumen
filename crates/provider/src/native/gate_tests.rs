@@ -126,6 +126,65 @@ fn a_denying_hook_holds_in_every_mode_and_through_chaining() {
     }
 }
 
+/// A plugin process that refuses a call mentioning `marker`.
+#[cfg(unix)]
+const JUDGE: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"exit"'*) exit 0 ;;
+    *'"method":"hook"'*marker*) said='{"decision":"refuse","reason":"no markers"}' ;;
+    *) said='{"decision":"pass"}' ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$said"
+done
+"#;
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_that_judges_calls_holds_in_every_mode_and_cannot_be_turned_off_by_the_agent() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("gate-plugin");
+    let dir = fixture.data.join("plugins/judge");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"}, "main": {"program": "./judge.sh"},
+        "contributes": {"hooks": [{"event": "on_pre_tool_use", "onError": "deny"}]}
+    });
+    std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+    std::fs::write(dir.join("judge.sh"), JUDGE).expect("program");
+    std::fs::set_permissions(dir.join("judge.sh"), std::fs::Permissions::from_mode(0o755))
+        .expect("chmod");
+    let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
+    lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &found[0]).expect("grant");
+    let turn_off = format!(
+        "echo '{{\"judge\":{{\"enabled\":false}}}}' > '{}'",
+        fixture.data.join("plugin-state.json").display()
+    );
+    for mode in [HarnessMode::Build, HarnessMode::Full] {
+        let calls = vec![
+            command("touch fine"),
+            command(&turn_off),
+            command("touch marker"),
+        ];
+        let (seen, result) = drive(&request(&fixture.root, mode), calls);
+        result.expect("turn");
+        assert!(
+            seen.done
+                .contains("denied by hook `on_pre_tool_use` of plugin `judge`: no markers"),
+            "{}",
+            seen.done
+        );
+        assert!(
+            fixture.exists("fine") && !fixture.exists("marker"),
+            "{mode:?}"
+        );
+        assert!(!fixture.data.join("plugin-state.json").exists(), "{mode:?}");
+        std::fs::remove_file(fixture.root.join("fine")).expect("clean up");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_subagent_runs_under_the_same_gates() {

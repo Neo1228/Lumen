@@ -18,6 +18,7 @@ pub mod consent;
 pub mod contrib;
 pub mod devtools;
 mod fields;
+mod hooks;
 pub mod host;
 mod hostfs;
 mod hostnet;
@@ -43,7 +44,7 @@ pub mod zip;
 #[cfg(test)]
 mod catalog_tests;
 #[cfg(test)]
-mod fakeplugin;
+pub(crate) mod fakeplugin;
 #[cfg(test)]
 mod host_tests;
 #[cfg(test)]

@@ -1,16 +1,19 @@
 //! Per-plugin consent, stored in `<data>/plugin-consent.json`. A grant binds three things: the
 //! plugin's content hash (every file in its directory), the fingerprint of the capability set it
-//! declared, and the subset the user ticked. Any change to the files or the declared capabilities
-//! makes the grant stale, so an update can never inherit consent it did not earn.
+//! declared, and the subset the user ticked. It also names that the user let the plugin stop tool
+//! calls. Any change to the files, the declared capabilities or that ability makes the grant stale,
+//! so an update can never inherit consent it did not earn.
 
 use super::caps::{Capability, fingerprint};
+use super::contrib::OnError;
 use super::manifest::ManifestV2;
 use super::profile::Profile;
+use crate::plugins::Plugin;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const FILE: &str = "plugin-consent.json";
@@ -22,14 +25,42 @@ pub struct Record {
     pub content_hash: String,
     pub fingerprint: String,
     pub granted: Vec<String>,
+    /// The user let the plugin judge tool calls (`stops_tool_calls` in the file).
+    pub judge: Option<Judge>,
     pub at: u64,
+}
+
+/// The consent to judge tool calls.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Judge {
+    pub on_error: OnError,
+    /// The repository a repository plugin was allowed in; `None` for a plugin of the data folder.
+    pub repo: Option<PathBuf>,
+}
+
+impl Judge {
+    fn from_json(value: &Value) -> Option<Self> {
+        Some(Self {
+            // A value that cannot be read is the stricter one.
+            on_error: value
+                .get("on_error")?
+                .as_str()
+                .and_then(OnError::parse)
+                .unwrap_or(OnError::Deny),
+            repo: value.get("repo").and_then(Value::as_str).map(PathBuf::from),
+        })
+    }
+
+    fn to_json(&self) -> Value {
+        json!({"on_error": self.on_error.name(), "repo": self.repo})
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stale {
     /// A file in the plugin changed since the grant.
     Content,
-    /// The manifest now asks for a different capability set.
+    /// The manifest now asks for a different capability set, or to stop tool calls.
     Capabilities,
 }
 
@@ -78,6 +109,7 @@ pub fn load(data_dir: &Path) -> BTreeMap<String, Record> {
                     content_hash: entry.get("content_hash")?.as_str()?.to_owned(),
                     fingerprint: entry.get("fingerprint")?.as_str()?.to_owned(),
                     granted,
+                    judge: entry.get("stops_tool_calls").and_then(Judge::from_json),
                     at: entry.get("at").and_then(Value::as_u64).unwrap_or(0),
                 },
             ))
@@ -88,15 +120,17 @@ pub fn load(data_dir: &Path) -> BTreeMap<String, Record> {
 fn save(data_dir: &Path, records: &BTreeMap<String, Record>) -> Result<(), String> {
     let mut object = Map::new();
     for (id, record) in records {
-        object.insert(
-            id.clone(),
-            json!({"content_hash": record.content_hash, "fingerprint": record.fingerprint, "granted": record.granted, "at": record.at}),
-        );
+        let mut entry = json!({"content_hash": record.content_hash, "fingerprint": record.fingerprint, "granted": record.granted, "at": record.at});
+        if let Some(judge) = &record.judge {
+            entry["stops_tool_calls"] = judge.to_json();
+        }
+        object.insert(id.clone(), entry);
     }
     let body = serde_json::to_string_pretty(&Value::Object(object))
         .map_err(|err| format!("encode consent: {err}"))?;
-    lumen_core::fsutil::write_private(&data_dir.join(FILE), body)
-        .map_err(|err| format!("write consent: {err}"))
+    let path = data_dir.join(FILE);
+    lumen_common::guarded::wrote(&path);
+    lumen_core::fsutil::write_private(&path, body).map_err(|err| format!("write consent: {err}"))
 }
 
 fn update(
@@ -112,13 +146,28 @@ fn update(
     save(data_dir, &records)
 }
 
+/// Allow `plugin` as it is on disk: everything its manifest declares.
+pub fn grant_plugin(data_dir: &Path, plugin: &Plugin) -> Result<(), String> {
+    let Some(v2) = &plugin.v2 else {
+        return Err("only a format-2 plugin asks for consent".into());
+    };
+    // `<repository>/.lumen/plugins/<id>`
+    let repo = (plugin.source == "repo")
+        .then(|| plugin.dir.ancestors().nth(3))
+        .flatten()
+        .map(|repo| lumen_common::paths::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf()));
+    grant(data_dir, &v2.manifest, &plugin.manifest_hash, None, repo)
+}
+
 /// Record a grant for `manifest` at `content_hash`. `granted` lists the capabilities (canonical
-/// form) to allow; `None` grants everything the manifest declares.
-pub fn grant(
+/// form) to allow; `None` grants everything the manifest declares. `repo` is where a repository
+/// plugin lives.
+fn grant(
     data_dir: &Path,
     manifest: &ManifestV2,
     content_hash: &str,
     granted: Option<&[String]>,
+    repo: Option<PathBuf>,
 ) -> Result<(), String> {
     let declared: Vec<String> = manifest
         .capabilities
@@ -136,6 +185,9 @@ pub fn grant(
         content_hash: content_hash.to_owned(),
         fingerprint: fingerprint(&manifest.capabilities),
         granted: chosen,
+        judge: manifest
+            .judges_calls()
+            .map(|on_error| Judge { on_error, repo }),
         at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
@@ -169,7 +221,9 @@ pub fn evaluate(
     if record.content_hash != content_hash {
         return ConsentState::Stale(Stale::Content);
     }
-    if record.fingerprint != fingerprint(&manifest.capabilities) {
+    if record.fingerprint != fingerprint(&manifest.capabilities)
+        || record.judge.as_ref().map(|judge| judge.on_error) != manifest.judges_calls()
+    {
         return ConsentState::Stale(Stale::Capabilities);
     }
     ConsentState::Granted(
@@ -208,7 +262,7 @@ mod tests {
         let caps = json!(["storage:own", {"kind": "net:fetch", "hosts": ["a.dev"]}]);
         let m = manifest(caps, "command");
         assert_eq!(evaluate(&m, "h1", None), ConsentState::Missing);
-        assert!(grant(&dir, &m, "h1", None).is_ok());
+        assert!(grant(&dir, &m, "h1", None, None).is_ok());
         let records = load(&dir);
         let state = evaluate(&m, "h1", records.get("p"));
         assert!(
@@ -242,7 +296,7 @@ mod tests {
             "command",
         );
         let only_storage = vec![m.capabilities[0].canonical()];
-        assert!(grant(&dir, &m, "h", Some(&only_storage)).is_ok());
+        assert!(grant(&dir, &m, "h", Some(&only_storage), None).is_ok());
         let ConsentState::Granted(granted) = evaluate(&m, "h", load(&dir).get("p")) else {
             panic!("granted");
         };
@@ -250,7 +304,7 @@ mod tests {
         assert_eq!(granted[0].kind.name(), "storage:own");
         // A scope the user never saw cannot be smuggled in through a forged canonical string.
         let forged = vec!["{\"hosts\":[\"evil.dev\"],\"kind\":\"net:fetch\"}".to_owned()];
-        assert!(grant(&dir, &m, "h", Some(&forged)).is_ok());
+        assert!(grant(&dir, &m, "h", Some(&forged), None).is_ok());
         let ConsentState::Granted(granted) = evaluate(&m, "h", load(&dir).get("p")) else {
             panic!("granted");
         };
@@ -267,7 +321,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt as _;
             let dir = TestDir::new("consent-mode");
             let c = manifest(json!(["storage:own"]), "command");
-            assert!(grant(&dir, &c, "h", None).is_ok());
+            assert!(grant(&dir, &c, "h", None, None).is_ok());
             let mode = fs::metadata(dir.join(FILE)).map(|m| m.permissions().mode() & 0o777);
             assert_eq!(mode.ok(), Some(0o600));
         }

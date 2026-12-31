@@ -295,3 +295,82 @@ fn a_new_worktree_is_told_to_the_plugins_that_declared_it() {
     let made = PathBuf::from(payload["workspace"].as_str().unwrap_or_default());
     assert!(made.join("a.txt").is_file(), "{text}");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_consent_dialog_says_that_a_plugin_can_stop_tool_calls() {
+    let (mut state, _dir) = fresh_state("plugin-judge");
+    let mut manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"}, "main": {"program": "./gone"},
+        "contributes": {"hooks": [{"event": "on_turn_complete"}]}
+    });
+    write_plugin(&state, "judge", &manifest);
+    let allow = |state: &mut State| {
+        state.refresh_plugins();
+        state.handle_command("/plugins trust judge");
+        let body = state
+            .app
+            .overlay_dialogs
+            .confirm
+            .as_ref()
+            .map(|confirm| confirm.body.clone())
+            .unwrap_or_default();
+        state.confirm_accept();
+        settle(state);
+        body
+    };
+    let judged = |state: &State| {
+        let set =
+            lumen_workspace::tool_pipeline::GateSet::load(&state.host.data_dir, &state.ws.cwd, &[]);
+        let pipeline =
+            lumen_workspace::tool_pipeline::Pipeline::new(Arc::new(set), "lumen", Arc::default());
+        pipeline.admit(&lumen_workspace::tool_pipeline::ToolCall {
+            agent: "lumen",
+            subagent: false,
+            name: "run_command",
+            args: &json!({"command": "ls"}),
+            paths: &[],
+            root: &state.ws.cwd,
+        })
+    };
+    use lumen_workspace::hook_gate::Verdict;
+    assert!(!allow(&mut state).contains("Stop tool calls"));
+    // An update that starts to judge calls asks again, in plain words.
+    manifest["contributes"]["hooks"] = json!([{"event": "on_pre_tool_use", "onError": "deny"}]);
+    write_plugin(&state, "judge", &manifest);
+    state.refresh_plugins();
+    assert!(state.ext.plugins[0].changed);
+    let body = allow(&mut state);
+    assert!(
+        body.contains("! Stop tool calls: Sees every tool call")
+            && body.contains("Without an answer from it, the call is refused.")
+            && !body.contains("Permissions: none"),
+        "{body}"
+    );
+    let detail = state.plugin_detail("judge").expect("detail");
+    assert!(
+        detail
+            .capabilities
+            .iter()
+            .any(|row| row.title == "Stop tool calls" && row.granted)
+    );
+    assert!(matches!(judged(&state), Verdict::Deny(_)));
+    // With `pass` the call goes on and the status line says so.
+    manifest["contributes"]["hooks"] = json!([{"event": "on_pre_tool_use"}]);
+    write_plugin(&state, "judge", &manifest);
+    assert!(!allow(&mut state).contains("the call is refused"));
+    assert_eq!(judged(&state), Verdict::Allow);
+    state.tick();
+    assert!(
+        state.status.contains("Plugin judge gave no answer"),
+        "{}",
+        state.status
+    );
+    // Withdrawing the consent by command ends its say.
+    state.handle_command("/plugins untrust judge");
+    settle(&mut state);
+    assert!(!state.ext.plugins[0].trusted);
+    assert_eq!(judged(&state), Verdict::Allow);
+    assert_eq!(lumen_workspace::hook_gate::take_unanswered(), []);
+}

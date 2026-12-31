@@ -200,6 +200,16 @@ impl State {
             self.status = StatusMessage::from(failure);
             changed = true;
         }
+        for unanswered in lumen_workspace::hook_gate::take_unanswered() {
+            self.status = StatusMessage::from(lumen_i18n::tr_with(
+                "plugins.gate.unanswered",
+                &[
+                    ("plugin", &unanswered.plugin),
+                    ("reason", &unanswered.reason),
+                ],
+            ));
+            changed = true;
+        }
         changed
     }
 

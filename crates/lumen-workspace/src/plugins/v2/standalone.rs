@@ -131,10 +131,10 @@ done
         assert!(tell().is_empty());
         assert_eq!(told(), Default::default(), "nothing runs before consent");
         for plugin in discover(&repo, &data) {
-            let hash = &plugin.manifest_hash;
-            let done = match &plugin.v2 {
-                Some(v2) => consent::grant(&data, &v2.manifest, hash, None),
-                None => set_trusted(&data, &plugin.id, true, hash),
+            let done = if plugin.v2.is_some() {
+                consent::grant_plugin(&data, &plugin)
+            } else {
+                set_trusted(&data, &plugin.id, true, &plugin.manifest_hash)
             };
             assert_eq!(done, Ok(()));
         }

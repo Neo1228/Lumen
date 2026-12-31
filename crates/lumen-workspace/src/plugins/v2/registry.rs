@@ -128,6 +128,9 @@ pub struct ConsentSummary {
     pub stale: Option<Stale>,
 }
 
+/// The ability to judge tool calls, for the command line; the app says it in the user's language.
+const STOPS_CALLS: &str = "Can stop tool calls: it sees every call an agent makes, with its arguments, before the call runs, and can refuse it.";
+
 pub fn summarize(plugin: &PluginV2) -> ConsentSummary {
     let manifest = &plugin.manifest;
     let granted = plugin.granted();
@@ -146,6 +149,9 @@ pub fn summarize(plugin: &PluginV2) -> ConsentSummary {
         .collect();
     let c = &manifest.contributes;
     let mut warnings = Vec::new();
+    if manifest.judges_calls().is_some() {
+        warnings.push(STOPS_CALLS.to_owned());
+    }
     if manifest.profile == Profile::Command {
         warnings.push("This plugin runs a program on your computer with your user's permissions. The permissions above limit what it can ask Lumen to do, not what the program itself can do.".to_owned());
     }

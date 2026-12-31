@@ -2,13 +2,14 @@
 //! rules (profile reach, capability floors, command references).
 
 use super::caps::{Capability, CapabilityKind, check_api_floor, parse_capability, required_api};
-use super::contrib::{Action, Contributes, opt_icon_path, parse_contributes, trees};
+use super::contrib::{Action, Contributes, OnError, opt_icon_path, parse_contributes, trees};
 use super::fields::{
     Obj, Res, display, field, index, kind, object, only_keys, opt_array, opt_str, req_ident,
     req_str, str_list, valid_ident,
 };
 use super::profile::{Profile, point_profile};
 use super::semver::{Version, parse_floor};
+use crate::hook_gate::PRE_TOOL_EVENT;
 use serde_json::Value;
 
 pub const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
@@ -57,6 +58,17 @@ pub struct ManifestV2 {
     pub main: Option<MainSpec>,
     pub capabilities: Vec<Capability>,
     pub contributes: Contributes,
+}
+
+impl ManifestV2 {
+    /// The plugin asks to judge tool calls, and what a missing answer means then.
+    pub fn judges_calls(&self) -> Option<OnError> {
+        self.contributes
+            .hooks
+            .iter()
+            .find(|hook| hook.event == PRE_TOOL_EVENT)
+            .map(|hook| hook.on_error)
+    }
 }
 
 const TOP_KEYS: [&str; 17] = [

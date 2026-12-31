@@ -46,10 +46,13 @@ pub(crate) const BUILTIN_AGENT: &str = "lumen";
 const MAX_GUARDED_BYTES: u64 = 16 * 1024 * 1024;
 /// Guarded files of the data directory. `content-pins.json` says which skills and instruction
 /// files the user approved.
-const GUARDED_DATA: [&str; 5] = [
+const GUARDED_DATA: [&str; 7] = [
     "approval-rules.json",
     "workspace-trust.json",
     "content-pins.json",
+    // Which plugins may stop a call, and which of them are on.
+    "plugin-consent.json",
+    "plugin-state.json",
     GATE_STORE,
     GATE_STORE_BACKUP,
 ];
@@ -109,16 +112,10 @@ impl Gates {
             ("PostToolUseFailure", POST_TOOL_EVENT),
             ("Stop", STOP_EVENT),
         ] {
-            let needed = self.set.iter().any(|(_, gate)| gate.has(name));
-            if needed {
+            if self.set.has(name) {
                 // The CLI waits this long for the answer; a gate that asks the user takes as
                 // long as the approval card allows.
-                let timeout: Duration = self
-                    .set
-                    .iter()
-                    .map(|(_, gate)| gate.timeout_of(name))
-                    .sum::<Duration>()
-                    + ANSWER_GRACE;
+                let timeout = self.set.timeout_of(name) + ANSWER_GRACE;
                 hooks.insert(
                     event.to_owned(),
                     serde_json::json!([{
