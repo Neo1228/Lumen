@@ -332,16 +332,14 @@ fn imessage_restart_round() -> bool {
 
 #[test]
 fn a_restarted_imessage_bot_never_runs_a_message_twice() {
-    // Side by side: each round waits out two database polls.
+    // All side by side: each round waits out two database polls and does nothing else meanwhile.
     let passes: usize = std::thread::scope(|scope| {
-        let lanes: [_; 10] = std::array::from_fn(|_| {
-            scope.spawn(|| {
-                (0..ROUNDS / 10)
-                    .filter(|_| imessage_restart_round())
-                    .count()
-            })
-        });
-        lanes.into_iter().filter_map(|lane| lane.join().ok()).sum()
+        let rounds: [_; ROUNDS] = std::array::from_fn(|_| scope.spawn(imessage_restart_round));
+        rounds
+            .into_iter()
+            .filter_map(|round| round.join().ok())
+            .filter(|&passed| passed)
+            .count()
     });
     eprintln!("imessage restart: {passes}/{ROUNDS}");
     assert_eq!(passes, ROUNDS);
