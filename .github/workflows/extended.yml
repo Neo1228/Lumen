@@ -1,11 +1,10 @@
 name: extended
 
 # Slow, platform-specific and opt-in checks kept out of the pull request path:
-#   push to main    -> macOS nextest (5 slices, the macOS concurrency limit)
+#   push to main    -> macOS nextest (4 slices; the account runs 5 macOS jobs at once)
 #   nightly on main -> every test on every system, macOS release budgets with their trend (the release build alone takes
 #                      11 minutes), line coverage, and one slice of the mutation tests
-#   manual dispatch -> macOS nextest, plus budgets, coverage, mutants, flaky hunt and real tools
-#                      by input
+#   manual dispatch -> macOS nextest, plus budgets, coverage, mutants and real tools by input
 # Pixel/structure gates and runtime e2e run locally: scripts/regression_gate.sh,
 # scripts/e2e/. They are too flaky and minutes-heavy on hosted runners.
 on:
@@ -39,10 +38,6 @@ on:
         description: Run today's slice of the mutation tests
         type: boolean
         default: false
-      flaky_hunt:
-        description: Run the flaky-test hunt (15 iterations)
-        type: boolean
-        default: false
       real_tools:
         description: Run the opt-in real-tool suite (rust-analyzer, LLVM DAP, debugpy, Chrome, PTY tools)
         type: boolean
@@ -58,8 +53,8 @@ env:
   RUSTFLAGS: -D warnings
 
 concurrency:
-  # The event is part of the group, so the nightly run never cancels a push run.
-  group: extended-${{ github.event_name }}-${{ github.ref }}
+  # Every commit on main keeps its own result; the nightly run never cancels a push run.
+  group: extended-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -75,16 +70,17 @@ jobs:
         with:
           tool: cargo-deny@0.22.3
       - run: cargo deny check advisories
-  # Five slices: the suite is test-time bound on the 3-core hosted runners.
+  # Four slices: the account runs five macOS jobs at once, and macos-lint of a pull request
+  # needs one of them.
   macos:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/tests.yml
     with:
       system: macos
       runner: macos-latest
-      slices: "[1, 2, 3, 4, 5]"
+      slices: "[1, 2, 3, 4]"
 
-  # Every test on every system, whatever has passed before: the check on the test plan itself.
+  # Every test on every system: the check on the test plan, and on what changes around us.
   nightly-linux:
     if: github.event_name == 'schedule'
     uses: ./.github/workflows/tests.yml
@@ -93,7 +89,6 @@ jobs:
       runner: ubuntu-latest
       slices: "[1, 2, 3, 4]"
       filter: not test(/^view::tests::sweeps::fit_/)
-      fresh: true
   nightly-windows:
     if: github.event_name == 'schedule'
     uses: ./.github/workflows/tests.yml
@@ -103,15 +98,13 @@ jobs:
       slices: "[1, 2, 3, 4, 5, 6, 7, 8]"
       profile: ci-windows
       filter: not test(/^view::tests::sweeps::fit_/)
-      fresh: true
   nightly-macos:
     if: github.event_name == 'schedule'
     uses: ./.github/workflows/tests.yml
     with:
       system: macos
       runner: macos-latest
-      slices: "[1, 2, 3, 4, 5]"
-      fresh: true
+      slices: "[1, 2, 3, 4]"
 
   # One stable check for all macOS slices.
   nextest-macos:
@@ -181,10 +174,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+        uses: ./.github/actions/system-packages
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
@@ -226,9 +216,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config libdbus-1-dev
+        uses: ./.github/actions/system-packages
+        with:
+          packages: libssl-dev pkg-config libdbus-1-dev
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
@@ -261,30 +251,6 @@ jobs:
           path: mutants.out/
           if-no-files-found: ignore
           retention-days: 14
-
-  flaky-hunt:
-    if: github.event_name == 'workflow_dispatch' && inputs.flaky_hunt
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: linux-flaky
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
-        with:
-          tool: cargo-nextest@0.9.154
-      - run: LOCKED=1 OFFLINE=0 scripts/check.sh --flaky 15
 
   real-tools:
     if: github.event_name == 'workflow_dispatch' && inputs.real_tools
@@ -328,11 +294,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux system packages
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev \
-            libvulkan1 mesa-vulkan-drivers
+        uses: ./.github/actions/system-packages
+        with:
+          packages: >-
+            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev
+            libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev
+            libegl-dev libgbm-dev libvulkan1 mesa-vulkan-drivers
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1

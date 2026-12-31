@@ -35,6 +35,7 @@ pub(super) fn render_in(state: State, scene: &str) -> Runtime<State> {
 }
 
 pub(super) fn fresh_state(root: &std::path::Path, language: Language) -> State {
+    skip_disk_flush();
     let data = root.join("data");
     let _ = std::fs::remove_dir_all(&data);
     let ws = root.join("ws");
@@ -51,6 +52,7 @@ pub(super) fn tree(scene: &str, language: Language) -> String {
 }
 
 pub(super) fn render(root: &std::path::Path, scene: &str, size: (f32, f32)) -> Runtime<State> {
+    skip_disk_flush();
     let data = root.join("data");
     let _ = std::fs::remove_dir_all(&data);
     let ws = root.join("ws");

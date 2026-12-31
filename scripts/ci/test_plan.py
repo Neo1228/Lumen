@@ -1,41 +1,35 @@
 #!/usr/bin/env python3
-"""Decide which crates CI has to test, and remember the ones that passed.
+"""Decide which crates a pull request has to test.
 
 A crate's tests can only change their result when one of their inputs changes: the files of the
 crate and of the workspace crates it depends on, and the files all of them share (lockfile,
-toolchain, assets, test configuration). The inputs of each crate are hashed; a crate whose hash
-is in the ledger has passed with exactly these inputs and is left out. After a failed run only
-the crates that failed, or that the fix touches, run again.
+toolchain, assets, test configuration). The choice comes from the diff alone; nothing remembers an
+earlier result, so nothing can carry a wrong one along. Pushes to main and nightly runs test
+everything.
 
-  test_plan.py plan --ledger FILE --os NAME --out plan.json    what to run
-  test_plan.py record --plan plan.json --reports DIR --ledger FILE
-                                                               add what passed to the ledger
-  test_plan.py check                                           every file a test reads is hashed
+  test_plan.py plan [--since REV] [--filter EXPR]    what to run; without --since, everything
+  test_plan.py check                                 every file a test reads is an input
 
-`plan` writes `any`, `packages` (arguments for cargo) and the plan file. `record` adds a crate
-only when every slice finished, all planned tests are in the reports and none of the crate's
-failed. The nightly run of extended.yml ignores the ledger.
+`plan` writes `any` and `filter` (which tests, for nextest). The build stays that of the whole
+workspace: a part of it would compile the crates with other features.
 """
 
 import argparse
-import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-KEPT = 2000
 
 # Crates whose tests walk through the sources of other crates.
 READS_EVERY_CRATE = {"lumen", "lumen-i18n", "lumen-state"}
 
 # Files outside the crates that no test reads. Everything else out there counts for every crate.
 INERT = re.compile(
-    r"^(changelog\.d/|website/|LICENSE|[^/]+\.md$|\.github/(?!workflows/tests\.yml)|\.gitignore$"
+    r"^(changelog\.d/|website/|LICENSE|[^/]+\.md$|\.github/(?!workflows/tests\.yml|actions/)|\.gitignore$"
     r"|scripts/(?!ci/(host_guard\.sh|test_plan\.py)$)"
     r"|tests/pixel-gate-"
     r"|docs/(?!schemas/|reference/telemetry\.md$|development/i18n-coverage\.md$))"
@@ -67,94 +61,43 @@ def closure(name, needs):
     return found
 
 
-def tracked():
-    """Path and content id of every file of the checked-out commit."""
-    files = []
-    for line in run("git", "ls-tree", "-r", "-z", "HEAD").split("\0"):
-        if line:
-            entry, path = line.split("\t", 1)
-            files.append((path, entry))
-    return files
-
-
-def inputs(folders, needs):
-    """The files that decide the result of each crate's tests."""
-    files = tracked()
-    owner = {}
-    for path, _ in files:
-        owner[path] = next((n for n, folder in folders.items() if path.startswith(folder)), None)
-    shared = [f for f in files if owner[f[0]] is None and not INERT.match(f[0])]
-    out = {}
-    for name in folders:
-        crates = set(folders) if name in READS_EVERY_CRATE else closure(name, needs)
-        out[name] = shared + [f for f in files if owner[f[0]] in crates]
-    return out
-
-
-def digest(system, name, files):
-    text = "\n".join([system, name, *(f"{entry} {path}" for path, entry in files)])
-    return hashlib.sha256(text.encode()).hexdigest()
-
-
-def read_ledger(path):
-    try:
-        return path.read_text().split()
-    except FileNotFoundError:
-        return []
+def affected(changed, folders, needs):
+    """The crates whose tests have one of the changed files as an input."""
+    touched = set()
+    for path in changed:
+        owner = next((n for n, folder in folders.items() if path.startswith(folder)), None)
+        if owner:
+            touched.add(owner)
+        elif not INERT.match(path):
+            return set(folders)
+    return {
+        name
+        for name in folders
+        if touched and (name in READS_EVERY_CRATE or touched & closure(name, needs))
+    }
 
 
 def plan(args):
     folders, needs = workspace()
-    passed = set(read_ledger(args.ledger))
-    hashes = {n: digest(args.os, n, files) for n, files in inputs(folders, needs).items()}
-    chosen = sorted(n for n, value in hashes.items() if value not in passed)
-    args.out.write_text(json.dumps({"tests": 0, "hashes": {n: hashes[n] for n in chosen}}))
-    everything = len(chosen) == len(folders)
-    packages = "--workspace" if everything else " ".join(f"-p {name}" for name in chosen)
-    print(f"{len(chosen)} of {len(folders)} crates to test: {' '.join(chosen) or 'none'}")
+    chosen = set(folders)
+    if args.since:
+        # --no-renames lists both names of a moved file.
+        diff = run("git", "diff", "--name-only", "--no-renames", "-z", args.since, "HEAD")
+        chosen = affected([path for path in diff.split("\0") if path], folders, needs)
+    crates = " | ".join(f"package(={name})" for name in sorted(chosen))
+    tests = args.filter if len(chosen) == len(folders) else f"({args.filter}) & ({crates})"
+    print(f"{len(chosen)} of {len(folders)} crates to test: {' '.join(sorted(chosen)) or 'none'}")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as out:
-            out.write(f"any={'true' if chosen else 'false'}\npackages={packages}\n")
-
-
-def count(args):
-    """Note in the plan how many tests the slices have to report; reads `nextest list` JSON."""
-    listed = json.load(sys.stdin)
-    tests = sum(
-        case["filter-match"]["status"] == "matches"
-        for suite in listed["rust-suites"].values()
-        for case in suite["testcases"].values()
-    )
-    document = json.loads(args.plan.read_text())
-    document["tests"] = tests
-    args.plan.write_text(json.dumps(document))
-    print(f"{tests} tests planned")
-
-
-def record(args):
-    document = json.loads(args.plan.read_text())
-    seen, failed = 0, set()
-    for report in sorted(args.reports.rglob("junit.xml")):
-        for suite in ET.parse(report).getroot().iter("testsuite"):
-            for case in suite.iter("testcase"):
-                seen += 1
-                if case.find("failure") is not None or case.find("error") is not None:
-                    failed.add(suite.get("name", "").split("::")[0])
-    if not document["tests"] or seen != document["tests"]:
-        print(f"nothing recorded: {seen} of {document['tests']} tests reported")
-        return
-    good = [value for name, value in document["hashes"].items() if name not in failed]
-    kept = [value for value in read_ledger(args.ledger) if value not in good] + good
-    args.ledger.write_text("\n".join(kept[-KEPT:]) + "\n")
-    print(f"{len(good)} crates passed and will not run again unless their inputs change")
-    if failed:
-        print(f"to run again: {' '.join(sorted(failed))}")
+            out.write(f"any={'true' if chosen else 'false'}\nfilter={tests}\n")
 
 
 def check(_args):
-    """Fail when a crate reads a file by a path that its hash does not cover."""
+    """Fail when a crate reads a file by a path whose change would not select the crate."""
     folders, needs = workspace()
-    covered = {name: {path for path, _ in files} for name, files in inputs(folders, needs).items()}
+    files = [path for path in run("git", "ls-files", "-z").split("\0") if path]
+    chosen = {path: affected([path], folders, needs) for path in files}
+    covered = {name: {path for path in files if name in chosen[path]} for name in folders}
     include = re.compile(r'include_(?:str|bytes)!\(\s*"([^"]+)"')
     outside = re.compile(r'CARGO_MANIFEST_DIR"\)\)?(?:\s*\.join\(|,\s*)"/?((?:\.\./?)+[^"]*)"')
     bad = []
@@ -176,7 +119,7 @@ def check(_args):
     for line in bad:
         print(f"test plan: not an input of the crate: {line}")
     if bad:
-        print("Hash the file in scripts/ci/test_plan.py (INERT, READS_EVERY_CRATE).")
+        print("Declare the file in scripts/ci/test_plan.py (INERT, READS_EVERY_CRATE).")
         sys.exit(1)
     print(f"test plan: ok ({len(folders)} crates)")
 
@@ -185,18 +128,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(required=True)
     one = commands.add_parser("plan")
-    one.add_argument("--ledger", type=Path, required=True)
-    one.add_argument("--os", required=True)
-    one.add_argument("--out", type=Path, required=True)
+    one.add_argument("--since", help="test only what changed since this revision")
+    one.add_argument("--filter", default="all()")
     one.set_defaults(run=plan)
-    one = commands.add_parser("count")
-    one.add_argument("--plan", type=Path, required=True)
-    one.set_defaults(run=count)
-    one = commands.add_parser("record")
-    one.add_argument("--plan", type=Path, required=True)
-    one.add_argument("--reports", type=Path, required=True)
-    one.add_argument("--ledger", type=Path, required=True)
-    one.set_defaults(run=record)
     commands.add_parser("check").set_defaults(run=check)
     args = parser.parse_args()
     args.run(args)

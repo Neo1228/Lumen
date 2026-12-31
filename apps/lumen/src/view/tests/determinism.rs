@@ -15,6 +15,7 @@ use super::*;
 use lumen_core::jobs::set_worker_start_delay;
 use std::cell::Cell;
 use std::path::Path;
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
@@ -76,6 +77,7 @@ struct Render {
 /// (agents point `TMPDIR` into one) would show that repository's branch and dirty count, and
 /// start its pull-request lookup, which moves as files are edited and needs the network.
 fn scratch_dir() -> TempDir {
+    skip_disk_flush();
     lumen_common::testutil::short_temp_dir()
 }
 
@@ -353,84 +355,134 @@ fn scene_names(shard: usize) -> Vec<&'static str> {
 /// Shards run as separate tests so they use the available cores.
 const SHARDS: usize = 16;
 
+/// A render spends most of its time waiting (delayed workers, the headless tick window), not
+/// computing, so a shard renders its scenes in this many processes at once. Processes, not
+/// threads: the worker delay, the safety root and the font locale are process-wide.
+const PARTS: usize = 3;
+/// Set in a child process: which part of its shard it renders.
+const PART_VAR: &str = "LUMEN_DETERMINISM_PART";
+
+/// In the test process, run this same test once per part and report what the parts report;
+/// in such a child, check the scenes of its part.
+fn check_shard(shard: usize) {
+    let names = scene_names(shard);
+    let report = |part: usize, count: usize| format!("part {part} checked {count} scene(s)");
+    if let Ok(part) = lumen_common::proc::login_env::var(PART_VAR) {
+        let part: usize = part.parse().expect("part number");
+        let mine: Vec<&str> = names.into_iter().skip(part).step_by(PARTS).collect();
+        check_scenes(&mine);
+        println!("{}", report(part, mine.len()));
+        return;
+    }
+    let test = format!("view::tests::determinism::scenes_are_deterministic_{shard}");
+    let exe = std::env::current_exe().expect("test binary");
+    let children: Vec<_> = (0..PARTS)
+        .map(|part| {
+            lumen_common::proc::command(&exe)
+                .args([test.as_str(), "--exact", "--nocapture"])
+                .env(PART_VAR, part.to_string())
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("start a part")
+        })
+        .collect();
+    let mut failures = Vec::new();
+    for (part, child) in children.into_iter().enumerate() {
+        let output = child.wait_with_output().expect("wait for a part");
+        let text = String::from_utf8_lossy(&output.stdout);
+        // The count also catches a child whose filter matched no test.
+        let count = names.len().saturating_sub(part).div_ceil(PARTS);
+        if !output.status.success() || !text.contains(&report(part, count)) {
+            failures.push(format!(
+                "part {part} ({}):\n{text}{}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 #[test]
 fn scenes_are_deterministic_0() {
-    check_scenes(&scene_names(0));
+    check_shard(0);
 }
 
 #[test]
 fn scenes_are_deterministic_1() {
-    check_scenes(&scene_names(1));
+    check_shard(1);
 }
 
 #[test]
 fn scenes_are_deterministic_2() {
-    check_scenes(&scene_names(2));
+    check_shard(2);
 }
 
 #[test]
 fn scenes_are_deterministic_3() {
-    check_scenes(&scene_names(3));
+    check_shard(3);
 }
 
 #[test]
 fn scenes_are_deterministic_4() {
-    check_scenes(&scene_names(4));
+    check_shard(4);
 }
 
 #[test]
 fn scenes_are_deterministic_5() {
-    check_scenes(&scene_names(5));
+    check_shard(5);
 }
 
 #[test]
 fn scenes_are_deterministic_6() {
-    check_scenes(&scene_names(6));
+    check_shard(6);
 }
 
 #[test]
 fn scenes_are_deterministic_7() {
-    check_scenes(&scene_names(7));
+    check_shard(7);
 }
 
 #[test]
 fn scenes_are_deterministic_8() {
-    check_scenes(&scene_names(8));
+    check_shard(8);
 }
 
 #[test]
 fn scenes_are_deterministic_9() {
-    check_scenes(&scene_names(9));
+    check_shard(9);
 }
 
 #[test]
 fn scenes_are_deterministic_10() {
-    check_scenes(&scene_names(10));
+    check_shard(10);
 }
 
 #[test]
 fn scenes_are_deterministic_11() {
-    check_scenes(&scene_names(11));
+    check_shard(11);
 }
 
 #[test]
 fn scenes_are_deterministic_12() {
-    check_scenes(&scene_names(12));
+    check_shard(12);
 }
 
 #[test]
 fn scenes_are_deterministic_13() {
-    check_scenes(&scene_names(13));
+    check_shard(13);
 }
 
 #[test]
 fn scenes_are_deterministic_14() {
-    check_scenes(&scene_names(14));
+    check_shard(14);
 }
 
 #[test]
 fn scenes_are_deterministic_15() {
-    check_scenes(&scene_names(15));
+    check_shard(15);
 }
 
 /// The control: without `settle` the pump gives up on a slow job after its wall-clock budget,

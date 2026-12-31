@@ -1480,6 +1480,9 @@ fn load_allow() -> BTreeSet<String> {
 
 /// Fails on any finding identity that is not in the allow-list.
 pub(super) fn chunk_test(scene_names: &[&str]) {
+    if !pixel_checks_run("LUMEN_STRICT_FIT") {
+        return;
+    }
     let allow = load_allow();
     let mut unexpected: BTreeMap<String, String> = BTreeMap::new();
     for name in scene_names {
@@ -1504,12 +1507,5 @@ pub(super) fn chunk_test(scene_names: &[&str]) {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    // Text metrics depend on the platform font stack; the strict pixel-fit gate runs on macOS.
-    // Set LUMEN_STRICT_FIT=1 to enforce it on other systems too.
-    if cfg!(target_os = "macos")
-        || lumen_common::proc::login_env::var_os("LUMEN_STRICT_FIT").is_some()
-    {
-        panic!("{report}");
-    }
-    eprintln!("fit-audit (non-macOS, informational): {report}");
+    panic!("{report}");
 }

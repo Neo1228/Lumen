@@ -279,34 +279,54 @@ fn a_secret_after_multibyte_text_is_still_found() {
     );
 }
 
-/// Several times the slowest unoptimized figure (7 s for 5 MB); quadratic work takes minutes.
-const LIMIT: std::time::Duration = std::time::Duration::from_secs(35);
-const SIZE: usize = 5 * 1024 * 1024;
+const SMALL: usize = 64 * 1024;
+const GROWTH: usize = 8;
+/// Linear work takes about [`GROWTH`] times as long on the larger input, quadratic work about
+/// `GROWTH * GROWTH` times; the bound lies between them.
+const MAX_RATIO: u32 = 24;
 
-fn timed(what: &str, run: impl FnOnce()) {
-    let started = std::time::Instant::now();
-    run();
-    let took = started.elapsed();
-    println!("{what}: {took:?}");
-    assert!(took < LIMIT, "{what}: {took:?}");
+/// The gates run the scanner on every commit and push, so its time must grow with the size of
+/// the input and no faster. Comparing two sizes of the same input holds on a slow or busy
+/// machine, where a limit in seconds does not. Print the times with `--no-capture`.
+fn grows_linearly(what: &str, input: impl Fn(usize) -> String, run: impl Fn(&str)) {
+    let timed = |text: &str| {
+        let started = std::time::Instant::now();
+        run(text);
+        started.elapsed()
+    };
+    let (small, large) = (input(SMALL), input(SMALL * GROWTH));
+    // The fastest of three alternating runs: an interruption only ever adds time.
+    let mut fastest = (std::time::Duration::MAX, std::time::Duration::MAX);
+    for _ in 0..3 {
+        fastest = (fastest.0.min(timed(&small)), fastest.1.min(timed(&large)));
+    }
+    let (small, large) = fastest;
+    println!("{what}: {small:?}, {GROWTH} times the size {large:?}");
+    assert!(
+        large < small * MAX_RATIO,
+        "{what}: {small:?}, {GROWTH} times the size {large:?}"
+    );
 }
 
-/// The gates run this on every commit and push; print the times with `--no-capture`.
 #[test]
-fn a_five_megabyte_patch_scans_in_time() {
+fn a_patch_scans_in_linear_time() {
     let line =
         "+    let token_count = config.max_tokens.saturating_sub(used); // see https://x.y\n";
-    let lines = SIZE / line.len() + 1;
-    let patch = format!(
-        "+++ b/big.rs\n@@ -0,0 +1,{lines} @@\n{}",
-        line.repeat(lines)
-    );
-    timed("5 MB patch", || assert!(scan_patch(&patch).is_empty()));
+    let patch = |size: usize| {
+        let lines = size / line.len() + 1;
+        format!(
+            "+++ b/big.rs\n@@ -0,0 +1,{lines} @@\n{}",
+            line.repeat(lines)
+        )
+    };
+    grows_linearly("patch", patch, |patch| {
+        assert!(scan_patch(patch).is_empty());
+    });
 }
 
 /// Minified code and hostile runs: one line, every rule linear.
 #[test]
-fn a_five_megabyte_single_line_scans_in_time() {
+fn a_single_line_scans_in_linear_time() {
     for (name, piece) in [
         (
             "minified",
@@ -321,12 +341,15 @@ fn a_five_megabyte_single_line_scans_in_time() {
         ("auth words", "bearer token:"),
         ("hangul", "비밀키=값"),
     ] {
-        let text = piece.repeat(SIZE / piece.len() + 1);
-        timed(&format!("5 MB line, {name}"), || {
-            let mut leaks = Vec::new();
-            scan_text("min.js", 1, &text, &mut leaks);
-            let _ = redact_certain(&text, "***");
-            let _ = redact_loose(&text, "***");
-        });
+        grows_linearly(
+            &format!("one line, {name}"),
+            |size| piece.repeat(size / piece.len() + 1),
+            |text| {
+                let mut leaks = Vec::new();
+                scan_text("min.js", 1, text, &mut leaks);
+                let _ = redact_certain(text, "***");
+                let _ = redact_loose(text, "***");
+            },
+        );
     }
 }

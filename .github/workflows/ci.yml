@@ -26,7 +26,9 @@ env:
   RUSTFLAGS: -D warnings
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # A push to a pull request replaces the run before it. On main every commit keeps its own
+  # result: a cancelled run would hide which merge broke it.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -60,8 +62,13 @@ jobs:
       - run: cargo fmt --all --check
       - name: Architecture ratchet (dependency directions, crate graph in the docs)
         run: scripts/ci/arch_check.sh
+      - name: Tests of the CI scripts, and quarantined tests
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p '*_test.py'
+          python3 scripts/ci/quarantine_check.py
       - name: Every file a test reads is an input of the test plan
-        run: scripts/ci/test_plan.py check
+        run: |
+          scripts/ci/test_plan.py check
 
   # Clippy, rustdoc and the documentation link check share one job and one target cache.
   # On documentation-only PRs only the static guards run, which include the link check.
@@ -79,10 +86,7 @@ jobs:
         run: scripts/retro_guards.sh
       - name: Linux system packages
         if: needs.changes.outputs.code != 'false'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+        uses: ./.github/actions/system-packages
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         if: needs.changes.outputs.code != 'false'
         with:
@@ -140,10 +144,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+        uses: ./.github/actions/system-packages
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
@@ -151,7 +152,7 @@ jobs:
         with:
           shared-key: linux-nextest
           save-if: false
-      - run: cargo test --locked --workspace --doc
+      - run: scripts/ci/doctests.sh --locked
       - run: |
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help

@@ -381,7 +381,8 @@ fn prefixed_key(line: &str, i: usize) -> Option<(usize, Option<&'static str>)> {
             None => (i + run_len(rest, is_key_char), None),
         });
     }
-    for (prefix, min_tail, rule) in PREFIXES {
+    // By reference: by value an unoptimized build copies the whole table at every position.
+    for &(prefix, min_tail, rule) in &PREFIXES {
         let Some(tail) = rest.strip_prefix(prefix) else {
             continue;
         };
