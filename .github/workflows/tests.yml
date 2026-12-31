@@ -44,6 +44,9 @@ env:
   LUMEN_FONTS: bundled
   # Python reads files and Git output as UTF-8 on Windows too.
   PYTHONUTF8: "1"
+  # The Ubuntu runners come with a bubblewrap that works. Without this a test that needs the
+  # sandbox would be skipped in silence on the day they do not.
+  LUMEN_REQUIRE_SANDBOX: ${{ inputs.system == 'linux' && '1' || '0' }}
   # What the Linux test binaries need beyond the runner image. Without EGL there is no graphics
   # adapter, and the tests of lumen-render that need one return early and pass.
   RUNTIME_PACKAGES: libpipewire-0.3-0t64 libegl1 libegl-mesa0
@@ -182,24 +185,6 @@ jobs:
           if [ -f "$report/junit.xml" ]; then mv "$report/junit.xml" "$report/junit-slow.xml"; fi
           part "($FILTER) & ($OTHERS)" --partition slice:${{ matrix.slice }}/${{ strategy.job-total }} || status=1
           exit "$status"
-      # The runners have no bubblewrap, so every test above ran without a sandbox. These two
-      # groups need a real one and fail without it. They stay out of the report, which counts
-      # each test once.
-      - name: bubblewrap
-        if: inputs.system == 'linux' && matrix.slice == 1
-        uses: ./.github/actions/system-packages
-        with:
-          packages: bubblewrap
-      - name: Tests in the real sandbox
-        if: inputs.system == 'linux' && matrix.slice == 1
-        env:
-          LUMEN_REQUIRE_SANDBOX: "1"
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          scripts/ci/host_guard.sh --workspace-remap . --target-dir-remap target \
-            --binaries-metadata target/nextest/binaries-metadata.json \
-            --cargo-metadata target/nextest/cargo-metadata.json --profile default \
-            --no-fail-fast -E 'test(real_sandbox) | test(sandbox::tests::enforced)'
       # The guard can fail a slice whose report names no failed test; the marker holds what it found.
       - name: Mark a failed slice
         if: failure()
