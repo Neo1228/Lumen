@@ -6,7 +6,8 @@ use super::*;
 pub(super) const DRIVE_INTERVAL: Duration = Duration::from_millis(500);
 
 /// A thread that owns one run's scheduler, so agents, worktrees and tests gates never block the
-/// UI. Dropping it stops the scheduler; agents already running are left to finish.
+/// UI. Dropping it stops the scheduler; agents already running are left to finish, unless the
+/// app is quitting, which ends them ([`State::orchestration_quit`]).
 #[derive(Debug)]
 pub(super) struct Driver {
     pub(super) stop: Arc<AtomicBool>,

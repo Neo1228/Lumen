@@ -304,6 +304,8 @@ pub(crate) fn cmd_serve(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     while !lumen_core::shutdown::requested() {
         std::thread::sleep(Duration::from_millis(200));
     }
+    // What this server drives leaves with it.
+    lumen_orchestration::quit::begin(dir).wait();
     handle.shutdown();
     Ok(0)
 }
@@ -327,7 +329,11 @@ pub(crate) fn cmd_mcp(dir: &Path) -> Result<i32, CliError> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
-    mcp::serve(dir, stdin.lock(), &mut out).map_err(|err| runtime(format!("mcp: {err}")))?;
+    end_on_signal(dir);
+    let served = mcp::serve(dir, stdin.lock(), &mut out);
+    // What this server started leaves with it, also when its client goes away.
+    lumen_orchestration::quit::begin(dir).wait();
+    served.map_err(|err| runtime(format!("mcp: {err}")))?;
     Ok(0)
 }
 

@@ -330,15 +330,18 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         orchestrator.nest_under(agent.clone());
         orchestrator.on_an_agents_behalf();
     }
-    let run = orchestrator
-        .start(
-            &goal_text,
-            repo.as_deref(),
-            args.value("--base"),
-            plan_file.as_deref(),
-            depth,
-        )
-        .map_err(runtime)?;
+    end_on_signal(dir);
+    let started = orchestrator.start(
+        &goal_text,
+        repo.as_deref(),
+        args.value("--base"),
+        plan_file.as_deref(),
+        depth,
+    );
+    if interrupted(dir) {
+        return Ok(INTERRUPTED);
+    }
+    let run = started.map_err(runtime)?;
     let run_id = run.meta.id.clone();
     let allow = args.switch(plan_commands::ALLOW);
     let may_start =
@@ -348,9 +351,11 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
         let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
         let recover = !args.switch("--no-recover");
-        orchestrator
-            .drive(&run_id, timeout, poll, recover)
-            .map_err(runtime)?
+        let driven = orchestrator.drive(&run_id, timeout, poll, recover);
+        if interrupted(dir) {
+            return Ok(INTERRUPTED);
+        }
+        driven.map_err(runtime)?
     } else {
         run
     };

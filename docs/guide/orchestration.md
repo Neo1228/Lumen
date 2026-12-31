@@ -174,6 +174,16 @@ Settings → Orchestration edits `<data>/orchestration/config.json`: maximum par
 
 `start` and `run` work on `--repo`, else on the Git checkout around the shell's folder. When the desktop app is running, every `lumen orchestrate` verb goes through its control endpoint (`orchestration.*` methods) so the app owns the engine and its dashboard stays current; the app also exposes the same operations as `lumen_orchestration_*` MCP tools when `lumen mcp serve --caps orchestrate` (plus `lumen ipc issue --caps orchestrate` for a scoped token) grants that capability. Read-only `lumen_orchestration_list|status|config` need only `read`. Without the app, the CLI uses the JSONL store directly as before.
 
+## Quitting
+
+Quitting Lumen ends the agents, reviewers, gate commands and planner the app itself started, with everything they started: closing the window, **Quit**, `SIGTERM`, `SIGHUP` and a restart for an update all do. While they work, the quit question says so. Lumen first records that they are ended on purpose, then asks them to leave (`SIGTERM`; a provider agent gets an interrupt) and kills what is left after 2 seconds, one bound for all of them. Quitting takes at most about 4 seconds longer, and no longer when nothing runs. On Windows there is no polite request for a command agent or a gate command: its process tree is killed at once.
+
+At the next start the inbox names the runs that stopped before they finished. **Resume** continues them: interrupted workers go on in their worktrees as they left them, without using an attempt.
+
+`lumen orchestrate start`, `run`, `tick`, `recover --drive`, `done`, `serve` and `mcp`, and `lumen serve`, treat Ctrl+C, `SIGTERM` and `SIGHUP` the same way for what they started; `lumen orchestrate recover --run ID --drive` carries such a run on. A second signal ends the command at once and leaves its agents running. What another running process drives is never touched.
+
+After a crash or `kill -9` nothing can be ended: the agents keep running until **Resume** or `recover` ends them.
+
 ## Recovery
 
 `lumen orchestrate retry --task ID`, or **Retry** on the Orchestration page, runs a failed or cancelled task again.
