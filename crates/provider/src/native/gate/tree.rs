@@ -3,11 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use super::state::{State, Trace};
-use super::watch::{Backup, Snapshot, Undone, identity, remove};
-
-/// Files a refusal takes away of which a copy is kept; an agent can add any number.
-const MOST_KEPT: usize = 64;
+use super::keep::{Backup, Room};
+use super::state::{Home, State, Trace, moved, real};
+use super::watch::{Snapshot, Undone, identity, remove};
+use lumen_common::scratch::open_up;
 
 /// The type of a path and where it leads, a link not followed.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -36,6 +35,7 @@ impl Place {
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Tree {
     pub(super) folder: PathBuf,
+    home: Home,
     /// What the folder itself was.
     place: Place,
     /// The folders in it.
@@ -98,36 +98,6 @@ fn listing(folder: &Path, enter: &dyn Fn(&Path) -> bool) -> Listing {
     found
 }
 
-/// Let the owner list and change every folder from `path` down, so that it can be removed.
-pub(super) fn open_up(path: &Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut open = vec![path.to_path_buf()];
-        while let Some(folder) = open.pop() {
-            let Ok(meta) = std::fs::symlink_metadata(&folder) else {
-                continue;
-            };
-            let mode = meta.permissions().mode();
-            if mode & 0o700 != 0o700 {
-                // Removing or listing it reports what this could not do.
-                let _ = std::fs::set_permissions(
-                    &folder,
-                    std::fs::Permissions::from_mode(mode | 0o700),
-                );
-            }
-            let below = std::fs::read_dir(&folder).into_iter().flatten().flatten();
-            open.extend(
-                below
-                    .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-                    .map(|entry| entry.path()),
-            );
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-}
-
 impl Tree {
     pub(super) fn of(folder: PathBuf) -> Self {
         let place = Place::of(&folder);
@@ -137,6 +107,7 @@ impl Tree {
             Listing::default()
         };
         Self {
+            home: Home::of(&folder),
             place,
             folders: now.folders,
             files: now.leaves.into_iter().map(Snapshot::of).collect(),
@@ -153,7 +124,9 @@ impl Tree {
     /// the folder meanwhile, as an update of a plugin does. `written` limits the look to the files
     /// a file tool named.
     pub(super) fn changes(&self, written: Option<&[String]>) -> Vec<Change> {
-        if lumen_common::guarded::generation(&self.folder) != self.generation {
+        // The count belongs to where the folder really is, so it says nothing about another place.
+        if !self.home.moved() && lumen_common::guarded::generation(&self.folder) != self.generation
+        {
             return Vec::new();
         }
         let change = |path: &Path, what| Change {
@@ -162,7 +135,7 @@ impl Tree {
             what,
         };
         let mut found = Vec::new();
-        if Place::of(&self.folder) != self.place {
+        if self.home.moved() || Place::of(&self.folder) != self.place {
             // Whatever is in what stands there now goes with it.
             found.push(change(&self.folder, What::Folder));
         } else if self.place == Place::Folder {
@@ -207,9 +180,45 @@ impl Tree {
         found
     }
 
+    /// Whether `path`, the folder or something in it, still is inside the folder that was recorded.
+    /// Nothing is written or removed anywhere else.
+    fn is_ours(&self, path: &Path) -> bool {
+        let above = self.folder.parent().unwrap_or(&self.folder);
+        let home = self.home.real.as_ref();
+        let expected = home.and_then(|home| Some(home.join(path.strip_prefix(above).ok()?)));
+        // A link at `path` itself is not followed: only where it is counts.
+        let found = path
+            .parent()
+            .and_then(real)
+            .and_then(|parent| Some(parent.join(path.file_name()?)));
+        expected.is_some() && found == expected
+    }
+
+    /// Whether undoing `change` takes away what is at its path now. A folder that is only closed
+    /// is opened again.
+    fn takes_away(&self, change: &Change) -> bool {
+        let was = if change.path == self.folder {
+            &self.place
+        } else {
+            &Place::Folder
+        };
+        change.what != What::Folder
+            || *was != Place::Folder
+            || Place::of(&change.path) != Place::Folder
+    }
+
+    /// How many files undoing `changes` deletes without a copy.
+    pub(super) fn would_lose(&self, changes: &[Change], room: &mut Room) -> usize {
+        changes
+            .iter()
+            .filter(|change| self.is_ours(&change.path) && self.takes_away(change))
+            .map(|change| room.would_lose(&change.path))
+            .sum()
+    }
+
     /// Make the folder what it was: take away what was added, however much it is, and write back
     /// what was changed or lost. What changed again since `changes` were seen is left.
-    pub(super) fn restore(&self, changes: &[Change], backup: &Backup<'_>, undone: &mut Undone) {
+    pub(super) fn restore(&self, changes: &[Change], backup: &mut Backup<'_>, undone: &mut Undone) {
         // Looked at before the first repair, which itself touches the folders around it.
         let (same, again): (Vec<&Change>, Vec<&Change>) = changes
             .iter()
@@ -217,36 +226,31 @@ impl Tree {
         for change in again {
             undone.left(&change.path);
         }
+        // Asked anew before every step: the commands of a turn may still run.
+        if !self.is_ours(&self.folder) {
+            undone.failed(&self.folder, &moved());
+            return;
+        }
         if self.place == Place::Folder && Place::of(&self.folder) == Place::Folder {
             open_up(&self.folder);
         }
-        let mut budget = MOST_KEPT;
-        let mut keep = |path: &Path| {
-            let below = match Place::of(path) {
-                Place::Folder => listing(path, &|_| true).leaves,
-                _ => BTreeSet::from([path.to_path_buf()]),
-            };
-            let mut kept = Ok(());
-            for leaf in below.iter().take(budget) {
-                kept = kept.and(backup.keep(leaf));
-            }
-            budget = budget.saturating_sub(below.len());
-            kept
-        };
         // Files to write back, and why.
         let mut files: BTreeMap<usize, &Path> = BTreeMap::new();
         for change in same {
             let path = change.path.as_path();
+            if !self.is_ours(path) {
+                undone.failed(path, &moved());
+                continue;
+            }
             match change.what {
                 What::File(number) => {
                     files.insert(number, path);
                 }
                 What::Added => {
-                    let kept = keep(path);
+                    backup.keep(path);
                     match remove(path) {
                         Ok(()) => {
                             undone.restored.push(path.to_path_buf());
-                            undone.kept(path, kept);
                         }
                         Err(error) => undone.failed(path, &error),
                     }
@@ -257,11 +261,12 @@ impl Tree {
                     } else {
                         &Place::Folder
                     };
-                    let kept = keep(path);
+                    if self.takes_away(change) {
+                        backup.keep(path);
+                    }
                     match put_place(path, place) {
                         Ok(()) => {
                             undone.restored.push(path.to_path_buf());
-                            undone.kept(path, kept);
                         }
                         Err(error) => {
                             undone.failed(path, &error);
@@ -269,6 +274,13 @@ impl Tree {
                         }
                     }
                     for folder in self.folders.iter().filter(|known| known.starts_with(path)) {
+                        if !self.is_ours(folder) {
+                            undone.failed(folder, &moved());
+                            continue;
+                        }
+                        if Place::of(folder) != Place::Folder {
+                            backup.keep(folder);
+                        }
                         if let Err(error) = put_place(folder, &Place::Folder) {
                             undone.failed(folder, &error);
                         }
@@ -285,14 +297,15 @@ impl Tree {
             if State::of(&file.path) == file.state {
                 continue;
             }
-            let kept = keep(&file.path);
+            if self.is_ours(&file.path) {
+                backup.keep(&file.path);
+            }
             match file.restore() {
                 Ok(()) => {
                     // A folder put back already stands for its files.
                     if reason == file.path {
                         undone.restored.push(file.path.clone());
                     }
-                    undone.kept(&file.path, kept);
                 }
                 Err(error) => undone.failed(&file.path, &error),
             }
@@ -312,6 +325,11 @@ impl Tree {
                         .filter(|path| !known.contains(path.as_path())),
                 );
             for path in more {
+                if !self.is_ours(path) {
+                    undone.failed(path, &moved());
+                    continue;
+                }
+                backup.keep(path);
                 if let Err(error) = remove(path) {
                     undone.failed(path, &error);
                 }

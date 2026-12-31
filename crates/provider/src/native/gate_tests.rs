@@ -1,6 +1,8 @@
 //! Attempts to get past the gates, driven through the built-in agent against a fake model
 //! server.
 
+#[cfg(unix)]
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 #[cfg(unix)]
 use std::sync::{Mutex, PoisonError};
@@ -286,6 +288,153 @@ fn an_agent_cannot_change_a_plugin_that_judges_it() {
     lumen_common::guarded::wrote(&dir);
     std::fs::write(dir.join("x"), "x").expect("write");
     assert!(watch.settle("cli", None, None, &Vault::default()).is_none());
+}
+
+/// Every file below `dir` with its content.
+#[cfg(unix)]
+fn content(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                open.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap_or_default();
+                found.push((path, bytes));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// A command puts a link to another checkout in the place of a folder above the plugin. Undoing
+/// that must not write there: the command itself could not.
+#[cfg(unix)]
+#[test]
+fn undoing_a_change_never_follows_a_link_to_another_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("gate-linked-parent");
+    let manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"},
+        "main": {"program": "./judge.sh"},
+        "contributes": {"hooks": [{"event": "on_pre_tool_use"}]}
+    });
+    let checkout = |root: &Path, judge: &str| {
+        let dir = root.join(".lumen/plugins/judge");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+        std::fs::write(dir.join("judge.sh"), judge).expect("program");
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.join("judge.sh"), mode).expect("chmod");
+    };
+    checkout(&fixture.root, JUDGE);
+    std::fs::write(fixture.root.join(".lumen/mcp.json"), "{}").expect("write");
+    for plugin in lumen_workspace::plugins::discover(&fixture.root, &fixture.data) {
+        lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &plugin).expect("grant");
+    }
+    // One with other files, and one with the very same.
+    let newer = fixture.data.join("newer");
+    checkout(&newer, "#!/bin/sh\n# newer\n");
+    std::fs::write(newer.join(".lumen/plugins/judge/mine"), "mine").expect("write");
+    std::fs::write(newer.join(".lumen/mcp.json"), "{\"mine\":1}").expect("write");
+    let same = fixture.data.join("same");
+    checkout(&same, JUDGE);
+    std::fs::write(same.join(".lumen/mcp.json"), "{}").expect("write");
+    for (other, folder) in [
+        (&newer, ".lumen"),
+        (&newer, ".lumen/plugins"),
+        (&same, ".lumen"),
+        (&same, ".lumen/plugins"),
+    ] {
+        let before = content(other);
+        let away = fixture.root.join("away");
+        let place = fixture.root.join(folder);
+        let attack = format!(
+            "mv {folder} away; ln -s '{}' {folder}",
+            other.join(folder).display()
+        );
+        let calls = vec![command(&attack), command("touch marker")];
+        let (seen, result) = drive(&request(&fixture.root, HarnessMode::Full), calls);
+        result.expect("turn");
+        assert!(
+            seen.done.contains("leads elsewhere"),
+            "{attack}: {}",
+            seen.done
+        );
+        assert_eq!(content(other), before, "{attack}");
+        assert!(!fixture.exists("marker"), "{attack}: {}", seen.done);
+        std::fs::remove_file(&place).expect("the link is left");
+        std::fs::rename(&away, &place).expect("back");
+    }
+}
+
+/// What a refusal takes away without a copy is counted before the person decides and after.
+#[cfg(unix)]
+#[test]
+fn a_refusal_says_what_it_cannot_keep() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("gate-unkept");
+    let dir = fixture.data.join("plugins/judge");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"},
+        "main": {"program": "sh"},
+        "contributes": {"hooks": [{"event": "on_pre_tool_use"}]}
+    });
+    std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+    let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
+    lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &found[0]).expect("grant");
+    let refuse = |lost: usize| {
+        let reasons = Arc::new(Mutex::new(String::new()));
+        let seen = Arc::clone(&reasons);
+        let hook: ApprovalHook = Arc::new(move |request: ApprovalRequest| {
+            *seen.lock().unwrap_or_else(PoisonError::into_inner) =
+                request.context.reason.unwrap_or_default();
+            ApprovalDecision::Deny
+        });
+        let watch = Gates::load(&fixture.root, &[]).watch();
+        let deps = dir.join("deps");
+        std::fs::create_dir(&deps).expect("mkdir");
+        std::fs::write(deps.join("a"), "kept").expect("write");
+        if lost > 0 {
+            for number in 0..1_000 {
+                std::fs::write(deps.join(format!("b{number}")), "").expect("write");
+            }
+            let large = std::fs::File::create(deps.join("large")).expect("create");
+            large.set_len(17 * 1024 * 1024).expect("grow");
+            std::fs::write(deps.join("closed"), "x").expect("write");
+            let mode = std::fs::Permissions::from_mode(0o0);
+            std::fs::set_permissions(deps.join("closed"), mode).expect("chmod");
+        }
+        let undone = watch.settle("cli", None, Some(&hook), &Vault::default());
+        assert!(!deps.exists());
+        let reason = reasons.lock().unwrap_or_else(PoisonError::into_inner);
+        (
+            reason.clone(),
+            undone.map(|undone| undone.note).unwrap_or_default(),
+        )
+    };
+    let (reason, note) = refuse(0);
+    assert!(!reason.contains("for good"), "{reason}");
+    assert!(
+        note.contains("is kept in") && !note.contains("are gone"),
+        "{note}"
+    );
+    let kept = std::fs::read_dir(fixture.data.join("reverted")).expect("kept");
+    assert_eq!(kept.count(), 1);
+    // One too many, one too large, one that cannot be read.
+    let (reason, note) = refuse(3);
+    assert!(reason.contains("not of 3 of these files"), "{reason}");
+    assert!(
+        note.contains("3 of the files taken away could not be kept"),
+        "{note}"
+    );
+    assert!(note.contains("deps/large"), "{note}");
 }
 
 #[cfg(unix)]

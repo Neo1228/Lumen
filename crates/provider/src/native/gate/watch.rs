@@ -2,11 +2,11 @@
 //! without the user's say.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lumen_workspace::tool_pipeline::Reverted;
 
-use super::state::{Kind, State};
+use super::keep::{Backup, Room};
+use super::state::{Home, Kind, State};
 use super::tree::Tree;
 use super::write_whole;
 use crate::native::paths::resolve_tool_path;
@@ -23,6 +23,7 @@ pub(super) struct Snapshot {
     /// One spelling of the file `path` led to before the call.
     pub(super) identity: String,
     pub(super) state: State,
+    home: Home,
     #[serde(skip)]
     generation: u64,
 }
@@ -33,21 +34,25 @@ impl Snapshot {
             state: State::of(&path),
             generation: lumen_common::guarded::generation(&path),
             identity: identity(&path),
+            home: Home::of(&path),
             path,
         }
     }
 
-    /// The file is not as it was, and not because Lumen wrote it.
+    /// The file or the folder it is in is not as it was, and not because Lumen wrote it.
     fn changed(&self) -> Option<State> {
-        if lumen_common::guarded::generation(&self.path) != self.generation {
+        // The count belongs to where the file really is, so it says nothing about another place.
+        let moved = self.home.moved();
+        if !moved && lumen_common::guarded::generation(&self.path) != self.generation {
             return None;
         }
         let now = State::of(&self.path);
-        (now != self.state).then_some(now)
+        (now != self.state || moved).then_some(now)
     }
 
-    /// Put the file back as it was.
+    /// Put the file back as it was, when that is where it was.
     pub(super) fn restore(&self) -> std::io::Result<()> {
+        self.home.check()?;
         let State {
             kind, link, bytes, ..
         } = &self.state;
@@ -81,7 +86,7 @@ impl Snapshot {
 pub(super) fn remove(path: &Path) -> std::io::Result<()> {
     let removed = match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => {
-            super::tree::open_up(path);
+            lumen_common::scratch::open_up(path);
             std::fs::remove_dir_all(path)
         }
         Ok(_) => std::fs::remove_file(path),
@@ -201,7 +206,16 @@ impl Watch {
             asked.extend(changes.iter().map(|change| change.path.clone()));
         }
         let names = list(&asked);
-        if approved(what, &names, hook) {
+        // What a refusal would lose for good is said before it is given.
+        let mut room = Room::default();
+        let mut lost: usize = files
+            .iter()
+            .map(|(file, _)| room.would_lose(&file.path))
+            .sum();
+        for (tree, changes) in &trees {
+            lost += tree.would_lose(changes, &mut room);
+        }
+        if approved(what, &names, lost, hook) {
             // Accounted for: another call watching the same files does not ask about it again.
             for (file, _) in &files {
                 lumen_common::guarded::wrote(&file.path);
@@ -212,36 +226,34 @@ impl Watch {
             return None;
         }
         let mut undone = Undone::default();
-        let backup = Backup {
-            folder: self.data_dir.join("reverted"),
-            vault,
-        };
+        let mut backup = Backup::new(&self.data_dir, vault);
         for (file, seen) in &files {
             // Written again since the question: that is not what was refused.
             if file.changed().as_ref() != Some(seen) {
                 undone.left(&file.path);
                 continue;
             }
-            let kept = backup.keep(&file.path);
+            if file.home.check().is_ok() {
+                backup.keep(&file.path);
+            }
             match file.restore() {
                 Ok(()) => {
                     lumen_common::guarded::wrote(&file.path);
                     undone.restored.push(file.path.clone());
-                    undone.kept(&file.path, kept);
                 }
                 Err(error) => undone.failed(&file.path, &error),
             }
         }
         for (tree, changes) in &trees {
-            tree.restore(changes, &backup, &mut undone);
+            tree.restore(changes, &mut backup, &mut undone);
             lumen_common::guarded::wrote(&tree.folder);
         }
-        Some(undone.report(&names, &backup.folder))
+        Some(undone.report(&names, &backup))
     }
 }
 
 /// The first names and how many more there are.
-fn list(paths: &[PathBuf]) -> String {
+pub(super) fn list(paths: &[PathBuf]) -> String {
     let mut names: Vec<String> = paths
         .iter()
         .take(NAMED)
@@ -253,15 +265,21 @@ fn list(paths: &[PathBuf]) -> String {
     names.join(", ")
 }
 
-fn approved(what: &str, names: &str, hook: Option<&ApprovalHook>) -> bool {
+fn approved(what: &str, names: &str, lost: usize, hook: Option<&ApprovalHook>) -> bool {
     hook.is_some_and(|hook| {
+        let mut reason = "These files decide what the agent may do. Allow keeps the change, also \
+                          one you made yourself meanwhile; deny puts the files back."
+            .to_owned();
+        if lost > 0 {
+            reason.push_str(&format!(
+                " Lumen keeps a copy of what deny takes away, but not of {lost} of these files: \
+                 there are too many, or they are too large or cannot be read. Deny deletes those \
+                 for good."
+            ));
+        }
         let request = ApprovalRequest {
             context: ApprovalContext {
-                reason: Some(
-                    "These files decide what the agent may do. Allow keeps the change, also \
-                     one you made yourself meanwhile; deny puts the files back."
-                        .to_owned(),
-                ),
+                reason: Some(reason),
                 explicit: true,
                 ..ApprovalContext::default()
             },
@@ -269,33 +287,6 @@ fn approved(what: &str, names: &str, hook: Option<&ApprovalHook>) -> bool {
         };
         hook(request).is_approved()
     })
-}
-
-/// Where the content that a refusal takes away is kept.
-pub(super) struct Backup<'a> {
-    folder: PathBuf,
-    vault: &'a Vault,
-}
-
-impl Backup<'_> {
-    /// Keep a copy of what is at `path` now.
-    pub(super) fn keep(&self, path: &Path) -> std::io::Result<()> {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        if let Some(bytes) = &State::of(path).bytes {
-            std::fs::create_dir_all(&self.folder)?;
-            let name = path
-                .file_name()
-                .map_or_else(Default::default, |name| name.to_string_lossy());
-            let number = NEXT.fetch_add(1, Ordering::Relaxed);
-            // The copy stays on disk: a secret the command wrote there is masked in it.
-            std::fs::write(
-                self.folder
-                    .join(format!("{}-{number}-{name}", std::process::id())),
-                self.vault.masked(bytes),
-            )?;
-        }
-        Ok(())
-    }
 }
 
 /// What a refusal came to.
@@ -317,25 +308,14 @@ impl Undone {
         self.problems.push(format!("{}: {error}", path.display()));
     }
 
-    /// A backup that cannot be written does not keep a refused change in place.
-    pub(super) fn kept(&mut self, path: &Path, kept: std::io::Result<()>) {
-        if let Err(error) = kept {
-            self.problems.push(format!(
-                "{}: restored, but the replaced content could not be kept: {error}",
-                path.display()
-            ));
-        }
-    }
-
-    fn report(self, names: &str, kept_in: &Path) -> Reverted {
+    fn report(self, names: &str, backup: &Backup<'_>) -> Reverted {
         let mut note = if self.restored.is_empty() {
             format!("\n[the change to {names} was not approved]")
         } else {
             format!(
-                "\n[the change to {} was not approved and has been undone; the replaced content \
-                 is kept in {}]",
+                "\n[the change to {} was not approved and has been undone{}]",
                 list(&self.restored),
-                kept_in.display()
+                backup.says()
             )
         };
         if !self.problems.is_empty() {

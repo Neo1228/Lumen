@@ -256,13 +256,48 @@ fn take_free_lock(path: &Path) -> Option<File> {
 fn remove(dir: &Path, lock: File) {
     let gone = match std::fs::symlink_metadata(dir) {
         // Follows no link, neither at `dir` nor below it.
-        Ok(meta) => is_own_folder(&meta) && std::fs::remove_dir_all(dir).is_ok(),
+        Ok(meta) => {
+            is_own_folder(&meta) && {
+                open_up(dir);
+                std::fs::remove_dir_all(dir).is_ok()
+            }
+        }
         Err(err) => err.kind() == io::ErrorKind::NotFound,
     };
     if gone {
         let _ = std::fs::remove_file(lock_path(dir));
     }
     drop(lock);
+}
+
+/// Let the owner list and change every folder from `path` down, so that it can be removed.
+pub fn open_up(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mut open = vec![path.to_path_buf()];
+        while let Some(folder) = open.pop() {
+            let Ok(meta) = std::fs::symlink_metadata(&folder) else {
+                continue;
+            };
+            let mode = meta.permissions().mode();
+            if mode & 0o700 != 0o700 {
+                // Removing or listing it reports what this could not do.
+                let _ = std::fs::set_permissions(
+                    &folder,
+                    std::fs::Permissions::from_mode(mode | 0o700),
+                );
+            }
+            let below = std::fs::read_dir(&folder).into_iter().flatten().flatten();
+            open.extend(
+                below
+                    .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                    .map(|entry| entry.path()),
+            );
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 fn make_in(temp: &Path, folder: Folder) -> io::Result<Kept> {

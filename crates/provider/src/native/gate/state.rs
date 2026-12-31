@@ -4,7 +4,70 @@ use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 /// Largest guarded file that is compared and restored.
-const MAX_GUARDED_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const MAX_GUARDED_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Where the folder of a guarded path really is. A command may put a link in the place of any
+/// folder above the path; Lumen would then write to and remove from another folder, outside the
+/// sandbox that kept the command away from it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Home {
+    folder: PathBuf,
+    /// `None` when that cannot be told.
+    pub(super) real: Option<PathBuf>,
+}
+
+impl Home {
+    pub(super) fn of(path: &Path) -> Self {
+        let folder = path.parent().unwrap_or(path).to_path_buf();
+        Self {
+            real: real(&folder),
+            folder,
+        }
+    }
+
+    /// The path leads to another folder than it did.
+    pub(super) fn moved(&self) -> bool {
+        real(&self.folder) != self.real
+    }
+
+    /// # Errors
+    /// Nothing may be written or removed there.
+    pub(super) fn check(&self) -> std::io::Result<()> {
+        if self.real.is_some() && !self.moved() {
+            Ok(())
+        } else {
+            Err(moved())
+        }
+    }
+}
+
+pub(super) fn moved() -> std::io::Error {
+    std::io::Error::other(
+        "a folder on the way to it now leads elsewhere, so nothing was written or removed there; \
+         put that folder back yourself",
+    )
+}
+
+/// `path` without links, also while its last folders do not exist. `None` for a link that leads
+/// nowhere and for what cannot be looked at.
+pub(super) fn real(path: &Path) -> Option<PathBuf> {
+    let mut missing = Vec::new();
+    let mut at = path;
+    loop {
+        match std::fs::symlink_metadata(at) {
+            Ok(_) => {
+                let mut found = lumen_common::paths::canonicalize(at).ok()?;
+                found.extend(missing.iter().rev());
+                return Some(found);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(at.file_name()?);
+                at = at.parent()?;
+            }
+            Err(_) => return None,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Kind {
