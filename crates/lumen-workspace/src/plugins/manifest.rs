@@ -60,7 +60,8 @@ pub(super) fn read_manifest_file(path: &Path, max: u64) -> Res<(String, String)>
     if metadata.len() > max {
         return Err(too_big());
     }
-    let file = fs::File::open(path).map_err(|err| format!("cannot read manifest: {err}"))?;
+    let file = lumen_common::scratch::open_regular(path)
+        .map_err(|err| format!("cannot read manifest: {err}"))?;
     let mut bytes = Vec::new();
     file.take(max + 1)
         .read_to_end(&mut bytes)

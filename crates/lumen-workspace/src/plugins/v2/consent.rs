@@ -28,6 +28,8 @@ const MAX_BYTES: u64 = 512 * 1024;
 pub struct Record {
     pub content_hash: String,
     pub fingerprint: String,
+    /// Which files were programs; `None` in a record from before that was kept.
+    pub programs: Option<String>,
     pub granted: Vec<String>,
     /// The user let the plugin judge tool calls (`stops_tool_calls` in the file).
     pub judge: Option<Judge>,
@@ -72,6 +74,16 @@ pub enum ConsentState {
 }
 
 impl ConsentState {
+    /// This state unless other files are programs than when the user allowed `record`.
+    pub(crate) fn with_programs(self, record: Option<&Record>, programs: &str) -> Self {
+        let known = record.and_then(|record| record.programs.as_deref());
+        if matches!(self, Self::Granted(_)) && known.is_some_and(|known| known != programs) {
+            Self::Stale(Stale::Content)
+        } else {
+            self
+        }
+    }
+
     /// May the plugin's contributions run?
     pub fn is_active(&self) -> bool {
         matches!(self, Self::NotRequired | Self::Granted(_))
@@ -100,6 +112,7 @@ fn record_from(entry: &Map<String, Value>) -> Option<Record> {
     Some(Record {
         content_hash: text("content_hash")?,
         fingerprint: text("fingerprint")?,
+        programs: text("programs"),
         granted: granted
             .iter()
             .filter_map(|item| item.as_str().map(str::to_owned))
@@ -130,7 +143,7 @@ fn origin_of_old(data_dir: &Path, id: &str, entry: &Map<String, Value>) -> Origi
 
 /// One copy of the record; `Ok(None)` when it was never written.
 fn read_copy(data_dir: &Path, name: &str) -> Result<Option<Records>, Damaged> {
-    let file = match fs::File::open(data_dir.join(name)) {
+    let file = match lumen_common::scratch::open_regular(&data_dir.join(name)) {
         Ok(file) => file,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(Damaged),
@@ -196,6 +209,9 @@ pub fn may_judge(data_dir: &Path, key: &PluginKey) -> bool {
 fn save(data_dir: &Path, records: &Records) -> Result<(), String> {
     let entries = records.iter().map(|(key, record)| {
         let mut entry = json!({"content_hash": record.content_hash, "fingerprint": record.fingerprint, "granted": record.granted, "at": record.at});
+        if let Some(programs) = &record.programs {
+            entry["programs"] = json!(programs);
+        }
         if let Some(judge) = &record.judge {
             entry["stops_tool_calls"] = json!({"on_error": judge.on_error.name()});
         }
@@ -242,24 +258,14 @@ pub fn grant_plugin(data_dir: &Path, plugin: &Plugin) -> Result<(), String> {
     let Some(v2) = &plugin.v2 else {
         return Err("only a format-2 plugin asks for consent".into());
     };
-    grant(
-        data_dir,
-        &v2.manifest,
-        &plugin.manifest_hash,
-        None,
-        plugin.key(),
-    )
+    let record = record_for(&v2.manifest, &plugin.manifest_hash, None);
+    let programs = Some(v2.programs.clone());
+    store(data_dir, plugin.key(), Record { programs, ..record })
 }
 
-/// Record a grant for `manifest` at `content_hash`. `granted` lists the capabilities (canonical
-/// form) to allow; `None` grants everything the manifest declares.
-fn grant(
-    data_dir: &Path,
-    manifest: &ManifestV2,
-    content_hash: &str,
-    granted: Option<&[String]>,
-    key: PluginKey,
-) -> Result<(), String> {
+/// The grant for `manifest` at `content_hash`. `granted` lists the capabilities (canonical form)
+/// to allow; `None` grants everything the manifest declares.
+fn record_for(manifest: &ManifestV2, content_hash: &str, granted: Option<&[String]>) -> Record {
     let declared: Vec<String> = manifest
         .capabilities
         .iter()
@@ -272,15 +278,19 @@ fn grant(
             .filter(|canonical| list.contains(canonical))
             .collect(),
     };
-    let record = Record {
+    Record {
         content_hash: content_hash.to_owned(),
         fingerprint: fingerprint(&manifest.capabilities),
+        programs: None,
         granted: chosen,
         judge: manifest.judges_calls().map(|on_error| Judge { on_error }),
         at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
-    };
+    }
+}
+
+fn store(data_dir: &Path, key: PluginKey, record: Record) -> Result<(), String> {
     update(data_dir, move |records| {
         // The same consent, from before its origin was kept.
         let old = key.unknown();
@@ -351,6 +361,16 @@ mod tests {
             value.as_object_mut().map(|m| m.remove("capabilities"));
         }
         parse_value(&value).unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    fn grant(
+        data_dir: &Path,
+        manifest: &ManifestV2,
+        content_hash: &str,
+        granted: Option<&[String]>,
+        key: PluginKey,
+    ) -> Result<(), String> {
+        store(data_dir, key, record_for(manifest, content_hash, granted))
     }
 
     #[test]

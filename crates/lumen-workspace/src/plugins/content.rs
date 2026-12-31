@@ -12,6 +12,15 @@ use std::path::{Path, PathBuf};
 pub(super) const MAX_DIGEST_FILES: usize = 256;
 const MAX_DIGEST_BYTES: u64 = 8 * 1024 * 1024;
 
+/// What trust covers in a plugin folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Content {
+    /// Every name and byte, and where the folder is.
+    pub(crate) hash: String,
+    /// Which files are programs. Kept beside the hash, which older records hold without it.
+    pub(crate) programs: String,
+}
+
 /// One hashed entry of a plugin folder, named relative to it.
 enum Entry<'a> {
     File {
@@ -41,7 +50,9 @@ fn manifest_of(dir: &Path) -> Result<PathBuf, String> {
 /// The content hash a plugin folder has once it sits in the data directory: what consent binds to.
 pub(crate) fn installed_content_hash(dir: &Path) -> Result<String, String> {
     let (_, hash) = read_manifest_file(&manifest_of(dir)?, v2::manifest::MAX_MANIFEST_BYTES)?;
-    bind_hash(dir, &hash, "local", Path::new("")).map_err(String::from)
+    bind_hash(dir, &hash, "local", Path::new(""))
+        .map(|content| content.hash)
+        .map_err(String::from)
 }
 
 /// SHA-256 over the manifest hash, the scope and every regular file under `dir` (sorted, relative names).
@@ -52,7 +63,7 @@ pub(super) fn bind_hash(
     manifest_hash: &str,
     source: &str,
     scope: &Path,
-) -> Result<String, WorkspaceError> {
+) -> Result<Content, WorkspaceError> {
     digest(dir, manifest_hash, source, scope, &mut |_| Ok(()))
 }
 
@@ -63,18 +74,19 @@ fn digest(
     source: &str,
     scope: &Path,
     each: &mut dyn FnMut(Entry<'_>) -> Result<(), String>,
-) -> Result<String, WorkspaceError> {
+) -> Result<Content, WorkspaceError> {
     use sha2::{Digest, Sha256};
     let mut files: Vec<PathBuf> = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
         let entries =
             fs::read_dir(&current).map_err(|err| format!("cannot read plugin directory: {err}"))?;
-        for entry in entries.filter_map(|entry| entry.ok()) {
+        for entry in entries {
+            let entry = entry.map_err(|err| format!("cannot read plugin directory: {err}"))?;
             let path = entry.path();
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
+            let kind = entry
+                .file_type()
+                .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
             if kind.is_dir() {
                 stack.push(path);
             } else {
@@ -94,6 +106,7 @@ fn digest(
     if source == "repo" {
         hasher.update(scope.to_string_lossy().as_bytes());
     }
+    let mut programs = Sha256::new();
     let mut total = 0u64;
     for path in files {
         let relative = path.strip_prefix(dir).unwrap_or(&path);
@@ -119,8 +132,12 @@ fn digest(
             )
             .into());
         }
-        let bytes =
-            fs::read(&path).map_err(|err| format!("cannot read {}: {err}", relative.display()))?;
+        let bytes = read_regular(&path, MAX_DIGEST_BYTES)
+            .map_err(|err| format!("cannot read {}: {err}", relative.display()))?;
+        if is_program(&meta) {
+            programs.update(relative.to_string_lossy().as_bytes());
+            programs.update([0]);
+        }
         hasher.update(&bytes);
         hasher.update([0xff]);
         each(Entry::File {
@@ -129,7 +146,34 @@ fn digest(
             meta: &meta,
         })?;
     }
-    Ok(lumen_core::hash::hex_encode(&hasher.finalize()))
+    Ok(Content {
+        hash: lumen_core::hash::hex_encode(&hasher.finalize()),
+        programs: lumen_core::hash::hex_encode(&programs.finalize()),
+    })
+}
+
+/// The content of a regular file of at most `max` bytes. Nothing else is read or waited for.
+fn read_regular(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    lumen_common::scratch::open_regular(path)?
+        .take(max.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max {
+        return Err(std::io::Error::other("it grew while it was read"));
+    }
+    Ok(bytes)
+}
+
+#[cfg(unix)]
+fn is_program(meta: &fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    meta.permissions().mode() & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn is_program(_meta: &fs::Metadata) -> bool {
+    false
 }
 
 /// What a plugin folder held when the user allowed it.
@@ -138,60 +182,69 @@ pub(crate) struct Allowed {
     dir: PathBuf,
     source: String,
     scope: PathBuf,
-    hash: String,
+    content: Content,
 }
 
 impl Allowed {
     pub(crate) fn of(plugin: &Plugin) -> Self {
+        let programs = plugin.v2.as_ref().map(|v2| v2.programs.clone());
         Self {
             dir: plugin.dir.clone(),
             source: plugin.source.clone(),
             scope: plugin.repo(),
-            hash: plugin.manifest_hash.clone(),
+            content: Content {
+                hash: plugin.manifest_hash.clone(),
+                programs: programs.unwrap_or_default(),
+            },
         }
     }
 
-    /// A private copy of the folder when it still holds what the user allowed. The copy is written
-    /// from the bytes that were hashed, so nothing can change between the check and the run.
-    pub(crate) fn copy(&self) -> Result<Copy, String> {
-        let copy = Copy::make().map_err(|err| format!("no private copy can be made: {err}"))?;
-        let manifest = manifest_of(&self.dir)?;
+    /// Whether `dir` holds what the user allowed; each entry goes to `each` as it was read.
+    fn holds(
+        &self,
+        dir: &Path,
+        each: &mut dyn FnMut(Entry<'_>) -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let manifest = manifest_of(dir)?;
         let (_, hash) = read_manifest_file(&manifest, v2::manifest::MAX_MANIFEST_BYTES)?;
-        let found = digest(&self.dir, &hash, &self.source, &self.scope, &mut |entry| {
-            copy.put(&entry)
-        })
-        .map_err(String::from)?;
-        if found == self.hash {
+        let found = digest(dir, &hash, &self.source, &self.scope, each).map_err(String::from)?;
+        Ok(found == self.content)
+    }
+
+    /// A private copy of the folder in `data_dir` when it still holds what the user allowed. The
+    /// copy is written from the bytes that were hashed, so nothing can change between the check
+    /// and the run.
+    pub(crate) fn copy(&self, data_dir: &Path) -> Result<Copy, String> {
+        let folder = lumen_common::scratch::CopyFolder::make(data_dir)
+            .map_err(|err| format!("no private copy can be made: {err}"))?;
+        let copy = Copy { folder };
+        if self.holds(&self.dir, &mut |entry| copy.put(&entry))? {
             Ok(copy)
         } else {
             Err("it changed since you allowed it".to_owned())
         }
     }
+
+    /// Whether `copy` still is what it was made as.
+    pub(crate) fn is_intact(&self, copy: &Copy) -> bool {
+        self.holds(copy.dir(), &mut |_| Ok(())).unwrap_or(false)
+    }
 }
 
-/// A folder only this user can enter, removed when dropped. One left by a crash goes with the
-/// temporary folders of its process.
+/// The checked files a plugin runs from, removed when dropped.
 #[derive(Debug)]
 pub(crate) struct Copy {
-    dir: PathBuf,
+    folder: lumen_common::scratch::CopyFolder,
 }
 
 impl Copy {
-    fn make() -> std::io::Result<Self> {
-        let dir = lumen_common::scratch::Folder::Plugin
-            .path()?
-            .join(lumen_common::random::hex(8));
-        lumen_common::scratch::create_folder(&dir)?;
-        Ok(Self { dir })
-    }
-
     pub(crate) fn dir(&self) -> &Path {
-        &self.dir
+        self.folder.path()
     }
 
     fn put(&self, entry: &Entry<'_>) -> Result<(), String> {
         let (Entry::File { name, .. } | Entry::Link { name, .. }) = entry;
-        let path = self.dir.join(name);
+        let path = self.dir().join(name);
         let failed = |err: std::io::Error| format!("cannot copy {}: {err}", name.display());
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(failed)?;
@@ -217,12 +270,6 @@ impl Copy {
     }
 }
 
-impl Drop for Copy {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.dir);
-    }
-}
-
 /// Whether a link at `name` leads out of the folder that `name` is relative to.
 fn leaves(name: &Path, target: &Path) -> bool {
     use std::path::Component;
@@ -242,11 +289,7 @@ fn leaves(name: &Path, target: &Path) -> bool {
 #[cfg(unix)]
 fn seal(path: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
-    let mode = if meta.permissions().mode() & 0o111 == 0 {
-        0o400
-    } else {
-        0o500
-    };
+    let mode = if is_program(meta) { 0o500 } else { 0o400 };
     fs::set_permissions(path, fs::Permissions::from_mode(mode))
 }
 

@@ -18,6 +18,8 @@ pub struct PluginV2 {
     pub dir: PathBuf,
     pub format: Format,
     pub consent: ConsentState,
+    /// Which of its files are programs, as a hash.
+    pub programs: String,
     pub provenance: Option<Provenance>,
 }
 

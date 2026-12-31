@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use lumen_common::admin_policy;
 use serde_json::Value;
@@ -195,10 +195,7 @@ impl GateSet {
                     shown.push(view);
                 }
             }
-            let until = Instant::now() + plugin.limit();
-            shown.iter().find_map(|arguments| {
-                plugin.refuses(GateCall { arguments, ..call }, root, until, cancel)
-            })
+            plugin.refuses(call, root, &shown, cancel)
         })
     }
 
@@ -927,7 +924,7 @@ mod tests {
                 result: "ok",
                 failed: false,
             };
-            let start = Instant::now();
+            let start = std::time::Instant::now();
             for _ in 0..CALLS {
                 assert_eq!(pipeline.admit(&call), Verdict::Allow);
                 assert_eq!(pipeline.settle(&call, &outcome), Report::default());

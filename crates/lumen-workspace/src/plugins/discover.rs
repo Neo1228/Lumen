@@ -8,6 +8,7 @@ use super::trust::{States, load_state, state_of};
 use super::v2;
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 const MAX_ID_CHARS: usize = 64;
@@ -22,14 +23,18 @@ pub(super) const MANIFEST_TOML_FILE: &str = "lumen-plugin.toml";
 const DEV_PATHS_FILE: &str = "dev-paths.json";
 /// Most development plugin folders accepted.
 const MAX_DEV_PATHS: usize = 16;
+const MAX_DEV_PATHS_BYTES: u64 = 256 * 1024;
 
 /// Extra development plugin folders saved for this data directory (absolute, existing folders).
 #[must_use]
 pub fn load_dev_paths(data_dir: &Path) -> Vec<String> {
     let path = dev_paths_file(data_dir);
-    let Ok(text) = fs::read_to_string(&path) else {
+    let mut text = String::new();
+    let read = lumen_common::scratch::open_regular(&path)
+        .and_then(|file| file.take(MAX_DEV_PATHS_BYTES).read_to_string(&mut text));
+    if read.is_err() {
         return Vec::new();
-    };
+    }
     let Ok(list) = serde_json::from_str::<Vec<String>>(&text) else {
         return Vec::new();
     };
@@ -261,7 +266,8 @@ fn load_plugin(ctx: &LoadCtx<'_>, manifest_path: &Path) -> Result<Plugin, String
     let declares_v2 = is_toml
         || serde_json::from_str::<serde_json::Value>(&raw)
             .is_ok_and(|value| v2::manifest::is_v2(&value));
-    let manifest_hash = bind_hash(ctx.dir, &hash, ctx.source, ctx.scope).map_err(String::from)?;
+    let content = bind_hash(ctx.dir, &hash, ctx.source, ctx.scope).map_err(String::from)?;
+    let manifest_hash = content.hash;
     let key = PluginKey::new(ctx.source, ctx.scope, ctx.id);
     let plugin_state = state_of(ctx.states, &key);
     if declares_v2 {
@@ -280,16 +286,15 @@ fn load_plugin(ctx: &LoadCtx<'_>, manifest_path: &Path) -> Result<Plugin, String
         let lumen = v2::semver::Version::parse(env!("CARGO_PKG_VERSION"))
             .unwrap_or_else(|| v2::semver::Version::new(0, 0, 0));
         manifest.check_host(&lumen)?;
-        let consent = v2::consent::evaluate(
-            &manifest,
-            &manifest_hash,
-            v2::consent::record_of(ctx.consents, &key, &manifest_hash),
-        );
+        let record = v2::consent::record_of(ctx.consents, &key, &manifest_hash);
+        let consent = v2::consent::evaluate(&manifest, &manifest_hash, record)
+            .with_programs(record, &content.programs);
         let v2_plugin = v2::registry::PluginV2 {
             manifest: std::sync::Arc::new(manifest),
             dir: ctx.dir.to_path_buf(),
             format,
             consent,
+            programs: content.programs,
             provenance: ctx.locks.get(ctx.id).cloned(),
         };
         return Ok(v2::registry::into_plugin(

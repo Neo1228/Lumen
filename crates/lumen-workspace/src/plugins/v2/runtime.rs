@@ -6,7 +6,7 @@ use super::bridge::SharedBridge;
 use super::caps::{Capability, fingerprint};
 use super::host::{AppBridge, HostContext, HostParts, NetClient, NoNet};
 use super::live::LiveUi;
-use super::process::{PluginProcess, REQUEST_TIMEOUT, SpawnSpec};
+use super::process::{NotStarted, PluginProcess, REQUEST_TIMEOUT, SpawnSpec};
 
 use super::profile::Profile;
 use super::registry::{PluginV2, active};
@@ -58,32 +58,44 @@ struct Slot {
     judged: Option<Allowed>,
     /// Dropped after the process that runs from it.
     copy: Option<Copy>,
-    /// The last start failed because the plugin let the time pass.
-    late: bool,
-    /// The last start failed because the files are not what the user allowed.
-    changed: bool,
+    /// Why the last start failed.
+    fault: Fault,
+    /// Someone ended the process or changed its files while it ran. From then on a plugin that
+    /// starts no more is not down by its own fault.
+    tampered: bool,
     starts: VecDeque<Instant>,
     state: RunState,
     last_error: Option<String>,
     total_restarts: usize,
 }
 
+/// Whose fault it is that a question got no answer. An agent can bring about all but the first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// The plugin's own: it cannot start, crashes or answers with an error.
+    Own,
+    /// It let the time pass.
+    Late,
+    /// The files are not what the user allowed, or cannot be checked.
+    Changed,
+    /// The copy it ran from was changed.
+    Copy,
+    /// Another process ended it.
+    Ended,
+}
+
 /// Why a question got no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NoAnswer {
     pub(crate) why: String,
-    /// The plugin let the time pass.
-    pub(crate) late: bool,
-    /// The files are not what the user allowed.
-    pub(crate) changed: bool,
+    pub(crate) fault: Fault,
 }
 
 impl NoAnswer {
-    fn failed(why: impl Into<String>) -> Self {
+    fn own(why: impl Into<String>) -> Self {
         Self {
             why: why.into(),
-            late: false,
-            changed: false,
+            fault: Fault::Own,
         }
     }
 }
@@ -220,8 +232,8 @@ impl PluginRuntime {
                     process: None,
                     judged: v2.manifest.judges_calls().map(|_| Allowed::of(plugin)),
                     copy: None,
-                    late: false,
-                    changed: false,
+                    fault: Fault::Own,
+                    tampered: false,
                     starts: VecDeque::new(),
                     state: RunState::Idle,
                     last_error: None,
@@ -289,22 +301,26 @@ impl PluginRuntime {
         }
         if slot.starts.len() >= MAX_RESTARTS {
             slot.state = RunState::Failed;
+            slot.fault = Self::own_or_ended(slot);
             slot.last_error = Some(format!(
                 "stopped after {MAX_RESTARTS} starts in a minute; reload the plugin to try again"
             ));
             return false;
         }
-        if slot.process.take().is_some() {
+        if let Some(gone) = slot.process.take() {
             slot.total_restarts += 1;
+            slot.tampered |= slot.judged.is_some() && gone.ended_by_another();
         }
         if let Err(err) = Self::take_copy(slot) {
+            slot.fault = Fault::Changed;
             slot.last_error = Some(err);
             return false;
         }
         slot.starts.push_back(now);
         let mut allowed_time = limit;
         let folder = slot.ctx.dir();
-        let started = Self::spawn_spec(&slot.plugin, &folder, &slot.data_dir).and_then(|spec| {
+        let spec = Self::spawn_spec(&slot.plugin, &folder, &slot.data_dir);
+        let started = spec.map_err(NotStarted::own).and_then(|spec| {
             #[cfg(test)]
             let spec = match TEST_SPEC
                 .with(|hook| hook.borrow().as_ref().map(|apply| apply(spec.clone())))
@@ -326,8 +342,15 @@ impl PluginRuntime {
                 slot.last_error = None;
                 true
             }
-            Err(err) => {
-                slot.late = now.elapsed() >= allowed_time;
+            Err(NotStarted { why: err, ended }) => {
+                slot.tampered |= ended;
+                slot.fault = if ended {
+                    Fault::Ended
+                } else if now.elapsed() >= allowed_time {
+                    Fault::Late
+                } else {
+                    Self::own_or_ended(slot)
+                };
                 if slot.starts.len() >= MAX_RESTARTS {
                     slot.state = RunState::Failed;
                     slot.last_error = Some(format!(
@@ -344,13 +367,12 @@ impl PluginRuntime {
     /// Before every start of a plugin that judges tool calls: a new copy of the files the user
     /// allowed. Fails when they are not what is there now.
     fn take_copy(slot: &mut Slot) -> Result<(), String> {
-        slot.late = false;
         let Some(judged) = &slot.judged else {
             return Ok(());
         };
-        slot.changed = true;
-        let copy = judged.copy()?;
-        slot.changed = false;
+        // The old copy goes first: its process has ended.
+        slot.copy = None;
+        let copy = judged.copy(&slot.data_dir)?;
         let mut dir = slot
             .ctx
             .copy_dir
@@ -412,45 +434,89 @@ impl PluginRuntime {
         }
     }
 
+    fn own_or_ended(slot: &Slot) -> Fault {
+        if slot.tampered {
+            Fault::Ended
+        } else {
+            Fault::Own
+        }
+    }
+
+    /// Whether the files a judging plugin runs from are still those the user allowed. When they
+    /// are not, the process is ended: what it read of them is unknown.
+    fn copy_holds(slot: &mut Slot) -> bool {
+        let (Some(judged), Some(copy)) = (&slot.judged, &slot.copy) else {
+            return true;
+        };
+        if judged.is_intact(copy) {
+            return true;
+        }
+        if let Some(process) = slot.process.take() {
+            process.kill();
+        }
+        slot.tampered = true;
+        false
+    }
+
     /// Ask plugin `id` about `event` and wait for its answer; an error says why there is none.
-    /// Starting the plugin counts towards `limit`. One that lets the time pass is ended, as a hook
-    /// command is, and started again for the next question.
+    /// Starting the plugin counts towards `limit`. With `whole` the limit is all a question gets:
+    /// a plugin that lets it pass is ended, as a hook command is.
     pub(crate) fn ask_hook(
         &self,
         id: &str,
         event: &str,
         payload: &Value,
-        limit: Duration,
+        (limit, whole): (Duration, bool),
         cancel: &AtomicBool,
     ) -> Result<Value, NoAnswer> {
+        const COPY: &str = "the copy it runs from was changed";
         let until = Instant::now() + limit;
         let left = || until.saturating_duration_since(Instant::now());
+        let copy_changed = || NoAnswer {
+            why: COPY.to_owned(),
+            fault: Fault::Copy,
+        };
         let process = {
             let mut slots = self.slots();
             let slot = slots
                 .get_mut(id)
-                .ok_or_else(|| NoAnswer::failed("it is not running or not enabled"))?;
+                .ok_or_else(|| NoAnswer::own("it is not running or not enabled"))?;
+            let runs = slot.process.as_ref().is_some_and(|p| p.is_alive());
+            if runs && !Self::copy_holds(slot) {
+                return Err(copy_changed());
+            }
             if !Self::ensure_running_unless(slot, left(), cancel) {
                 let why = slot.last_error.clone();
                 return Err(NoAnswer {
-                    late: slot.late,
-                    changed: slot.changed,
-                    ..NoAnswer::failed(why.unwrap_or_else(|| "it could not be started".into()))
+                    why: why.unwrap_or_else(|| "it could not be started".into()),
+                    fault: slot.fault,
                 });
             }
             slot.process
                 .clone()
-                .ok_or_else(|| NoAnswer::failed("it is not running"))?
+                .ok_or_else(|| NoAnswer::own("it is not running"))?
         };
         let params = json!({"event": event, "payload": payload});
         let answer = process.request_unless("hook", &params, left(), cancel);
+        // It may have read its files only now.
+        if let Some(slot) = self.slots().get_mut(id)
+            && !Self::copy_holds(slot)
+        {
+            return Err(copy_changed());
+        }
         let late = answer.is_err() && left().is_zero();
-        if late {
+        if late && whole {
             process.kill();
         }
         answer.map_err(|err| NoAnswer {
-            late,
-            ..NoAnswer::failed(err.message)
+            fault: if late {
+                Fault::Late
+            } else if process.ended_by_another() {
+                Fault::Ended
+            } else {
+                Fault::Own
+            },
+            why: err.message,
         })
     }
 

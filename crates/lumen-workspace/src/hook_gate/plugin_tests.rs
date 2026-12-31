@@ -159,7 +159,11 @@ fn without_an_answer_deny_refuses_the_call_and_says_why() {
 
 #[test]
 fn without_an_answer_the_default_lets_the_call_go_on_and_leaves_a_note() {
-    for (index, (mode, why)) in FAILURES.into_iter().enumerate() {
+    // Time that runs out refuses in any case: `plugin_trust_tests`.
+    let own = FAILURES
+        .into_iter()
+        .filter(|(mode, _)| *mode != "gate-silent");
+    for (index, (mode, why)) in own.enumerate() {
         let said = (index % 2 == 0).then_some("pass");
         let fixture = Fixture::new(mode, said).trust();
         assert_eq!(

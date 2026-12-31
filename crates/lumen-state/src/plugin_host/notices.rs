@@ -1,4 +1,4 @@
-//! Telling the person that a plugin that judges tool calls was passed over.
+//! Telling the person that a plugin that judges tool calls could not judge one.
 
 use super::*;
 use lumen_workspace::hook_gate::{Cause, Unanswered, take_left, take_unanswered};
@@ -26,10 +26,10 @@ impl State {
             } = notice;
             let fields: [(&str, &dyn std::fmt::Display); 2] =
                 [("plugin", &plugin), ("reason", &reason)];
-            let (title, body) = if cause == Cause::Record {
-                ("plugins.gate.refused_title", "plugins.gate.refused")
-            } else {
-                ("plugins.gate.skipped_title", "plugins.gate.unanswered")
+            let (title, body) = match cause {
+                Cause::Record => ("plugins.gate.refused_title", "plugins.gate.refused"),
+                cause if cause.refuses() => ("plugins.gate.skipped_title", "plugins.gate.stopped"),
+                _ => ("plugins.gate.skipped_title", "plugins.gate.unanswered"),
             };
             let title = lumen_i18n::tr_with(title, &fields);
             let body = lumen_i18n::tr_with(body, &fields);

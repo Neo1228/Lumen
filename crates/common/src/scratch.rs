@@ -26,17 +26,14 @@ pub enum Folder {
     Sandbox,
     /// Secret files while their command runs.
     Secret,
-    /// Checked copies of the plugins that judge tool calls.
-    Plugin,
 }
 
 impl Folder {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 4] = [
         Self::CommandHome,
         Self::CommandOutput,
         Self::Sandbox,
         Self::Secret,
-        Self::Plugin,
     ];
 
     fn prefix(self) -> &'static str {
@@ -45,7 +42,6 @@ impl Folder {
             Self::CommandOutput => "lumen-command-output-",
             Self::Sandbox => "lumen-sandbox-",
             Self::Secret => "lumen-secret-",
-            Self::Plugin => "lumen-plugin-",
         }
     }
 
@@ -105,6 +101,50 @@ fn state() -> MutexGuard<'static, State> {
         kept: [const { None }; Folder::ALL.len()],
     });
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The folder of Lumen's data folder that holds the checked copies of plugins. No command an
+/// agent runs may reach it ([`Policy`](crate::sandbox::Policy)).
+pub const PLUGIN_COPIES: &str = "plugin-copies";
+const COPY_PREFIX: &str = "lumen-plugin-";
+
+/// A private folder in [`PLUGIN_COPIES`], removed when dropped. One that a crash left is removed
+/// when the next one is made.
+#[derive(Debug)]
+pub struct CopyFolder(Option<Kept>);
+
+impl CopyFolder {
+    /// # Errors
+    /// No private folder can be made in `data_dir`.
+    pub fn make(data_dir: &Path) -> io::Result<Self> {
+        let root = data_dir.join(PLUGIN_COPIES);
+        match create_folder(&root) {
+            Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(err),
+            _ => {}
+        }
+        let meta = std::fs::symlink_metadata(&root)?;
+        if !is_own_folder(&meta) || !is_private(&meta) {
+            return Err(io::Error::other(format!(
+                "{} is not a private folder",
+                root.display()
+            )));
+        }
+        sweep_in(&root);
+        Ok(Self(Some(make_named(&root, COPY_PREFIX)?)))
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.0.as_ref().map_or(Path::new(""), |kept| &kept.dir)
+    }
+}
+
+impl Drop for CopyFolder {
+    fn drop(&mut self) {
+        if let Some(kept) = self.0.take() {
+            remove(&kept.dir, kept.lock);
+        }
+    }
 }
 
 /// Removes this process's temporary folders when the last holder is dropped, also after a panic.
@@ -190,7 +230,9 @@ fn folder_of_lock(name: &str) -> Option<&str> {
     let folder = name.strip_suffix(LOCK_SUFFIX)?;
     let random = Folder::ALL
         .iter()
-        .find_map(|kind| folder.strip_prefix(kind.prefix()))?;
+        .map(|kind| kind.prefix())
+        .chain([COPY_PREFIX])
+        .find_map(|prefix| folder.strip_prefix(prefix))?;
     let made_here = random.len() == 2 * RANDOM_BYTES
         && random
             .bytes()
@@ -224,12 +266,16 @@ fn remove(dir: &Path, lock: File) {
 }
 
 fn make_in(temp: &Path, folder: Folder) -> io::Result<Kept> {
+    make_named(temp, folder.prefix())
+}
+
+fn make_named(temp: &Path, prefix: &str) -> io::Result<Kept> {
     const ATTEMPTS: usize = 8;
     std::fs::create_dir_all(temp)?;
     let mut refused = io::Error::from(io::ErrorKind::AlreadyExists);
     for _ in 0..ATTEMPTS {
         let random = crate::random::hex(RANDOM_BYTES);
-        match make(temp.join(format!("{}{random}", folder.prefix()))) {
+        match make(temp.join(format!("{prefix}{random}"))) {
             // The name is taken, or a sweep saw the lock file before it was locked.
             Err(err)
                 if matches!(
@@ -309,6 +355,30 @@ pub fn wipe_file(path: &Path, len: usize) {
         let _ = file.write_all(&vec![0; len]);
     }
     let _ = std::fs::remove_file(path);
+}
+
+/// Open a file for reading when it is a regular one, links followed. Anything else is refused and
+/// never waited for, as a pipe nobody writes to would be.
+///
+/// # Errors
+/// The file cannot be opened, or is no regular file.
+pub fn open_regular(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed());
+    }
+    let file = options.open(path)?;
+    if file.metadata()?.is_file() {
+        Ok(file)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ))
+    }
 }
 
 /// Open a file for writing without making, emptying or following anything.

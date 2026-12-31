@@ -72,10 +72,12 @@ fn refused_next(pipeline: &Pipeline, root: &Path) -> String {
     }
 }
 
-fn copies() -> usize {
-    let made = lumen_common::scratch::Folder::Plugin.made();
-    made.and_then(|dir| fs::read_dir(dir).ok())
-        .map_or(0, Iterator::count)
+/// The folders plugins of `fixture` run from.
+fn copies(fixture: &Fixture) -> Vec<PathBuf> {
+    let root = fixture.data.join(lumen_common::scratch::PLUGIN_COPIES);
+    let entries = fs::read_dir(root).into_iter().flatten().flatten();
+    let paths = entries.map(|entry| entry.path());
+    paths.filter(|path| path.is_dir()).collect()
 }
 
 #[test]
@@ -84,9 +86,10 @@ fn every_start_runs_the_files_the_user_allowed() {
     let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
     let reason = refusal(admit(&pipeline, &fixture.work, "ls"));
     assert!(reason.contains("run from "), "{reason}");
-    let live = fixture.data.to_string_lossy().into_owned();
-    assert!(!reason.contains(&live), "runs from a copy: {reason}");
-    assert_eq!(copies(), 1);
+    let made = copies(&fixture);
+    assert_eq!(made.len(), 1);
+    let copy = made[0].to_string_lossy().into_owned();
+    assert!(reason.contains(&copy), "runs from a copy: {reason}");
     // The process ended after its answer, and its program was rewritten meanwhile.
     write_program(&program, PASS_ALL);
     let reason = refused_next(&pipeline, &fixture.work);
@@ -98,25 +101,267 @@ fn every_start_runs_the_files_the_user_allowed() {
         assert!(reason.contains("run from "), "{reason}");
     }
     drop(pipeline);
-    assert_eq!(copies(), 0, "the copy goes with the turn");
+    assert!(copies(&fixture).is_empty(), "the copy goes with the turn");
+}
+
+/// Refuses `rm` as its file `rules` says, read anew for every question by a helper.
+const RULES: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+case "$line" in
+*'"method":"exit"'*) exit 0 ;;
+*'"method":"hook"'*) said=$("$LUMEN_PLUGIN_DIR/helper.sh") ;;
+*) said='{}' ;;
+esac
+printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$said"
+done
+"#;
+
+/// The plugin `judge` made of `program` and other `files`, allowed by the user.
+fn made_of(on_error: &str, program: &str, files: &[(&str, &str)]) -> (Fixture, PathBuf) {
+    let (fixture, path) = scripted(on_error);
+    write_program(&path, program);
+    let dir = fixture.data.join("plugins/judge");
+    for (name, text) in files {
+        write_program(&dir.join(name), text);
+    }
+    (fixture.trust(), dir)
+}
+
+/// The copy a plugin runs from is checked around every question: with the sandbox off an agent's
+/// command can write there.
+#[test]
+fn a_changed_copy_refuses_the_call_and_is_replaced() {
+    let refuse = "{\"decision\":\"refuse\",\"reason\":\"strict\"}";
+    let helper = "#!/bin/sh\ncat \"$LUMEN_PLUGIN_DIR/rules\"\n";
+    for on_error in ["pass", "deny"] {
+        for attack in ["rewrite", "no program", "add", "remove all"] {
+            let files = [("rules", refuse), ("helper.sh", helper)];
+            let (fixture, _) = made_of(on_error, RULES, &files);
+            let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
+            let reason = refusal(admit(&pipeline, &fixture.work, "ls"));
+            assert!(reason.contains("strict"), "{reason}");
+            let copy = copies(&fixture).remove(0);
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |name: &str, mode| {
+                let mode = fs::Permissions::from_mode(mode);
+                assert!(fs::set_permissions(copy.join(name), mode).is_ok());
+            };
+            match attack {
+                "rewrite" => {
+                    mode("rules", 0o600);
+                    assert!(fs::write(copy.join("rules"), "{\"decision\":\"pass\"}").is_ok());
+                }
+                "no program" => mode("helper.sh", 0o400),
+                "add" => assert!(fs::write(copy.join("more"), "x").is_ok()),
+                _ => assert!(fs::remove_dir_all(&copy).is_ok()),
+            }
+            let reason = refusal(admit(&pipeline, &fixture.work, "ls"));
+            assert!(reason.contains("copy it runs from"), "{attack}: {reason}");
+            let notes = take_unanswered();
+            assert_eq!(notes.len(), 1, "{on_error}: {attack}: {notes:?}");
+            assert_eq!(notes[0].cause, Cause::Copy);
+            // The next question goes to a new copy.
+            let reason = refusal(admit(&pipeline, &fixture.work, "ls"));
+            assert!(reason.contains("strict"), "{attack}: {reason}");
+        }
+    }
+}
+
+/// What an agent can do to the files refuses the call under `pass` too, before the first start in
+/// a turn and at its beginning. Under `pass` the person is told as well.
+#[test]
+fn files_an_agent_could_have_changed_refuse_whatever_the_manifest_says() {
+    type Attack = fn(&Path);
+    let attacks: [(&str, Cause, Attack); 9] = [
+        ("rewritten", Cause::Changed, |dir| {
+            write_program(&dir.join("judge.sh"), PASS_ALL);
+        }),
+        ("no program", Cause::Changed, |dir| {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::Permissions::from_mode(0o644);
+            assert!(fs::set_permissions(dir.join("judge.sh"), mode).is_ok());
+        }),
+        ("closed", Cause::Unreadable, |dir| {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::Permissions::from_mode(0o0);
+            assert!(fs::set_permissions(dir.join("judge.sh"), mode).is_ok());
+        }),
+        ("oversized", Cause::Unreadable, |dir| {
+            assert!(fs::write(dir.join("x"), vec![0; 9 * 1024 * 1024]).is_ok());
+        }),
+        ("too many", Cause::Unreadable, |dir| {
+            for n in 0..300 {
+                assert!(fs::write(dir.join(format!("x{n}")), "").is_ok());
+            }
+        }),
+        ("a pipe", Cause::Unreadable, |dir| {
+            let mut mkfifo = lumen_common::proc::command("/usr/bin/mkfifo");
+            assert!(
+                mkfifo
+                    .arg(dir.join("x"))
+                    .status()
+                    .is_ok_and(|s| s.success())
+            );
+        }),
+        ("no manifest", Cause::Unreadable, |dir| {
+            assert!(fs::write(dir.join("lumen-plugin.json"), "{").is_ok());
+        }),
+        ("a link", Cause::Unreadable, |dir| {
+            let moved = dir.with_file_name("moved.d");
+            assert!(fs::rename(dir, &moved).is_ok());
+            assert!(std::os::unix::fs::symlink(&moved, dir).is_ok());
+        }),
+        ("gone", Cause::Missing, |dir| {
+            assert!(fs::remove_dir_all(dir).is_ok());
+        }),
+    ];
+    for on_error in ["pass", "deny"] {
+        for (what, cause, attack) in attacks {
+            let (fixture, dir) = made_of(on_error, REFUSE_ONCE, &[]);
+            let running = pipeline(fixture.gates(Duration::from_secs(20)));
+            attack(&dir);
+            // The turn that began before, and one that begins now.
+            let next = pipeline(fixture.gates(Duration::from_secs(20)));
+            let turns = if what == "a link" {
+                // The bytes behind the link are the allowed ones, and they were copied.
+                let reason = refusal(admit(&running, &fixture.work, "ls"));
+                assert!(reason.contains("run from "), "{reason}");
+                vec![(next, cause)]
+            } else {
+                vec![(running, Cause::Changed), (next, cause)]
+            };
+            for (turn, cause) in turns {
+                let reason = refusal(admit(&turn, &fixture.work, "ls"));
+                assert!(reason.contains("gave no answer"), "{what}: {reason}");
+                let notes = take_unanswered();
+                if on_error == "deny" {
+                    assert_eq!(notes, [], "{what}");
+                } else {
+                    assert_eq!(notes.len(), 1, "{what}: {notes:?}");
+                    assert_eq!((notes[0].plugin.as_str(), notes[0].cause), ("judge", cause));
+                }
+            }
+            if on_error == "pass" {
+                // No app shows it in this process, so the running one finds it, once.
+                assert!(!take_left(&fixture.data).is_empty());
+                assert_eq!(take_left(&fixture.data), []);
+            }
+        }
+    }
+}
+
+/// Runs `then` in place of an answer.
+fn ends_with(then: &str) -> String {
+    REFUSE_ONCE.replace(
+        "*'\"method\":\"hook\"'*) ",
+        &format!("*'\"method\":\"hook\"'*) {then}; "),
+    )
+}
+
+/// A process that another one ended is no crash, however often it happens; a crash is the
+/// plugin's own failure.
+#[test]
+fn an_ended_process_refuses_and_a_crash_follows_the_manifest() {
+    for (then, ended) in [
+        ("kill -9 $$", true),
+        ("kill -TERM $$", true),
+        ("exit 143", true),
+        ("exit 7", false),
+        ("kill -ABRT $$", false),
+    ] {
+        for (on_error, refused) in [("pass", ended), ("deny", true)] {
+            let (fixture, _) = made_of(on_error, &ends_with(then), &[]);
+            let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
+            // More often than it is started in a minute.
+            for _ in 0..5 {
+                let verdict = admit(&pipeline, &fixture.work, "ls");
+                let denied = matches!(verdict, Verdict::Deny(_));
+                assert_eq!(denied, refused, "{then}: {on_error}: {verdict:?}");
+            }
+            let notes = take_unanswered();
+            let cause = if ended { Cause::Ended } else { Cause::Failed };
+            assert_eq!(notes.is_empty(), on_error == "deny", "{then}: {notes:?}");
+            assert!(notes.iter().all(|note| note.cause == cause), "{notes:?}");
+        }
+    }
 }
 
 #[test]
-fn a_rewritten_plugin_that_did_not_start_yet_is_passed_over_in_the_open() {
-    let (fixture, program) = scripted("pass");
-    let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
-    write_program(&program, PASS_ALL);
-    assert_eq!(admit(&pipeline, &fixture.work, "ls"), Verdict::Allow);
-    let notes = take_unanswered();
-    assert_eq!(notes.len(), 1, "{notes:?}");
-    assert_eq!(
-        (notes[0].plugin.as_str(), notes[0].cause),
-        ("judge", Cause::Changed)
-    );
-    // No app shows it in this process, so the running one finds it in the data folder, once.
-    assert_eq!(admit(&pipeline, &fixture.work, "ls"), Verdict::Allow);
-    assert_eq!(take_left(&fixture.data), notes);
-    assert_eq!(take_left(&fixture.data), []);
+fn a_program_missing_when_the_turn_starts_follows_the_manifest() {
+    for (on_error, refused) in [("pass", false), ("deny", true)] {
+        let (fixture, dir) = made_of(on_error, REFUSE_ONCE, &[]);
+        let mut manifest = manifest(Some(on_error));
+        manifest["main"] = json!({"program": "./never-built.sh"});
+        fixture.write(&dir, &manifest);
+        let fixture = fixture.trust();
+        let denied = matches!(fixture.admit("ls"), Verdict::Deny(_));
+        assert_eq!(denied, refused);
+        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        assert_eq!(causes, if refused { vec![] } else { vec![Cause::Failed] });
+    }
+}
+
+#[test]
+fn a_call_too_large_for_a_question_is_refused() {
+    for on_error in ["pass", "deny"] {
+        let fixture = Fixture::new("gate-no-rm", Some(on_error)).trust();
+        let pipeline = pipeline(fixture.gates(Duration::from_secs(20)));
+        let large = "x".repeat(1024 * 1024);
+        let reason = refusal(admit(&pipeline, &fixture.work, &large));
+        assert!(reason.contains("too large"), "{reason}");
+        assert_eq!(admit(&pipeline, &fixture.work, "ls"), Verdict::Allow);
+        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        assert_eq!(
+            causes,
+            if on_error == "deny" {
+                vec![]
+            } else {
+                vec![Cause::TooLarge]
+            }
+        );
+    }
+}
+
+/// A call on `count` files, which the plugin is asked about one by one.
+fn patch(pipeline: &Pipeline, root: &Path, count: usize) -> Verdict {
+    let paths: Vec<String> = (0..count).map(|n| format!("f{n}")).collect();
+    pipeline.admit(&ToolCall {
+        agent: "lumen",
+        subagent: false,
+        name: "apply_patch",
+        args: &json!({"patch": "x"}),
+        paths: &paths,
+        root,
+    })
+}
+
+/// More files than a plugin that answers can judge in its time: the call is refused, and the
+/// plugin goes on judging.
+#[test]
+fn a_call_that_takes_too_long_to_judge_is_refused_and_switches_nothing_off() {
+    let slow = PASS_ALL.replace("*) printf", "*'\"method\":\"hook\"'*'rm -r build'*) printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"decision\":\"refuse\"}}\\n' \"$id\" ;;\n*'\"method\":\"hook\"'*) sleep 1; printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"decision\":\"pass\"}}\\n' \"$id\" ;;\n*) printf");
+    for on_error in ["pass", "deny"] {
+        let (fixture, _) = made_of(on_error, &slow, &[]);
+        let pipeline = pipeline(fixture.gates(Duration::from_secs(5)));
+        // More often than a plugin is started in a minute.
+        for _ in 0..4 {
+            let reason = refusal(patch(&pipeline, &fixture.work, 40));
+            assert!(reason.contains("split the call"), "{reason}");
+        }
+        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        assert_eq!(
+            causes,
+            if on_error == "deny" {
+                vec![]
+            } else {
+                vec![Cause::Split]
+            }
+        );
+        assert_eq!(patch(&pipeline, &fixture.work, 1), Verdict::Allow);
+        let reason = refusal(admit(&pipeline, &fixture.work, "rm -r build"));
+        assert!(reason.contains("denied by hook"), "{reason}");
+    }
 }
 
 #[test]
@@ -153,11 +398,9 @@ fn a_damaged_record_refuses_every_call_until_the_user_clears_it() {
         assert!(!fixture.gates(Duration::ZERO).is_empty());
         let reason = refusal(fixture.admit("ls"));
         assert!(reason.contains("/plugins untrust all"), "{reason}");
-        assert!(
-            take_unanswered()
-                .iter()
-                .all(|note| note.cause == Cause::Record)
-        );
+        let notes = take_unanswered();
+        assert_eq!(notes.len(), 1, "the person is told: {notes:?}");
+        assert_eq!(notes[0].cause, Cause::Record);
         // Nothing is written over it by accident.
         let found = discover(&fixture.work, &fixture.data);
         assert!(!found[0].trusted);
@@ -262,34 +505,19 @@ fn records_kept_by_id_alone_still_count() {
 #[test]
 fn a_plugin_that_lets_the_time_pass_is_waited_for_once() {
     const LIMIT: Duration = Duration::from_secs(4);
-    for (on_error, refused) in [("pass", false), ("deny", true)] {
+    for on_error in ["pass", "deny"] {
         let fixture = Fixture::new("gate-silent", Some(on_error)).trust();
         let pipeline = pipeline(fixture.gates(LIMIT));
-        let paths: Vec<String> = (0..6).map(|n| format!("f{n}")).collect();
-        let args = json!({"patch": "x"});
-        let patch = ToolCall {
-            agent: "lumen",
-            subagent: false,
-            name: "apply_patch",
-            args: &args,
-            paths: &paths,
-            root: &fixture.work,
-        };
         let started = Instant::now();
-        assert_eq!(matches!(pipeline.admit(&patch), Verdict::Deny(_)), refused);
+        refusal(patch(&pipeline, &fixture.work, 6));
         assert!(started.elapsed() < LIMIT * 2, "{:?}", started.elapsed());
         let again = Instant::now();
-        let verdict = admit(&pipeline, &fixture.work, "ls");
+        let reason = refusal(admit(&pipeline, &fixture.work, "ls"));
         assert!(again.elapsed() < LIMIT / 2, "{:?}", again.elapsed());
+        assert!(reason.contains("not asked again in this turn"), "{reason}");
         let notes = take_unanswered();
-        if refused {
-            let reason = refusal(verdict);
-            assert!(reason.contains("not asked again in this turn"), "{reason}");
-            assert_eq!(notes, []);
-        } else {
-            assert_eq!(verdict, Verdict::Allow);
-            assert!(!notes.is_empty() && notes.iter().all(|note| note.cause == Cause::Late));
-        }
+        assert_eq!(notes.is_empty(), on_error == "deny", "{notes:?}");
+        assert!(notes.iter().all(|note| note.cause == Cause::Late));
     }
 }
 

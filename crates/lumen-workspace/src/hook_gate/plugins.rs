@@ -2,9 +2,11 @@
 //! call runs. It is asked after the workspace's own gates and can only add a refusal: its answer
 //! is "refuse" or "pass", and nothing it says allows or changes a call.
 //!
-//! The consent record says that the user let a plugin judge calls. While it does, a plugin that
-//! changed, disappeared or cannot be read counts as one that gives no answer, so its `onError`
-//! decides. Turning the plugin off or withdrawing the consent ends that. While the record itself
+//! `onError` decides about a plugin that fails by its own fault. Whatever an agent can bring about
+//! (files that changed, disappeared or cannot be read, a process that was ended, a call that takes
+//! too long to judge) refuses the call in any case: see [`Cause::refuses`].
+//!
+//! The consent record says that the user let a plugin judge calls. Turning the plugin off or withdrawing the consent ends that. While the record itself
 //! cannot be read, every call is refused.
 //!
 //! The plugin runs as a copy of its own, made of the files the user allowed, in the same sandbox
@@ -23,7 +25,8 @@ use super::{GateCall, PRE_TOOL_EVENT, checkout::main_checkout};
 use crate::plugins::discover::{folder_at, plugin_at};
 use crate::plugins::v2::consent;
 use crate::plugins::v2::contrib::OnError;
-use crate::plugins::v2::runtime::PluginRuntime;
+use crate::plugins::v2::rpc::MAX_LINE_BYTES;
+use crate::plugins::v2::runtime::{Fault, PluginRuntime};
 use crate::plugins::v2::standalone;
 use crate::plugins::{Origin, Plugin, PluginKey};
 
@@ -207,6 +210,7 @@ fn answer(value: &Value) -> Result<Answer, String> {
 }
 
 impl PluginGate {
+    /// The time it has for a whole call.
     pub(crate) fn limit(&self) -> Duration {
         self.limit
     }
@@ -216,12 +220,14 @@ impl PluginGate {
         self.files.as_deref()
     }
 
-    /// What the plugin says until `until`. Every text that comes from it is cleaned and cut here,
+    /// What the plugin says until `until`. `first`: no other question of the call came before, so
+    /// this one has the whole time. Every text that comes from the plugin is cleaned and cut here,
     /// those of errors too.
     fn ask(
         &self,
         payload: &Value,
         until: Instant,
+        first: bool,
         cancel: &AtomicBool,
     ) -> Result<Answer, (Cause, String)> {
         let lazy = match &self.asked {
@@ -231,71 +237,117 @@ impl PluginGate {
         if let Some(why) = self.late.get() {
             return Err((Cause::Late, why.clone()));
         }
+        // What surrounds the payload in the message is short.
+        if payload.to_string().len() + 1024 > MAX_LINE_BYTES {
+            let why = "the call is too large to be judged; split it into smaller calls";
+            return Err((Cause::TooLarge, why.to_owned()));
+        }
+        let split = || {
+            let why = format!(
+                "it could not judge every file of this call in {} s; split the call into smaller \
+                 ones",
+                self.limit.as_secs()
+            );
+            (Cause::Split, why)
+        };
         let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() && !first {
+            return Err(split());
+        }
+        let time = (left, first);
         let said = lazy
             .runtime()
-            .ask_hook(&self.key.id, PRE_TOOL_EVENT, payload, left, cancel);
-        match said {
-            Ok(value) => match answer(&value) {
-                Ok(Answer::Refuse(reason)) => Ok(Answer::Refuse(match clean(&reason).as_str() {
-                    "" => "no reason given".to_owned(),
-                    text => text.to_owned(),
-                })),
-                Ok(pass) => Ok(pass),
-                Err(why) => Err((Cause::Failed, why)),
-            },
-            Err(none) if none.late => {
+            .ask_hook(&self.key.id, PRE_TOOL_EVENT, payload, time, cancel);
+        let none = match said {
+            Ok(value) => {
+                return match answer(&value) {
+                    Ok(Answer::Refuse(reason)) => {
+                        Ok(Answer::Refuse(match clean(&reason).as_str() {
+                            "" => "no reason given".to_owned(),
+                            text => text.to_owned(),
+                        }))
+                    }
+                    Ok(pass) => Ok(pass),
+                    Err(why) => Err((Cause::Failed, why)),
+                };
+            }
+            Err(none) => none,
+        };
+        let why = clean(&none.why);
+        Err(match none.fault {
+            Fault::Own => (Cause::Failed, why),
+            Fault::Changed => (Cause::Changed, changed(&why, &self.name)),
+            Fault::Copy => (Cause::Copy, why),
+            Fault::Ended => (Cause::Ended, format!("another process ended it: {why}")),
+            Fault::Late if !first => split(),
+            Fault::Late => {
                 let why = format!(
-                    "{} (it had {} s and is not asked again in this turn)",
-                    clean(&none.why),
+                    "{why} (it had {} s and is not asked again in this turn)",
                     self.limit.as_secs()
                 );
-                Err((Cause::Late, self.late.get_or_init(|| why).clone()))
+                // Stopping the turn is no fault of the plugin.
+                if cancel.load(Ordering::SeqCst) {
+                    (Cause::Late, why)
+                } else {
+                    (Cause::Late, self.late.get_or_init(|| why).clone())
+                }
             }
-            Err(none) if none.changed => {
-                Err((Cause::Changed, changed(&clean(&none.why), &self.name)))
-            }
-            Err(none) => Err((Cause::Failed, clean(&none.why))),
-        }
+        })
     }
 
-    /// Why the plugin keeps `call`, which runs in `dir`, from running; `None` lets it go on. It has
-    /// until `until` to say so.
+    /// Why the plugin keeps `call`, which runs in `dir`, from running; `None` lets it go on. It is
+    /// shown the call once with each of `views` as its arguments, all within its limit.
     pub(crate) fn refuses(
         &self,
         call: GateCall<'_>,
         dir: &Path,
-        until: Instant,
+        views: &[Value],
         cancel: &AtomicBool,
     ) -> Option<String> {
-        let payload = super::run::pre_tool_payload(call, dir);
-        let answer = self.ask(&payload, until, cancel);
-        if cancel.load(Ordering::SeqCst) {
-            return Some("stopped while a hook was running".to_owned());
-        }
-        let name = &self.name;
-        match (answer, self.on_error) {
-            (Ok(Answer::Pass), _) => None,
-            (Ok(Answer::Refuse(reason)), _) => Some(format!(
-                "denied by hook `{PRE_TOOL_EVENT}` of plugin `{name}`: {reason}"
-            )),
-            (Err((_, why)), OnError::Deny) => Some(format!(
-                "hook `{PRE_TOOL_EVENT}` of plugin `{name}` gave no answer: {why}. Its manifest \
-                 says to refuse the call then (\"onError\": \"deny\")"
-            )),
-            (Err((cause, reason)), OnError::Pass) => {
-                let plugin = name.clone();
-                note(
-                    &self.data_dir,
-                    Unanswered {
-                        plugin,
-                        cause,
-                        reason,
-                    },
-                );
-                None
+        let until = Instant::now() + self.limit;
+        views.iter().enumerate().find_map(|(index, arguments)| {
+            let payload = super::run::pre_tool_payload(GateCall { arguments, ..call }, dir);
+            let answer = self.ask(&payload, until, index == 0, cancel);
+            if cancel.load(Ordering::SeqCst) {
+                return Some("stopped while a hook was running".to_owned());
             }
+            self.decide(answer)
+        })
+    }
+
+    fn decide(&self, answer: Result<Answer, (Cause, String)>) -> Option<String> {
+        let name = &self.name;
+        let (cause, reason) = match answer {
+            Ok(Answer::Pass) => return None,
+            Ok(Answer::Refuse(reason)) => {
+                return Some(format!(
+                    "denied by hook `{PRE_TOOL_EVENT}` of plugin `{name}`: {reason}"
+                ));
+            }
+            Err(none) => none,
+        };
+        let deny = self.on_error == OnError::Deny;
+        let refusal = (deny || cause.refuses()).then(|| {
+            let rule = if deny {
+                "Its manifest says to refuse the call then (\"onError\": \"deny\")"
+            } else {
+                "An agent can bring this about, so the call is refused"
+            };
+            format!("hook `{PRE_TOOL_EVENT}` of plugin `{name}` gave no answer: {reason}. {rule}")
+        });
+        // A plugin that denies is known for it. One that was tampered with is always reported.
+        if !deny || cause == Cause::Copy {
+            let plugin = name.clone();
+            note(
+                &self.data_dir,
+                Unanswered {
+                    plugin,
+                    cause,
+                    reason,
+                },
+            );
         }
+        refusal
     }
 
     #[cfg(all(test, unix))]

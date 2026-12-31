@@ -80,6 +80,37 @@ impl Writer {
     }
 }
 
+/// Why a plugin did not start.
+#[derive(Debug)]
+pub(super) struct NotStarted {
+    pub(super) why: String,
+    /// Another process ended it.
+    pub(super) ended: bool,
+}
+
+impl NotStarted {
+    pub(super) fn own(why: String) -> Self {
+        Self { why, ended: false }
+    }
+}
+
+/// Whether a process that ended so was told to by another one: a signal that no program gets from
+/// its own faults, or the exit code a launcher makes of it.
+fn told_to_end(status: std::process::ExitStatus) -> bool {
+    // HUP, INT, QUIT, KILL and TERM.
+    const SENT: [i32; 5] = [1, 2, 3, 9, 15];
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt as _;
+        if status.signal().is_some_and(|signal| SENT.contains(&signal)) {
+            return true;
+        }
+    }
+    status
+        .code()
+        .is_some_and(|code| cfg!(unix) && SENT.contains(&(code - 128)))
+}
+
 #[derive(Debug)]
 pub struct PluginProcess {
     child: Mutex<Child>,
@@ -140,7 +171,7 @@ pub fn log_path(data_dir: &std::path::Path, id: &str) -> PathBuf {
 impl PluginProcess {
     /// Start the child, wait for its `initialize` answer (at most [`INIT_TIMEOUT`]).
     pub fn start(spec: &SpawnSpec, ctx: Arc<HostContext>) -> Result<Self, String> {
-        Self::start_unless(spec, ctx, &AtomicBool::new(false))
+        Self::start_unless(spec, ctx, &AtomicBool::new(false)).map_err(|failed| failed.why)
     }
 
     /// [`Self::start`], given up at once when `cancel` is set.
@@ -148,14 +179,15 @@ impl PluginProcess {
         spec: &SpawnSpec,
         ctx: Arc<HostContext>,
         cancel: &AtomicBool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, NotStarted> {
         let plan = super::sandbox::plan_for(
             &ctx.granted,
             &ctx.dir(),
             ctx.store.dir(),
             ctx.workspace.as_deref(),
         );
-        let (program, args) = super::sandbox::wrap(spec.sandbox, &plan, &spec.program, &spec.args)?;
+        let (program, args) = super::sandbox::wrap(spec.sandbox, &plan, &spec.program, &spec.args)
+            .map_err(NotStarted::own)?;
         let mut command = lumen_common::proc::command(program);
         command
             .args(args)
@@ -185,12 +217,15 @@ impl PluginProcess {
                 ),
             );
         let mut child = spawn_group(&mut command)
-            .map_err(|err| format!("could not start {}: {err}", spec.program.display()))?;
+            .map_err(|err| format!("could not start {}: {err}", spec.program.display()))
+            .map_err(NotStarted::own)?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             kill_tree(&mut child);
-            return Err("could not attach to the plugin's pipes".into());
+            return Err(NotStarted::own(
+                "could not attach to the plugin's pipes".into(),
+            ));
         };
         let logs = Arc::new(Mutex::new(VecDeque::new()));
         let log_file = log_path(&spec.data_dir, &ctx.plugin_id);
@@ -239,8 +274,12 @@ impl PluginProcess {
         match process.request_unless("initialize", &init, spec.init_timeout, cancel) {
             Ok(_) => Ok(process),
             Err(err) => {
+                let ended = process.ended_by_another();
                 process.kill();
-                Err(format!("the plugin did not initialize: {}", err.message))
+                Err(NotStarted {
+                    why: format!("the plugin did not initialize: {}", err.message),
+                    ended,
+                })
             }
         }
     }
@@ -343,6 +382,31 @@ impl PluginProcess {
             .iter()
             .cloned()
             .collect()
+    }
+
+    /// Whether the process is gone because another one ended it.
+    pub(super) fn ended_by_another(&self) -> bool {
+        if self.is_alive() {
+            return false;
+        }
+        // Its output closed, so its end is a matter of moments.
+        let until = Instant::now() + Duration::from_millis(500);
+        loop {
+            let status = {
+                let mut child = self
+                    .child
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                child.try_wait()
+            };
+            match status {
+                Ok(Some(status)) => return told_to_end(status),
+                Ok(None) if Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => return false,
+            }
+        }
     }
 
     pub(super) fn kill(&self) {

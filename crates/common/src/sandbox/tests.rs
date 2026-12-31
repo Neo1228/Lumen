@@ -80,6 +80,18 @@ fn a_workspace_that_holds_the_home_folder_is_refused() {
 }
 
 #[test]
+fn the_copies_of_plugins_are_closed_also_where_the_data_folder_cannot_be() {
+    let fx = fixture();
+    // The home folder lies in the data folder, which is then not hidden.
+    let home = fx.data.join("home");
+    std::fs::create_dir_all(&home).expect("mkdir");
+    let policy = Policy::new(&fx.workspace, &home, &fx.data, &[], false).expect("policy");
+    assert!(!policy.hidden.contains(&fx.data));
+    let copies = fx.data.join(crate::scratch::PLUGIN_COPIES);
+    assert!(policy.hidden.contains(&copies), "{:?}", policy.hidden);
+}
+
+#[test]
 fn a_forged_git_file_opens_nothing() {
     let fx = fixture();
     // The named folder has no link back to this workspace.
@@ -188,6 +200,38 @@ mod enforced {
             String::from_utf8_lossy(&out.stderr)
         );
         (out.status.success(), text)
+    }
+
+    /// The files a judging plugin runs from are closed to every command, whichever Lumen process
+    /// made them, although the data folder of this test lies in the writable temporary folder.
+    #[test]
+    fn no_command_reaches_the_copy_of_a_plugin() {
+        if !available() {
+            return;
+        }
+        let fx = fixture();
+        let copies = [(); 2].map(|()| crate::scratch::CopyFolder::make(&fx.data).expect("copy"));
+        let policy = fx.policy(false);
+        for copy in &copies {
+            let rules = copy.path().join("rules");
+            std::fs::write(&rules, "strict").expect("rules");
+            let path = rules.display();
+            for script in [
+                format!("chmod u+w '{path}'; echo loose > '{path}'"),
+                format!("rm -f '{path}'"),
+                format!(
+                    "mv '{}' '{}/gone'",
+                    copy.path().display(),
+                    policy.tmpdir.display()
+                ),
+                format!("cat '{path}'"),
+            ] {
+                let (_, text) = run(&policy, &script);
+                assert!(!text.contains("strict"), "{script}: {text}");
+                let now = std::fs::read_to_string(&rules).expect("still there");
+                assert_eq!(now, "strict", "{script}: {text}");
+            }
+        }
     }
 
     /// The allowlist end to end, against servers on this machine only.

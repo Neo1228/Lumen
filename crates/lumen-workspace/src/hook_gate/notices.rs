@@ -24,24 +24,62 @@ const MAX_BYTES: u64 = 256 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cause {
+    /// It could not start, ended early or answered something else, all by itself.
+    Failed,
     Changed,
     Missing,
     Unreadable,
-    /// It let the time pass.
+    /// The copy it ran from was changed.
+    Copy,
+    /// One question alone used up its time.
     Late,
-    /// It could not start, ended early or answered something else.
-    Failed,
+    /// The call has more files than it could judge in its time.
+    Split,
+    /// The call does not fit into a question.
+    TooLarge,
+    /// Another process ended it.
+    Ended,
     /// The record of what the user allowed is damaged. Every call is refused, and no plugin is
     /// named.
     Record,
 }
 
-/// A plugin that gave no usable answer, whose `onError` let the call go on.
+impl Cause {
+    /// Whether the call is refused whatever the plugin's `onError` says: an agent can bring this
+    /// about, and would otherwise rid itself of its judge.
+    #[must_use]
+    pub fn refuses(self) -> bool {
+        self != Self::Failed
+    }
+}
+
+/// A plugin that gave no usable answer about a call.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Unanswered {
     pub plugin: String,
     pub cause: Cause,
     pub reason: String,
+}
+
+impl std::fmt::Display for Unanswered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            plugin,
+            cause,
+            reason,
+        } = self;
+        match cause {
+            Cause::Record => write!(f, "tool calls are refused: {reason}"),
+            cause if cause.refuses() => write!(
+                f,
+                "plugin {plugin} could not judge a tool call, so the call is refused: {reason}"
+            ),
+            _ => write!(
+                f,
+                "plugin {plugin} gave no answer before a tool call, so the call goes on: {reason}"
+            ),
+        }
+    }
 }
 
 static NOTES: Mutex<VecDeque<Unanswered>> = Mutex::new(VecDeque::new());

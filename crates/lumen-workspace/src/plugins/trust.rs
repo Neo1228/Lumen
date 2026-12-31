@@ -87,7 +87,7 @@ fn state_from(entry: &Map<String, Value>) -> PluginState {
 /// 1, so it never takes a plugin that judges calls out of the way.
 pub(super) fn load_state(data_dir: &Path) -> States {
     let path = data_dir.join(STATE_FILE);
-    let Ok(file) = fs::File::open(&path) else {
+    let Ok(file) = lumen_common::scratch::open_regular(&path) else {
         return States::new();
     };
     let mut raw = String::new();
