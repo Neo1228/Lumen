@@ -309,7 +309,8 @@ mod tests {
             ("hook_off", "gh-secret"),
         ] {
             store
-                .put(&secret_account("bot_1", hook), secret)
+                // The name `lumen-bots` writes, spelled out: its own tests hold it to the same.
+                .put(&format!("lumen.bots:bot_1:webhook:{hook}"), secret)
                 .map_err(|e| e.to_string())?;
         }
         let inner = Inner::new(

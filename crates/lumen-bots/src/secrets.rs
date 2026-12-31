@@ -203,6 +203,20 @@ mod tests {
         assert!(!first.has(SERVICE, token));
     }
 
+    /// The companion reads webhook secrets from the shared store under this name
+    /// (`lumen-companion`, `pwa/webhook.rs`).
+    #[test]
+    fn a_webhook_secret_has_the_name_the_companion_reads() {
+        let dir = TestDir::new("webhook-secret");
+        let store =
+            KeychainSecretStore::with_store(dir.to_path_buf(), CommonStore::file_only(&dir));
+        let name = account("bot_1", "webhook", "hook_1");
+        store.put(SERVICE, &name, "gh-secret").expect("put");
+        let shared = CommonStore::file_only(&dir);
+        let read = shared.get("lumen.bots:bot_1:webhook:hook_1").expect("get");
+        assert_eq!(read.as_deref(), Some("gh-secret"));
+    }
+
     #[test]
     fn debug_output_never_holds_a_secret() {
         let store = MemorySecretStore::default();
