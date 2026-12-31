@@ -309,6 +309,22 @@ fn acceptance_criteria_come_from_a_file_and_an_agent_of_the_run_cannot_approve_t
     assert_eq!(shown["tasks"][1]["state"], "passed");
 }
 
+/// `program` for a pseudo-terminal, as a person's terminal starts it.
+fn at_a_terminal(program: &str) -> portable_pty::CommandBuilder {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the login variables are laid over the builder below"
+    )]
+    let mut command = portable_pty::CommandBuilder::new(program);
+    for (name, value) in lumen_common::proc::login_env::overlay_vars() {
+        command.env(name, value);
+    }
+    for name in lumen_common::proc::ORCHESTRATION_VARS {
+        command.env_remove(name);
+    }
+    command
+}
+
 /// Run an approval on a pseudo-terminal and type the code it asks for.
 fn approve_at_a_terminal(data: &Path, args: &[&str]) {
     use std::io::{Read as _, Write as _};
@@ -316,22 +332,12 @@ fn approve_at_a_terminal(data: &Path, args: &[&str]) {
     let pair = portable_pty::native_pty_system()
         .openpty(portable_pty::PtySize::default())
         .expect("pty");
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the login variables are laid over the builder below"
-    )]
-    let mut command = portable_pty::CommandBuilder::new(cli_bin());
-    for (name, value) in lumen_common::proc::login_env::overlay_vars() {
-        command.env(name, value);
-    }
+    let mut command = at_a_terminal(cli_bin());
     command.arg("orchestrate");
     command.args(args);
     command.arg("--data-dir");
     command.arg(data);
     command.cwd(data);
-    for name in lumen_common::proc::ORCHESTRATION_VARS {
-        command.env_remove(name);
-    }
     let mut child = pair.slave.spawn_command(command).expect("spawn");
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().expect("reader");
@@ -586,38 +592,207 @@ fn a_planners_command_is_listed_and_waits_for_the_flag_without_a_terminal() {
     assert_eq!(done["state"], "completed", "{done}");
 }
 
-#[test]
-fn a_signal_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
-    use lumen_common::testutil::{is_pid_alive, wait_for};
-    use lumen_orchestration::model::{AgentKind, TaskState};
-
-    let dir = TestDir::with_prefix("lumen-cli", "orch-signal");
-    let (data, work) = (dir.join("data"), dir.join("work"));
-    std::fs::create_dir_all(&work).expect("work");
-    let agent =
-        "sleep 600 & a=$!; set -m; sleep 600 & b=$!; set +m; echo \"$$ $a $b\" > pids; wait";
-    let mut engine = lumen_orchestration::Orchestrator::open(&data);
+/// A run of one task `a` in `work`, which the shell script `agent` works on and `gate`, if
+/// any, tests. No attempt may fail: there is no second one.
+fn one_task_run(
+    data: &Path,
+    work: &Path,
+    agent: &str,
+    gate: Option<&str>,
+) -> (lumen_orchestration::Orchestrator, String) {
+    std::fs::create_dir_all(work).expect("work");
+    let mut engine = lumen_orchestration::Orchestrator::open(data);
     engine
         .save_config(lumen_orchestration::OrchestrationConfig {
             worker_agent: lumen_orchestration::AgentConfig::new("sh", &["-c", agent]),
-            worker_kind: AgentKind::Command,
+            worker_kind: lumen_orchestration::model::AgentKind::Command,
+            max_retries: 0,
             ..lumen_orchestration::OrchestrationConfig::default()
         })
         .expect("config");
-    let spec: lumen_orchestration::TaskSpec =
+    let mut spec: lumen_orchestration::TaskSpec =
         serde_json::from_str(r#"{"id":"a","title":"a","prompt":"a"}"#).expect("spec");
+    spec.gates = gate
+        .map(|script| lumen_orchestration::model::GateSpec::Tests {
+            command: ["sh", "-c", script].map(str::to_owned).to_vec(),
+        })
+        .into_iter()
+        .collect();
     let run = engine
-        .start_with_specs("goal", None, None, vec![spec], work.clone())
+        .start_with_specs("goal", None, None, vec![spec], work.to_path_buf())
         .expect("run")
         .meta
         .id;
-    let pids = || -> Vec<u32> {
-        std::fs::read_to_string(work.join("pids"))
-            .unwrap_or_default()
-            .split_whitespace()
-            .filter_map(|pid| pid.parse().ok())
-            .collect()
-    };
+    (engine, run)
+}
+
+/// The process ids a stand-in wrote to `pids` in `work`.
+fn noted_pids(work: &Path) -> Vec<u32> {
+    std::fs::read_to_string(work.join("pids"))
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter_map(|pid| pid.parse().ok())
+        .collect()
+}
+
+/// A shell that keeps jobs, as the one in a person's terminal: it passes a hangup on to them,
+/// so that with `zsh` the command gets two, the system's and the shell's.
+fn job_shell() -> portable_pty::CommandBuilder {
+    let known: [(&str, &[&str]); 4] = [
+        ("/bin/zsh", &["-f", "-i"]),
+        ("/usr/bin/zsh", &["-f", "-i"]),
+        ("/bin/bash", &["--noprofile", "--norc", "-i"]),
+        ("/usr/bin/bash", &["--noprofile", "--norc", "-i"]),
+    ];
+    let (program, args) = known
+        .into_iter()
+        .find(|(program, _)| Path::new(program).exists())
+        .unwrap_or(("/bin/sh", &["-i"]));
+    let mut shell = at_a_terminal(program);
+    shell.args(args);
+    // Nothing of this goes to a person's history.
+    shell.env("HISTFILE", "/dev/null");
+    shell
+}
+
+#[test]
+fn a_terminal_that_closes_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
+    use std::io::{Read as _, Write as _};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use lumen_common::testutil::{is_pid_alive, wait_for};
+    use lumen_orchestration::model::TaskState;
+
+    let dir = TestDir::with_prefix("lumen-cli", "orch-hangup");
+    let (data, work) = (dir.join("data"), dir.join("work"));
+    let agent =
+        "sleep 600 & a=$!; set -m; sleep 600 & b=$!; set +m; echo \"$$ $a $b\" > pids; wait";
+    let (mut engine, run) = one_task_run(&data, &work, agent, None);
+
+    let pair = portable_pty::native_pty_system()
+        .openpty(portable_pty::PtySize::default())
+        .expect("pty");
+    let mut shell = job_shell();
+    shell.cwd(&work);
+    let mut shell = pair.slave.spawn_command(shell).expect("shell");
+    drop(pair.slave);
+    // Somebody reads the terminal until it closes, or the shell would wait to write to it.
+    let mut reader = pair.master.try_clone_reader().expect("reader");
+    let closing = Arc::new(AtomicBool::new(false));
+    let told = Arc::clone(&closing);
+    let drain = std::thread::spawn(move || {
+        let mut chunk = [0_u8; 1024];
+        while !told.load(Ordering::SeqCst) && reader.read(&mut chunk).is_ok_and(|read| read > 0) {}
+    });
+    let mut writer = pair.master.take_writer().expect("writer");
+    // The command keeps the terminal for what it says. A hangup ends the shell before it could
+    // note anything, so a second one around the command notes how that ended: it only waits,
+    // and takes the signals of the terminal's job as the command does.
+    let line = format!(
+        "sh -c 'trap : HUP; \"$0\" orchestrate recover --drive --run \"$1\" --data-dir \"$2\" \
+         > /dev/null; echo $? > status.new; mv status.new status' '{}' '{run}' '{}'\n",
+        cli_bin(),
+        data.display()
+    );
+    writer.write_all(line.as_bytes()).expect("type");
+    wait_for("the agent", || noted_pids(&work).len() == 3);
+    let pids = noted_pids(&work);
+
+    // The window closes: the reader lets go at the next thing the terminal shows.
+    closing.store(true, Ordering::SeqCst);
+    writer.write_all(b"\n").expect("type");
+    drain.join().expect("drain");
+    drop(writer);
+    drop(pair.master);
+
+    wait_for("the command to end", || work.join("status").exists());
+    let status = std::fs::read_to_string(work.join("status")).expect("status");
+    assert_eq!(status.trim(), "130", "not ended as by a signal");
+    wait_for("the agent to be gone", || {
+        !pids.iter().copied().any(is_pid_alive)
+    });
+    let _ = shell.wait();
+    let store = lumen_orchestration::Store::new(&data);
+    assert!(store.quit_marked(&run), "the run was not left for a resume");
+    assert_eq!(engine.recover(&run).expect("recover"), ["a"]);
+    let task = store.load_run(&run).expect("run").tasks[0].clone();
+    assert_eq!((task.state, task.attempts), (TaskState::Ready, 0));
+    assert_eq!(task.interruptions, 0);
+}
+
+#[test]
+fn a_signal_that_ends_the_agents_too_costs_no_attempt() {
+    use lumen_common::testutil::{is_pid_alive, wait_for};
+    use lumen_orchestration::model::TaskState;
+
+    // What a service manager or a console does: the worker, or the gate's command, gets the
+    // signal in the same moment as the command that drives it, and dies of it.
+    let waits = "[ -f release ] && exit 0; echo $$ > pids; exec sleep 600";
+    for gated in [false, true] {
+        let dir = TestDir::with_prefix("lumen-cli", "orch-signal-all");
+        let (data, work) = (dir.join("data"), dir.join("work"));
+        let (mut engine, run) = if gated {
+            one_task_run(&data, &work, "echo done >> work.txt", Some(waits))
+        } else {
+            one_task_run(&data, &work, waits, None)
+        };
+        let mut command = lumen_common::proc::command(cli_bin())
+            .args(["orchestrate", "recover", "--drive", "--run", &run])
+            .arg("--data-dir")
+            .arg(&data)
+            .current_dir(&work)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("CLI");
+        wait_for("what waits", || noted_pids(&work).len() == 1);
+        let waiting = noted_pids(&work)[0];
+        let sent = lumen_common::proc::command("kill")
+            .args(["-TERM", &waiting.to_string(), &command.id().to_string()])
+            .status()
+            .expect("kill");
+        assert!(sent.success());
+        let status = command.wait().expect("CLI");
+        assert_eq!(status.code(), Some(130), "gated: {gated}");
+        wait_for("it to be gone", || !is_pid_alive(waiting));
+
+        let store = lumen_orchestration::Store::new(&data);
+        assert!(store.quit_marked(&run), "gated: {gated}");
+        let left = engine.recover(&run).expect("recover");
+        let task = store.load_run(&run).expect("run").tasks[0].clone();
+        assert_ne!(task.state, TaskState::Failed, "{:?}", task.error);
+        if gated {
+            assert_eq!(task.attempts, 1, "the work is not sent back");
+        } else {
+            assert_eq!(left, ["a"]);
+            assert_eq!((task.state, task.attempts), (TaskState::Ready, 0));
+        }
+        assert_eq!(task.interruptions, 0);
+
+        std::fs::write(work.join("release"), "").expect("release");
+        let done = engine.drive(&run, 120, 20, false).expect("drive");
+        assert_eq!(done.tasks[0].state, TaskState::Passed, "gated: {gated}");
+        assert_eq!(done.tasks[0].attempts, 1, "gated: {gated}");
+        if gated {
+            let work = std::fs::read_to_string(work.join("work.txt")).expect("work");
+            assert_eq!(work, "done\n", "finished work is not repeated");
+        }
+    }
+}
+
+#[test]
+fn a_signal_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
+    use lumen_common::testutil::{is_pid_alive, wait_for};
+    use lumen_orchestration::model::TaskState;
+
+    let dir = TestDir::with_prefix("lumen-cli", "orch-signal");
+    let (data, work) = (dir.join("data"), dir.join("work"));
+    let agent =
+        "sleep 600 & a=$!; set -m; sleep 600 & b=$!; set +m; echo \"$$ $a $b\" > pids; wait";
+    let (mut engine, run) = one_task_run(&data, &work, agent, None);
+    let pids = || noted_pids(&work);
     for signal in ["-TERM", "-INT", "-HUP"] {
         let _ = std::fs::remove_file(work.join("pids"));
         let mut command = lumen_common::proc::command(cli_bin())

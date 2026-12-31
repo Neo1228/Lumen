@@ -1,6 +1,7 @@
 //! Ctrl+C, `SIGTERM` and `SIGHUP` for a command that drives a run itself: what it started is
 //! ended on purpose, as quitting the app does, and the run waits for `recover`.
 
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::Once;
 use std::time::Duration;
@@ -19,7 +20,12 @@ fn end_started(data_dir: &Path) {
     // Whoever comes second waits for the first.
     ENDED.call_once(|| {
         lumen_orchestration::quit::begin(data_dir).wait();
-        eprintln!("lumen: interrupted; `lumen orchestrate recover --drive` carries the run on");
+        // Not `eprintln!`: after a hangup the terminal is gone, and a failed write would panic
+        // here, on the thread that has yet to end the process.
+        let _ = writeln!(
+            std::io::stderr(),
+            "lumen: interrupted; `lumen orchestrate recover --drive` carries the run on"
+        );
     });
 }
 
