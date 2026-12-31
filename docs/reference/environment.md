@@ -6,7 +6,7 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 
 | Variable | Purpose | Default when unset |
 | --- | --- | --- |
-| `LUMEN_HOME` | Override the data directory | Platform data directory (`$XDG_DATA_HOME/lumen/lumen`, `~/.lumen` on macOS, or the legacy data directory when only that one exists, `%APPDATA%\lumen\lumen`, `~/.local/share/lumen/lumen`) |
+| `LUMEN_HOME` | Override the data directory | Platform data directory (`$XDG_DATA_HOME/lumen/lumen`, `~/.lumen` on macOS, `%APPDATA%\lumen\lumen`, `~/.local/share/lumen/lumen`) |
 | `LUMEN_SEED_DATA` | Set `1`, `true`, `yes`, or `on` to seed the starter conversation on a fresh data directory. `0` forces clean | Clean |
 | `LUMEN_RELEASES_URL` | Release feed URL for **Check for updates** | `updates.json` `releases_url`, otherwise the project GitHub releases |
 | `LUMEN_PLUGIN_DIR` | Directory of the active plugin, set by Lumen for MCP servers declared by a plugin | Unset |

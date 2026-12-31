@@ -81,10 +81,7 @@ fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
     let mut skipped: Vec<(String, String)> = Vec::new();
     let scope = lumen_common::paths::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let bases = [
-        (
-            lumen_core::paths::workspace_subdir(cwd, PLUGINS_DIR),
-            "repo",
-        ),
+        (lumen_core::paths::workspace_file(cwd, PLUGINS_DIR), "repo"),
         (data_dir.join(PLUGINS_DIR), "local"),
     ];
     for (base, source) in bases {
@@ -468,9 +465,6 @@ mod trust_scope_tests {
         );
     }
 }
-
-#[cfg(test)]
-mod legacy_workspace_tests {}
 
 #[cfg(test)]
 mod safe_mode_tests {
