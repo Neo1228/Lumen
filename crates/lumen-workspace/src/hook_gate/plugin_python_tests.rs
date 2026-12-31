@@ -35,6 +35,7 @@ fn python() -> Option<&'static str> {
         let mut command = lumen_common::proc::command(name);
         command
             .args(["-c", "import json"])
+            .env("PYTHONDONTWRITEBYTECODE", "1")
             .output()
             .is_ok_and(|output| output.status.success())
     })
@@ -53,10 +54,13 @@ fn a_python_plugin_with_a_module_of_its_own_judges_every_call() {
     let (work, data) = (root.join("work"), root.join("data"));
     let dir = data.join("plugins/judge");
     assert!(fs::create_dir_all(&work).is_ok() && fs::create_dir_all(&dir).is_ok());
+    // Test builds tell Python to write no cache. Empty, as here, the variable says nothing, which
+    // is how a product build starts out.
+    let env = json!({"PYTHONDONTWRITEBYTECODE": ""});
     let manifest = json!({
         "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
         "execution": "command", "engines": {"lumen": ">=0.1.0"},
-        "main": {"program": python, "args": ["judge.py"]},
+        "main": {"program": python, "args": ["judge.py"], "env": env},
         "contributes": {"hooks": [{"event": "on_pre_tool_use"}]}
     });
     for (name, text) in [

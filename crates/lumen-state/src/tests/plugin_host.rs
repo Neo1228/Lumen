@@ -439,10 +439,8 @@ fn the_consent_dialog_says_that_a_plugin_can_stop_tool_calls() {
         state.attention.inbox.iter().filter(named).count()
     };
     assert_eq!(entries(&state), 1);
-    assert!(
-        state.attention.inbox[0].body.contains("could not")
-            || state.attention.inbox[0].body.contains("gone")
-    );
+    let body = &state.attention.inbox[0].body;
+    assert!(body.contains("did not initialize"), "{body}");
     state.mark_all_inbox_read();
     assert_eq!(judged(&state), Verdict::Allow);
     state.tick();

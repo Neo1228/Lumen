@@ -3,8 +3,9 @@
 use super::consent;
 #[cfg(unix)]
 use super::fakeplugin::spec;
+use super::runtime::PluginRuntime;
 #[cfg(unix)]
-use super::runtime::{PluginRuntime, RunState, TEST_SPEC};
+use super::runtime::{RunState, TEST_SPEC};
 use crate::plugins::{Plugin, PluginKey, discover, resolve_alias, set_enabled};
 use lumen_common::testutil::TestDir;
 use serde_json::json;
