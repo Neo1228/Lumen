@@ -4,7 +4,7 @@ Lumen native GPU-rendered Rust UI framework with a retained element runtime and 
 
 ## Public surface
 
-- `run`, `AppSpec`, `SceneEntry`, `SceneList`, `Announce`
+- `run`, `try_run`, `AppSpec`, `SceneEntry`, `SceneList`, `Announce`
 - Re-exports of the element, layout, input and theme API from `lumen-ui` and `lumen-input`
 - `render` module, `set_clipboard`, `install_host_services`
 - Errors: `RunError`, `ScriptError`, `UsageError`

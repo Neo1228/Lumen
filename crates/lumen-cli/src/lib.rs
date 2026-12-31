@@ -313,6 +313,10 @@ fn run_remote(args: &[String]) -> i32 {
             return 2;
         }
     };
+    // Both ways of serving keep running; on a server no desktop start sweeps for them.
+    if command != remote::RemoteCommand::Help {
+        lumen_core::scratch::sweep_in_background();
+    }
     match remote::run_cli(command) {
         Ok(()) => 0,
         Err(err) => {
@@ -338,6 +342,7 @@ fn run_companion(args: &[String]) -> i32 {
     };
     let data_dir = lumen_state::default_data_dir();
     lumen_core::shutdown::install();
+    lumen_core::scratch::sweep_in_background();
     match lumen_companion::companion::run(command, &data_dir, &mut std::io::stdout()) {
         Ok(()) => 0,
         Err(err) => {
@@ -346,6 +351,9 @@ fn run_companion(args: &[String]) -> i32 {
         }
     }
 }
+
+#[cfg(test)]
+mod scratch_tests;
 
 #[cfg(test)]
 mod tests {

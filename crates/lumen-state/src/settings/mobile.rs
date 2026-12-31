@@ -585,14 +585,10 @@ esac"#,
         let mut state = state_in(&dir);
         state.app.settings_ui.mobile.port = free_port();
         let port = state.app.settings_ui.mobile.port;
-        // On a loaded machine the stand-in can miss the probe's own limit: ask again.
-        lumen_common::testutil::wait_for("a probe that answers", || {
-            state.mobile_tailscale_probe();
-            settle(&mut state);
-            let status = state.settings_ui().mobile().tailscale();
-            status.is_some_and(|status| status.https_ready())
-        });
+        state.mobile_tailscale_probe();
+        settle(&mut state);
         let status = state.settings_ui().mobile().tailscale().expect("probed");
+        assert!(status.https_ready(), "{status:?}");
         assert_eq!(status.magic_dns_name(), Some("box.tailnet.test"));
 
         state.mobile_tailscale_serve();

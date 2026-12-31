@@ -101,7 +101,7 @@ impl Policy {
         if hidden.iter().any(|secret| workspace.starts_with(secret)) {
             return Err(super::refusal("the workspace is a credential folder"));
         }
-        let tmpdir = scratch_tmp()?;
+        let tmpdir = resolved(&super::private_folder(crate::scratch::Folder::Sandbox)?);
         let mut writable = Vec::new();
         let temp_roots = [std::env::temp_dir(), PathBuf::from("/tmp")];
         for root in temp_roots.iter().chain(shared) {
@@ -166,21 +166,6 @@ fn hidden(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
     // A variable may name the home folder itself, which would hide everything.
     found.retain(|path| !home.starts_with(path));
     found
-}
-
-fn scratch_tmp() -> Result<PathBuf, String> {
-    let dir = crate::scratch::Folder::Sandbox.path();
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder
-        .create(&dir)
-        .map_err(|err| super::refusal(&format!("cannot create a temporary folder: {err}")))?;
-    Ok(resolved(&dir))
 }
 
 /// The shared git directory of a linked worktree, so that commits work there. The `.git` file

@@ -150,6 +150,7 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
     // SIGINT, SIGTERM and SIGHUP stop the loop like a line on stdin, so launchd and systemd
     // stops unwind normally: the state flushes and the endpoint files are removed.
     lumen_core::shutdown::install();
+    lumen_core::scratch::sweep_in_background();
     let stop = lumen_core::shutdown::flag();
     let interactive = std::io::stdin().is_terminal();
     if interactive {

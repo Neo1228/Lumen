@@ -114,7 +114,7 @@ fn relaunch_without_console(args: &[String]) {
         .spawn();
     // On failure keep running here, console window and all.
     if spawned.is_ok() {
-        std::process::exit(0);
+        lumen_core::scratch::exit(0);
     }
 }
 
@@ -154,11 +154,11 @@ fn main() {
     if let Some(code) = state::askpass_helper(&args) {
         std::process::exit(code);
     }
-    // Removes this process's temporary folders (command output, sandbox) however `main` ends.
-    let folders = lumen_core::scratch::ProcessFolders::hold();
+    // Removes this process's temporary folders (command output, sandbox) when `main` returns.
+    // Below, only `scratch::exit` may end the process.
+    let _folders = lumen_core::scratch::ProcessFolders::hold();
     if let Some(code) = lumen_cli::dispatch(&args) {
-        drop(folders);
-        std::process::exit(code);
+        lumen_core::scratch::exit(code);
     }
     #[cfg(windows)]
     relaunch_without_console(&args);
@@ -176,7 +176,7 @@ fn main() {
         Ok(targets) => targets,
         Err(err) => {
             eprintln!("lumen: {err}");
-            std::process::exit(err.exit_code());
+            lumen_core::scratch::exit(err.exit_code());
         }
     };
     let headless = args.iter().any(|arg| {
@@ -203,7 +203,7 @@ fn main() {
     }
     if !headless {
         // Those of earlier processes that crashed or were killed.
-        std::thread::spawn(lumen_core::scratch::sweep);
+        lumen_core::scratch::sweep_in_background();
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.
         // Off the launch path: registering spawns `reg` on Windows.
         std::thread::spawn(|| {
@@ -240,7 +240,7 @@ fn main() {
             && let Err(err) = state::window_registry::write_startup_requests(&data_dir, &requests)
         {
             eprintln!("lumen: {err}");
-            std::process::exit(1);
+            lumen_core::scratch::exit(1);
         }
         None
     } else {
@@ -251,7 +251,7 @@ fn main() {
                     restore_previous_windows(&data_dir);
                 } else if let Err(err) = lumen_cli::open::queue_open_targets(&data_dir, &targets) {
                     eprintln!("lumen: {err}");
-                    std::process::exit(1);
+                    lumen_core::scratch::exit(1);
                 }
                 Some(lock)
             }
@@ -260,13 +260,13 @@ fn main() {
                     && let Err(err) = lumen_cli::open::queue_open_targets(&data_dir, &targets)
                 {
                     eprintln!("lumen: {err}");
-                    std::process::exit(1);
+                    lumen_core::scratch::exit(1);
                 }
                 return;
             }
             Err(err) => {
                 eprintln!("lumen: {err}");
-                std::process::exit(1);
+                lumen_core::scratch::exit(1);
             }
         }
     };
@@ -278,7 +278,9 @@ fn main() {
     state::install_panic_hook();
     lumen_core::jobs::set_completion_waker(lumen_framework::wake);
     lumen_core::proc::login_env::on_ready(lumen_framework::wake);
-    lumen_framework::run(app_spec());
+    if !lumen_framework::try_run(app_spec()) {
+        lumen_core::scratch::exit(1);
+    }
     if state::safe_mode::restart_requested() {
         // The new process must be able to take the desktop lock.
         drop(_desktop_lock);
@@ -376,7 +378,11 @@ fn app_spec() -> AppSpec<State> {
         .window_command(State::take_window_command)
         .dock_badge(State::dock_badge_count)
         .on_close_request(State::close_requested)
-        .on_exit(|_| state::safe_mode::end_start())
+        // On macOS a system quit ends the process after this, without returning to `main`.
+        .on_exit(|_| {
+            state::safe_mode::end_start();
+            lumen_core::scratch::remove_own();
+        })
         // macOS: the system menu bar is built from the same rows as the in-window bar.
         .native_menu(State::native_menu)
         .on_menu(State::native_menu_activate)

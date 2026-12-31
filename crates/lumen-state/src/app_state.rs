@@ -260,6 +260,8 @@ impl State {
         let log_path = data_dir.join(lumen_core::paths::SESSIONS_LOG_FILE);
         Self {
             #[cfg(any(test, feature = "test-support"))]
+            jobs_end: crate::test_hooks::JobsEnd::default(),
+            #[cfg(any(test, feature = "test-support"))]
             _test_dir: lumen_common::testutil::holding(&data_dir),
             chats: ChatList::new(),
             composer: Composer::new(),

@@ -3,10 +3,11 @@ use crate::native::defs::arg_str;
 use crate::native::fs_tools::ToolOutcome;
 use crate::native::user_input::{Exposed, Patterns, Scrubber};
 use lumen_common::sandbox::Level;
+use lumen_common::scratch::Folder;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -194,35 +195,24 @@ pub(crate) fn active_readers() -> usize {
     ACTIVE_READERS.load(Ordering::SeqCst)
 }
 
-/// Where this process saves the full output of long commands.
-fn saved_dir() -> PathBuf {
-    lumen_common::scratch::Folder::CommandOutput.path()
-}
-
 /// `path` when it names a saved command output of this process.
 pub(super) fn saved_output(path: &str) -> Option<PathBuf> {
-    let dir = lumen_common::paths::canonicalize(saved_dir()).ok()?;
+    let dir = lumen_common::paths::canonicalize(Folder::CommandOutput.made()?).ok()?;
     let target = lumen_common::paths::canonicalize(Path::new(path)).ok()?;
     (target.parent() == Some(dir.as_path())).then_some(target)
 }
 
 fn save_output(stdout: &str, stderr: &str) -> Option<PathBuf> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = saved_dir();
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.create(&dir).ok()?;
+    let dir = Folder::CommandOutput.path().ok()?;
     let number = NEXT.fetch_add(1, Ordering::Relaxed);
     if let Some(old) = number.checked_sub(SAVED_OUTPUTS) {
         let _ = fs::remove_file(dir.join(format!("{old}.log")));
     }
     let path = dir.join(format!("{number}.log"));
-    fs::write(&path, format!("{stdout}\n--- stderr ---\n{stderr}")).ok()?;
+    // A confined command may write in this folder: a file or link it put there is not opened.
+    let mut file = lumen_common::scratch::create_file(&path).ok()?;
+    write!(file, "{stdout}\n--- stderr ---\n{stderr}").ok()?;
     Some(path)
 }
 
@@ -272,10 +262,10 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
     let (mut cmd, tmpdir) = if level == Level::Off {
         (lumen_common::proc::script_command("-c", command), None)
     } else {
-        let shared = [scratch_home(), saved_dir()];
-        for dir in &shared {
-            let _ = fs::create_dir_all(dir);
-        }
+        let shared = match (private(Folder::CommandHome), private(Folder::CommandOutput)) {
+            (Ok(home), Ok(output)) => [home, output],
+            (Err(err), _) | (_, Err(err)) => return ToolOutcome::Error(err),
+        };
         let script = [OsString::from("-c"), OsString::from(command)];
         let confined = command_sandbox::confined(
             root,
@@ -288,7 +278,7 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
                 None => command_sandbox::Network::Closed,
             },
             &shared,
-            exposed.folder().as_deref(),
+            exposed.folder(),
         );
         match confined {
             Ok((cmd, tmpdir)) => (cmd, Some(tmpdir)),
@@ -344,16 +334,11 @@ pub fn run_shell_bounded(
     .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
 }
 
-/// An empty per-process directory (mode 0700) that stands in for `$HOME` of model-run commands.
-fn scratch_home() -> PathBuf {
-    let dir = lumen_common::scratch::Folder::CommandHome.path();
-    let _ = fs::create_dir_all(&dir);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
-    }
-    dir
+/// A folder of this process for its commands, or why they cannot run.
+fn private(folder: Folder) -> Result<PathBuf, String> {
+    folder.path().map_err(|err| {
+        format!("the command did not run: no private temporary folder could be made: {err}")
+    })
 }
 
 fn run_command_bounded(
@@ -364,6 +349,7 @@ fn run_command_bounded(
     exposed: &Exposed,
     tmpdir: Option<&Path>,
 ) -> Result<Captured, String> {
+    let home = private(Folder::CommandHome)?;
     cmd.current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -375,7 +361,7 @@ fn run_command_bounded(
                 .unwrap_or_else(|| OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")),
         )
         // Not the workspace: a login `.profile`/`.gitconfig` planted in a repository must not be read.
-        .env("HOME", scratch_home())
+        .env("HOME", &home)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("LANG", "C.UTF-8")
@@ -399,7 +385,7 @@ fn run_command_bounded(
                 cmd.env(name, value);
             }
         }
-        cmd.env("USERPROFILE", scratch_home());
+        cmd.env("USERPROFILE", &home);
     }
     #[cfg(unix)]
     {
@@ -481,6 +467,10 @@ fn spawn_and_wait_command(
         stderr,
     })
 }
+
+#[cfg(test)]
+#[cfg(unix)]
+mod folder_tests;
 
 #[cfg(test)]
 #[cfg(unix)]
