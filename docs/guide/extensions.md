@@ -30,7 +30,7 @@ Declared features require their permission. An unknown field fails validation so
 - Trust is bound to a manifest hash that includes the manifest, every other file in the plugin directory, and the canonical repository path for repository plugins. Editing any file revokes trust until re-trusted.
 - State lives in `plugin-state.json` in the data directory (`trusted`, `enabled`, `manifest_hash`).
 - Only trusted and enabled plugins contribute commands, hooks, and MCP servers.
-- Active plugin commands resolve aliases to shell commands. Active plugin hooks run through the same bounded hook runner. Active plugin MCP servers join the MCP tool set with `LUMEN_PLUGIN_DIR` set to the plugin directory.
+- Active plugin commands resolve aliases to shell commands. Active plugin hooks run through the same bounded hook runner. They are told about a new worktree also when **Run setup** is off, from the app and from `lumen worktree` alike. Active plugin MCP servers join the MCP tool set with `LUMEN_PLUGIN_DIR` set to the plugin directory.
 
 ```text
 /plugins list

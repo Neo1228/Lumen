@@ -52,7 +52,7 @@ pub use crate::plugin_catalog::{
 pub use crate::plugin_host::{
     DetailCapability, DetailSetting, DetailSettingKind, DockPanel as PluginDockPanel, PluginDetail,
     PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView,
-    UreqNet as PluginNet,
+    UreqNet as PluginNet, install_plugin_net,
 };
 pub use crate::remote_hosts::ssh_dialog::{SshField, SshForm, SshFormError, parse_ssh_port};
 pub use crate::sidebar_plan::{

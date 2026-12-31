@@ -26,6 +26,8 @@ const LOG_LINES: usize = 200;
 const LOG_LINE_CHARS: usize = 1000;
 pub const INIT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a plugin may take to answer `shutdown`.
+pub(super) const STOP_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long a plugin may leave its input pipe full before it is closed.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -319,8 +321,13 @@ impl PluginProcess {
 
     /// Ask the plugin to shut down, then make sure it is gone.
     pub fn stop(&self) {
+        self.stop_within(STOP_TIMEOUT);
+    }
+
+    /// [`Self::stop`], waiting up to `limit` for the plugin to finish.
+    pub(super) fn stop_within(&self, limit: Duration) {
         if self.is_alive() {
-            let _ = self.request("shutdown", &Value::Null, Duration::from_millis(500));
+            let _ = self.request("shutdown", &Value::Null, limit);
             self.notify("exit", &Value::Null);
         }
         self.kill();

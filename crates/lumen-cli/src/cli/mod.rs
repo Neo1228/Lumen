@@ -49,6 +49,8 @@ use serde_json::{Value, json};
 use crate::error::CliError;
 use lumen_state::State;
 
+pub(crate) use self::worktree::tell_plugins;
+
 /// Run a headless subcommand (`args[0]` names it); the result is the process exit code.
 pub(crate) fn run(args: &[String]) -> Result<i32, CliError> {
     // An ignored or broken administrator policy is worth a line on every command.
@@ -84,6 +86,7 @@ fn serve_tools(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError
 }
 
 fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    lumen_state::install_plugin_net();
     // A lone http(s) URL (tools invoking Lumen as $BROWSER) opens in the in-app browser.
     if args.len() == 1 {
         let only = args[0].as_str();

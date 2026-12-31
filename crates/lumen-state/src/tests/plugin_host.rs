@@ -257,3 +257,41 @@ fn catalog_text_matches_the_engine_copy() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_new_worktree_is_told_to_the_plugins_that_declared_it() {
+    let (mut state, dir) = fresh_state("plugin-worktree");
+    let repo = dir.join("repo");
+    assert!(fs::create_dir_all(&repo).is_ok());
+    assert!(fs::write(repo.join("a.txt"), "a").is_ok());
+    lumen_common::testutil::init_repo(&repo);
+    lumen_common::testutil::git(&repo, &["add", "-A"]);
+    lumen_common::testutil::git(&repo, &["commit", "-q", "-m", "init"]);
+    let told = dir.join("told");
+    let manifest = json!({
+        "name": "Told", "version": "1", "permissions": ["hooks"],
+        "hooks": {"on_worktree_created": [format!("cat > '{}'", told.display())]}
+    });
+    write_plugin(&state, "told", &manifest);
+    state.set_workspace(&repo);
+    state.refresh_plugins();
+    state.toggle_plugin_trusted("told");
+    settle(&mut state);
+    assert!(
+        state.ext.plugins.iter().all(|plugin| plugin.trusted),
+        "{}",
+        state.status
+    );
+    state.handle_command("/worktree new login login");
+    settle(&mut state);
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&told).is_ok_and(|text| text.ends_with('}'))
+    });
+    let text = fs::read_to_string(&told).unwrap_or_default();
+    let payload: serde_json::Value = serde_json::from_str(&text).expect("payload");
+    assert_eq!(payload["event"], "on_worktree_created");
+    assert_eq!(payload["branch"], "login");
+    let made = PathBuf::from(payload["workspace"].as_str().unwrap_or_default());
+    assert!(made.join("a.txt").is_file(), "{text}");
+}

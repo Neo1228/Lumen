@@ -120,6 +120,17 @@ impl PluginRuntime {
     /// Reconcile with the current plugin list. Stops plugins that were removed, disabled, lost
     /// consent or changed; registers new ones; starts those that keep live UI.
     pub fn sync(&self, plugins: &[Plugin], workspace: Option<&Path>) {
+        let live: Vec<String> = self.register(plugins, workspace);
+        let mut slots = self.slots();
+        for id in live {
+            if let Some(slot) = slots.get_mut(&id) {
+                Self::ensure_running(slot);
+            }
+        }
+    }
+
+    /// [`Self::sync`] without starting anything; the new plugins that keep live UI.
+    pub(crate) fn register(&self, plugins: &[Plugin], workspace: Option<&Path>) -> Vec<String> {
         let wanted: BTreeMap<String, (&Plugin, &PluginV2)> = plugins
             .iter()
             .filter(|plugin| plugin.enabled)
@@ -184,11 +195,7 @@ impl PluginRuntime {
                 },
             );
         }
-        for id in eager {
-            if let Some(slot) = slots.get_mut(&id) {
-                Self::ensure_running(slot);
-            }
-        }
+        eager
     }
 
     fn spawn_spec(plugin: &PluginV2, data_dir: &Path) -> Result<SpawnSpec, String> {
@@ -368,10 +375,15 @@ impl PluginRuntime {
     }
 
     pub fn stop_all(&self) {
+        self.stop_within(super::process::STOP_TIMEOUT);
+    }
+
+    /// Stop every plugin; each may take `limit` to finish what it was told.
+    pub(crate) fn stop_within(&self, limit: Duration) {
         let mut slots = self.slots();
         for slot in slots.values() {
             if let Some(process) = &slot.process {
-                process.stop();
+                process.stop_within(limit);
             }
         }
         slots.clear();

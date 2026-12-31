@@ -26,3 +26,8 @@ impl NetClient for UreqNet {
         })
     }
 }
+
+/// Give the plugin copies that run outside the app's runtime this client too.
+pub fn install_plugin_net() {
+    lumen_workspace::plugins::v2::standalone::install_net(Arc::new(UreqNet));
+}

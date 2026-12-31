@@ -117,7 +117,7 @@ pub(super) struct Call {
 }
 
 pub(crate) struct PluginHost {
-    pub(super) runtime: Arc<PluginRuntime>,
+    pub(crate) runtime: Arc<PluginRuntime>,
     pub(super) bridge: Arc<SharedBridge>,
     pub(super) sync_key: String,
     pub(super) last_sync: Option<Instant>,
@@ -159,6 +159,7 @@ impl PluginHost {
         reason = "the clone coerces to a trait object"
     )]
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
+        install_plugin_net();
         let bridge = Arc::new(SharedBridge::new());
         let runtime = Arc::new(PluginRuntime::new(
             data_dir,
