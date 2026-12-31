@@ -3,6 +3,8 @@ name: ci
 # Pull request gate. Tests run through tests.yml, which compiles once per system and skips the
 # crates that have passed with the same inputs. Slow, platform-specific and flaky checks live in
 # extended.yml (main push, nightly, manual).
+# A push to main whose tree a pull request already passed compiles for the caches and runs
+# no test and no smoke; a smoke job whose inputs passed before is not run again.
 # Each system has one aggregate job with a stable name (`nextest`, `windows`), so
 # branch protection does not change with the number of slices.
 on:
@@ -37,10 +39,26 @@ jobs:
     timeout-minutes: 3
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      proven: ${{ steps.proof.outputs.proven }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # The `proof` job of a pull request names the tree it passed. An artifact of a fork's
+      # run does not count, and a failed lookup runs the tests.
+      - id: proof
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="passed-tree-$(git rev-parse 'HEAD^{tree}')"
+          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" --jq \
+            '[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == .workflow_run.repository_id)] | length') || found=0
+          if [ "${found:-0}" -gt 0 ]; then echo "proven=true" >> "$GITHUB_OUTPUT"; fi
+          echo "$name: ${found:-0} passing runs"
       - id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -130,31 +148,50 @@ jobs:
       runner: ubuntu-latest
       slices: "[1, 2, 3, 4]"
       filter: not test(/^view::tests::sweeps::fit_/)
+      proven: ${{ needs.changes.outputs.proven == 'true' }}
 
   # Doctests, and the launch smoke: the binary starts and answers without a window.
   linux-smoke:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && needs.changes.outputs.proven != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+      - id: inputs
+        run: python3 scripts/ci/test_plan.py smoke --os "linux-$ImageOS"
+      - id: passed
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: smoke-passed
+          key: smoke-passed-linux-${{ steps.inputs.outputs.hash }}
+          lookup-only: true
       - name: Linux system packages
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.passed.outputs.cache-hit != 'true'
         with:
           shared-key: linux-nextest
           save-if: false
-      - run: cargo test --locked --workspace --doc
-      - run: |
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: scripts/ci/doctests.sh --locked
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: |
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help
+          echo passed > smoke-passed
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.passed.outputs.cache-hit != 'true'
+        with:
+          path: smoke-passed
+          key: smoke-passed-linux-${{ steps.inputs.outputs.hash }}
 
   # The required check. It passes only when every test passed, now or before with the same
   # inputs, or when the path filter skipped them (documentation-only changes).
@@ -231,12 +268,13 @@ jobs:
       slices: "[1, 2, 3, 4, 5, 6, 7, 8]"
       profile: ci-windows
       filter: not test(/^view::tests::sweeps::fit_/)
+      proven: ${{ needs.changes.outputs.proven == 'true' }}
 
   # Launch smoke: the binary starts and answers without a window. Its own job,
   # so that it neither follows clippy nor lengthens one of the test slices.
   windows-smoke:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' && needs.changes.outputs.proven != 'true' }}
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -248,11 +286,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.1
+      - id: inputs
+        run: python3 scripts/ci/test_plan.py smoke --os "windows-$ImageOS"
+      - id: passed
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: smoke-passed
+          key: smoke-passed-windows-${{ steps.inputs.outputs.hash }}
+          lookup-only: true
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.passed.outputs.cache-hit != 'true'
         with:
           shared-key: windows-test
           save-if: false
       - name: Launch smoke
+        if: steps.passed.outputs.cache-hit != 'true'
         env:
           LUMEN_REQUIRE_WINDOWS_RESOURCE: "1"
         run: |
@@ -261,6 +309,33 @@ jobs:
           # The icon and version resource a release ships (build.rs finds the SDK's rc.exe).
           # shellcheck disable=SC2016
           RES_EXE="$(cygpath -w target/debug/lumen.exe)" powershell -NoProfile -Command '$info = (Get-Item $env:RES_EXE).VersionInfo; if ($info.ProductName -ne "Lumen" -or -not $info.ProductVersion) { throw "lumen.exe has no version resource" }'
+          echo passed > smoke-passed
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.passed.outputs.cache-hit != 'true'
+        with:
+          path: smoke-passed
+          key: smoke-passed-windows-${{ steps.inputs.outputs.hash }}
+
+  # Names the tree that passed, for the push that merges it (see `changes`).
+  proof:
+    needs: [changes, nextest, windows]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'push' && needs.changes.outputs.code == 'true'
+      && needs.nextest.result == 'success' && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: tree
+        run: |
+          echo "name=passed-tree-$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SHA" > passed.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.tree.outputs.name }}
+          path: passed.txt
+          retention-days: 14
+          overwrite: true
 
   # One stable check for all of Windows.
   windows:

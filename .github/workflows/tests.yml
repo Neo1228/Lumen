@@ -5,7 +5,10 @@ name: tests
 # `build` picks the crates whose inputs changed since they last passed (scripts/ci/test_plan.py),
 # compiles their tests and hands one archive to the slices, which need no compiler. `record`
 # notes the crates that passed. So a fix pushed after a failed run tests what failed and what
-# the fix touches, and "Re-run failed jobs" repeats one slice without compiling.
+# the fix touches, and "Re-run failed jobs" repeats # one slice without compiling.
+#
+# The build also reuses the workspace crates that the last run on main compiled, where their
+# sources are unchanged (scripts/ci/workspace_cache.py).
 on:
   workflow_call:
     inputs:
@@ -29,7 +32,11 @@ on:
         type: string
         default: all()
       fresh:
-        description: Test every crate, whatever has passed before
+        description: Test every crate, whatever has passed before, and compile from nothing
+        type: boolean
+        default: false
+      proven:
+        description: This tree passed already; compile for the caches, run no test
         type: boolean
         default: false
 
@@ -95,6 +102,17 @@ jobs:
         if: steps.plan.outputs.any == 'true'
         with:
           tool: cargo-nextest@0.9.154
+      - name: Workspace build output of main
+        if: ${{ steps.plan.outputs.any == 'true' && !inputs.fresh }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: workspace-cache.tar
+          key: workspace-${{ inputs.system }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/tests.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: workspace-${{ inputs.system }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/tests.yml') }}-
+      # After rust-cache: it replaces whatever that one brought of the workspace crates.
+      - name: Reuse the crates whose sources are unchanged
+        if: steps.plan.outputs.any == 'true'
+        run: python3 scripts/ci/workspace_cache.py restore workspace-cache.tar
       - name: Compile the tests
         if: steps.plan.outputs.any == 'true'
         env:
@@ -105,8 +123,16 @@ jobs:
           cargo nextest archive --locked $PACKAGES --archive-file tests.tar.zst
           cargo nextest list --archive-file tests.tar.zst --workspace-remap . -E "$FILTER" --message-format json |
             python3 scripts/ci/test_plan.py count --plan plan.json
+      - name: Pack the workspace build output
+        if: ${{ steps.plan.outputs.any == 'true' && github.ref == 'refs/heads/main' }}
+        run: python3 scripts/ci/workspace_cache.py save workspace-cache.tar
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ steps.plan.outputs.any == 'true' && github.ref == 'refs/heads/main' }}
+        with:
+          path: workspace-cache.tar
+          key: workspace-${{ inputs.system }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/tests.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.plan.outputs.any == 'true'
+        if: ${{ steps.plan.outputs.any == 'true' && !inputs.proven }}
         with:
           name: tests-${{ inputs.system }}
           path: tests.tar.zst
@@ -124,7 +150,7 @@ jobs:
   run:
     name: run (${{ matrix.slice }}/${{ strategy.job-total }})
     needs: build
-    if: needs.build.outputs.any == 'true'
+    if: ${{ needs.build.outputs.any == 'true' && !inputs.proven }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
     strategy:
@@ -195,9 +221,11 @@ jobs:
         with:
           pattern: "{plan-${{ inputs.system }},junit-${{ inputs.system }}-*}"
           path: reports
+      # A proven tree is recorded without reports, so that later pushes plan from it.
       - run: >-
           python3 scripts/ci/test_plan.py record --plan reports/plan-${{ inputs.system }}/plan.json
           --reports reports --ledger test-ledger.txt
+          ${{ inputs.proven && needs.build.result == 'success' && '--proven' || '' }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ hashFiles('test-ledger.txt') != '' }}
         with:

@@ -11,10 +11,15 @@ the crates that failed, or that the fix touches, run again.
   test_plan.py record --plan plan.json --reports DIR --ledger FILE
                                                                add what passed to the ledger
   test_plan.py check                                           every file a test reads is hashed
+  test_plan.py smoke --os NAME                                 one hash for the launch smoke
+
+`smoke` writes `hash`: everything a build of the app and the doctests can read. A smoke job that
+passed with that hash does not run again.
 
 `plan` writes `any`, `packages` (arguments for cargo) and the plan file. `record` adds a crate
 only when every slice finished, all planned tests are in the reports and none of the crate's
-failed. The nightly run of extended.yml ignores the ledger.
+failed. `record --proven` needs no reports: ci.yml uses it on a push to main whose tree already
+passed as a pull request. The nightly run of extended.yml ignores the ledger.
 """
 
 import argparse
@@ -96,6 +101,27 @@ def digest(system, name, files):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def smoke(args):
+    """Hash of what the smoke jobs of ci.yml compile and run."""
+    folders, needs = workspace()
+    # Integration tests and benchmarks are targets of their own, which no smoke step builds.
+    # Their data stays: code of the app includes some of it.
+    apart = tuple(folder + name for folder in folders.values() for name in ("tests/", "benches/"))
+    files = {
+        (path, entry)
+        for crate in inputs(folders, needs).values()
+        for path, entry in crate
+        if not (path.startswith(apart) and path.endswith(".rs"))
+    }
+    # The steps themselves.
+    files.update(f for f in tracked() if f[0] == ".github/workflows/ci.yml")
+    value = digest(args.os, "smoke", sorted(files))
+    print(f"smoke inputs: {value}")
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as out:
+            out.write(f"hash={value}\n")
+
+
 def read_ledger(path):
     try:
         return path.read_text().split()
@@ -134,13 +160,13 @@ def count(args):
 def record(args):
     document = json.loads(args.plan.read_text())
     seen, failed = 0, set()
-    for report in sorted(args.reports.rglob("junit.xml")):
+    for report in [] if args.proven else sorted(args.reports.rglob("junit.xml")):
         for suite in ET.parse(report).getroot().iter("testsuite"):
             for case in suite.iter("testcase"):
                 seen += 1
                 if case.find("failure") is not None or case.find("error") is not None:
                     failed.add(suite.get("name", "").split("::")[0])
-    if not document["tests"] or seen != document["tests"]:
+    if not args.proven and (not document["tests"] or seen != document["tests"]):
         print(f"nothing recorded: {seen} of {document['tests']} tests reported")
         return
     good = [value for name, value in document["hashes"].items() if name not in failed]
@@ -196,7 +222,11 @@ def main():
     one.add_argument("--plan", type=Path, required=True)
     one.add_argument("--reports", type=Path, required=True)
     one.add_argument("--ledger", type=Path, required=True)
+    one.add_argument("--proven", action="store_true")
     one.set_defaults(run=record)
+    one = commands.add_parser("smoke")
+    one.add_argument("--os", required=True)
+    one.set_defaults(run=smoke)
     commands.add_parser("check").set_defaults(run=check)
     args = parser.parse_args()
     args.run(args)
