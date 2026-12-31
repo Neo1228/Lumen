@@ -27,8 +27,12 @@ struct Originals {
 pub(super) struct Flashes {
     map: HashMap<String, FlashState>,
     originals: Originals,
-    /// Some flash is still running: the host needs every frame.
+    /// Some flash is still running: each frame applies its stop again.
     active: bool,
+    /// A running flash changes its look on every frame.
+    moving: bool,
+    /// The earliest time a flash holding one look changes it.
+    change_at: Option<f64>,
 }
 
 fn scale_rect(r: Rect, centre: (f32, f32), scale: f32, dx: f32, dy: f32) -> Rect {
@@ -113,6 +117,8 @@ impl<S: 'static> Runtime<S> {
     fn apply_flashes(&mut self) -> bool {
         if self.scene.flashes.is_empty() {
             self.flashes.active = false;
+            self.flashes.moving = false;
+            self.flashes.change_at = None;
             return false;
         }
         let orig = self.flashes.originals.clone();
@@ -139,7 +145,9 @@ impl<S: 'static> Runtime<S> {
         let now = self.time;
         let reduce = self.reduce_motion;
         let ranges: Vec<FlashRange> = self.scene.flashes.clone();
+        let mut active = false;
         let mut moving = false;
+        let mut change_at: Option<f64> = None;
         for range in &ranges {
             let Some(state) = self.flashes.map.get(range.key.as_ref()) else {
                 continue;
@@ -161,16 +169,37 @@ impl<S: 'static> Runtime<S> {
             } else {
                 (range.flash.value(cycles), true)
             };
-            moving |= running;
+            if running {
+                active = true;
+                let progress = if range.flash.repeat {
+                    cycles.fract()
+                } else {
+                    cycles
+                };
+                match range.flash.steady_until(progress) {
+                    Some(until) => {
+                        let at = now + f64::from((until - progress) * duration);
+                        change_at = Some(change_at.map_or(at, |first| first.min(at)));
+                    }
+                    None => moving = true,
+                }
+            }
             apply_stop(&mut self.scene, range, stop);
         }
-        self.flashes.active = moving;
-        moving
+        self.flashes.active = active;
+        self.flashes.moving = moving;
+        self.flashes.change_at = change_at;
+        active
     }
 
-    /// Some flash is still running: the host needs every frame.
+    /// A flash changes its look on every frame.
     pub(super) fn flashing(&self) -> bool {
-        self.flashes.active
+        self.flashes.moving
+    }
+
+    /// Seconds until a flash holding one look changes it.
+    pub(super) fn next_flash_in(&self) -> Option<f64> {
+        self.flashes.change_at.map(|at| (at - self.time).max(0.001))
     }
 }
 

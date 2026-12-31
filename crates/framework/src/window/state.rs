@@ -353,7 +353,7 @@ impl<S: 'static> WindowState<S> {
         }
         if !scene_changed && !self.force_render {
             self.probe_unchanged();
-            self.schedule_next(busy_now);
+            self.schedule_next(busy_now, false);
             return Ok(());
         }
         let hash = self.runtime.render_hash();
@@ -365,7 +365,7 @@ impl<S: 'static> WindowState<S> {
                     self.gate.skipped()
                 );
             }
-            self.schedule_next(busy_now);
+            self.schedule_next(busy_now, false);
             return Ok(());
         }
         self.force_render = false;
@@ -430,7 +430,7 @@ impl<S: 'static> WindowState<S> {
         if debug {
             eprintln!("window surface: presented");
         }
-        self.schedule_next(busy_now);
+        self.schedule_next(busy_now, true);
         Ok(())
     }
 
@@ -611,9 +611,9 @@ impl<S: 'static> WindowState<S> {
     }
 
     /// Ask for the next wake-up: animation frame, active poll or idle poll.
-    fn schedule_next(&mut self, busy_now: bool) {
+    fn schedule_next(&mut self, busy_now: bool, presented: bool) {
         if self.runtime.animating() {
-            self.request_animation_frame();
+            self.request_animation_frame(presented);
         } else if busy_now {
             self.schedule_active_poll();
         } else {
