@@ -357,7 +357,7 @@ fn app_command(
         "permissions" => {
             let op_text = required(parsed, 0, "--op", "op")?;
             let op = PermissionOp::parse(op_text)
-                .ok_or_else(|| invalid_argument("<op> is one of grant, revoke and reset"))?;
+                .ok_or_else(|| invalid_argument("<op> takes grant, revoke, or reset"))?;
             let package = positional_or_flag(parsed, 1, "--package");
             let permission = positional_or_flag(parsed, 2, "--permission");
             if op == PermissionOp::Reset && (package.is_some() || permission.is_some()) {
@@ -451,11 +451,11 @@ mod tests {
             ),
             (
                 &["emulator", "permissions", "grant", "com.x"][..],
-                "<permission> is required",
+                "needs a <permission>",
             ),
             (
                 &["emulator", "permissions", "reset", "com.x"][..],
-                "reset does not accept",
+                "reset takes no package",
             ),
             (
                 &["emulator", "logcat", "--lines", "0"][..],
