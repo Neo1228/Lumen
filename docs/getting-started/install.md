@@ -11,13 +11,13 @@ Install a prebuilt release archive or build Lumen from source, then run the desk
 | Graphics | A wgpu-capable GPU. Headless snapshots also use offscreen wgpu |
 | Optional tools | `git`, `rg` (ripgrep; faster workspace search), `gh` or `glab`, language servers, debug adapters, Chrome or Chromium |
 
-Linux runtime libraries: the `.deb` declares `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, libssl3t64 | libssl3`. The AppImage does not bundle them, so install at least Vulkan/EGL/Mesa, X11/XCB/Wayland, xkbcommon, fontconfig and ALSA libraries on a bare system.
+Linux runtime libraries: the `.deb` declares `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, ca-certificates`. The AppImage does not bundle them, so install at least Vulkan/EGL/Mesa, X11/XCB/Wayland, xkbcommon, fontconfig and ALSA libraries on a bare system.
 
 Source builds on Linux need the following development packages.
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev \
+sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev \
   libwayland-dev libxcb1-dev libasound2-dev
 ```
 

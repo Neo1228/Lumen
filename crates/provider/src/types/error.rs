@@ -13,6 +13,8 @@ pub enum FailureCause {
     Cancelled,
     /// The provider's server failed.
     Server,
+    /// The server's certificate was not accepted; only a change of trust settings helps.
+    Certificate,
     #[default]
     Other,
 }
@@ -97,12 +99,21 @@ pub(super) fn cause_of_status(status: u16) -> FailureCause {
     }
 }
 
+fn is_refusal(error: &ureq::Error) -> bool {
+    matches!(error, ureq::Error::Io(io) if lumen_common::net_tls::is_refusal(io))
+}
+
 impl From<&ProviderError> for Failure {
     fn from(err: &ProviderError) -> Self {
         let message = err.to_string();
         let (cause, status) = match err {
             ProviderError::Cancelled => (FailureCause::Cancelled, None),
             ProviderError::MissingKey(_) => (FailureCause::Auth, None),
+            ProviderError::Request(source) | ProviderError::ReadBody(source)
+                if is_refusal(source) =>
+            {
+                (FailureCause::Certificate, None)
+            }
             ProviderError::Status {
                 status,
                 message: body,

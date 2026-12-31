@@ -75,7 +75,7 @@ fn call(at: &Roots, extra: &[PathBuf], name: &str, args: Value) -> Option<Ran> {
     };
     let mut events = Vec::new();
     let sent = send_native(
-        &ureq::Agent::new_with_defaults(),
+        &lumen_common::testutil::http_agent(),
         &base,
         "k",
         &request,

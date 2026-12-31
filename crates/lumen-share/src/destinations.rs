@@ -640,13 +640,8 @@ pub(crate) fn validate_base_url(
 }
 
 fn http_agent() -> ureq::Agent {
-    ureq::Agent::new_with_config(
+    lumen_common::net_tls::agent(
         lumen_common::net_proxy::apply(ureq::Agent::config_builder())
-            .tls_config(
-                ureq::tls::TlsConfig::builder()
-                    .provider(ureq::tls::TlsProvider::NativeTls)
-                    .build(),
-            )
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(HTTP_TIMEOUT_SECS)))
             .timeout_connect(Some(Duration::from_secs(5)))

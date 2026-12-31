@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hosts": [
+    "127.0.0.1",
+    "localhost"
+  ],
+  "fingerprint": "e3acb6ed348cf23461053455563ccb2c444e8c31611d3e8d4b56f262b4e479b2",
+  "ca_fingerprint": "7ea1c21a8f604b61161f71c60fb0dc98154030af24e11c9dcb8e7534140654c1",
+  "not_before_unix": 1799884800,
+  "not_after_unix": 1834272000
+}

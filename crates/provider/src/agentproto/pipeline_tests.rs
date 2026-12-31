@@ -354,10 +354,11 @@ fn write_call(path: &str) -> Value {
 
 #[cfg(unix)]
 fn native_turn(base: &str, req: &ChatRequest) -> Result<(), ProviderError> {
-    let agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
+    let agent = lumen_common::net_tls::agent(
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .build(),
+    );
     crate::native::send_native(&agent, base, "k", req, &mut |_| {})
 }
 

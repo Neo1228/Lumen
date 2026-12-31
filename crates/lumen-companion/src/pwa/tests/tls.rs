@@ -10,7 +10,7 @@ use rustls::pki_types::{CertificateDer, ServerName};
 
 use super::harness::TempDir;
 use crate::pwa::tls::{
-    TlsContext, certificate_hosts, now_unix, pem_to_der, ring_provider, tls_dir,
+    TlsContext, certificate_hosts, now_unix, pem_to_der, server_provider, tls_dir,
 };
 use crate::pwa::{CompanionConfig, CompanionServer, TlsMode, start};
 
@@ -36,7 +36,7 @@ fn tls_config(ca_der: Vec<u8>) -> Result<Arc<rustls::ClientConfig>, String> {
     roots
         .add(CertificateDer::from(ca_der))
         .map_err(|err| format!("add ca: {err}"))?;
-    let provider = Arc::new(ring_provider());
+    let provider = Arc::new(server_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|err| format!("protocol versions: {err}"))?
@@ -147,7 +147,7 @@ fn untrusted_or_wrong_ca_handshake_is_rejected() -> Result<(), String> {
 
     // No trusted roots at all: the handshake fails before any HTTP bytes flow.
     let empty_roots = rustls::RootCertStore::empty();
-    let provider = Arc::new(ring_provider());
+    let provider = Arc::new(server_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|err| err.to_string())?

@@ -389,6 +389,8 @@ The context indicator, Context panel and `/usage` all read the same summary.
 | Tool call waiting | Pending approval card and status-bar approval policy; return with `/approvals ask` |
 | Reply stops at the tool budget | Send "continue" or raise `LUMEN_NATIVE_MAX_TURNS` (1–200) |
 | Quota error | The provider error appears in the thread. Check key and billing state |
+| Every HTTPS connection times out or is reset during the handshake, while a browser on the same network works | An old firewall or middlebox may drop the larger first message of the post-quantum key exchange. Quit Lumen, set `"tls_disable_post_quantum": true` in `pane_prefs.json` in the data directory, and start it again. TLS 1.3 stays on |
+| "the certificate of … was refused" | Add the issuing authority to the computer's trust settings. `lumen doctor` shows which certificate store and proxy are in force |
 
 ## Related pages
 

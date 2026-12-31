@@ -1,6 +1,7 @@
 //! HTTP plumbing shared by the connectors: a bounded JSON client, error classification that
 //! never leaks a token, and endpoint checks.
 
+use lumen_common::net_tls;
 use lumen_common::percent::encode;
 use lumen_common::url_policy::{authority_host, is_loopback_host};
 use lumen_common::web_policy::PinnedResolver;
@@ -11,7 +12,6 @@ use std::time::Duration;
 use serde_json::Value;
 use ureq::config::ConfigBuilder;
 use ureq::typestate::AgentScope;
-use ureq::unversioned::transport::DefaultConnector;
 
 /// Largest response body a connector reads.
 const BODY_CAP: u64 = 4 * 1024 * 1024;
@@ -132,11 +132,6 @@ pub(crate) struct Reply {
 
 fn config(timeout: Duration) -> ConfigBuilder<AgentScope> {
     lumen_common::net_proxy::apply(ureq::Agent::config_builder())
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .build(),
-        )
         .http_status_as_error(false)
         .timeout_global(Some(timeout))
         .timeout_connect(Some(Duration::from_secs(10)))
@@ -153,7 +148,7 @@ pub(crate) fn is_proxied(uri: &ureq::http::Uri) -> bool {
 impl Http {
     pub(crate) fn new(timeout: Duration) -> Self {
         Self {
-            agent: ureq::Agent::new_with_config(config(timeout).build()),
+            agent: net_tls::agent(config(timeout).build()),
         }
     }
 
@@ -162,10 +157,9 @@ impl Http {
     pub(crate) fn pinned(timeout: Duration, uri: &ureq::http::Uri, addrs: Vec<SocketAddr>) -> Self {
         let config = config(timeout).max_redirects(0).build();
         let agent = if is_proxied(uri) {
-            ureq::Agent::new_with_config(config)
+            net_tls::agent(config)
         } else {
-            let resolver = PinnedResolver { addrs };
-            ureq::Agent::with_parts(config, DefaultConnector::default(), resolver)
+            net_tls::agent_with_resolver(config, PinnedResolver { addrs })
         };
         Self { agent }
     }

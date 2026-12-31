@@ -36,6 +36,8 @@ mod discovery;
 mod emit;
 #[cfg(any(test, feature = "test-support"))]
 mod fake;
+#[cfg(test)]
+mod http_tls_tests;
 #[cfg(any(test, feature = "test-support"))]
 pub use fake::Responder as FakeResponder;
 pub mod fixed_cost;
