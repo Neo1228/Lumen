@@ -359,6 +359,24 @@ mod tests {
     /// Rows listed twice with the same builder; the scene count includes them.
     const REPEATS: [&str; 2] = ["light-settings-mcp", "light-settings-mobile"];
 
+    /// A change in the folder must not start a scan whose result replaces the scene's error.
+    #[test]
+    fn the_root_error_scene_survives_a_change_in_the_folder() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-scene", "root-error");
+        let ws = dir.join("ws");
+        std::fs::create_dir_all(&ws).expect("workspace");
+        let mut state = crate::State::desktop_in(dir.join("data"), Some(ws.clone()), true);
+        state.scene_files_root_error();
+        assert!(state.dir_error("").is_some());
+        std::fs::write(ws.join("late.txt"), "late").expect("change");
+        // Unwatched the error stays; a watched folder replaced it after 50 ms.
+        for _ in 0..50 {
+            state.tick();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(state.dir_error("").is_some());
+    }
+
     #[test]
     fn scene_names_are_unique_and_kebab_case() {
         let mut seen = HashSet::new();
