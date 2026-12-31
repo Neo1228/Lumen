@@ -231,7 +231,7 @@ fn serve(bind: String, workspace: Option<PathBuf>, show_password: bool) -> Resul
                 std::thread::sleep(Duration::from_millis(100));
             }
             std::thread::sleep(Duration::from_millis(1500));
-            std::process::exit(0);
+            lumen_core::scratch::exit(0);
         });
     Ok(lumen_remote::serve_blocking(config, move |channel| {
         let data_dir = data_dir.clone();

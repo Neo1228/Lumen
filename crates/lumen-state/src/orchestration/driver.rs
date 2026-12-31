@@ -124,7 +124,7 @@ impl State {
             closed: false,
         }));
         let owed = Arc::clone(&queue);
-        let thread = std::thread::spawn(move || drive(&dir, &id, &stopped, &owed));
+        let thread = lumen_core::jobs::spawn_counted(move || drive(&dir, &id, &stopped, &owed));
         self.fleet.orchestration.drivers.insert(
             run_id.to_owned(),
             Driver {
@@ -145,7 +145,7 @@ impl State {
             return;
         }
         let dir = self.data_dir().to_path_buf();
-        let thread = std::thread::spawn(move || {
+        let thread = lumen_core::jobs::spawn_counted(move || {
             lumen_orchestration::Orchestrator::open(&dir)
                 .resume(next)
                 .map(drop)
@@ -185,7 +185,7 @@ impl State {
         }
         let dir = self.data_dir().to_path_buf();
         let id = run_id.to_owned();
-        let thread = std::thread::spawn(move || {
+        let thread = lumen_core::jobs::spawn_counted(move || {
             lumen_orchestration::Orchestrator::open(&dir)
                 .recover(&id)
                 .map_err(|err| err.to_string())

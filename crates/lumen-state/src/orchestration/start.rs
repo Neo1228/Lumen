@@ -273,7 +273,7 @@ impl State {
             agents: form.agents,
             ..StartForm::default()
         };
-        let thread = std::thread::spawn(move || {
+        let thread = lumen_core::jobs::spawn_counted(move || {
             let mut engine = Orchestrator::open(&dir);
             let config = form_config.config(engine.config().clone());
             engine.use_config(config);
@@ -337,7 +337,7 @@ impl State {
             ..StartForm::default()
         };
         let planned = (tasks.clone(), repo.clone());
-        let thread = std::thread::spawn(move || {
+        let thread = lumen_core::jobs::spawn_counted(move || {
             let mut engine = Orchestrator::open(&dir);
             let config = form_config.config(engine.config().clone());
             engine.use_config(config);

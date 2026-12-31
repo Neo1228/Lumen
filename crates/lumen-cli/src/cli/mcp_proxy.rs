@@ -14,6 +14,7 @@ const USAGE: &str = "usage: lumen mcp proxy --server <name> --root <dir> [--agen
 
 pub(super) fn run(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
     let data_dir = data_dir.map_or_else(lumen_provider::lumen_data_dir, Path::to_path_buf);
+    lumen_core::scratch::sweep_in_background();
     serve(
         args,
         data_dir,
