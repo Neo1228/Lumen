@@ -1,5 +1,7 @@
 //! Starting a run: its plan, its limits and the run it may nest under.
 
+use std::sync::atomic::Ordering;
+
 use super::*;
 use crate::decompose::{check_agent_names, decompose_until};
 
@@ -68,7 +70,7 @@ impl Orchestrator {
         let (specs, origin) = match plan_file {
             Some(path) => (load_plan_file(path, &self.config)?, self.author),
             None => (
-                decompose_with_agent(&self.config, goal, Some(&workspace), &run_id)?,
+                self.coordinate(goal, Some(&workspace), &run_id, &|| false)?,
                 CommandOrigin::Agent,
             ),
         };
@@ -122,13 +124,26 @@ impl Orchestrator {
             .map_err(|err| format!("repo {}: {err}", repo.display()))?;
         self.check_trust(&workspace, &workspace)?;
         let run_id = fresh_id("r");
-        Ok(decompose_until(
-            &self.config,
-            goal,
-            Some(&workspace),
-            &run_id,
-            stop,
-        )?)
+        Ok(self.coordinate(goal, Some(&workspace), &run_id, &|| {
+            stop.load(Ordering::SeqCst)
+        })?)
+    }
+
+    /// Run the coordinator for a plan of `goal`, listed so that a quit ends it.
+    pub(crate) fn coordinate(
+        &self,
+        goal: &str,
+        cwd: Option<&Path>,
+        run_id: &str,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<TaskSpec>, String> {
+        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+            return Err(crate::PLANNING_CANCELLED.to_owned());
+        };
+        ticket.waiting();
+        decompose_until(&self.config, goal, cwd, run_id, &|| {
+            ticket.stops() || stop()
+        })
     }
 
     /// Create a run from an explicit task plan without asking a coordinator agent.

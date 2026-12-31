@@ -47,6 +47,8 @@ pub(super) struct GateDone {
     pub(super) task_id: String,
     gated: Gated,
     judged: Judgement,
+    /// Held until the result is applied, so that a quit waits for it.
+    ticket: Ticket,
 }
 
 enum Judgement {
@@ -102,6 +104,7 @@ struct Note {
     task_id: String,
     dispatch: Option<String>,
     index: usize,
+    ticket: Ticket,
 }
 
 impl Note {
@@ -125,9 +128,10 @@ impl Note {
         })
     }
 
-    /// Stop on a cancellation, or once the task moved past what is being judged.
+    /// Stop on a quit or a cancellation, or once the task moved past what is being judged.
     fn stop(&self) -> bool {
-        self.store.cancel_requested(&self.run_id, &self.task_id)
+        self.ticket.stops()
+            || self.store.cancel_requested(&self.run_id, &self.task_id)
             || self
                 .dispatch
                 .as_deref()
@@ -143,7 +147,12 @@ impl Note {
     }
 
     fn start(&self, check: Result<Check, CheckResult>) -> Result<RunningCheck, CheckResult> {
+        // Quitting: the next command of the gate does not start.
+        if self.ticket.stops() {
+            return Err(CheckResult::default());
+        }
         let running = check?.spawn()?;
+        self.ticket.spawned(running.id());
         // Best effort: an unrecorded command still runs under this driver.
         let _ = self.record(running.id());
         Ok(running)
@@ -192,12 +201,16 @@ impl Orchestrator {
         }
         let folder = self.folder_hold(run_id, task_id);
         let gated = Gated::of(task, cwd);
+        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+            return Ok(());
+        };
         let note = Note {
             store: Store::new(self.store.data_dir()),
             run_id: run_id.to_owned(),
             task_id: task_id.to_owned(),
             dispatch: gated.dispatch.clone(),
             index,
+            ticket,
         };
         // Policy, hooks and the sandbox are asked on this thread, before anything starts.
         let prepare =
@@ -233,14 +246,17 @@ impl Orchestrator {
             (run_id.to_owned(), task_id.to_owned()),
         );
         let tx = self.tx.clone();
+        note.ticket.waiting();
         thread::spawn(move || {
             let judged = run_plan(&note, plan, started, gated.timeout_secs);
+            note.ticket.reporting();
             drop((lock, folder));
             let _ = tx.send(Report::Gate(GateDone {
                 run_id: note.run_id,
                 task_id: note.task_id,
                 gated,
                 judged,
+                ticket: note.ticket,
             }));
         });
         Ok(())
@@ -278,6 +294,10 @@ impl Orchestrator {
     ) -> Result<Option<Continuation>, OrchestrationError> {
         self.live.remove(&live_key(&done.run_id, &done.task_id));
         let (run_id, task_id) = (done.run_id.as_str(), done.task_id.as_str());
+        // Cut off by a quit: not judged. The recorded command makes a resume run it again.
+        if done.ticket.ended() {
+            return Ok(None);
+        }
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let Some(task) = run.task_mut(task_id) else {

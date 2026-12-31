@@ -1,0 +1,269 @@
+//! Ending what this process started when it quits on purpose: what runs is noted as ended,
+//! asked to leave, and killed once [`QUIT_GRACE`] is over.
+//!
+//! Every agent, reviewer, gate command and planner holds a [`Ticket`] from before its dispatch
+//! is recorded until its result is applied. A process that is not listed here was started by
+//! someone else and is never touched. The thread that waits for a process ends it, so no signal
+//! goes to a number that may belong to another process.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use lumen_common::proc::{kill_process_tree, leave_by};
+
+use crate::store::Store;
+
+/// How long what is asked to leave has before it is killed. One bound for everything at once.
+pub const QUIT_GRACE: Duration = Duration::from_secs(2);
+/// The longest wait for a dispatch under way to record its process, and then for killed
+/// processes and their reports.
+const SETTLE: Duration = Duration::from_secs(1);
+
+/// How far one piece of work is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// Its process is being started and recorded.
+    Launching,
+    /// A thread waits for its process.
+    Waiting,
+    /// Its process is gone; the result is not applied yet.
+    Reporting,
+}
+
+#[derive(Default)]
+struct Flags {
+    /// Time to ask the process to leave.
+    end: AtomicBool,
+    /// It was ended because this process quits: what it came to says nothing about the work.
+    ended: AtomicBool,
+}
+
+struct Work {
+    data_dir: PathBuf,
+    run_id: String,
+    phase: Phase,
+    /// Of a process no thread waits for yet, so only a quit that ran out of patience kills it.
+    pid: Option<u32>,
+    flags: Arc<Flags>,
+}
+
+#[derive(Default)]
+struct Registry {
+    next: u64,
+    /// Data folders nothing starts for any more.
+    closed: HashSet<PathBuf>,
+    work: HashMap<u64, Work>,
+}
+
+impl Registry {
+    fn of<'a>(&'a self, data_dir: &'a Path) -> impl Iterator<Item = &'a Work> {
+        self.work
+            .values()
+            .filter(move |work| work.data_dir == data_dir)
+    }
+
+    fn any_in(&self, data_dir: &Path, phases: &[Phase]) -> bool {
+        self.of(data_dir).any(|work| phases.contains(&work.phase))
+    }
+
+    /// Kill what was started and nobody waits for yet. Its child is not reaped before the
+    /// phase changes, which needs this lock, so the number is still its own.
+    fn kill_unwaited(&self, data_dir: &Path) {
+        for work in self.of(data_dir) {
+            if work.phase == Phase::Launching
+                && let Some(pid) = work.pid
+            {
+                kill_process_tree(pid, None);
+            }
+        }
+    }
+}
+
+static REGISTRY: LazyLock<(Mutex<Registry>, Condvar)> = LazyLock::new(Default::default);
+
+fn registry() -> MutexGuard<'static, Registry> {
+    REGISTRY.0.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Wait up to `limit` while `busy`.
+fn wait_while(limit: Duration, busy: impl Fn(&Registry) -> bool) {
+    let deadline = Instant::now() + limit;
+    let mut held = registry();
+    while busy(&held) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        held = REGISTRY
+            .1
+            .wait_timeout(held, left)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+}
+
+/// The place of one piece of work in the list of what this process has running.
+pub(crate) struct Ticket {
+    id: u64,
+    flags: Arc<Flags>,
+}
+
+/// List work of `run_id` before it is recorded or started. `None` once the process quits:
+/// nothing may start then.
+pub(crate) fn enter(data_dir: &Path, run_id: &str) -> Option<Ticket> {
+    let mut held = registry();
+    if held.closed.contains(data_dir) {
+        return None;
+    }
+    held.next += 1;
+    let id = held.next;
+    let flags = Arc::new(Flags::default());
+    held.work.insert(
+        id,
+        Work {
+            data_dir: data_dir.to_path_buf(),
+            run_id: run_id.to_owned(),
+            phase: Phase::Launching,
+            pid: None,
+            flags: Arc::clone(&flags),
+        },
+    );
+    Some(Ticket { id, flags })
+}
+
+/// Whether this process is quitting and starts nothing for `data_dir`.
+pub(crate) fn closed(data_dir: &Path) -> bool {
+    registry().closed.contains(data_dir)
+}
+
+impl Ticket {
+    fn change(&self, change: impl FnOnce(&mut Work)) {
+        if let Some(work) = registry().work.get_mut(&self.id) {
+            change(work);
+        }
+        REGISTRY.1.notify_all();
+    }
+
+    /// The process `pid` was started and is being recorded.
+    pub(crate) fn spawned(&self, pid: u32) {
+        self.change(|work| {
+            if work.phase == Phase::Launching {
+                work.pid = Some(pid);
+            }
+        });
+    }
+
+    /// A thread is about to wait for the process: from here on that thread ends it. Call it
+    /// before the first wait, which may free the process id.
+    pub(crate) fn waiting(&self) {
+        self.change(|work| {
+            work.phase = Phase::Waiting;
+            work.pid = None;
+        });
+    }
+
+    /// The process is gone and its report is on the way.
+    pub(crate) fn reporting(&self) {
+        self.change(|work| work.phase = Phase::Reporting);
+    }
+
+    /// Asked while waiting for the process: whether to end it now, because this process quits.
+    pub(crate) fn stops(&self) -> bool {
+        let stop = self.flags.end.load(Ordering::Acquire);
+        if stop {
+            self.flags.ended.store(true, Ordering::Release);
+        }
+        stop
+    }
+
+    /// Whether [`Ticket::stops`] ended it.
+    pub(crate) fn ended(&self) -> bool {
+        self.flags.ended.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        registry().work.remove(&self.id);
+        REGISTRY.1.notify_all();
+    }
+}
+
+/// A quit under way. Dropping it leaves it running.
+#[derive(Debug)]
+pub struct Quit {
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Quit {
+    /// Wait until everything is gone: at most a few seconds, and no time when nothing ran.
+    pub fn wait(self) {
+        if let Some(thread) = self.thread {
+            // A thread that panicked has ended all it will.
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The agents, reviewers, gate commands and planners this process has running for `data_dir`.
+pub fn running(data_dir: &Path) -> usize {
+    registry()
+        .of(data_dir)
+        .filter(|work| work.phase != Phase::Reporting)
+        .count()
+}
+
+/// Quit on purpose: from now on nothing starts for `data_dir`, and what this process has
+/// running for it is noted in its run, asked to leave, and killed after [`QUIT_GRACE`]. The
+/// work goes on a thread of its own; this returns at once.
+pub fn begin(data_dir: &Path) -> Quit {
+    let idle = {
+        let mut held = registry();
+        held.closed.insert(data_dir.to_path_buf());
+        held.of(data_dir).next().is_none()
+    };
+    let data_dir = data_dir.to_path_buf();
+    Quit {
+        thread: (!idle).then(|| thread::spawn(move || end(&data_dir))),
+    }
+}
+
+/// Let work start again for `data_dir` in this process, as a test does that stands in for the
+/// next start of the app.
+#[doc(hidden)]
+pub fn reopen(data_dir: &Path) {
+    registry().closed.remove(data_dir);
+    leave_by(None);
+}
+
+fn end(data_dir: &Path) {
+    // What is being started is recorded first, so that nothing runs without a record.
+    wait_while(SETTLE, |held| held.any_in(data_dir, &[Phase::Launching]));
+    let runs: BTreeSet<String> = registry()
+        .of(data_dir)
+        .map(|work| work.run_id.clone())
+        .collect();
+    // On disk before the first signal. Without the note a lost process counts as one
+    // interruption, which a resume forgets.
+    let store = Store::new(data_dir);
+    for run_id in &runs {
+        let _ = store.note_quit(run_id);
+    }
+    leave_by(Some(Instant::now() + QUIT_GRACE));
+    {
+        let held = registry();
+        for work in held.of(data_dir) {
+            work.flags.end.store(true, Ordering::Release);
+        }
+        held.kill_unwaited(data_dir);
+    }
+    let running = [Phase::Launching, Phase::Waiting];
+    wait_while(QUIT_GRACE + SETTLE, |held| held.any_in(data_dir, &running));
+    registry().kill_unwaited(data_dir);
+    // What an agent reported before it was asked to leave is still applied.
+    wait_while(SETTLE, |held| held.of(data_dir).next().is_some());
+}

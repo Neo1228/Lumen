@@ -65,6 +65,9 @@ impl Orchestrator {
         let Some(slot) = self.claim_slot(&run, true)? else {
             return Ok(());
         };
+        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+            return Ok(());
+        };
         let gate = task.gates.get(index).cloned();
         let agent = self.config.reviewer_agent.program.clone();
         let kind = run.meta.config.reviewer_kind;
@@ -117,7 +120,7 @@ impl Orchestrator {
             verdict_schema::require(&mut request.config, &schema, &folder);
         }
         request.slot = Some(slot);
-        self.spawn_request(request)
+        self.spawn_request(request, ticket)
     }
 
     /// The launch of the reviewer dispatch that `task_id` has running, with its prompt.

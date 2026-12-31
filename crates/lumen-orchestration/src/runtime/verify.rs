@@ -22,6 +22,14 @@ impl Orchestrator {
             .collect();
 
         self.refresh_and_persist(run_id)?;
+        // Quitting: what was just ended stays as recorded, for a resume to take up.
+        if quit::closed(self.store.data_dir()) {
+            return Ok(TickReport {
+                run: self.store.load_run(run_id)?,
+                dispatched: Vec::new(),
+                finished: finished_ids,
+            });
+        }
         self.settle_lost(run_id)?;
         self.queue_owed(run_id)?;
         self.drain_finished()?;
@@ -119,6 +127,10 @@ impl Orchestrator {
         if let Some(asked) = dispatch.and_then(|dispatch| dispatch.asked.as_deref()) {
             return self.park(finished, asked).map(|()| None);
         }
+        // Ended because this process quits: not a result. The dispatch stays as noted.
+        if finished.ticket.as_ref().is_some_and(Ticket::ended) {
+            return Ok(None);
+        }
         let kind = dispatch.map_or(DispatchKind::Worker, |dispatch| dispatch.kind);
         // A limit or a sign-in is neither the work's fault nor a passing fault of the machinery.
         if let Some(limit) = finished.output.blocked
@@ -182,6 +194,9 @@ impl Orchestrator {
         let in_process = kind == AgentKind::Provider;
         let program = self.worker_agent(task).program;
         let capped = self.takes_cost_cap(kind, &program);
+        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+            return Ok(false);
+        };
         let relaunched = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if !is_active(&run, &task.id, &finished.dispatch_id)
@@ -213,7 +228,7 @@ impl Orchestrator {
             let mail = self.carry_mail(run_id, &task.id, &next)?;
             let run = self.store.load_run(run_id)?;
             let request = self.worker_request(&run, task, next, &mail);
-            self.spawn_request(request)?;
+            self.spawn_request(request, ticket)?;
         }
         Ok(relaunched)
     }
@@ -484,6 +499,9 @@ impl Orchestrator {
             self.keep_folders(&run);
             return Ok(false);
         };
+        let Some(ticket) = quit::enter(self.store.data_dir(), run_id) else {
+            return Ok(false);
+        };
         let dispatch_id = fresh_id("d");
         let launch = WorkerLaunch {
             dispatch_id: &dispatch_id,
@@ -512,7 +530,7 @@ impl Orchestrator {
         };
         let mut request = self.worker_request(&run, task, dispatch_id, &mail);
         request.slot = Some(slot);
-        self.spawn_request(request)?;
+        self.spawn_request(request, ticket)?;
         Ok(true)
     }
 

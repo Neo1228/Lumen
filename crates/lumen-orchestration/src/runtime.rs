@@ -15,7 +15,7 @@ use lumen_workspace::worktree_scan::{self, CreateSpec, snapshot};
 use crate::actor::{self, Action, Actor, AgentId, Caller, PROOF_VAR};
 use crate::agent::{AgentEnv, AgentOutput, launch_agent};
 use crate::check::command_line;
-use crate::decompose::{check_agent_names, decompose_with_agent, load_plan_file};
+use crate::decompose::{check_agent_names, load_plan_file};
 use crate::error::OrchestrationError;
 use crate::graph::{self, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS, Outcome};
 use crate::ledger::{self, Judged};
@@ -62,6 +62,7 @@ use self::parse_results::{
     parse_reviewer_result, parse_verification, unknown_task, verifier_prompt, worker_report,
 };
 use self::watch::answered;
+use crate::quit::{self, Ticket};
 
 /// Permission requests of one run that may wait for an answer at the same time. Answered ones
 /// do not count.
@@ -90,6 +91,9 @@ struct Finished {
     output: AgentOutput,
     /// What the work came to in git, kept by the thread that waited.
     taken: results::Taken,
+    /// Held until the report is applied, so that a quit waits for it; `None` for an agent
+    /// that never started.
+    ticket: Option<Ticket>,
 }
 
 /// What a thread waiting for a process sends back.
@@ -552,6 +556,10 @@ impl Orchestrator {
                 // What it could not apply is still queued: try again.
                 Err(err) if err.is_transient() => {}
                 Err(err) => return Err(err),
+            }
+            // Quitting: nothing more starts, so the run stays as recorded for a resume.
+            if quit::closed(self.store.data_dir()) && self.idle(run_id) {
+                return self.run(run_id);
             }
             if timeout_secs > 0 && started.elapsed() >= Duration::from_secs(timeout_secs) {
                 return Err(OrchestrationError::Invalid(format!(
