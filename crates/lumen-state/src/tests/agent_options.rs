@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use lumen_common::testutil::{TestDir, wait_for as wait_until};
 use lumen_input::KeyInput;
 
-use super::support::{fresh_dir, pid_is_alive, wait_for};
+use super::support::{CEILING, fresh_dir, pid_is_alive, wait_for};
 use crate::*;
 
 const ANSWERS: &str = r#"#!/bin/sh
@@ -111,8 +111,9 @@ fn an_agent_starts_only_when_the_person_acts_on_it_and_the_answer_is_cached() {
     assert_eq!(state.fast_switch(), Some(false));
     state.set_fast_switch(true);
     assert_eq!(state.fast_switch(), Some(true));
+    // Asked before the choice: the listing it starts may answer at any moment.
+    assert_eq!(lumen_provider::fast_switch("acp-other"), None);
     state.select_model("acp-other", "default");
-    assert_eq!(state.fast_switch(), None);
     wait_for(&mut state, |state| !state.agent_options_pending());
     assert_eq!(state.fast_switch(), Some(false));
 }
@@ -265,6 +266,12 @@ fn quitting_ends_an_agent_that_is_listing_or_renaming() {
         let pid = fs::read_to_string(dir.join("pid")).expect("pid");
         let pid = pid.trim().parse().expect("number");
         assert!(pid_is_alive(pid));
+        if !rename {
+            // A `State` under test waits for its jobs, which would hide a listing no one ends.
+            let calls = state.models.agent_options.calls.clone();
+            assert!(calls.end(CEILING));
+            assert!(!pid_is_alive(pid), "the listing was not registered");
+        }
         drop(state);
         assert!(
             !pid_is_alive(pid),

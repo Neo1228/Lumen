@@ -6,12 +6,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{initialize, launch_stamp, probe, session_options, set_title};
+use super::{initialize, launch_stamp, session_options, set_title};
 use crate::agentproto::acp::AcpAgent;
 use crate::agentproto::acp::calls::{AgentCalls, RunningCall};
 use crate::agentproto::acp_quirks::Quirks;
 use crate::agentproto::testkit::{FakeAgent, connect};
-use lumen_common::testutil::{TestDir, wait_for};
 
 fn call() -> RunningCall {
     AgentCalls::default().begin().expect("open")
@@ -143,6 +142,9 @@ fn a_closing_window_starts_no_agent_and_waits_for_none() {
 #[cfg(unix)]
 #[test]
 fn stopping_ends_an_agent_that_hangs() {
+    use super::probe;
+    use lumen_common::testutil::{TestDir, wait_for};
+
     let dir = TestDir::new("acp-call-stop");
     let script = "trap '' HUP TERM; echo $$ > pid.new; mv pid.new pid; while :; do sleep 1; done";
     let hanging = agent(PathBuf::from("/bin/sh"), &["-c", script], &[]);
