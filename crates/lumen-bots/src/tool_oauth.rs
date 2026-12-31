@@ -2,7 +2,7 @@
 //! server metadata, a Client ID Metadata Document or else dynamic client registration (RFC 7591),
 //! PKCE authorization code, token exchange and refresh. Tokens are stored per bot home in `tool-oauth.json` (owner-only, 0600),
 //! each with the `issuer` whose client and tokens they are. A token goes only to the server it was
-//! issued for, and [`reach`] says where the other requests may go.
+//! issued for, and `reach` says where the other requests may go.
 
 use lumen_common::percent::encode;
 use serde_json::{Value, json};
