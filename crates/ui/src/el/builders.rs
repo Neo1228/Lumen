@@ -303,12 +303,6 @@ impl El {
         self
     }
 
-    /// Like [`El::absolute`], painted into the blurred backdrop pass.
-    pub fn backdrop(mut self, x: f32, y: f32) -> Self {
-        self.style.position = Position::Backdrop { x, y };
-        self
-    }
-
     /// Draw the fill as glass over the blurred backdrop.
     pub fn glass(mut self) -> Self {
         self.style.glass = true;
@@ -494,12 +488,6 @@ impl El {
     /// Upper bound of the laid-out width in px.
     pub fn max_width(mut self, width: f32) -> Self {
         self.style.max_width = Some(width);
-        self
-    }
-
-    /// Lower bound of the laid-out height in px.
-    pub fn min_height(mut self, height: f32) -> Self {
-        self.style.min_height = Some(height);
         self
     }
 

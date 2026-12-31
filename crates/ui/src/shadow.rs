@@ -131,18 +131,6 @@ impl Shadow {
         ])
     }
 
-    /// `shadow-floating`: `0 10px 24px rgb(0 0 0 / 0.18)` — popovers and popups.
-    #[must_use]
-    pub fn floating() -> Self {
-        Self::one(ShadowLayer::new(
-            0.0,
-            10.0,
-            24.0,
-            0.0,
-            Color::rgba(0, 0, 0, 46),
-        ))
-    }
-
     /// The menu elevation: light `0 1px 2px 4% + 0 8px 24px 8%`, dark `0 12px 32px 45%`.
     #[must_use]
     pub fn menu(dark: bool) -> Self {

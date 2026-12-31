@@ -525,6 +525,7 @@ impl State {
     }
 
     /// Forget account `id` and delete its sign-in folder.
+    #[cfg(test)]
     pub fn cli_account_remove(&mut self, kind: CliKind, id: &str) {
         self.cli_accounts_ensure_loaded();
         let known = self

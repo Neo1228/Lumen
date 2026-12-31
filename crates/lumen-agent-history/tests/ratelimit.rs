@@ -5,8 +5,7 @@ use std::io::{Read, Write};
 
 use common::{fixture_home, golden_dir};
 use lumen_agent_history::ratelimit::{
-    HttpGet, HttpResponse, is_stale, next_poll_at, parse_claude_usage, parse_codex_headers,
-    parse_codex_usage,
+    HttpGet, HttpResponse, parse_claude_usage, parse_codex_headers, parse_codex_usage,
 };
 use lumen_agent_history::{
     fetch_claude_limits, fetch_codex_limits, read_claude_credentials, read_codex_credentials,
@@ -151,10 +150,6 @@ fn errors_are_classified_without_leaking_tokens() {
     let limits = fetch_claude_limits(&http, &claude, 10);
     assert_eq!(limits.failure_kind.as_deref(), Some("rate-limited"));
     assert_eq!(limits.retry_at, Some(130));
-    assert_eq!(next_poll_at(&limits, None), 130);
-    assert!(!is_stale(&limits, 100, true));
-    assert!(!is_stale(&limits, 140, false));
-    assert!(is_stale(&limits, 310, false));
 
     let addr = serve_once("500 Server Error", "", "{}".to_owned());
     let http = LocalHttp { addr };

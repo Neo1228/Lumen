@@ -38,7 +38,6 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         small: false,
         stacked: false,
         content_w,
-        label_w: (content_w - 226.0).max(120.0),
     };
     let mut rows: Vec<El> = Vec::new();
     rows.push(plugin_toolbar(state, content_w, kp));
@@ -248,7 +247,6 @@ fn no_plugin_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
         small: false,
         stacked: false,
         content_w,
-        label_w: (content_w - 226.0).max(120.0),
     };
     let mut rows: Vec<El> = Vec::new();
     let gallery = crate::view::settings::plugin_detail::gallery_rows(state, cols, kp, &search);
@@ -292,7 +290,6 @@ fn plugin_rows(
         small: false,
         stacked: false,
         content_w,
-        label_w: (content_w - 226.0).max(120.0),
     };
     let mut rows: Vec<El> = Vec::new();
     let id = plugin.id.clone();
@@ -535,7 +532,6 @@ pub(in crate::view) fn projects_rows(state: &State, content_w: f32, kp: &str) ->
         small: false,
         stacked: false,
         content_w,
-        label_w: (content_w - 226.0).max(120.0),
     };
     let mut rows = vec![settings_group_marker_desc(
         "settings.workspace_cleanup",

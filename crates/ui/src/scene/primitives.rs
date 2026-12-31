@@ -34,20 +34,6 @@ impl RectPrimitive {
         }
     }
 
-    /// Uniform corner radius.
-    #[must_use]
-    pub const fn with_radius(mut self, radius: f32) -> Self {
-        self.radius = radius;
-        self
-    }
-
-    /// Per-corner radii `[tl, tr, br, bl]`; override the uniform radius.
-    #[must_use]
-    pub const fn with_radii(mut self, radii: [f32; 4]) -> Self {
-        self.radii = Some(radii);
-        self
-    }
-
     /// Border of `width` px in `color`.
     #[must_use]
     pub const fn with_border(mut self, width: f32, color: Color) -> Self {
@@ -56,24 +42,10 @@ impl RectPrimitive {
         self
     }
 
-    /// Glass material (reads the blurred backdrop).
-    #[must_use]
-    pub const fn with_glass(mut self, glass: bool) -> Self {
-        self.glass = glass;
-        self
-    }
-
     /// Scissor rectangle.
     #[must_use]
     pub const fn with_clip(mut self, clip: Rect) -> Self {
         self.clip = Some(clip);
-        self
-    }
-
-    /// Rounded clip outline (inside the scissor).
-    #[must_use]
-    pub const fn with_clip_round(mut self, clip_round: RoundedClip) -> Self {
-        self.clip_round = Some(clip_round);
         self
     }
 
@@ -195,13 +167,6 @@ impl IconPrimitive {
         self
     }
 
-    /// Rounded clip outline (inside the scissor).
-    #[must_use]
-    pub const fn with_clip_round(mut self, clip_round: RoundedClip) -> Self {
-        self.clip_round = Some(clip_round);
-        self
-    }
-
     /// Paint layer (higher is above).
     #[must_use]
     pub const fn with_layer(mut self, layer: u8) -> Self {
@@ -302,13 +267,6 @@ impl TextPrimitive {
     #[must_use]
     pub const fn with_clip(mut self, clip: Rect) -> Self {
         self.clip = Some(clip);
-        self
-    }
-
-    /// Rounded clip outline (inside the scissor).
-    #[must_use]
-    pub const fn with_clip_round(mut self, clip_round: RoundedClip) -> Self {
-        self.clip_round = Some(clip_round);
         self
     }
 

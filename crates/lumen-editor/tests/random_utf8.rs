@@ -2,13 +2,11 @@
 
 use lumen_editor::brackets::matching_pair;
 use lumen_editor::fold::{brace_fold_ranges, fold_ranges};
-use lumen_editor::indent::{
-    IndentStyle, dedent_for_closer, indent_folds, newline_with_indent, toggle_comment,
-};
+use lumen_editor::indent::{IndentStyle, dedent_for_closer, newline_with_indent, toggle_comment};
 use lumen_editor::lsp::markdown::parse_markdown;
 use lumen_editor::mermaid::loads_remote;
 use lumen_editor::notebook::{from_percent, notebook_to_markdown, parse};
-use lumen_editor::search::{FindOptions, Finder, vim_to_regex};
+use lumen_editor::search::{FindOptions, Finder};
 use lumen_editor::structural::{Grammar, Rule, outline};
 use lumen_editor::table::{TableFormat, parse_table};
 use lumen_editor::table_edit::parse_editable;
@@ -53,7 +51,6 @@ fn cut_everywhere(text: &str) {
         let _ = fold_ranges(language, &lines, 4);
         let _ = brace_fold_ranges(language, &lines);
     }
-    let _ = indent_folds(&lines, 4);
     for caret in 0..=text.len() {
         let _ = matching_pair(text, caret);
         if text.is_char_boundary(caret) {
@@ -70,7 +67,6 @@ fn cut_everywhere(text: &str) {
     let _ = parse(text);
     let _ = notebook_to_markdown(text);
     let _ = from_percent(text, "{\"nbformat\":4,\"metadata\":{},\"cells\":[]}");
-    let _ = vim_to_regex(text);
     if let Ok(finder) = Finder::new(text, FindOptions::default()) {
         let _ = finder.regex().find_all(text, 100);
     }

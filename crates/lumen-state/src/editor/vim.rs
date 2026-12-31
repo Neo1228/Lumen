@@ -589,6 +589,7 @@ impl State {
     }
 
     /// Mode the engine is in (`Normal` while the editor has none).
+    #[cfg(test)]
     pub fn vim_editor_mode(&self) -> Mode {
         self.code.tools.vim.mode()
     }

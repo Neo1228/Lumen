@@ -834,7 +834,6 @@ mod tests {
         let cols = SettingsCols {
             stacked: false,
             content_w: 678.0,
-            label_w: 400.0,
             small: false,
         };
         let row = pairing_qr_row(&matrix, "hello", cols, "", "qr");

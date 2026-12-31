@@ -34,12 +34,7 @@ pub struct CrashReport {
     pub time: u64,
 }
 
-impl CrashReport {
-    /// Path of the record in `data_dir`.
-    pub fn file_path(&self, data_dir: &Path) -> PathBuf {
-        crash_path(data_dir)
-    }
-}
+impl CrashReport {}
 
 /// Where the last crash record is written.
 pub(crate) fn crash_path(data_dir: &Path) -> PathBuf {

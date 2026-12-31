@@ -109,12 +109,8 @@ impl<S: 'static> WindowState<S> {
         if self.left_down && self.runtime.input_pointer_move(cx, cy) {
             self.window.request_redraw();
         }
-        let repaint = deliver_pointer_move(
-            &mut self.runtime,
-            self.on_pointer_move,
-            self.on_pointer_move_changed,
-            (cx, cy),
-        );
+        let repaint =
+            deliver_pointer_move(&mut self.runtime, self.on_pointer_move_changed, (cx, cy));
         let hover_changed = self.runtime.pointer_move(cx, cy);
         let kind = self
             .runtime
@@ -164,10 +160,6 @@ impl<S: 'static> WindowState<S> {
         let callback_hit = hit.filter(|key| key != "titlebar.drag");
         self.runtime.set_pointer_focus(cx, cy);
         self.sync_focus_callback();
-        if let Some(on_pointer_down) = self.on_pointer_down {
-            on_pointer_down(self.runtime.state_mut_clean(), cx, cy, callback_hit.clone());
-            self.runtime.mark_dirty();
-        }
         let clicks = self.press_clicks.register(Instant::now(), (cx, cy));
         if self
             .runtime
@@ -513,24 +505,14 @@ fn resize_cursor_icon(direction: ResizeDirection) -> CursorIcon {
     }
 }
 
-/// Run the app's pointer-move callbacks and mark the view dirty only when one
-/// of them changed something. The plain callback cannot say, so it always
-/// rebuilds; the `_changed` flavor rebuilds only when it returns true, which
-/// lets a pointer drifting inside one hit target cost nothing.
+/// Run the app's pointer-move callback and mark the view dirty only when it
+/// changed something, so a pointer drifting inside one hit target costs nothing.
 pub(super) fn deliver_pointer_move<S: 'static>(
     runtime: &mut Runtime<S>,
-    plain: Option<fn(&mut S, f32, f32)>,
     changed: Option<fn(&mut S, f32, f32) -> bool>,
     (x, y): (f32, f32),
 ) -> bool {
-    let mut repaint = false;
-    if let Some(callback) = plain {
-        callback(runtime.state_mut_clean(), x, y);
-        repaint = true;
-    }
-    if let Some(callback) = changed {
-        repaint |= callback(runtime.state_mut_clean(), x, y);
-    }
+    let repaint = changed.is_some_and(|callback| callback(runtime.state_mut_clean(), x, y));
     if repaint {
         runtime.mark_dirty();
     }

@@ -4,7 +4,7 @@ use super::*;
 use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::theme_tokens::{SPACE_2XS, SPACE_XL};
 
-pub(in super::super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
+pub(in super::super) fn picker_rows_cols(state: &State) -> (usize, usize) {
     match state.picker().kind {
         PickerKind::Models => (state.filtered_models().len().min(9), 1),
         PickerKind::Modes => (4, 1),
@@ -48,7 +48,7 @@ pub(in super::super) fn picker_dialog_overlay(
     let dialog_w = 660.0_f32.min((width * 0.9).floor());
     let top = (height * 0.2).round();
     let available = (height - top - 24.0).max(160.0);
-    let (rows, _) = picker_rows_cols(state, dialog_w);
+    let (rows, _) = picker_rows_cols(state);
     let desired = 12.0 + picker_panel_height(state.picker().kind, rows);
     let total_h = desired.min(available);
     let panel = picker_row(state, dialog_w, dialog_w, total_h);

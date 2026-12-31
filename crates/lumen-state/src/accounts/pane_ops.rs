@@ -259,10 +259,6 @@ impl State {
 
     /// Create or update a profile. `keys_raw` is comma/newline separated; `models_raw` uses
     /// `id=Name` items. Returns the profile id.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "one value per form field; a struct would only rename them"
-    )]
     pub fn accounts_save_profile(
         &mut self,
         editing: Option<&str>,
@@ -442,6 +438,7 @@ impl State {
     }
 
     /// Remove profile `id`; the active profile moves to the first remaining one.
+    #[cfg(test)]
     pub fn accounts_remove(&mut self, id: &str) {
         self.accounts_ensure_loaded();
         if !self

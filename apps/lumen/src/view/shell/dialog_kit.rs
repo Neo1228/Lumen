@@ -180,10 +180,6 @@ pub(in crate::view) fn frame(
 
 /// Like [`frame`] but with an explicit overlay role: dialogs are `dialog`, the quick-commands
 /// menu is `menu` (its rows are `menuitem`s).
-#[allow(
-    clippy::too_many_arguments,
-    reason = "scrim, role, label, panel, size, window and close callback"
-)]
 pub(in crate::view) fn frame_role(
     scrim_key: &str,
     role: &str,

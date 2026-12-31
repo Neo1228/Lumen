@@ -128,34 +128,6 @@ impl<'a> DialogScaffold<'a> {
     }
 }
 
-/// Banner tones for inline notices and error blocks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "reference variant set, adopted per call site")]
-pub(in crate::view) enum BannerTone {
-    Error,
-    Warning,
-    Info,
-    Success,
-}
-
-impl BannerTone {
-    fn color(self) -> Color {
-        match self {
-            Self::Error => t().destructive,
-            Self::Warning => crate::view::theme::yellow(),
-            Self::Info => t().ring,
-            Self::Success => crate::view::theme::green(),
-        }
-    }
-
-    fn live(self) -> lumen_framework::Live {
-        match self {
-            Self::Error => lumen_framework::Live::Assertive,
-            Self::Warning | Self::Info | Self::Success => lumen_framework::Live::Polite,
-        }
-    }
-}
-
 /// A button a banner offers, such as Retry.
 struct BannerAction<'a> {
     key: &'a str,
@@ -163,13 +135,12 @@ struct BannerAction<'a> {
     press: Box<dyn Fn(&mut State) + 'static>,
 }
 
-/// Shared banner: the one look of an inline error or notice, `role=alert` with a polite or
-/// assertive live region. [`Banner::build`] is one fitted line; [`Banner::wrapped`] wraps the
+/// Shared banner: the one look of an inline error, `role=alert` with an assertive
+/// live region. [`Banner::build`] is one fitted line; [`Banner::wrapped`] wraps the
 /// whole message and offers an optional action.
 pub(in crate::view) struct Banner<'a> {
     key: Option<&'a str>,
     message: &'a str,
-    tone: BannerTone,
     width: f32,
     height: f32,
     action: Option<BannerAction<'a>>,
@@ -180,7 +151,6 @@ impl<'a> Banner<'a> {
         Self {
             key: Some(key),
             message,
-            tone: BannerTone::Error,
             width,
             height: 32.0,
             action: None,
@@ -211,11 +181,13 @@ impl<'a> Banner<'a> {
     }
 
     fn surface(&self) -> El {
-        let color = self.tone.color();
+        let color = t().destructive;
         let mut banner = row()
             .role("alert")
             .label(self.message.replace('\n', " "))
-            .access(lumen_framework::AccessInfo::default().with_live(self.tone.live()))
+            .access(
+                lumen_framework::AccessInfo::default().with_live(lumen_framework::Live::Assertive),
+            )
             .radius(crate::view::theme::RADIUS_MD)
             .fill(over(wash(color, 26), t().panel_surface))
             .border(over(wash(color, 77), t().panel_surface), 1.0)
@@ -229,7 +201,7 @@ impl<'a> Banner<'a> {
 
     /// One line, cut to the width.
     pub(in crate::view) fn build(self) -> El {
-        let color = self.tone.color();
+        let color = t().destructive;
         let text = crate::view::text::fit_text(self.message, FS_SMALL, self.width - 24.0, false);
         self.surface()
             .size(Size::Fixed(self.width), Size::Fixed(self.height))
@@ -284,7 +256,7 @@ impl<'a> Banner<'a> {
         let mut block = col().size(Size::Fixed(inner), Size::Fixed(rows * BANNER_LINE_H));
         for text in wrapped {
             block = block.child(
-                El::text(text, FS_SMALL, self.tone.color())
+                El::text(text, FS_SMALL, t().destructive)
                     .fit_content()
                     .height(Size::Fixed(BANNER_LINE_H)),
             );

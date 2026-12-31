@@ -43,6 +43,7 @@ impl Direction {
     }
 
     /// The reading-start edge of a line: left for LTR, right for RTL.
+    #[cfg(test)]
     pub const fn starts_at_end(self) -> bool {
         self.is_rtl()
     }
@@ -358,74 +359,38 @@ impl Language {
     const fn new(spec: &'static LanguageSpec) -> Self {
         Self { spec }
     }
+}
 
+#[allow(
+    non_upper_case_globals,
+    reason = "language constants keep enum-style names for call sites"
+)]
+impl Language {
     /// English (the source language).
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const En: Self = Self::new(&EN);
     /// Korean.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const Ko: Self = Self::new(&KO);
     /// Simplified Chinese.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const Zh: Self = Self::new(&ZH);
     /// Traditional Chinese (Taiwan/Hong Kong/Macau).
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const ZhHant: Self = Self::new(&ZH_HANT);
     /// Japanese.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const Ja: Self = Self::new(&JA);
     /// Spanish.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const Es: Self = Self::new(&ES);
     /// French.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const Fr: Self = Self::new(&FR);
     /// Brazilian Portuguese.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const Pt: Self = Self::new(&PT);
     /// Russian.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const Ru: Self = Self::new(&RU);
     /// Turkish.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const Tr: Self = Self::new(&TR);
     /// German.
-    #[allow(
-        non_upper_case_globals,
-        reason = "language constants keep enum-style names for call sites"
-    )]
     pub const De: Self = Self::new(&DE);
+}
 
+impl Language {
     /// Every built-in language. English and Korean lead so existing switcher positions stay stable.
     pub const ALL: [Self; 11] = [
         Self::En,

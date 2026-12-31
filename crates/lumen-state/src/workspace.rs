@@ -28,10 +28,9 @@ impl State {
     }
 
     /// Switch to `path`. The two filesystem calls here (`is_dir`, `canonicalize`) stay on the
-    /// caller's thread: they cost 8 µs on a local disk (12 µs five levels deep, measured by
-    /// `probe_workspace_validation_cost`), and everything after them (`cwd`, the viewer, terminal,
-    /// quick-open and the file tree) is keyed by the canonical path, which nine callers read
-    /// straight after the switch. The slow parts of a switch (file tree, plugins, terminal
+    /// caller's thread: they are cheap on a local disk, and everything after them (`cwd`, the
+    /// viewer, terminal, quick-open and the file tree) is keyed by the canonical path, which
+    /// nine callers read straight after the switch. The slow parts of a switch (file tree, plugins, terminal
     /// restore) already run on workers. A slow network mount would stall here; that is the one
     /// case this would have to become a two-step switch.
     pub fn set_workspace(&mut self, path: &Path) {

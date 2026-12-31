@@ -5,6 +5,7 @@ use crate::persist::SharedSettings;
 
 impl State {
     /// All loaded custom themes, sorted by display name.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn custom_themes(&self) -> &[LoadedTheme] {
         &self.app.settings_ui.themes.loaded
@@ -208,25 +209,6 @@ impl State {
             return;
         }
         self.status = StatusMessage::info(message);
-    }
-
-    /// Cycle the built-in theme and the custom themes. `delta` is `1` or `-1`.
-    pub fn step_colour_theme(&mut self, delta: i32) {
-        let mut ids: Vec<String> = vec![String::new()];
-        ids.extend(
-            self.app
-                .settings_ui
-                .themes
-                .loaded
-                .iter()
-                .map(|loaded| loaded.id.clone()),
-        );
-        let current = self.app.settings_ui.prefs.theme_id.clone();
-        let at = ids.iter().position(|id| *id == current).unwrap_or(0) as i32;
-        let len = ids.len() as i32;
-        let next = ((at + delta).rem_euclid(len)) as usize;
-        let id = ids[next].clone();
-        self.set_theme_id(&id);
     }
 
     /// The terminal colour scheme currently in effect: the active custom theme's terminal

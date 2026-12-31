@@ -146,24 +146,7 @@ pub(super) fn purge_trash(data_dir: &Path, given_up: &HashSet<String>) {
     }
 }
 
-/// A stable digest of a reply's text (FNV-1a), to find its claims again.
-pub(super) fn digest(text: &str) -> u64 {
-    text.trim()
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
-}
-
 /// Redact, then bound.
 pub(super) fn clean(text: &str, limit: usize) -> String {
     head_tail(&shareable_text(text), limit)
-}
-
-/// Whether a call's one-line description names a credential file. What such a call returned is
-/// not recorded: redaction only knows the shapes of some keys.
-pub(super) fn names_secret_file(detail: &str) -> bool {
-    detail
-        .split(|c: char| c.is_whitespace() || "\"'`=<>|;&()".contains(c))
-        .any(|word| lumen_common::secret_paths::is_secret_path(Path::new(word)))
 }

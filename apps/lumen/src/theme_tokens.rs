@@ -7,6 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
 
 use lumen_framework::Color;
+pub(crate) use lumen_framework::contrast_ratio;
 
 thread_local! {
     static DARK_MODE: Cell<bool> = const { Cell::new(true) };
@@ -239,10 +240,6 @@ pub(crate) const RADIUS_SM: f32 = 6.0;
 pub(crate) const RADIUS_MD: f32 = 8.0;
 pub(crate) const RADIUS_LG: f32 = 10.0;
 pub(crate) const RADIUS_XL: f32 = 14.0;
-#[allow(
-    dead_code,
-    reason = "design-token step documented and covered by tests"
-)]
 pub(crate) const RADIUS_2XL: f32 = 18.0;
 pub(crate) const COMPOSER_FIELD_RADIUS: f32 = RADIUS_XL;
 pub(crate) const SHELL_CARD_RADIUS: f32 = RADIUS_MD;
@@ -267,24 +264,6 @@ pub(crate) fn mix_alpha(fg: Color, percent: f32, alpha: u8) -> Color {
     let p = percent.clamp(0.0, 100.0);
     let out_alpha = (f32::from(alpha) * p / 100.0).round().clamp(0.0, 255.0) as u8;
     Color::rgba(fg.r, fg.g, fg.b, out_alpha)
-}
-
-fn relative_luminance(color: Color) -> f32 {
-    fn channel(value: u8) -> f32 {
-        let c = f32::from(value) / 255.0;
-        if c <= 0.03928 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    }
-    0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
-}
-
-/// WCAG 2.x contrast ratio of two opaque colours.
-pub(crate) fn contrast_ratio(a: Color, b: Color) -> f32 {
-    let (la, lb) = (relative_luminance(a), relative_luminance(b));
-    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 /// The candidate ink with the highest contrast on `fill`; text on a state fill must never

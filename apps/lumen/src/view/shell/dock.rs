@@ -7,12 +7,7 @@ use crate::view::theme::{FS_SMALL, RADIUS_MD, fg_text};
 
 /// Positions a dock pane at its rect. The card clips its panes to its own rounded corners
 /// (`overflow: hidden`, `El::clip_rounded`), so a pane at the card's bottom edge needs no radius.
-pub(super) fn place_dock_pane(
-    pane: El,
-    rect: &crate::dock::DockRect,
-    _card: (f32, f32),
-    _inspector_open: bool,
-) -> El {
+pub(super) fn place_dock_pane(pane: El, rect: &crate::dock::DockRect) -> El {
     pane.absolute(rect.x, rect.y).clip()
 }
 

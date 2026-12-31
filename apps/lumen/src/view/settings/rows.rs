@@ -105,8 +105,6 @@ fn row_h() -> f32 {
 pub(in crate::view) struct SettingsCols {
     pub(in crate::view) stacked: bool,
     pub(in crate::view) content_w: f32,
-    #[allow(dead_code, reason = "kept for panes that size their own label column")]
-    pub(in crate::view) label_w: f32,
     /// Small segmented control: 12px labels, 10px sides.
     pub(in crate::view) small: bool,
 }
@@ -1012,7 +1010,6 @@ mod tests {
             small: false,
             stacked: false,
             content_w: 280.0,
-            label_w: 0.0,
         };
         let control = row().size(Size::Fixed(200.0), Size::Fixed(32.0));
         let el = settings_control_row(

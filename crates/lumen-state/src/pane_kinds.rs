@@ -293,7 +293,6 @@ fn open_advanced(s: &mut State) {
 /// What a full page declares.
 pub(crate) struct PageSpec {
     pub(crate) title: &'static str,
-    pub(crate) subtitle: &'static str,
     /// Stable name used in element keys.
     pub(crate) key: &'static str,
     /// Lays itself out in the centre slot and keeps its own scroll and keys.
@@ -329,7 +328,6 @@ panes! {
     pub enum PageKind: PageSpec {
         Stats => PageSpec {
             title: "Usage & cost",
-            subtitle: "Tokens and cost by day, model and session",
             key: "stats",
             hosts_itself: false,
             open: State::open_stats_page,
@@ -337,7 +335,6 @@ panes! {
         },
         History => PageSpec {
             title: "Session history",
-            subtitle: "Every session across workspaces: search, filter, fork, export, delete",
             key: "history",
             hosts_itself: false,
             open: State::open_history_page,
@@ -352,7 +349,6 @@ panes! {
         },
         Artifacts => PageSpec {
             title: "Artifacts",
-            subtitle: "Files the agent created or changed in each session",
             key: "artifacts",
             hosts_itself: false,
             open: State::open_artifacts_page,
@@ -364,7 +360,6 @@ panes! {
         },
         Skills => PageSpec {
             title: "Skills",
-            subtitle: "Skills and commands from .claude, .agents and .lumen",
             key: "skills",
             hosts_itself: false,
             open: State::open_skills_page,
@@ -376,7 +371,6 @@ panes! {
         },
         Automations => PageSpec {
             title: "Automations",
-            subtitle: "Scheduled prompts, run history and fresh worktrees",
             key: "automations",
             hosts_itself: false,
             open: State::open_automations_page,
@@ -387,7 +381,6 @@ panes! {
         },
         Dashboard => PageSpec {
             title: "Dashboard",
-            subtitle: "Agents grouped by what they need from you",
             key: "dashboard",
             hosts_itself: false,
             open: State::open_dashboard_page,
@@ -401,7 +394,6 @@ panes! {
         },
         Orchestration => PageSpec {
             title: "Orchestration",
-            subtitle: "Task graphs, agent dispatches, gates and messages",
             key: "orchestration",
             hosts_itself: false,
             open: State::open_orchestration_page,
@@ -409,7 +401,6 @@ panes! {
         },
         Mobile => PageSpec {
             title: "Mobile",
-            subtitle: "Pair your phone and control Lumen remotely",
             key: "mobile",
             hosts_itself: false,
             open: State::open_mobile_page,
@@ -420,7 +411,6 @@ panes! {
         },
         Evidence => PageSpec {
             title: "Evidence",
-            subtitle: "What each turn ran, changed and spent, next to what the reply claimed",
             key: "evidence",
             hosts_itself: false,
             open: State::open_evidence_page,
@@ -428,7 +418,6 @@ panes! {
         },
         Inbox => PageSpec {
             title: "Inbox",
-            subtitle: "Turns, approvals and jobs that finished while you were elsewhere",
             key: "inbox",
             hosts_itself: true,
             open: State::open_inbox,
@@ -436,7 +425,6 @@ panes! {
         },
         Tasks => PageSpec {
             title: "Tasks",
-            subtitle: "Issues and pull requests from your task sources",
             key: "tasks",
             hosts_itself: true,
             open: State::open_tasks,
@@ -444,7 +432,6 @@ panes! {
         },
         Settings => PageSpec {
             title: "Settings",
-            subtitle: "Preferences for Lumen",
             key: "settings",
             hosts_itself: true,
             open: State::show_settings,
@@ -455,7 +442,6 @@ panes! {
         /// A panel or page a plugin draws, or a plugin's detail.
         Plugin => PageSpec {
             title: "Plugin",
-            subtitle: "Drawn by a plugin",
             key: "plugin",
             hosts_itself: false,
             open: open_plugin_page,

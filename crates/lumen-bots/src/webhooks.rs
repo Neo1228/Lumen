@@ -131,10 +131,7 @@ fn read_handled(root: &Path) -> Vec<String> {
 
 /// FNV-1a: stable across builds, and safe as a file name whatever the provider sent.
 fn hashed(text: &str) -> String {
-    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    format!("{hash:016x}")
+    format!("{:016x}", lumen_core::hash::fnv1a64(text.as_bytes()))
 }
 
 /// Turn the inbox, and any batch a crash left half-way, into one claim file per new event.
@@ -244,6 +241,7 @@ pub fn claim_inbox(bots_root: &Path) -> Vec<Claim> {
 /// Claim and finish everything waiting, for callers that have nothing left to do once they
 /// hold the events. A runner uses [`claim_inbox`], starts each claim before its run and
 /// finishes it afterwards.
+#[cfg(test)]
 #[must_use]
 pub fn take_inbox(bots_root: &Path) -> Vec<WebhookEvent> {
     claim_inbox(bots_root)
@@ -296,6 +294,7 @@ fn compact_payload(payload: &Value) -> String {
 }
 
 /// Append one record line (used by tests and by the companion's ingress format).
+#[cfg(any(test, feature = "test-support"))]
 #[must_use]
 pub fn encode_event(event: &WebhookEvent) -> String {
     let mut line = serde_json::to_string(event).unwrap_or_default();

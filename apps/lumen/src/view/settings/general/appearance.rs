@@ -411,12 +411,7 @@ fn display_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 State::set_window_translucency,
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "appearance-advanced",
-            advanced_row(state, cols, kp),
-        ),
+        anchored(state, kp, "appearance-advanced", advanced_row(state, kp)),
     ]
 }
 
@@ -617,7 +612,7 @@ fn window_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
 }
 
 /// Appearance's Advanced disclosure row: a full-row button with a 16px chevron.
-pub(super) fn advanced_row(state: &State, _cols: SettingsCols, kp: &str) -> El {
+pub(super) fn advanced_row(state: &State, kp: &str) -> El {
     let open = state.appearance_advanced();
     let key = format!("{kp}settings.appearance.advanced");
     let hovered = crate::view::widgets::is_hovered(state, &key);

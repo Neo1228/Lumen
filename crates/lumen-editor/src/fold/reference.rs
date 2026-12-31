@@ -202,3 +202,18 @@ fn indent_folds(lines: &[String], tab_width: usize) -> Vec<(usize, usize)> {
     folds.sort_by_key(|(start, _)| *start);
     folds
 }
+
+#[test]
+fn indentation_folds_find_blocks_without_blanks() {
+    let lines: Vec<String> = "a\n  b\n    c\n  d\n\ne\nf\n  g\n"
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(indent_folds(&lines, 4), vec![(0, 3), (1, 2), (6, 7)]);
+    let flat: Vec<String> = "x\ny\n  z\n".lines().map(str::to_owned).collect();
+    assert_eq!(indent_folds(&flat, 4), vec![(1, 2)]);
+    let tabs: Vec<String> = "a\n\tb\n\tc\n".lines().map(str::to_owned).collect();
+    assert_eq!(indent_folds(&tabs, 4), vec![(0, 2)]);
+    let empty: Vec<String> = Vec::new();
+    assert!(indent_folds(&empty, 4).is_empty());
+}

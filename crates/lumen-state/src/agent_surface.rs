@@ -68,6 +68,7 @@ impl State {
     }
 
     /// True when `agent` can open as a chat (its backend was found).
+    #[cfg(test)]
     #[must_use]
     pub fn agent_chat_available(&self, agent: &str) -> bool {
         self.agent_chat_model(agent).is_some()

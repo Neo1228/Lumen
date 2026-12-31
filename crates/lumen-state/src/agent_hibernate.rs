@@ -150,6 +150,7 @@ impl State {
     }
 
     /// Tabs (other than the active one) that are asleep.
+    #[cfg(test)]
     #[must_use]
     pub fn sleeping_agent_tabs(&self) -> usize {
         self.terms

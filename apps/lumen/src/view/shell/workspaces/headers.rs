@@ -336,7 +336,6 @@ pub(super) fn group_header(
                 fg_text(),
                 18.0,
                 FontWeight::SemiBold,
-                true,
             ))
             .child(spacer())
             .then_if(show_chevron, |el| {

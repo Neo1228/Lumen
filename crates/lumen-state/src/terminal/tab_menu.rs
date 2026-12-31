@@ -42,6 +42,7 @@ impl State {
     }
 
     /// Whether the active pane has its own zoom.
+    #[cfg(test)]
     pub fn terminal_pane_zoomed(&self) -> bool {
         self.terms.term.font_zoom.is_some()
     }
@@ -170,11 +171,6 @@ impl State {
     }
 
     // ---- tab colour, name and id ----
-
-    /// Colour index of a tab, in whichever strip holds it.
-    pub fn tab_color(&self, kind: &TabKind) -> Option<u8> {
-        self.layout.bench.tab_color(kind)
-    }
 
     /// The name the user gave a tab, in whichever strip holds it.
     pub fn tab_title_override(&self, kind: &TabKind) -> Option<&str> {

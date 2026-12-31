@@ -167,12 +167,7 @@ fn effort_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize)
     (items, count)
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "row builder mirrors the command columns"
-)]
 fn command_row(
-    _state: &State,
     hovered: bool,
     label: &str,
     note: &str,
@@ -258,7 +253,6 @@ fn command_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize
             let label = state.palette_command_label(command);
             let disabled = state.palette_command_disabled_reason(*command);
             command_row(
-                state,
                 index == state.picker().index,
                 &label,
                 &shortcut,

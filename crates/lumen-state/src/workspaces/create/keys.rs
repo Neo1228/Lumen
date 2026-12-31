@@ -99,6 +99,7 @@ impl State {
     }
 
     /// Switch between `Blank Terminal` and starting an agent with a prompt.
+    #[cfg(test)]
     pub fn new_workspace_toggle_agent(&mut self) {
         let create = &mut self.ws.nav.create;
         create.agent_on = !create.agent_on;

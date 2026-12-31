@@ -21,10 +21,6 @@ pub(crate) const MAX_VIEW_BYTES: u64 = 8 * 1024 * 1024;
 /// Bytes of a binary file the hex preview shows.
 const HEX_PREVIEW_BYTES: usize = 512;
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "one file-open worker flow: read, classify and prepare the viewer result"
-)]
 pub(crate) fn read_file_job(
     root: PathBuf,
     requested: PathBuf,
@@ -312,10 +308,6 @@ impl State {
         }
     }
 
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one file-open entry point: resolve path, classify and route to a tab"
-    )]
     pub fn open_file(&mut self, raw_path: &str) {
         let preview_intent = std::mem::take(&mut self.code.tools.tabs.open_preview)
             && self.app.settings_ui.prefs.preview_tabs;

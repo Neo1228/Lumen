@@ -155,12 +155,7 @@ pub(in crate::view) fn main_card(
         } else {
             col().size(Size::Fixed(rect.w), Size::Fixed(rect.h))
         };
-        body = body.child(place_dock_pane(
-            pane,
-            rect,
-            (card_w, body_h),
-            inspector_open,
-        ));
+        body = body.child(place_dock_pane(pane, rect));
     }
     for seam in &geometry.seams {
         body = body.child(dock_seam(state, seam));
@@ -238,7 +233,7 @@ pub(in crate::view) fn primary_pane_body(
     };
     let raw_picker_h =
         if chat && state.picker().kind != PickerKind::None && !picker_is_dialog(state) {
-            picker_total_height(state, lane_w, pane_h)
+            picker_total_height(state, pane_h)
         } else {
             0.0
         };

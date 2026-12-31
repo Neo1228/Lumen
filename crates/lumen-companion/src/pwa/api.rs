@@ -587,10 +587,7 @@ fn tool_rows(message: &serde_json::Value, kept_bytes: &mut usize) -> Vec<serde_j
                 };
                 // Hidden and direction-changing characters are shown, as on the desktop.
                 let full = lumen_common::visible::reveal(&full);
-                let mut end = full.len().min(max);
-                while !full.is_char_boundary(end) {
-                    end -= 1;
-                }
+                let end = full.floor_char_boundary(max);
                 full[..end].to_owned()
             };
             let detail = text("detail", MAX_TOOL_DETAIL_BYTES);

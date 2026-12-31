@@ -350,10 +350,6 @@ impl State {
     }
 
     /// Scene: workspace skills and commands from the three roots, with one disabled entry.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one scene fixture / exhaustive menu router and fixture data"
-    )]
     pub(crate) fn scene_skills(&mut self) {
         let root = self.scene_fixture_dir("lumen-scene-workspace");
         let files: [(&str, &str); 5] = [

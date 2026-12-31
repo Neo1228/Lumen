@@ -2,7 +2,7 @@
 165 apps/lumen/src/view/approval/metrics.rs approval_metrics
 197 apps/lumen/src/view/approval/metrics.rs footer_spec
 160 apps/lumen/src/view/approval/preview.rs approval_card_preview
-176 apps/lumen/src/view/automations/editor_dialog.rs editor_dialog
+170 apps/lumen/src/view/automations/editor_dialog.rs editor_dialog
 165 apps/lumen/src/view/automations/list.rs automation_row
 249 apps/lumen/src/view/automations/list.rs automations_body
 156 apps/lumen/src/view/automations/list.rs run_row
@@ -31,7 +31,7 @@
 164 apps/lumen/src/view/forge_pr_files/header.rs files_toolbar
 180 apps/lumen/src/view/forge_pr_files/threads.rs thread_card
 190 apps/lumen/src/view/forge_projects/pickers.rs option_overlay
-239 apps/lumen/src/view/forge_projects/table.rs table_view
+224 apps/lumen/src/view/forge_projects/table.rs table_view
 181 apps/lumen/src/view/inspector/debug.rs debug_panel
 250 apps/lumen/src/view/inspector/debug.rs section_rows
 254 apps/lumen/src/view/inspector/diff/header.rs header

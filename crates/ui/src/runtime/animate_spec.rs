@@ -468,29 +468,6 @@ impl FlashStop {
         self.scale = scale;
         self
     }
-
-    /// Shift by `dx`/`dy` px.
-    #[must_use]
-    pub const fn shifted(mut self, dx: f32, dy: f32) -> Self {
-        self.dx = dx;
-        self.dy = dy;
-        self
-    }
-
-    /// Shift by a fraction of the element's own width and height (CSS percentage translate).
-    #[must_use]
-    pub const fn shift_fraction(mut self, fx: f32, fy: f32) -> Self {
-        self.dx_fraction = fx;
-        self.dy_fraction = fy;
-        self
-    }
-
-    /// Mix the element's painted colour towards `color` (CSS colour keyframes).
-    #[must_use]
-    pub const fn tinted(mut self, color: Color) -> Self {
-        self.color = Some(color);
-        self
-    }
 }
 
 /// Most distinct stop lists a process keeps (every prefix a builder passes through counts), and

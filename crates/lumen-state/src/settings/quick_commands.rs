@@ -283,38 +283,6 @@ impl State {
         }
     }
 
-    /// Step through the agent's suggested models, ending at its saved model.
-    pub fn quick_editor_next_model(&mut self) {
-        let Some(editor) = self.ws.quick.editor.as_ref() else {
-            return;
-        };
-        let current = editor.model.clone();
-        let choices = self.quick_editor_model_options();
-        let next = choices
-            .iter()
-            .position(|model| *model == current)
-            .map_or(0, |at| (at + 1) % choices.len());
-        if let Some(editor) = self.ws.quick.editor.as_mut() {
-            editor.model.clone_from(&choices[next]);
-        }
-    }
-
-    /// Step through the permission modes the agent has a flag for.
-    pub fn quick_editor_next_permission(&mut self) {
-        let Some(editor) = self.ws.quick.editor.as_ref() else {
-            return;
-        };
-        let current = editor.permission;
-        let choices = self.quick_editor_permission_options();
-        let next = choices
-            .iter()
-            .position(|mode| *mode == current)
-            .map_or(0, |at| (at + 1) % choices.len());
-        if let Some(editor) = self.ws.quick.editor.as_mut() {
-            editor.permission = choices[next];
-        }
-    }
-
     pub fn quick_editor_toggle_scope(&mut self) {
         if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.project_scope = !editor.project_scope;

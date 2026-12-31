@@ -162,6 +162,7 @@ impl State {
     }
 
     /// Some action differs from its defaults.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn shortcuts_modified(&self) -> bool {
         self.app.keys.map.any_modified()
     }

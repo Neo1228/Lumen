@@ -145,11 +145,6 @@ pub(super) fn local_parts(
 }
 
 impl TerminalSession {
-    /// Spawn the user's default shell in `cwd` (see [`shell`] for the resolution rules).
-    pub fn spawn_shell(cwd: &Path, rows: u16, cols: u16) -> Result<Self, String> {
-        Self::spawn_shell_with(cwd, rows, cols, TerminalConfig::default())
-    }
-
     /// Spawn the default shell with the chosen history length and palette.
     pub fn spawn_shell_with(
         cwd: &Path,

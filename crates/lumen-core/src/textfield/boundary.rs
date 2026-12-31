@@ -5,10 +5,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// Largest grapheme boundary at or before `index` (`index` is clamped to the text).
 pub fn floor(text: &str, index: usize) -> usize {
-    let mut index = index.min(text.len());
-    while index > 0 && !text.is_char_boundary(index) {
-        index -= 1;
-    }
+    let index = text.floor_char_boundary(index);
     if index == 0 || index == text.len() {
         return index;
     }
@@ -45,15 +42,14 @@ pub fn next(text: &str, index: usize) -> usize {
 
 /// Byte offset of the first character of the logical line holding `index`.
 pub fn line_start(text: &str, index: usize) -> usize {
-    let index = index.min(text.len());
-    text[..floor_char(text, index)]
+    text[..text.floor_char_boundary(index)]
         .rfind('\n')
         .map_or(0, |at| at + 1)
 }
 
 /// Byte offset of the end of the logical line holding `index` (before `\n` or `\r\n`).
 pub fn line_end(text: &str, index: usize) -> usize {
-    let index = floor_char(text, index);
+    let index = text.floor_char_boundary(index);
     let end = text[index..].find('\n').map_or(text.len(), |at| index + at);
     if end > index && text[..end].ends_with('\r') && end < text.len() {
         end - 1
@@ -64,7 +60,7 @@ pub fn line_end(text: &str, index: usize) -> usize {
 
 /// Zero-based logical line of `index`.
 pub fn line_of(text: &str, index: usize) -> usize {
-    let index = floor_char(text, index);
+    let index = text.floor_char_boundary(index);
     text[..index].bytes().filter(|byte| *byte == b'\n').count()
 }
 
@@ -100,14 +96,6 @@ pub fn offset_of_index(text: &str, index: usize) -> usize {
 pub fn index_of_offset(text: &str, offset: usize) -> usize {
     let offset = floor(text, offset);
     text[..offset].graphemes(true).count()
-}
-
-fn floor_char(text: &str, index: usize) -> usize {
-    let mut index = index.min(text.len());
-    while index > 0 && !text.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
 }
 
 fn is_word(segment: &str) -> bool {

@@ -92,11 +92,6 @@ impl Regex {
         &self.source
     }
 
-    /// Number of capture groups.
-    pub fn group_count(&self) -> usize {
-        self.inner.captures_len() - 1
-    }
-
     /// First match that starts at or after byte `from` (moved to a character boundary).
     pub fn find_at(&self, text: &str, from: usize) -> Option<Match> {
         let from = boundary_at(text, from)?;

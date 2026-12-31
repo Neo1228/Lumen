@@ -1,15 +1,11 @@
-//! Shared HTTP plumbing: one agent builder/runner for forge clients and update checks, plus a
-//! policy-checked readable fetch helper.
+//! Shared HTTP plumbing: one agent builder/runner for forge clients and update checks, plus one
+//! request to addresses the caller already vetted.
 
-use lumen_common::web_policy::PinnedResolver;
 use std::io::Read;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use lumen_common::web_policy::{
-    FetchLimits, extract_readable, is_html_type, readable_content_type, resolve_redirect,
-    truncate_chars, validate_url_with,
-};
+use lumen_common::web_policy::{FetchLimits, PinnedResolver};
 use ureq::unversioned::transport::DefaultConnector;
 
 use crate::error::IntegrationsError;
@@ -83,84 +79,6 @@ fn pinned_client(limits: FetchLimits, addrs: &[SocketAddr]) -> ureq::Agent {
     )
 }
 
-/// Fetch a public `http(s)` URL and return readable text under the strict outbound policy:
-/// redirects are followed manually and every hop is re-validated, bodies are capped in bytes,
-/// time and characters, and only readable content types are accepted.
-pub fn fetch_with_limits(url: &str, limits: FetchLimits) -> Result<String, String> {
-    let mut current = url.trim().to_string();
-    for hop in 0..=limits.max_redirects {
-        let validated = validate_url_with(&current, &|host, port| {
-            use std::net::ToSocketAddrs;
-            (host, port)
-                .to_socket_addrs()
-                .map(|addrs| addrs.collect())
-                .map_err(|err| format!("could not resolve host '{host}': {err}"))
-        })?;
-        let checked = validated.normalized;
-        let client = pinned_client(limits, &validated.addrs);
-        let mut resp = client
-            .get(&checked)
-            .header("User-Agent", "lumen-fetch/1.0")
-            .header(
-                "Accept",
-                "text/html, text/plain;q=0.9, text/markdown;q=0.9, application/json;q=0.8",
-            )
-            .call()
-            .map_err(|err| format!("request failed: {err}"))?;
-        let status = resp.status().as_u16();
-        if matches!(status, 301 | 302 | 303 | 307 | 308) {
-            let Some(location) = resp
-                .headers()
-                .get("location")
-                .and_then(|value| value.to_str().ok())
-            else {
-                return Err(format!("HTTP {status} redirect without a Location header"));
-            };
-            if hop >= limits.max_redirects {
-                return Err(format!(
-                    "too many redirects (limit {})",
-                    limits.max_redirects
-                ));
-            }
-            current = resolve_redirect(&checked, location)?;
-            continue;
-        }
-        if !(200..300).contains(&status) {
-            return Err(format!("HTTP {status} fetching {checked}"));
-        }
-        let content_type = resp
-            .headers()
-            .get("content-type")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if !readable_content_type(&content_type) {
-            let mime = content_type.split(';').next().unwrap_or("").trim();
-            return Err(format!(
-                "unsupported content type '{mime}': only readable text types are fetched"
-            ));
-        }
-        let mut bytes = Vec::new();
-        resp.body_mut()
-            .as_reader()
-            .take(limits.max_bytes.saturating_add(1))
-            .read_to_end(&mut bytes)
-            .map_err(|err| format!("failed to read response body: {err}"))?;
-        if bytes.len() as u64 > limits.max_bytes {
-            bytes.truncate(limits.max_bytes as usize);
-        }
-        let body = String::from_utf8_lossy(&bytes);
-        let text = if is_html_type(&content_type) {
-            extract_readable(&body).1
-        } else {
-            body.trim().to_string()
-        };
-        return Ok(truncate_chars(&text, limits.max_chars));
-    }
-    Err("too many redirects".to_string())
-}
-
 /// One response of [`fetch_once_pinned`].
 #[derive(Debug)]
 pub struct PinnedResponse {
@@ -228,22 +146,6 @@ pub fn fetch_once_pinned(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn readable_fetch_refuses_loopback_and_private_targets() {
-        for url in [
-            "http://127.0.0.1:9/",
-            "http://localhost/",
-            "http://169.254.169.254/latest/meta-data/",
-            "file:///etc/passwd",
-        ] {
-            let err = fetch_with_limits(url, FetchLimits::default()).unwrap_err();
-            assert!(
-                err.contains("refused") || err.contains("unsupported scheme"),
-                "{url}: {err}"
-            );
-        }
-    }
 
     #[test]
     fn pinned_fetch_talks_to_the_given_address_and_does_not_follow_redirects() {
