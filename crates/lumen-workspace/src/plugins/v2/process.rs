@@ -496,8 +496,8 @@ fn spawn_kept(command: Command) -> std::io::Result<Child> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .send((command, done))
-        .map_err(|_| gone())?;
-    started.recv().map_err(|_| gone())?
+        .map_err(|_unsent| gone())?;
+    started.recv().map_err(|_ended| gone())?
 }
 
 #[cfg(not(target_os = "linux"))]
