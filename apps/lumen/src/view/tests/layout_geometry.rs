@@ -617,8 +617,13 @@ fn shard(index: usize) {
             .iter()
             .map(|(id, (context, n))| format!("{id}\t{n}\t{context}\n"))
             .collect();
+        std::fs::create_dir_all(&dir).expect("layout report directory");
         let path = std::path::Path::new(&dir).join(format!("layout-{index}.tsv"));
         std::fs::write(path, text).expect("layout report is writable");
+    }
+    // A report run outside macOS renders and records every scene; only a crash fails it.
+    if !pixel_checks_run("LUMEN_STRICT_FIT") {
+        return;
     }
     let allow = allow_list();
     let new: Vec<String> = unique
