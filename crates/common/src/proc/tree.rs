@@ -113,6 +113,27 @@ fn sigkill(targets: &[i32]) {
     );
 }
 
+/// The process groups, other than its own, that the tree of the unreaped process `root_pid`
+/// holds: what a signal to its group does not reach.
+#[cfg(unix)]
+pub(super) fn other_groups(root_pid: u32) -> Vec<u32> {
+    let Some(root) = i32::try_from(root_pid).ok().filter(|&pid| pid > 1) else {
+        return Vec::new();
+    };
+    let Some(procs) = snapshot() else {
+        return Vec::new();
+    };
+    let own = i32::try_from(std::process::id()).unwrap_or(0);
+    let own_group = procs.iter().find(|p| p.pid == own).map(|p| p.pgid);
+    let tree = members(&procs, root, own, own_group);
+    let groups: std::collections::BTreeSet<u32> = procs
+        .iter()
+        .filter(|proc| proc.pgid > 1 && proc.pgid != root && tree.contains(&proc.pid))
+        .filter_map(|proc| u32::try_from(proc.pgid).ok())
+        .collect();
+    groups.into_iter().collect()
+}
+
 /// `kill -KILL` whole process groups; ids 0 and 1 (and `-1` = everything) are refused.
 #[cfg(unix)]
 pub fn kill_groups(pgids: &[i32]) {

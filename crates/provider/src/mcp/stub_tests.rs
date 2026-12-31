@@ -392,6 +392,24 @@ fn live_servers_are_reused_between_turns_but_not_across_configurations() {
     drop(isolated);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_server_of_a_turn_with_variables_of_its_own_ends_with_the_turn() {
+    let fx = Fixture::new("turn-pool");
+    let config = McpConfig {
+        servers: vec![fx.server("stub", &[])],
+        warnings: Vec::new(),
+    };
+    let vars = vec![("TASK".to_owned(), "a".to_owned())];
+    let pid = lumen_common::proc::turn_env::TurnEnv::new(vars, &[]).scope(|| {
+        McpManager::start_with_config(&fx.dir, config)
+            .call_unlisted_for_test("mcp__stub__echo", "pid", &json!({}))
+            .unwrap_or_default()
+    });
+    let pid: u32 = pid.trim().parse().expect("a pid");
+    assert!(!lumen_common::testutil::is_pid_alive(pid));
+}
+
 #[test]
 fn an_untrusted_workspace_config_spawns_nothing_until_the_user_trusts_it() {
     let fx = Fixture::new("trust");
