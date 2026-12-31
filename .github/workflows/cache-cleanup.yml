@@ -5,6 +5,11 @@ name: cache-cleanup
 on:
   pull_request:
     types: [closed]
+  # A run on main leaves a new copy of the workspace build output per system.
+  workflow_run:
+    workflows: [ci, extended]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
