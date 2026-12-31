@@ -55,12 +55,20 @@ def locked(folder):
     return bool(output("lsof", "-t", "--", *locks).strip())
 
 
+def modified(path):
+    """When a path was last written; now, when a running test removed it meanwhile."""
+    try:
+        return path.lstat().st_mtime
+    except FileNotFoundError:
+        return time.time()
+
+
 def built_at(folder):
     """When a build last wrote into the folder."""
     marks = [folder]
     for pattern in ("*", "*/.cargo-lock", "*/deps", "*/build", "*/incremental", "*/*/deps"):
         marks += folder.glob(pattern)
-    return max(p.lstat().st_mtime for p in marks)
+    return max(map(modified, marks))
 
 
 def kept_because(folder, own, running, now):
@@ -87,7 +95,7 @@ def candidates(main, root, everything, running, now):
                     yield cache, kept
     scratch = main / ".local/tmp"
     for entry in sorted(scratch.iterdir()) if scratch.is_dir() else []:
-        if now - entry.lstat().st_mtime >= IDLE:
+        if now - modified(entry) >= IDLE:
             yield entry, "a process uses it" if str(entry) in running else None
 
 
