@@ -125,6 +125,8 @@ fn cost(item: &Inbox) -> usize {
 #[derive(Debug)]
 struct ProcGuard {
     child: Option<Child>,
+    /// Until the child is reaped, its turn can end it.
+    listed: Option<lumen_common::proc::turn_env::Listed>,
 }
 
 impl ProcGuard {
@@ -132,6 +134,8 @@ impl ProcGuard {
         if let Some(mut child) = self.child.take() {
             crate::process::kill_child_tree(&mut child);
             let _ = child.wait();
+            // Its number may be another process's from here on.
+            drop(self.listed.take());
         }
     }
 }
@@ -302,7 +306,7 @@ impl Wire {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        let mut child =
+        let (mut child, listed) =
             lumen_common::proc::turn_env::spawn(&mut cmd).map_err(|source| ProviderError::Io {
                 context: "failed to spawn agent process",
                 source,
@@ -318,7 +322,10 @@ impl Wire {
         };
         let mut wire = Self::from_streams(stdout, stdin);
         wire.stderr_thread = Some(spawn_stderr(stderr, Arc::clone(&wire.stderr)));
-        wire.proc = Some(ProcGuard { child: Some(child) });
+        wire.proc = Some(ProcGuard {
+            child: Some(child),
+            listed: Some(listed),
+        });
         Ok(wire)
     }
 

@@ -407,7 +407,8 @@ fn spawn_and_wait_command(
     cmd.envs(exposed.env.iter().map(|(name, value)| (name, value)));
     // Masked while it is read: the saved full output must never hold a secret either.
     let patterns = super::user_input::current().patterns();
-    let mut child = lumen_common::proc::turn_env::spawn(cmd)
+    // Listed until this returns: by then the command is ended and reaped.
+    let (mut child, _listed) = lumen_common::proc::turn_env::spawn(cmd)
         .map_err(|err| format!("run_command failed to spawn: {err}"))?;
     let pid = child.id();
     // Windows has no process group to kill: a job ends what the command leaves behind.
