@@ -65,11 +65,6 @@ impl<S: 'static> WindowState<S> {
                     self.runtime.mark_dirty();
                     self.apply_window_commands();
                     self.window.request_redraw();
-                } else if let Some(on_file_drop) = self.on_file_drop {
-                    on_file_drop(self.runtime.state_mut_clean(), path);
-                    self.runtime.mark_dirty();
-                    self.apply_window_commands();
-                    self.window.request_redraw();
                 }
             }
             WindowEvent::Resized(size) => self.queue_resize(size.width, size.height),
@@ -311,8 +306,6 @@ impl<S: 'static> WindowState<S> {
                 // that is the focused target, not wherever the mouse was left.
                 if let Some((x, y)) = self.runtime.focused_center() {
                     if let Some(on_move) = self.on_pointer_move_changed {
-                        on_move(self.runtime.state_mut_clean(), x, y);
-                    } else if let Some(on_move) = self.on_pointer_move {
                         on_move(self.runtime.state_mut_clean(), x, y);
                     }
                 }
