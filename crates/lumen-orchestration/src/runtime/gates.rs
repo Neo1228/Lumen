@@ -47,6 +47,8 @@ pub(super) struct GateDone {
     pub(super) task_id: String,
     gated: Gated,
     judged: Judgement,
+    /// Held until the result is applied, so that a quit waits for it.
+    ticket: Ticket,
 }
 
 enum Judgement {
@@ -63,6 +65,17 @@ enum Judgement {
     },
     /// A command could not be started, or nothing may start now.
     Unstarted(String),
+}
+
+impl Judgement {
+    /// Whether every command of the gate ran and passed.
+    fn passed(&self) -> bool {
+        match self {
+            Self::Tests { passed, .. } => *passed,
+            Self::Spec { results, .. } => results.iter().all(|result| result.passed),
+            Self::Unstarted(_) => false,
+        }
+    }
 }
 
 /// The key a gate is listed under among the live processes.
@@ -102,6 +115,7 @@ struct Note {
     task_id: String,
     dispatch: Option<String>,
     index: usize,
+    ticket: Ticket,
 }
 
 impl Note {
@@ -125,9 +139,10 @@ impl Note {
         })
     }
 
-    /// Stop on a cancellation, or once the task moved past what is being judged.
+    /// Stop on a quit or a cancellation, or once the task moved past what is being judged.
     fn stop(&self) -> bool {
-        self.store.cancel_requested(&self.run_id, &self.task_id)
+        self.ticket.stops()
+            || self.store.cancel_requested(&self.run_id, &self.task_id)
             || self
                 .dispatch
                 .as_deref()
@@ -143,10 +158,20 @@ impl Note {
     }
 
     fn start(&self, check: Result<Check, CheckResult>) -> Result<RunningCheck, CheckResult> {
-        let running = check?.spawn()?;
-        // Best effort: an unrecorded command still runs under this driver.
-        let _ = self.record(running.id());
-        Ok(running)
+        self.ticket.launching();
+        // Quitting: the next command of the gate does not start.
+        let running = if self.ticket.too_late() {
+            Err(CheckResult::default())
+        } else {
+            check.and_then(Check::spawn)
+        };
+        if let Ok(running) = &running {
+            self.ticket.spawned(running.unreaped());
+            // Best effort: an unrecorded command still runs under this driver.
+            let _ = self.record(running.id());
+        }
+        self.ticket.waiting();
+        running
     }
 
     fn finish(&self, running: Result<RunningCheck, CheckResult>, timeout_secs: u64) -> CheckResult {
@@ -192,16 +217,22 @@ impl Orchestrator {
         }
         let folder = self.folder_hold(run_id, task_id);
         let gated = Gated::of(task, cwd);
+        let Some(ticket) = quit::enter(self.store.data_dir()) else {
+            return Ok(());
+        };
         let note = Note {
             store: Store::new(self.store.data_dir()),
             run_id: run_id.to_owned(),
             task_id: task_id.to_owned(),
             dispatch: gated.dispatch.clone(),
             index,
+            ticket,
         };
         // Policy, hooks and the sandbox are asked on this thread, before anything starts.
-        let prepare =
-            |command: &[String]| Check::prepare(self.store.data_dir(), command, &gated.cwd);
+        let end = note.ticket.end_flag();
+        let prepare = |command: &[String]| {
+            Check::prepare(self.store.data_dir(), command, &gated.cwd, Arc::clone(&end))
+        };
         let mut plan = match task.gates.get(index) {
             Some(GateSpec::Tests { command }) => Plan::Tests {
                 command: command.clone(),
@@ -233,14 +264,17 @@ impl Orchestrator {
             (run_id.to_owned(), task_id.to_owned()),
         );
         let tx = self.tx.clone();
+        note.ticket.waiting();
         thread::spawn(move || {
             let judged = run_plan(&note, plan, started, gated.timeout_secs);
+            note.ticket.reporting();
             drop((lock, folder));
             let _ = tx.send(Report::Gate(GateDone {
                 run_id: note.run_id,
                 task_id: note.task_id,
                 gated,
                 judged,
+                ticket: note.ticket,
             }));
         });
         Ok(())
@@ -278,6 +312,12 @@ impl Orchestrator {
     ) -> Result<Option<Continuation>, OrchestrationError> {
         self.live.remove(&live_key(&done.run_id, &done.task_id));
         let (run_id, task_id) = (done.run_id.as_str(), done.task_id.as_str());
+        // Cut off by a quit: not judged. The recorded command makes a resume run it again. So
+        // does a gate that did not pass while Lumen is being stopped, whoever stopped it.
+        let stopping = quit::closed(self.store.data_dir());
+        if done.ticket.ended() || (stopping && !done.judged.passed()) {
+            return Ok(None);
+        }
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             let Some(task) = run.task_mut(task_id) else {
@@ -408,7 +448,12 @@ fn prove(note: &Note, mut judged: Judgement, baseline: Baseline, timeout_secs: u
             &baseline.tests,
         );
         if ready.is_ok() {
-            let check = Check::prepare(&baseline.data_dir, &baseline.command, &baseline.folder);
+            let check = Check::prepare(
+                &baseline.data_dir,
+                &baseline.command,
+                &baseline.folder,
+                note.ticket.end_flag(),
+            );
             let before = note.finish(note.start(check), timeout_secs);
             if before.passed && !before.unstarted {
                 *proves_nothing = true;

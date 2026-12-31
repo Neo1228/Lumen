@@ -54,11 +54,17 @@ impl Orchestrator {
         if self.locks.contains_key(run_id) {
             return Ok(true);
         }
+        // Quitting: nothing more is driven, and the run waits for a resume.
+        if quit::closed(self.store.data_dir()) {
+            self.store.mark_left(run_id);
+            return Ok(false);
+        }
         self.check_run_trust(run_id)?;
         let Some(lock) = self.store.lock_driver(run_id, DRIVER_WAIT)? else {
             return Ok(false);
         };
         self.store.with_lock(|store| store.upgrade(run_id))?;
+        self.store.take_quit_mark(run_id)?;
         self.locks.insert(run_id.to_owned(), lock);
         self.end_leftovers(run_id)?;
         Ok(true)

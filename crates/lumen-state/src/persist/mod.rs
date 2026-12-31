@@ -533,6 +533,8 @@ impl Drop for State {
     /// A normal exit disconnects a live debug session and writes what the debounce was still
     /// holding back.
     fn drop(&mut self) {
+        // First, so that the agents leave while the rest is written.
+        self.orchestration_quit();
         self.interrupt_turn_for_exit();
         self.stop_dap_and_wait();
         self.flush_saves();
@@ -546,6 +548,7 @@ impl Drop for State {
             self.save_draft();
         }
         self.remove_spill_dir();
+        self.orchestration_quit_done();
     }
 }
 

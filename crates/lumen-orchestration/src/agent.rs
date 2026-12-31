@@ -144,6 +144,8 @@ pub(crate) struct Launched {
     stderr: JoinHandle<String>,
     /// When it last wrote anything, in Unix seconds.
     heard: Arc<AtomicU64>,
+    /// Its number for as long as it is not reaped, for a quit whose patience ran out.
+    unreaped: lumen_common::proc::Unreaped,
     /// Ends the process and what it started when the driver dies.
     #[cfg(windows)]
     _job: Option<lumen_common::proc::Containment>,
@@ -155,6 +157,9 @@ impl Launched {
         command.stdin(Stdio::null());
         command.stdout(Stdio::piped());
         command.stderr(Stdio::piped());
+        // Not the console's Ctrl+C (Windows): the engine ends what it starts, and an agent
+        // that died beside it would look as if it had failed.
+        lumen_common::proc::keep_from_console_interrupt(&mut command);
         // Own process group: a timeout takes down the agent's descendants too, which otherwise
         // keep the output pipes open and block the reader threads forever.
         let mut child = lumen_common::proc::spawn_group(&mut command)?;
@@ -165,6 +170,7 @@ impl Launched {
         let heard = Arc::new(AtomicU64::new(0));
         let (out, err) = (Arc::clone(&heard), Arc::clone(&heard));
         Ok(Self {
+            unreaped: lumen_common::proc::Unreaped::of(&child),
             child,
             stdout: thread::spawn(move || capture(stdout_pipe, &out)),
             stderr: thread::spawn(move || capture(stderr_pipe, &err)),
@@ -184,6 +190,11 @@ impl Launched {
         self.child.id()
     }
 
+    /// What tells whether the process id still is this process's.
+    pub(crate) fn unreaped(&self) -> lumen_common::proc::Unreaped {
+        self.unreaped.clone()
+    }
+
     /// Wait for the end, ending the tree at the `timeout`, not counting the time it waits for
     /// a person, or once `watch` says to stop.
     pub(crate) fn wait(
@@ -192,13 +203,15 @@ impl Launched {
         mut watch: impl FnMut() -> Watch,
     ) -> AgentOutput {
         let child = &mut self.child;
+        // Every look at the child goes through this: see `Unreaped`.
+        let unreaped = self.unreaped;
         let started = Instant::now();
         let mut timed_out = false;
         let mut killed = false;
         let mut asked = started;
         let mut waited = Duration::ZERO;
         let code = loop {
-            match child.try_wait() {
+            match unreaped.try_wait(child) {
                 Ok(Some(status)) => break status.code(),
                 Ok(None) => {}
                 Err(_) => break None,
@@ -217,7 +230,12 @@ impl Launched {
                 asked = Instant::now();
             }
             if killed {
-                lumen_common::proc::end_child(child, lumen_common::proc::TERM_GRACE);
+                let grace = lumen_common::proc::TERM_GRACE;
+                lumen_common::proc::end_child_asking(child, grace, &mut |child| {
+                    unreaped.running(child)
+                });
+                // The wait may block; from here on nobody else signals the number.
+                unreaped.release();
                 let _ = child.wait();
                 break None;
             }

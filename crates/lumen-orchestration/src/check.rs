@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use lumen_common::sandbox::{self, Level, Policy};
@@ -40,9 +41,9 @@ pub(crate) fn command_line(command: &[String]) -> String {
 
 /// What judges a command in `cwd`, as for the calls of an agent there: the policy, the trusted
 /// gates of the folder and of the repository it is a worktree of, and the plugins.
-fn pipeline(data_dir: &Path, cwd: &Path) -> Pipeline {
+fn pipeline(data_dir: &Path, cwd: &Path, cancel: Arc<AtomicBool>) -> Pipeline {
     let gates = Arc::new(GateSet::load(data_dir, cwd, &[]));
-    Pipeline::new(gates, "lumen", Arc::default()).without_stop_checks()
+    Pipeline::new(gates, "lumen", cancel).without_stop_checks()
 }
 
 /// The process for `program args` in `cwd`, behind the sandbox when a level is chosen.
@@ -120,17 +121,19 @@ pub(crate) struct Check {
 }
 
 impl Check {
-    /// Ask the policy and the hooks about `command` (argv, no shell) in `cwd`.
+    /// Ask the policy and the hooks about `command` (argv, no shell) in `cwd`. `cancel` ends a
+    /// hook that runs, also one that runs after the command.
     pub(crate) fn prepare(
         data_dir: &Path,
         command: &[String],
         cwd: &Path,
+        cancel: Arc<AtomicBool>,
     ) -> Result<Self, CheckResult> {
         let Some((program, args)) = command.split_first() else {
             return Err(CheckResult::refused("empty gate command".to_owned()));
         };
         let line = command_line(command);
-        let pipeline = pipeline(data_dir, cwd);
+        let pipeline = pipeline(data_dir, cwd, cancel);
         match pipeline.admit(&call(&serde_json::json!({ "command": line }), cwd)) {
             Verdict::Allow => {}
             Verdict::Deny(reason) => return Err(CheckResult::refused(reason)),
@@ -179,6 +182,10 @@ pub(crate) struct RunningCheck {
 impl RunningCheck {
     pub(crate) fn id(&self) -> u32 {
         self.launched.id()
+    }
+
+    pub(crate) fn unreaped(&self) -> lumen_common::proc::Unreaped {
+        self.launched.unreaped()
     }
 
     /// Wait for the end and let the hooks see what it printed.

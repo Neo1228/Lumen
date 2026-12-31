@@ -36,6 +36,7 @@ fn an_exit_after_done_does_not_overrule_the_report() {
     orch.mark_done(&run_id, "a", false, Some("no"))
         .expect("done");
     orch.handle_finished(&Finished {
+        ticket: None,
         run_id: run_id.clone(),
         dispatch_id: "d-1".to_owned(),
         task_id: "a".to_owned(),
@@ -86,6 +87,7 @@ fn a_result_that_meets_a_locked_store_is_applied_on_the_next_step() {
         .expect("append");
     orch.tx
         .send(Report::Agent(Finished {
+            ticket: None,
             run_id: run_id.clone(),
             dispatch_id: "d-1".to_owned(),
             task_id: "a".to_owned(),

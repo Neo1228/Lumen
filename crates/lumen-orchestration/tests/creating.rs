@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use lumen_common::testutil::{TestDir, git, init_repo};
 use lumen_orchestration::model::{AgentConfig, OrchestrationConfig, TaskSpec, TaskState};
-use lumen_orchestration::{Orchestrator, PLANNING_CANCELLED};
+use lumen_orchestration::{Orchestrator, PLANNING_CANCELLED, quit};
 use lumen_workspace::folder_review;
 
 /// A repository whose checkout waits some seconds in a filter.
@@ -133,6 +133,39 @@ fn a_cancel_stops_the_checkout_and_leaves_nothing() {
     }
     let listed = lumen_workspace::worktree_scan::list(&repo).expect("list");
     assert_eq!(listed.len(), 1, "{listed:?}");
+}
+
+#[test]
+fn a_quit_stops_the_checkout_and_a_resume_makes_one_worktree() {
+    let dir = TestDir::new("quit-checkout");
+    let repo = slow_repo(&dir);
+    let data = dir.join("data");
+    let (mut orch, id) = started(&dir, &repo);
+    orch.tick(&id).expect("tick");
+    assert!(!orch.idle(&id), "the checkout is under way");
+    assert_eq!(quit::running(&data), 0, "a checkout is no agent at work");
+
+    quit::begin(&data).wait();
+    // What git had made is taken back, on the thread that ran it.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !orch.idle(&id) {
+        assert!(Instant::now() < deadline, "the checkout went on");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let listed = lumen_workspace::worktree_scan::list(&repo).expect("list");
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    drop(orch);
+
+    // The next start: the task was not failed for it, and gets the one worktree.
+    quit::reopen(&data);
+    let mut orch = Orchestrator::open(&data);
+    let task = orch.store().load_run(&id).expect("run").tasks[0].clone();
+    assert_eq!((task.state, task.attempts), (TaskState::Ready, 0));
+    assert_eq!(task.infra_failures, 0, "{:?}", task.error);
+    let run = orch.drive(&id, 120, 50, false).expect("drive");
+    assert_eq!(run.tasks[0].state, TaskState::Passed, "{:?}", run.tasks[0]);
+    let listed = lumen_workspace::worktree_scan::list(&repo).expect("list");
+    assert!(listed.len() <= 2, "a second worktree was made: {listed:?}");
 }
 
 #[test]

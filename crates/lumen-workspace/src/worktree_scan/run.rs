@@ -152,15 +152,23 @@ pub(super) fn all_or_nothing(
             let mut left = Vec::new();
             let folder = dest.to_string_lossy().into_owned();
             if !theirs {
+                let registered =
+                    || list(root).is_ok_and(|all| all.iter().any(|entry| entry.path == dest));
                 // Twice: git locks a worktree while it is being made.
-                let _ = run(root, &["worktree", "remove", "-f", "-f", &folder]);
+                let remove = ["worktree", "remove", "-f", "-f", folder.as_str()];
+                let _ = run(root, &remove);
                 let _ = fs::remove_dir_all(dest);
+                // Stopped before the folder had its link to the repository, git refuses to
+                // remove what it cannot check. With the folder gone it only forgets it.
+                if registered() {
+                    let _ = run(root, &remove);
+                }
                 if empty_before.is_ok() {
                     let _ = fs::create_dir(dest);
                 } else if dest.exists() {
                     left.push(folder.clone());
                 }
-                if list(root).is_ok_and(|all| all.iter().any(|entry| entry.path == dest)) {
+                if registered() {
                     left.push(format!("git worktree {folder}"));
                 }
             }
@@ -187,6 +195,39 @@ pub(super) fn all_or_nothing(
 mod tests {
     use super::*;
     use lumen_common::testutil::{TestDir, git as run, rerun_with_env};
+    #[test]
+    fn a_worktree_stopped_before_its_folder_was_linked_is_taken_back() {
+        let dir = TestDir::with_prefix("lumen-worktree", "half-made");
+        let repo = dir.join("repo");
+        fs::create_dir_all(&repo).expect("folder");
+        lumen_common::testutil::init_repo(&repo);
+        run(&repo, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        // As git names them.
+        let repo = lumen_common::paths::canonicalize(&repo).expect("repo");
+        let dest = repo.parent().expect("parent").join("dest");
+        // As git leaves it when it is killed early: registered and locked, the folder there
+        // and not yet linked.
+        let half_made = || {
+            let folder = dest.to_string_lossy().into_owned();
+            quiet_git_ok(&repo, &["worktree", "add", "-b", "made", &folder])?;
+            fs::write(repo.join(".git/worktrees/dest/locked"), "initializing").expect("lock");
+            fs::remove_file(dest.join(".git")).expect("link");
+            Err(WorkspaceError::Message("stopped".to_owned()))
+        };
+        let stopped = all_or_nothing(&repo, &dest, "made", quiet_git_ok, half_made);
+        let said = stopped.expect_err("stopped").to_string();
+        assert_eq!(said, "stopped", "something was left");
+        assert!(!dest.exists());
+        let listed = list(&repo).expect("list");
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert!(
+            git_ok(
+                &repo,
+                &["rev-parse", "--verify", "--quiet", "refs/heads/made"]
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn an_ambient_git_dir_does_not_move_the_command_to_another_repository() {

@@ -195,7 +195,7 @@ fn deliver_key<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>, key: Key
     }
 }
 
-fn key_named(name: &str) -> Option<KeyInput> {
+pub(crate) fn key_named(name: &str) -> Option<KeyInput> {
     Some(match name {
         "Backspace" => KeyInput::Backspace,
         "Delete" => KeyInput::Delete,

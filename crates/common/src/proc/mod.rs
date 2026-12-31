@@ -20,8 +20,9 @@ pub use env_policy::{
 };
 pub use git::{LOCATION_ENV, clear_location_env, run_git_bounded};
 pub use identity::{
-    GroupState, ProcessStart, TERM_GRACE, ancestry, end_child, end_group, group_state, live_groups,
-    machine_id, process_start,
+    GroupState, ProcessStart, TERM_GRACE, Unreaped, ancestry, ask_unreaped_group, end_child,
+    end_child_asking, end_group, group_state, leave_by, live_groups, machine_id, out_of_time,
+    process_start,
 };
 #[cfg(windows)]
 pub use job::{Containment, contain};
@@ -260,6 +261,21 @@ pub fn spawn_group(command: &mut Command) -> std::io::Result<Child> {
         command.process_group(0);
     }
     command.spawn()
+}
+
+/// Keep the console's Ctrl+C from `command` (Windows): it leads a console process group of its
+/// own, in which the interrupt is off. Whoever starts it this way ends it itself. Sharing the
+/// interrupt, it would die beside its starter and look as if it had failed. On Unix
+/// [`spawn_group`] already takes a command out of the terminal's foreground group.
+pub fn keep_from_console_interrupt(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        // CREATE_NEW_PROCESS_GROUP
+        command.creation_flags(0x0000_0200);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
 }
 
 /// Kill the child and everything it started: descendants, orphans re-parented to init and

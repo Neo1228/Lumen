@@ -14,6 +14,7 @@ use super::Orchestrator;
 use super::results::{Start, StartProblem, kept_worktree, new_worktree};
 use crate::error::OrchestrationError;
 use crate::model::{Event, Run, Task, TaskState};
+use crate::quit::{self, Ticket};
 use crate::store::Store;
 
 /// What a task that waits for its checkout says.
@@ -44,9 +45,10 @@ impl Creations {
 }
 
 impl Orchestrator {
-    /// The task's worktree once it exists; `None` while a thread makes it. The driver never
-    /// waits for git here. A cancel of the run or the task stops the checkout, which leaves
-    /// nothing behind.
+    /// The task's worktree once it exists; `None` while a thread makes it, and when none is
+    /// started any more because this process quits. The driver never waits for git here. A
+    /// cancel of the run or the task stops the checkout, and so does a quit; a stopped checkout
+    /// leaves nothing behind.
     pub(super) fn worktree_for(
         &mut self,
         run: &Run,
@@ -73,7 +75,10 @@ impl Orchestrator {
         if let Some(start) = kept_worktree(Path::new(&repo), run, task) {
             return Some(Ok(start));
         }
-        match self.spawn_creation(repo, run.clone(), task.clone()) {
+        // Listed, so that a quit ends git instead of leaving it to write a folder nobody
+        // records, beside which a resume would make a second one.
+        let ticket = quit::enter_beside(self.store.data_dir())?;
+        match self.spawn_creation(repo, run.clone(), task.clone(), ticket) {
             Ok(creation) => {
                 self.creations.0.insert(key, creation);
                 None
@@ -87,8 +92,12 @@ impl Orchestrator {
         repo: String,
         run: Run,
         task: Task,
+        ticket: Ticket,
     ) -> Result<Creation, std::io::Error> {
         let (tx, rx) = mpsc::channel();
+        // The thread that runs git ends it: there is no process of its own to list.
+        ticket.waiting();
+        let ticket = Arc::new(ticket);
         let store = self.store.clone();
         let lock = self.locks.get(&run.meta.id).cloned();
         let one_at_a_time = Arc::clone(&self.creations.1);
@@ -100,22 +109,37 @@ impl Orchestrator {
                 let (run_id, task_id) = (run.meta.id.clone(), task.id.clone());
                 let watched = store.clone();
                 let adding = one_at_a_time.lock().unwrap_or_else(PoisonError::into_inner);
+                // Quitting while it waited for its turn: nothing was made, nothing is said.
+                if ticket.stops() {
+                    return;
+                }
+                let asked = Arc::clone(&ticket);
                 let made = worktree_scan::cancellable(
-                    move || watched.cancel_requested(&run_id, &task_id),
+                    move || asked.stops() || watched.cancel_requested(&run_id, &task_id),
                     || new_worktree(Path::new(&repo), &run, &task),
                 );
                 drop(adding);
+                // Cut off by the quit: what git had made is taken back, and that is no failure
+                // of the task.
+                if made.is_err() && ticket.ended() {
+                    return;
+                }
                 let problem = match made {
                     Ok(start) => {
-                        let (data, dir) = (store.data_dir(), Path::new(&start.dir));
-                        // The task starts once they know; what they report is in their own log.
-                        let _ = standalone::worktree_created(
-                            data,
-                            Path::new(&repo),
-                            dir,
-                            &start.branch,
-                        );
-                        record(&store, &run.meta.id, &task.id, &start)
+                        let recorded = record(&store, &run.meta.id, &task.id, &start);
+                        // Nothing is left that a quit has to wait for or end.
+                        let quits = ticket.stops();
+                        drop(ticket);
+                        if !quits {
+                            // The task starts once they know; what they report is in their log.
+                            let _ = standalone::worktree_created(
+                                store.data_dir(),
+                                Path::new(&repo),
+                                &start.dir,
+                                &start.branch,
+                            );
+                        }
+                        recorded
                             .err()
                             .map(|error| StartProblem::Other(error.to_string()))
                     }
