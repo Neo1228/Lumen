@@ -144,6 +144,7 @@ impl Unreaped {
 
     /// Kill the child's tree if the child is not reaped yet; whether it was not. Its owner
     /// cannot reap it meanwhile.
+    #[must_use]
     pub fn kill_tree(&self) -> bool {
         let held = self.held();
         let Some(pid) = *held else {

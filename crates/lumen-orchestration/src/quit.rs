@@ -304,9 +304,14 @@ pub struct Quit {
 
 impl Quit {
     /// Wait until everything is gone: at most [`QUIT_LIMIT`], and no time when nothing ran.
-    /// Returns how many processes and provider turns the quit had to end itself, because
-    /// nothing had ended them when their time was over.
-    pub fn wait(self) -> usize {
+    pub fn wait(self) {
+        let _ = self.late();
+    }
+
+    /// [`Quit::wait`], and how many processes and provider turns the quit had to end itself,
+    /// because nothing had ended them when their time was over.
+    #[must_use]
+    pub fn late(self) -> usize {
         // A thread that panicked has ended all it will.
         self.thread
             .and_then(|thread| thread.join().ok())

@@ -584,7 +584,7 @@ fn an_agent_that_ignores_the_request_is_killed_after_the_grace() {
     wait_for("the agent", || fixture.pids().len() == 2);
 
     let before = Instant::now();
-    let late = quit::begin(&fixture.data).wait();
+    let late = quit::begin(&fixture.data).late();
     assert!(before.elapsed() >= QUIT_GRACE, "asked before it is killed");
     // The thread that waits for the agent kills it when the grace is over. Had it gone on
     // waiting for the agent to leave, the quit would have had to do it, a second later.
