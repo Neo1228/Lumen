@@ -1,0 +1,201 @@
+name: tests
+
+# The test suite on one system: compile once, run the binaries in slices.
+#
+# `build` picks the crates whose inputs changed since they last passed (scripts/ci/test_plan.py),
+# compiles their tests and hands one archive to the slices, which need no compiler. `record`
+# notes the crates that passed. So a fix pushed after a failed run tests what failed and what
+# the fix touches, and "Re-run failed jobs" repeats one slice without compiling.
+on:
+  workflow_call:
+    inputs:
+      system:
+        description: linux, windows or macos
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+      slices:
+        description: JSON list of the slice numbers, from 1
+        type: string
+        required: true
+      profile:
+        description: The nextest profile
+        type: string
+        default: ci
+      filter:
+        description: The nextest filter
+        type: string
+        default: all()
+      fresh:
+        description: Test every crate, whatever has passed before
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # No debuginfo in CI: faster compile and link, smaller caches. Panic messages
+  # keep file:line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: -D warnings
+  # Cargo sets it from .cargo/config.toml; the slices run without cargo.
+  LC_ALL: en_US.UTF-8
+  LUMEN_FONTS: bundled
+  SYSTEM_PACKAGES: >-
+    libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+    libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    outputs:
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+      # Fixtures and golden files are compared byte for byte.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+      - name: What passed before
+        if: ${{ !inputs.fresh }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-ledger.txt
+          key: test-ledger-${{ inputs.system }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-ledger-${{ inputs.system }}-
+      - name: What has to run
+        id: plan
+        run: python3 scripts/ci/test_plan.py plan --ledger test-ledger.txt --os "${{ inputs.system }}-$ImageOS" --out plan.json
+      - name: Linux system packages
+        if: steps.plan.outputs.any == 'true' && inputs.system == 'linux'
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $SYSTEM_PACKAGES
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.plan.outputs.any == 'true'
+        with:
+          shared-key: ${{ inputs.system == 'windows' && 'windows-test' || format('{0}-nextest', inputs.system) }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        if: steps.plan.outputs.any == 'true'
+        with:
+          tool: cargo-nextest@0.9.154
+      - name: Compile the tests
+        if: steps.plan.outputs.any == 'true'
+        env:
+          PACKAGES: ${{ steps.plan.outputs.packages }}
+          FILTER: ${{ inputs.filter }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest archive --locked $PACKAGES --archive-file tests.tar.zst
+          cargo nextest list --archive-file tests.tar.zst --workspace-remap . -E "$FILTER" --message-format json |
+            python3 scripts/ci/test_plan.py count --plan plan.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.any == 'true'
+        with:
+          name: tests-${{ inputs.system }}
+          path: tests.tar.zst
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.any == 'true'
+        with:
+          name: plan-${{ inputs.system }}
+          path: plan.json
+          retention-days: 3
+          overwrite: true
+
+  run:
+    name: run (${{ matrix.slice }}/${{ strategy.job-total }})
+    needs: build
+    if: needs.build.outputs.any == 'true'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: ${{ fromJSON(inputs.slices) }}
+    steps:
+      - run: git config --global core.autocrlf false
+      # TEMP defaults to C:, which is 2-6x slower than D: for many small files
+      # (https://superci.dev/blog/github-actions-windows-runners, 2026-12). The
+      # tests write their scratch repositories there. The workspace and target
+      # directory are on D: already.
+      - name: Temporary files on D
+        if: inputs.system == 'windows'
+        run: |
+          echo "TEMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+          echo "TMP=$(cygpath -w "$RUNNER_TEMP")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux system packages
+        if: inputs.system == 'linux'
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends $SYSTEM_PACKAGES
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-nextest@0.9.154
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests-${{ inputs.system }}
+      # The archive unpacks into ./target, where the paths compiled into the tests point.
+      # The guard fails the slice when a test writes into HOME or starts an installed tool; it
+      # knows no Windows.
+      - name: Tests
+        env:
+          FILTER: ${{ inputs.filter }}
+          RUNNER_PREFIX: ${{ inputs.system == 'windows' && 'cargo nextest run' || 'scripts/ci/host_guard.sh' }}
+        run: |
+          # shellcheck disable=SC2086
+          $RUNNER_PREFIX --archive-file tests.tar.zst --extract-to . --extract-overwrite \
+            --workspace-remap . --profile ${{ inputs.profile }} --no-fail-fast --no-tests pass \
+            --partition slice:${{ matrix.slice }}/${{ strategy.job-total }} -E "$FILTER"
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-${{ inputs.system }}-${{ matrix.slice }}
+          path: target/nextest/${{ inputs.profile }}/junit.xml
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  record:
+    needs: [build, run]
+    if: ${{ !cancelled() && needs.build.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-ledger.txt
+          key: test-ledger-${{ inputs.system }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-ledger-${{ inputs.system }}-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{plan-${{ inputs.system }},junit-${{ inputs.system }}-*}"
+          path: reports
+      - run: >-
+          python3 scripts/ci/test_plan.py record --plan reports/plan-${{ inputs.system }}/plan.json
+          --reports reports --ledger test-ledger.txt
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ hashFiles('test-ledger.txt') != '' }}
+        with:
+          path: test-ledger.txt
+          key: test-ledger-${{ inputs.system }}-${{ github.run_id }}-${{ github.run_attempt }}
