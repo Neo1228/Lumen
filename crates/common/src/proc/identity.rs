@@ -382,8 +382,9 @@ pub fn end_group(pgid: u32, leader_start: Option<&ProcessStart>, grace: Duration
     group_state(pgid, leader_start)
 }
 
-/// End the recorded group at once, and what its leader started in other groups.
-pub(super) fn end_tree(group: u32, leader_start: Option<&ProcessStart>) {
+/// End the recorded group at once, and what its leader started in other groups. As
+/// [`end_group`], it leaves alone a group that cannot be told from another one.
+pub fn end_tree(group: u32, leader_start: Option<&ProcessStart>) {
     #[cfg(unix)]
     let strays = if group_state(group, leader_start) == GroupState::Running {
         strays_of(group)

@@ -1,5 +1,6 @@
 //! Starting the process of a recorded dispatch, and handing it to the thread that waits.
 
+use lumen_common::proc::ProcessStart;
 use lumen_common::proc::turn_env::TurnEnv;
 
 use std::sync::atomic::AtomicU64;
@@ -47,8 +48,12 @@ impl Orchestrator {
     }
 
     /// Note which process runs the dispatch, before anything waits for it.
-    fn record_process(&self, request: &SpawnRequest, pid: u32) -> Result<(), OrchestrationError> {
-        let started = lumen_common::proc::process_start(pid);
+    fn record_process(
+        &self,
+        request: &SpawnRequest,
+        pid: u32,
+        started: Option<ProcessStart>,
+    ) -> Result<(), OrchestrationError> {
         self.store.with_lock(|store| {
             let mut run = store.load_run(&request.run_id)?;
             let task = run
@@ -235,9 +240,10 @@ impl Orchestrator {
                         return Ok(());
                     }
                 };
-                ticket.spawned(launched.id());
+                let started = lumen_common::proc::process_start(launched.id());
+                ticket.spawned(launched.id(), started.clone());
                 self.step(DispatchStep::Spawned);
-                if let Err(err) = self.record_process(&request, launched.id()) {
+                if let Err(err) = self.record_process(&request, launched.id(), started) {
                     // Unrecorded, it could not be ended after a crash.
                     ticket.waiting();
                     let _ = launched.wait(None, || Watch::Stop);

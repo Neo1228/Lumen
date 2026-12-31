@@ -3,6 +3,8 @@
 
 use std::collections::VecDeque;
 
+use lumen_common::proc::ProcessStart;
+
 use super::*;
 use crate::check::{Check, CheckResult, RunningCheck};
 
@@ -110,12 +112,10 @@ struct Note {
 impl Note {
     /// Record the process of the running command, so that it can be ended and the gate seen as
     /// cut off if this driver dies. `pid` 0: a command is about to start.
-    fn record(&self, pid: u32) -> Result<(), OrchestrationError> {
+    fn record(&self, pid: u32, started: Option<ProcessStart>) -> Result<(), OrchestrationError> {
         let gate_run = GateRun {
             pid,
-            pid_started: (pid != 0)
-                .then(|| lumen_common::proc::process_start(pid))
-                .flatten(),
+            pid_started: started,
             host: lumen_common::proc::machine_id().to_owned(),
         };
         self.store.with_lock(|store| {
@@ -155,9 +155,10 @@ impl Note {
             check.and_then(Check::spawn)
         };
         if let Ok(running) = &running {
-            self.ticket.spawned(running.id());
+            let started = lumen_common::proc::process_start(running.id());
+            self.ticket.spawned(running.id(), started.clone());
             // Best effort: an unrecorded command still runs under this driver.
-            let _ = self.record(running.id());
+            let _ = self.record(running.id(), started);
         }
         self.ticket.waiting();
         running
@@ -239,7 +240,7 @@ impl Orchestrator {
             },
             _ => return Ok(()),
         };
-        note.record(0)?;
+        note.record(0, None)?;
         // The first command starts here; the thread waits for it and starts the rest.
         let started = match &mut plan {
             Plan::Tests { checks, .. } => checks.pop_front().map(|check| note.start(check)),

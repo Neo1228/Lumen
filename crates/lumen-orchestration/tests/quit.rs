@@ -182,12 +182,15 @@ fn a_quit_ends_the_agent_and_its_children_and_a_resume_uses_no_attempt() {
     wait_until_gone(&pids);
     assert!(fixture.store().quit_marked(&fixture.run));
     // The driver that goes on ticking while the app closes changes nothing and starts nothing.
-    orch.tick(&fixture.run).expect("tick");
+    // On a busy machine the thread that waited may report after the quit gave up on it.
+    wait_for("the end of the agent to be collected", || {
+        orch.tick(&fixture.run).expect("tick");
+        quit::running(&fixture.data) == 0
+    });
     let task = fixture.load().tasks[0].clone();
     assert_eq!(task.state, TaskState::Running);
     assert_eq!(task.dispatches.len(), 1);
     assert_eq!(task.dispatches[0].status, DispatchStatus::Running);
-    assert_eq!(quit::running(&fixture.data), 0);
     drop(orch);
 
     fixture.resume();
