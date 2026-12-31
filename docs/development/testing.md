@@ -76,6 +76,14 @@ A test build takes nothing from the machine it runs on (`crates/common/src/host.
 
 `scripts/ci/host_guard.sh [nextest arguments]` runs the suite with an empty `HOME` and logging stand-ins first on `PATH`, and fails on any call or write. `scripts/check.sh`, the Linux CI slices and the macOS slices in `extended.yml` run through it.
 
+It also fails on what the run leaves behind, naming the test: a process still running (it then ends it), an entry in the test's temporary folder, a git command that writes to this checkout, or a changed file of this worktree. Each test process gets a temporary folder of its own, through a nextest target runner. `scripts/ci/host_guard.sh --strays` only reports orphaned processes of this checkout's test runs. Both need macOS or Linux.
+
+So that nothing is left:
+
+- Make temporary folders with `testutil::TestDir` (or `temp_dir`, `short_temp_dir`) and keep the guard in a variable for as long as the folder is used.
+- A stand-in program that waits uses `testutil::sh_wait_until`, which gives up when its folder is gone or after twice `CEILING`.
+- A fixture that starts agents or servers ends them when it drops.
+
 Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts/real-tools.sh` sets it.
 
 ## Deterministic golden and contract tests
@@ -83,7 +91,7 @@ Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts
 | Target | Location | Method |
 | --- | --- | --- |
 | Store schema | `crates/lumen-state/src/tests/persist_golden.rs` | Pins `sessions.json` bytes |
-| UI guards | `scripts/ci/ui_guards.sh` | One command for scene fixture repo pollution, stray browser processes, forbidden names/links, empty root fit allow-list/new allow entries, baseline format, fit + alignment + narrow-layout + settings + token ratchet tests; `--static` runs checks only (CI clippy job) |
+| UI guards | `scripts/ci/ui_guards.sh` | One command for scene fixture repo pollution, orphaned test processes of this checkout, forbidden names/links, empty root fit allow-list/new allow entries, baseline format, fit + alignment + narrow-layout + settings + token ratchet tests; `--static` runs checks only (CI clippy job) |
 | Pixel regression | `scripts/regression_gate.sh` | Every scene at 2x PNG hashes plus normalized tree hashes for the 5 live-PTY or data-size scenes; verified locally, no CI job |
 | Scene determinism | `apps/lumen/src/view/tests/determinism.rs` | Renders every scene twice in process (undisturbed; every background job started late with uneven ticks), in 16 shards, and requires identical painted primitives and element tree |
 | Vim behaviour | `crates/lumen-editor/src/vim/tests/corpus.rs` | Text and cursor must match a 5,533-case corpus recorded from Vim 9.1 |

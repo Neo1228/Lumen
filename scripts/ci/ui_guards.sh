@@ -35,10 +35,11 @@ if git status --porcelain --untracked-files=all | grep -E '(^|/)scene-[^/]+/?$' 
   fail "untracked scene directory in git status"
 fi
 
-step "stray browser/test processes"
-if pgrep -f 'remote-debugging-port|lumen-edge|fake-browser' >/dev/null; then
-  fail "stray browser/test process still running"
-fi
+# Only orphans of this checkout's own test runs: other people's live tests run beside this one.
+step "orphaned test processes of this checkout"
+case "$(uname -s)" in
+  Linux | Darwin) scripts/ci/host_guard.sh --strays || fail "orphaned test process still running" ;;
+esac
 
 step "disk hygiene (Chrome code_sign_clone)"
 if [ "$(uname)" = Darwin ] && [ -d /private/var/folders ]; then
@@ -106,8 +107,12 @@ if [ "$MODE" = default ]; then
   step "fit, alignment, narrow layout, geometry and settings tests"
   # token_guard: colour/radius/type/icon/alpha/button literals may only fall (token_ratchet.txt);
   # strict mode also fails when a count fell without the baseline being lowered.
-  TOKEN_RATCHET_STRICT=1 cargo nextest run ${FLAGS[@]+"${FLAGS[@]}"} --workspace --no-fail-fast -E \
-    '(test(fit_) | test(align_tests) | test(narrow_windows_keep) | test(huge_file_tree_audit) | test(settings_panes) | test(migrated_view_modules) | test(shared_controls_keep_four_sided)| test(weighted_fit_never_exceeds) | test(token_guard))'
+  # Through the host guard, which fails on whatever this run leaves behind; it knows no Windows.
+  RUN=(cargo nextest run)
+  case "$(uname -s)" in Linux | Darwin) RUN=(scripts/ci/host_guard.sh) ;; esac
+  TOKEN_RATCHET_STRICT=1 "${RUN[@]}" ${FLAGS[@]+"${FLAGS[@]}"} --workspace --no-fail-fast -E \
+    '(test(fit_) | test(align_tests) | test(narrow_windows_keep) | test(huge_file_tree_audit) | test(settings_panes) | test(migrated_view_modules) | test(shared_controls_keep_four_sided)| test(weighted_fit_never_exceeds) | test(token_guard))' ||
+    fail "tests failed or left something behind"
 fi
 
 if [ "$FAIL" -ne 0 ]; then
