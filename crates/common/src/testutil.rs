@@ -6,6 +6,7 @@
 
 pub mod http;
 
+use std::io::Write as _;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -82,16 +83,20 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 /// the repository so that code under test, which runs its own `git`, sees them too.
 pub fn init_repo(dir: &Path) {
     git(dir, &["init", "-q", "-b", "main"]);
-    for (key, value) in [
-        ("user.name", "Test"),
-        ("user.email", "test@lumen.invalid"),
-        ("commit.gpgsign", "false"),
-        ("tag.gpgsign", "false"),
-        ("core.autocrlf", "false"),
-        ("core.fsmonitor", "false"),
-    ] {
-        git(dir, &["config", key, value]);
-    }
+    // Appended to the file rather than set with one `git config` process per key: tests make
+    // hundreds of repositories, and starting a process is slow on Windows.
+    let config = dir.join(".git").join("config");
+    let appended = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&config)
+        .and_then(|mut file| {
+            file.write_all(
+                b"[user]\n\tname = Test\n\temail = test@lumen.invalid\n\
+                  [commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n\
+                  [core]\n\tautocrlf = false\n\tfsmonitor = false\n",
+            )
+        });
+    assert!(appended.is_ok(), "{}: {appended:?}", config.display());
 }
 
 /// Whether `pid` names a live process (`kill -0`; zombies count as alive).
