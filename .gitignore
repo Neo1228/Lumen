@@ -48,3 +48,4 @@ tools/alloc-probe/Cargo.lock
 .idea/
 .openidea/
 .vscode/
+__pycache__/
