@@ -229,7 +229,7 @@ fn anchor_y(children: &[El], mut y: f32, key: &str) -> Option<f32> {
 
 fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: (f32, f32)) -> El {
     let pane = state.settings_ui().pane();
-    let (mut page, outer_w) = page_column(state, main_w, height);
+    let (mut page, outer_w) = page_column(main_w, height);
     // settings-page-renderer.tsx:309 `mx-auto max-w-[784px] px-8`: border-box, so 720px of content;
     // `pt-6`. A group card adds its 1px border and `px-5` (SettingsGroup.tsx:11,84) on each side.
     // Every pane, Plugins included, keeps the one settings column.

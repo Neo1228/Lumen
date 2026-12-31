@@ -206,15 +206,13 @@ pub(in crate::view) fn text_line_height(font: f32, box_h: f32) -> f32 {
         .max(lo.min(box_h))
 }
 
-/// Label sized from the face it is painted with. `measure_bold` is kept for call-site
-/// compatibility; the width always follows `weight`.
+/// Label sized from the face it is painted with: the width follows `weight`.
 pub(in crate::view) fn sized_label(
     text: impl Into<String>,
     size: f32,
     color: Color,
     h: f32,
     weight: lumen_framework::FontWeight,
-    _measure_bold: bool,
 ) -> El {
     let text = text.into();
     let width = text_width_px_weight(&text, size, weight) + 1.0;

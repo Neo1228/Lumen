@@ -38,7 +38,6 @@ pub(super) fn item(state: &State, chat_w: f32, starters: &[Starter]) -> (f32, El
             fg_text(),
             TITLE_H,
             FontWeight::Medium,
-            false,
         ))
         .child(blank(12.0));
     for starter in starters.iter().copied() {
