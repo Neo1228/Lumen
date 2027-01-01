@@ -92,6 +92,12 @@ fn identity(path: &Path) -> Option<(u64, u64, u64, i64)> {
 /// the reason said, when there is none: commands then start with the terminal.
 #[expect(clippy::print_stderr, reason = "the driver has no log of its own here")]
 fn private_copy(driver: &Driver) -> Option<PathBuf> {
+    // A test build writes nothing into the home folder it was given in place of the real one;
+    // a test of the copy names a home of its own.
+    #[cfg(any(test, feature = "test-support"))]
+    if crate::proc::home_dir().is_some_and(|home| is_stand_in_home(&home)) {
+        return Some(driver.exe.clone());
+    }
     match try_copy(driver) {
         Ok(copy) => Some(copy),
         Err(err) => {
@@ -99,6 +105,12 @@ fn private_copy(driver: &Driver) -> Option<PathBuf> {
             None
         }
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn is_stand_in_home(home: &Path) -> bool {
+    home.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("lumen-test-home-"))
 }
 
 fn try_copy(driver: &Driver) -> std::io::Result<PathBuf> {
