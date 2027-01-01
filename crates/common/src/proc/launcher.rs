@@ -23,7 +23,6 @@ const FAILED: &str = "lumen: cannot start";
 /// The program that drives, held open since it started: what is hashed is what is copied,
 /// whatever happens to its path afterwards.
 struct Driver {
-    exe: PathBuf,
     image: std::io::Result<File>,
 }
 
@@ -79,7 +78,7 @@ pub(super) fn run(refusal: fn() -> String) -> Option<i32> {
         } else {
             File::open(&exe)
         };
-        let _ = DRIVER.set(Driver { exe, image });
+        let _ = DRIVER.set(Driver { image });
     }
     None
 }
@@ -98,7 +97,9 @@ pub(super) fn path() -> Result<Option<PathBuf>, String> {
     // a test of the copy names a home of its own.
     #[cfg(any(test, feature = "test-support"))]
     if crate::proc::home_dir().is_some_and(|home| is_stand_in_home(&home)) {
-        return Ok(Some(driver.exe.clone()));
+        return std::env::current_exe()
+            .map(Some)
+            .map_err(|err| err.to_string());
     }
     verified(driver).map(Some).map_err(|err| err.to_string())
 }
