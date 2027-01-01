@@ -71,6 +71,9 @@ pub(crate) fn stroke_width(icon: &'static str, width: f32) -> &'static str {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AppIcon {
+    /// The small cut of the Lumen mark, for 12 to 20 px. Not placed anywhere yet.
+    #[cfg_attr(not(test), expect(dead_code, reason = "placements come later"))]
+    LumenMark,
     Inbox,
     Terminal,
     Split,
@@ -191,6 +194,7 @@ static PLAY_OPTICAL_SVG: LazyLock<String> = LazyLock::new(|| {
 
 pub(crate) fn svg(icon: AppIcon) -> &'static str {
     match icon {
+        AppIcon::LumenMark => include_str!("../../../assets/lumen-mark-small.svg"),
         AppIcon::Inbox => include_str!("../../../assets/icons/bell.svg"),
         AppIcon::Terminal => include_str!("../../../assets/icons/terminal.svg"),
         AppIcon::Split => include_str!("../../../assets/icons/split.svg"),
@@ -546,6 +550,14 @@ mod tests {
             assert_eq!(root.attribute("stroke-linecap"), Some("round"), "{icon:?}");
             assert_eq!(root.attribute("stroke-linejoin"), Some("round"), "{icon:?}");
         }
+    }
+
+    /// The mark is filled, so it stays out of `ALL` and its stroke-grid rule.
+    #[test]
+    fn the_lumen_mark_is_a_filled_svg() {
+        let markup = svg(AppIcon::LumenMark);
+        assert_valid_icon_svg("LumenMark", markup);
+        assert!(markup.contains("fill=\"currentColor\""));
     }
 
     #[test]
