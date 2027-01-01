@@ -151,8 +151,9 @@ fn a_rebuilt_pdf_shows_its_new_pages_at_the_same_place() {
 fn the_text_of_svg_files_out_of_sight_is_forgotten_and_read_again() {
     let (mut state, dir) = fresh_state("svg-text");
     let work = dir.join("workspace");
-    // Under 2 MB each, and 36 MB as lines.
-    let many = SVG.replace("<rect", &format!("{}<rect", "\n".repeat(1_500_000)));
+    // 27 MB on disk, and 37 MB as lines with their offsets.
+    let blank = "          \n".repeat(2_500_000);
+    let many = SVG.replace("<rect", &format!("{blank}<rect"));
     fs::write(work.join("a.svg"), &many).expect("a");
     fs::write(work.join("small.svg"), SVG).expect("small");
     let lines = many.lines().count();

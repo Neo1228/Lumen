@@ -141,7 +141,7 @@ pub(crate) fn read_file_job(
         }
     };
     let is_binary = encoding.is_none();
-    let truncated = truncated || long_binary || cut;
+    let truncated = truncated || long_binary || cut || lines.is_cut();
     let image_png = if is_image { Some(bytes) } else { None };
     OpenResult {
         seq,
