@@ -443,6 +443,7 @@ fn stored(repo: &Path) -> String {
 /// removed: git by itself does that. Nothing that is about more than this one file touches it.
 #[test]
 fn what_a_filter_removes_survives_actions_on_everything() {
+    let _folders = ProcessFolders::hold();
     let (repo, data, mut state) = seeded();
     with_secret_filter(&repo.0);
     write(&repo.0, "dir/only.env", "kept\n");
@@ -537,6 +538,7 @@ fn what_a_filter_removes_survives_actions_on_everything() {
 /// shows into the index, or what the index holds into the file.
 #[test]
 fn a_secret_a_filter_removes_never_reaches_the_index() {
+    let _folders = ProcessFolders::hold();
     let (repo, _data, mut state) = seeded();
     with_secret_filter(&repo.0);
     open_panel(&mut state);

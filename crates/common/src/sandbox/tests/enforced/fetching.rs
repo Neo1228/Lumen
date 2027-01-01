@@ -32,15 +32,54 @@ fn sh(folder: &Path, env: &[(&str, &Path)], script: &str) -> (bool, String) {
     for name in ["CARGO_NET_OFFLINE", "CARGO_TARGET_DIR", "RUSTC_WRAPPER"] {
         command.env_remove(name);
     }
+    // Go and Python keep notes in the home folder.
+    let home = folder.ancestors().find(|above| above.join("data").is_dir());
+    command.env("HOME", home.expect("a fixture").join("home"));
+    command.env("RUSTUP_HOME", rustup_home());
     command.envs(env.iter().copied());
     let out = command.output().expect("shell");
     let text = [out.stdout, out.stderr].concat();
     (out.status.success(), String::from_utf8_lossy(&text).into())
 }
 
+fn rustup_home() -> PathBuf {
+    let named = crate::proc::login_env::var_os("RUSTUP_HOME").map(PathBuf::from);
+    let usual = || Some(std::env::home_dir()?.join(".rustup"));
+    named.or_else(usual).unwrap_or_default()
+}
+
 fn installed(name: &str) -> bool {
     let path = crate::proc::login_env::var_os("PATH").unwrap_or_default();
     available() && crate::proc::find_on_path(name, &path).is_some()
+}
+
+/// Like [`fixture`]. On Linux a step has a `/tmp` of its own, where the registry and the home
+/// folder of a test could not be seen; those of a person lie elsewhere.
+fn visible_fixture() -> Fixture {
+    let mut fx = fixture();
+    if cfg!(target_os = "linux") {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let name = format!("lumen-fetch-{}-{next}", std::process::id());
+        fx.root = Path::new("/var/tmp").join(name);
+        fx.workspace = fx.root.join("ws");
+        fx.home = fx.root.join("home");
+        fx.data = fx.root.join("data");
+        for path in [&fx.workspace, &fx.home, &fx.data] {
+            std::fs::create_dir_all(path).expect("folder");
+        }
+    }
+    fx
+}
+
+impl Drop for Fetching {
+    /// Go makes its modules read-only, which keeps a folder from being removed.
+    fn drop(&mut self) {
+        let root = &self.fx.root;
+        let mut command = crate::proc::command("chmod");
+        let _ = command.args(["-R", "u+w"]).arg(root).output();
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 struct Fetching {
@@ -51,7 +90,7 @@ struct Fetching {
 
 impl Fetching {
     fn new(level: Level) -> Self {
-        let fx = fixture();
+        let fx = visible_fixture();
         save_level(&fx.data, level).expect("level");
         let tools = Tools::of(&fx.workspace, &fx.data);
         Self {
@@ -63,19 +102,18 @@ impl Fetching {
 
     /// Fetch for `serves`; also whether it said that it downloads.
     fn fetch(&self, serves: &str) -> (Fetched, bool) {
-        let rustup = crate::proc::login_env::var_os("RUSTUP_HOME");
-        let rustup = rustup.or_else(|| Some(std::env::home_dir()?.join(".rustup").into()));
         let var = |name: &str| {
             let own = self.vars.iter().find(|(key, _)| *key == name);
             own.map(|(_, value)| value.clone()).or_else(|| match name {
                 "PATH" => crate::proc::login_env::var_os("PATH"),
-                "RUSTUP_HOME" => rustup.clone(),
+                "RUSTUP_HOME" => Some(rustup_home().into()),
                 _ => None,
             })
         };
         let places = Places {
             var: &var,
             home: self.fx.home.clone(),
+            allows: &|path| path.starts_with(&self.fx.root),
         };
         let fetch = self.tools.fetch_for(serves.as_ref(), &self.fx.workspace);
         let fetch = fetch.expect("a manifest");
@@ -173,12 +211,10 @@ const CHECK: &str = "export CARGO_TARGET_DIR=\"$TMPDIR/built\"; cargo check --of
 
 impl Fetching {
     fn check(&self) -> (bool, String) {
-        let rustup = crate::proc::login_env::var_os("RUSTUP_HOME").map(PathBuf::from);
-        let rustup = rustup.or_else(|| Some(std::env::home_dir()?.join(".rustup")));
         self.read(&format!(
             "export CARGO_HOME='{}' RUSTUP_HOME='{}'; {CHECK}",
             self.fx.home.join(".cargo").display(),
-            rustup.unwrap_or_default().display()
+            rustup_home().display()
         ))
     }
 }

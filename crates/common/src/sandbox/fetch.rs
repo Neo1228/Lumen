@@ -182,6 +182,8 @@ pub enum Fetched {
 pub(super) struct Places<'a> {
     pub(super) var: &'a dyn Fn(&str) -> Option<OsString>,
     pub(super) home: PathBuf,
+    /// Whether a folder may be used; a test build takes none of the computer's own.
+    pub(super) allows: &'a dyn Fn(&Path) -> bool,
 }
 
 impl Places<'_> {
@@ -231,6 +233,7 @@ impl Tools {
         let places = Places {
             var: &|name| crate::proc::login_env::var_os(name),
             home,
+            allows: &crate::host::allows,
         };
         self.fetch_at(fetch, &places, begins, stop)
     }
@@ -541,7 +544,7 @@ fn go_settings(places: &Places<'_>) -> Vec<(String, String)> {
     };
     let named = places.folder("GOENV");
     let file = named.or_else(|| Some(base?.join("go/env")));
-    let text = file.filter(|file| crate::host::allows(file));
+    let text = file.filter(|file| (places.allows)(file));
     let text = text.and_then(|file| std::fs::read_to_string(file).ok());
     let text = text.unwrap_or_default();
     let pairs = text.lines().filter_map(|line| line.trim().split_once('='));
@@ -556,7 +559,7 @@ fn cache(folder: PathBuf, fetch: &Fetch, places: &Places<'_>) -> Result<PathBuf,
     let real = super::resolved(&folder);
     let holds = |path: &Path| path.starts_with(&real);
     let near = holds(&fetch.workspace) || real.starts_with(&fetch.workspace);
-    if near || holds(&super::resolved(&places.home)) || !crate::host::allows(&real) {
+    if near || holds(&super::resolved(&places.home)) || !(places.allows)(&real) {
         return Err(format!(
             "the package cache {} is no folder of its own",
             folder.display()
