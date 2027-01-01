@@ -25,6 +25,7 @@ mod headless;
 mod host;
 mod input;
 mod options;
+mod pinch;
 mod script_query;
 mod startup_alert;
 mod window;
@@ -52,6 +53,7 @@ pub use lumen_ui::{
     FlashStop, SCROLLBAR_IDLE, SHIMMER_LAYERS, SHIMMER_PERIOD, SKELETON_PERIOD, SPIN_SMOOTH,
     SPINNER_PERIOD, SPINNER_STEPS, SWEEP_LAYERS, Shimmer, Transition, loop_phase, transitions,
 };
+pub use pinch::{PinchHandler, pinch};
 pub use window::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES, wake};
 // `RoundedClip` appears in the public fields of the scene primitives.
 pub use input::{

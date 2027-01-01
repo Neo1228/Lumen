@@ -512,7 +512,7 @@ impl State {
         work: impl FnOnce() -> Vec<Detached> + Send + 'static,
     ) {
         lumen_provider::spill::set_root(&self.host.data_dir.join(SPILL_DIR));
-        let job = Job::spawn(work);
+        let job = Job::spawn(lumen_provider::spill::carrying(work));
         self.chat
             .context
             .detaching

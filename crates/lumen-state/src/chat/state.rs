@@ -58,41 +58,6 @@ impl State {
         open
     }
 
-    /// Resend the user prompt of the failed turn: drops the failed answer, keeps the prompt.
-    pub fn retry_last_turn(&mut self) -> bool {
-        if !self.can_retry_last_turn() {
-            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_retry"));
-            return false;
-        }
-        let index = self.active_index();
-        let Some(session) = self.chats.sessions.get_mut(index) else {
-            return false;
-        };
-        let Some(prompt_at) = session
-            .messages
-            .iter()
-            .rposition(|m| m.role == RoleKind::User)
-        else {
-            return false;
-        };
-        let raw = session.messages[prompt_at].text.clone();
-        let removed = session.messages.split_off(prompt_at);
-        self.transcript_cut(prompt_at);
-        if !self.start_chat(index, raw) {
-            if let Some(session) = self.chats.sessions.get_mut(index) {
-                // Nothing was sent: put the turn back as it was, plus the new error row.
-                let fresh = session
-                    .messages
-                    .split_off(prompt_at.min(session.messages.len()));
-                session.messages.extend(removed);
-                session.messages.extend(fresh);
-            }
-            self.refresh_chat_find(false);
-            return false;
-        }
-        true
-    }
-
     pub(crate) fn push_system(&mut self, text: impl Into<String>) {
         if let Some(session) = self.active_session_mut() {
             session.messages.push(Msg::system(text).at(now_secs()));
