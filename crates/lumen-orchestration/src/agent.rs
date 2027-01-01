@@ -106,7 +106,7 @@ pub(crate) fn launch_agent(
         return Err("no agent program configured".to_owned());
     }
     let program = lumen_common::proc::resolve_program(&config.program);
-    let mut command = lumen_common::proc::command(lumen_common::host::program(program));
+    let mut command = lumen_common::proc::agent_command(lumen_common::host::program(program));
     lumen_common::proc::withhold_lumen_secrets(&mut command);
     let flags =
         lumen_common::admin_policy::current().check_agent_command(&config.program, &config.args)?;

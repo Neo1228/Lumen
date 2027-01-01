@@ -54,7 +54,7 @@ fn prepare(data_dir: &Path, cwd: &Path, program: &str, args: &[String]) -> Resul
     let program = lumen_common::host::program(lumen_common::proc::resolve_program(program));
     let level = sandbox::load_level(data_dir);
     let mut command = if level == Level::Off {
-        let mut command = lumen_common::proc::command(program);
+        let mut command = lumen_common::proc::agent_command(program);
         command.args(args);
         command
     } else {
@@ -63,7 +63,7 @@ fn prepare(data_dir: &Path, cwd: &Path, program: &str, args: &[String]) -> Resul
         let mut policy = Policy::new(cwd, &home, data_dir, &[], level != Level::Offline)?;
         policy.seal(&sandbox::secret_root()?, None);
         let wrapped = sandbox::confine(program.as_os_str(), &args, &policy)?;
-        let mut command = lumen_common::proc::command(wrapped.program);
+        let mut command = lumen_common::proc::agent_command(wrapped.program);
         command.args(wrapped.args).env("TMPDIR", &policy.tmpdir);
         command
     };

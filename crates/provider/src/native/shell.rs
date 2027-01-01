@@ -260,7 +260,10 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
         Err(err) => return ToolOutcome::Error(err),
     };
     let (mut cmd, tmpdir) = if level == Level::Off {
-        (lumen_common::proc::script_command("-c", command), None)
+        (
+            lumen_common::proc::agent_script_command("-c", command),
+            None,
+        )
     } else {
         let shared = match (private(Folder::CommandHome), private(Folder::CommandOutput)) {
             (Ok(home), Ok(output)) => [home, output],
@@ -322,7 +325,7 @@ pub fn run_shell_bounded(
     }
     let root = lumen_common::paths::canonicalize(root)
         .map_err(|err| format!("could not resolve cwd: {err}"))?;
-    let mut cmd = lumen_common::proc::script_command("-c", command);
+    let mut cmd = lumen_common::proc::agent_script_command("-c", command);
     run_command_bounded(
         &mut cmd,
         &root,

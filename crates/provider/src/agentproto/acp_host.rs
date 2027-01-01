@@ -255,7 +255,7 @@ impl Terminals {
         let level = command_sandbox::level();
         // An ACP terminal has no way to ask for the network, so it stays closed when offline.
         let mut cmd = if level == Level::Off {
-            let mut cmd = lumen_common::proc::command(program);
+            let mut cmd = lumen_common::proc::agent_command(program);
             cmd.args(args);
             cmd
         } else {

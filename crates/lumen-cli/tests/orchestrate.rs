@@ -879,6 +879,110 @@ fn a_signal_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
     }
 }
 
+/// What asks for a password on a terminal would be stopped there, and wait for ever: the
+/// command's agents and gate commands have no terminal at all, and are told why.
+#[test]
+fn agents_and_gates_of_a_command_at_a_terminal_have_no_terminal() {
+    use lumen_orchestration::model::TaskState;
+    use std::io::Read as _;
+
+    let dir = TestDir::with_prefix("lumen-cli", "orch-no-terminal");
+    let (data, work) = (dir.join("data"), dir.join("work"));
+    let agent = "if (: </dev/tty) 2>/dev/null; then echo has; else echo none; fi > tty; \
+                 printf %s \"$GIT_TERMINAL_PROMPT\" > git; \
+                 \"$SSH_ASKPASS\" \"me@host's password: \" 2> said; echo $? > answered";
+    let gate = "! (: </dev/tty) 2>/dev/null";
+    let (engine, run) = one_task_run(&data, &work, agent, Some(gate));
+
+    let pair = portable_pty::native_pty_system()
+        .openpty(portable_pty::PtySize::default())
+        .expect("pty");
+    let mut command = at_a_terminal(cli_bin());
+    command.args([
+        "orchestrate",
+        "recover",
+        "--drive",
+        "--run",
+        &run,
+        "--data-dir",
+    ]);
+    command.arg(&data);
+    command.cwd(&work);
+    command.env_remove("SSH_ASKPASS");
+    let mut child = pair.slave.spawn_command(command).expect("CLI");
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader().expect("reader");
+    let drain = std::thread::spawn(move || {
+        let mut shown = Vec::new();
+        // Ends with an error on some systems once the other side is closed.
+        let _ = reader.read_to_end(&mut shown);
+    });
+    assert!(child.wait().expect("CLI").success());
+    drop(pair.master);
+    drain.join().expect("drain");
+
+    let noted = |name: &str| std::fs::read_to_string(work.join(name)).expect(name);
+    assert_eq!(noted("tty"), "none\n");
+    assert_eq!(noted("git"), "0");
+    assert_eq!(noted("answered"), "1\n");
+    let said = noted("said");
+    assert!(
+        said.contains("no terminal") && said.contains("password"),
+        "{said}"
+    );
+    let task = engine.run(&run).expect("run").tasks[0].clone();
+    assert_eq!(task.state, TaskState::Passed, "{:?}", task.gate_output);
+}
+
+/// A quit that takes its time is still ended by a second Ctrl+C.
+#[test]
+fn a_second_interrupt_ends_the_command_before_the_quit_is_through() {
+    use lumen_common::testutil::{is_pid_alive, wait_for};
+
+    let dir = TestDir::with_prefix("lumen-cli", "orch-second-signal");
+    let (data, work) = (dir.join("data"), dir.join("work"));
+    // Deaf to the request to leave: the quit has to wait out its grace before it kills it.
+    let agent = "trap '' TERM; echo $$ > pids; exec sleep 600";
+    let (_, run) = one_task_run(&data, &work, agent, None);
+    let mut command = lumen_common::proc::command(cli_bin())
+        .args(["orchestrate", "recover", "--drive", "--run", &run])
+        .arg("--data-dir")
+        .arg(&data)
+        .current_dir(&work)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("CLI");
+    wait_for("the agent", || noted_pids(&work).len() == 1);
+    let agent = noted_pids(&work)[0];
+    let interrupt = |pid: u32| {
+        let sent = lumen_common::proc::command("kill")
+            .args(["-INT", &pid.to_string()])
+            .status()
+            .expect("kill");
+        assert!(sent.success());
+    };
+
+    let asked = Instant::now();
+    interrupt(command.id());
+    let store = lumen_orchestration::Store::new(&data);
+    wait_for("the quit to be under way", || store.quit_marked(&run));
+    // Within a second of the first it would count as the same request.
+    std::thread::sleep(Duration::from_millis(1100));
+    interrupt(command.id());
+    let status = command.wait().expect("CLI");
+    let took = asked.elapsed();
+    // Still there: the command left at once instead of finishing its quit, which kills it.
+    let left_running = is_pid_alive(agent);
+    let _ = lumen_common::proc::command("kill")
+        .args(["-KILL", &agent.to_string()])
+        .status();
+    assert_eq!(status.code(), Some(130));
+    assert!(left_running, "the quit ran to its end: {took:?}");
+    assert!(took < lumen_orchestration::quit::QUIT_LIMIT, "{took:?}");
+}
+
 #[test]
 fn what_runs_is_changed_only_by_a_person() {
     let dir = TestDir::with_prefix("lumen-cli", "orch-settings");

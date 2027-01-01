@@ -128,7 +128,8 @@ impl Orchestrator {
             return self.park(finished, asked).map(|()| None);
         }
         // Ended because this process quits: not a result. The dispatch stays as noted. So
-        // does one that failed while Lumen is being stopped, whoever stopped it.
+        // does one that failed while Lumen is being stopped, whoever stopped it, and one that
+        // exited 0 then without saying how the work went (see below).
         let stopping = quit::closed(self.store.data_dir());
         if finished.ticket.as_ref().is_some_and(Ticket::ended)
             || (stopping && !finished.output.ok())
@@ -151,7 +152,9 @@ impl Orchestrator {
             Err(why) => return self.fail_dispatch(finished, &why),
         };
         let (ok, summary) = report;
-        if stopping && !ok {
+        // While stopping, a clean exit proves nothing: only a status the agent wrote counts.
+        // `lumen orchestrate done` closed the attempt before this.
+        if stopping && !(ok && stated_report(&finished.output).is_some()) {
             return Ok(None);
         }
         // In a folder that is no longer reviewed the mail stays unread and no process starts.
