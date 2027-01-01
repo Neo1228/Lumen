@@ -32,7 +32,7 @@ impl State {
         {
             return *long;
         }
-        let long = viewer.lines.iter().any(|line| is_long_line(line));
+        let long = viewer.lines.iter().any(is_long_line);
         *cache = Some((viewer.path.clone(), viewer.rev, long));
         long
     }

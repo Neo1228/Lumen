@@ -171,16 +171,21 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_viewer_notebook();
     }),
-    ("viewer-pdf", |state| state.scene_viewer_pdf(true, true)),
+    ("viewer-pdf", |state| state.scene_viewer_pdf(false, true)),
     ("viewer-pdf-plain", |state| {
-        state.scene_viewer_pdf(true, false)
+        state.scene_viewer_pdf(false, false)
     }),
-    ("viewer-pdf-no-renderer", |state| {
-        state.scene_viewer_pdf(false, false);
+    ("viewer-pdf-locked", |state| {
+        state.scene_viewer_pdf(true, false);
+    }),
+    ("viewer-document-held", |state| state.scene_viewer_held()),
+    ("dark-viewer-pdf", |state| {
+        state.set_theme(true);
+        state.scene_viewer_pdf(false, true);
     }),
     ("light-viewer-pdf", |state| {
         state.set_theme(false);
-        state.scene_viewer_pdf(true, true);
+        state.scene_viewer_pdf(false, true);
     }),
     ("viewer-media-audio", |state| {
         state.scene_viewer_media(false)
@@ -191,6 +196,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("light-viewer-csv", |state| {
         state.set_theme(false);
         state.scene_viewer_csv(false);
+    }),
+    ("dark-viewer-svg", |state| {
+        state.set_theme(true);
+        state.scene_open_file("assets/lumen-mark.svg");
     }),
     ("viewer-svg", |state| {
         state.scene_open_file("assets/lumen-mark.svg");

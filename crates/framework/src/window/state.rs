@@ -70,6 +70,7 @@ impl<S: 'static> WindowState<S> {
             on_scroll_at: spec.on_scroll_at,
             on_tick: spec.on_tick,
             busy: spec.busy,
+            on_presented: spec.on_presented,
             idle_poll: spec.idle_poll,
             theme_dark: spec.theme_dark,
             reduce_motion: spec.reduce_motion,
@@ -365,6 +366,7 @@ impl<S: 'static> WindowState<S> {
                     self.gate.skipped()
                 );
             }
+            self.tell_presented();
             self.schedule_next(busy_now, false);
             return Ok(());
         }
@@ -427,11 +429,18 @@ impl<S: 'static> WindowState<S> {
         self.queue.present(frame);
         self.record_presented(scale);
         self.gate.presented(hash);
+        self.tell_presented();
         if debug {
             eprintln!("window surface: presented");
         }
         self.schedule_next(busy_now, true);
         Ok(())
+    }
+
+    fn tell_presented(&mut self) {
+        if let Some(presented) = self.on_presented {
+            presented(self.runtime.state_mut_clean());
+        }
     }
 
     /// Tell the instrument this redraw shows nothing new.

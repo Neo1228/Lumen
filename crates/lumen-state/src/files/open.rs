@@ -14,6 +14,7 @@ use crate::State;
 use crate::editor::hex_dump;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
+use crate::viewer_ext::source;
 use lumen_common::secret_paths::{is_secret_component, is_secret_path};
 
 /// The viewer reads at most this many bytes of a file; the footer says so beyond it. The view
@@ -45,11 +46,18 @@ pub(crate) fn read_file_job(
         Ok(found) => found,
         Err(error) => return fail(error),
     };
+    let name = path.to_string_lossy();
+    let (pdf, svg) = (source::is_pdf(&name), source::is_svg(&name));
+    let most = if pdf {
+        source::PDF_HEAD_BYTES
+    } else if svg {
+        source::MAX_SVG_TEXT_FILE
+    } else {
+        MAX_VIEW_BYTES
+    };
     // Sized once: a large file must not be grown into a buffer twice its size.
-    let mut bytes = Vec::with_capacity(meta.len().min(MAX_VIEW_BYTES) as usize + 1);
-    match fs::File::open(&path)
-        .and_then(|file| file.take(MAX_VIEW_BYTES + 1).read_to_end(&mut bytes))
-    {
+    let mut bytes = Vec::with_capacity(meta.len().min(most) as usize + 1);
+    match fs::File::open(&path).and_then(|file| file.take(most + 1).read_to_end(&mut bytes)) {
         Ok(_) => {}
         Err(err) => {
             return fail(lumen_i18n::tr_args(
@@ -64,9 +72,9 @@ pub(crate) fn read_file_job(
             ));
         }
     }
-    let truncated = bytes.len() as u64 > MAX_VIEW_BYTES;
+    let truncated = bytes.len() as u64 > most;
     if truncated {
-        bytes.truncate(MAX_VIEW_BYTES as usize);
+        bytes.truncate(most as usize);
     }
     let display_path = path
         .strip_prefix(&root)
@@ -94,7 +102,10 @@ pub(crate) fn read_file_job(
     let is_image = is_png || is_other_image;
     let size = meta.len();
     let mut long_binary = false;
-    let (lines, encoding, eol) = if !is_image && is_plain_text(&bytes) {
+    let mut cut = false;
+    // The viewer draws a PDF; decoded as text it would be a second copy of the whole file.
+    let as_text = !is_image && !pdf;
+    let (lines, encoding, eol) = if as_text && !svg && is_plain_text(&bytes) {
         // The bytes read become the text: no second copy of a large file.
         let text = String::from_utf8(std::mem::take(&mut bytes)).unwrap_or_default();
         (
@@ -103,27 +114,34 @@ pub(crate) fn read_file_job(
             Some(Eol::default().label()),
         )
     } else {
-        match (!is_image)
+        match as_text
             .then(|| decode_viewer_text(&bytes, truncated))
             .flatten()
         {
             Some(decoded) => {
                 let encoding = decoded.encoding.label();
                 let eol = decoded.eol.label();
-                let lines = TextLines::from_text(decoded.text, MAX_LINES);
+                let lines = if svg {
+                    bytes = Vec::new();
+                    let (lines, more) =
+                        source::lines_within(&decoded.text, source::MAX_SVG_TEXT_BYTES);
+                    cut = more;
+                    lines
+                } else {
+                    TextLines::from_text(decoded.text, MAX_LINES)
+                };
                 (lines, Some(encoding), Some(eol))
             }
             None => {
                 // A hex preview shows the head of the file only: say so for any longer file.
-                long_binary = !is_image && bytes.len() > HEX_PREVIEW_BYTES;
+                long_binary = !is_image && size > HEX_PREVIEW_BYTES as u64;
                 let head = &bytes[..bytes.len().min(HEX_PREVIEW_BYTES)];
                 (hex_dump(head).into(), None, None)
             }
         }
     };
     let is_binary = encoding.is_none();
-    let truncated = truncated || long_binary;
-    let truncated = truncated || lines.is_cut();
+    let truncated = truncated || long_binary || cut;
     let image_png = if is_image { Some(bytes) } else { None };
     OpenResult {
         seq,
@@ -134,7 +152,7 @@ pub(crate) fn read_file_job(
         image_png,
         encoding,
         eol,
-        truncated,
+        truncated: truncated || cut,
         error: None,
     }
 }
@@ -328,6 +346,7 @@ impl State {
     }
 
     pub fn open_file(&mut self, raw_path: &str) {
+        self.code.tools.ext.forget_failures();
         let preview_intent = std::mem::take(&mut self.code.tools.tabs.open_preview)
             && self.app.settings_ui.prefs.preview_tabs;
         let base = raw_path

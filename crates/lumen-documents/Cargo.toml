@@ -1,0 +1,39 @@
+[package]
+name = "lumen-documents"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Draws SVG files and PDF pages in a limited process of their own."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "svg", "pdf", "mermaid"]
+categories = ["rendering", "graphics"]
+
+[lints]
+workspace = true
+
+[dependencies]
+fontdb.workspace = true
+hayro.workspace = true
+imagesize.workspace = true
+lumen-common.workspace = true
+resvg.workspace = true
+skrifa.workspace = true
+tiny-skia.workspace = true
+usvg.workspace = true
+
+[features]
+# The decode without a helper process, and ways to make one fail, for tests. Additive; never
+# enable in release builds.
+test-support = ["lumen-common/test-support"]
+
+[dev-dependencies]
+# Fonts in files, as the app has them.
+fontdb = { workspace = true, features = ["fs", "memmap"] }
+flate2.workspace = true
+# Its own hooks, for the tests in `tests/`.
+lumen-documents = { path = ".", features = ["test-support"] }
+lumen-common = { workspace = true, features = ["test-support"] }
+lumen-render.workspace = true

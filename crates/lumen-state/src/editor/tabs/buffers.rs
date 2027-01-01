@@ -76,6 +76,7 @@ impl State {
         self.code.tools.bar = None;
         self.code.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
         self.code.tools.text_rev = self.code.tools.text_rev.wrapping_add(1);
+        self.trim_resting_sources();
     }
 
     pub(super) fn restore_buffer_into_active(&mut self, index: usize) -> bool {
@@ -425,6 +426,7 @@ impl State {
         if self.code.tools.tabs.closed.len() > CLOSED_BUFFERS_MAX {
             self.code.tools.tabs.closed.remove(0);
         }
+        self.trim_resting_sources();
     }
 
     /// Close the foreground buffer.

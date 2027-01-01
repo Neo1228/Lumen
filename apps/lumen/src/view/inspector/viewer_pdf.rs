@@ -1,20 +1,18 @@
-//! PDF viewer: one rendered page with page navigation, zoom and fit modes, an optional strip of
-//! page thumbnails and an information bar. Pages come from an installed renderer; without one
-//! the viewer shows the document's metadata and a button for the default viewer.
-
+//! PDF viewer: one drawn page with page navigation, zoom and fit modes, an optional strip of
+//! page thumbnails and an information bar. A document that cannot be opened shows why, with a
+//! button for the default application.
 use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::theme::ALPHA_ROW_HOVER;
 use crate::view::theme::{
     ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
 };
-use std::cell::RefCell;
-use std::sync::Arc;
 
-use lumen_framework::Image;
-
-use super::viewer::{IMAGE_BAR_H, IMAGE_TOOL_H, image_tool, image_tool_icon, image_tool_row};
+use super::viewer::{
+    FAILURE_H, IMAGE_BAR_H, IMAGE_TOOL_H, document_error_text, document_image, failure_line,
+    image_tool, image_tool_icon, image_tool_row,
+};
 use crate::icons::{self, AppIcon};
-use crate::state::PdfZoom;
+use crate::state::{DocumentError, PdfZoom};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -32,39 +30,6 @@ const THUMB_STRIP_W: f32 = 92.0;
 const THUMB_W: f32 = 72.0;
 /// Height of one thumbnail tile: the page image box plus its number.
 const THUMB_TILE_H: f32 = 112.0;
-/// Decoded pages kept for repaints (path, page, dpi).
-const IMAGE_CACHE: usize = 6;
-
-type PageKey = (String, usize, u32);
-
-thread_local! {
-    static PAGES: RefCell<Vec<(PageKey, Arc<Image>)>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Decode PNG bytes into a GPU image, cached by (file, page, dpi).
-fn page_image(path: &str, page: usize, dpi: u32, png: &[u8]) -> Option<Arc<Image>> {
-    let key: PageKey = (path.to_owned(), page, dpi);
-    if let Some(image) = PAGES.with(|cache| {
-        cache
-            .borrow()
-            .iter()
-            .find(|(known, _)| *known == key)
-            .map(|(_, image)| Arc::clone(image))
-    }) {
-        return Some(image);
-    }
-    let decoded = lumen_editor::image_decode::decode_png(png).ok()?;
-    let image = Image::new(decoded.width, decoded.height, decoded.rgba)?;
-    PAGES.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        cache.push((key, Arc::clone(&image)));
-        while cache.len() > IMAGE_CACHE {
-            cache.remove(0);
-        }
-    });
-    Some(image)
-}
-
 fn percent_label(zoom: PdfZoom) -> String {
     match zoom {
         PdfZoom::FitWidth => tr("inspector.pdf.fit_width"),
@@ -80,8 +45,8 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     };
     let path = viewer.path.clone();
     let name = path.rsplit('/').next().unwrap_or(path.as_str()).to_owned();
-    if !pdf.renderer_available {
-        return pdf_fallback_card(state, &pdf, &name, viewer.size, width, body_h);
+    if let Some(error) = pdf.error {
+        return pdf_fallback_card(state, error, &name, viewer.size, width, body_h);
     }
     let pages = pdf.pages.unwrap_or(1);
     let tool_h = IMAGE_TOOL_H + 1.0;
@@ -198,14 +163,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
         .gap(0.0);
     if thumbs_w > 0.0 {
         middle = middle
-            .child(thumb_strip(
-                state,
-                &path,
-                page,
-                pages,
-                content_h,
-                pdf.thumb_top,
-            ))
+            .child(thumb_strip(state, page, pages, content_h))
             .child(
                 col()
                     .size(Size::Fixed(1.0), Size::Fixed(content_h))
@@ -260,7 +218,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     )
 }
 
-/// The page picture, scaled by the zoom mode, over a neutral paper backdrop.
+/// The page area: the page, and under it why it could not be drawn at the size asked for.
 fn pdf_canvas(
     state: &State,
     pdf: &crate::state::PdfSnapshot,
@@ -269,9 +227,43 @@ fn pdf_canvas(
     width: f32,
     height: f32,
 ) -> El {
-    let dpi = state.pdf_dpi();
-    let exact = state.pdf_page_png(page, dpi).map(|png| (png, dpi));
-    let shown = exact.or_else(|| state.pdf_page_any(page));
+    let failure = pdf
+        .page_error
+        .filter(|_| state.pdf_page_any(page).is_some())
+        .map(|error| failure_line(&page_error_text(page, error), width));
+    let Some(failure) = failure else {
+        return pdf_page_box(state, pdf, path, page, width, height);
+    };
+    let page_h = (height - FAILURE_H).max(40.0);
+    col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .child(pdf_page_box(state, pdf, path, page, width, page_h))
+        .child(failure)
+}
+
+fn page_error_text(page: usize, error: DocumentError) -> String {
+    tr_args(
+        "viewer.document.page",
+        &[
+            ("page", Arg::Usize(page)),
+            ("reason", Arg::Str(&document_error_text(error))),
+        ],
+    )
+}
+
+/// The page picture, scaled by the zoom mode, over a neutral paper backdrop.
+fn pdf_page_box(
+    state: &State,
+    pdf: &crate::state::PdfSnapshot,
+    path: &str,
+    page: usize,
+    width: f32,
+    height: f32,
+) -> El {
+    state.pdf_note_canvas(width - 24.0, height - 24.0);
+    let shown = state
+        .pdf_page(page, state.pdf_size())
+        .or_else(|| state.pdf_page_any(page));
     let mut canvas = col()
         .key("viewer.pdf.canvas")
         .role("img")
@@ -282,12 +274,11 @@ fn pdf_canvas(
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(fg_u8(ALPHA_ROW_HOVER))
         .clip();
-    let image = shown
-        .as_ref()
-        .and_then(|(png, used)| page_image(path, page, *used, png).map(|image| (image, *used)));
+    let image =
+        shown.and_then(|drawn| document_image(&drawn.bitmap).map(|image| (image, drawn.dpi)));
     let Some((image, used)) = image else {
-        let message = match &pdf.error {
-            Some(error) => tr_args("inspector.pdf.render_failed", &[("error", Arg::Str(error))]),
+        let message = match pdf.page_error {
+            Some(error) => page_error_text(page, error),
             None if pdf.pages.is_none() => tr("inspector.pdf.reading"),
             None => tr_args("inspector.pdf.rendering", &[("page", Arg::Usize(page))]),
         };
@@ -336,17 +327,10 @@ fn pdf_canvas(
 }
 
 /// Thumbnails around the current page; clicking one goes to it.
-fn thumb_strip(
-    state: &State,
-    path: &str,
-    page: usize,
-    pages: usize,
-    height: f32,
-    thumb_top: usize,
-) -> El {
+fn thumb_strip(state: &State, page: usize, pages: usize, height: f32) -> El {
     let per = (((height - 8.0) / THUMB_TILE_H).floor() as usize).max(1);
     state.report_pdf_thumbs_visible(per);
-    let first = thumb_top.min(pages.saturating_sub(per));
+    let first = state.pdf_first_thumb();
     let mut strip = col()
         .key("viewer.pdf.strip")
         .role("list")
@@ -367,12 +351,12 @@ fn thumb_strip(
             )
             .radius(RADIUS_XS)
             .clip();
-        if let Some(png) = state.pdf_thumb_png(number)
-            && let Some(image) = page_image(path, number, 24, &png)
+        if let Some(drawn) = state.pdf_thumb(number)
+            && let Some(image) = document_image(&drawn.bitmap)
         {
             let scale = ((THUMB_W - 4.0) / image.width() as f32)
                 .min((THUMB_TILE_H - 28.0) / image.height() as f32);
-            tile_box = tile_box.child(El::image(Arc::clone(&image)).size(
+            tile_box = tile_box.child(El::image(std::sync::Arc::clone(&image)).size(
                 Size::Fixed(image.width() as f32 * scale),
                 Size::Fixed(image.height() as f32 * scale),
             ));
@@ -410,35 +394,20 @@ fn thumb_strip(
     strip
 }
 
-/// Metadata card for a PDF no installed tool can render.
+/// Card for a PDF that cannot be opened: why, and the way out.
 fn pdf_fallback_card(
     state: &State,
-    pdf: &crate::state::PdfSnapshot,
+    error: DocumentError,
     name: &str,
     size: u64,
     width: f32,
     body_h: f32,
 ) -> El {
     let card_w = (width - 32.0).clamp(160.0, 380.0);
-    let pages = pdf.pages.map_or_else(
-        || tr("inspector.pdf.reading"),
-        |pages| {
-            tr_args(
-                "a11y_i18n.plural.inspector.pdf.pages",
-                &[("pages", Arg::Usize(pages))],
-            )
-        },
-    );
-    let mut details = format!("{pages} · {}", format_bytes(size));
-    if let Some(version) = &pdf.version {
-        details.push_str(&format!(" · PDF {version}"));
-    }
-    if pdf.encrypted {
-        details.push_str(&format!(" · {}", tr("inspector.pdf.encrypted")));
-    }
-    let title = pdf.title.clone().unwrap_or_else(|| name.to_owned());
+    let details = format_bytes(size);
+    let title = name.to_owned();
     let hint_lines = crate::view::text::wrap_to_width(
-        &tr("inspector.pdf.no_renderer"),
+        &document_error_text(error),
         FS_CAPTION,
         card_w - 28.0,
         false,

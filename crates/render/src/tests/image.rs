@@ -6,6 +6,8 @@
     reason = "tests assert by unwrapping"
 )]
 
+use std::sync::Arc;
+
 use lumen_ui::{Color, El, Image, Size, build_scene};
 
 use crate::{RenderError, decode_png, render_headless};
@@ -53,7 +55,7 @@ fn garbage_and_oversized_headers_are_errors_not_panics() {
     assert!(decode_png(&huge).is_err());
 }
 
-fn quadrants() -> std::sync::Arc<Image> {
+fn quadrants() -> Arc<Image> {
     // red green / blue half-transparent white
     let pixels = [
         255, 0, 0, 255, 0, 255, 0, 255, //
@@ -84,5 +86,40 @@ fn an_image_is_scaled_into_its_box_and_blended() {
     assert!(
         (125..=131).contains(&blended[0]) && blended[0] == blended[1],
         "half white over black: {blended:?}"
+    );
+}
+
+/// What the app lets go of a document must not stay on the graphics card.
+#[test]
+fn the_texture_of_a_closed_document_goes_with_the_next_frame() {
+    let Ok((device, queue)) = crate::headless::shared_device() else {
+        return; // no GPU adapter available
+    };
+    let format = crate::headless::SNAPSHOT_FORMAT;
+    let mut renderer = crate::Renderer::new(&device, &queue, format).expect("renderer");
+    let mut held = |image: Option<Arc<Image>>| {
+        let mut root = El::column().size(Size::Fixed(8.0), Size::Fixed(8.0));
+        if let Some(image) = image {
+            root = root.child(El::image(image).size(Size::Fixed(8.0), Size::Fixed(8.0)));
+        }
+        let scene = build_scene(&root, 8.0, 8.0);
+        let snap =
+            crate::headless::capture(&mut renderer, &device, &queue, &scene, 8, 8).expect("drawn");
+        (renderer.stats().bytes, snap.pixels)
+    };
+    let pixels = || [0x80, 0, 0, 0x80].repeat(64);
+    let document = Image::shared(8, 8, Arc::new(pixels())).expect("image");
+    assert_eq!(held(Some(Arc::clone(&document))).0, 256);
+    assert_eq!(held(None).0, 0, "its texture stays");
+
+    // The same colour, straight: what the app does not have to work out for a document.
+    let straight = [0xff, 0, 0, 0x80].repeat(64);
+    let straight = Image::new(8, 8, straight).expect("image");
+    let same = held(Some(document)).1;
+    assert!(held(Some(Arc::clone(&straight))).1 == same);
+    assert_eq!(
+        held(None).0,
+        256,
+        "other pictures are kept for the next time"
     );
 }

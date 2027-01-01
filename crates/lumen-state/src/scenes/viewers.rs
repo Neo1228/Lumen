@@ -4,13 +4,14 @@
 
 use std::sync::Arc;
 
+use lumen_documents::PageSize;
 use lumen_editor::image_decode::encode_png;
 use lumen_editor::media_info::{MediaInfo, MediaKind};
-use lumen_editor::pdf::PdfInfo;
 use lumen_workspace::worktree_scan::Blame;
 
 use crate::State;
 use crate::types::{FocusArea, ViewerState};
+use crate::viewer_ext::PdfSize;
 
 type Rgba = [u8; 4];
 
@@ -51,31 +52,59 @@ impl Canvas {
     }
 }
 
-/// A page of a document: a heading bar, paragraphs as grey bars and one figure block.
-fn page_png(w: u32, h: u32, page: usize) -> Vec<u8> {
-    let mut canvas = Canvas::new(w, h, [252, 251, 248, 255]);
-    let margin = w / 9;
-    let line_h = (h / 66).max(2);
-    canvas.rect(margin, margin, w * 5 / 9, line_h * 3, [52, 58, 70, 255]);
-    let mut y = margin + line_h * 6;
-    let mut seed = page as u32 * 7 + 3;
-    while y + line_h * 2 < h - margin {
-        seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
-        if (seed >> 16).is_multiple_of(9) {
-            // A paragraph break and sometimes a figure.
-            y += line_h * 2;
-            if (seed >> 20).is_multiple_of(3) && y + line_h * 14 < h - margin {
-                canvas.rect(margin, y, w - 2 * margin, line_h * 12, [218, 230, 246, 255]);
-                canvas.frame(margin, y, w - 2 * margin, line_h * 12, [108, 142, 191, 255]);
-                y += line_h * 14;
-            }
-            continue;
-        }
-        let length = (w - 2 * margin) * (60 + (seed >> 8) % 41) / 100;
-        canvas.rect(margin, y, length, line_h, [150, 156, 166, 255]);
-        y += line_h * 2;
+/// A document of `count` letter-like pages: a heading, grey paragraph bars and a figure.
+fn scene_pdf(count: usize) -> Vec<u8> {
+    let kids: Vec<String> = (0..count).map(|at| format!("{} 0 R", 5 + at * 2)).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {count} >>",
+            kids.join(" ")
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        "<< /Title (Lumen architecture overview) >>".to_owned(),
+    ];
+    for page in 0..count {
+        let content = scene_page(page + 1);
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 306 396] /Contents {} 0 R \
+             /Resources << /Font << /F1 3 0 R >> >> >>",
+            6 + page * 2
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
     }
-    canvas.png()
+    let mut out = "%PDF-1.7\n".to_owned();
+    let mut offsets = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", at + 1));
+    }
+    let table = out.len();
+    out.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
+    for offset in offsets {
+        out.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R /Info 4 0 R >>\nstartxref\n{table}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
+}
+
+fn scene_page(page: usize) -> String {
+    let mut content = format!("BT /F1 16 Tf 34 350 Td (Section {page}) Tj ET\n0.62 g\n");
+    for line in 0..14 {
+        let width = 150 + (page * 31 + line * 47) % 90;
+        content.push_str(&format!("34 {} {width} 5 re f\n", 326 - line * 12));
+    }
+    content.push_str("0.85 0.9 0.96 rg\n34 60 238 90 re f\n");
+    content
 }
 
 /// A small flowchart: three boxes joined by arrows, transparent around them (2x of 360x120).
@@ -187,9 +216,9 @@ impl State {
         self.preview.viewer_preview = true;
     }
 
-    /// A PDF with thumbnails open on page 3 of 12; `rendered` false leaves no renderer.
-    pub(crate) fn scene_viewer_pdf(&mut self, rendered: bool, thumbs: bool) {
-        self.code.tools.ext.search_dirs = Some(Vec::new());
+    /// A PDF with thumbnails open on page 3 of 12, drawn by the same code as a real file;
+    /// `locked` shows the card of a file that needs a password.
+    pub(crate) fn scene_viewer_pdf(&mut self, locked: bool, thumbs: bool) {
         self.scene_viewer_file(plain_viewer(
             "docs/architecture-overview.pdf",
             true,
@@ -199,27 +228,39 @@ impl State {
                     .into(),
             ],
         ));
-        let info = PdfInfo {
-            pages: 12,
-            title: Some("Lumen architecture overview".into()),
-            version: Some("1.7".into()),
-            encrypted: false,
+        let document = if locked {
+            Err(lumen_documents::Error::Password)
+        } else {
+            lumen_documents::load_pdf(scene_pdf(12), &lumen_documents::Cancel::default())
         };
         let mut pages = Vec::new();
-        if rendered {
-            pages.push(((3, 144), page_png(306, 396, 3).into()));
-            for page in 1..=12 {
-                pages.push((
-                    (page, crate::viewer_ext::THUMB_DPI),
-                    page_png(51, 66, page).into(),
-                ));
+        if let Ok(document) = &document {
+            let full = PdfSize::Page(PageSize {
+                dpi: 144,
+                width: 2048,
+                height: lumen_documents::MAX_SIDE,
+            });
+            let shown = std::iter::once((3, full));
+            let thumbnails = (1..=12).map(|page| (page, PdfSize::Thumb));
+            for (page, size) in shown.chain(thumbnails) {
+                if let Ok(drawn) =
+                    document.render(page, size.pixels(), &lumen_documents::Cancel::default())
+                {
+                    pages.push(((page, size), Arc::new(drawn)));
+                }
             }
         }
         self.code
             .tools
             .ext
             .pdf
-            .seed("docs/architecture-overview.pdf", info, 3, thumbs, pages);
+            .seed("docs/architecture-overview.pdf", document, 3, thumbs, pages);
+    }
+
+    /// A PDF that Lumen closed on, which waits for the person.
+    pub(crate) fn scene_viewer_held(&mut self) {
+        self.scene_viewer_pdf(true, false);
+        self.hold_viewed_document();
     }
 
     /// Audio or video file card with header metadata.

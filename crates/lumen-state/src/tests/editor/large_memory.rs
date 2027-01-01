@@ -22,7 +22,7 @@ fn resident() -> usize {
 /// Run the test `name` again in a child process; `true` in that child.
 #[cfg(unix)]
 fn alone(name: &str) -> bool {
-    if std::env::var_os("LUMEN_MEMORY_CHILD").is_some() {
+    if lumen_common::proc::login_env::var("LUMEN_MEMORY_CHILD").is_ok() {
         return true;
     }
     let exe = std::env::current_exe().expect("test binary");

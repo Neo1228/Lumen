@@ -121,16 +121,7 @@ impl State {
                     ],
                 ));
             }
-            Err(err) if err == lumen_editor::editor::TOO_MANY_LINES => {
-                self.status = StatusMessage::info(lumen_i18n::text_args(
-                    self.lang(),
-                    "editor_files.limits.lines",
-                    &[(
-                        "limit",
-                        lumen_i18n::Arg::Usize(lumen_core::textlines::MAX_LINES),
-                    )],
-                ));
-            }
+            Err(err) if err == lumen_editor::editor::TOO_MANY_LINES => self.say_too_many_lines(),
             Err(err) => {
                 self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.edit_failed_err",
@@ -138,6 +129,17 @@ impl State {
                 ))
             }
         }
+    }
+
+    fn say_too_many_lines(&mut self) {
+        self.status = StatusMessage::info(lumen_i18n::text_args(
+            self.lang(),
+            "editor_files.limits.lines",
+            &[(
+                "limit",
+                lumen_i18n::Arg::Usize(lumen_core::textlines::MAX_LINES),
+            )],
+        ));
     }
 
     /// Open `text` in edit mode as the unsaved contents of the new workspace file `relative`,

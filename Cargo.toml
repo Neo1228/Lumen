@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/provider", "crates/remote", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-orchestration", "crates/lumen-cli", "crates/lumen-share", "crates/lumen-agent-history", "crates/lumen-computer", "crates/lumen-agents", "crates/lumen-bots", "crates/lumen-platform", "crates/lumen-i18n", "crates/lumen-agent-status", "crates/lumen-git", "crates/lumen-store", "crates/lumen-keymap", "crates/lumen-dictation"]
+members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/provider", "crates/remote", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-orchestration", "crates/lumen-cli", "crates/lumen-share", "crates/lumen-agent-history", "crates/lumen-computer", "crates/lumen-agents", "crates/lumen-bots", "crates/lumen-platform", "crates/lumen-i18n", "crates/lumen-agent-status", "crates/lumen-git", "crates/lumen-store", "crates/lumen-keymap", "crates/lumen-dictation", "crates/lumen-documents"]
 resolver = "3"
 
 [workspace.package]
@@ -67,7 +67,7 @@ fn_params_excessive_bools = "warn"
 unused_dependencies = "deny"
 
 [workspace.dependencies]
-rustix = { version = "1.1", default-features = false, features = ["std", "process", "fs"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "process", "fs", "thread"] }
 lumen-framework = { path = "crates/framework" }
 lumen-common = { path = "crates/common" }
 dunce = "1.0"
@@ -99,6 +99,7 @@ lumen-git = { path = "crates/lumen-git" }
 lumen-store = { path = "crates/lumen-store" }
 lumen-keymap = { path = "crates/lumen-keymap" }
 lumen-dictation = { path = "crates/lumen-dictation" }
+lumen-documents = { path = "crates/lumen-documents" }
 thiserror = "2"
 bytemuck = "1.25.2"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
@@ -115,6 +116,20 @@ frizbee = "0.13"
 pollster = "1.0.3"
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 roxmltree = "0.21.3"
+# SVG files and Mermaid drawings (`lumen_documents`). No system font scan (Lumen's own fonts are
+# handed in) and no `svgz`, so nothing in a document decompresses without a bound.
+usvg = { version = "0.51.0", default-features = false, features = ["text"] }
+# PDF pages (`lumen_documents`), with stand-ins for the 14 standard fonts and the predefined CMaps.
+hayro = { version = "0.10.0" }
+# Measures what a PDF's streams unpack to before they are unpacked; already in the lock through png.
+flate2 = "1.1"
+# Pixel size of a picture embedded in a document, read before it is decoded.
+imagesize = "0.15"
+# Which face has a character, for font fallback in documents; already in the lock through usvg.
+skrifa = "0.50"
+resvg = { version = "0.51.0", default-features = false, features = ["text", "raster-images"] }
+# The font database type glyphon uses, so its faces are shared, not scanned again.
+fontdb = { version = "0.23", default-features = false, features = ["std"] }
 wgpu = "31.0.1"
 winit = "0.30.12"
 # X11 protocol in Rust (computer use).
