@@ -15647,34 +15647,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Cut selection",
     },
     Message {
-        id: "state.msg.dap_spawn_failed_err",
-        source: "DAP spawn failed: {err}",
-    },
-    Message {
-        id: "state.msg.dap_stdin_unavailable",
-        source: "DAP stdin unavailable",
-    },
-    Message {
-        id: "state.msg.dap_stdout_unavailable",
-        source: "DAP stdout unavailable",
-    },
-    Message {
-        id: "state.msg.dap_stopped",
-        source: "DAP stopped",
-    },
-    Message {
-        id: "state.msg.dap_stopped_reason",
-        source: "DAP stopped: {reason}",
-    },
-    Message {
-        id: "state.msg.dap_terminated",
-        source: "DAP terminated",
-    },
-    Message {
-        id: "state.msg.dap_write_failed",
-        source: "DAP write failed",
-    },
-    Message {
         id: "state.msg.debug_adapters_adapters_debug_run_configuration_debug_ad_0f4b683",
         source: "Debug adapters: {adapters} · /debug run [configuration] · /debug <adapter> <program> [args] · /debug attach <adapter> <pid|host:port> · /debug continue|next|in|out|pause|stop|restart|eval <expr>",
     },

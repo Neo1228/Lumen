@@ -54,7 +54,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/status-note, /checkpoint` | /status-note [--comment <text>] | Set the workspace status note; saves no files |
 | `/mcp` | /mcp [status\|trust\|untrust] | Show or trust MCP servers |
 | `/debug, /dbg` | /debug [adapter program args\|continue\|next\|step\|out\|pause\|eval\|panel\|stop] | Run the debugger |
-| `/dap` | /dap [adapter program args\|stop] | Start or stop a debug adapter |
+| `/dap` | /dap | Removed: points to `/debug`, and goes away in the next release |
 | `/worktree, /wt` | /worktree new\|list\|remove\|open\|board | Manage worktrees |
 | `/diff` | /diff [staged] [path] | Show Git changes |
 | `/git` | /git status\|stage\|commit\|push\|pr | Run Git actions |

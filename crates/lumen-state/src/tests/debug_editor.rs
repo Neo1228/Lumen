@@ -387,3 +387,24 @@ fn breakpoints_watches_and_filters_come_back_after_a_restart() {
     again.tick();
     assert!(again.breakpoints_in(&program).is_empty());
 }
+
+#[test]
+fn quitting_disconnects_a_live_session_before_the_adapter_goes() {
+    let Some((mut state, _dir, _program, log)) = debug_state("dbg-quit", &[]) else {
+        return;
+    };
+    state.toggle_breakpoint(1);
+    state.handle_command("/debug stub prog.py");
+    assert!(wait_until(&mut state, stopped));
+    drop(state);
+    let sent = requests_named(&log, "disconnect");
+    assert_eq!(sent.len(), 1, "{:?}", requests(&log));
+    assert_eq!(sent[0]["arguments"]["terminateDebuggee"], true);
+}
+
+#[test]
+fn the_removed_dap_command_points_to_debug() {
+    let (mut state, _dir) = fresh_state("dap-moved");
+    state.handle_command("/dap lldb-dap ./a.out");
+    assert!(state.status().contains("/debug <adapter>"), "{}", state.status());
+}

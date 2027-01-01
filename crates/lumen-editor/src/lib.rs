@@ -17,7 +17,7 @@ pub(crate) const READ_CHUNK_BYTES: usize = 8 * 1024;
 
 pub mod brackets;
 pub mod code_scan;
-pub mod dap;
+mod dap;
 pub mod debug;
 pub mod diagnostics;
 pub mod editor;
