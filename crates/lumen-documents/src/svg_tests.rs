@@ -41,6 +41,18 @@ fn shared_shapes_gradients_clips_and_embedded_pictures_are_drawn() {
     assert_eq!(pixel(&bitmap, 170, 20), [255, 0, 0, 255], "embedded PNG");
 }
 
+/// The app hands the pixels to the graphics card as they come.
+#[test]
+fn half_transparent_colours_are_premultiplied() {
+    let bitmap = draw(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+           <rect width="10" height="10" fill="#ff0000" fill-opacity="0.5"/></svg>"##,
+        10,
+        10,
+    );
+    assert_eq!(pixel(&bitmap, 5, 5), [128, 0, 0, 128]);
+}
+
 #[test]
 fn text_is_drawn_in_korean_too() {
     for text in ["Lumen", "\u{d55c}\u{ae00}"] {
