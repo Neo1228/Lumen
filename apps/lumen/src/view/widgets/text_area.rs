@@ -117,8 +117,8 @@ pub(in crate::view) fn text_area(
         .label(label.to_owned())
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(over(t().input, canvas()))
-        .border(if focused { t().ring } else { t().input }, 1.0)
+        .fill(over(t().wash, canvas()))
+        .border(if focused { t().ring } else { t().border_strong }, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, FIELD_PAD))
         .child(body);

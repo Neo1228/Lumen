@@ -31,7 +31,7 @@ fn find_button(
         .enabled(!disabled)
         .rest_ink(muted())
         .disabled_ink(wash(muted(), 110))
-        .ink(t().accent_foreground)
+        .ink(t().text)
         .fill(if !disabled && is_hovered(state, key) {
             crate::view::widgets::ghost_hover_fill()
         } else {
@@ -45,7 +45,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     let bar = state.chat_find_bar()?;
     let width = FIND_W.min((pane_w - 32.0).max(200.0));
     let x = (pane_w - width - 16.0).max(8.0);
-    let page = t().chat_canvas;
+    let page = t().surface;
     let status = if bar.incomplete {
         tr("chat_agents.find.incomplete")
     } else if !bar.query.is_empty() && bar.match_count == 0 {
@@ -98,7 +98,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         );
     } else {
         field = field.child(
-            El::text(displayed.text.clone(), FS_SMALL, t().foreground)
+            El::text(displayed.text.clone(), FS_SMALL, t().text)
                 .size(
                     Size::Fixed((total_px + 2.0).max(field_w)),
                     Size::Fixed(16.0),
@@ -114,7 +114,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         field = field.child(
             row()
                 .size(Size::Fixed(width.max(2.0)), Size::Fixed(1.0))
-                .fill(t().primary)
+                .fill(t().accent)
                 .absolute(left.round(), 18.0),
         );
     }
@@ -122,7 +122,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         field = field.child(
             row()
                 .size(Size::Fixed(1.0), Size::Fixed(16.0))
-                .fill(t().foreground)
+                .fill(t().text)
                 .absolute((caret_px - scroll).round(), 4.0),
         );
     }
@@ -143,7 +143,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .label(tr("chat.find_title"))
         .size(Size::Fixed(width), Size::Fixed(FIND_H))
         .absolute(0.0, 0.0)
-        .fill(over(wash(t().popover, 242), page))
+        .fill(over(wash(t().surface_raised, 242), page))
         .border(over(t().border, page), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))

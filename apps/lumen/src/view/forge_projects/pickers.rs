@@ -80,13 +80,13 @@ fn picker_search(state: &State, width: f32, key_prefix: &str) -> El {
         .size(Size::Fixed(inner), Size::Fixed(32.0))
         .border(
             if searching {
-                t().chat_focus_ring
+                t().ring
             } else {
-                over(divider(), t().background)
+                over(divider(), t().surface)
             },
             1.0,
         )
-        .fill(mix(fg_text(), t().background, 2.0))
+        .fill(mix(fg_text(), t().surface, 2.0))
         .radius(RADIUS_MD)
         .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .gap(SPACE_SM)
@@ -120,7 +120,7 @@ fn picker_search(state: &State, width: f32, key_prefix: &str) -> El {
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .child(search)
-        .child(hairline(over(divider(), t().background), 1.0).absolute(0.0, 43.0))
+        .child(hairline(over(divider(), t().surface), 1.0).absolute(0.0, 43.0))
 }
 
 /// The projects that match, or why there are none.
@@ -151,7 +151,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
             row()
                 .size(Size::Fixed(width), Size::Fixed(40.0))
                 .padding(Edges::xy(SPACE_XL, 0.0))
-                .fill(mix(yellow(), t().background, 10.0))
+                .fill(mix(yellow(), t().surface, 10.0))
                 .align(Align::Center)
                 .child(text_line(shown, FS_SMALL, yellow(), 16.0)),
         );
@@ -250,13 +250,13 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
         .size(Size::Fixed(inner - 52.0), Size::Fixed(28.0))
         .border(
             if pasting {
-                t().chat_focus_ring
+                t().ring
             } else {
-                over(divider(), t().background)
+                over(divider(), t().surface)
             },
             1.0,
         )
-        .fill(mix(fg_text(), t().background, 2.0))
+        .fill(mix(fg_text(), t().surface, 2.0))
         .radius(RADIUS_SM)
         .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
@@ -291,14 +291,14 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
-        .border(over(divider(), t().background), 1.0)
+        .border(over(divider(), t().surface), 1.0)
         .child(paste)
         .child(
             crate::view::widgets::press::Pressable::new(add_key, add_label.clone())
                 .rest(if add_hover {
-                    mix(t().primary, t().background, 90.0)
+                    mix(t().accent, t().surface, 90.0)
                 } else {
-                    t().primary
+                    t().accent
                 })
                 .build(
                     row()
@@ -306,7 +306,7 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
                         .radius(RADIUS_SM)
                         .center()
                         .child(
-                            El::text(add_label, FS_SMALL, t().primary_foreground)
+                            El::text(add_label, FS_SMALL, t().on_accent)
                                 .medium()
                                 .fit_content()
                                 .height(Size::Fixed(16.0)),

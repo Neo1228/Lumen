@@ -97,8 +97,8 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
         .role("list")
         .label(tr("todo.list"))
         .size(Size::Fixed(card_w), Size::Fixed(height - 8.0))
-        .fill(t().chat_composer_surface)
-        .border(t().chat_composer_border, 1.0)
+        .fill(t().surface_raised)
+        .border(t().border_strong, 1.0)
         .radius(RADIUS_CARD)
         .padding(edges(SPACE_XL, PAD_Y, SPACE_XL, PAD_Y))
         .gap(0.0);
@@ -131,23 +131,10 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
                 .child(El::icon(
                     icons::svg(AppIcon::ListChecks),
                     ICON_LG,
-                    if hovered {
-                        t().accent_foreground
-                    } else {
-                        muted()
-                    },
+                    if hovered { t().text } else { muted() },
                 ))
                 .child(
-                    El::text(
-                        title,
-                        FS_CAPTION,
-                        if hovered {
-                            t().accent_foreground
-                        } else {
-                            muted()
-                        },
-                    )
-                    .medium(),
+                    El::text(title, FS_CAPTION, if hovered { t().text } else { muted() }).medium(),
                 )
                 .child(spacer())
                 .child(
@@ -180,8 +167,8 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32, trays: &Trays) -> 
             let (color, text_color, medium) = match item.status {
                 TodoStatus::Completed | TodoStatus::Skipped => (muted(), muted(), false),
                 TodoStatus::Failed => (red(), muted(), false),
-                TodoStatus::InProgress => (muted(), t().chat_foreground_strong, true),
-                TodoStatus::Pending => (muted(), t().chat_foreground_strong, false),
+                TodoStatus::InProgress => (muted(), t().text, true),
+                TodoStatus::Pending => (muted(), t().text, false),
             };
             let fitted = fit_text(&item.content, FS_SMALL, inner_w - 20.0, medium);
             let mut label = El::text(fitted, FS_SMALL, text_color)

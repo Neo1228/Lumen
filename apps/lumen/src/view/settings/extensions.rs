@@ -220,7 +220,7 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
             .icon_size(ICON_LG)
             .ink(crate::view::theme::muted())
             .fill(if refresh_hovered {
-                t().accent
+                t().selected
             } else {
                 crate::view::settings::fields::control_fill()
             })
@@ -421,7 +421,7 @@ fn icon_outline_button(
     let hovered = crate::view::widgets::is_hovered(state, &key);
     crate::view::widgets::press::Pressable::new(key, name.to_owned())
         .rest(if hovered {
-            t().accent
+            t().selected
         } else {
             crate::view::settings::fields::control_fill()
         })

@@ -67,8 +67,8 @@ pub(in super::super) fn new_workspace_creating(
         .size(Size::Grow(1.0), Size::Fixed(log_h))
         .gap(0.0)
         .radius(RADIUS_MD)
-        .fill(t().background)
-        .border(over(t().input, t().panel_surface), 1.0)
+        .fill(t().surface)
+        .border(over(t().border_raised, t().surface_raised), 1.0)
         .padding(Edges::all(SPACE_MD));
     if view.log.is_empty() {
         output = output.child(fixed_label(

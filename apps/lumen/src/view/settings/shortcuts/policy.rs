@@ -66,8 +66,8 @@ pub(super) fn policy_card(state: &State, outer_w: f32, kp: &str) -> El {
     };
     row()
         .size(Size::Fixed(outer_w), Size::Fixed(inner_h + 2.0))
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(CARD_RADIUS_PX)
         .padding(Edges::xy(CARD_PAD_X_PX, HAIRLINE))
         .child(policy_row)

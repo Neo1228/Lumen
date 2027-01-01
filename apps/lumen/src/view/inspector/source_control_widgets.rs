@@ -38,29 +38,29 @@ pub(super) fn pill(
     let (fill, border, color) = match tone {
         PillTone::Primary => (
             if hovered {
-                mix_alpha(t().primary, 85.0, 255)
+                mix_alpha(t().accent, 85.0, 255)
             } else {
-                t().primary
+                t().accent
             },
-            t().primary,
-            t().primary_foreground,
+            t().accent,
+            t().on_accent,
         ),
         PillTone::Danger => (
             if hovered {
-                mix_alpha(t().destructive, 12.0, 255)
+                mix_alpha(t().danger, 12.0, 255)
             } else {
                 Color::TRANSPARENT
             },
-            over(t().input, t().popover),
-            t().destructive,
+            over(t().border_raised, t().surface_raised),
+            t().danger,
         ),
         PillTone::Plain => (
             if hovered {
-                mix_alpha(t().input, 50.0, t().input.a)
+                mix_alpha(t().wash, 50.0, t().wash.a)
             } else {
                 Color::TRANSPARENT
             },
-            over(t().input, t().popover),
+            over(t().border_raised, t().surface_raised),
             fg_text(),
         ),
     };

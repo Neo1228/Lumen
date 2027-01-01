@@ -288,8 +288,8 @@ fn attention_pill(state: &State) -> Option<El> {
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .radius(RADIUS_CHIP)
-                .fill(t().warning_text)
-                .border(t().worktree_sidebar, 1.0)
+                .fill(t().warning)
+                .border(t().surface_frame, 1.0)
                 .absolute(6.0, 0.0),
         );
     Some(
@@ -437,7 +437,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     let cwd_label = tr_args("shell.status.cwd", &[("cwd", Arg::Str(cwd.as_str()))]);
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(STATUS_H))
-        .fill(t().worktree_sidebar)
+        .fill(t().surface_frame)
         .padding(edges(BAR_PAD, 0.0, BAR_PAD, 0.0))
         .gap(SEG_GAP)
         .align(Align::Center);
@@ -681,7 +681,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         .size(Size::Fixed(1.0), Size::Fixed(1.0));
     col()
         .size(Size::Fixed(width), Size::Fixed(STATUS_H))
-        .fill(t().worktree_sidebar)
+        .fill(t().surface_frame)
         .gap(0.0)
         .child(bar.child(live))
 }

@@ -32,13 +32,13 @@ fn task_marker(done: bool, inset: f32, line_h: f32) -> El {
     let mut square = row()
         .size(Size::Fixed(BOX), Size::Fixed(BOX))
         .radius(RADIUS_XXS)
-        .border(if done { t().primary } else { muted() }, 1.0)
+        .border(if done { t().accent } else { muted() }, 1.0)
         .center();
     if done {
-        square = square.fill(t().primary).child(El::icon(
+        square = square.fill(t().accent).child(El::icon(
             icons::svg(AppIcon::Check),
             ICON_XS,
-            t().primary_foreground,
+            t().on_accent,
         ));
     }
     row()

@@ -110,7 +110,7 @@ pub(super) fn badge_width(words: &str) -> f32 {
 pub(super) fn undo_badge(undo: Undo) -> El {
     let words = undo_words(undo);
     let ink = if undo == Undo::No {
-        t().warning_text
+        t().warning
     } else {
         muted()
     };

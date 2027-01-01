@@ -155,7 +155,7 @@ pub(super) fn subview_header(state: &State, width: f32) -> El {
                 .child(
                     crate::view::widgets::press::Pressable::new(back_key, back.clone())
                         .rest(if back_hover {
-                            t().accent
+                            t().selected
                         } else {
                             Color::TRANSPARENT
                         })
@@ -187,7 +187,7 @@ pub(super) fn subview_header(state: &State, width: f32) -> El {
                         .icon_size(ICON_MD)
                         .ink(muted())
                         .fill(if overflow_hover {
-                            t().accent
+                            t().selected
                         } else {
                             Color::TRANSPARENT
                         })

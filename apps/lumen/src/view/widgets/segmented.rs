@@ -32,7 +32,7 @@ fn segment_rows<T: Copy>(
 
 /// The group's fill: the background at half strength over whatever surface hosts it.
 fn segment_group_fill() -> Color {
-    let bg = t().background;
+    let bg = t().surface;
     wash(bg, 128)
 }
 
@@ -176,11 +176,11 @@ const SWITCH_THUMB: f32 = 14.0;
 
 fn switch_track_fill(on: bool, hovered: bool) -> Color {
     if on {
-        t().foreground
+        t().text
     } else if hovered {
-        crate::theme_tokens::mix(t().foreground, t().control_off, 10.0)
+        crate::theme_tokens::mix(t().text, t().border_strong, 10.0)
     } else {
-        t().control_off
+        t().border_strong
     }
 }
 
@@ -203,10 +203,10 @@ pub(in crate::view) fn switch_control_disabled(
 ) -> El {
     let _ = state;
     let travel = SWITCH_W - 2.0 * SWITCH_INSET - SWITCH_THUMB;
-    let foreground = t().foreground;
+    let foreground = t().text;
     // Clearly fainter than an enabled switch that is off.
     let dim_fg = wash(foreground, 56);
-    let background = t().background;
+    let background = t().surface;
     let thumb = row()
         .key(format!("{key}.thumb"))
         .size(Size::Fixed(SWITCH_THUMB), Size::Fixed(SWITCH_THUMB))
@@ -270,7 +270,7 @@ pub(in crate::view) fn switch_control_with(
         .motion(lumen_framework::motion::SWITCH)
         .radius(SWITCH_THUMB / 2.0)
         .shadow(lumen_framework::Shadow::sm())
-        .fill(t().background);
+        .fill(t().surface);
     let track = switch_track(key, switch_track_fill(on, hovered), thumb).fade_fill();
     switch_target(key, label, on, track)
         .focusable(true)
@@ -311,7 +311,7 @@ pub(in crate::view) fn segment_button(
         lumen_framework::FontWeight::Regular
     };
     let color = if selected {
-        t().accent_foreground
+        t().text
     } else if hovered {
         fg_text()
     } else {
@@ -333,7 +333,7 @@ pub(in crate::view) fn segment_button(
             Size::Fixed(if small { 16.0 } else { 20.0 }),
         ));
     if selected {
-        button = button.fill(t().accent).fade_fill();
+        button = button.fill(t().selected).fade_fill();
     }
     button
 }
@@ -347,9 +347,9 @@ fn locked_segment(label: &str, key: &str, selected: bool, small: bool) -> El {
         lumen_framework::FontWeight::Regular
     };
     let color = if selected {
-        t().accent_foreground
+        t().text
     } else {
-        wash(t().muted_foreground, 110)
+        wash(t().text_muted, 110)
     };
     let text_w = lumen_framework::render::measure_text_weight(label, font, false, weight).ceil();
     let button = row()
@@ -366,7 +366,7 @@ fn locked_segment(label: &str, key: &str, selected: bool, small: bool) -> El {
             Size::Fixed(if small { 16.0 } else { 20.0 }),
         ));
     if selected {
-        button.fill(t().accent)
+        button.fill(t().selected)
     } else {
         button
     }
@@ -388,19 +388,19 @@ pub(in crate::view) fn checkbox(checked: bool, disabled: bool) -> El {
         .center();
     if checked {
         boxed = boxed
-            .fill(opacity(t().primary))
-            .border(opacity(t().primary), 1.0)
+            .fill(opacity(t().accent))
+            .border(opacity(t().accent), 1.0)
             .child(El::icon(
                 icons::svg(AppIcon::Check),
                 ICON_MD,
-                opacity(t().primary_foreground),
+                opacity(t().on_accent),
             ));
     } else {
         // An unchecked box is its border alone: 3:1 against the surface (WCAG 1.4.11).
-        let border = wash(t().muted_foreground, 194);
+        let border = wash(t().text_muted, 194);
         boxed = boxed
-            .fill(opacity(t().background))
-            .border(opacity(over(border, t().background)), 1.0);
+            .fill(opacity(t().surface))
+            .border(opacity(over(border, t().surface)), 1.0);
     }
     boxed
 }
@@ -430,14 +430,14 @@ mod tests {
         assert_eq!(SWITCH_INSET, 3.0);
         assert_eq!(SWITCH_THUMB, 14.0);
         set_dark(true);
-        assert_eq!(switch_track_fill(true, false), tokens().foreground);
-        assert_eq!(switch_track_fill(false, false), tokens().control_off);
-        assert_ne!(switch_track_fill(false, true), tokens().control_off);
+        assert_eq!(switch_track_fill(true, false), tokens().text);
+        assert_eq!(switch_track_fill(false, false), tokens().border_strong);
+        assert_ne!(switch_track_fill(false, true), tokens().border_strong);
         set_dark(false);
-        assert_eq!(switch_track_fill(true, false), tokens().foreground);
-        assert_eq!(switch_track_fill(false, false), tokens().control_off);
+        assert_eq!(switch_track_fill(true, false), tokens().text);
+        assert_eq!(switch_track_fill(false, false), tokens().border_strong);
         assert_eq!(segment_group_fill(), Color::rgba(255, 255, 255, 128));
         set_dark(true);
-        assert_eq!(segment_group_fill(), Color::rgba(10, 10, 10, 128));
+        assert_eq!(segment_group_fill(), Color::rgba(10, 10, 13, 128));
     }
 }

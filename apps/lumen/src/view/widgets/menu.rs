@@ -21,7 +21,7 @@ fn faded(color: Color, factor: f32) -> Color {
 /// The fill of the entry under the pointer or the keyboard cursor.
 fn highlight(destructive: bool) -> Color {
     if destructive {
-        wash(t().destructive, if t().dark { 51 } else { 26 })
+        wash(t().danger, if t().dark { 51 } else { 26 })
     } else if t().dark {
         fg_u8(36)
     } else {
@@ -139,15 +139,15 @@ impl<'a> MenuItem<'a> {
         let highlighted = self.enabled
             && (self.highlighted || self.cursor == Some(true) || is_hovered(state, &self.key));
         let base = if self.destructive {
-            t().destructive
+            t().danger
         } else {
-            t().popover_foreground
+            t().text
         };
         let dimmed = |color| {
             if self.enabled { color } else { disabled(color) }
         };
         let ink = dimmed(base);
-        let secondary = dimmed(t().muted_foreground);
+        let secondary = dimmed(t().text_muted);
         let shortcut_w = if self.shortcut.is_empty() {
             0.0
         } else {

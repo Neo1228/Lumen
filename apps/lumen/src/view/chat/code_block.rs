@@ -549,7 +549,7 @@ fn code_block_actions(
                     Size::Fixed(CODE_ACTION_BTN_PX),
                 )
                 .fill(if filled {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -561,7 +561,7 @@ fn code_block_actions(
                     if !actions_visible {
                         Color::TRANSPARENT
                     } else if filled {
-                        t().accent_foreground
+                        t().text
                     } else {
                         dim()
                     },

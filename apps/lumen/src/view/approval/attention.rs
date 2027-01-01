@@ -349,13 +349,13 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
         .role("alert")
         .label(announce)
         .size(Size::Fixed(chat_w), Size::Fixed(height))
-        .fill(t().card)
+        .fill(t().surface_raised)
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
         .padding(edges(SPACE_XL, PAD_Y, SPACE_XL, PAD_Y))
         .gap(0.0)
         .child(header);
-    for el in request.elements(state, FS_SMALL, t().chat_code_foreground, 0.0) {
+    for el in request.elements(state, FS_SMALL, t().text_body, 0.0) {
         body = body.child(el);
     }
     if let Some(why) = state.approval_unshowable(id) {

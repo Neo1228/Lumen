@@ -128,7 +128,7 @@ pub(in super::super) fn zoom_button(
         .width(width)
         .font(FS_MD);
     if hovered {
-        spec = spec.ink(t().accent_foreground);
+        spec = spec.ink(t().text);
     }
     Button::new(spec).on_press(on_press).build(state)
 }

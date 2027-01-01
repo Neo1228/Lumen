@@ -29,7 +29,7 @@ pub(super) fn height(state: &State, stops: &[Effort]) -> f32 {
 
 /// `panel` with a ruled row for each control the selected model has.
 pub(super) fn append(mut panel: El, state: &State, stops: &[Effort], w: f32) -> El {
-    let rule = || hairline(t().menu_border, 1.0);
+    let rule = || hairline(t().border_raised, 1.0);
     if let Some(line) = state.agent_options_line() {
         panel = panel
             .child(rule())
@@ -122,7 +122,7 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
 fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacing: f32) -> El {
     let at = stops.iter().position(|e| *e == current).unwrap_or(0);
     let thumb_x = spacing * at as f32;
-    let primary = t().primary;
+    let primary = t().accent;
     let a = |alpha: f32| wash(primary, (alpha * 255.0) as u8);
     let hovered = stops
         .iter()
@@ -162,7 +162,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
         }
         let on = index < at;
         let dot = if on {
-            let f = t().primary_foreground;
+            let f = t().on_accent;
             wash(f, 178)
         } else {
             a(0.45)
@@ -182,7 +182,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
         row()
             .size(Size::Fixed(THUMB), Size::Fixed(THUMB))
             .radius(THUMB / 2.0)
-            .fill(t().primary_foreground)
+            .fill(t().on_accent)
             .border(a(0.40), 1.0)
             .absolute(thumb_x, (SLIDER_H - THUMB) / 2.0),
     );

@@ -234,9 +234,9 @@ pub(super) fn confirm_overlay(
     if let Some(input) = &confirm.input {
         let focused = focus == ConfirmFocus::Input;
         let border = if focused {
-            over(t().ring, t().background)
+            over(t().ring, t().surface)
         } else {
-            over(t().input, t().background)
+            over(t().border_strong, t().surface)
         };
         let shown = fit_text(input.trim(), FS_BODY, inner_w - 24.0, false);
         let text = if shown.is_empty() {
@@ -253,7 +253,7 @@ pub(super) fn confirm_overlay(
                 .focusable(true)
                 .size(Size::Fixed(inner_w), Size::Fixed(36.0))
                 .radius(RADIUS_MD)
-                .fill(t().background)
+                .fill(t().surface)
                 .border(border, 1.0)
                 .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
                 .align(Align::Center)

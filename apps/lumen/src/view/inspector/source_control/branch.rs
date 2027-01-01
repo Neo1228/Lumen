@@ -58,7 +58,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
             head = head.child(
                 crate::view::widgets::press::Pressable::new("scm.branch", tr("git.view.branches"))
                     .rest(if hovered {
-                        t().accent
+                        t().selected
                     } else {
                         Color::TRANSPARENT
                     })
@@ -88,9 +88,9 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
         let fill = if !can_create_pr {
             Color::TRANSPARENT
         } else if hovered {
-            mix_alpha(t().primary, 90.0, 255)
+            mix_alpha(t().accent, 90.0, 255)
         } else {
-            t().primary
+            t().accent
         };
         let mut button =
             crate::view::widgets::press::Pressable::new("scm.create-pr", pr_label.clone())
@@ -110,11 +110,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
                 El::text(
                     &pr_label,
                     FS_TINY,
-                    if can_create_pr {
-                        t().primary_foreground
-                    } else {
-                        dim()
-                    },
+                    if can_create_pr { t().on_accent } else { dim() },
                 )
                 .medium()
                 .size(

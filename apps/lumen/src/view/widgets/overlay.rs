@@ -70,7 +70,7 @@ pub(in crate::view) fn modal_overlay(width: f32, height: f32, scrim: El, panel: 
 pub(in crate::view) fn material_surface(el: El, material: Material) -> El {
     let fill = material.fill();
     let border = if material == Material::Popover {
-        t().menu_border
+        t().border_raised
     } else {
         floating_border()
     };

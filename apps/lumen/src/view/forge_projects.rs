@@ -113,12 +113,12 @@ fn avatar(login: &str) -> El {
     let initials = monogram(login);
     row()
         .size(Size::Fixed(20.0), Size::Fixed(20.0))
-        .fill(mix(color, t().background, 22.0))
-        .border(t().background, 2.0)
+        .fill(mix(color, t().surface, 22.0))
+        .border(t().surface, 2.0)
         .radius(RADIUS_LG)
         .center()
         .child(
-            El::text(initials, FS_3XS, mix(t().foreground, color, 45.0))
+            El::text(initials, FS_3XS, mix(t().text, color, 45.0))
                 .semibold()
                 .fit_content()
                 .height(Size::Fixed(14.0)),
@@ -134,7 +134,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
     let mut base = col()
         .key(k("projects.pane"))
         .size(Size::Fixed(main_w), Size::Fixed(height))
-        .fill(t().background)
+        .fill(t().surface)
         .clip();
 
     // ---- toolbar ----
@@ -143,8 +143,8 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
         .padding(Edges::xy(GUTTER, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .fill(mix(muted(), t().background, 4.0))
-        .border(over(divider(), t().background), 1.0);
+        .fill(mix(muted(), t().surface, 4.0))
+        .border(over(divider(), t().surface), 1.0);
     toolbar = toolbar.child(project_picker(state, key_prefix));
     if projects.table.is_some() || projects.active.is_some() {
         toolbar = toolbar.child(filter_field(state, inner, key_prefix));
@@ -251,13 +251,13 @@ fn filter_field(state: &State, inner: f32, key_prefix: &str) -> El {
         .size(Size::Fixed(search_w), Size::Fixed(CONTROL_H))
         .border(
             if focused {
-                t().chat_focus_ring
+                t().ring
             } else {
-                over(divider(), t().background)
+                over(divider(), t().surface)
             },
             1.0,
         )
-        .fill(mix(fg_text(), t().background, 2.0))
+        .fill(mix(fg_text(), t().surface, 2.0))
         .radius(RADIUS_MD)
         .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .gap(SPACE_SM)
@@ -334,8 +334,8 @@ fn row_count(state: &State, key_prefix: &str) -> Option<El> {
                 Size::Fixed(label_w(&count_text, FS_TINY, true) + 16.0),
                 Size::Fixed(20.0),
             )
-            .fill(mix(muted(), t().background, 8.0))
-            .border(over(divider(), t().background), 1.0)
+            .fill(mix(muted(), t().surface, 8.0))
+            .border(over(divider(), t().surface), 1.0)
             .radius(RADIUS_LG)
             .center()
             .child(
@@ -409,7 +409,7 @@ fn view_tabs(state: &State, main_w: f32, key_prefix: &str) -> El {
         .padding(Edges::xy(GUTTER, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
-        .border(over(divider(), t().background), 1.0);
+        .border(over(divider(), t().surface), 1.0);
     for (index, view) in projects.views.iter().enumerate() {
         let key = k(&format!("projects.view.{index}"));
         let active = projects.active_view.as_deref() == Some(view.id.as_str());
@@ -442,7 +442,7 @@ fn view_tabs(state: &State, main_w: f32, key_prefix: &str) -> El {
                             El::text(
                                 shown,
                                 FS_SMALL,
-                                if active { t().background } else { fg_text() },
+                                if active { t().surface } else { fg_text() },
                             )
                             .medium()
                             .fit_content()

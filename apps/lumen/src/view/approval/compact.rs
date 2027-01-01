@@ -146,7 +146,7 @@ pub(super) fn approval_card_compact(
         .gap(0.0)
         .clip();
     if let Some(excerpt) = &metrics.request {
-        for el in excerpt.elements(state, FS_SMALL, t().chat_code_foreground, 0.0) {
+        for el in excerpt.elements(state, FS_SMALL, t().text_body, 0.0) {
             request = request.child(el);
         }
     }

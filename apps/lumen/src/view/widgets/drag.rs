@@ -84,16 +84,16 @@ impl<'a> ResizeHandle<'a> {
         };
         let color = if self.active {
             crate::theme_tokens::mix(
-                t().split_divider_hover,
-                t().card,
+                t().ring,
+                t().surface_raised,
                 if t().dark { 100.0 } else { 85.0 },
             )
         } else {
-            self.rest.unwrap_or(t().split_divider)
+            self.rest.unwrap_or(t().border_strong)
         };
         let line_w = if self.active { 2.0 } else { 1.0 };
         let band_alpha: u8 = if t().dark { 36 } else { 15 };
-        let band_color = wash(t().split_divider_hover, band_alpha);
+        let band_color = wash(t().ring, band_alpha);
         let mut handle = match self.orientation {
             ResizeOrientation::Vertical => col()
                 .key(self.key)
@@ -194,7 +194,7 @@ impl<'a> DropIndicator<'a> {
     }
 
     pub(in crate::view) fn build(self) -> El {
-        let color = self.color.unwrap_or_else(|| t().primary);
+        let color = self.color.unwrap_or_else(|| t().accent);
         let indicator = match self.orientation {
             ResizeOrientation::Vertical => row()
                 .size(Size::Fixed((self.width).max(2.0)), Size::Fixed(self.height))

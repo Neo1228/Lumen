@@ -108,12 +108,7 @@ impl ContextBlock {
                             Size::Fixed(20.0),
                         )
                     } else {
-                        fixed_label(
-                            &rest,
-                            FS_BODY,
-                            if p.warn { t().warning_text } else { ink },
-                            20.0,
-                        )
+                        fixed_label(&rest, FS_BODY, if p.warn { t().warning } else { ink }, 20.0)
                     });
                 }
                 body = body.child(line_row);

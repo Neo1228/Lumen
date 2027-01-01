@@ -439,7 +439,7 @@ fn bar_line(pct: u8, inner: f32) -> El {
                     row()
                         .size(Size::Fixed(fill_w), Size::Fixed(6.0))
                         .radius(RADIUS_CHIP)
-                        .fill(t().primary),
+                        .fill(t().accent),
                 ),
         )
 }

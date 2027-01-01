@@ -107,7 +107,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 .child(El::icon(
                     icons::svg(AppIcon::Server),
                     ICON_3XL,
-                    over(fg_u8(ALPHA_HALF), t().card),
+                    over(fg_u8(ALPHA_HALF), t().surface_raised),
                 ))
                 .child(fixed_label(
                     &tr("terminal_browser.ports.empty"),

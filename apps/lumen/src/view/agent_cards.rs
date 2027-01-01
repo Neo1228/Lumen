@@ -367,17 +367,13 @@ fn option_row(
     let option = &question.options[o_index];
     let key = format!("agent.question.{id}.{q_index}.{o_index}");
     let hovered = is_hovered(state, &key);
-    let base = t().chat_foreground;
+    let base = t().text_body;
     let fill = if selected {
-        t().accent
+        t().selected
     } else {
         wash(base, if hovered { 20 } else { 13 })
     };
-    let ink = if selected {
-        t().accent_foreground
-    } else {
-        fg_text()
-    };
+    let ink = if selected { t().text } else { fg_text() };
     let height = q_option_h(question, o_index);
     let text_w = (width - 12.0 - 22.0 - 10.0 - 12.0).max(40.0);
     let (shown, recommended) = split_recommended(&option.label);
@@ -393,7 +389,7 @@ fn option_row(
     let badge_fill = if selected {
         accent()
     } else {
-        t().chat_composer_surface
+        t().surface_raised
     };
     let badge_ink = if selected {
         crate::view::theme::accent_ink()
@@ -480,17 +476,15 @@ fn option_row(
             Size::Fixed(width - 44.0 - 12.0),
             Size::Fixed(lines.len() as f32 * 16.0 + 16.0),
         )
-        .fill(t().chat_code_surface)
+        .fill(t().surface_side)
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .clip();
     for line in &lines {
-        preview = preview.child(
-            El::mono(line.clone(), FS_SMALL, t().chat_code_foreground).size(
-                Size::Fixed(mono_width(line, FS_SMALL) + 1.0),
-                Size::Fixed(16.0),
-            ),
-        );
+        preview = preview.child(El::mono(line.clone(), FS_SMALL, t().text_body).size(
+            Size::Fixed(mono_width(line, FS_SMALL) + 1.0),
+            Size::Fixed(16.0),
+        ));
     }
     // One tile holds both, which ties the preview to the option it belongs to.
     col()
@@ -524,7 +518,7 @@ fn q_icon_button(state: &State, key: String, label: String, icon: AppIcon, enabl
         .enabled(enabled)
         .icon_size(ICON_SM)
         .rest_ink(dim())
-        .disabled_ink(wash(t().chat_foreground, 70))
+        .disabled_ink(wash(t().text_body, 70))
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS);
     icon_button(state, spec, |_: &mut State| {})
 }
@@ -539,7 +533,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     let Some(question) = questions.get(current) else {
         return card;
     };
-    let base = t().chat_foreground;
+    let base = t().text_body;
     let picks = ui.picks.get(current);
     let current_answered = picks.is_some_and(|picks| !picks.is_empty())
         || ui
@@ -581,7 +575,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     let (fill, ink) = if answered_look {
         (
             if confirm_hovered {
-                crate::theme_tokens::mix(accent(), t().card, 90.0)
+                crate::theme_tokens::mix(accent(), t().surface_raised, 90.0)
             } else {
                 accent()
             },

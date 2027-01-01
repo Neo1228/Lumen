@@ -86,7 +86,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
     let row_h = (text_h + 16.0).max(40.0);
     let total_h = row_h + 1.0;
     let amber = crate::view::brand::SEARCH_AMBER;
-    let bg = over(amber.alpha(26), t().editor_surface);
+    let bg = over(amber.alpha(26), t().surface);
     let border = over(amber.alpha(51), bg);
     let icon_color = crate::view::brand::FIND_ICON_AMBER.get();
     let (outline_fill, outline_border) = if t().dark {
@@ -95,7 +95,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
             crate::view::brand::FIND_OUTLINE_BORDER_DARK,
         )
     } else {
-        (t().background, t().input)
+        (t().surface, t().border_raised)
     };
     let mut text_col = col()
         .size(Size::Fixed(text_budget), Size::Fixed(text_h))
@@ -129,7 +129,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
         } else {
             btn = btn
                 .fill(if hovered {
-                    over(t().foreground.alpha(12), outline_fill)
+                    over(t().text.alpha(12), outline_fill)
                 } else {
                     outline_fill
                 })
@@ -308,9 +308,9 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
                 prompt,
                 EditPrompt::Conflict | EditPrompt::ReadOnly | EditPrompt::NoSafetyCopy
             ) {
-                t().warning_text
+                t().warning
             } else {
-                t().callout_note
+                t().info
             },
             12.0,
             255,

@@ -48,7 +48,7 @@ pub(in crate::view) fn settings_status_pill(
         .label(state.status().to_owned())
         .size(Size::Fixed(w), Size::Fixed(PILL_H))
         .absolute(width - w - BOTTOM_GAP, top + height - PILL_H - BOTTOM_GAP)
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .border(if error { red() } else { t().border }, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_2XL, 0.0))

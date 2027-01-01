@@ -156,7 +156,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         .icon_size(ICON_MD)
         .ink(if hovered { fg_text() } else { muted() })
         .fill(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -222,24 +222,15 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
             // One primary: New skill, New command and Install from link live in its menu.
             .child(
                 crate::view::widgets::press::Pressable::new("page.skills.new", new.clone())
-                    .rest(t().primary)
+                    .rest(t().accent)
                     .build(
                         row()
                             .size(Size::Fixed(new_w), Size::Fixed(32.0))
                             .radius(RADIUS_MD)
                             .center()
                             .gap(SPACE_SM)
-                            .child(El::icon(
-                                icons::svg(AppIcon::Plus),
-                                ICON_MD,
-                                t().primary_foreground,
-                            ))
-                            .child(fixed_label_medium(
-                                &new,
-                                FS_SMALL,
-                                t().primary_foreground,
-                                17.0,
-                            )),
+                            .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, t().on_accent))
+                            .child(fixed_label_medium(&new, FS_SMALL, t().on_accent, 17.0)),
                         |s: &mut State| s.open_row_menu("page.skills.new"),
                     )
                     .access(lumen_framework::AccessInfo::default().with_menu_popup())
@@ -295,7 +286,7 @@ pub(super) fn pill_button_capped(
             true,
             color,
             if active {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             },

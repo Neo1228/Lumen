@@ -86,7 +86,7 @@ pub(super) fn source_tabs(state: &State, active: SourceTab) -> El {
         .child(hairline(
             over(
                 crate::view::theme::wash(t().border, (f32::from(t().border.a) * 0.4).round() as u8),
-                t().dialog_surface,
+                t().surface_raised,
             ),
             1.0,
         ))
@@ -109,16 +109,13 @@ pub(super) fn field_action(
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .radius(RADIUS_SM)
         .fill(if checked {
-            over(
-                crate::view::theme::wash(t().primary, 34),
-                t().dialog_surface,
-            )
+            over(crate::view::theme::wash(t().accent, 34), t().surface_raised)
         } else if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
             Color::TRANSPARENT
         })
-        .border(over(control_border(), t().dialog_surface), 1.0)
+        .border(over(control_border(), t().surface_raised), 1.0)
         .center()
         .child(fixed_label(
             label,

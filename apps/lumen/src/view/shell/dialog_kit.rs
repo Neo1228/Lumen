@@ -91,7 +91,7 @@ pub(in crate::view) fn field(
     on_submit: impl Fn(&mut State) + 'static,
 ) -> El {
     let focused = state.tb_focused(key);
-    let fill = t().background;
+    let fill = t().surface;
     let input = El::text_input(key, value.to_owned(), FS_SMALL, fg_text())
         .placeholder(placeholder.to_owned())
         .label(label.to_owned())

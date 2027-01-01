@@ -147,7 +147,7 @@ fn toolbar_glyph(
             glyph,
             ICON_SM,
             if hovered {
-                t().accent_foreground
+                t().text
             } else if enabled {
                 muted()
             } else {
@@ -215,7 +215,7 @@ fn filter_box(state: &State, width: f32) -> El {
         "files.filter.box",
         tr("inspector.files.filter"),
     )
-    .rest(t().accent)
+    .rest(t().selected)
     .build(
         row()
             .size(Size::Grow(1.0), Size::Fixed(26.0))
@@ -261,8 +261,8 @@ fn inline_row(view: &FileInlineView, width: f32, indent: f32) -> El {
         .padding(edges(indent, SPACE_2XS, SPACE_MD, SPACE_2XS))
         .gap(SPACE_XS)
         .align(Align::Center)
-        .fill(t().explorer_selected)
-        .border(t().accent, 1.0)
+        .fill(t().selected)
+        .border(t().selected, 1.0)
         .child(El::icon(
             icons::svg(if is_dir {
                 AppIcon::Folder
@@ -446,12 +446,8 @@ fn inspector_file_row_with(
                 .padding(edges(indent + 16.0, SPACE_2XS, SPACE_MD, SPACE_2XS))
                 .gap(SPACE_XS)
                 .align(Align::Center)
-                .child(El::icon(
-                    icons::svg(AppIcon::Refresh),
-                    ICON_SM,
-                    t().destructive,
-                ))
-                .child(El::text(message, FS_SMALL, t().destructive).fit_content()),
+                .child(El::icon(icons::svg(AppIcon::Refresh), ICON_SM, t().danger))
+                .child(El::text(message, FS_SMALL, t().danger).fit_content()),
             move |s: &mut State| s.retry_dir_scan(&dir),
         );
     }
@@ -468,7 +464,7 @@ fn inspector_file_row_with(
         let dir_key = format!("dir.{}", entry.path);
         let hovered = is_hovered(state, &dir_key);
         let label_color = if selected {
-            t().accent_foreground
+            t().text
         } else if dimmed {
             muted()
         } else {
@@ -521,18 +517,14 @@ fn inspector_file_row_with(
             ));
         }
         if selected {
-            row_el = row_el.fill(if hovered {
-                t().explorer_hover
-            } else {
-                t().explorer_selected
-            });
+            row_el = row_el.fill(if hovered { t().fill } else { t().selected });
         } else if hovered {
-            row_el = row_el.fill(t().accent);
+            row_el = row_el.fill(t().selected);
         }
         if drop_over {
-            row_el = row_el.fill(t().accent).border(t().accent_foreground, 1.0);
+            row_el = row_el.fill(t().selected).border(t().text, 1.0);
         } else if is_cursor || (selected && inline.is_some()) {
-            row_el = row_el.border(t().accent_foreground, 1.0);
+            row_el = row_el.border(t().text, 1.0);
         }
         return row_el;
     }
@@ -551,7 +543,7 @@ fn inspector_file_row_with(
         .is_some_and(|viewer| viewer.path == entry.path);
     let name = fit_middle(&entry.name, FS_SMALL, name_budget, false);
     let label_color = if selected || active {
-        t().accent_foreground
+        t().text
     } else if dimmed {
         muted()
     } else {
@@ -589,19 +581,15 @@ fn inspector_file_row_with(
     if selected || active {
         // Selected explorer row: accent wash + inset border hairline (no ring in dark).
         row_el = row_el
-            .fill(if hovered {
-                t().explorer_hover
-            } else {
-                t().explorer_selected
-            })
+            .fill(if hovered { t().fill } else { t().selected })
             .border(t().border, 1.0);
     } else if hovered {
-        row_el = row_el.fill(t().accent);
+        row_el = row_el.fill(t().selected);
     }
     if drop_over {
-        row_el = row_el.fill(t().accent).border(t().accent_foreground, 1.0);
+        row_el = row_el.fill(t().selected).border(t().text, 1.0);
     } else if is_cursor {
-        row_el = row_el.border(t().accent_foreground, 1.0);
+        row_el = row_el.border(t().text, 1.0);
     }
     row_el
 }

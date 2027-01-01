@@ -141,13 +141,13 @@ fn title_parts(
                     .child(fixed_label_medium(
                         &shown,
                         FS_TINY,
-                        if hovered { t().foreground } else { muted() },
+                        if hovered { t().text } else { muted() },
                         16.0,
                     ))
                     .child(El::icon(
                         icons::svg(AppIcon::Pencil),
                         ICON_XS,
-                        if hovered { t().foreground } else { dim() },
+                        if hovered { t().text } else { dim() },
                     )),
                 |s: &mut State| {
                     s.focus_terminal();
@@ -239,7 +239,7 @@ fn tab_cells(state: &State, key_prefix: &str, title_budget: f32) -> Vec<El> {
         cell = cell.child(El::text(
             label,
             FS_SMALL,
-            if tab.active { t().foreground } else { muted() },
+            if tab.active { t().text } else { muted() },
         ));
         cells.push(cell);
     }
@@ -432,7 +432,7 @@ pub(super) fn floating_toggle_button(state: &State, key_prefix: &str) -> El {
     if on {
         spec = spec
             .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT))
-            .ink(t().foreground);
+            .ink(t().text);
     }
     icon_button(state, spec, |_: &mut State| {})
 }
@@ -453,7 +453,7 @@ pub(super) fn broadcast_button(state: &State, key_prefix: &str) -> El {
         .font(FS_SMALL)
         .radius(crate::theme_tokens::RADIUS_SM);
     if on {
-        spec = spec.fill(t().accent).ink(t().accent_foreground);
+        spec = spec.fill(t().selected).ink(t().text);
     }
     Button::new(spec)
         .on_press(|s: &mut State| s.terminal_toggle_broadcast())

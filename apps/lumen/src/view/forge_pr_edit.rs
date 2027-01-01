@@ -59,7 +59,7 @@ pub(super) fn edit_pencil(
                 .icon_size(ICON_MD)
                 .ink(muted())
                 .fill(if hovered || open {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -170,7 +170,7 @@ pub(super) fn description_editor(state: &State, width: f32, key_prefix: &str) ->
         .role("group")
         .label(tr("git.forge.pr.edit_description"))
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(t().card)
+        .fill(t().surface_raised)
         .border(divider(), 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::xy(SPACE_XL, SPACE_XL))
@@ -289,7 +289,7 @@ pub(super) fn reaction_bar(
         };
         chip = chip
             .size(Size::Fixed(w), Size::Fixed(20.0))
-            .fill(over(t().input, canvas()))
+            .fill(over(t().wash, canvas()))
             .radius(RADIUS_LG)
             .center()
             .child(El::text(text, FS_TINY, muted()).size(Size::Fixed(w - 12.0), Size::Fixed(16.0)));
@@ -303,9 +303,9 @@ pub(super) fn reaction_bar(
         chips = chips.child(
             crate::view::widgets::press::Pressable::new(key, tr("git.forge.pr.react.add"))
                 .rest(if hovered || picker_open {
-                    t().accent
+                    t().selected
                 } else {
-                    over(t().input, canvas())
+                    over(t().wash, canvas())
                 })
                 .build(
                     row()
@@ -353,9 +353,9 @@ pub(super) fn reaction_bar(
                     tr_args("git.forge.pr.react.with", &[("word", Arg::Str(word))]),
                 )
                 .rest(if hovered {
-                    t().accent
+                    t().selected
                 } else {
-                    over(t().input, canvas())
+                    over(t().wash, canvas())
                 })
                 .build(
                     row()

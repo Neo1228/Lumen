@@ -26,9 +26,9 @@ impl ChipTone {
         match self {
             Self::Custom(fill, ink, border) => (fill, ink, border),
             Self::Tint(hue) => (
-                crate::theme_tokens::mix(hue, t().background, 12.0),
+                crate::theme_tokens::mix(hue, t().surface, 12.0),
                 hue,
-                crate::theme_tokens::mix(hue, t().background, 30.0),
+                crate::theme_tokens::mix(hue, t().surface, 30.0),
             ),
         }
     }
@@ -53,7 +53,7 @@ impl<'a> Chip<'a> {
     pub(in crate::view) fn new(label: &'a str) -> Self {
         Self {
             label,
-            tone: ChipTone::Custom(t().secondary, t().foreground, t().border),
+            tone: ChipTone::Custom(t().fill, t().text, t().border),
             width: 64.0,
             radius: RADIUS_PILL,
             icon: None,
@@ -117,11 +117,11 @@ impl<'a> Chip<'a> {
         press: impl Fn(&mut State) + 'static,
     ) -> El {
         let (fill, border) = if selected {
-            (t().accent, Color::TRANSPARENT)
+            (t().selected, Color::TRANSPARENT)
         } else if is_hovered(state, key) {
-            (fg_u8(ALPHA_HOVER), t().panel_border)
+            (fg_u8(ALPHA_HOVER), t().border_raised)
         } else {
-            (Color::TRANSPARENT, t().panel_border)
+            (Color::TRANSPARENT, t().border_raised)
         };
         let ink = if selected { fg_text() } else { muted() };
         // Fitted as bold, the nearest measure to the medium weight it is painted with.

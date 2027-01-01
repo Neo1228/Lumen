@@ -295,9 +295,9 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     .label(lane_aria)
                     .size(Size::Fixed(inner), Size::Fixed(0.0))
                     .fill(if drop_here {
-                        mix(t().accent, t().panel_surface, 24.0)
+                        mix(t().selected, t().surface_raised, 24.0)
                     } else {
-                        t().panel_surface
+                        t().surface_raised
                     })
                     .border(if drop_here { t().ring } else { t().border }, 1.0)
                     .radius(RADIUS_LG)
@@ -490,11 +490,11 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         .fill(if carried {
             crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER)
         } else if selected {
-            t().accent
+            t().selected
         } else if hovered {
             crate::theme_tokens::fg_u8(ALPHA_SOFT)
         } else {
-            t().background
+            t().surface
         })
         .border(if selected { t().ring } else { t().border }, 1.0)
         .radius(RADIUS_MD)

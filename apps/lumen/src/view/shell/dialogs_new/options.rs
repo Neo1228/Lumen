@@ -19,7 +19,7 @@ pub(super) fn property_row(key: &str, value: El) -> El {
 }
 
 pub(super) fn rule() -> El {
-    hairline(over(t().border, t().dialog_surface), 1.0)
+    hairline(over(t().border, t().surface_raised), 1.0)
 }
 
 /// `Advanced ^` / `More options v` disclosure row.
@@ -216,13 +216,13 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
     let width = (text_w + hint_w + 12.0 + 24.0).ceil();
     let fill = if hovered {
         over(
-            crate::view::theme::wash(t().primary, 230),
-            t().dialog_surface,
+            crate::view::theme::wash(t().accent, 230),
+            t().surface_raised,
         )
     } else {
-        t().primary
+        t().accent
     };
-    let fore = t().primary_foreground;
+    let fore = t().on_accent;
     let fade = |c: Color| {
         if enabled {
             c

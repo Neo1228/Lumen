@@ -3,7 +3,7 @@
 use super::*;
 use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
-use crate::view::theme::ICON_MD;
+use crate::view::theme::{ICON_MD, field_edge};
 use crate::view::widgets::inline_empty;
 
 // ---- cleanup ---------------------------------------------------------------------------------
@@ -271,13 +271,13 @@ pub(super) fn cleanup_review_panel(
         tr("cleanup.oldest_first")
     };
     let sort_w = (text_width_px(&sort_label, FS_SMALL, false) + 44.0).ceil();
-    let search_border = if view.searching { t().ring } else { t().input };
+    let search_border = field_edge(view.searching);
     let mut search =
         crate::view::widgets::press::Pressable::new("cleanup.search", tr("cleanup.search")).build(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FIELD_H))
                 .radius(RADIUS_MD)
-                .border(over(search_border, t().dialog_surface), 1.0)
+                .border(over(search_border, t().surface_raised), 1.0)
                 .padding(Edges::xy(SPACE_LG, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
@@ -308,7 +308,7 @@ pub(super) fn cleanup_review_panel(
             row()
                 .size(Size::Fixed(sort_w), Size::Fixed(CLEANUP_FIELD_H))
                 .radius(RADIUS_MD)
-                .border(over(t().input, t().dialog_surface), 1.0)
+                .border(over(t().border_strong, t().surface_raised), 1.0)
                 .padding(Edges::xy(SPACE_LG, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
@@ -437,7 +437,7 @@ pub(super) fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, a
     let width = (label_w + count_w + 6.0 + 16.0).ceil();
     let hovered = is_hovered(state, &key);
     let (fill, text, count_color) = if active {
-        (t().foreground, t().background, wash(t().background, 150))
+        (t().text, t().surface, wash(t().surface, 150))
     } else {
         (
             if hovered {

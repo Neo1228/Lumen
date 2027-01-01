@@ -40,12 +40,12 @@ pub(in crate::view) fn composer_replaced(state: &State) -> bool {
 
 /// Selection highlight: the opaque primary wash with inverse foreground text (L-07/L-11).
 pub(in crate::view) fn selection_fill() -> Color {
-    t().primary
+    t().accent
 }
 
 /// Foreground for text painted over [`selection_fill`].
 pub(in crate::view) fn selection_ink() -> Color {
-    t().primary_foreground
+    t().on_accent
 }
 
 /// Composer card: 6px padding and a 1px border around a 32px control row, 8px between selectors.
@@ -94,7 +94,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     let inner_w = chat_w - 2.0 * CARD_BORDER_PAD_PX;
     let dictating = state.dictation_phase() != DictationPhase::Idle;
     let border = if is_hovered(state, "composer") {
-        t().chat_focus_ring
+        t().ring
     } else {
         composer_border()
     };
@@ -227,7 +227,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
 fn composer_glow_overlay(serial: u64, width: f32, height: f32, radius: f32) -> El {
     let ring = t().ring;
     let halo = {
-        let fg = t().chat_foreground;
+        let fg = t().text_body;
         wash(fg, 89)
     };
     let layer = |inset: f32, border: f32, color: Color| {
