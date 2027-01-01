@@ -43,21 +43,13 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
             .child(El::icon(
                 icons::svg(AppIcon::Play),
                 ICON_SM,
-                if run_hovered {
-                    t().accent_foreground
-                } else {
-                    muted()
-                },
+                if run_hovered { t().text } else { muted() },
             ))
             .child(
                 El::text(
                     label,
                     FS_SMALL,
-                    if run_hovered {
-                        t().accent_foreground
-                    } else {
-                        muted()
-                    },
+                    if run_hovered { t().text } else { muted() },
                 )
                 .size(Size::Fixed(88.0), Size::Fixed(16.0)),
             );
@@ -74,11 +66,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
             icons::svg(AppIcon::ChevronDown),
         )
         .icon_size(ICON_MD)
-        .ink(if menu_hovered {
-            t().accent_foreground
-        } else {
-            muted()
-        })
+        .ink(if menu_hovered { t().text } else { muted() })
         .fill(if menu_hovered {
             ghost_hover_fill()
         } else {

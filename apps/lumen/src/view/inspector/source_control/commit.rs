@@ -1,7 +1,7 @@
 //! The commit message field, button and status line.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, disabled};
 
 pub(super) fn status_line(state: &State, inner: f32) -> El {
     let snapshot = state.scm_snapshot();
@@ -48,7 +48,7 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
                     .icon_size(ICON_SM)
                     .ink(muted())
                     .fill(if hovered {
-                        t().accent
+                        t().selected
                     } else {
                         Color::TRANSPARENT
                     })
@@ -113,6 +113,12 @@ pub(super) fn commit_button_y(state: &State, width: f32) -> f32 {
     6.0 + field_height(field_rows(state, ScmField::Message, width - 24.0, 8), 56.0) + 11.0
 }
 
+/// Every action that can be pressed is filled, so that none looks like a disabled one; Cancel
+/// stays an outline because it stops work.
+fn primary_is_filled(blocked: bool, kind: PrimaryKind) -> bool {
+    !blocked && kind != PrimaryKind::Cancel
+}
+
 /// The commit box, its button row and the notices under it. Returns the element and its height.
 pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
     let inner = (width - 24.0).max(80.0);
@@ -154,7 +160,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))
             .fill(if ai_hover {
-                mix_alpha(t().input, 60.0, t().input.a)
+                mix_alpha(t().wash, 60.0, t().wash.a)
             } else {
                 Color::TRANSPARENT
             })
@@ -178,12 +184,11 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         );
     let primary = state.scm_primary();
     let blocked = primary.disabled;
-    // Ready to commit (a message and staged files): the panel's one primary action is filled.
-    let strong = !blocked && matches!(primary.kind, PrimaryKind::Commit | PrimaryKind::Amend);
+    let strong = primary_is_filled(blocked, primary.kind);
     let label_color = if blocked {
-        dim()
+        disabled(muted())
     } else if strong {
-        t().primary_foreground
+        t().on_accent
     } else {
         fg_text()
     };
@@ -217,21 +222,21 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
     );
     let button_fill = super::super::source_control_field::field_fill();
     let button_border = if t().dark {
-        over(t().input, button_fill)
+        over(t().border_raised, button_fill)
     } else {
         t().border
     };
     let hover_fill = if strong {
-        mix_alpha(t().primary_foreground, 10.0, 255)
+        mix_alpha(t().on_accent, 10.0, 255)
     } else {
-        mix_alpha(t().input, 50.0, t().input.a)
+        mix_alpha(t().wash, 50.0, t().wash.a)
     };
     let chrome_fill = if strong {
-        t().primary
+        t().accent
     } else if t().dark {
         button_fill
     } else {
-        t().background
+        t().surface
     };
     let buttons = row()
         .size(Size::Fixed(inner), Size::Fixed(24.0))
@@ -295,7 +300,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
     let mut height = 6.0 + field_h + 11.0 + 24.0 + 8.0;
     if let Some(notice) = state.scm().notice() {
         let color = match notice.kind {
-            NoticeKind::Error => t().destructive,
+            NoticeKind::Error => t().danger,
             NoticeKind::Info => muted(),
         };
         // The dismiss button stands 6px in, in one column with the recovery card's.
@@ -343,4 +348,26 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         height += h + 4.0;
     }
     (block.size(Size::Fixed(width), Size::Fixed(height)), height)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_action_that_can_be_pressed_is_filled() {
+        for kind in [
+            PrimaryKind::Commit,
+            PrimaryKind::Amend,
+            PrimaryKind::Stage,
+            PrimaryKind::Push,
+            PrimaryKind::Pull,
+            PrimaryKind::Sync,
+            PrimaryKind::Publish,
+        ] {
+            assert!(primary_is_filled(false, kind), "{kind:?}");
+            assert!(!primary_is_filled(true, kind), "{kind:?}");
+        }
+        assert!(!primary_is_filled(false, PrimaryKind::Cancel));
+    }
 }

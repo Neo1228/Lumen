@@ -266,14 +266,14 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 ),
             )
             .rest(if hovered {
-                mix_alpha(t().input, 50.0, t().input.a)
+                mix_alpha(t().wash, 50.0, t().wash.a)
             } else {
                 Color::TRANSPARENT
             })
             .build(
                 row()
                     .size(Size::Fixed(w), Size::Fixed(24.0))
-                    .border(over(t().input, inspector_surface()), 1.0)
+                    .border(over(t().border_raised, inspector_surface()), 1.0)
                     .radius(RADIUS_MD)
                     .center()
                     .child(El::text(label.clone(), FS_TINY, fg_text()).medium().size(

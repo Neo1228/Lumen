@@ -30,8 +30,8 @@ impl KeyStyle {
             radius: RADIUS_PILL,
             pad_x: 7.5,
             min_width: 0.0,
-            fill: wash(t().muted_foreground, 24),
-            border: over(t().border, t().dialog_surface),
+            fill: wash(t().text_muted, 24),
+            border: over(t().border, t().surface_raised),
             ink: fg_text(),
         }
     }
@@ -44,7 +44,7 @@ impl KeyStyle {
             radius: RADIUS_XS,
             pad_x: 6.5,
             min_width: 24.0,
-            fill: wash(t().secondary, 178),
+            fill: wash(t().fill, 178),
             border: wash(t().border, ALPHA_STRONG),
             ink: muted(),
         }
@@ -52,14 +52,14 @@ impl KeyStyle {
 
     /// The cap of the shortcut list in Settings.
     pub(in crate::view) fn shortcut_list(height: f32) -> Self {
-        let card = t().card;
+        let card = t().surface_raised;
         Self {
             height,
             font: FS_SMALL,
             radius: RADIUS_XS,
             pad_x: 7.0,
             min_width: 24.0,
-            fill: mix(t().secondary, card, 70.0),
+            fill: mix(t().fill, card, 70.0),
             border: over(t().border, card),
             ink: muted(),
         }

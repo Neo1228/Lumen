@@ -105,10 +105,10 @@ mod tests {
         ] {
             set_dark(dark);
             let t = tokens();
-            let fill = t.worktree_sidebar;
+            let fill = t.surface_frame;
             for (name, text) in [
-                ("sidebar foreground", t.worktree_sidebar_foreground),
-                ("muted foreground", t.muted_foreground),
+                ("sidebar foreground", t.text),
+                ("muted foreground", t.text_muted),
             ] {
                 let opaque = contrast_on(text, fill, 255, worst);
                 let glass = contrast_on(text, fill, alpha, worst);

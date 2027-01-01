@@ -21,7 +21,7 @@ fn with_alpha(color: Color, a: u8) -> Color {
 
 /// The icon tile: a faint muted wash under a hairline.
 fn tile_colors() -> (Color, Color) {
-    let fill = over(with_alpha(t().secondary, 102), t().card);
+    let fill = over(with_alpha(t().fill, 102), t().surface_raised);
     (fill, over(with_alpha(t().border, 153), fill))
 }
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};

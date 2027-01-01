@@ -221,6 +221,12 @@ impl TerminalPalette {
     }
 }
 
+/// `(foreground, background)` of the app's dark canvas, for a terminal that follows the app theme.
+/// The app's token tests keep them equal to its `text` and `surface` tokens.
+pub const APP_CHROME_DARK: (Rgb8, Rgb8) = ((0xf0, 0xf0, 0xf4), (0x0a, 0x0a, 0x0d));
+/// `(foreground, background)` of the app's light canvas.
+pub const APP_CHROME_LIGHT: (Rgb8, Rgb8) = ((0x11, 0x11, 0x14), (0xff, 0xff, 0xff));
+
 impl fmt::Display for TerminalPalette {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.label())

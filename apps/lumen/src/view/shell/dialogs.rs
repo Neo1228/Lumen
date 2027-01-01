@@ -221,13 +221,13 @@ pub(super) fn labelled_field(
     height: f32,
     press: impl Fn(&mut State) + 'static,
 ) -> (El, f32) {
-    let border = if focused { t().ring } else { t().input };
+    let border = if focused { t().ring } else { t().border_strong };
     let field = crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())
         .size(Size::Grow(1.0), Size::Fixed(height))
         .radius(RADIUS_MD)
-        .fill(t().background)
-        .border(over(border, t().background), 1.0)
+        .fill(t().surface)
+        .border(over(border, t().surface), 1.0)
         .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
         .on_press(press)

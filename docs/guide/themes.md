@@ -21,14 +21,15 @@ Theme files live in `<data dir>/themes/<id>.json`, where `<data dir>` is the Lum
 ```json
 {
   "name": "Moss",
+  "version": 2,
   "dark": true,
   "colors": {
-    "background": "#102010",
-    "foreground": "#e6f0e6",
-    "card": "#182818",
-    "accent": "#2f6f4f",
+    "surface": "#102010",
+    "text": "#e6f0e6",
+    "surface_raised": "#182818",
+    "selected": "#2f6f4f",
     "border": "#ffffff16",
-    "muted_foreground": "#9eb89e"
+    "text_muted": "#9eb89e"
   },
   "terminal": {
     "background": "#102010",
@@ -46,6 +47,7 @@ Theme files live in `<data dir>/themes/<id>.json`, where `<data dir>` is the Lum
 - `name` is required and must be non-empty.
 - `dark` selects the built-in dark or light palette as the base (default `true`).
 - Every key in `colors` is optional and overrides one semantic token of that base. Missing keys keep the base value; unknown keys are ignored.
+- `"version": 2` says the keys are the current token names. A file without it keeps working with the older names ([what each now sets](../design/colour.md#theme-files)).
 - Colours accept `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa` (the leading `#` is optional) and are normalised to `#rrggbb` or `#rrggbbaa`.
 - The optional `terminal` object sets the terminal background, foreground and sixteen ANSI colours. When present it overrides `terminal_palette` for new output and OSC colour replies. Missing or short `ansi` entries keep the palette defaults.
 

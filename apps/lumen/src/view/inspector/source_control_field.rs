@@ -21,9 +21,9 @@ const FIELD_PAD_Y: f32 = 6.0;
 /// theme.
 pub(super) fn field_fill() -> Color {
     if t().dark {
-        over(mix_alpha(t().input, 30.0, t().input.a), inspector_surface())
+        over(mix_alpha(t().wash, 30.0, t().wash.a), inspector_surface())
     } else {
-        t().background
+        t().surface
     }
 }
 
@@ -96,7 +96,7 @@ pub(super) fn scm_text_field_rows(
     let border = if focused {
         t().ring
     } else {
-        over(t().input, field_fill())
+        over(t().border_strong, field_fill())
     };
     let preedit_range = if focused {
         preedit.filter(|pre| pre.start < pre.end)
@@ -272,7 +272,7 @@ pub(super) fn scm_filter_field_labeled(
             if focused {
                 t().ring
             } else {
-                over(t().input, field_fill())
+                over(t().border_strong, field_fill())
             },
             1.0,
         )

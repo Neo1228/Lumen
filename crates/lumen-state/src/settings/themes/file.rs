@@ -15,6 +15,9 @@ pub(super) const MAX_IMPORT_BYTES: u64 = 512 * 1024;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThemeFile {
     pub name: String,
+    /// Which token names `colors` uses: 2 for the current ones, absent for the ones before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u8>,
     #[serde(default = "default_dark")]
     pub dark: bool,
     #[serde(default)]
@@ -148,44 +151,33 @@ pub(crate) fn theme_from_terminal_scheme(file_name: &str, scheme: &TerminalSchem
     let mut set = |key: &str, value: (u8, u8, u8)| {
         colors.insert(key.to_owned(), hex(value));
     };
-    set("background", bg);
-    set("foreground", fg);
+    set("surface", bg);
+    set("text", fg);
     let card = mix_rgb(fg, bg, 7.0);
-    let panel = mix_rgb(fg, bg, 4.0);
-    set("card", card);
-    set("popover", card);
-    set("popover_foreground", fg);
-    set("panel_surface", panel);
-    set("sidebar", card);
-    set("worktree_sidebar", card);
-    set("worktree_sidebar_foreground", fg);
-    set("chat_canvas", bg);
-    set("chat_foreground", fg);
-    set("chat_foreground_strong", fg);
-    set("muted_foreground", mix_rgb(fg, bg, 65.0));
-    set("secondary", mix_rgb(fg, bg, 12.0));
-    set("secondary_foreground", fg);
-    set("accent", mix_rgb(ansi[4], bg, 55.0));
-    set("accent_foreground", fg);
-    set("primary", fg);
-    set("primary_foreground", bg);
-    set("input", mix_rgb(fg, bg, 22.0));
+    set("surface_raised", card);
+    set("surface_side", card);
+    set("surface_frame", card);
+    set("text_muted", mix_rgb(fg, bg, 65.0));
+    set("fill", mix_rgb(fg, bg, 12.0));
+    set("selected", mix_rgb(ansi[4], bg, 55.0));
+    set("accent", fg);
+    set("on_accent", bg);
+    set("wash", mix_rgb(fg, bg, 22.0));
+    set("border_strong", mix_rgb(fg, bg, 22.0));
     set("border", mix_rgb(fg, bg, 16.0));
     set("ring", ansi[4]);
-    set("destructive", ansi[1]);
+    set("danger", ansi[1]);
     set("success", ansi[2]);
-    set("warning_text", ansi[3]);
-    set("callout_note", ansi[4]);
-    set("chat_unread", ansi[4]);
+    set("warning", ansi[3]);
+    set("info", ansi[4]);
     set("code_keyword", ansi[4]);
     set("code_string", ansi[2]);
     set("code_number", ansi[3]);
     set("code_comment", ansi[8]);
     set("code_function", ansi[6]);
-    set("terminal_background", bg);
-    set("terminal_foreground", fg);
     ThemeFile {
         name: normalize_scheme_name(file_name),
+        version: Some(2),
         dark: luminance(bg) < 0.45,
         colors,
         terminal: Some(TerminalSchemeColors {

@@ -101,15 +101,15 @@ fn items_board(state: &State, items: &[Item], cols: SettingsCols, kp: &str) -> V
             .role("list")
             .label(lane_aria)
             .fill(if drop_here {
-                mix(t().accent, t().panel_surface, 24.0)
+                mix(t().selected, t().surface_raised, 24.0)
             } else {
-                t().panel_surface
+                t().surface_raised
             })
             .border(
                 if drop_here {
                     t().ring
                 } else {
-                    t().panel_border
+                    t().border_raised
                 },
                 1.0,
             )
@@ -220,13 +220,13 @@ fn item_card(
         .fill(if carried || selected {
             fg_u8(ALPHA_ROW_HOVER)
         } else {
-            t().background
+            t().surface
         })
         .border(
             if selected {
-                t().accent
+                t().selected
             } else {
-                t().panel_border
+                t().border_raised
             },
             1.0,
         )

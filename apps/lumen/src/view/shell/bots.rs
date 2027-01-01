@@ -122,7 +122,7 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
             .padding(Edges::all(SPACE_XL))
             .gap(SPACE_LG)
             .radius(RADIUS_LG)
-            .fill(t().card)
+            .fill(t().surface_raised)
             .border(t().border, 1.0)
             .child(
                 row()
@@ -162,7 +162,7 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(1.0))
-                    .fill(t().worktree_sidebar_section_divider),
+                    .fill(t().border_raised),
             ),
     );
     out
@@ -415,7 +415,7 @@ fn bot_row(state: &State, bot: &BotRow, inner: f32, now: u64) -> El {
                 .label(tr("settings_a.bot_sidebar.working"))
                 .size(Size::Fixed(14.0), Size::Fixed(14.0))
                 .center()
-                .child(working_spinner(ICON_SM, t().warning_text)),
+                .child(working_spinner(ICON_SM, t().warning)),
         );
     }
     let fold = crate::view::widgets::press::Pressable::new(
@@ -448,7 +448,7 @@ fn chat_row(state: &State, bot: &BotRow, chat: &BotChatRow, inner: f32, now: u64
         .unwrap_or_else(|| El::icon(icon, ICON_SM, muted()));
     let (mut trailing, mut trailing_w) = time_label(chat.last_at, now);
     if chat.working {
-        trailing = working_spinner(ICON_SM, t().warning_text);
+        trailing = working_spinner(ICON_SM, t().warning);
         trailing_w = 12.0;
     }
     let text_w = (inner - CHAT_INDENT - ICON_SM - 6.0 - ROW_PAD - trailing_w - 8.0).max(16.0);

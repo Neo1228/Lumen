@@ -92,12 +92,12 @@ pub(super) fn settings_page(
             .key(format!("{key_prefix}settings.sheet"))
             .size(Size::Fixed(sheet_w), Size::Fixed(height))
             .absolute(0.0, 0.0)
-            .fill(t().worktree_sidebar)
+            .fill(t().surface_frame)
             .child(sidebar)
             .child(
                 row()
                     .size(Size::Fixed(1.0), Size::Fixed(height))
-                    .fill(t().worktree_sidebar_border),
+                    .fill(t().border),
             );
         let scrim = crate::view::widgets::scrim(
             &format!("{key_prefix}settings.sheet.scrim"),
@@ -131,7 +131,7 @@ pub(super) fn settings_page(
         .key(format!("{key_prefix}settings.page"))
         .size(Size::Fixed(main_w), Size::Fixed(height))
         .align(Align::Start)
-        .fill(t().background)
+        .fill(t().surface)
         .clip()
         .enter(crate::view::widgets::enter::settings_shell(&format!(
             "{key_prefix}settings.shell"
@@ -140,7 +140,7 @@ pub(super) fn settings_page(
         .child(
             row()
                 .size(Size::Fixed(1.0), Size::Fixed(height))
-                .fill(t().worktree_sidebar_border),
+                .fill(t().border),
         )
         .child(pane_view(
             state,
@@ -183,7 +183,7 @@ fn pane_view(
     let scrolled = state.scroll().settings_scroll > 0.0;
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(t().background)
+        .fill(t().surface)
         .child(settings_header(state, key_prefix, width, narrow, scrolled))
         .child(pane_page(
             state,

@@ -63,14 +63,14 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         )
     } else {
         field.child(
-            El::text(query_shown, SEARCH_TEXT, t().foreground)
+            El::text(query_shown, SEARCH_TEXT, t().text)
                 .size(Size::Fixed(field_w - 12.0), Size::Fixed(18.0)),
         )
     };
     if bar.focused
         && let Some(caret_x) = caret_x
     {
-        field = field.child(rule(6.0 + half_px(caret_x), 4.0, 1.0, 18.0, t().foreground));
+        field = field.child(rule(6.0 + half_px(caret_x), 4.0, 1.0, 18.0, t().text));
     }
     let summary = fit_text(&bar.summary, FS_TINY, 56.0, false);
     row()
@@ -80,7 +80,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
         .absolute(x, 8.0)
         .layer(2)
-        .fill(over(t().card, page))
+        .fill(over(t().surface_raised, page))
         .border(over(t().border, page), 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::xy(SPACE_MD, 0.0))
@@ -179,7 +179,7 @@ pub(super) fn search_text_toggle(
     let filled = on || hovered;
     crate::view::widgets::press::Pressable::new(key, label)
         .rest(if filled {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -192,11 +192,7 @@ pub(super) fn search_text_toggle(
                 .child(El::text(
                     text,
                     FS_TINY,
-                    if filled {
-                        t().accent_foreground
-                    } else {
-                        muted()
-                    },
+                    if filled { t().text } else { muted() },
                 )),
             |s: &mut State| s.terminal_search_toggle_all_tabs(),
         )
@@ -217,7 +213,7 @@ pub(super) fn search_toggle(
         .checked(on)
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .fill(if filled {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -226,10 +222,6 @@ pub(super) fn search_toggle(
         .child(El::icon(
             svg,
             ICON_MD,
-            if filled {
-                t().accent_foreground
-            } else {
-                muted()
-            },
+            if filled { t().text } else { muted() },
         ))
 }

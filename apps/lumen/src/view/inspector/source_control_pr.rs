@@ -58,7 +58,7 @@ fn inactive_field(
                     if hovered {
                         t().ring
                     } else {
-                        over(t().input, field_fill())
+                        over(t().border_strong, field_fill())
                     },
                     1.0,
                 )
@@ -174,7 +174,7 @@ fn base_picker(state: &State, mut body: El, inner: f32, y: &mut f32) -> El {
             body = body.child(
                 crate::view::widgets::press::Pressable::new(key, name.clone())
                     .rest(if hovered {
-                        mix_alpha(t().accent, 30.0, 255)
+                        mix_alpha(t().selected, 30.0, 255)
                     } else {
                         Color::TRANSPARENT
                     })
@@ -300,20 +300,16 @@ fn draft_toggle(state: &State, inner: f32) -> Option<El> {
         .center();
     check = if dialog.draft {
         check
-            .fill(t().primary)
-            .border(t().primary, 1.0)
-            .child(El::icon(
-                icons::svg(AppIcon::Check),
-                ICON_XS,
-                t().primary_foreground,
-            ))
+            .fill(t().accent)
+            .border(t().accent, 1.0)
+            .child(El::icon(icons::svg(AppIcon::Check), ICON_XS, t().on_accent))
     } else {
-        check.border(over(t().input, inspector_surface()), 1.0)
+        check.border(over(t().border_strong, inspector_surface()), 1.0)
     };
     Some(
         crate::view::widgets::press::Pressable::new("scm.pr.draft", draft_label.clone())
             .rest(if draft_hover {
-                mix_alpha(t().accent, 30.0, 255)
+                mix_alpha(t().selected, 30.0, 255)
             } else {
                 Color::TRANSPARENT
             })
@@ -336,7 +332,7 @@ fn draft_toggle(state: &State, inner: f32) -> Option<El> {
 }
 
 fn error_card(error: &str, inner: f32) -> El {
-    let tone = t().destructive;
+    let tone = t().danger;
     let lines: Vec<String> = wrap_to_width(error, FS_TINY, inner - 20.0, false)
         .into_iter()
         .take(6)
@@ -370,8 +366,8 @@ fn created_card(state: &State, url: &str, inner: f32) -> El {
     col()
         .key("scm.pr.done")
         .size(Size::Fixed(inner), Size::Fixed(PILL_H + 46.0))
-        .fill(mix_alpha(t().primary, 10.0, 255))
-        .border(mix_alpha(t().primary, 40.0, 255), 1.0)
+        .fill(mix_alpha(t().accent, 10.0, 255))
+        .border(mix_alpha(t().accent, 40.0, 255), 1.0)
         .radius(RADIUS_MD)
         .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .child(
@@ -491,8 +487,7 @@ fn facts_and_warning(state: &State, mut body: El, inner: f32) -> El {
             .take(3)
         {
             body = body.child(
-                El::text(line, FS_TINY, t().destructive)
-                    .size(Size::Fixed(inner), Size::Fixed(15.0)),
+                El::text(line, FS_TINY, t().danger).size(Size::Fixed(inner), Size::Fixed(15.0)),
             );
         }
         if left_out > 0 {

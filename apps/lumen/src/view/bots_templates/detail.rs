@@ -55,7 +55,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
                             .child(El::icon(
                                 icons::svg(AppIcon::CircleCheck),
                                 ICON_MD,
-                                t().primary,
+                                t().accent,
                             ))
                             .then_if(template.needs_setup(), |row_el| {
                                 let label = tr("Needs setup");
@@ -85,9 +85,9 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
             use_label.clone(),
         )
         .rest(if hovered {
-            crate::theme_tokens::mix(t().foreground, t().background, 90.0)
+            crate::theme_tokens::mix(t().text, t().surface, 90.0)
         } else {
-            t().foreground
+            t().text
         })
         .build(
             row()
@@ -95,7 +95,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
                 .radius(RADIUS_MD)
                 .center()
                 .child(
-                    El::text(use_label, FS_BODY, t().background)
+                    El::text(use_label, FS_BODY, t().surface)
                         .medium()
                         .size(Size::Fixed(label_w), Size::Fixed(20.0)),
                 ),
@@ -111,7 +111,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
     }
     let mut chat = col()
         .size(Size::Fixed(inner_w), Size::Fixed(card_h))
-        .fill(crate::theme_tokens::mix_alpha(t().foreground, 4.0, 255))
+        .fill(crate::theme_tokens::mix_alpha(t().text, 4.0, 255))
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
         .gap(SPACE_MD)

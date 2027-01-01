@@ -114,7 +114,7 @@ fn peek_pane(
     .gap(0.0)
     .clip()
     .child(head)
-    .child(crate::view::widgets::hairline(t().sidebar_border, 1.0))
+    .child(crate::view::widgets::hairline(t().border, 1.0))
     .child(body)
     .on_press(move |s: &mut State| s.focus_pane(group))
 }

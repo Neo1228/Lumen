@@ -28,7 +28,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
         .label(title.clone())
         .size(Size::Fixed(w), Size::Fixed(h))
         .absolute(x, y)
-        .fill(t().sidebar)
+        .fill(t().surface_side)
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
         .clip()
@@ -62,7 +62,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
     let mut body = col()
         .key("browser.overlay.body")
         .size(Size::Fixed(w), Size::Fixed((h - 37.0).max(0.0)))
-        .fill(t().sidebar)
+        .fill(t().surface_side)
         .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(SPACE_XS)
         .clip();

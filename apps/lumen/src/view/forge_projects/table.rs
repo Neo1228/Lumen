@@ -142,8 +142,8 @@ pub(super) fn table_view(
         .padding(Edges::xy(GUTTER, 0.0))
         .gap(GAP)
         .align(Align::Center)
-        .fill(mix(muted(), t().background, 4.0))
-        .border(over(divider(), t().background), 1.0);
+        .fill(mix(muted(), t().surface, 4.0))
+        .border(over(divider(), t().surface), 1.0);
     for (_, field, width) in &chosen {
         let w = if field.id == title_field.id {
             title_w
@@ -214,8 +214,8 @@ pub(super) fn table_view(
                         .label(format!("{} {}", field.name, project_row.title))
                         .focusable(true)
                         .size(Size::Fixed(w), Size::Fixed(28.0))
-                        .border(t().chat_focus_ring, 1.0)
-                        .fill(mix(fg_text(), t().background, 2.0))
+                        .border(t().ring, 1.0)
+                        .fill(mix(fg_text(), t().surface, 2.0))
                         .radius(RADIUS_SM)
                         .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
                         .align(Align::Center)
@@ -269,7 +269,7 @@ pub(super) fn table_view(
                         move |s: &mut State| s.projects_open_row(row_index),
                     )),
             )
-            .child(hairline(over(divider(), t().background), 1.0).absolute(0.0, ROW_H - 1.0))
+            .child(hairline(over(divider(), t().surface), 1.0).absolute(0.0, ROW_H - 1.0))
     };
 
     if let Some(field) = group_field {
@@ -286,8 +286,8 @@ pub(super) fn table_view(
                     .padding(Edges::xy(GUTTER, 0.0))
                     .gap(SPACE_MD)
                     .align(Align::Center)
-                    .fill(mix(muted(), t().background, 7.0))
-                    .border(over(divider(), t().background), 1.0)
+                    .fill(mix(muted(), t().surface, 7.0))
+                    .border(over(divider(), t().surface), 1.0)
                     .child(
                         El::text(shown, FS_TINY, fg_body())
                             .semibold()

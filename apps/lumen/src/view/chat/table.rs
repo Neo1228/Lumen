@@ -254,7 +254,7 @@ fn table_row(text: &RowText, header: bool, widths: &TableWidths, row_w: f32) -> 
         .size(Size::Fixed(row_w), Size::Fixed(row_h))
         .align(Align::Start);
     if header {
-        let m = t().secondary;
+        let m = t().fill;
         row_el = row_el.fill(wash(m, 153));
     }
     let mut edge = 0.0_f32;
@@ -391,7 +391,7 @@ pub(super) fn table_items(
         let border = wash(t().border, (f32::from(t().border.a) * 0.6) as u8);
         let mut table = col()
             .size(Size::Fixed(chat_w), Size::Fixed(outer_h))
-            .border(over(border, t().background), 1.0)
+            .border(over(border, t().surface), 1.0)
             .radius(RADIUS_MD)
             .clip()
             .padding(Edges::all(inset))

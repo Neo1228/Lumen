@@ -341,7 +341,7 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
     row()
         .key("history.bulk")
         .size(Size::Fixed(width), Size::Fixed(BULK_H))
-        .fill(t().panel_surface)
+        .fill(t().surface_raised)
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_LG, 0.0))
@@ -405,7 +405,7 @@ fn select_box(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let edge = if selected {
-        t().accent_foreground
+        t().text
     } else if hovered {
         fg_text()
     } else {
@@ -414,7 +414,7 @@ fn select_box(
     let mark = row()
         .size(Size::Fixed(16.0), Size::Fixed(16.0))
         .fill(if selected {
-            t().accent_foreground
+            t().text
         } else {
             Color::TRANSPARENT
         })
@@ -422,7 +422,7 @@ fn select_box(
         .radius(RADIUS_XS)
         .center()
         .child(if selected {
-            El::icon(icons::svg(AppIcon::Check), ICON_SM, t().accent)
+            El::icon(icons::svg(AppIcon::Check), ICON_SM, t().selected)
         } else {
             row().size(Size::Fixed(0.0), Size::Fixed(0.0))
         });
@@ -558,11 +558,11 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
         .child(open)
         .child(more)
         .fill(if item.selected {
-            t().accent
+            t().selected
         } else if open_hovered {
             fg_u8(ALPHA_HOVER)
         } else {
-            t().panel_surface
+            t().surface_raised
         })
         .border(t().border, 1.0)
         .radius(RADIUS_MD)

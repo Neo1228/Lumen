@@ -85,7 +85,7 @@ pub(super) const MIC: &str = lucide!(
 
 /// The joined card's fill (`#262626` dark, `#f5f5f5` light).
 fn usage_limit_fill() -> Color {
-    t().secondary
+    t().fill
 }
 
 /// Context ring, 5 % steps: a quarter-opacity track and an arc of `2 * pi * 7` = 43.98 circumference.
@@ -146,11 +146,7 @@ fn ghost_icon_button(
         IconButtonSpec::new(key, &label, svg)
             .size(size_px)
             .icon_size(icon_px)
-            .ink(if hovered {
-                t().accent_foreground
-            } else {
-                color
-            })
+            .ink(if hovered { t().text } else { color })
             .fill(if hovered {
                 ghost_hover_fill()
             } else {
@@ -225,9 +221,9 @@ pub(super) fn mode_chip(state: &State, labelled: bool) -> El {
     }
     let label = tr("chat.composer.plan");
     let fill = if is_hovered(state, "ctrl.mode") {
-        crate::theme_tokens::mix(t().secondary, crate::view::theme::composer_fill(), 80.0)
+        crate::theme_tokens::mix(t().fill, crate::view::theme::composer_fill(), 80.0)
     } else {
-        t().secondary
+        t().fill
     };
     let spec = ButtonSpec::new("ctrl.mode", &label)
         .name(&name)
@@ -236,7 +232,7 @@ pub(super) fn mode_chip(state: &State, labelled: bool) -> El {
         .width(mode_chip_width(state))
         .svg(mode_icon(mode))
         .icon_size(TOOL_ICON_PX)
-        .ink(t().secondary_foreground)
+        .ink(t().text)
         .fill(fill)
         .radius(RADIUS_MD)
         .border(Color::TRANSPARENT);
@@ -426,7 +422,7 @@ pub(super) fn context_ring(state: &State) -> El {
     let color = if critical {
         red()
     } else if hovered {
-        t().accent_foreground
+        t().text
     } else {
         muted()
     };

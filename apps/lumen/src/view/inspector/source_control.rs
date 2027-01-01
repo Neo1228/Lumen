@@ -56,7 +56,7 @@ pub(in crate::view) fn git_color(kind: ScmKind) -> Color {
         ScmKind::Deleted => pick((0xc7, 0x4e, 0x39), (0xad, 0x07, 0x07)),
         ScmKind::Renamed | ScmKind::Copied => pick((0x73, 0xc9, 0x91), (0x00, 0x7a, 0xcc)),
         ScmKind::Untracked => pick((0x73, 0xc9, 0x91), (0x00, 0x71, 0x00)),
-        ScmKind::Conflict => t().destructive,
+        ScmKind::Conflict => t().danger,
     }
 }
 

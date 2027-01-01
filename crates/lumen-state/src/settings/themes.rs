@@ -56,6 +56,7 @@ mod tests {
 
         let theme = ThemeFile {
             name: "Moss".to_owned(),
+            version: None,
             dark: true,
             colors: BTreeMap::from([("background".to_owned(), "#102010".to_owned())]),
             terminal: None,
@@ -74,6 +75,7 @@ mod tests {
         // Editing the file reloads the new name on the next scan.
         let changed = ThemeFile {
             name: "Moss Light".to_owned(),
+            version: None,
             dark: false,
             ..theme
         };

@@ -31,11 +31,11 @@ fn app_tile(app: &OpenInApp) -> El {
         .size(Size::Fixed(ICON_BUTTON), Size::Fixed(ICON_BUTTON))
         .radius(RADIUS_SM)
         .fill(crate::view::theme::over(
-            wash(t().background, 128),
-            t().card,
+            wash(t().surface, 128),
+            t().surface_raised,
         ))
         .border(
-            crate::view::theme::over(wash(t().border, 128), t().card),
+            crate::view::theme::over(wash(t().border, 128), t().surface_raised),
             1.0,
         )
         .center()
@@ -74,7 +74,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     let add_w = (text_width_px(&add_label, TITLE_FS_PX, true) + 20.0 + 14.0 + 6.0 + 2.0).ceil();
     let add = crate::view::widgets::press::Pressable::new(add_key, add_label.clone())
         .rest(if add_hover {
-            t().accent
+            t().selected
         } else {
             control_fill()
         })
@@ -244,7 +244,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             col()
                 .size(Size::Grow(1.0), Size::Fixed(h))
                 .padding(edges(0.0, PAD_Y, 0.0, PAD_Y))
-                .child(hint_block(&lines, t().destructive, width)),
+                .child(hint_block(&lines, t().danger, width)),
         );
     }
     out

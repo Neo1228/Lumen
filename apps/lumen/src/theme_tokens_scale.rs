@@ -2,7 +2,7 @@
 
 use lumen_framework::{Color, Shadow, ShadowLayer};
 
-use super::{fg_u8, high_contrast, is_dark, tokens};
+use super::{fg_u8, is_dark, tokens};
 
 // Spacing: gaps and paddings, in px.
 pub(crate) const SPACE_2XS: f32 = 2.0;
@@ -61,20 +61,15 @@ pub(crate) fn state_hover() -> Color {
 
 /// Fill of a selected row or option.
 pub(crate) fn state_selected() -> Color {
-    tokens().worktree_sidebar_accent
+    tokens().selected
 }
 
 /// Width of the focus ring drawn around a text field.
 pub(crate) const FOCUS_RING_W: f32 = 3.0;
 
-/// The ring around a focused field: half strength, opaque under High Contrast.
+/// The ring around a focused field. Opaque, so that it keeps 3:1 against what is on both sides.
 pub(crate) fn focus_ring() -> Color {
-    let ring = tokens().ring;
-    if high_contrast() {
-        ring
-    } else {
-        Color::rgba(ring.r, ring.g, ring.b, 128)
-    }
+    tokens().ring
 }
 
 /// A soft drop layer under a floating panel: offset, blur and the alpha of each theme.
@@ -178,8 +173,7 @@ impl Material {
     /// The fill in the active theme.
     pub(crate) fn fill(self) -> Color {
         match self {
-            Self::Popover => tokens().popover,
-            Self::Sheet => tokens().dialog_surface,
+            Self::Popover | Self::Sheet => tokens().surface_raised,
             _ => Color::rgba(0, 0, 0, self.alpha()),
         }
     }

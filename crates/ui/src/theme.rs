@@ -16,20 +16,21 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// The dark palette.
+    /// The dark palette. The app's token tests keep these equal to its tokens
+    /// (`docs/design/colour.md`).
     #[must_use]
     pub const fn dark() -> Self {
         Self {
             dark: true,
-            bg: Color::rgb(10, 10, 10),
-            surface: Color::rgb(23, 23, 23),
-            border: Color::rgba(255, 255, 255, 18),
-            text: Color::rgb(240, 240, 240),
-            muted: Color::rgb(172, 172, 172),
-            accent: Color::rgb(64, 64, 64),
-            knob: Color::rgb(240, 240, 240),
-            control_off: Color::rgb(38, 38, 38),
-            ring: Color::rgb(115, 115, 115),
+            bg: Color::rgb(0x0a, 0x0a, 0x0d),
+            surface: Color::rgb(0x17, 0x17, 0x1a),
+            border: Color::rgba(0xf0, 0xf0, 0xf4, 20),
+            text: Color::rgb(0xf0, 0xf0, 0xf4),
+            muted: Color::rgb(0xb4, 0xb4, 0xb8),
+            accent: Color::rgb(0x30, 0x30, 0x33),
+            knob: Color::rgb(0xf0, 0xf0, 0xf4),
+            control_off: Color::rgb(0x7a, 0x7a, 0x7e),
+            ring: Color::rgb(0xe6, 0xe6, 0xe6),
         }
     }
 
@@ -38,15 +39,15 @@ impl Theme {
     pub const fn light() -> Self {
         Self {
             dark: false,
-            bg: Color::rgb(255, 255, 255),
-            surface: Color::rgb(255, 255, 255),
-            border: Color::rgb(229, 229, 229),
-            text: Color::rgb(10, 10, 10),
-            muted: Color::rgb(105, 105, 105),
-            accent: Color::rgb(23, 23, 23),
-            knob: Color::rgb(255, 255, 255),
-            control_off: Color::rgb(229, 229, 229),
-            ring: Color::rgb(161, 161, 161),
+            bg: Color::rgb(0xff, 0xff, 0xff),
+            surface: Color::rgb(0xff, 0xff, 0xff),
+            border: Color::rgba(0x11, 0x11, 0x14, 26),
+            text: Color::rgb(0x11, 0x11, 0x14),
+            muted: Color::rgb(0x53, 0x53, 0x57),
+            accent: Color::rgb(0x30, 0x30, 0x30),
+            knob: Color::rgb(0xff, 0xff, 0xff),
+            control_off: Color::rgb(0x82, 0x82, 0x86),
+            ring: Color::rgb(0x30, 0x30, 0x30),
         }
     }
 }

@@ -67,7 +67,7 @@ fn state_label(state: AgentMarkState) -> String {
 
 fn dot_color(state: AgentMarkState) -> Color {
     if state == AgentMarkState::Failed {
-        t().destructive
+        t().danger
     } else {
         lane_color(lane_of(state))
     }

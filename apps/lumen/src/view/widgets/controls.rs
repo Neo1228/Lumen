@@ -251,7 +251,7 @@ impl<'a> Button<'a> {
         let mut ink = spec.ink_override.unwrap_or(default_ink);
         let mut border = spec.border_override.unwrap_or(default_border);
         if spec.invalid {
-            border = t().destructive;
+            border = t().danger;
         }
         if !enabled {
             // The whole control fades to half: a full-strength primary fill under faded ink still
@@ -355,17 +355,17 @@ fn variant_colors(variant: ButtonVariant, hovered: bool) -> (Color, Color, Color
         ButtonVariant::Primary => {
             let fill = if hovered {
                 over(
-                    Color::rgba(t().primary.r, t().primary.g, t().primary.b, 230),
-                    t().panel_surface,
+                    Color::rgba(t().accent.r, t().accent.g, t().accent.b, 230),
+                    t().surface_raised,
                 )
             } else {
-                t().primary
+                t().accent
             };
-            (fill, t().primary_foreground, Color::TRANSPARENT)
+            (fill, t().on_accent, Color::TRANSPARENT)
         }
         ButtonVariant::Control => (
             if hovered {
-                t().accent
+                t().selected
             } else {
                 crate::view::settings::fields::control_fill()
             },
@@ -376,26 +376,22 @@ fn variant_colors(variant: ButtonVariant, hovered: bool) -> (Color, Color, Color
             if hovered {
                 fg_u8(ALPHA_HOVER)
             } else {
-                t().secondary
+                t().fill
             },
             fg_text(),
             t().border,
         ),
         ButtonVariant::Outline => {
             let fill = if hovered {
-                t().accent
+                t().selected
             } else if t().dark {
-                let input = t().input;
+                let input = t().wash;
                 Color::rgba(input.r, input.g, input.b, (f32::from(input.a) * 0.3) as u8)
             } else {
                 Color::TRANSPARENT
             };
-            let border = if hovered { t().ring } else { t().input };
-            let ink = if hovered {
-                t().accent_foreground
-            } else {
-                fg_text()
-            };
+            let border = if hovered { t().ring } else { t().border_strong };
+            let ink = if hovered { t().text } else { fg_text() };
             (fill, ink, border)
         }
         ButtonVariant::Ghost => (
@@ -419,36 +415,33 @@ fn variant_colors(variant: ButtonVariant, hovered: bool) -> (Color, Color, Color
         ButtonVariant::Danger => {
             let fill = if hovered {
                 over(
-                    Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 230),
-                    t().panel_surface,
+                    Color::rgba(t().danger.r, t().danger.g, t().danger.b, 230),
+                    t().surface_raised,
                 )
             } else if t().dark {
                 over(
-                    Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 153),
-                    t().panel_surface,
+                    Color::rgba(t().danger.r, t().danger.g, t().danger.b, 153),
+                    t().surface_raised,
                 )
             } else {
-                t().destructive
+                t().danger
             };
             // Ink follows the fill: dark mode lightens the fill on hover, which flips the best
             // ink from white to the destructive foreground.
-            let ink = readable_ink(
-                fill,
-                &[Color::rgb(255, 255, 255), t().destructive_foreground],
-            );
+            let ink = readable_ink(fill, &[Color::rgb(255, 255, 255), t().on_danger]);
             (fill, ink, Color::TRANSPARENT)
         }
         ButtonVariant::DangerOutline => (
             if hovered {
-                Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 24)
+                Color::rgba(t().danger.r, t().danger.g, t().danger.b, 24)
             } else {
                 Color::TRANSPARENT
             },
-            t().destructive,
+            t().danger,
             if hovered {
-                t().destructive
+                t().danger
             } else {
-                over(t().destructive, t().card)
+                over(t().danger, t().surface_raised)
             },
         ),
     }
@@ -591,15 +584,11 @@ pub(in crate::view) fn icon_button(
         ),
         IconButtonTone::Accent => (
             if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             },
-            if hovered {
-                t().accent_foreground
-            } else {
-                fg_text()
-            },
+            if hovered { t().text } else { fg_text() },
         ),
     };
     let icon_color = match spec.rest_ink {
@@ -833,7 +822,7 @@ impl ConfirmButton<'_> {
             .ceil()
             .max(48.0);
         let hovered = is_hovered(state, self.key);
-        let tint = t().destructive;
+        let tint = t().danger;
         let hot = self.armed || hovered;
         let fill = if self.armed {
             wash(tint, 40)

@@ -61,7 +61,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     const BOX_PAD_X: f32 = 12.0;
     const BOX_PAD_Y: f32 = 8.0;
     const LINE_H: f32 = 16.0;
-    let card = t().card;
+    let card = t().surface_raised;
     let faded = |color: Color, percent: u32, base: Color| {
         over(
             crate::view::theme::wash(color, (u32::from(color.a) * percent / 100).min(255) as u8),
@@ -92,7 +92,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
             LINE_H,
             BOX_PAD_X,
             BOX_PAD_Y,
-            faded(t().background, 60, card),
+            faded(t().surface, 60, card),
             faded(t().border, 50, card),
             copy,
         );
@@ -650,7 +650,7 @@ pub(in crate::view) fn browser_dialog_overlay(
                 El::text(
                     fit_text(&dialog_error, 12.0, inner_w, false),
                     FS_SMALL,
-                    t().destructive,
+                    t().danger,
                 )
                 .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
             );

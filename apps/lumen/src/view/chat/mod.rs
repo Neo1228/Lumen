@@ -219,7 +219,11 @@ fn transcript_column_scrolled(
         };
         let width = if unread > 0 { 56.0 } else { 32.0 };
         let mut jump = crate::view::widgets::press::Pressable::new("chat.jump_latest", label)
-            .rest(if hovered { t().secondary } else { t().popover })
+            .rest(if hovered {
+                t().fill
+            } else {
+                t().surface_raised
+            })
             .build(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(32.0))
@@ -229,25 +233,25 @@ fn transcript_column_scrolled(
                     )
                     .border(
                         over(
-                            t().chat_composer_border,
-                            if hovered { t().secondary } else { t().popover },
+                            t().border_strong,
+                            if hovered {
+                                t().fill
+                            } else {
+                                t().surface_raised
+                            },
                         ),
                         1.0,
                     )
                     .radius(RADIUS_2XL)
                     .gap(SPACE_XS)
                     .center()
-                    .child(El::icon(
-                        icons::svg(AppIcon::ArrowDown),
-                        ICON_LG,
-                        t().popover_foreground,
-                    )),
+                    .child(El::icon(icons::svg(AppIcon::ArrowDown), ICON_LG, t().text)),
                 |s: &mut State| s.jump_latest(),
             );
         if unread > 0 {
             let count = unread.min(99).to_string();
             jump = jump.child(
-                El::text(count, FS_TINY, t().popover_foreground)
+                El::text(count, FS_TINY, t().text)
                     .medium()
                     .size(Size::Fixed(18.0), Size::Fixed(16.0)),
             );
@@ -347,7 +351,7 @@ pub(in crate::view) fn message_has_actions(msg: &Msg, streaming: bool, ctx: &Mes
 
 /// Subtle band behind the message keyboard navigation last focused.
 fn nav_focus_fill() -> Color {
-    let accent = t().accent;
+    let accent = t().selected;
     wash(accent, 27)
 }
 

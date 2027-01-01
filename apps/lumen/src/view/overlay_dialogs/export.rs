@@ -43,8 +43,8 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
         .min((height - 48.0).max(220.0));
     let mut path_col = col()
         .size(Size::Fixed(inner_w), Size::Fixed(path_h))
-        .fill(t().background)
-        .border(over(t().input, t().background), 1.0)
+        .fill(t().surface)
+        .border(over(t().border_raised, t().surface), 1.0)
         .radius(RADIUS_SM)
         .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
         .gap(0.0);

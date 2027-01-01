@@ -110,7 +110,7 @@ pub(super) fn dictation_indicator(state: &State, bar_w: f32) -> El {
         .padding(edges(SPACE_LG, 0.0, SPACE_XS, 0.0))
         .align(Align::Center)
         .fill(inline_code())
-        .border(t().chat_inline_code_border, 1.0)
+        .border(t().border, 1.0)
         .radius(RADIUS_MD)
         .child(dot)
         .child(El::text(shown.clone(), FS_SMALL, fg_text()).size(
@@ -127,7 +127,7 @@ pub(super) fn dictation_indicator(state: &State, bar_w: f32) -> El {
             .label(status)
             .access(AccessInfo::default().with_numeric(f64::from(level), 0.0, 1.0, 0.01))
             .size(Size::Fixed(meter_w), Size::Fixed(6.0))
-            .fill(t().chat_inline_code_border)
+            .fill(t().border)
             .radius(RADIUS_CHIP)
             .align(Align::Start)
             .child(

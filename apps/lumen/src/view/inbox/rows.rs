@@ -229,7 +229,7 @@ fn inbox_action_pill(
         .padding(Edges::all(HAIRLINE))
         .gap(SPACE_2XS)
         .fill(if pill_visible {
-            t().popover
+            t().surface_raised
         } else {
             Color::TRANSPARENT
         })

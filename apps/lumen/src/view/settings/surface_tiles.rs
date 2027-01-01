@@ -16,7 +16,7 @@ use crate::view::theme::{
     SPACE_XS,
 };
 use crate::view::theme::{ICON_2XS, RADIUS_2XL, RADIUS_CHIP, RADIUS_XL};
-use crate::view::theme::{fg_text, muted, over, wash};
+use crate::view::theme::{accent, accent_ink, fg_text, muted, over, raised, wash};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
 use lumen_state::AgentSurface;
 
@@ -104,7 +104,7 @@ fn flow_box(label: &str, x: f32, y: f32, w: f32, fill: Color, border: Color) -> 
         .child(fixed_label(
             &fit_text(label, 10.8, w - 4.0, false),
             10.8,
-            t().chat_foreground_strong,
+            t().text,
             15.0,
         ))
 }
@@ -124,9 +124,9 @@ fn half_grid(v: f32) -> f32 {
 }
 
 fn chat_preview(w: f32, h: f32) -> El {
-    let canvas = t().chat_canvas;
-    let strong = t().chat_foreground_strong;
-    let faint = t().chat_foreground_faint;
+    let canvas = t().surface;
+    let strong = t().text;
+    let faint = t().text_subtle;
     let inner_w = w - 2.0;
     let (flow_fill, flow_border, flow_arrow_color) = if t().dark {
         (
@@ -142,7 +142,7 @@ fn chat_preview(w: f32, h: f32) -> El {
         )
     };
     let mut win = row().size(Size::Fixed(0.0), Size::Fixed(0.0));
-    for part in tab_strip(inner_w, &tr("settings_a.surface.preview.tab"), t().card) {
+    for part in tab_strip(inner_w, &tr("settings_a.surface.preview.tab"), raised()) {
         win = win.child(part);
     }
     // The reply wraps to the window and clamps at four lines.
@@ -160,8 +160,8 @@ fn chat_preview(w: f32, h: f32) -> El {
                 .size(Size::Fixed(bubble_w), Size::Fixed(22.0))
                 .absolute(inner_w - 8.5 - bubble_w, top)
                 .radius(RADIUS_LG)
-                .fill(t().chat_user_surface)
-                .border(t().chat_user_border, 1.0)
+                .fill(t().fill)
+                .border(t().border, 1.0)
                 .center()
                 .child(fixed_label(&prompt, 10.0, strong, 14.0)),
         )
@@ -242,8 +242,8 @@ fn chat_preview(w: f32, h: f32) -> El {
                 .size(Size::Fixed(comp_w), Size::Fixed(45.0))
                 .absolute(9.0, comp_y)
                 .radius(RADIUS_LG)
-                .fill(t().chat_composer_surface)
-                .border(t().chat_composer_border, 1.0),
+                .fill(raised())
+                .border(t().border_strong, 1.0),
         )
         .child(
             fixed_label(
@@ -276,15 +276,12 @@ fn chat_preview(w: f32, h: f32) -> El {
                 .size(Size::Fixed(17.0), Size::Fixed(17.0))
                 .absolute(inner_w - 9.0 - 22.0, comp_y + 23.0)
                 .radius(RADIUS_LG)
-                .fill(over(wash(t().primary, 128), t().chat_composer_surface))
+                .fill(over(wash(accent(), 128), raised()))
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::ArrowUp),
                     ICON_XS,
-                    over(
-                        wash(t().primary_foreground, 128),
-                        over(wash(t().primary, 128), t().chat_composer_surface),
-                    ),
+                    over(wash(accent_ink(), 128), over(wash(accent(), 128), raised())),
                 )),
         );
     mini_window(w, h, canvas, std::mem::take(&mut win.children))
@@ -300,7 +297,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
     let dim = crate::theme_tokens::mix(fg, bg, 55.0);
     let inner_w = w - 2.0;
     let mut win = row().size(Size::Fixed(0.0), Size::Fixed(0.0));
-    for part in tab_strip(inner_w, "Claude", t().card) {
+    for part in tab_strip(inner_w, "Claude", t().surface_raised) {
         // i18n-ignore
         // i18n-ignore (the agent's name)
         win = win.child(part);
@@ -443,21 +440,21 @@ fn tile(
     action: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    let fg = t().foreground;
+    let fg = t().text;
     let border = if selected {
         fg
     } else if hovered {
-        over(wash(fg, 102), t().card)
+        over(wash(fg, 102), t().surface_raised)
     } else {
-        over(wash(fg, 38), t().card)
+        over(wash(fg, 38), t().surface_raised)
     };
     let fill = if selected || hovered {
-        t().card
+        t().surface_raised
     } else {
-        over(wash(t().card, 153), t().background)
+        over(wash(t().surface_raised, 153), t().surface)
     };
     let well_w = tile_w - 22.0;
-    let muted_fill = wash(t().secondary, 179);
+    let muted_fill = wash(t().fill, 179);
     let well = row()
         .size(Size::Fixed(well_w), Size::Fixed(WELL_H))
         .radius(RADIUS_LG)
@@ -471,11 +468,8 @@ fn tile(
             .radius(RADIUS_LG)
             .center();
         if selected {
-            mark.fill(fg).child(El::icon(
-                icons::svg(AppIcon::Check),
-                ICON_SM,
-                t().background,
-            ))
+            mark.fill(fg)
+                .child(El::icon(icons::svg(AppIcon::Check), ICON_SM, t().surface))
         } else {
             mark.border(over(wash(fg, 77), fill), 1.0)
         }

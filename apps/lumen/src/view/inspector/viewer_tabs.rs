@@ -438,7 +438,7 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
         )
         .absolute(((width - panel_w) / 2.0).max(4.0), 10.0)
         .layer(2)
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .border(fg_u8(ALPHA_SUBDUED), 1.0)
         .radius(RADIUS_XS)
         .padding(Edges::xy(SPACE_MD, SPACE_XS))
