@@ -32,6 +32,7 @@ pub mod image_decode;
 pub mod image_info;
 pub mod indent;
 pub mod intel;
+pub mod limits;
 pub mod lsp;
 pub mod media_info;
 pub mod mermaid;

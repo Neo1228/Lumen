@@ -6,8 +6,34 @@ use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPAC
 /// Height of the unsaved/conflict banner above the editor.
 pub(super) const PROMPT_H: f32 = 68.0;
 
-/// The unsaved/conflict banner (when open) above the editor/viewer body.
+/// Height of the line saying what is off for a large file.
+const LIMIT_NOTICE_H: f32 = 22.0;
+
+/// What is off for the open file (when anything is), then the editor/viewer body.
 pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
+    let Some(notice) = state.editor_limit_notice() else {
+        return prompt_and_body(state, width, body_h);
+    };
+    let inner_h = (body_h - LIMIT_NOTICE_H).max(40.0);
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .child(
+            row()
+                .key("editor.limits")
+                .size(Size::Grow(1.0), Size::Fixed(LIMIT_NOTICE_H))
+                .align(Align::Center)
+                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .child(El::text(
+                    fit_text(&notice, FS_SMALL, (width - 2.0 * SPACE_XL).max(80.0), false),
+                    FS_SMALL,
+                    muted(),
+                )),
+        )
+        .child(prompt_and_body(state, width, inner_h))
+}
+
+/// The unsaved/conflict banner (when open) above the editor/viewer body.
+fn prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
     if let Some(prompt) = state.edit_prompt()
         && state.inspector().viewer.is_some()
     {

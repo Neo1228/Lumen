@@ -16,7 +16,7 @@ use lumen_common::secret_paths::{is_secret_component, is_secret_path};
 
 /// The viewer reads at most this many bytes of a file; the footer says so beyond it. The view
 /// only lays out the rows on screen, so the cap bounds memory, not frame time.
-pub(crate) const MAX_VIEW_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_VIEW_BYTES: u64 = lumen_editor::limits::EDIT_MAX_BYTES as u64;
 
 /// Bytes of a binary file the hex preview shows.
 const HEX_PREVIEW_BYTES: usize = 512;

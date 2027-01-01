@@ -54,17 +54,39 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 | Breadcrumbs | Path segments followed by the enclosing symbol trail at the caret or viewed line |
 | Symbols | `Cmd/Ctrl+Shift+O` lists in-file symbols and jumps on Enter |
 | Table view | JSON, CSV and TSV files toggle between raw text and a column grid |
-| Size cap | Reads up to 8 MiB, then truncates with a footer notice and a **Read-only · large file** badge in the header |
+| Size cap | Reads and edits up to 128 MiB (see [Large files](#large-files-and-long-lines)); past that the first 128 MiB are shown with a footer notice and a **Read-only · large file** badge |
 | Find | `/find <query>` cycles matches with highlights |
 | Copy | Copy the selection from the viewer toolbar |
 | Preview | `/preview` toggles a rendered Markdown preview for `.md` and `.markdown` files; the header's Source / Edit / Preview / Split segmented group switches between source, editing, rendered preview and a side-by-side source + rendered split preview |
 | Close | `Esc`, `/close`, or toolbar back |
 
+## Large files and long lines
+
+A large file opens and edits; the parts that would have to read all of it after every keystroke are turned off, and one line above the text says which.
+
+| Size | Off |
+| --- | --- |
+| up to 2 MiB | nothing |
+| over 2 MiB | language server, code folding, symbol outline and sticky symbol, rendered previews (Markdown, table, SVG, notes) |
+| over 8 MiB | also crash-recovery copies: unsaved text is only in memory until you save |
+| over 128 MiB | editing: the first 128 MiB are shown read-only |
+
+Syntax colours, line wrapping, find, undo and Vim keys stay on. A line longer than 10,000 bytes wraps into fixed-width rows of at most 200 characters, even with wrapping off, and is shown without syntax colours; only its rows on screen are built.
+
+Measured on an Apple M3 Pro, release build, one keystroke and the frame after it:
+
+| File | Keystroke | Frame | Open for editing | Memory |
+| --- | --- | --- | --- | --- |
+| 2 MiB | 0.2 ms | 0.5 ms | 5 ms | +26 MB |
+| 8 MiB | 0.6 ms | 0.6 ms | 17 ms | +57 MB |
+| 32 MiB | 2.6 ms | 1.0 ms | 67 ms | +150 MB |
+| 128 MiB | 10 to 16 ms | 2 to 3 ms | 0.25 to 0.3 s | +540 MB |
+
 ## Editor buffers and tabs
 
 - With **Open files in side panel** on, opening a file adds it to the tab strip above the viewer in the inspector, which appears as soon as at least two buffers are open. The rest of this section describes that strip; the centre strip behaves the same.
 - The header's right-hand cluster is a segmented group of 26×22 icon buttons (Source, Edit, Preview, Split for Markdown; Source and Edit otherwise), an optional Table or Raw button, and the wrap icon. Preview shows the rendered Markdown page; Split shows source on the left and the rendered page on the right at half width each; Source clears both preview modes. The wrap button toggles word wrap for the file viewer and editor and persists in `preferences.json` (on by default).
-- A **Read-only** badge in the header describes why a file stays out of the editor: a binary file (`Read-only · binary`), generated `git` output (`Read-only · generated`), or a file over the 2 MiB edit limit or the 8 MiB read cap (`Read-only · large file`).
+- A **Read-only** badge in the header describes why a file stays out of the editor: a binary file (`Read-only · binary`), generated `git` output (`Read-only · generated`), or a file over the 128 MiB limit (`Read-only · large file`).
 - The editor footer shows clickable **LF/CRLF/CR**, encoding and indentation segments: choosing one opens an option bar above the footer. Line ending and encoding changes mark the buffer dirty and are written on the next save (UTF-8, UTF-8 with BOM, UTF-16 LE or UTF-16 BE); the indentation choice changes the indent unit used by new edits (`Tabs`, `Spaces: 2`, `Spaces: 4`, `Spaces: 8`).
 - Each tab shows the file name and one trailing slot: an unsaved dot while its buffer has changes, replaced by the close button (`×`) when the tab is hovered or focused, or the close button for a clean active tab. Click a tab to switch, drag a tab over another to reorder it, and middle-click a tab to close it without switching. Hovering a tab shows its full file name and path.
 - **Preview tabs** (Settings → General → Tabs → Preview tabs, on by default): a single click in the file tree opens the file in a preview tab with an italic title. The next single click reuses that preview tab instead of adding another. Editing the buffer, double-clicking the tab or file, pinning it, or dragging it makes it a permanent tab. Turning the setting off makes every open a normal tab.
