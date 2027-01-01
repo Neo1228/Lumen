@@ -46,30 +46,77 @@ fn pipeline(data_dir: &Path, cwd: &Path, cancel: Arc<AtomicBool>) -> Pipeline {
     Pipeline::new(gates, "lumen", cancel).without_stop_checks()
 }
 
-/// The process for `program args` in `cwd`, behind the sandbox when a level is chosen.
-fn prepare(data_dir: &Path, cwd: &Path, program: &str, args: &[String]) -> Result<Command, String> {
+/// The process for `program args` in `cwd`, behind the sandbox when a level is chosen, and
+/// then also what the sandbox helper is to start.
+fn prepare(
+    data_dir: &Path,
+    cwd: &Path,
+    program: &str,
+    args: &[String],
+) -> Result<(Command, Option<String>), CheckResult> {
     // A check that starts an agent CLI obeys the policy for agents too.
-    let flags = lumen_common::admin_policy::current().check_agent_command(program, args)?;
+    let flags = lumen_common::admin_policy::current()
+        .check_agent_command(program, args)
+        .map_err(CheckResult::refused)?;
     let args: Vec<OsString> = args.iter().chain(&flags).map(OsString::from).collect();
+    let named = program;
     let program = lumen_common::host::program(lumen_common::proc::resolve_program(program));
     let level = sandbox::load_level(data_dir);
-    let mut command = if level == Level::Off {
+    let (mut command, confined) = if level == Level::Off {
         let mut command = lumen_common::proc::agent_command(program);
         command.args(args);
-        command
+        (command, None)
     } else {
-        let home = lumen_common::host::home_dir()
-            .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
-        let mut policy = Policy::new(cwd, &home, data_dir, &[], level != Level::Offline)?;
-        policy.seal(&sandbox::secret_root()?, None);
-        let wrapped = sandbox::confine(program.as_os_str(), &args, &policy)?;
-        let mut command = lumen_common::proc::agent_command(wrapped.program);
-        command.args(wrapped.args).env("TMPDIR", &policy.tmpdir);
-        command
+        // Behind the helper a missing program would look like a check that failed.
+        if let Some(why) = cannot_start(cwd, &program) {
+            return Err(CheckResult::unstarted(format!(
+                "cannot start check command '{named}': {why}"
+            )));
+        }
+        let (wrapped, tmpdir) =
+            confine(data_dir, cwd, &program, &args, level).map_err(CheckResult::refused)?;
+        let mut command = lumen_common::proc::confined_command(wrapped.program)
+            .map_err(CheckResult::unstarted)?;
+        command.args(wrapped.args).env("TMPDIR", tmpdir);
+        (command, Some(program.to_string_lossy().into_owned()))
     };
     command.current_dir(cwd);
     lumen_common::proc::withhold_lumen_secrets(&mut command);
-    Ok(command)
+    Ok((command, confined))
+}
+
+/// The helper's command line for `program args`, and the temporary folder of the policy.
+fn confine(
+    data_dir: &Path,
+    cwd: &Path,
+    program: &Path,
+    args: &[OsString],
+    level: Level,
+) -> Result<(sandbox::Confined, PathBuf), String> {
+    let home = lumen_common::host::home_dir()
+        .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
+    let mut policy = Policy::new(cwd, &home, data_dir, &[], level != Level::Offline)?;
+    policy.seal(&sandbox::secret_root()?, None);
+    let wrapped = sandbox::confine(program.as_os_str(), args, &policy)?;
+    Ok((wrapped, policy.tmpdir))
+}
+
+/// Why `program`, a path or a name, cannot be started from `cwd`, when that is to be seen.
+fn cannot_start(cwd: &Path, program: &Path) -> Option<&'static str> {
+    if program.components().count() < 2 && !program.is_absolute() {
+        // A name: `resolve_program` gives its path when it is on `PATH`.
+        return lumen_common::proc::find_program(program.to_str()?)
+            .is_none()
+            .then_some("no such program");
+    }
+    let path = cwd.join(program);
+    if lumen_common::proc::is_program(&path) {
+        None
+    } else if path.exists() {
+        Some("not a program that may run")
+    } else {
+        Some("No such file or directory")
+    }
 }
 
 /// What one run of a check command came to.
@@ -114,6 +161,8 @@ impl CheckResult {
 /// Prepared on the thread that asks, started and awaited on any.
 pub(crate) struct Check {
     command: Command,
+    /// What the sandbox helper is to start, with the sandbox on.
+    confined: Option<String>,
     program: String,
     line: String,
     cwd: PathBuf,
@@ -144,9 +193,10 @@ impl Check {
                 )));
             }
         }
-        let prepared = prepare(data_dir, cwd, program, args).map_err(CheckResult::refused)?;
+        let (prepared, confined) = prepare(data_dir, cwd, program, args)?;
         Ok(Self {
             command: prepared,
+            confined,
             program: program.clone(),
             line,
             cwd: cwd.to_path_buf(),
@@ -164,6 +214,7 @@ impl Check {
         })?;
         Ok(RunningCheck {
             launched,
+            confined: self.confined,
             line: self.line,
             cwd: self.cwd,
             pipeline: self.pipeline,
@@ -174,6 +225,7 @@ impl Check {
 /// A started check command.
 pub(crate) struct RunningCheck {
     launched: Launched,
+    confined: Option<String>,
     line: String,
     cwd: PathBuf,
     pipeline: Pipeline,
@@ -198,6 +250,16 @@ impl RunningCheck {
                 if stop() { Watch::Stop } else { Watch::Go }
             },
         );
+        let failed = lumen_common::proc::launch_failure(output.code, &output.stderr)
+            .map(str::to_owned)
+            .or_else(|| {
+                let program = self.confined.as_deref()?;
+                sandbox::exec_failure(output.code, &output.stdout, &output.stderr, program)
+                    .map(|why| format!("'{program}': {why}"))
+            });
+        if let Some(why) = failed {
+            return CheckResult::unstarted(format!("cannot start check command {why}"));
+        }
         let passed = output.ok();
         let mut text = output.stdout.trim().to_owned();
         let err = output.stderr.trim();
@@ -283,7 +345,7 @@ mod env_secret_tests {
             return;
         }
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "check");
-        let mut child = prepare(&dir, &dir, "/usr/bin/env", &[]).expect("prepare");
+        let (mut child, _) = prepare(&dir, &dir, "/usr/bin/env", &[]).expect("prepare");
         let out = child.output().expect("run env");
         assert_clean(&String::from_utf8_lossy(&out.stdout));
     }

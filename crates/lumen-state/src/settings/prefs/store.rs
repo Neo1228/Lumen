@@ -11,7 +11,7 @@ pub(super) const MAX_BYTES: u64 = 64 * 1024;
 impl Prefs {
     /// Read the file in `dir`; a missing or damaged file gives the defaults (a damaged one is kept
     /// aside so the user's text is not lost to the next save).
-    pub(in super::super) fn load(dir: &Path) -> Self {
+    pub(crate) fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
         let mut prefs = match crate::persist::read_capped_at(&path, MAX_BYTES) {
             Ok(text) => {

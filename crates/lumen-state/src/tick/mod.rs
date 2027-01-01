@@ -6,6 +6,8 @@
 
 mod io;
 mod jobs;
+#[cfg(test)]
+mod launcher_tests;
 mod login_env;
 mod queue;
 #[cfg(test)]
@@ -110,6 +112,7 @@ impl State {
         changed |= self.login_env_tick();
         self.purge_tick();
         changed |= self.unreadable_store_tick();
+        changed |= self.launcher_problem_tick();
         changed
     }
 
@@ -129,6 +132,22 @@ impl State {
             key,
             &[("path", &path.display()), ("copy", &copy.display())],
         ));
+        true
+    }
+
+    /// Say that an agent had no verified launcher: in the status line and in the inbox.
+    fn launcher_problem_tick(&mut self) -> bool {
+        let Some((why, refused)) = lumen_core::proc::take_launcher_problem() else {
+            return false;
+        };
+        let id = if refused {
+            "agents.launcher.refused"
+        } else {
+            "agents.launcher.terminal"
+        };
+        let body = lumen_i18n::tr_with(id, &[("reason", &why)]);
+        self.push_inbox(&lumen_i18n::tr("agents.launcher.title"), &body, "error", "");
+        self.status = StatusMessage::error(body);
         true
     }
 
