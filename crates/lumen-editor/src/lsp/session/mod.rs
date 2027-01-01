@@ -21,8 +21,8 @@ use crate::editor_tools::{
 };
 
 mod types;
-use types::{Doc, Pending};
-pub use types::{Event, Kind, SessionState};
+use types::{Doc, Pending, is_ignored};
+pub use types::{Event, Kind, SessionState, is_transient_error};
 
 /// Longest the server may take to answer `initialize`.
 const INIT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -74,15 +74,14 @@ pub struct Session {
 const CLOSED_PROXY: &str = "http://127.0.0.1:9";
 
 impl Session {
-    /// Start the server and send `initialize`. Returns at once; [`Event::Ready`] follows. The
-    /// server downloads no schemas.
+    /// [`Self::spawn_with`] outside any sandbox and without schemas.
     #[cfg(test)]
     pub(crate) fn spawn(command: &Path, args: &[String], root: &Path) -> Result<Self, String> {
         Self::spawn_with(command, args, root, false, &Tools::unconfined(root))
     }
 
-    /// [`Self::spawn`], with the user's choice whether the JSON and YAML servers may download
-    /// schemas.
+    /// Start the server and send `initialize`. Returns at once; [`Event::Ready`] follows. The user
+    /// chooses whether the JSON and YAML servers may download schemas; `tools` says how it runs.
     pub fn spawn_with(
         command: &Path,
         args: &[String],
@@ -795,24 +794,6 @@ impl Drop for Session {
             self.shutdown();
         }
     }
-}
-
-/// Whether a response error is the server dropping a request because the document moved on or
-/// the workspace is still loading (`RequestCancelled` -32800, `ContentModified` -32801,
-/// `ServerCancelled` -32802). rust-analyzer sends these routinely; they are not failures to show.
-pub fn is_transient_error(error: &str) -> bool {
-    ["-32800", "-32801", "-32802"]
-        .iter()
-        .any(|code| error.ends_with(&format!("(code {code})")))
-}
-
-/// Notifications nobody reads: progress and log messages arrive by the thousand.
-fn is_ignored(value: &Value) -> bool {
-    value.get("id").is_none()
-        && value
-            .get("method")
-            .and_then(Value::as_str)
-            .is_some_and(|method| method != "textDocument/publishDiagnostics")
 }
 
 /// Answers to requests the server makes of us.

@@ -77,6 +77,14 @@ pub fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Result<Stri
     run_merged(cwd, &command, timeout)
 }
 
+/// What a shell `script` of git commands that only look prints in `cwd`; empty when it cannot run.
+pub fn run_reads_in(cwd: &Path, script: &str, timeout: Duration) -> String {
+    let script = git_guard_exports(cwd, GitUse::Read) + script;
+    run_posix_bounded(cwd, &script, timeout)
+        .map(|(_, stdout, _)| stdout)
+        .unwrap_or_default()
+}
+
 /// [`run_shell_in`] for `git <args>`.
 pub fn run_git_in(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitError> {
     run_merged(cwd, &guarded_line(cwd, args), timeout)

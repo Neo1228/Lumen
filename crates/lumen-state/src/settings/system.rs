@@ -402,13 +402,7 @@ impl State {
         let cwd = self.ws.cwd.clone();
         self.spawn_task(
             lumen_i18n::tr("korean.msg.reading_repository"),
-            move || {
-                let guard = lumen_common::proc::GitUse::Read;
-                let script = lumen_common::proc::git_guard_exports(&cwd, guard) + GIT_FACTS_SCRIPT;
-                lumen_common::proc::run_posix_bounded(&cwd, &script, FACTS_TIMEOUT)
-                    .map(|(_, stdout, _)| stdout)
-                    .unwrap_or_default()
-            },
+            move || lumen_git::run_reads_in(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT),
             |state, output| {
                 let git = &mut state.app.settings_ui.git;
                 git.root.clear();

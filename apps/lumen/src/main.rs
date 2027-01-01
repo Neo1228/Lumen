@@ -151,6 +151,13 @@ fn tune_malloc() {
     eprintln!("lumen: could not restart with the allocator setting: {err}");
 }
 
+/// What commands of agents are started through: the copy of Lumen that starts them (this also
+/// removes the copies of builds nothing runs), and the sandbox of this system.
+fn prepare_confinement() {
+    lumen_core::proc::prepare_launcher();
+    lumen_core::sandbox::prepare();
+}
+
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
     // Before anything opens files, for the window, the CLI and the daemons alike.
@@ -211,9 +218,7 @@ fn main() {
         lumen_core::proc::login_env::begin();
         // Off the main thread: it waits for the login shell's answer.
         std::thread::spawn(lumen_cli::log_trust_override);
-        // The copy agents start through; also removes those of builds nothing runs.
-        lumen_core::proc::prepare_launcher();
-        lumen_core::sandbox::prepare();
+        prepare_confinement();
         // Those of earlier processes that crashed or were killed.
         lumen_core::scratch::sweep_in_background();
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.
