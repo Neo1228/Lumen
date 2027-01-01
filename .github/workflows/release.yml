@@ -423,6 +423,9 @@ jobs:
         with:
           name: update-signer
           path: signer
+      # The signer is the app itself: it loads only beside the libraries it links.
+      - name: Linux system packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
       - name: Checksums and signature
         shell: bash
         env:

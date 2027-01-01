@@ -55,5 +55,21 @@ class ReleaseKey(unittest.TestCase):
                 self.assertFalse(any(KEY.match(line) for line in step), step[0])
 
 
+class ReleaseSigner(unittest.TestCase):
+    def test_the_job_that_signs_installs_what_the_app_links(self):
+        jobs = blocks(blocks(WORKFLOW.read_text(encoding="utf-8").splitlines(), 0)["jobs"][1:], 2)
+        installed = lambda job: {
+            name
+            for line in job
+            if "apt-get install" in line
+            for name in line.split("apt-get install", 1)[1].split()
+            if not name.startswith("-")
+        }
+        signing = next(i for i, step in enumerate(steps(jobs["release"])) if any("LUMEN_BIN" in line for line in step))
+        before = [line for step in steps(jobs["release"])[:signing] for line in step]
+        self.assertTrue(installed(jobs["build"]))
+        self.assertEqual(installed(jobs["build"]) - installed(before), set())
+
+
 if __name__ == "__main__":
     unittest.main()
