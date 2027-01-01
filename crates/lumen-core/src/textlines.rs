@@ -97,6 +97,12 @@ fn offset(at: usize) -> u32 {
 }
 
 impl TextLines {
+    /// The lines joined by `\n`, without one after the last.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
     /// Split `text` in place: no second copy unless it has `\r` line ends. At most `max` lines are
     /// kept.
     #[must_use]

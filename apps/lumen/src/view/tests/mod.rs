@@ -27,6 +27,7 @@ mod bots;
 mod chat;
 mod chat_extras;
 mod clicks;
+mod colours;
 mod composer;
 mod contrast;
 mod controls;

@@ -26,7 +26,7 @@ use crate::state::{
     HUNK_H, LINE_H, LineAuthor, LineKind, NOTE_H, NoteSide, QUOTE_LINE_H, ScmField, ScmKind,
 };
 use crate::theme_tokens::{fg_u8, mix_alpha};
-use crate::view::chat::code::{code_line_el_carried, code_line_width};
+use crate::view::chat::code::{self, code_line_el_carried, code_line_width};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::{
     CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
@@ -45,6 +45,7 @@ use crate::view::widgets::{
 use lumen_framework::ScrollbarStyle;
 use lumen_i18n::Arg;
 
+mod chunk;
 mod header;
 mod notes;
 mod rows;

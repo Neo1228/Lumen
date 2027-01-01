@@ -9,8 +9,13 @@ use crate::view::theme::{
     code_type, code_variable, green, red, yellow,
 };
 
+mod colours;
 mod highlight;
 mod languages;
+
+pub(in crate::view) use colours::{Table, arrived, begin_frame, block, diff, file, segments};
+#[cfg(test)]
+pub(in crate::view) use colours::{doom_next_worker, seen};
 
 pub(in crate::view) use highlight::{highlight_code_line, highlight_with_carry};
 pub(in crate::view) use languages::code_fence_language_label;
@@ -65,11 +70,20 @@ pub(in crate::view) fn code_line_el_carried(
     size: f32,
     height: f32,
 ) -> El {
+    code_segments_el(highlight_with_carry(line, lang, carry), size, height)
+}
+
+/// A code row of already coloured pieces, side by side.
+pub(in crate::view) fn code_segments_el(
+    segments: Vec<(String, Color)>,
+    size: f32,
+    height: f32,
+) -> El {
     let mut out = row()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .gap(0.0)
         .align(Align::Start);
-    for (text, color) in highlight_with_carry(line, lang, carry) {
+    for (text, color) in segments {
         if text.is_empty() {
             continue;
         }
@@ -90,13 +104,17 @@ pub(in crate::view) fn code_line_width(line: &str, lang: &str, size: f32) -> f32
         .sum()
 }
 
-/// X of every char boundary of `line` as `code_line_el_sized` draws it: each segment starts
-/// where the ones before it end, their slack included, so a selection covers its own chars.
-pub(in crate::view) fn code_line_boundaries(line: &str, lang: &str, size: f32) -> Vec<f32> {
+/// X of every char boundary of a row of `segments` as [`code_segments_el`] draws it: each
+/// segment starts where the ones before it end, their slack included, so a selection covers its
+/// own chars.
+pub(in crate::view) fn code_segment_boundaries(
+    segments: &[(String, Color)],
+    size: f32,
+) -> Vec<f32> {
     let cell = mono_width("0", size);
     let mut out = vec![0.0];
     let mut left = 0.0;
-    for (text, _) in highlight_code_line(&lumen_core::visible::reveal(line), lang) {
+    for (text, _) in segments {
         if text.is_empty() {
             continue;
         }
@@ -112,7 +130,7 @@ pub(in crate::view) fn code_line_boundaries(line: &str, lang: &str, size: f32) -
                 },
             );
         }
-        left += (mono_width(&text, size) + 0.35).max(1.0);
+        left += (mono_width(text, size) + 0.35).max(1.0);
     }
     out
 }

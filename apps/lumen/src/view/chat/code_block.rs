@@ -7,8 +7,9 @@ use crate::icons::{self, AppIcon};
 use crate::state::{Msg, RoleKind};
 use crate::view::chat::blocks::MarkdownCtx;
 use crate::view::chat::code::{
-    STABLE_KEY_SEED, code_fence_language_label, code_line_boundaries, code_line_el_sized,
-    code_line_width, stable_key_feed, stable_key_from,
+    STABLE_KEY_SEED, Table, block, code_fence_language_label, code_line_width,
+    code_segment_boundaries, code_segments_el, highlight_code_line, segments, stable_key_feed,
+    stable_key_from,
 };
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, CODE_ACTION_BTN_PX, CODE_ACTION_GAP_PX, CODE_ACTION_ICON_PX,
@@ -45,6 +46,9 @@ struct Source {
 #[derive(Clone)]
 struct CodeRow {
     text: Rc<str>,
+    /// The source line the row is part of, and the byte of that line it starts at.
+    line: usize,
+    byte: usize,
     start: usize,
 }
 
@@ -54,6 +58,7 @@ struct Settled {
     bytes: usize,
     rows: usize,
     chars: usize,
+    lines: usize,
     widest: f32,
 }
 
@@ -76,6 +81,7 @@ impl Rows {
         let mut chars = settled.chars;
         let mut widest = settled.widest;
         let mut done = settled.bytes;
+        let mut number = settled.lines;
         for segment in source[done..].split_inclusive('\n') {
             let complete = segment.ends_with('\n');
             let line = segment.strip_suffix('\n').unwrap_or(segment);
@@ -88,14 +94,18 @@ impl Rows {
             // source.
             let shown = lumen_core::visible::reveal(line);
             let mut at = chars;
+            let mut byte = 0;
             let mut add = |text: &str| {
                 if wrap.is_none() {
                     widest = widest.max(code_line_width(text, lang, CODE_FONT_PX));
                 }
                 rows.push(CodeRow {
                     text: text.into(),
+                    line: number,
+                    byte,
                     start: at,
                 });
+                byte += text.len();
                 at += text.chars().count();
             };
             match wrap {
@@ -104,11 +114,13 @@ impl Rows {
             }
             chars = at + returned + usize::from(complete);
             done += segment.len();
+            number += usize::from(complete);
             if complete {
                 settled = Settled {
                     bytes: done,
                     rows: rows.len(),
                     chars,
+                    lines: number,
                     widest,
                 };
             }
@@ -116,6 +128,8 @@ impl Rows {
         if rows.is_empty() {
             rows.push(CodeRow {
                 text: "".into(),
+                line: 0,
+                byte: 0,
                 start: 0,
             });
         }
@@ -349,16 +363,21 @@ pub(super) fn code_block_items(
         items.push(margin - prev_margin, |_| blank(margin - prev_margin));
     }
     let code_item = items.len();
+    let live = ctx.live;
     items.push(code_h, |seen| {
         let actions =
             code_block_actions(state, Rc::clone(&shared.text), &keys, wrapped, has_header);
         // Where the first row sits inside the block.
         let first_y = CODE_BORDER_PX + header_h + pad.top;
         let shown = seen.rows(first_y, row_h, count);
+        // Only what is drawn is coloured.
+        let colours = (!shown.is_empty())
+            .then(|| block(lang, source, live))
+            .flatten();
         // Selection geometry: a line is addressable only while the block is not scrolled
         // sideways.
         if select::enabled() && (wrapped || !overflows) {
-            record_rows(&layout.rows, lang, shown.clone(), |n| {
+            record_rows(&layout.rows, (lang, colours.as_ref()), shown.clone(), |n| {
                 (code_item, first_y + n as f32 * row_h, row_h, 1.0 + pad.left)
             });
         }
@@ -369,7 +388,8 @@ pub(super) fn code_block_items(
             lines_col = lines_col.child(blank(shown.start as f32 * row_h));
         }
         for row in &layout.rows[shown.clone()] {
-            lines_col = lines_col.child(code_line_el_sized(&row.text, lang, code_size, row_h));
+            let pieces = row_segments(row, lang, colours.as_ref());
+            lines_col = lines_col.child(code_segments_el(pieces, code_size, row_h));
         }
         if shown.end < count {
             lines_col = lines_col.child(blank((count - shown.end) as f32 * row_h));
@@ -400,11 +420,19 @@ pub(super) fn code_block_items(
     items.finish()
 }
 
+/// One row's coloured pieces: from tree-sitter where it has read the line, else the tokenizer.
+fn row_segments(row: &CodeRow, lang: &str, colours: Option<&Table>) -> Vec<(String, Color)> {
+    match colours.and_then(|table| table.get(row.line)?.as_ref()) {
+        Some(line) => segments(lang, &row.text, row.byte, line),
+        None => highlight_code_line(&row.text, lang),
+    }
+}
+
 /// Report the rows `shown` for selection. A row's chars are its plain text, so its offsets are
 /// known without matching it.
 fn record_rows(
     rows: &[CodeRow],
-    lang: &str,
+    (lang, colours): (&str, Option<&Table>),
     shown: std::ops::Range<usize>,
     at: impl Fn(usize) -> (usize, f32, f32, f32),
 ) {
@@ -415,7 +443,7 @@ fn record_rows(
         if row.text.is_empty() {
             continue;
         }
-        let edges = code_line_boundaries(&row.text, lang, CODE_FONT_PX);
+        let edges = code_segment_boundaries(&row_segments(row, lang, colours), CODE_FONT_PX);
         let (item, dy, h, dx) = at(n);
         select::record(LineMeta {
             item,

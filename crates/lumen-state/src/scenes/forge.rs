@@ -379,6 +379,39 @@ impl State {
         pr.tab = crate::PrTab::Files;
     }
 
+    /// Scroll the pull request page to `offset`, as far as it is not clamped by a wheel.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_forge_pr_scroll(&mut self, offset: f32) {
+        self.forge.pr.scroll = offset;
+    }
+
+    /// The files tab of a pull request with `count` changed Rust files, all expanded.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_expanded_pr_files(&mut self, count: usize) {
+        self.scene_forge_pr_files();
+        let files = (0..count).map(|n| {
+            let patch = format!(
+                "@@ -1,3 +1,3 @@\n fn file_{n}() {{\n-    let old = {n};\n+    let new = {n};\n }}\n"
+            );
+            let file = scene_pr_file(&format!("src/file_{n}.rs"), "", "modified", 1, 1, &patch);
+            let source = crate::DiffSource::Branch("main".to_owned());
+            let diff = crate::DiffView::from_patch(
+                &file.path,
+                None,
+                source,
+                crate::DiffLayout::Inline,
+                file.patch.clone(),
+            );
+            crate::PrFileView {
+                file,
+                diff: Some(crate::PrDiff(diff)),
+                expanded: true,
+            }
+        });
+        self.forge.pr.threads.clear();
+        self.forge.pr.files.files = files.collect();
+    }
+
     /// The right-sidebar Checks panel with one failing, one running and one queued check.
     pub(crate) fn scene_forge_checks(&mut self) {
         let checks = &mut self.forge.checks;
