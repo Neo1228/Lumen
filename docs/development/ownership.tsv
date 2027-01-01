@@ -37,6 +37,7 @@ Core	rustfmt.toml
 Core	scripts/*
 Core	tests/*
 Core	tools/*
+Core	vendor/*
 Core	apps/lumen/README.md
 Core	apps/lumen/build.rs
 Core	apps/lumen/src/main.rs

@@ -66,6 +66,10 @@ def workspace():
         folder = Path(package["manifest_path"]).resolve().parent
         folders[package["name"]] = folder.relative_to(ROOT).as_posix() + "/"
         needs[package["name"]] = {d["name"] for d in package["dependencies"] if d.get("path")}
+    # A path dependency outside the workspace (`vendor/`) is no crate of the plan: a change to
+    # its files counts for every crate.
+    for name, wanted in needs.items():
+        needs[name] = wanted & folders.keys()
     return folders, needs
 
 
