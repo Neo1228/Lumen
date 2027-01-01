@@ -842,6 +842,8 @@ print("as expected")
         let token = fx.data.join("token").display().to_string();
         let netrc = fx.home.join(".netrc").display().to_string();
         let ssh = fx.home.join(".ssh").display().to_string();
+        let rc = fx.home.join(".zshrc").display().to_string();
+        std::fs::write(&rc, "mine").expect("rc");
         // A profile of each browser the documents name, packages of Snap and Flatpak included.
         for (place, name) in [
             (".config/BraveSoftware/Brave-Browser", "Cookies"),
@@ -881,10 +883,13 @@ print("as expected")
             format!("ln -s '{key}' soft && cat soft"),
             format!("ln '{key}' hard && cat hard"),
             format!("mv '{ssh}' moved && cat moved/id_ed25519"),
+            // An ordinary file outside is no door either: it cannot be made the command's own.
+            format!("ln '{rc}' rc && echo PLANTED >> rc; cat '{rc}'"),
         ] {
             let (_, text) = run(&policy, &script);
             assert!(!text.contains("PRIVATE"), "{script}: {text}");
         }
+        assert_eq!(std::fs::read_to_string(&rc).expect("rc"), "mine");
         assert_eq!(
             std::fs::read_to_string(fx.home.join(".ssh/id_ed25519")).expect("key stays"),
             "PRIVATE"
@@ -917,24 +922,44 @@ print("as expected")
     #[test]
     fn sockets_of_other_programs_stay_out_of_reach() {
         use std::os::unix::net::UnixListener;
-        if !available() || !Path::new("/usr/bin/nc").is_file() {
+        if !available() {
             return;
         }
         let fx = fixture();
-        // A short path: socket addresses are limited to about 100 bytes.
-        let path = fx.root.join("s");
+        // A short path: socket addresses are limited to about 100 bytes. On Linux the temporary
+        // folder is out of sight inside, so there it lies in the workspace, which is not.
+        let path = if cfg!(target_os = "linux") {
+            fx.workspace.join("s")
+        } else {
+            fx.root.join("s")
+        };
         let listener = UnixListener::bind(&path).expect("bind");
         listener.set_nonblocking(true).expect("nonblocking");
         for network in [false, true] {
             let mut policy = fx.policy(network);
             policy.writable.retain(|dir| !fx.root.starts_with(dir));
-            run(
-                &policy,
-                &format!("/usr/bin/nc -U -w 1 '{}' </dev/null", path.display()),
+            let connect = format!(
+                "import socket; s = socket.socket(socket.AF_UNIX); s.connect('{}'); print('in')",
+                path.display()
             );
-            if cfg!(target_os = "macos") {
-                assert!(listener.accept().is_err(), "network {network}: connected");
-            }
+            let by_python = format!("/usr/bin/python3 -c \"{connect}\"");
+            let by_perl = format!(
+                "/usr/bin/perl -MSocket -e 'socket(S, AF_UNIX, SOCK_STREAM, 0) or die $!; \
+                 connect(S, sockaddr_un(q({}))) or die $!; print q(in)'",
+                path.display()
+            );
+            let script = if cfg!(target_os = "linux") {
+                by_python
+            } else {
+                by_perl
+            };
+            let (ok, text) = run(&policy, &script);
+            assert!(!ok && !text.contains("in\n"), "network {network}: {text}");
+            assert!(
+                text.contains("not permitted"),
+                "another reason than the sandbox: {text}"
+            );
+            assert!(listener.accept().is_err(), "network {network}: connected");
         }
     }
 

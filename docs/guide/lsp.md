@@ -2,6 +2,10 @@
 
 When you open a file, Lumen finds a matching language server on `PATH` and in common install locations, then starts it automatically. Only the desktop app enables automatic startup; headless CLI runs never start servers on their own.
 
+A server that lies in the project (`node_modules/.bin`) is not started by itself: an agent's command could have written it. A line above the editor names it. **Allow** starts it and remembers this version; when it or its package changes, Lumen asks again. The same line asks about a formatter, a debug adapter and a notebook's Python of the project. **Settings → Privacy → Forget workspace trust** takes every answer back.
+
+While the [command sandbox](agent-chat.md#command-sandbox) is on, servers run in it. They can write to the project and a cache of their own, not to your home folder, and at **No network** they have no network.
+
 ## Built-in server discovery
 
 When several servers match one language, the upper entry is preferred. `rust-analyzer` is probed with `--version` before use.

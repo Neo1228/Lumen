@@ -32,7 +32,7 @@ Hovering a changed file shows a checkbox where its icon is. Click it, or Cmd/Ctr
 
 ## Undo, rebase and unfinished operations
 
-The commit menu adds **Stash changes**, **Undo last commit**, **Rebase onto base** and **Create pull request…**. Undo asks first, then soft-resets: the commit's changes stay staged and its message returns to the commit box. Rebase replays the branch onto the comparison base; if it stops, a banner names the operation (merge, rebase, cherry-pick or revert) with **Continue** (blocked while conflicts remain), **Skip** and **Abort**.
+The commit menu adds **Stash changes**, **Undo last commit**, **Rebase onto base** and **Create pull request…**. Undo asks first, then soft-resets: the commit's changes stay staged and its message returns to the commit box. Rebase replays the branch onto the comparison base; if it stops, a banner names the operation (merge, rebase, cherry-pick or revert) with **Continue** (blocked while conflicts remain), **Skip** and **Abort**. A rebase that would run commands (`exec` lines) is not continued from here, since Lumen writes none: the refusal shows them, and you continue in a terminal.
 
 ## Failed push or pull
 

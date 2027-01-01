@@ -128,12 +128,14 @@ pub(super) fn failure_note(level: Level, network_granted: bool) -> Option<&'stat
         Level::Off => None,
         Level::Offline if !network_granted => Some(
             "[command sandbox: network is off, writes are limited to the workspace and temporary \
-             folders, and credentials are hidden. If the command needs the network, call \
+             folders, settings that other programs run (.git/config, .git/rebase-merge, .cargo, \
+             .vscode and the like) are read-only, and credentials are hidden. If the command needs the network, call \
              run_command again with \"network\": true; the user is asked first.]",
         ),
         Level::Workspace | Level::Offline => Some(
-            "[command sandbox: writes are limited to the workspace and temporary folders, and \
-             credentials are hidden]",
+            "[command sandbox: writes are limited to the workspace and temporary folders, \
+             settings that other programs run (.git/config, .git/rebase-merge, .cargo, .vscode \
+             and the like) are read-only, and credentials are hidden]",
         ),
     }
 }

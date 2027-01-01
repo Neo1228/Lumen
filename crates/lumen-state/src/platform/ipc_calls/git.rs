@@ -143,8 +143,8 @@ mod tests {
         assert!(status.success(), "git {args:?}");
     }
 
-    /// The repository's own external diff makes `git diff` slow, as a huge or remote one is.
-    /// `diff` is porcelain, so `diff.external` applies to it without `--ext-diff`.
+    /// A part of the configuration that comes slowly makes `git diff` slow, as a huge or remote
+    /// repository is. Nothing the repository names may run for it.
     #[test]
     fn a_slow_git_call_does_not_hold_the_window_thread() {
         let dir = lumen_common::testutil::short_temp_dir();
@@ -155,10 +155,21 @@ mod tests {
         git(&repo, &["add", "."]);
         git(&repo, &["commit", "-q", "-m", "first"]);
         std::fs::write(repo.join("a.txt"), "two\n").expect("write");
+        let pipe = dir.join("slow-config");
+        let made = lumen_common::proc::command("mkfifo").arg(&pipe).status();
+        assert!(made.expect("mkfifo").success());
+        git(&repo, &["config", "diff.external", "echo ran; true"]);
         git(
             &repo,
-            &["config", "diff.external", "sleep 2; echo slow; true"],
+            &["config", "include.path", pipe.to_str().expect("path")],
         );
+        // Git waits at the pipe until somebody writes.
+        let write_late = move || {
+            std::thread::sleep(Duration::from_secs(2));
+            while std::fs::write(&pipe, "[slow]\n\tpart = 1\n").is_ok() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
 
         let mut state = State::new_with_data_dir(dir.join("d"));
         state.ws.cwd = repo;
@@ -171,6 +182,7 @@ mod tests {
             client.call("git.diff", json!({})).expect("diff")
         });
         let started = Instant::now();
+        std::thread::spawn(write_late);
         let mut slowest = Duration::ZERO;
         while !client.is_finished() || !state.app.platform.ipc_workers.is_empty() {
             let tick = Instant::now();
@@ -188,7 +200,7 @@ mod tests {
         assert!(
             reply["diff"]
                 .as_str()
-                .is_some_and(|text| text.contains("slow")),
+                .is_some_and(|text| text.contains("+two") && !text.contains("ran")),
             "{reply}"
         );
         assert!(slowest < Duration::from_millis(200), "{slowest:?}");

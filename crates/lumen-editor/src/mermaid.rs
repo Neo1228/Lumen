@@ -273,9 +273,9 @@ mod tests {
             return;
         }
         let dir = TestDir::new("mmd-env");
-        renderer(&env_dumper(&dir), &dir.join("scratch"))
-            .status()
-            .expect("run");
+        let scratch = dir.join("scratch");
+        fs::create_dir(&scratch).expect("scratch");
+        renderer(&env_dumper(&dir), &scratch).status().expect("run");
         assert_clean(&dir);
     }
 

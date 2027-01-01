@@ -118,6 +118,8 @@ mod terminal_park;
 mod terminal_restore;
 mod text_input;
 mod tick_turn;
+#[cfg(unix)]
+mod tool_trust;
 mod transcript_cold;
 mod ui_thread_io;
 mod viewer_ext;

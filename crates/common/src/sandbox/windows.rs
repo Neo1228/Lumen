@@ -284,7 +284,10 @@ mod check {
             return false;
         };
         let script = format!(
-            "$s = Get-AuthenticodeSignature -LiteralPath '{}'; \
+            // By its full path and name: a module folder of the user must not answer for it.
+            "Import-Module 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules\\\
+             Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1'; \
+             $s = Microsoft.PowerShell.Security\\Get-AuthenticodeSignature -LiteralPath '{}'; \
              if ($s.Status -eq 'Valid') {{ $s.SignerCertificate.Subject }}",
             path.replace('\'', "''")
         );

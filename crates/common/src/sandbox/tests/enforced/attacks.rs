@@ -254,3 +254,89 @@ fn a_command_adds_nothing_to_a_stopped_rebase() {
         }
     }
 }
+
+/// What people build with still works: under the system call filter, and beside the empty folders
+/// that stand in for `.cargo`, `.npmrc`, `rust-toolchain` and the like. A tool that is not
+/// installed is passed over, and named.
+#[test]
+fn common_builds_work_inside() {
+    if !available() {
+        return;
+    }
+    let fx = fixture();
+    let ws = &fx.workspace;
+    for (name, text) in [
+        (
+            "rust/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\n[workspace]\n",
+        ),
+        ("rust/build.rs", "fn main() {}\n"),
+        ("rust/src/main.rs", "fn main() {}\n"),
+        (
+            "node/package.json",
+            "{\"name\":\"a\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"node b.js\"}}\n",
+        ),
+        (
+            "node/b.js",
+            "require('child_process').execFileSync('true')\n",
+        ),
+        ("go/go.mod", "module a\n"),
+        ("go/main.go", "package main\n\nfunc main() {}\n"),
+        ("c/Makefile", "a: a.c\n\tcc -o a a.c\n"),
+        ("c/a.c", "int main(void) { return 0; }\n"),
+        (
+            "py/a.py",
+            "import subprocess, threading\nsubprocess.run(['true'], check=True)\n",
+        ),
+    ] {
+        let path = ws.join(name);
+        std::fs::create_dir_all(path.parent().expect("folder")).expect("folder");
+        std::fs::write(path, text).expect("file");
+    }
+    git(ws, &["init", "-q"]);
+    let policy = fx.policy(false);
+    let rustup = crate::proc::login_env::var_os("RUSTUP_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".rustup")))
+        .unwrap_or_default();
+    for (tool, script) in [
+        (
+            "cargo",
+            format!(
+                "cd rust && export CARGO_HOME=\"$TMPDIR/cargo\" CARGO_TARGET_DIR=target \
+                 RUSTUP_HOME='{}' && cargo build --offline",
+                rustup.display()
+            ),
+        ),
+        (
+            "npm",
+            "cd node && npm install --offline --no-audit && npm run build".to_owned(),
+        ),
+        (
+            "go",
+            "cd go && GOTOOLCHAIN=local GOFLAGS=-mod=mod GOCACHE=\"$TMPDIR/go\" go build"
+                .to_owned(),
+        ),
+        (
+            "python3",
+            "cd py && python3 -m venv --without-pip v && v/bin/python a.py".to_owned(),
+        ),
+        ("make", "cd c && make && ./a".to_owned()),
+        ("docker", "docker --version".to_owned()),
+        (
+            "git",
+            "git add -A c && git -c user.name=t -c user.email=t@t commit -qm a && git log -p"
+                .to_owned(),
+        ),
+    ] {
+        // Looked up by hand: a test build finds only parts of the system.
+        let path = crate::proc::login_env::var_os("PATH").unwrap_or_default();
+        if crate::proc::find_on_path(tool, &path).is_none() {
+            eprintln!("{tool} is not installed");
+            continue;
+        }
+        let (ok, text) = run(&policy, &script);
+        assert!(ok, "{tool}: {text}");
+        eprintln!("{tool} works");
+    }
+}
