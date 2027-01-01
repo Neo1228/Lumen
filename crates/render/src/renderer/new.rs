@@ -105,6 +105,14 @@ pub(crate) fn text_color_mode(format: TextureFormat) -> glyphon::ColorMode {
     }
 }
 
+/// Contrast boost of grayscale glyph coverage for white text (a quarter of it for black), per
+/// platform (`docs/development/text-weight.md`). macOS: 3.0, fitted to CoreText drawing the same
+/// paragraphs offscreen at 11 to 14 px, 1x and 2x (`scripts/perf/text_weight.py`). Elsewhere:
+/// 0.75 is derived, not measured: DirectWrite's grayscale formula applied to our glyphs covers
+/// what 0.83 does for light text and 0.47 for dark text, and 0.75 lies between (coverage within
+/// 3.2% of the formula). No Windows or Linux monitor was looked at.
+const TEXT_CONTRAST: f64 = if cfg!(target_os = "macos") { 3.0 } else { 0.75 };
+
 /// glyphon text stack: swash cache, glyph atlas, viewport. Text renderers are created
 /// per layer as frames need them.
 fn create_text_stack(
@@ -113,7 +121,7 @@ fn create_text_stack(
     format: TextureFormat,
 ) -> (SwashCache, TextAtlas, Viewport) {
     let swash_cache = SwashCache::new();
-    let cache = Cache::new(device);
+    let cache = Cache::with_text_contrast(device, TEXT_CONTRAST);
     let viewport = Viewport::new(device, &cache);
     let atlas = TextAtlas::with_color_mode(device, queue, &cache, format, text_color_mode(format));
 

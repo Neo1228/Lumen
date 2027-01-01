@@ -13,3 +13,4 @@ mod rotate;
 mod shape;
 mod text;
 mod text_layout;
+mod text_weight;
