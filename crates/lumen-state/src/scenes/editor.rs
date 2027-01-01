@@ -178,6 +178,7 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("viewer-pdf-locked", |state| {
         state.scene_viewer_pdf(true, false);
     }),
+    ("viewer-document-held", |state| state.scene_viewer_held()),
     ("dark-viewer-pdf", |state| {
         state.set_theme(true);
         state.scene_viewer_pdf(false, true);

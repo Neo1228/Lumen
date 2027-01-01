@@ -188,6 +188,7 @@ light-viewer-notebook d26e4c19ab2a1ae004abaa4fd105ed1bc9f0fd25
 viewer-pdf 07a0dc91853c27c12c1948126caa4e6c57c62974
 viewer-pdf-plain d8abdd3a6e9368b82920bebb6ed6705f2837fe23
 viewer-pdf-locked 424e2fd8c7e2e8aa0f3c759520942bd6ee09de74
+viewer-document-held 9bf8c4c770ca9f51d154a33e6012e26e3dcf0718
 dark-viewer-pdf 63bc76e3fc38f3b315896b55f9a3b012313a3110
 light-viewer-pdf 07a0dc91853c27c12c1948126caa4e6c57c62974
 viewer-media-audio 021ddf0cd4c3ca2c1b10738a87516eaae8b33fc4

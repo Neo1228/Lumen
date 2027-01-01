@@ -75,6 +75,27 @@ fn pinch_magnifies_the_picture_around_the_pointer() {
 }
 
 #[test]
+fn a_held_document_says_why_and_opens_when_asked() {
+    let mut rt = scene("viewer-document-held");
+    assert!(
+        rt.tree_text().contains("Lumen closed while it was opening"),
+        "{}",
+        rt.tree_text()
+    );
+    assert!(
+        !rt.tree_text().contains("viewer.pdf.external"),
+        "nothing of it is read"
+    );
+    click(&mut rt, "viewer.document.held_open");
+    rt.frame(1.0);
+    assert!(!rt.tree_text().contains("viewer.document.held_open"));
+    assert!(
+        rt.tree_text().contains("viewer.pdf.external"),
+        "the viewer is back"
+    );
+}
+
+#[test]
 fn pinch_stays_inside_the_viewers_zoom_limits() {
     let mut rt = scene("viewer-image-apng");
     let at = centre(&rt, "viewer.image.canvas");

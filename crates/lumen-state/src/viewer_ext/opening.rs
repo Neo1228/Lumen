@@ -57,6 +57,12 @@ impl State {
         self.open_file(path);
     }
 
+    /// Scenes: the document on screen as one that ended the last run.
+    pub(crate) fn hold_viewed_document(&mut self) {
+        let path = self.preview.viewer.as_ref().map(|v| v.path.clone());
+        self.code.tools.ext.held.extend(path);
+    }
+
     /// Whether the document `path` waits for [`Self::open_held_document`], because Lumen closed
     /// while it was opening it.
     #[must_use]

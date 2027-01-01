@@ -248,6 +248,12 @@ impl State {
             .seed("docs/architecture-overview.pdf", document, 3, thumbs, pages);
     }
 
+    /// A PDF that Lumen closed on, which waits for the person.
+    pub(crate) fn scene_viewer_held(&mut self) {
+        self.scene_viewer_pdf(true, false);
+        self.hold_viewed_document();
+    }
+
     /// Audio or video file card with header metadata.
     pub(crate) fn scene_viewer_media(&mut self, video: bool) {
         let (path, size, info) = if video {
