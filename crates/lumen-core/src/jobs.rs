@@ -18,27 +18,35 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-/// Microseconds every job's worker waits before it starts its closure (0 = none).
-static WORKER_START_DELAY_MICROS: AtomicU64 = AtomicU64::new(0);
-
-/// Make every job started from now on begin `delay` late, as on a machine that is saturated.
-/// A tooling and test knob (the determinism tests render each scene with and without it); the
-/// app never sets it, so jobs start at once.
+/// The two test knobs, per thread: `cargo test` runs a crate's tests side by side in one
+/// process, and what one of them sets must not reach the jobs of another. A job takes the
+/// knobs of the thread that starts it.
 #[cfg(any(test, feature = "test-support"))]
-pub fn set_worker_start_delay(delay: Duration) {
-    let micros = u64::try_from(delay.as_micros()).unwrap_or(u64::MAX);
-    WORKER_START_DELAY_MICROS.store(micros, Ordering::Relaxed);
+mod knobs {
+    use std::cell::Cell;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+
+    thread_local! {
+        pub(super) static START_DELAY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+        pub(super) static HELD: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+    }
 }
 
-/// Jobs started while this is set wait before they run their closure.
+/// Make every job this thread starts from now on begin `delay` late, as on a machine that is
+/// saturated. A tooling and test knob (the determinism tests render each scene with and without
+/// it); the app never sets it, so jobs start at once.
 #[cfg(any(test, feature = "test-support"))]
-static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_worker_start_delay(delay: Duration) {
+    knobs::START_DELAY.set(delay);
+}
 
-/// Hold back every job started from now on, or let the held ones go: a test decides what
-/// happens before they run.
+/// Hold back every job this thread starts from now on, or let the held ones go: a test decides
+/// what happens before they run.
 #[cfg(any(test, feature = "test-support"))]
 pub fn hold_workers(hold: bool) {
-    HELD.store(hold, Ordering::SeqCst);
+    knobs::HELD.with(|held| held.store(hold, Ordering::SeqCst));
 }
 
 /// Where each job thread of this process that has not ended was started.
@@ -172,6 +180,11 @@ fn start(
     let (tx, rx) = mpsc::channel();
     STARTED.fetch_add(1, Ordering::Relaxed);
     #[cfg(any(test, feature = "test-support"))]
+    let (delay, held) = (
+        knobs::START_DELAY.get(),
+        knobs::HELD.with(std::sync::Arc::clone),
+    );
+    #[cfg(any(test, feature = "test-support"))]
     let running = Running::new(from);
     // Only a build for tests records where a job was started.
     #[cfg(not(any(test, feature = "test-support")))]
@@ -179,13 +192,14 @@ fn start(
     thread::spawn(move || {
         #[cfg(any(test, feature = "test-support"))]
         let _running = running;
-        let delay = WORKER_START_DELAY_MICROS.load(Ordering::Relaxed);
-        if delay > 0 {
-            thread::sleep(Duration::from_micros(delay));
-        }
         #[cfg(any(test, feature = "test-support"))]
-        while HELD.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_millis(1));
+        {
+            if !delay.is_zero() {
+                thread::sleep(delay);
+            }
+            while held.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(1));
+            }
         }
         // A closed receiver means the job was cancelled; the value drops here.
         let _ = tx.send(work());
@@ -230,6 +244,16 @@ impl<T: Send + 'static> Job<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `cargo test` runs every test of a crate in one process, each on its own thread.
+    #[test]
+    fn a_knob_one_test_sets_does_not_reach_the_jobs_of_another() {
+        hold_workers(true);
+        let other = thread::spawn(|| wait(&Job::spawn(|| 7)));
+        let got = other.join().ok().flatten();
+        hold_workers(false);
+        assert_eq!(got, Some(7));
+    }
 
     fn wait<T: Send + 'static>(job: &Job<T>) -> Option<T> {
         let deadline = Instant::now() + Duration::from_secs(60);
