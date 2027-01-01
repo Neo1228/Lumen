@@ -15,7 +15,7 @@ icon-gap|scm.branch|2.0
 list-row|inbox.list|
 list-row|slash.popup|
 
-# Spacing inherited from the reference density (3px keycap and swatch rings, 5px tab gaps, 11.5px optical insets, 17px card footers). Allowed by value: a new odd value still fails.
+# Spacing of the compact density (3px keycap and swatch rings, 5px tab gaps, 11.5px optical insets, 17px card footers). Allowed by value: a new odd value still fails.
 off-scale|*|gap 3
 off-scale|*|gap 5
 off-scale|*|gap 7

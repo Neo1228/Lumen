@@ -82,7 +82,7 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
         }
         None => {}
     }
-    // Right edge: line totals of the working tree (`+added −removed`), as in the reference.
+    // Right edge: line totals of the working tree (`+added −removed`).
     let (added, removed) = snapshot.map_or((0u32, 0u32), |s| {
         s.entries
             .iter()
@@ -138,7 +138,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         tr("scm.ai_commit")
     };
     let ai_hover = is_hovered(state, "scm.ai-commit") && !pending_ai;
-    // The reference puts the draft-with-AI action inside the message box, top right (20x20).
+    // The draft-with-AI action sits top right (20x20) in the message box it fills.
     let ai_button = crate::view::widgets::hit_target(
         crate::view::widgets::press::Pressable::new(
             "scm.ai-commit",

@@ -1,8 +1,8 @@
 //! Shared empty and loading states: one icon, title and hint layout, one turning spinner and
 //! skeleton rows, so a surface never invents its own.
 //!
-//! Skeleton bars carry the reference palette skeleton's highlight sweep (`El::sweep`, 1.45 s
-//! ease-in-out); reduced motion paints the plain bar.
+//! Skeleton bars carry a highlight sweep (`El::sweep`, 1.45 s ease-in-out); reduced motion paints
+//! the plain bar.
 
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
@@ -15,7 +15,7 @@ use crate::view::theme::{
 /// Skeleton row height and gap.
 pub(in crate::view) const SKELETON_ROW_H: f32 = 12.0;
 pub(in crate::view) const SKELETON_GAP: f32 = 10.0;
-/// Loading mark size (`size-4`).
+/// Loading mark size.
 const SPINNER_SIZE: f32 = ICON_LG;
 
 /// The loading mark: a turning ring in the muted tone.
@@ -126,7 +126,7 @@ pub(in crate::view) fn loading_pane(label: &str, width: f32, height: f32) -> El 
     pane
 }
 
-/// Placeholder rows that stand in for a list while it loads: `palette-skeleton-bar` bars at 7%
+/// Placeholder rows that stand in for a list while it loads: bars at 7% of the
 /// foreground with the highlight band sweeping across each one. Widths taper so the block reads
 /// as text.
 fn skeleton_rows(count: usize, width: f32) -> El {

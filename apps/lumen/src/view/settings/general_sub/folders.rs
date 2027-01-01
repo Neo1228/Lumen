@@ -49,7 +49,7 @@ pub(super) fn folder_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     );
     let field_w = (width - browse_w - 8.0).max(120.0);
     let hint = tr(
-        "Use a relative path like .lumen/worktrees per project or an absolute path for a shared folder. Leave it empty to put each worktree next to its repository.",
+        "Where new worktrees go. A path such as .lumen/worktrees is taken inside each project, a full path is one folder for all. When empty, they go next to the repository.",
     );
     let hint_lines = hint_lines(&hint, width);
     let error = state

@@ -106,7 +106,7 @@ impl Emulators {
                 args.push(path.to_owned());
                 let out = self.adb_run(&args, INSTALL_TIMEOUT)?;
                 ensure_ok(&out, "adb install")?;
-                // `adb install` can exit 0 while printing `Failure [...]`.
+                // `adb install` may report `Failure [...]` and still exit with 0.
                 let text = format!("{}{}", out.stdout, out.stderr);
                 if text.contains("Failure") || text.contains("Error") {
                     return Err(EmulatorError::failed(format!(
@@ -203,7 +203,7 @@ impl Emulators {
         match live.backend {
             Backend::Android => {
                 if op == PermissionOp::Reset {
-                    // `reset-permissions` is global and rejects a package.
+                    // `reset-permissions` always covers every app and takes no package name.
                     return self.shell_ok(&live.id, &["pm", "reset-permissions"], "adb permission");
                 }
                 let (Some(package), Some(permission)) = (package, permission) else {

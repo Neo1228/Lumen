@@ -154,7 +154,7 @@ pub(super) fn composer_access(paint: &ComposerPaint) -> AccessInfo {
 
 /// Key of the painted text area, which line boxes are measured from.
 const FIELD_KEY: &str = "composer.field";
-/// Editor `px-2` inside the card's 7 px edge, less [`FIELD_EDGE`].
+/// 8px of editor padding inside the card's 7 px edge, less [`FIELD_EDGE`].
 const FIELD_PAD_X: f32 = 7.0;
 /// Brings the card's edge to the 8 px step around the field.
 const FIELD_EDGE: f32 = 1.0;
@@ -166,7 +166,6 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
     let geometry = &paint.geometry;
     let draft = state.composer().draft;
     let empty = draft.is_empty() && state.composer().preedit.is_empty();
-    // `placeholder:text-chat-foreground-faint` / `text-chat-foreground-strong` (:366-367).
     let color = if empty {
         dim()
     } else {

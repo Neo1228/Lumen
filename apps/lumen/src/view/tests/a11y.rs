@@ -87,7 +87,7 @@ fn menus_have_menu_items_and_focus_goes_to_the_active_item() {
     let item = first_key(&runtime, "context.item.").expect("menu item");
     assert_eq!(role_of(&runtime, &item), "menuitem");
     assert!(parents(&runtime, &item).contains(&"context.menu.0".to_owned()));
-    // Pointer-open: no keyboard focus request (Radix leaves the highlight to the pointer).
+    // Pointer-open: no keyboard focus request, the highlight follows the pointer.
     assert!(crate::view::access::focus_request(runtime.state_mut_clean()).is_none());
     // Keyboard navigation requests the active row.
     crate::view::access::note_keyboard();

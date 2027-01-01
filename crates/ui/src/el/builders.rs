@@ -367,7 +367,7 @@ impl El {
     }
 
     /// Collapsible height reveal: when `open` flips, the element's height eases between 0 and its
-    /// content height (`collapsible-down` 200 ms ease-out, `collapsible-up` 180 ms ease-out) and
+    /// content height (200 ms ease-out to open, 180 ms to close) and
     /// its paint fades in and out with it. Needs a key; the first frame and reduced motion show
     /// the state at once. The full height comes from the element's fixed height (or its column of
     /// fixed-height children).
@@ -407,10 +407,10 @@ impl El {
         self.rotate(radians)
     }
 
-    /// A cell of the worker dock dot grid: the reference `worker-dock-dot-wave`, a 2 s loop
-    /// between 0.3 and 0.9 opacity with the wave peak at 25%, quantised with `steps(6, end)` per
-    /// half-second segment on the shared clock. `phase` in 0..1 offsets it in the period (the
-    /// grid passes 250 ms * (row + col)). Reduced motion holds full opacity.
+    /// A cell of the worker dock dot grid: a 2 s loop between 0.3 and 0.9 opacity with the wave
+    /// peak at 25%, quantised with `steps(6, end)` per half-second segment on the shared clock.
+    /// `phase` in 0..1 offsets it in the period (the grid passes 250 ms * (row + col)). Reduced
+    /// motion holds full opacity.
     pub fn pulse_wave(mut self, phase: f32) -> Self {
         let phase = if phase.is_finite() {
             phase.rem_euclid(1.0)

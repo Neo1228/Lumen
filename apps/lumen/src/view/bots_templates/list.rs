@@ -46,7 +46,7 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
 
 /// Width of a category chip with `label`.
 pub(super) fn category_width(label: &str) -> f32 {
-    // Border 1, `px-1.5`, the 12px icon and its 4px gap around the label.
+    // Border 1, 6px sides, the 12px icon and its 4px gap around the label.
     let text = crate::view::text::text_width_px_weight(
         label,
         FS_SMALL,

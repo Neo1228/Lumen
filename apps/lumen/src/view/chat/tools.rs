@@ -162,8 +162,7 @@ fn tool_run_clause(category: icons::ToolCategory, count: usize, live: bool) -> S
     tr_args(id, &[("n", Arg::Usize(count))])
 }
 
-/// `nativeChatToolLineLabel` verb table (`native-chat-tool-line-label.ts:262-297`): the verb for a
-/// category and phase. `None` means the row names the tool itself instead.
+/// The verb for a category and phase. `None` means the row names the tool itself instead.
 pub(in crate::view) fn tool_row_verb(
     category: icons::ToolCategory,
     phase: ToolPhase,
@@ -188,7 +187,7 @@ pub(in crate::view) fn tool_row_verb(
     Some(tr(&format!("chat.tools.verb.{prefix}.{suffix}")))
 }
 
-/// The row target: reads and edits name the file's basename (`NativeChatToolFileTarget`).
+/// The row target: reads and edits name the file's basename.
 pub(in crate::view) fn tool_row_target(
     category: icons::ToolCategory,
     name: &str,
@@ -206,10 +205,10 @@ pub(in crate::view) fn tool_row_target(
     lumen_core::visible::reveal(detail).into_owned()
 }
 
-/// Tool activity line: `min-h-6.5 gap-1.5 text-sm`, a
-/// 14px category glyph (`NativeChatToolIcon`), the faint verb, then the target in the chat
-/// foreground. A command row shows the command alone (its verb is screen-reader text); a failed
-/// call tints the glyph `text-destructive/70`. Shell commands carry their exit code at the end.
+/// Tool activity line, at least 26px high with 6px gaps: a 14px category glyph, the faint verb,
+/// then the target in the chat foreground. A command row shows the command alone (its verb is
+/// screen-reader text); a failed call tints the glyph with the destructive colour at 70%. Shell
+/// commands carry their exit code at the end.
 pub(in crate::view) fn activity_row_from_note(
     state: &State,
     tool: &crate::state::ToolNote,

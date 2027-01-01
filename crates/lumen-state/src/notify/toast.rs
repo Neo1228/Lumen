@@ -568,7 +568,7 @@ impl State {
             &session_id,
             None,
         );
-        // Approval is raised last so it is the front card of the folded Sonner-style stack.
+        // Approval is raised last so it is the front card of the folded stack.
         if let Ok(mut inner) = self.chat.approval.gate.inner.lock() {
             let id = self
                 .chat

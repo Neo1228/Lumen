@@ -74,8 +74,8 @@ pub(super) fn settings_page(
     );
     let narrow = main_w < NARROW_W;
     if narrow {
-        // Below 816px the sidebar is a left sheet (`w-72`) opened from the header button; typing
-        // into the search field also shows it, since the field lives in the sheet.
+        // Below 816px the sidebar is a left sheet opened from the header button; typing into the
+        // search field also shows it, since the field lives in the sheet.
         let sheet_open = state.settings_ui().nav_open()
             || state.settings_ui().focus() == Some(SettingsField::Search);
         let page = pane_view(state, main_w, height, key_prefix, true, origin);
@@ -230,9 +230,8 @@ fn anchor_y(children: &[El], mut y: f32, key: &str) -> Option<f32> {
 fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: (f32, f32)) -> El {
     let pane = state.settings_ui().pane();
     let (mut page, outer_w) = page_column(main_w, height);
-    // settings-page-renderer.tsx:309 `mx-auto max-w-[784px] px-8`: border-box, so 720px of content;
-    // `pt-6`. A group card adds its 1px border and `px-5` (SettingsGroup.tsx:11,84) on each side.
-    // Every pane, Plugins included, keeps the one settings column.
+    // 720px of content. A group card adds its 1px border and 20px padding on each side. Every pane,
+    // Plugins included, keeps the one settings column.
     let outer_w = outer_w.min(720.0);
     // A sub-page's back-arrow title row keeps the 24px; a pane title sits 2px higher.
     let top = if state.settings_ui().sub().is_some() {
@@ -243,7 +242,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     page = page
         .size(Size::Fixed(outer_w), Size::Fixed(height))
         .padding(edges(0.0, top, 0.0, SPACE_2XL));
-    // The card's `px-5` and 1px border take 42px.
+    // The card's padding and border take 42px.
     let content_w = outer_w - 42.0;
     let control_w = 214.0_f32;
     let stacked = content_w < control_w + 12.0 + 8.0 + 180.0;
@@ -270,13 +269,13 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
                 PAGE_TITLE_H_PX,
             )),
     };
-    // Under the title: a 14px muted line (`mt-1`), then 24px to the first group. A sub-page has none.
+    // Under the title: a 14px muted line, then 24px to the first group. A sub-page has none.
     let description = match state.settings_ui().sub() {
         Some(_) if pane == SettingsPane::General => None,
         _ => pane.description().map(i18n::tr),
     };
     let title_row = if pane == SettingsPane::Plugins {
-        // The reference puts Add plugin and the overflow button at the right of the title.
+        // Add plugin and the overflow button sit at the right of the title.
         row()
             .size(Size::Grow(1.0), Size::Fixed(PAGE_TITLE_H_PX))
             .align(Align::Center)

@@ -106,7 +106,7 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
         column = column.child(el);
     }
     if let Some((height, el)) = sheet {
-        // `mt-6` after the 16px flex gap.
+        // 24px after the column's 16px gap.
         column = column
             .child(row().size(Size::Fixed(1.0), Size::Fixed(8.0)))
             .child(el);
@@ -133,8 +133,7 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
     )
 }
 
-/// The wordmark: bold 28 px (the largest type-scale step below the reference's 36 px, which the
-/// fit audit does not allow) on a 40 px line.
+/// The wordmark: bold 28 px, the largest step of the type scale, on a 40 px line.
 fn wordmark() -> El {
     let label = tr("sidebar_home.landing.wordmark");
     let width = text_width_px_weight(&label, 28.0, FontWeight::Bold) + 1.0;

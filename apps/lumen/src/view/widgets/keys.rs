@@ -36,7 +36,7 @@ impl KeyStyle {
         }
     }
 
-    /// The cap of the landing page's shortcut hints (`min-w-6 px-1.5 py-0.5`).
+    /// The cap of the landing page's shortcut hints: at least 24px wide with 6px sides.
     pub(in crate::view) fn landing() -> Self {
         Self {
             height: 22.0,

@@ -18,7 +18,7 @@ use crate::view::widgets::{dialog_surface, elevate, modal_overlay, scrim};
 pub(in crate::view) use crate::view::widgets::controls::{DIALOG_GAP as GAP, DIALOG_PAD as PAD};
 /// Height of a field block: 16px label, 2px gap, 30px input.
 pub(in crate::view) const FIELD_BLOCK_H: f32 = 48.0;
-/// Button height (`h-8`).
+/// Button height.
 pub(in crate::view) const BUTTON_H: f32 = 32.0;
 
 /// Rows `text` takes when wrapped to `width`, between 1 and `max`.

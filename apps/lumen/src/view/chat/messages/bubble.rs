@@ -23,14 +23,14 @@ pub(super) fn reply_label(head: &str) -> String {
     }
 }
 
-/// Longest body height a collapsed long prompt shows (`max-h-44`), and the height its fold button
-/// row adds (`mt-1` + a 24px `size="xs"` button).
+/// Longest body height a collapsed long prompt shows, and the height its fold button row adds (4px
+/// and a 24px button).
 pub(in crate::view) const USER_FOLD_MAX_H: f32 = 176.0;
 
 pub(in crate::view) const USER_FOLD_BTN_H: f32 = 28.0;
 
-// NativeChatUserBubble.tsx:13 `max-w-[80%] rounded-xl border px-3.5 py-2.5`: rounded-xl is
-// --radius-xl = 14px (main.css:253); the 1px border adds to the padding (Lumen borders paint only).
+// The prompt bubble: at most 80% of the lane, 14px corners, 14px by 10px padding; the 1px border
+// adds to the padding because Lumen borders paint only.
 pub(in crate::view) fn user_item(
     state: &State,
     msg: &Msg,
@@ -48,7 +48,7 @@ pub(in crate::view) fn user_item(
     let text_w = max_bubble - 30.0;
     let bubble_text = bubble_text(body, text_w);
     let (lines, longest) = (&bubble_text.lines, bubble_text.longest);
-    // `max-w-[80%]` with no minimum: the bubble hugs its text.
+    // At most 80% of the lane with no minimum: the bubble hugs its text.
     let mut bubble_w = (longest + 30.0).ceil().min(max_bubble);
     if let Some((head, excerpt, _)) = quote {
         let label = reply_label(head);
@@ -100,7 +100,7 @@ pub(in crate::view) fn user_item(
         .radius(RADIUS_XL)
         .padding(Edges::xy(SPACE_XL_PLUS + HAIRLINE, SPACE_LG_PLUS))
         .gap(0.0);
-    // The bubble hugs the right edge; its text starts after the 1px border and `px-3.5`.
+    // The bubble hugs the right edge; its text starts after the 1px border and the 14px padding.
     let left = chat_w - bubble_w + 15.0;
     for n in shown.clone() {
         lines.record(

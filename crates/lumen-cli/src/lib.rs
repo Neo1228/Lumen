@@ -64,7 +64,7 @@ const CLI_COMMANDS: &[&str] = &[
     "help",
     "agent",
     "hook",
-    // Extended reference-compatible command groups.
+    // Extended command groups.
     "account",
     "agent-context",
     "artifacts",
@@ -297,7 +297,7 @@ fn exit_code_for(err: &str) -> i32 {
     }
 }
 
-/// A failure in the reference JSON envelope:
+/// A failure in the JSON envelope:
 /// `{"id":"local","ok":false,"error":{"code":..,"message":..},"_meta":{"runtimeId":null}}`.
 fn error_json(err: &error::CliError) -> String {
     let mut error = serde_json::json!({"code": err.code(), "message": err.message()});

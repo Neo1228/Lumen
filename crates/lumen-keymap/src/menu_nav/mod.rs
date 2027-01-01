@@ -2,13 +2,12 @@
 //! follow the same contract in one place):
 //!
 //! - Up/Down move the active row, skipping disabled rows; menus wrap, command lists clamp.
-//! - Home/PageUp and End/PageDown jump to the first/last enabled row (Radix roving focus).
+//! - Home/PageUp and End/PageDown jump to the first/last enabled row.
 //! - Enter/Space run the active row; Right (or Enter/Space) on a row with a submenu opens it and
 //!   Left closes it.
 //! - Escape closes every level; Tab closes a menu and steps a list.
 //! - Printable keys type ahead: the buffer matches row labels by prefix, repeating one letter
-//!   cycles the rows starting with it, and the buffer resets after [`TYPEAHEAD_RESET`] (Radix
-//!   `useTypeaheadSearch`, `getNextMatch`).
+//!   cycles the rows starting with it, and the buffer resets after [`TYPEAHEAD_RESET`].
 //!
 //! The model owns no rows: callers pass them as a slice of [`NavItem`]s, so session menus, tab
 //! menus and the composer pickers all run through the same code. Time comes from the caller
@@ -18,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use lumen_input::KeyInput;
 
-/// Radix clears the typeahead buffer one second after the last character.
+/// The typeahead buffer clears one second after the last character.
 pub const TYPEAHEAD_RESET: Duration = Duration::from_millis(1000);
 
 /// One row as the navigation model sees it.
@@ -89,7 +88,7 @@ impl NavKey {
 /// How one popup reads the keys.
 #[derive(Clone, Copy, Debug)]
 pub struct NavConfig {
-    /// Up on the first row goes to the last and the reverse (Radix menus loop).
+    /// Up on the first row goes to the last and the reverse.
     pub wrap: bool,
     /// Tab/Shift+Tab step the list instead of closing the popup.
     pub tab_steps: bool,
@@ -232,7 +231,7 @@ impl MenuNav {
         }
     }
 
-    /// Radix `getNextMatch` over the enabled rows.
+    /// Find the next row that starts with the typed text.
     fn type_char<I: NavItem>(&mut self, ch: char, items: &[I], now: Instant) -> NavOutcome {
         if !self.typing(now) {
             self.typed.clear();

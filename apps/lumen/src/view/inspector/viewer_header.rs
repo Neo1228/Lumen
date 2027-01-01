@@ -230,8 +230,8 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
         centre,
     );
     if centre {
-        // One 32px row like the reference editor header: the path on the left, the mode
-        // controls on the right, a hairline below; the file facts sit in the footer.
+        // One 32px row: the path on the left, the mode controls on the right, a hairline below; the
+        // file facts sit in the footer.
         return col()
             .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H))
             .gap(0.0)
@@ -360,7 +360,7 @@ fn viewer_title_row(
                 .on_press(|s: &mut State| s.close_viewer()),
             )
         });
-    // Reference `.editor-header-path`: 12px monospace, muted-foreground, normal weight.
+    // The path in 12px monospace, muted, normal weight.
     let mut path = row()
         .size(Size::Auto, Size::Fixed(18.0))
         .gap(0.0)

@@ -22,7 +22,7 @@ const EMOJIS: [&str; 24] = [
     "🧩", "🛠", "🏗", "🔍", "✅", "⚠", "❤", "⭐",
 ];
 
-/// `h-8` display name input.
+/// Display name input.
 const NAME_H: f32 = 32.0;
 /// The framed reference search input.
 const SEARCH_H: f32 = 50.0;

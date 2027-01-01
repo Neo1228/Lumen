@@ -18,11 +18,12 @@ use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
 
-/// Height of one queue row (`py-1` around a 13px line at 20px leading, plus the 8px row padding).
+/// Height of one queue row: a 13px text on a 20px line, 4px above and below, plus the 8px row
+/// padding.
 const ROW_H: f32 = 36.0;
-/// Header line height (`h-8`).
+/// Header line height.
 const HEADER_H: f32 = 32.0;
-/// Full row cap (`NativeChatQueuedMessageList`): up to six rows before "+N more".
+/// Full row cap: up to six rows before "+N more".
 const MAX_ROWS: usize = 6;
 /// Height of the "+N more" button row.
 const MORE_H: f32 = 28.0;

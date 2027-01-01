@@ -53,7 +53,7 @@ pub struct ShortcutGroup {
     pub rows: Vec<ShortcutRow>,
 }
 
-/// Title shown in the Shortcuts pane, matching the reference wording where it differs.
+/// Title shown in the Shortcuts pane where it differs from the table's.
 fn display_title(id: &str, fallback: &'static str) -> &'static str {
     match id {
         "worktree.navigateUp" => "Previous workspace",

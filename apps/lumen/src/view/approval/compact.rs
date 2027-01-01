@@ -15,7 +15,8 @@ pub(super) fn names_tool(tool: &str) -> bool {
 }
 
 /// Full approval (sign-ins, terminal prompts): 20px title, context rows, prose detail, tool line
-/// and the reply footer (`gap-2 px-4 py-3`, footer `-mx-4 -mb-3 mt-1`).
+/// and the reply footer. 16px sides, 12px above and below, 8px between parts; the footer runs edge
+/// to edge.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn approval_card_full(
     card: El,
@@ -97,7 +98,7 @@ pub(super) fn approval_card_full(
 }
 
 /// Compact approval (a tool call's prompt): one-line title, context rows, the monospace request and
-/// the reply footer (`gap-1.5 px-2.5 pt-1.5`, footer `-mx-2.5 -mb-2 mt-0.5`).
+/// the reply footer. 10px sides, 6px above and between parts; the footer runs edge to edge.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn approval_card_compact(
     card: El,

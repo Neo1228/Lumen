@@ -15,12 +15,12 @@ pub struct McpCatalogEntry {
     pub needs_custom: bool,
 }
 
-/// Built-in MCP server catalog (reference `MCP_SERVER_CATALOG`).
+/// Built-in MCP server catalog.
 pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "github",
         name: "GitHub",
-        line: "Issues, pull requests and code search",
+        line: "Work with repositories: issues, code and pull requests",
         url: "https://api.githubcopilot.com/mcp/",
         category: "coding",
         needs_custom: true,
@@ -28,7 +28,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "linear",
         name: "Linear",
-        line: "Read and update issues and projects",
+        line: "Your Linear issues and projects, to read or change",
         url: "https://mcp.linear.app/mcp",
         category: "docs",
         needs_custom: false,
@@ -36,7 +36,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "vercel",
         name: "Vercel",
-        line: "Check deployments and read their logs",
+        line: "What was deployed, and what its logs say",
         url: "https://mcp.vercel.com",
         category: "coding",
         needs_custom: false,
@@ -44,7 +44,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "sentry",
         name: "Sentry",
-        line: "Look into errors and the events behind them",
+        line: "Open errors, with the events that led to them",
         url: "https://mcp.sentry.dev/mcp",
         category: "monitoring",
         needs_custom: false,
@@ -52,7 +52,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "datadog",
         name: "Datadog",
-        line: "Search logs, metrics and monitors",
+        line: "Find a log line, a metric or a monitor",
         url: "https://mcp.datadoghq.com/v1/mcp",
         category: "monitoring",
         needs_custom: true,
@@ -60,7 +60,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "posthog",
         name: "PostHog",
-        line: "Query product analytics and feature flags",
+        line: "How people use your product, and its feature flags",
         url: "https://mcp.posthog.com/mcp",
         category: "monitoring",
         needs_custom: false,
@@ -68,7 +68,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "cloudflare",
         name: "Cloudflare",
-        line: "Manage Workers, DNS and the rest of an account",
+        line: "Workers, DNS and other account settings",
         url: "https://mcp.cloudflare.com/mcp",
         category: "coding",
         needs_custom: false,
@@ -76,7 +76,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "supabase",
         name: "Supabase",
-        line: "Query databases and manage projects",
+        line: "Supabase projects and the data in them",
         url: "https://mcp.supabase.com/mcp",
         category: "coding",
         needs_custom: false,
@@ -84,7 +84,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "neon",
         name: "Neon",
-        line: "Run SQL and manage Postgres branches",
+        line: "Postgres with branches: create one, query it",
         url: "https://mcp.neon.tech/mcp",
         category: "coding",
         needs_custom: false,
@@ -92,7 +92,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "netlify",
         name: "Netlify",
-        line: "Deploy sites and check their builds",
+        line: "Put a site online and see how its build went",
         url: "https://mcp.netlify.com/mcp",
         category: "coding",
         needs_custom: false,
@@ -100,7 +100,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "gitlab",
         name: "GitLab",
-        line: "Read and update issues and merge requests",
+        line: "Your GitLab issues and merge requests, to read or change",
         url: "https://gitlab.com/api/v4/mcp",
         category: "coding",
         needs_custom: true,
@@ -108,7 +108,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "context7",
         name: "Context7",
-        line: "Current docs and examples for code libraries",
+        line: "How to use a library, from its latest docs",
         url: "https://mcp.context7.com/mcp",
         category: "coding",
         needs_custom: false,
@@ -116,7 +116,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "atlassian",
         name: "Atlassian",
-        line: "Jira issues and Confluence pages",
+        line: "Jira and Confluence of your Atlassian site",
         url: "https://mcp.atlassian.com/v2/mcp",
         category: "docs",
         needs_custom: false,
@@ -124,7 +124,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "notion",
         name: "Notion",
-        line: "Search, read and edit pages",
+        line: "Your Notion pages, to look through or change",
         url: "https://mcp.notion.com/mcp",
         category: "docs",
         needs_custom: false,
@@ -132,7 +132,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "stripe",
         name: "Stripe",
-        line: "Look up payments, customers and subscriptions",
+        line: "Who paid, who subscribed and what is due",
         url: "https://mcp.stripe.com",
         category: "more",
         needs_custom: false,
@@ -140,7 +140,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "clickup",
         name: "ClickUp",
-        line: "Manage tasks, lists and docs",
+        line: "Your ClickUp tasks with their lists and docs",
         url: "https://mcp.clickup.com/mcp",
         category: "docs",
         needs_custom: false,
@@ -148,7 +148,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "airtable",
         name: "Airtable",
-        line: "Query and edit bases, tables and records",
+        line: "Look up and change records in your Airtable bases",
         url: "https://mcp.airtable.com/mcp",
         category: "docs",
         needs_custom: false,
@@ -156,7 +156,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "todoist",
         name: "Todoist",
-        line: "Add, sort and complete tasks",
+        line: "Your Todoist list: add to it, tick things off",
         url: "https://ai.todoist.net/mcp",
         category: "docs",
         needs_custom: false,
@@ -164,7 +164,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "zapier",
         name: "Zapier",
-        line: "Run actions in the apps you set up in Zapier",
+        line: "Use every app you connected to Zapier",
         url: "https://mcp.zapier.com/api/v1/connect",
         category: "docs",
         needs_custom: false,
@@ -172,7 +172,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "granola",
         name: "Granola",
-        line: "Search meeting notes and transcripts",
+        line: "What was said in your meetings, from Granola notes",
         url: "https://mcp.granola.ai/mcp",
         category: "more",
         needs_custom: false,
@@ -180,7 +180,7 @@ pub const MCP_CATALOG: &[McpCatalogEntry] = &[
     McpCatalogEntry {
         id: "intercom",
         name: "Intercom",
-        line: "Search conversations, contacts and articles",
+        line: "Customer talks and help articles from Intercom",
         url: "https://mcp.intercom.com/mcp",
         category: "more",
         needs_custom: true,

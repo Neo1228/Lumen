@@ -217,14 +217,14 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
             )
             .on_press(|s: &mut State| s.browser_toggle_load()),
         )
-        // The pill sits 8px from the controls (`gap-1` plus `mx-1`): an empty child adds one gap.
+        // The pill sits 8px from the controls, twice the row's gap: an empty child adds one gap.
         .child(spacer().size(Size::Fixed(0.0), Size::Fixed(1.0)))
         .child(
             row()
                 .key("browser.address.pill")
                 .size(Size::Grow(1.0), Size::Fixed(32.0))
                 .fill(input_fill)
-                // `focus-within:border-border`: the outline appears while the field has focus.
+                // The outline appears while the field has focus.
                 .border(
                     if state.browser_address_focused() {
                         over(t().border, input_fill)

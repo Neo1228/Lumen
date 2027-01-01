@@ -20,7 +20,7 @@ pub(super) fn recovery_button(
     (Button::new(spec).on_press(on_press).build(state), width)
 }
 
-/// Outline button: `h-6 gap-1 rounded-md border border-input bg-background px-2 text-xs`.
+/// Outline button: 24px high, 8px sides, 4px gap, 12px label.
 pub(super) fn retry_button(state: &State, on: FailedOn) -> El {
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let label = tr("chat.retry");

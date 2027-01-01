@@ -250,7 +250,7 @@ impl Fragments {
     ) -> Result<Option<Vec<u8>>, String> {
         if message_id.is_empty() || sum == 0 || sum > MAX_FRAGMENTS || seq >= sum {
             return Err(format!(
-                "invalid event fragment metadata (sum {sum}, seq {seq})"
+                "event fragment has bad metadata (sum {sum}, seq {seq})"
             ));
         }
         if sum == 1 {

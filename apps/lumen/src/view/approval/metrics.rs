@@ -38,11 +38,11 @@ pub(super) fn foreign_height(state: &State) -> f32 {
     state.foreign_approval_chats().len().min(FOREIGN_ROWS_MAX) as f32 * FOREIGN_ROW_H
 }
 
-/// Geometry of the approval card (`native-chat-approval-card-frame.ts`): the gutter is `pt-2 pb-1`
-/// around a bordered card. Quiet (a tool call's prompt): `gap-1.5 px-2.5 pt-1.5 pb-2`, a `min-h-6`
-/// header, the request at `pl-5` in 12px/16px mono clamped to three lines, then a `h-6` action row.
-/// Full (plans, sign-ins, terminal prompts): `gap-2 px-4 py-3`, 20px title, 13px/20px prose, and
-/// `py-1.5` 32px buttons.
+/// Geometry of the approval card: a gutter of 8px above and 4px below around a bordered card. Quiet
+/// (a tool call's prompt): 10px sides, 6px gaps, a 24px header, the request indented 20px in
+/// 12px/16px mono clamped to three lines, then a 24px action row. Full (plans, sign-ins, terminal
+/// prompts): 16px sides, 12px above and below, 8px gaps, 20px title, 13px/20px prose, and 32px
+/// buttons.
 pub(in super::super) struct ApprovalMetrics {
     pub(in super::super) card_h: f32,
     pub(in super::super) outer_h: f32,
@@ -175,7 +175,7 @@ pub(in super::super) fn approval_metrics(state: &State, chat_w: f32, room: f32) 
         let request_h = request
             .as_ref()
             .map_or(prose.len().max(1) as f32 * 20.0, Excerpt::height);
-        // border + py-3 + header 24 + gap 8 + context + request + gap 8 + "Tool" line 20 + gap 12 + footer.
+        // Border, 12px padding, header, context, request, "Tool" line, footer, with their gaps.
         let card_h = 2.0
             + 12.0
             + 24.0
@@ -233,8 +233,8 @@ impl FooterSpec {
     }
 }
 
-/// `NativeChatApprovalActions` with words: Deny (quiet link), the provider's "always" choice,
-/// then the default. With words typed, only the decline stays, relabelled, beside `Cancel Esc`.
+/// The answers in words: Deny (quiet link), the provider's "always" choice, then the default. With
+/// words typed, only the decline stays, relabelled, beside `Cancel Esc`.
 pub(in super::super) fn footer_spec(
     state: &State,
     id: u64,

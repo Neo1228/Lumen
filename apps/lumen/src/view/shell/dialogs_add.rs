@@ -1,6 +1,6 @@
 //! The "Add a project" dialog: three ways to add (open a folder, clone from a URL, create a new
 //! repository), each page with its fields, the git error under them and, while a clone runs, git's
-//! phase and percentage. Same surface as the other workspace dialogs (`sm:max-w-lg`, `p-6`).
+//! phase and percentage. Same surface as the other workspace dialogs.
 
 use crate::icons::{self, AppIcon};
 use crate::state::{ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, FieldBox};
@@ -27,11 +27,11 @@ use crate::view::widgets::{
 use lumen_i18n::Arg;
 
 const ADD_W: f32 = 512.0;
-/// `min-h-[3.75rem]` card: `py-2.5`, a 20px title, 2px, a 20px description, 1px borders.
+/// Card: a 20px title, 2px, a 20px description, 10px above and below, 1px borders.
 const CARD_H: f32 = 64.0;
-/// Secondary row: `py-2.5`, a 20px title and a 16px description, 1px borders.
+/// Secondary row: a 20px title and a 16px description, 10px above and below, 1px borders.
 const ROW_H: f32 = 58.0;
-/// `space-y-3` between the start page's blocks.
+/// Gap between the start page's blocks.
 const START_GAP: f32 = 12.0;
 const HOST_H: f32 = 28.0;
 const PROGRESS_H: f32 = 36.0;
@@ -389,7 +389,7 @@ fn page_foot(
     blocks.push(footer(vec![secondary, primary]));
 }
 
-/// Git's phase, its percentage and a thin bar (`h-1.5 rounded-full`).
+/// Git's phase, its percentage and a thin bar.
 fn progress_block(view: &AddRepoView, inner: f32) -> (El, f32) {
     let phase = if view.phase.is_empty() {
         tr("addrepo.preparing")
@@ -554,7 +554,7 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
         .unwrap_or_default();
     let label = fit_text(&current, FS_SMALL, 200.0, true);
     let label_w = text_width_px(&label, FS_SMALL, true) + 1.0;
-    // `h-7 px-2 gap-1.5` around the label and a 14px chevrons icon.
+    // The label, a 14px chevrons icon, and the padding and gap around them.
     let select_w = (label_w + 12.0 + 4.0 + 14.0 + 14.0).ceil();
     row()
         .size(Size::Grow(1.0), Size::Fixed(HOST_H))
@@ -665,7 +665,7 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
     } else {
         String::new()
     };
-    // The title block, plus the `pt-2` and the gap to the host row (`gap-4`, less `space-y-3`).
+    // The title block, plus the gap to the host row.
     let text_h = if view.projects == 0 { 46.0 } else { 24.0 };
     let head_h = text_h + (8.0 + DIALOG_GAP - START_GAP);
     blocks.push((
@@ -726,7 +726,7 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
         .child(clone_row)
         .child(hairline(over(t().border, t().dialog_surface), 1.0))
         .child(create_row);
-    // `space-y-1.5`: the label sits 6px above the grouped list.
+    // The label sits 6px above the grouped list.
     let block_h = 16.0 + 6.0 + group_h;
     blocks.push((
         col()

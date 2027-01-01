@@ -1,6 +1,6 @@
-//! The composer toolbar's controls and the usage-limit banner on top of the card
-//! (`NativeChatComposerActions`, `NativeChatUsageLimitCard`): attach button, permission-mode chip,
-//! model pill, context ring and the banner with its auto-continue clock and More menu.
+//! The composer toolbar's controls and the usage-limit banner on top of the card: attach button,
+//! permission-mode chip, model pill, context ring and the banner with its auto-continue clock and
+//! More menu.
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PickerKind, UsageLimitKind, UsageLimitPhase, UsageLimitView};
@@ -26,7 +26,7 @@ use crate::view::widgets::{
 use lumen_i18n::Arg;
 use lumen_provider::HarnessMode;
 
-/// Banner row: `min-h-8` with `py-[5px]`, then a 1 px rule.
+/// Banner row: 33px with its padding, then a 1 px rule.
 pub(super) const BANNER_ROW_H: f32 = 34.0;
 /// Box of every ghost button and chip in the composer toolbar, so that they share one height
 /// and one centre line. Only the filled send button is larger.
@@ -44,7 +44,7 @@ const CHEVRON_PX: f32 = ICON_SM;
 const PILL_GLYPH_PX: f32 = TOOL_ICON_PX;
 /// Banner action buttons are 24 px ghost icons.
 const BANNER_BTN_PX: f32 = 24.0;
-/// A context usage at or past this share reads critical (`CRITICAL_PERCENTAGE`).
+/// A context usage at or past this share reads critical.
 const CRITICAL_PERCENT: u8 = 90;
 
 macro_rules! lucide {
@@ -83,7 +83,7 @@ pub(super) const MIC: &str = lucide!(
     r#"<path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="12" rx="3"/>"#
 );
 
-/// `bg-muted`: the joined card's fill (`#262626` dark, `#f5f5f5` light).
+/// The joined card's fill (`#262626` dark, `#f5f5f5` light).
 fn usage_limit_fill() -> Color {
     t().secondary
 }
@@ -161,7 +161,7 @@ fn ghost_icon_button(
     )
 }
 
-/// `NativeChatAttachButton`: ghost `icon-sm` with a 16 px plus.
+/// Attach: a ghost icon button with a 16 px plus.
 pub(super) fn attach_button(state: &State) -> El {
     ghost_icon_button(
         state,
@@ -175,7 +175,7 @@ pub(super) fn attach_button(state: &State) -> El {
     )
 }
 
-/// The toolbar's resting glyph colour (`text-chat-foreground-faint` on the group).
+/// The toolbar's resting glyph colour.
 fn muted_toolbar() -> Color {
     dim()
 }
@@ -205,9 +205,8 @@ pub(super) fn mode_chip_width(state: &State) -> f32 {
     2.0 * TOOL_INSET_PX + TOOL_ICON_PX + SPACE_SM + word
 }
 
-/// `NativeChatComposerPermissionPicker`: the mode's glyph, and in plan mode the word "Plan"
-/// beside it (`labelled`), so that one control both shows the mode and changes it. Its menu
-/// picks the mode.
+/// The mode's glyph, and in plan mode the word "Plan" beside it (`labelled`), so that one control
+/// both shows the mode and changes it. Its menu picks the mode.
 pub(super) fn mode_chip(state: &State, labelled: bool) -> El {
     let mode = state.settings().mode;
     let name = tr_args("chat.composer.mode", &[("mode", Arg::Str(mode.label()))]);
@@ -272,11 +271,11 @@ const MODEL_MIN_PX: f32 = 56.0;
 /// Narrowest the model part of the pill may be pressed (WCAG 2.2 target size).
 const MODEL_MIN_TARGET_PX: f32 = 24.0;
 
-/// `NativeChatSessionOptionPickerTrigger`: `[model] [effort] v` in one `h-6` pill. The model
-/// and the effort part both open the one combined popover (models, search, effort slider).
+/// `[model] [effort] v` in one 24px pill. The model and the effort part both open the one combined
+/// popover (models, search, effort slider).
 pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w: f32) -> El {
     let hovered = is_hovered(state, "ctrl.model") || is_hovered(state, "ctrl.effort");
-    // Leave the effort whole and shorten the model first, as the trigger's `truncate` does.
+    // Leave the effort whole and shorten the model first.
     let fixed = PILL_INSET_PX * 2.0 + PILL_GLYPH_PX + PILL_GAP_PX + PILL_GAP_PX + CHEVRON_PX;
     let raw_effort_w = if effort_raw.is_empty() {
         0.0
@@ -417,8 +416,8 @@ fn context_label(state: &State) -> String {
     )
 }
 
-/// `NativeChatContextUsageRing`: a 28 px button holding a 16 px progress ring of the context
-/// window; critical (90 % and up) turns destructive. Opens the Context panel.
+/// A 28 px button holding a 16 px progress ring of the context window; critical (90 % and up) turns
+/// destructive. Opens the Context panel.
 pub(super) fn context_ring(state: &State) -> El {
     let usage = state.context_usage();
     let critical = usage.over_budget || usage.percent >= CRITICAL_PERCENT;
@@ -461,8 +460,8 @@ fn usage_limit_title(view: &UsageLimitView) -> String {
     )
 }
 
-/// `NativeChatUsageLimitCard` joined to the card's top: gauge, bold title, faint reset line and
-/// the clock (continue automatically) and More buttons. 34 px on `bg-muted` over a 1 px rule.
+/// The usage-limit banner joined to the card's top: gauge, bold title, faint reset line and the
+/// clock (continue automatically) and More buttons. 34 px on the muted fill over a 1 px rule.
 pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
     let view = state.usage_limit()?;
     let ready = view.phase == UsageLimitPhase::Ready;
@@ -630,7 +629,7 @@ pub(in crate::view) fn usage_menu_popup(
         let item = MenuItem::new(key, &label, MENU_W - MENU_PAD * 2.0, MENU_ROW_H, FS_SMALL);
         panel = panel.child(item.build(state, press));
     }
-    // Right edge of the lane, just over the banner (the card's top is the row's `pt-2`).
+    // Right edge of the lane, just over the banner (the card's top is 8px into the row).
     let lane_left = ((pane_w - chat_w) / 2.0).max(0.0);
     let x = lane_left + chat_w - MENU_W - 16.0;
     let card_top = body_h - composer_h + 8.0;
@@ -704,8 +703,7 @@ pub(super) fn draft_mark_width(state: &State) -> f32 {
 
 const CONTROLS_GAP: f32 = SPACE_SM;
 
-/// `NativeChatComposerDraftNotSavedIcon`: a warning `circle-alert` once the draft cannot be
-/// written to disk.
+/// A warning `circle-alert` once the draft cannot be written to disk.
 pub(super) fn draft_mark(state: &State) -> Option<El> {
     state.draft_unsaved().then(|| {
         row()
@@ -718,9 +716,9 @@ pub(super) fn draft_mark(state: &State) -> Option<El> {
     })
 }
 
-/// The goal banner (`NativeChatThreadGoalBanner`): glyph, status label with the objective and the
-/// elapsed time, the check count and the clear, pause or resume and expand actions; expanded it
-/// wraps the whole objective and adds the "Last goal check" panel.
+/// The goal banner: glyph, status label with the objective and the elapsed time, the check count
+/// and the clear, pause or resume and expand actions; expanded it wraps the whole objective and
+/// adds the "Last goal check" panel.
 pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
     let goal = state.goal()?;
     let layout = state.goal_banner_layout(lane_w);

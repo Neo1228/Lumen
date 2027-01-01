@@ -392,7 +392,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         P::Mobile,
         "mobile-emulator-availability",
         "Emulator availability",
-        "emulator availability xcode simctl serve-sim",
+        "emulator availability xcode simctl",
     ),
     entry(
         P::Mobile,
@@ -451,7 +451,7 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
     entry(
         P::Sharing,
         "share-allow",
-        "Allow agents and the Lumen CLI to publish skill links",
+        "Let agents and the Lumen CLI publish skill links",
         "skills share publish unlisted link",
     ),
     entry(

@@ -585,7 +585,7 @@ impl State {
             "",
             0,
             Some(
-                "EACCES: permission denied, scandir '/Users/alexandria.hernandez/Projects/platform/monorepo/services/customer-identity-and-access-management/packages/shared-contracts/generated'",
+                "EACCES: permission denied, scandir '/Users/marguerite.lindqvist/Work/observatory/telescope-scheduling-and-calibration/instruments/spectrograph/exposure-plans/archive'",
             ),
             &[],
         );

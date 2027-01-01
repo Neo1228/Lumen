@@ -79,8 +79,8 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
     } else {
         wrap_to_width(sentence, FS_BODY, line_w, false)
     };
-    // The header clamps its sentence to two lines (`line-clamp-2`); every line is fitted so no
-    // word width ever exceeds the box at narrow lanes.
+    // The header clamps its sentence to two lines; every line is fitted so no word width ever
+    // exceeds the box at narrow lanes.
     let lines: Vec<String> = if wrapped.len() <= 2 {
         wrapped
             .into_iter()

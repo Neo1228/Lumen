@@ -3,8 +3,8 @@
 use super::*;
 use crate::view::theme::{SPACE_2XS, SPACE_XL, SPACE_XS};
 
-/// `branch-context-row.tsx`: the HEAD row (branch or detached badge, ahead/behind, refresh) and a
-/// quiet status line with the comparison base.
+/// The HEAD row (branch or detached badge, ahead/behind, refresh) and a quiet status line with the
+/// comparison base.
 pub(super) fn branch_block(state: &State, width: f32) -> El {
     let snapshot = state.scm_snapshot();
     let inner = (width - 24.0).max(80.0);

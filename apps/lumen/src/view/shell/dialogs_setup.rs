@@ -29,7 +29,7 @@ use lumen_i18n::Arg;
 
 const SETUP_W: f32 = 1080.0;
 const SETUP_H: f32 = 780.0;
-/// `py-4` around an 18px/28px title, `gap-1` and a 14px/20px description.
+/// An 18px/28px title, 4px and a 14px/20px description, 16px above and below.
 const HEAD_H: f32 = 85.0;
 const PAD_X: f32 = 28.0;
 const NAV_W: f32 = 256.0;

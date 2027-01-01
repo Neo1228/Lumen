@@ -321,8 +321,8 @@ fn port_row(
     let openbtn_key = format!("ports.openbtn.{index}");
     let copy_key = format!("ports.copy.{index}");
     let kill_key = format!("ports.kill.{index}");
-    // Actions appear on hover, keyboard highlight or focus, like the reference's group hover.
-    // These listen on this computer, so there is nothing to forward.
+    // Actions appear on hover, keyboard highlight or focus, which keeps a long list quiet. These
+    // listen on this computer, so there is nothing to forward.
     let reveal = highlighted
         || [&open_key, &openbtn_key, &copy_key, &kill_key]
             .iter()

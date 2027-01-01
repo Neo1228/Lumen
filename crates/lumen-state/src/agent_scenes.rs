@@ -119,7 +119,7 @@ impl State {
     }
 
     pub(crate) fn scene_agent_plan(&mut self) {
-        let markdown = "**Plan**\n\n1. Add a `greeting.txt` with \"hello\".\n2. Print it with `cat`.\n3. Run the formatter and the unit tests, then summarise what changed.";
+        let markdown = "**Plan**\n\n1. Move the retry limit into `config.toml`.\n2. Read it in `src/retry.rs`.\n3. Run the formatter and the unit tests, then summarise what changed.";
         self.scene_agent_request(
             "plan",
             "Plan",
@@ -182,7 +182,7 @@ impl State {
             .first()
             .map(|item| item.id)
         {
-            self.set_approval_reply(id, "keep the file, just print its size");
+            self.set_approval_reply(id, "leave the folder, list what is in it");
         }
     }
 
@@ -197,7 +197,7 @@ impl State {
             .first()
             .map(|item| item.id)
         {
-            self.set_approval_reply(id, "make the new line say \"goodbye\"");
+            self.set_approval_reply(id, "add a comment above the limit");
         }
     }
 

@@ -181,7 +181,6 @@ lumen orchestrate send --to coordinator --subject "..." --body "..."
 lumen orchestrate serve --port 47823
 lumen orchestrate status
 main.rs (diff)
-make the new line say "goodbye"
 mira · 2026-12-18 10:40
 mo
 notes → coordinator: Draft ready for review
@@ -210,9 +209,9 @@ wt/feature-login · ws · ●3 ↑2
 wt/fix-sidebar · ws · ↑1
 wt/metrics · atlas · ●1
 wt/review-pr-42 · ws · ↓1
-“Take a screenshot of my open Linear board with the Lumen CLI and tell me what's blocked.”
-“Using the Lumen CLI, open https://github.com/notifications and click the first unread pull request.”
-“With the Lumen CLI, go to our staging app, log in (my cookies are imported), and verify the checkout flow works.”
+“Use the Lumen CLI to go through https://github.com/notifications and sum up what is waiting for me.”
+“Use the Lumen CLI to look at the Linear board I have open and list the issues nobody can move forward.”
+“Use the Lumen CLI to open our test shop with my cookies, buy one item and tell me if any step breaks.”
 Answered 3 in #help
 Deps Bot
 Docs Bot

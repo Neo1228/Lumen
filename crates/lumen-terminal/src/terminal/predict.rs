@@ -20,8 +20,8 @@
 //! or more, left again below 20 ms after four fast echoes); `Always` shows them whenever the
 //! terminal is remote. The alternate screen (editors, pagers) is never predicted.
 //!
-//! The policy follows the reference app's engine; the row simulation is simpler because only one
-//! row is ever predicted (a key at the last column is a boundary).
+//! The row simulation is simple because only one row is ever predicted (a key at the last column is
+//! a boundary).
 
 use std::time::{Duration, Instant};
 

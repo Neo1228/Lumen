@@ -65,9 +65,9 @@ pub(super) fn transcript_row(
         .child(spacer())
         .child(column)
         .child(spacer());
-    // `NativeChatTranscriptViewport.tsx:67`: `scrollbar-sleek` on the full-width viewport, so the
-    // 12px lane sits on the pane's right edge, not on the centred lane. The thumb uses the
-    // totals and position the column just settled on (estimates included), not a second measure.
+    // The scroll bar belongs to the full-width viewport, so the 12px lane sits on the pane's right
+    // edge, not on the centred lane. The thumb uses the totals and position the column just settled
+    // on (estimates included), not a second measure.
     if let Some(ColumnScroll {
         total,
         scroll_top,
@@ -568,8 +568,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
     if empty && !landing && !first_steps.is_empty() {
         items.push(starters::item(state, chat_w, first_steps));
     } else if empty && !landing {
-        // `native-chat-empty-state.ts:10-17`, `NativeChatEmptyState.tsx:66-92`: a 48px icon disc,
-        // a 14px medium title and a 12px muted line.
+        // A 48px icon disc, a 14px medium title and a 12px muted line.
         let heading = tr("chat.empty.heading");
         let hint = tr("chat.empty.hint");
         let hint_lines = wrap_to_width(&hint, 12.0, chat_w - 24.0, false);

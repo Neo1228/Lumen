@@ -6,9 +6,9 @@
 //! read and write them directly); the field is lent them for each edit (`edit_draft`) and carries
 //! the selection anchor, undo stack and sticky column between edits.
 //!
-//! Geometry: min `h-12` = 48 px, max
-//! `min(clamp(8lh+0.5rem, 50cqh-100px, 20lh+0.5rem), max(3rem, 60cqh-100px))`, `px-2 py-1`,
-//! `text-sm` on a 20 px line, recall on the visual edge.
+//! Geometry: at least 48 px high; it grows with the text to half of the pane less 100 px (8 to 20
+//! lines) but never past 60% of the pane less 100 px. 14 px text on a 20 px line, 8 px at the sides
+//! and 4 px above and below; recall on the visual edge.
 
 use std::time::{Duration, Instant};
 
@@ -26,13 +26,13 @@ mod pointer;
 
 /// Composer text size in px (the view's `FS_BODY`).
 pub const COMPOSER_FONT_PX: f32 = 13.0;
-/// Height of one text line (`text-sm` leading).
+/// Height of one text line.
 pub const COMPOSER_LINE_H: f32 = 20.0;
-/// Minimum field height (`min-h-12`).
+/// Minimum field height.
 pub(crate) const FIELD_MIN_H: f32 = 48.0;
-/// Vertical padding inside the field (`py-1`); text rows start this far below its top.
+/// Vertical padding inside the field; text rows start this far below its top.
 pub const FIELD_PAD_Y: f32 = 4.0;
-/// Card left edge to the text origin: border 1 + `p-1.5` 6 + editor `px-2` 8.
+/// Card left edge to the text origin: border 1, card padding 6, editor padding 8.
 pub const TEXT_INSET_X: f32 = 15.0;
 /// Space right of the text, the same three layers.
 pub(crate) const TEXT_INSET_RIGHT: f32 = 15.0;
@@ -55,7 +55,8 @@ pub(crate) const CARD_PAD_TOP: f32 = 7.0;
 /// Maximum gap between clicks of one multi-click.
 const MULTI_CLICK: Duration = Duration::from_millis(450);
 
-/// Width of the chat lane inside a pane (`--chat-lane-gutter`, `max-w-3xl`).
+/// Width of the chat lane inside a pane: capped so that lines stay readable, with a gutter on both
+/// sides.
 pub fn chat_lane_width(pane_w: f32) -> f32 {
     let gutter = if pane_w >= 640.0 { 16.0 } else { 12.0 };
     (pane_w - gutter * 2.0).clamp(120.0, lumen_core::layout::CHAT_MAX_WIDTH)

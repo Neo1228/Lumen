@@ -176,10 +176,10 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `agent installed` | — | — | Show which agent CLIs are on PATH |
 | `agent models` | — | — | Show the selected provider and model |
 | `artifacts list` | — | — | List artifacts |
-| `artifacts share` | — | --file <file> | Share an HTML or Markdown file with your Lumen account |
-| `artifacts update` | — | --file <file> | Update a file previously shared from this Lumen profile |
-| `artifacts unshare` | — | --file <file> | Delete the artifact associated with a previously shared file |
-| `artifacts delete` | — | --id ID <id> | Delete an artifact owned by the signed-in Lumen account |
+| `artifacts share` | — | --file <file> | Put an HTML or Markdown file online at your sharing target |
+| `artifacts update` | — | --file <file> | Send a new version of a file you shared |
+| `artifacts unshare` | — | --file <file> | Take a shared file offline, by its path |
+| `artifacts delete` | — | --id ID <id> | Take a shared file offline, by its id |
 | `automations list` | — | — | List automations |
 | `automations show` | — | --id ID <id> | Show one automation |
 | `automations create` | — | --name NAME --prompt TEXT --schedule CRON --workspace DIR | Create a scheduled automation |
@@ -221,33 +221,33 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `skills installed` | — | — | List installed skills |
 | `skills list` | — | — | List skills |
 | `skills remove` | — | --skill SKILL | Move a user or workspace skill to the Trash |
-| `skills share` | — | --skill SKILL | Publish explicitly selected installed skills behind one unlisted link |
+| `skills share` | — | --skill SKILL | Put the skills you name behind one link |
 | `skills get` | — | --topic NAME <topic> | Print a skill |
-| `skills install` | — | --skill SKILL --all --agent AGENT --local --force --dry-run | Install bundled Lumen skills on this machine |
-| `skills update` | — | --skill SKILL --all --agent AGENT --local --force --dry-run | Update Lumen skills to the version this Lumen build ships |
+| `skills install` | — | --skill SKILL --all --agent AGENT --local --force --dry-run | Give your agents the skills that come with Lumen |
+| `skills update` | — | --skill SKILL --all --agent AGENT --local --force --dry-run | Bring the installed Lumen skills up to this build |
 | `terminal-daemon status` | — | — | Report whether the terminal daemon is running and which sessions it holds |
 | `terminal-daemon restart` | — | --yes | Stop the terminal daemon and its shells; the next terminal starts a new one |
 | `terminal-daemon run` | — | — | Run the terminal daemon in the foreground (the app starts it by itself) |
-| `emulator list` | — | --worktree WORKTREE | List the worktree's attached emulator sessions (iOS and Android) |
-| `emulator devices` | — | --worktree WORKTREE | List all emulator devices/AVDs across iOS and Android |
-| `emulator attach` | — | --worktree WORKTREE --focus --device DEVICE [device] | Attach/start helper for a device and make it active for the worktree |
-| `emulator tap` | — | --device DEVICE --emulator ID --worktree WORKTREE --x X --y Y <x> <y> | Tap at normalized 0..1 coords (preferred for single taps) |
-| `emulator type` | — | --text TEXT --device DEVICE --emulator ID --worktree WORKTREE <text> | Type any text (Android without a stream: US ASCII) |
-| `emulator gesture` | — | --points JSON --device DEVICE --emulator ID --worktree WORKTREE | Send a multi-point gesture sequence |
-| `emulator button` | — | --device DEVICE --emulator ID --worktree WORKTREE --name NAME <name> | Hardware button (home, side_button, etc.) |
+| `emulator list` | — | --worktree WORKTREE | Show which emulators are attached to the worktree |
+| `emulator devices` | — | --worktree WORKTREE | List every iOS simulator and Android device, running or not |
+| `emulator attach` | — | --worktree WORKTREE --focus --device DEVICE [device] | Start a device if needed and attach it to the worktree |
+| `emulator tap` | — | --device DEVICE --emulator ID --worktree WORKTREE --x X --y Y <x> <y> | Tap a point; 0 0 is the top left corner, 1 1 the bottom right (Android) |
+| `emulator type` | — | --text TEXT --device DEVICE --emulator ID --worktree WORKTREE <text> | Type one line of plain ASCII text (Android) |
+| `emulator gesture` | — | --points JSON --device DEVICE --emulator ID --worktree WORKTREE | Swipe from the first to the last of the points (Android) |
+| `emulator button` | — | --device DEVICE --emulator ID --worktree WORKTREE --name NAME <name> | Press a device button such as home (Android) |
 | `emulator rotate` | — | --device DEVICE --emulator ID --worktree WORKTREE --orientation ORIENTATION <orientation> | Rotate device |
-| `emulator exec` | — | --command COMMAND --device DEVICE --emulator ID --worktree WORKTREE | Raw passthrough (e.g. lumen emulator exec --command "tap 0.5 0.7" or "ca-debug blended on") |
-| `emulator kill` | — | --device DEVICE --emulator ID --worktree WORKTREE | Stop helper for device |
-| `emulator shutdown` | — | --device DEVICE --emulator ID --worktree WORKTREE | Stop helper and shut down the simulator device |
-| `emulator install` | — | --device DEVICE --emulator ID --worktree WORKTREE --path PATH --reinstall <apkPath> | Install an APK onto the target Android device (a .app on iOS) |
-| `emulator launch` | — | --device DEVICE --emulator ID --worktree WORKTREE --package PACKAGE --activity ACTIVITY <package> | Launch an Android app by package (and optional activity) |
-| `emulator permissions` | — | --device DEVICE --emulator ID --worktree WORKTREE --op OP --package PACKAGE --permission PERMISSION <grant\|revoke\|reset> [package] [permission] | Grant/revoke an Android runtime permission, or reset all runtime grants |
-| `emulator ax` | — | --device DEVICE --emulator ID --worktree WORKTREE | Dump the accessibility tree (Android uiautomator; iOS serve-sim AX, frames 0..1) |
-| `emulator logcat` | — | --device DEVICE --emulator ID --worktree WORKTREE --lines LINES | Capture a one-shot logcat dump from the Android device |
-| `plugin catalog list` | — | — | List the plugin catalogs on the Lumen host |
-| `plugin catalog add` | — | --ref REF --approve APPROVE --key HEX <ownerrepo\|git-url> | Add a plugin catalog; needs --approve |
+| `emulator exec` | — | --command COMMAND --device DEVICE --emulator ID --worktree WORKTREE | Run a command on the device: adb shell on Android, a simctl verb on iOS |
+| `emulator kill` | — | --device DEVICE --emulator ID --worktree WORKTREE | Detach the emulator; the device keeps running |
+| `emulator shutdown` | — | --device DEVICE --emulator ID --worktree WORKTREE | Detach the emulator and switch the device off |
+| `emulator install` | — | --device DEVICE --emulator ID --worktree WORKTREE --path PATH --reinstall <apkPath> | Install an app: an APK, or a simulator .app on iOS |
+| `emulator launch` | — | --device DEVICE --emulator ID --worktree WORKTREE --package PACKAGE --activity ACTIVITY <package> | Open an app by its package or bundle id |
+| `emulator permissions` | — | --device DEVICE --emulator ID --worktree WORKTREE --op OP --package PACKAGE --permission PERMISSION <grant\|revoke\|reset> [package] [permission] | Give or take an app permission, or reset them all |
+| `emulator ax` | — | --device DEVICE --emulator ID --worktree WORKTREE | Print what is on screen as an accessibility tree (Android) |
+| `emulator logcat` | — | --device DEVICE --emulator ID --worktree WORKTREE --lines LINES | Print the latest log lines of the device (Android) |
+| `plugin catalog list` | — | — | List the plugin catalogs |
+| `plugin catalog add` | — | --ref REF --approve APPROVE --key HEX <ownerrepo\|git-url> | Add a plugin catalog, once you confirm it with --approve |
 | `plugin catalog rm` | — | <id\|name\|url> | Remove a plugin catalog |
-| `plugin create` | — | --dir DIR --template TEMPLATE --id IDENTIFIER --name NAME <dir> | Scaffold a new Lumen plugin from a template |
+| `plugin create` | — | --dir DIR --template TEMPLATE --id IDENTIFIER --name NAME <dir> | Start a plugin project from a template |
 
 ## Extended command groups
 

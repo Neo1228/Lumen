@@ -18,7 +18,7 @@ pub const DEFAULT_REMOTE_PORT: u16 = 2222;
 pub enum FeatureFlag {
     /// More than one window process on this data folder.
     MultiWindow,
-    /// Floating animated pet in the bottom-right corner.
+    /// The small animal at the lower right.
     Pet,
     /// Icon rail on the left edge.
     AppRail,
@@ -62,12 +62,12 @@ impl FeatureFlag {
             Self::MultiWindow => {
                 "Allow New window and Move workspace to a new window. Off keeps one window."
             }
-            Self::Pet => "Floating animated pet in the bottom-right corner.",
+            Self::Pet => "A small animal that moves about at the lower right.",
             Self::AppRail => {
-                "Icon bar on the left edge for switching between workspaces and other pages."
+                "A narrow strip of icons at the far left: one press takes you to another workspace or page."
             }
             Self::ActivityCenter => {
-                "Unified inbox on the app rail for agents and bots that need your attention."
+                "One list of the agents and bots that wait for you, a press away on the rail."
             }
         }
     }

@@ -234,8 +234,7 @@ pub(crate) fn is_dark() -> bool {
 /// Geometry constants shared with `lumen_core::layout`: these re-export those the view uses.
 pub(crate) use lumen_core::layout::{APP_HEADER_H, CHAT_MAX_WIDTH, RAIL_W, STATUS_H, TAB_STRIP_H};
 pub(crate) const PILL_H: f32 = 26.0;
-/// Corner radius scale (px): `rounded`, `rounded-sm`, `rounded-md`, `rounded-lg`,
-/// `rounded-xl` and `rounded-2xl`.
+/// Corner radius scale (px), from the smallest chip to the largest panel.
 pub(crate) const RADIUS_XS: f32 = 4.0;
 pub(crate) const RADIUS_SM: f32 = 6.0;
 pub(crate) const RADIUS_MD: f32 = 8.0;
@@ -282,8 +281,7 @@ pub(crate) fn readable_ink(fill: Color, candidates: &[Color]) -> Color {
     best
 }
 
-/// Composite a translucent colour over an opaque base (CSS `background-clip: border-box`
-/// flattening for a border painted over the box's own fill).
+/// Composite a translucent colour over an opaque base: a border painted over the box's own fill.
 fn over(fg: Color, base: Color) -> Color {
     mix(fg, base, f32::from(fg.a) / 2.55)
 }
@@ -664,7 +662,7 @@ pub(crate) fn fg_u8(alpha: u8) -> Color {
     Color::rgba(t.foreground.r, t.foreground.g, t.foreground.b, alpha)
 }
 
-/// Active tab pill fill mixed over the strip surface (`--tab-active` against its `--tab-active-base`).
+/// Active tab pill fill mixed over the strip surface.
 pub(crate) fn tab_active_over(base: Color) -> Color {
     let token = tokens();
     mix(token.foreground, base, if token.dark { 20.0 } else { 14.0 })

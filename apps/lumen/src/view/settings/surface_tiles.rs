@@ -1,6 +1,5 @@
-//! "Open agents as": two radio tiles, Chat and Terminal, each with a miniature of the surface
-//! it opens. Geometry follows the reference's `SurfaceTile` (`rounded-xl border p-2.5 pb-3.5`,
-//! a 292 px preview well, an 18 px radio mark and a 15 px semibold title) and its two previews.
+//! "Open agents as": two radio tiles, Chat and Terminal, each with a miniature of the surface it
+//! opens. A tile is a preview well over an 18 px radio mark and a 15 px semibold title.
 //!
 //! The previews are illustrations, drawn at fixed pixel positions inside a window of the tile's
 //! width; their copy comes from catalogue messages, the file names and code are literal.
@@ -21,17 +20,17 @@ use crate::view::theme::{fg_text, muted, over, wash};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
 use lumen_state::AgentSurface;
 
-/// Height of the preview well (`h-[292px]`).
+/// Height of the preview well.
 const WELL_H: f32 = 292.0;
-/// Padding of the well around the mini window (`p-3`).
+/// Padding of the well around the mini window.
 const WELL_PAD: f32 = 12.0;
-/// Tile height with a one-line description: border, `p-2.5`, well, `mt-3`, title line, `mt-0.5`,
-/// description line, `pb-3.5`, border. Each further description line adds [`DESC_LINE_H`].
+/// Tile height with a one-line description: border, 10px, well, 12px, title line, 2px, description
+/// line, 14px, border. Each further description line adds [`DESC_LINE_H`].
 const TILE_H: f32 = 372.0;
 const DESC_LINE_H: f32 = 18.0;
-/// Gap between the tiles (`gap-3.5`).
+/// Gap between the tiles.
 const TILE_GAP: f32 = 14.0;
-/// Card body padding above and below the tiles (`py-4`).
+/// Card body padding above and below the tiles.
 const BODY_PAD_Y: f32 = 16.0;
 /// Container width from which the tiles sit side by side (`@2xl`), as a card content width: the
 /// card adds its 2 px border and 2 x 20 px padding.
@@ -41,9 +40,9 @@ const PER_AGENT_GAP: f32 = 10.0;
 const PER_AGENT_H: f32 = 24.0;
 const PER_AGENT_LINE_H: f32 = 20.0;
 
-/// Mini window frame `rounded-lg border`: its content is one layer 1 px inside the border, and
-/// absolute children use that layer's coordinates (absolute offsets count from the border box,
-/// so the layer is what puts the origin inside the border).
+/// Mini window frame: its content is one layer 1 px inside the border, and absolute children use
+/// that layer's coordinates (absolute offsets count from the border box, so the layer is what puts
+/// the origin inside the border).
 fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
     let mut layer = row()
         .size(Size::Fixed(w - 2.0), Size::Fixed(h - 2.0))
@@ -465,7 +464,7 @@ fn tile(
         .fill(over(muted_fill, fill))
         .padding(Edges::all(WELL_PAD))
         .child(preview);
-    // `border-foreground` plus a 1 px `box-shadow` ring of the same colour on the chosen tile.
+    // The chosen tile has a foreground border and a 1 px ring of the same colour.
     let radio = {
         let mark = row()
             .size(Size::Fixed(18.0), Size::Fixed(18.0))
@@ -600,8 +599,8 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
         tile_h,
         |s: &mut State| s.set_agent_default_surface(AgentSurface::Terminal),
     );
-    // The card hides the first pixel of its first row (`-mt-px`): the tiles start 15 px down, and
-    // the row is one pixel taller than the 16 px of padding below them need.
+    // The card hides the first pixel of its first row: the tiles start 15 px down, and the row is
+    // one pixel taller than the 16 px of padding below them need.
     let tiles_h = if two { tile_h } else { 2.0 * tile_h + TILE_GAP };
     let height = tiles_h + 2.0 * BODY_PAD_Y + 1.0 + PER_AGENT_GAP + PER_AGENT_H;
     let tiles = if two {

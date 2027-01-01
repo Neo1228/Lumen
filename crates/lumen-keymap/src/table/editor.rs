@@ -99,7 +99,7 @@ pub(super) static CORE: &[ActionDef] = &[
 ];
 
 pub(super) static PREVIEW: &[ActionDef] = &[
-    // Editor additions (SetPanesC43): listed for reference, scoped to the viewer.
+    // Editor actions scoped to the viewer.
     bindable(
         "editor.markdownPreview",
         "Show Markdown Preview",
@@ -133,7 +133,7 @@ pub(super) static FILES: &[ActionDef] = &[
         "editor.toggleWordWrap",
         "Toggle Word Wrap",
         Editor,
-        // Reference default Alt+Z: a letter needs Mod in this chord model.
+        // Alt+Z would suit, but a letter needs Mod in this chord model.
         &[],
         &[],
     )

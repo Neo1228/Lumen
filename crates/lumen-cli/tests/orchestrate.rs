@@ -34,7 +34,7 @@ fn ok_json(output: &Output) -> Value {
             String::from_utf8_lossy(&output.stdout)
         )
     });
-    // `--json` wraps a result in the reference envelope: `{"id","ok","result","_meta"}`.
+    // `--json` wraps a result in the envelope: `{"id","ok","result","_meta"}`.
     match value {
         Value::Object(mut envelope) if envelope.get("ok") == Some(&Value::Bool(true)) => {
             envelope.remove("result").unwrap_or(Value::Null)

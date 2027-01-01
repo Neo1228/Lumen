@@ -163,8 +163,8 @@ pub(in crate::view) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &st
         })
         .collect();
 
-    // The reference order: surface tiles, the New agents group (default agent and permissions),
-    // the detection catalog, then Lumen's chat defaults and the other agent groups.
+    // Order: surface tiles, the New agents group (default agent and permissions), the detection
+    // catalog, then the chat defaults and the other agent groups.
     let mut rows = vec![
         settings_group_marker_desc("Open agents as", "settings_a.surface.group_desc"),
         anchored(
@@ -236,7 +236,7 @@ fn installed_agent_rows(
             settings_action_row(
                 cols,
                 "No agents detected.",
-                "If one is installed, the probe may have timed out.",
+                "If you do have one, the search for it may have taken too long.",
                 vec![refresh(state, kp)],
             ),
         ));

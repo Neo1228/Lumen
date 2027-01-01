@@ -3,10 +3,10 @@
 use super::*;
 use crate::view::theme::SPACE_MD;
 
-/// Width of the filter panel (`16rem`) and the gap to the list (`gap-6`).
+/// Width of the filter panel, and the gap to the list.
 pub(super) const RAIL_W: f32 = 256.0;
 
-/// Height of a status item (`py-1.5 text-xs`) and its gap; category and scope items are denser.
+/// Height of a status item and its gap; category and scope items are denser.
 pub(super) const STATUS_ITEM_H: f32 = 28.0;
 
 pub(super) const FACET_ITEM_H: f32 = 24.0;

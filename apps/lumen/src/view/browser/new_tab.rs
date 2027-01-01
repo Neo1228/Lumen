@@ -55,7 +55,7 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
             )
             .child(hint_col);
     }
-    // Slightly padded, centered 680px column like the reference scroller.
+    // A centred column of at most 680px, so that a wide pane keeps readable lines.
     let inner_w = (width - 24.0).clamp(120.0, 680.0);
     let mut page = col()
         .key("browser.newtab")

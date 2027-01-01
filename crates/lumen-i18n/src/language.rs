@@ -391,8 +391,7 @@ impl Language {
 }
 
 impl Language {
-    /// Every built-in language. English and Korean lead so existing switcher positions stay
-    /// stable; the rest follow the reference language list.
+    /// Every built-in language. English and Korean lead so existing switcher positions stay stable.
     pub const ALL: [Self; 11] = [
         Self::En,
         Self::Ko,

@@ -20,9 +20,9 @@ use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, TARGET_MIN, edges};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
 
-/// Height of the tab strip row (reference `--workspace-tab-row-height`).
+/// Height of the tab strip row.
 pub(super) const TAB_STRIP_H: f32 = 32.0;
-/// Pill height of one tab (reference `--pill-height`).
+/// Pill height of one tab.
 const TAB_PILL_H: f32 = 26.0;
 /// Height of the breadcrumb row.
 pub(super) const BREADCRUMB_H: f32 = 20.0;

@@ -27,7 +27,7 @@ const PAGE_KEY: &str = "chat.todos.page.";
 pub(in crate::view) fn todo_expanded(state: &State) -> bool {
     state.is_detail_expanded(EXPANDED_KEY)
 }
-/// Header line height (`px-3 py-2` around a 16px line).
+/// Header line height: a 16px line, 8px above and below.
 const HEADER_H: f32 = 32.0;
 /// Vertical padding of the panel card.
 const PAD_Y: f32 = SPACE_MD;

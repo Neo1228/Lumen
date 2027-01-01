@@ -213,9 +213,9 @@ pub struct AgentSpec {
     pub injection: PromptInjection,
     /// Put `--` between the arguments and a positional prompt.
     pub separator: bool,
-    /// Whole prompts the CLI would dispatch as subcommands; a trailing space keeps them prompts.
+    /// Prompts that are also the name of a subcommand. A space after them makes the CLI read a prompt.
     pub reserved_prompts: &'static [&'static str],
-    /// Native flag that seeds the input without submitting (`--prefill`).
+    /// The CLI's own flag for text that waits in its input unsent (`--prefill`).
     pub draft_flag: Option<&'static str>,
     /// Environment variable that seeds the input without submitting.
     pub draft_env: Option<&'static str>,
@@ -223,7 +223,7 @@ pub struct AgentSpec {
     pub paste_needs_typed_request: bool,
     pub trust: Option<TrustKind>,
     pub ready: Option<ReadySignal>,
-    /// Signal before a paste that Enter follows; defaults to `ready`.
+    /// What to wait for before a paste that is sent at once; `ready` when unset.
     pub submit_ready: Option<ReadySignal>,
     /// Hard deadline for the ready signal (0 = the 8 s default).
     pub ready_timeout_ms: u32,

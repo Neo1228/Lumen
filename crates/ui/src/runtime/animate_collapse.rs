@@ -1,6 +1,6 @@
 //! Collapsible height reveal of containers marked [`crate::El::collapse`]: opening eases the
-//! height from 0 to the content height over 200 ms ease-out (`collapsible-down`), closing eases it
-//! back over 180 ms ease-out (`collapsible-up`), with the paint's opacity following the same
+//! height from 0 to the content height over 200 ms ease-out, closing eases it
+//! back over 180 ms ease-out, with the paint's opacity following the same
 //! fraction. The view and tree are unchanged while it runs: the layout reads the shown fraction
 //! and the runtime rebuilds the scene each frame.
 

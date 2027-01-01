@@ -118,8 +118,8 @@ pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
 
 // ---- update available --------------------------------------------------------------
 
-/// `SidebarUpdatePill` PopoverContent: `w-80` (320px) panel, `side=top align=start`,
-/// 36px header (phase icon, app/version, action) and a Later footer that dismisses the version.
+/// The update panel: 320px wide above its pill, start-aligned, with a 36px header (phase icon,
+/// app/version, action) and a Later footer that dismisses the version.
 pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> El {
     let panel_w = 320.0_f32.min((width - 16.0).max(240.0));
     let pill = state.update_pill();

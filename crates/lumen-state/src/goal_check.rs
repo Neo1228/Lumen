@@ -261,9 +261,9 @@ mod tests {
     }
 }
 
-/// Height of the banner's one-line row (`py-1` around 24px buttons).
+/// Height of the banner's one-line row: 24px buttons with 4px above and below.
 const BANNER_ROW_H: f32 = 32.0;
-/// Width of one banner action (`size-6`).
+/// Width of one banner action.
 const GOAL_ACTION_W: f32 = 24.0;
 /// Width of the three actions (clear, pause or resume, expand).
 const GOAL_ACTIONS_W: f32 = 3.0 * GOAL_ACTION_W;
@@ -375,7 +375,7 @@ impl State {
             }
             _ => Vec::new(),
         };
-        // `pt-1 pb-2` around a 16px title (`mb-1`) and the text, in a `max-h-40` box.
+        // A 16px title and the text in a box of limited height, 4px above and 8px below.
         let panel_h = if check_lines.is_empty() {
             0.0
         } else {

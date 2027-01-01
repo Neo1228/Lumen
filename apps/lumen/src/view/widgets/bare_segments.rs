@@ -1,6 +1,5 @@
-//! A group body that is only a segmented control: the reference's Terminal shell group puts the
-//! options alone in the card (`space-y-3 py-3`), left aligned, with the group heading and
-//! description above carrying the title.
+//! A group body that is only a segmented control: the options stand alone in the card, left
+//! aligned, with the group heading and description above carrying the title.
 
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
@@ -9,7 +8,7 @@ use crate::view::widgets::{
     blank, segment_group, segment_group_height, segment_group_natural_width,
 };
 
-/// `py-3` above and below the control.
+/// Padding above and below the control.
 const PAD_Y_PX: f32 = 12.0;
 
 /// One card row holding only the segmented `options`, headed for screen readers by `label`.
@@ -32,7 +31,7 @@ pub(in crate::view) fn bare_segment_row<T: Copy + 'static>(
     let width = segment_group_natural_width(&options, false).min((cols.content_w - 8.0).max(120.0));
     let height = segment_group_height(&options, width, false);
     let group = segment_group(state, &label, &options, width, key_prefix, false, action);
-    // The card's `-mt-px` hides the first pixel of the row, so its content starts 11 px down.
+    // The card hides the first pixel of the row, so its content starts 11 px down.
     col()
         .size(Size::Grow(1.0), Size::Fixed(height + 2.0 * PAD_Y_PX))
         .child(blank(PAD_Y_PX))

@@ -1,7 +1,7 @@
 //! The change scope row above the Changes list and its menu: all changes, uncommitted work, the
-//! last commit, one commit or a range of commits. Specs follow the reference panel: a 34px row
-//! with 12px side padding, the scope word in 12px medium, the file count in 10px muted; the
-//! menu lists two-line items (title, 10px detail) and the commits of the branch.
+//! last commit, one commit or a range of commits. A 34px row with 12px side padding, the scope word
+//! in 12px medium, the file count in 10px muted; the menu lists two-line items (title, 10px detail)
+//! and the commits of the branch.
 
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
@@ -71,7 +71,7 @@ pub(super) fn scope_title(state: &State) -> String {
     }
 }
 
-/// A 20x20 icon button of the scope row (reference `icon-xs` / `size-5`).
+/// A 20x20 icon button of the scope row.
 fn scope_tool(
     state: &State,
     key: &str,

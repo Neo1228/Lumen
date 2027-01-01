@@ -1,7 +1,7 @@
 //! `lumen emulator …`: list devices, attach one to the worktree and drive it.
 //!
-//! The work is done by [`lumen_platform::emulator`]; this file parses arguments, picks the
-//! worktree key and prints the reference's result shapes (`--json` envelope or plain text).
+//! The work is done by [`lumen_platform::emulator`]; this file parses arguments, picks the worktree
+//! key and prints the result (`--json` envelope or plain text).
 
 use std::path::{Path, PathBuf};
 
@@ -72,8 +72,8 @@ fn worktree_key(parsed: &spec::Parsed) -> Option<String> {
 }
 
 fn gesture_points(raw: &str) -> Result<Vec<GesturePoint>, CliError> {
-    let value: Value =
-        serde_json::from_str(raw).map_err(|_| invalid_argument("--points must be valid JSON"))?;
+    let value: Value = serde_json::from_str(raw)
+        .map_err(|_| invalid_argument("--points does not hold valid JSON"))?;
     let list = match &value {
         Value::Object(map) => map.get("points").unwrap_or(&Value::Null),
         other => other,
@@ -83,7 +83,7 @@ fn gesture_points(raw: &str) -> Result<Vec<GesturePoint>, CliError> {
         .filter(|items| (2..=64).contains(&items.len()))
     else {
         return Err(invalid_argument(
-            "--points must be an array of 2 to 64 touch points",
+            "--points takes a JSON list of 2 to 64 points",
         ));
     };
     items
@@ -96,7 +96,7 @@ fn gesture_points(raw: &str) -> Result<Vec<GesturePoint>, CliError> {
                 Some("end") => GesturePhase::End,
                 _ => {
                     return Err(invalid_argument(format!(
-                        "gesture point {index} type must be begin, move, or end"
+                        "gesture point {index}: type is begin, move or end"
                     )));
                 }
             };
@@ -117,7 +117,7 @@ fn gesture_points(raw: &str) -> Result<Vec<GesturePoint>, CliError> {
 
 fn device_table(devices: &[lumen_platform::emulator::Device]) -> String {
     if devices.is_empty() {
-        return "No emulator devices found.".to_owned();
+        return "No simulator or Android device.".to_owned();
     }
     devices
         .iter()
@@ -291,7 +291,7 @@ fn input_command(
             emulators.gesture(target, &points).map_err(emulator_error)?;
             Ok((
                 json!({ "points": points.len() }),
-                format!("Sent gesture with {} points", points.len()),
+                format!("Gesture sent ({} points)", points.len()),
             ))
         }
         "button" => {
@@ -357,17 +357,15 @@ fn app_command(
         "permissions" => {
             let op_text = required(parsed, 0, "--op", "op")?;
             let op = PermissionOp::parse(op_text)
-                .ok_or_else(|| invalid_argument("<op> must be grant, revoke, or reset"))?;
+                .ok_or_else(|| invalid_argument("<op> takes grant, revoke, or reset"))?;
             let package = positional_or_flag(parsed, 1, "--package");
             let permission = positional_or_flag(parsed, 2, "--permission");
             if op == PermissionOp::Reset && (package.is_some() || permission.is_some()) {
-                return Err(invalid_argument(
-                    "reset does not accept package or permission",
-                ));
+                return Err(invalid_argument("reset takes no package and no permission"));
             }
             if op != PermissionOp::Reset && permission.is_none() {
                 return Err(invalid_argument(format!(
-                    "<permission> is required for {}",
+                    "{} needs a <permission>",
                     op.word()
                 )));
             }
@@ -453,11 +451,11 @@ mod tests {
             ),
             (
                 &["emulator", "permissions", "grant", "com.x"][..],
-                "<permission> is required",
+                "needs a <permission>",
             ),
             (
                 &["emulator", "permissions", "reset", "com.x"][..],
-                "reset does not accept",
+                "reset takes no package",
             ),
             (
                 &["emulator", "logcat", "--lines", "0"][..],

@@ -30,9 +30,8 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     // What the strip leaves the tabs: both insets, a gap either side of the spacer and the
     // 24px close button.
     let tabs_w = width - 9.0 - 10.0 - controls_inset - 12.0 - 24.0;
-    // `right-sidebar-top-activity-bar.tsx:95-170` + `activity-bar-buttons.tsx:228-262`: a 36px
-    // strip (`border-b`), `pl-2` + 4px inset, 28px `rounded-md` active pill (`bg-pill-active-bg`)
-    // around a 14px icon (measured pill x+13/y3.5, icon centre x+27), close toggle at the far end.
+    // A 36px strip with a hairline below: 12px from the edge to the 28px active pill around a 14px
+    // icon, close toggle at the far end.
     let pill = super::source_control::activity_tabs(state, state.inspector_tab(), tabs_w);
     row()
         .size(Size::Grow(1.0), Size::Fixed(35.0))
@@ -55,9 +54,8 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
         )
 }
 
-/// `FileExplorerToolbar.tsx:91-120`: `h-7 gap-1.5 px-2` row with the repo name (`text-xs
-/// font-medium text-foreground`) and 24px `icon-xs` ghost buttons with 12px glyphs (measured
-/// refresh centre 20px from the right edge, label x+8).
+/// A 28px row with 8px sides and 6px gaps: the repo name in 12px medium, then 24px ghost buttons
+/// with 12px glyphs.
 pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
     let cwd = state.cwd_display();
     let leaf = cwd
@@ -163,9 +161,8 @@ fn toolbar_glyph(
     el
 }
 
-/// `FileExplorerFilesTreePane.tsx:150-163` + `FileExplorerTreeStatus.tsx:109-121`: a ghost Retry
-/// button strip (`px-2 py-1 text-xs`) over a centred `text-[11px] text-muted-foreground` status
-/// that breaks anywhere (`wrap-anywhere`).
+/// A ghost Retry button strip over a centred 11px muted status that may break anywhere, because an
+/// error often holds a long path.
 fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El {
     let dir = String::new();
     let message = format!("{} {error}", tr("editor_files.files.root_error")); // i18n-ignore
@@ -386,7 +383,7 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
         body = body.child(inline_row(view, width, 8.0));
     }
     if rows.len() > visible {
-        // `ui/scroll-area.tsx` thumb over the explorer's `ScrollArea` (track `py-2`).
+        // The explorer's thumb; its track keeps 8px free above and below.
         let track_h = (height - 16.0).max(1.0);
         let thumb_h = thumb_len(track_h, visible as f32, rows.len() as f32);
         let travel = (rows.len() - visible) as f32;
@@ -411,8 +408,8 @@ fn inspector_file_row_with(
     cursor: Option<&str>,
     drop_target: Option<&str>,
 ) -> El {
-    // FileExplorerRow.tsx:149-155: `h-[26px] gap-1 rounded-sm px-2 py-1 text-xs`, padding-left
-    // `depth * 16 + 8`, 12px chevron / file / folder glyphs in muted-foreground.
+    // A 26px row with 8px sides, 4px gaps and 12px text; each level indents 16px. Chevron, file and
+    // folder glyphs are 12px and muted.
     let indent = 8.0 + entry.depth as f32 * 16.0;
     if entry.more {
         let dir = entry.path.clone();

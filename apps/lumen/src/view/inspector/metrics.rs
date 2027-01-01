@@ -28,7 +28,7 @@ pub(super) const ACTION_BTN_PX: f32 = 24.0;
 /// Compact inline button text padding (debug/viewer editor buttons: text + 14px).
 pub(super) const COMPACT_BUTTON_PAD_X_PX: f32 = 14.0;
 
-/// Activity bar tabs (`activity-bar-buttons.tsx`): 36x35 hit area, 28px pill, 14px glyph.
+/// Activity bar tabs: 36x35 hit area, 28px pill, 14px glyph.
 pub(super) const TAB_HIT_W_PX: f32 = 36.0;
 pub(super) const TAB_HIT_H_PX: f32 = 35.0;
 pub(super) const TAB_PILL_PX: f32 = 28.0;

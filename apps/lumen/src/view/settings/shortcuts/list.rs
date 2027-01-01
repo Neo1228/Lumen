@@ -5,7 +5,7 @@ use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{SPACE_2XL, SPACE_SM, SPACE_XS};
 use crate::view::widgets::paragraph;
 
-/// Row geometry, measured on the reference's narrow row (title, chip line, chords).
+/// Row geometry of the narrow layout (title, chip line, chords).
 pub(super) const ROW_PAD_TOP: f32 = 14.0;
 
 pub(super) const ROW_PAD_BOTTOM: f32 = 17.0;

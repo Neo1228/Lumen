@@ -38,7 +38,7 @@ const PANEL_MAX_H: f32 = 780.0;
 const HEADER_H: f32 = 61.0;
 const DETAIL_W: f32 = 400.0;
 const PAD: f32 = 24.0;
-/// Space above the search field (`pt-3.5`) and below it before the chips.
+/// Space above the search field and below it before the chips.
 const LIST_PAD_TOP: f32 = 15.0;
 const ROW_H: f32 = 52.0;
 const HEAD_H: f32 = 24.0;

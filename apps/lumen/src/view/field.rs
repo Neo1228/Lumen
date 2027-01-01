@@ -22,7 +22,7 @@ pub(in crate::view) struct FieldLook {
 }
 
 impl FieldLook {
-    /// A `font`-sized body line (the reference's 14px dialog inputs).
+    /// A `font`-sized body line (dialog inputs use 14px).
     pub(in crate::view) fn sized(font: f32, color: Color) -> Self {
         Self {
             font,

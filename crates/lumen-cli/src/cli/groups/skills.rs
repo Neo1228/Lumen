@@ -262,7 +262,7 @@ fn share_skill(
     if !state.pane_prefs().share_allow_publish {
         return Err(CliError::coded(
             "permission",
-            "publishing skill links is off; turn on Settings > Sharing > Allow agents and the Lumen CLI to publish skill links",
+            "publishing skill links is off; turn on Settings > Sharing > Let agents and the Lumen CLI publish skill links",
         ));
     }
     let shown = state

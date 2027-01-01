@@ -229,8 +229,8 @@ impl State {
         true
     }
 
-    /// The pointer moved onto a row of the open menu: it becomes the active row, as in Radix
-    /// (the highlight follows the pointer and the keyboard continues from there).
+    /// The pointer moved onto a row of the open menu: it becomes the active row (the highlight
+    /// follows the pointer and the keyboard continues from there).
     pub(crate) fn menu_pointer_over(&mut self, hovered: Option<&str>) {
         let Some(menu_key) = self
             .frame

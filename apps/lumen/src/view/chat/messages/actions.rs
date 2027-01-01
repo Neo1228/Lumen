@@ -28,9 +28,9 @@ pub(in crate::view) fn msg_group_hovered(state: &State, index: usize, session_id
             .is_some_and(|tail| tail.starts_with('.'))
 }
 
-/// Row action button: `size-6 rounded-md`, 14px glyph. Visible actions use the shared widget
-/// (hover accent fill); hidden actions stay focusable and keyed at zero opacity (transparent
-/// glyph) so keyboard focus can reach them, and row hover reveals them.
+/// Row action button: 24px, 14px glyph. Visible actions use the shared widget (hover accent fill);
+/// hidden actions stay focusable and keyed at zero opacity (transparent glyph) so keyboard focus
+/// can reach them, and row hover reveals them.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn action_button(
     state: &State,
@@ -113,15 +113,15 @@ pub(super) fn copy_action_button(
     )
 }
 
-/// Height of the row under a prompt: `mt-0.5` + `gap-0.5` under the bubble (4px), the 24px
-/// buttons and the transcript's `gap-4` (16px) below.
+/// Height of the row under a prompt: 4px under the bubble, the 24px buttons and the transcript's
+/// 16px gap below.
 pub(in crate::view) const USER_ACTIONS_H: f32 = 4.0 + 24.0 + 16.0;
 
 /// Height of the control row under a response.
 pub(in crate::view) const ASSISTANT_ACTIONS_H: f32 = 28.0;
 
-/// `UserMessageMeta` (`NativeChatUserMessageRow.tsx:23-38`): `mt-0.5 flex h-6 gap-1` under the
-/// bubble, end-aligned: Copy, Reply, timestamp, Rewind, revealed on row hover or focus.
+/// The action row under a prompt, 24px high with 4px gaps and end-aligned: Copy, Reply, timestamp,
+/// Rewind, revealed on row hover or focus.
 pub(in crate::view) fn user_actions_item(
     state: &State,
     session_id: &str,
@@ -208,8 +208,8 @@ pub(in crate::view) fn user_actions_item(
     )
 }
 
-/// `NativeChatAgentControls` (`NativeChatAgentControls.tsx:28-70`): `mt-2 -ml-1.25 flex h-5 gap-1`
-/// after the response: Copy, Reply, Fork. The latest response keeps them visible; earlier ones
+/// The action row after a response, 8px below it with 4px gaps, pulled left so the first glyph
+/// lines up with the text: Copy, Reply, Fork. The latest response keeps them visible; earlier ones
 /// reveal them on row hover. Fork keeps the conversation up to and including this response.
 pub(in crate::view) fn assistant_actions_item(
     state: &State,
@@ -260,7 +260,7 @@ pub(in crate::view) fn assistant_actions_item(
         },
     ));
     let mut count = 3.0;
-    // `Scroll this message to top` (`NativeChatAgentControls.tsx:57-71`), then the time.
+    // Scroll this message to the top, then the time.
     buttons = buttons.child(action_button(
         state,
         key("top"),
@@ -276,7 +276,7 @@ pub(in crate::view) fn assistant_actions_item(
     count += 1.0;
     let mut buttons_w = 24.0 * count + 4.0 * (count - 1.0);
     if shown && let Some(label) = state.message_time_label(index) {
-        // `text-xs` faint tabular time, one gap after the last button.
+        // Faint 12px tabular time, one gap after the last button.
         let label_w = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
         buttons = buttons
             .child(El::text(label, FS_SMALL, dim()).size(Size::Fixed(label_w), Size::Fixed(16.0)));
@@ -299,8 +299,7 @@ pub(in crate::view) fn assistant_actions_item(
     };
     let buttons = buttons.size(lane, Size::Fixed(24.0));
     let mut item = col().size(Size::Grow(1.0), Size::Fixed(ASSISTANT_ACTIONS_H));
-    // A failed latest turn also offers Retry (`Button variant="outline" size="xs"`), after the
-    // icon actions with `gap-2`.
+    // A failed latest turn also offers Retry (a small outline button), 8px after the icon actions.
     let mut x = buttons_w + 8.0;
     // A failed reply offers what gets past its cause; a stopped one only Retry.
     let recoveries = if msg.error {

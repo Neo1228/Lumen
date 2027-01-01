@@ -21,7 +21,7 @@ use crate::view::widgets::{elevate, icon_button, is_hovered, overlay_root, space
 
 const HEADER_H: f32 = 36.0;
 const BODY_PAD: f32 = 0.0;
-/// `rounded-lg` panel corner.
+/// Panel corner.
 const PANEL_RADIUS: f32 = 10.0;
 const EDGE_REACH: f32 = 8.0;
 const CORNER_REACH: f32 = 12.0;
@@ -59,7 +59,7 @@ pub(in crate::view) fn floating_terminal_overlay(
         .label(tr("terminal.floating_title"))
         .size(Size::Fixed(bounds.width), Size::Fixed(bounds.height))
         .absolute(bounds.left, bounds.top)
-        // Surface is `bg-card` (header, border base) with the body on `bg-background`.
+        // Header and border sit on the card surface, the body on the background.
         .fill(t().background)
         .border(over(t().floating_border, t().card), 1.0)
         .radius(PANEL_RADIUS)
@@ -294,7 +294,8 @@ fn shortcut_cap_width(text: &str) -> f32 {
     (width + 14.0).max(24.0)
 }
 
-/// `min-w-6 rounded border border-border/80 bg-secondary/70 px-1.5 py-0.5 text-xs font-medium`.
+/// A small keycap: at least 24px wide, 12px medium text on the secondary fill at 70% with a faint
+/// border.
 fn shortcut_keycap(text: &str) -> El {
     let fill = over(wash(t().secondary, 178), t().background);
     let alpha = (f32::from(t().border.a) * 0.8).round() as u8;
@@ -431,15 +432,14 @@ fn floating_header(state: &State, width: f32) -> El {
         ))
 }
 
-/// lucide `maximize-2` (the reference's Maximize2 glyph for an unmaximized panel).
+/// lucide `maximize-2`: the panel can grow.
 const MAXIMIZE_2_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></svg>"#;
-/// lucide `minimize-2` (the reference's Minimize2 glyph for a maximized panel).
+/// lucide `minimize-2`: the panel fills its space and can shrink back.
 const MINIMIZE_2_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" x2="21" y1="10" y2="3"/><line x1="3" x2="10" y1="21" y2="14"/></svg>"#;
 /// lucide `minus`.
 const MINUS_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>"#;
 
-/// `icon-xs` outline button: `rounded-md border bg-secondary text-secondary-foreground
-/// shadow-xs hover:bg-accent hover:text-accent-foreground`.
+/// Small outline icon button on the secondary fill; hover swaps in the accent colours.
 fn window_control(
     state: &State,
     key: &str,

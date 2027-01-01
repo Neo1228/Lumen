@@ -20,15 +20,14 @@ use crate::view::widgets::ElExt as _;
 
 /// Body type size of the preview.
 const BODY_SIZE: f32 = 13.0;
-/// Reading column width in em (`--markdown-reading-measure-em`).
+/// Reading column width in em.
 const MEASURE_EM: f32 = 60.0;
-/// Page padding (`.markdown-preview { padding: 24px 32px }`).
+/// Page padding: 32px at the sides, 24px above and below.
 const PAD_X: f32 = 32.0;
 const PAD_Y: f32 = 24.0;
-/// Front-matter card (`markdown-preview.css:553-570`, `MarkdownPreviewSurface.tsx:176-189`):
-/// `px-3 py-2`, 1px border, 10px label (line-height 1.7), then a markdown `<pre>` box
-/// (`margin 1em`, `padding 14px 18px`, `line-height 1.55`, dark wash `white/6%`,
-/// light fill `#f6f8fa`) capped at `max-h-48`, with `pb-4` below the card.
+/// Front-matter card: 12px by 8px padding, 1px border, 10px label (line height 1.7), then the raw
+/// text in a box (1em margin, 14px by 18px padding, line height 1.55, a 6% white wash in dark,
+/// `#f6f8fa` in light) capped at 192px, with 16px below the card.
 const FRONT_PAD_X: f32 = 12.0;
 const FRONT_PAD_Y: f32 = 8.0;
 const FRONT_LABEL_H: f32 = 24.0;
@@ -41,7 +40,8 @@ const PRE_RADIUS: f32 = 8.0;
 const PRE_FONT: f32 = 12.0;
 const PRE_LINE_H: f32 = 18.5;
 const PRE_MAX_H: f32 = 192.0;
-/// `CardOpen` = border 2 + `py-2` 16 + label 24 + gap 12 + `pre` margin-bottom 12.
+/// Height of the card around the raw text: border 2, padding 16, label 24, gap 12 and 12 below the
+/// text.
 const FRONT_CHROME_H: f32 = 2.0 + FRONT_PAD_Y * 2.0 + FRONT_LABEL_H + 12.0 + PRE_MARGIN_Y;
 
 /// What the cached layout was made for: the file text, the column width and the code-block wrap
@@ -170,8 +170,8 @@ fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
         ))
         .gap(SPACE_XL)
         .radius(RADIUS_XS)
-        // `bg-muted/40` and `border-border/60`: the CSS border sits over the card's own wash,
-        // so the hairline is composited here rather than left to the page behind it.
+        // The border sits over the card's own wash, so the hairline is composited here rather than
+        // left to the page behind it.
         .fill(t().secondary.alpha(102))
         .border(
             over(

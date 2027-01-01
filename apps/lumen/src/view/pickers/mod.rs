@@ -51,8 +51,7 @@ pub(super) use row::{
 /// lucide `list-filter`, the Filter pill's glyph.
 const LIST_FILTER: &str = include_str!("../../../../../assets/icons/list-filter.svg");
 
-/// Quick Open (`QuickOpen.tsx`): `CommandList p-2` rows of `py-1` text (28px) with no gap, under a
-/// 44px input and above a 36px keycap footer.
+/// Quick Open: 28px rows with no gap, under a 44px input and above a 36px keycap footer.
 const QUICK_ROW_H: f32 = 28.0;
 const QUICK_HEADER_H: f32 = 45.0;
 const QUICK_FOOTER_H: f32 = 42.0;

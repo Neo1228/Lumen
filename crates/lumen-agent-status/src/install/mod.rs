@@ -33,7 +33,7 @@ use status::*;
 pub use spec::{ConfigStyle, InstallState, InstallStatus, InstallerSpec};
 pub use status::{status, status_all};
 
-/// Agent ids with a managed installer (the reference's 23).
+/// Agent ids with a managed installer.
 pub const MANAGED_AGENTS: [&str; 23] = [
     "claude",
     "openclaude",

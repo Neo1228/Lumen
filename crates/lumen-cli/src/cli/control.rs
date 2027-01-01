@@ -382,8 +382,8 @@ mod mcp_backend {
         fn caps(&mut self) -> Vec<Cap> {
             match self.client() {
                 Some(client) => McpBackend::caps(client),
-                // No running app: a no-tools server stays alive and advertises no tools, like
-                // the reference bridge, instead of exposing calls that only fail at call time.
+                // No running app: a no-tools server stays alive and advertises no tools, instead of
+                // exposing calls that only fail at call time.
                 None => Vec::new(),
             }
         }

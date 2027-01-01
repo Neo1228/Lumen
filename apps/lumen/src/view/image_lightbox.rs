@@ -247,8 +247,7 @@ fn lightbox_bar(
             )
             .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
         );
-    // Zoom, rotate and fit controls (`NativeChatMediaViewer` pan-zoom dock): a percent readout
-    // between the out and in buttons.
+    // Zoom, rotate and fit controls: a percent readout between the out and in buttons.
     let percent = format!("{}%", (zoom * 100.0).round() as u32);
     let percent_w = text_width_px(&percent, FS_SMALL, false).ceil() + 1.0;
     bar = bar

@@ -24,13 +24,12 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-/// `w-120`.
 const W: f32 = 480.0;
 const ROW_H: f32 = 52.0;
-/// Row plus its `my-0.5` margins.
+/// Row plus its 2px margins.
 const PITCH: f32 = 56.0;
-/// 9px top inset (border, panel padding and the search wrapper's inset), 44px search row and
-/// the 1px divider under it (measured on the reference at 4x).
+/// 9px top inset (border, panel padding and the search wrapper's inset), 44px search row and the
+/// 1px divider under it.
 const SEARCH_H: f32 = 54.0;
 /// 1px divider, 4px padding, 30px row, 4px padding and the 6px panel bottom padding.
 const FOOT_H: f32 = 45.0;
@@ -70,8 +69,8 @@ fn icon_button(
 fn menu(state: &State, width: f32, height: f32) -> El {
     let panel_w = W.min(width - 16.0);
     let inner = panel_w;
-    // Panel padding+border (7px) is folded into each row's inset so content is 466px wide and
-    // inner rows 458px, like the reference `p-[6px]` panel with `mx-1` rows.
+    // Panel padding and border (7px) are folded into each row's inset, so content is 466px wide and
+    // inner rows 458px.
     let content = inner - 14.0;
     let query = state.quick_query().to_owned();
     let cursor = state.quick_menu_cursor();

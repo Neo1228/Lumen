@@ -32,9 +32,8 @@ pub(in super::super) fn picker_is_dialog(state: &State) -> bool {
     matches!(state.picker().kind, PickerKind::Quick | PickerKind::Jump)
 }
 
-/// `fixed top-[20%] left-[50%] w-[660px] max-w-[90vw] translate-x-[-50%] rounded-lg border
-/// border-floating-border`; the Jump palette is `surface="palette"` (`rounded-xl`, border at 70%)
-/// over the `bg-black/55` dialog scrim.
+/// A centred 660px dialog, 20% from the top and at most 90% of the window; the Jump palette has
+/// larger corners and a 70% border. Both lie over the 55% black dialog scrim.
 pub(in super::super) fn picker_dialog_overlay(
     state: &State,
     width: f32,
@@ -105,14 +104,14 @@ pub(super) fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El
         .label(picker_title(state.picker().kind))
         .size(Size::Fixed(chat_w), Size::Fixed(panel_h))
         .fill(if picker_is_dialog(state) {
-            // `bg-dialog-surface` of the palette `CommandDialog`.
+            // The palette takes the dialog surface.
             t().dialog_surface
         } else {
             t().panel_surface
         })
         .border(
             if picker_is_dialog(state) {
-                // `border-floating-border` (`/70` on the palette surface).
+                // The Jump palette keeps 70% of the floating border.
                 let floating = crate::view::theme::floating_border();
                 let keep = if state.picker().kind == PickerKind::Jump {
                     0.7

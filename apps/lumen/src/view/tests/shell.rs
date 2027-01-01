@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn strong_text_measures_at_the_painted_semibold_weight() {
-    // native-chat-markdown.css:11 paints strong at 600; measuring at 700 left a gap.
+    // Bold prose is painted at 600; measuring at 700 left a gap.
     let measured = text_width("seconds", 13.0, true);
     let semibold = lumen_framework::render::measure_text_weight(
         "seconds",

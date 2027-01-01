@@ -106,7 +106,7 @@ impl Builder {
         self.fixed += 22.0;
     }
 
-    /// The top margin a block with `my-3` adds after the previous block's trailing margin.
+    /// The 12px top margin a block adds after the previous block's trailing margin.
     pub(super) fn top_margin(&mut self) {
         let before = self.margin.unwrap_or(0.0);
         if before < 12.0 {

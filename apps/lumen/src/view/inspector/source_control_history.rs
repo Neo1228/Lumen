@@ -23,18 +23,19 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-/// Height of one commit row (the reference graph's `SWIMLANE_HEIGHT`).
+/// Height of one commit row.
 pub(super) const COMMIT_ROW_H: f32 = 24.0;
-/// Width of one graph lane (`SWIMLANE_WIDTH`).
+/// Width of one graph lane.
 const LANE_W: f32 = 11.0;
-/// Line thickness (a 1px stroke in the reference).
+/// Line thickness.
 const LINE: f32 = 1.0;
-/// Commit node diameter (`CIRCLE_RADIUS` 3.5).
+/// Commit node diameter.
 const NODE: f32 = 7.0;
-/// Merge commit node: a ring of radius `CIRCLE_RADIUS + 1` with a hole of `CIRCLE_RADIUS - 1.5`.
+/// Merge commit node: a ring 1px wider all round than a plain node, with a hole of radius 2.
 const MERGE_NODE: f32 = 9.0;
 const MERGE_HOLE: f32 = 4.0;
-/// `HEAD` node: radius `CIRCLE_RADIUS + 3` with a 1.5px background ring and a dot of radius 1.5.
+/// `HEAD` node: 3px wider than a plain node all round, with a 1.5px background ring and a dot of
+/// radius 1.5.
 const HEAD_NODE: f32 = 13.0;
 const HEAD_DOT: f32 = 3.0;
 const FILE_ROW_H: f32 = 26.0;
@@ -147,7 +148,7 @@ fn ref_colors(kind: RefKind) -> (Color, Color) {
     (base, mix_alpha(base, 22.0, 255))
 }
 
-/// A ref chip (`text-3xs` pill) and its width.
+/// A ref chip (a pill in the smallest type) and its width.
 fn ref_chip(name: &str, kind: RefKind, max_w: f32) -> (El, f32) {
     let (text_color, fill) = ref_colors(kind);
     let shown = fit_text(name, FS_MICRO, (max_w - 10.0).max(16.0), false);

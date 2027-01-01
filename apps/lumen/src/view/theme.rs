@@ -38,7 +38,7 @@ pub(super) fn center_surface(state: &State) -> Color {
 }
 
 /// The terminal pane surface the tab strip paints while a terminal tab is active: the scheme's
-/// background when it agrees with the app mode (`data-terminal-pane-scheme`), else the canvas.
+/// background when it agrees with the app mode, else the canvas.
 fn terminal_strip_surface() -> Color {
     let bg = crate::theme_tokens::terminal_bg();
     let luma = 0.299 * f32::from(bg.r) + 0.587 * f32::from(bg.g) + 0.114 * f32::from(bg.b);
@@ -81,9 +81,8 @@ pub(super) fn inspector_surface() -> Color {
     t().sidebar
 }
 
-/// Border of a form control. The web paints `dark:bg-input/30` under the border box, so the rim
-/// is the input wash over that fill over the card: composite it here, because the renderer's
-/// border replaces the fill instead of lying over it.
+/// Border of a form control: the input wash lies over the faint fill, which lies over the card.
+/// Composite it here, because the renderer's border replaces the fill instead of lying over it.
 pub(super) fn control_border() -> Color {
     let input = t().input;
     if !t().dark {
@@ -149,9 +148,8 @@ pub(super) fn floating_border() -> Color {
     t().floating_border
 }
 
-/// Composite a translucent CSS border colour over the box's own background. CSS paints a
-/// border over the element's background (`background-clip: border-box`); Lumen strokes
-/// borders over the parent surface, so translucent borders are flattened here.
+/// Composite a translucent border colour over the box's own background. Lumen strokes borders over
+/// the parent surface, so translucent borders are flattened here.
 pub(super) fn over(color: Color, base: Color) -> Color {
     let a = f32::from(color.a) / 255.0;
     let ch = |fg: u8, bg: u8| (f32::from(fg) * a + f32::from(bg) * (1.0 - a)).round() as u8;
@@ -280,13 +278,13 @@ pub(super) const PICKER_ROW_GAP: f32 = 2.0;
 /// Padding 24 + header 22 + hairline 1 + first 2px gap.
 pub(super) const PICKER_CHROME_H: f32 = 49.0;
 
-/// The 1px shell-card / rail edge: `--worktree-sidebar-border` over the shell frame.
+/// The 1px shell-card / rail edge: the sidebar border over the shell frame.
 pub(super) fn frame_divider() -> Color {
     over(t().worktree_sidebar_border, sidebar_surface())
 }
 
-/// Width of the three window caption buttons (46px each, `assets/main.css` `.window-control`);
-/// every header that leaves room for them uses this one number.
+/// Width of the three window caption buttons (46px each); every header that leaves room for them
+/// uses this one number.
 pub(super) const WINDOW_CONTROLS_W: f32 = 138.0;
 
 /// Foreground-alpha washes (`fg_u8` steps) shared by hover fills, chips and hairlines.
@@ -347,14 +345,14 @@ pub(super) fn readable_ink(fill: Color, candidates: &[Color]) -> Color {
 }
 
 /// Corner radii: the `sm/md/lg` steps used by the controls and cards.
-// Pressable radius per kind (the hover/focus overlay follows the element's own radii):
-//   RADIUS_XS 4  Tailwind `rounded`: status-bar segments, sidebar toggle, tab close, tiny chips
-//   RADIUS_SM 6  `rounded-sm`: explorer/file rows, header chips, small icon buttons, segment options
-//   RADIUS_MD 8  `rounded-md`: icon-xs buttons, rail items, tabs, search field, disclosure headers
-//   RADIUS_LG 10 `rounded-lg`: session rows, agent card, inbox rows, code blocks
-//   SHELL_CARD_RADIUS 8: cards/inline action buttons (approval, code actions, sheet close)
-//   COMPOSER_FIELD_RADIUS 14, jump-to-latest pill 16, avatars/dots full
-//   0: window controls (native rectangles) and viewer line gutters (Monaco rows are square)
+/// Pressable radius per kind (the hover/focus overlay follows the element's own radii):
+///   RADIUS_XS 4: status-bar segments, sidebar toggle, tab close, tiny chips
+///   RADIUS_SM 6: explorer/file rows, header chips, small icon buttons, segment options
+///   RADIUS_MD 8: small icon buttons, rail items, tabs, search field, disclosure headers
+///   RADIUS_LG 10: session rows, agent card, inbox rows, code blocks
+///   SHELL_CARD_RADIUS 8: cards/inline action buttons (approval, code actions, sheet close)
+///   COMPOSER_FIELD_RADIUS 14, jump-to-latest pill 16, avatars/dots full
+///   0: window controls (native rectangles) and viewer line gutters (rows are square)
 pub(super) const RADIUS_XS: f32 = crate::theme_tokens::RADIUS_XS;
 pub(super) const RADIUS_SM: f32 = crate::theme_tokens::RADIUS_SM;
 pub(super) const RADIUS_MD: f32 = crate::theme_tokens::RADIUS_MD;
@@ -367,7 +365,7 @@ pub(super) const RADIUS_NONE: f32 = 0.0;
 pub(super) const RADIUS_PILL: f32 = 999.0;
 
 /// Font sizes (px) of the chat/shell type scale.
-/// `text-3xs` (10px): keycaps and dense two-character chips.
+/// 10px: keycaps and dense two-character chips.
 pub(super) const FS_3XS: f32 = 10.0;
 pub(super) const FS_TINY: f32 = 11.0;
 pub(super) const FS_CAPTION: f32 = 11.5;
@@ -381,8 +379,9 @@ pub(super) const FS_2XL: f32 = 22.0;
 /// Metadata scale (diff/menu chips, source-control badges, agent status): the 10px step.
 pub(super) const FS_MICRO: f32 = FS_3XS;
 
-/// Icon sizes (px) on the SVG grid: `size-2.5`, `size-3`, `size-3.5`, `size-4`
-/// and `size-5`. Stroke width stays 2 on the 24px grid at every size.
+/// Icon sizes (px) on the SVG grid, from 10 to 20. Stroke width stays 2 on the 24px grid at every
+/// size.
+#[allow(dead_code, reason = "design-token step documented for view owners")]
 pub(super) const ICON_XS: f32 = 10.0;
 pub(super) const ICON_SM: f32 = 12.0;
 pub(super) const ICON_MD: f32 = 14.0;
@@ -407,7 +406,7 @@ pub(super) const SCRIM_ALPHA: u8 = Material::ModalScrim.alpha();
 pub(super) const SHEET_SCRIM_ALPHA: u8 = Material::SheetScrim.alpha();
 pub(super) const MENU_SCRIM_ALPHA: u8 = Material::MenuScrim.alpha();
 
-/// Tab strip: `min-w-[88px]` pill down to 44px, 220px content cap, 6px gap, 26px controls.
+/// Tab strip: an 88px pill that may shrink to 44px, 220px content cap, 6px gap, 26px controls.
 pub(super) const TAB_MIN_W_PX: f32 = 88.0;
 pub(super) const TAB_MAX_W_PX: f32 = 220.0;
 pub(super) const TAB_GAP_PX: f32 = 6.0;
@@ -423,7 +422,7 @@ pub(super) const fn edges(left: f32, top: f32, right: f32, bottom: f32) -> Edges
     }
 }
 
-/// `--terminal-pane-locate` (blue-600 light, blue-400 dark) for the pane and reveal flashes.
+/// The blue of the pane and reveal flashes: a mid blue in light, a lighter one in dark.
 pub(super) fn locate() -> Color {
     lumen_framework::tok::accent(1, t().dark)
 }

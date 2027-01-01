@@ -14,7 +14,7 @@ use crate::view::theme::{Elevation, FS_SMALL, ICON_MD, RADIUS_MD};
 use crate::view::theme::{control_border, dim, fg_text, muted, wash};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
+/// Fill of a settings control: a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
     if t().dark {
         let input = t().input;
@@ -24,11 +24,11 @@ pub(in crate::view) fn control_fill() -> Color {
     }
 }
 
-/// Height of a field in a settings row (the shared input's `h-9`).
+/// Height of a field in a settings row.
 pub(in crate::view) const FIELD_H: f32 = 36.0;
-/// Text size of a field (`md:text-sm`).
+/// Text size of a field.
 pub(in crate::view) const FIELD_FS: f32 = 14.0;
-/// Horizontal padding of a field (`px-3`), inside its 1px border.
+/// Horizontal padding of a field, inside its 1px border.
 pub(in crate::view) const FIELD_PAD_X: f32 = 12.0;
 
 /// Key of `field`; `State::settings_focus_key_changed` matches on its `settings.field.<slug>` tail.
@@ -55,7 +55,7 @@ pub(in crate::view) fn text_field(
     )
 }
 
-/// A single-line input of a given height and text size (`h-9 text-sm` on a sub-page).
+/// A single-line input of a given height and text size.
 pub(in crate::view) fn text_field_sized(
     state: &State,
     key_prefix: &str,
@@ -265,12 +265,11 @@ pub(in crate::view) fn muted_line(text: String, budget: f32) -> El {
     block
 }
 
-/// Height of a button in a settings row (`size="sm"`).
+/// Height of a button in a settings row.
 pub(in crate::view) const BUTTON_H: f32 = 32.0;
 
-/// An outline button of a settings row (`variant="outline"`): `border-input` on the field fill,
-/// `rounded-md`, `px-3`, a 13px medium label; hover swaps the fill to the accent and the
-/// border to the ring colour.
+/// An outline button of a settings row: the input border on the field fill, 12px sides, a 13px
+/// medium label; hover swaps the fill to the accent and the border to the ring colour.
 pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
     use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
     let spec = ButtonSpec::new(key, label)

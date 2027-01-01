@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UI parity guards: one command for the checks that caught repeated regressions.
+# UI guards: one command for the checks that caught repeated regressions.
 #   scripts/ci/ui_guards.sh            static guards + targeted fit/alignment/narrow/layout tests
 #   scripts/ci/ui_guards.sh --static   static guards only (fast, no cargo build; used by check.sh/CI)
 # Tests use the existing build cache (no full build is triggered by the script itself).
@@ -69,6 +69,14 @@ for baseline in tests/pixel-gate-baseline.txt tests/pixel-gate-structure-baselin
   awk 'NF && (NF != 2 || $1 ~ /^#/ || length($2) != 40 || $2 !~ /^[0-9a-f]+$/) { exit 1 }' "$ROOT/$baseline" ||
     fail "malformed baseline line in $baseline"
 done
+# No CI job renders the scenes, so a new one without a structure entry is caught by its name.
+unrecorded=$(comm -23 \
+  <(sed -n '/^pub(super) const SCENES:/,/^\];/p' crates/lumen-state/src/scenes/*.rs |
+    sed -nE 's/^    \("([^"]+)".*/\1/p' | sort -u) \
+  <(awk 'NF { print $1 }' tests/pixel-gate-structure-baseline.txt | sort -u))
+if [ -n "$unrecorded" ]; then
+  fail "scenes without a structure baseline entry (scripts/regression_gate.sh record-structure): $unrecorded"
+fi
 
 if [ "$MODE" = default ]; then
   use_local_toolchain

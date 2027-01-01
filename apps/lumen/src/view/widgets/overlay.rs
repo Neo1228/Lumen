@@ -77,8 +77,7 @@ pub(in crate::view) fn material_surface(el: El, material: Material) -> El {
     el.fill(fill).border(over(border, fill), 1.0)
 }
 
-/// Centred dialog panel surface: `rounded-lg border border-floating-border` on the
-/// opaque dialog surface.
+/// Centred dialog panel surface: rounded, with the floating border on the opaque dialog surface.
 pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
     let key = key.into();
     material_surface(
@@ -115,8 +114,8 @@ pub(in crate::view) fn elevate(
 }
 
 /// Soft drop shadow behind a panel at `(left, top)` of size `w x h`: offset `dy`, blur `blur`
-/// and the peak alpha of each theme, as in `shadow-[0_12px_32px_rgba(0,0,0,0.45)]`. Add the
-/// returned layer element to the overlay root before the panel.
+/// and the peak alpha of each theme. Add the returned layer element to the overlay root before
+/// the panel.
 #[allow(
     clippy::too_many_arguments,
     reason = "a panel rectangle, its radius, offset, blur and the two theme alphas"
@@ -144,8 +143,8 @@ pub(in crate::view) fn drop_shadow(
     ]
 }
 
-/// Menu/popover panel surface below its trigger: `rounded-[12px] border p-[6px]` (the 1px
-/// border folded into 7px).
+/// Menu/popover panel surface below its trigger: 12px corners and 6px padding (the 1px border
+/// folded into 7px).
 pub(in crate::view) fn popover_surface(key: impl Into<String>) -> El {
     popover_surface_on(key, super::enter::Side::Bottom)
 }

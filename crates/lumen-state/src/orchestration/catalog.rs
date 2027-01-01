@@ -31,31 +31,31 @@ pub const ORCHESTRATION_STARTERS: [OrchestrationStarter; 5] = [
         id: "handoff",
         title: "settings.orchestration_ex_handoff",
         summary: "settings.orchestration_ex_handoff_desc",
-        prompt: "Use `lumen orchestrate` to hand off this billing settings task to the idle Claude agent. Include the goal, current context, and next steps. Report delivery, then stop.", // i18n-ignore
+        prompt: "Pass this task to another agent with `lumen orchestrate`. Tell it what we want, what is done and what is left. Confirm that it accepted, then end your turn.", // i18n-ignore
     },
     OrchestrationStarter {
         id: "worktree-handoff",
         title: "settings.orchestration_ex_worktree",
         summary: "settings.orchestration_ex_worktree_desc",
-        prompt: "Use `lumen orchestrate` to hand off the cleanup to the agent in the settings-polish worktree. Send the goal, files, and expected result. Report delivery, then stop.", // i18n-ignore
+        prompt: "An agent already works in the worktree `search-index`. Give it the rest of this task with `lumen orchestrate`, naming the files and how to tell that it is finished. End your turn once it accepted.", // i18n-ignore
     },
     OrchestrationStarter {
         id: "child-sequence",
         title: "settings.orchestration_ex_sequence",
         summary: "settings.orchestration_ex_sequence_desc",
-        prompt: "Use `lumen orchestrate` to run this auth refactor in phases: plan, backend, UI, then tests. Start each child agent after the previous phase is done.", // i18n-ignore
+        prompt: "Move the upload queue to the new storage API step by step with `lumen orchestrate`: first the design, then the migration, last the removal of the old code. One agent per step; begin a step only when the one before it passed its checks.", // i18n-ignore
     },
     OrchestrationStarter {
         id: "child-parallel",
         title: "settings.orchestration_ex_parallel",
         summary: "settings.orchestration_ex_parallel_desc",
-        prompt: "Use `lumen orchestrate` to split this auth refactor across parallel child agents: API contract, backend call sites, UI flow, and test gaps.", // i18n-ignore
+        prompt: "Find out why exports are slow. With `lumen orchestrate`, let one agent profile the query, one the file writer and one the progress updates, all at once. Compare what they found.", // i18n-ignore
     },
     OrchestrationStarter {
         id: "child-worktrees",
         title: "settings.orchestration_ex_split",
         summary: "settings.orchestration_ex_split_desc",
-        prompt: "Use `lumen orchestrate` to split this onboarding update into smaller PRs, each in its own child worktree: setup state, settings UI, copy, and tests.", // i18n-ignore
+        prompt: "Add CSV import with `lumen orchestrate`. Use a worktree and a pull request for each part: the parser, the import dialog, the error report. Keep every pull request small enough to review in one sitting.", // i18n-ignore
     },
 ];
 

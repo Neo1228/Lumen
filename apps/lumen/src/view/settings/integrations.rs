@@ -22,7 +22,7 @@ use crate::view::text::fit_text;
 use crate::view::theme::{control_border, dim, fg_text, green, red};
 use crate::view::widgets::chip::{Chip as StatusChip, ChipTone};
 
-/// Height of a provider row (reference: 57px pitch including the divider).
+/// Height of a provider row, the divider included.
 const ROW_H: f32 = 57.0;
 
 /// The provider's mark; `assets/brand-marks/SOURCES.tsv` records where each one comes from.
@@ -421,12 +421,12 @@ pub(in crate::view) fn integrations_rows(state: &State, cols: SettingsCols, kp: 
     for (title, desc, review) in [
         (
             "Review providers",
-            "Connect hosts for pull and merge requests, checks and reviews.",
+            "Sign in to a code host to see its pull requests, checks and reviews here.",
             true,
         ),
         (
             "Task providers",
-            "Browse tasks and start workspaces with linked issue details.",
+            "Read your issues here and open a workspace that already knows the issue.",
             false,
         ),
     ] {

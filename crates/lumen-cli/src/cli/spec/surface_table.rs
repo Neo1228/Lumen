@@ -573,28 +573,28 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
         aliases: &[],
         positional: "<file>",
         flags: &[switch("--file", None, "File path")],
-        summary: "Share an HTML or Markdown file with your Lumen account",
+        summary: "Put an HTML or Markdown file online at your sharing target",
     },
     Command {
         path: &["artifacts", "update"],
         aliases: &[],
         positional: "<file>",
         flags: &[switch("--file", None, "File path")],
-        summary: "Update a file previously shared from this Lumen profile",
+        summary: "Send a new version of a file you shared",
     },
     Command {
         path: &["artifacts", "unshare"],
         aliases: &[],
         positional: "<file>",
         flags: &[switch("--file", None, "File path")],
-        summary: "Delete the artifact associated with a previously shared file",
+        summary: "Take a shared file offline, by its path",
     },
     Command {
         path: &["artifacts", "delete"],
         aliases: &[],
         positional: "<id>",
         flags: &[valued("--id", None, "ID", "Identifier")],
-        summary: "Delete an artifact owned by the signed-in Lumen account",
+        summary: "Take a shared file offline, by its id",
     },
     Command {
         path: &["automations", "list"],
@@ -936,7 +936,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
         aliases: &[],
         positional: "",
         flags: &[valued("--skill", None, "SKILL", "Value for --skill")],
-        summary: "Publish explicitly selected installed skills behind one unlisted link",
+        summary: "Put the skills you name behind one link",
     },
     Command {
         path: &["skills", "get"],
@@ -957,7 +957,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             switch("--force", None, "Force the action"),
             switch("--dry-run", None, "Toggle Dry Run"),
         ],
-        summary: "Install bundled Lumen skills on this machine",
+        summary: "Give your agents the skills that come with Lumen",
     },
     Command {
         path: &["skills", "update"],
@@ -971,7 +971,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             switch("--force", None, "Force the action"),
             switch("--dry-run", None, "Toggle Dry Run"),
         ],
-        summary: "Update Lumen skills to the version this Lumen build ships",
+        summary: "Bring the installed Lumen skills up to this build",
     },
     Command {
         path: &["terminal-daemon", "status"],
@@ -999,14 +999,14 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
         aliases: &[],
         positional: "",
         flags: &[valued("--worktree", None, "WORKTREE", "Workspace selector")],
-        summary: "List the worktree's attached emulator sessions (iOS and Android)",
+        summary: "Show which emulators are attached to the worktree",
     },
     Command {
         path: &["emulator", "devices"],
         aliases: &[],
         positional: "",
         flags: &[valued("--worktree", None, "WORKTREE", "Workspace selector")],
-        summary: "List all emulator devices/AVDs across iOS and Android",
+        summary: "List every iOS simulator and Android device, running or not",
     },
     Command {
         path: &["emulator", "attach"],
@@ -1017,7 +1017,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             switch("--focus", None, "Focus the result"),
             valued("--device", None, "DEVICE", "Device id"),
         ],
-        summary: "Attach/start helper for a device and make it active for the worktree",
+        summary: "Start a device if needed and attach it to the worktree",
     },
     Command {
         path: &["emulator", "tap"],
@@ -1030,7 +1030,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--x", None, "X", "Normalized x, 0..1"),
             valued("--y", None, "Y", "Normalized y, 0..1"),
         ],
-        summary: "Tap at normalized 0..1 coords (preferred for single taps)",
+        summary: "Tap a point; 0 0 is the top left corner, 1 1 the bottom right (Android)",
     },
     Command {
         path: &["emulator", "type"],
@@ -1042,7 +1042,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--emulator", None, "ID", "Emulator id"),
             valued("--worktree", None, "WORKTREE", "Workspace selector"),
         ],
-        summary: "Type any text (Android without a stream: US ASCII)",
+        summary: "Type one line of plain ASCII text (Android)",
     },
     Command {
         path: &["emulator", "gesture"],
@@ -1054,7 +1054,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--emulator", None, "ID", "Emulator id"),
             valued("--worktree", None, "WORKTREE", "Workspace selector"),
         ],
-        summary: "Send a multi-point gesture sequence",
+        summary: "Swipe from the first to the last of the points (Android)",
     },
     Command {
         path: &["emulator", "button"],
@@ -1066,7 +1066,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--worktree", None, "WORKTREE", "Workspace selector"),
             valued("--name", None, "NAME", "Button name"),
         ],
-        summary: "Hardware button (home, side_button, etc.)",
+        summary: "Press a device button such as home (Android)",
     },
     Command {
         path: &["emulator", "rotate"],
@@ -1090,7 +1090,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--emulator", None, "ID", "Emulator id"),
             valued("--worktree", None, "WORKTREE", "Workspace selector"),
         ],
-        summary: "Raw passthrough (e.g. lumen emulator exec --command \"tap 0.5 0.7\" or \"ca-debug blended on\")",
+        summary: "Run a command on the device: adb shell on Android, a simctl verb on iOS",
     },
     Command {
         path: &["emulator", "kill"],
@@ -1101,7 +1101,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--emulator", None, "ID", "Emulator id"),
             valued("--worktree", None, "WORKTREE", "Workspace selector"),
         ],
-        summary: "Stop helper for device",
+        summary: "Detach the emulator; the device keeps running",
     },
     Command {
         path: &["emulator", "shutdown"],
@@ -1112,7 +1112,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--emulator", None, "ID", "Emulator id"),
             valued("--worktree", None, "WORKTREE", "Workspace selector"),
         ],
-        summary: "Stop helper and shut down the simulator device",
+        summary: "Detach the emulator and switch the device off",
     },
     Command {
         path: &["emulator", "install"],
@@ -1125,7 +1125,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--path", None, "PATH", "APK path or simulator .app"),
             switch("--reinstall", None, "Toggle Reinstall"),
         ],
-        summary: "Install an APK onto the target Android device (a .app on iOS)",
+        summary: "Install an app: an APK, or a simulator .app on iOS",
     },
     Command {
         path: &["emulator", "launch"],
@@ -1138,7 +1138,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--package", None, "PACKAGE", "Package or bundle id"),
             valued("--activity", None, "ACTIVITY", "Value for --activity"),
         ],
-        summary: "Launch an Android app by package (and optional activity)",
+        summary: "Open an app by its package or bundle id",
     },
     Command {
         path: &["emulator", "permissions"],
@@ -1157,7 +1157,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
                 "Permission or privacy service",
             ),
         ],
-        summary: "Grant/revoke an Android runtime permission, or reset all runtime grants",
+        summary: "Give or take an app permission, or reset them all",
     },
     Command {
         path: &["emulator", "ax"],
@@ -1168,7 +1168,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--emulator", None, "ID", "Emulator id"),
             valued("--worktree", None, "WORKTREE", "Workspace selector"),
         ],
-        summary: "Dump the accessibility tree (Android uiautomator; iOS serve-sim AX, frames 0..1)",
+        summary: "Print what is on screen as an accessibility tree (Android)",
     },
     Command {
         path: &["emulator", "logcat"],
@@ -1180,14 +1180,14 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--worktree", None, "WORKTREE", "Workspace selector"),
             valued("--lines", None, "LINES", "Value for --lines"),
         ],
-        summary: "Capture a one-shot logcat dump from the Android device",
+        summary: "Print the latest log lines of the device (Android)",
     },
     Command {
         path: &["plugin", "catalog", "list"],
         aliases: &[],
         positional: "",
         flags: &[],
-        summary: "List the plugin catalogs on the Lumen host",
+        summary: "List the plugin catalogs",
     },
     Command {
         path: &["plugin", "catalog", "add"],
@@ -1203,7 +1203,7 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
                 "Ed25519 public key the catalog must be signed with",
             ),
         ],
-        summary: "Add a plugin catalog; needs --approve",
+        summary: "Add a plugin catalog, once you confirm it with --approve",
     },
     Command {
         path: &["plugin", "catalog", "rm"],
@@ -1222,6 +1222,6 @@ pub(crate) const SURFACE_COMMANDS: &[Command] = &[
             valued("--id", None, "IDENTIFIER", "Identifier"),
             valued("--name", None, "NAME", "Name"),
         ],
-        summary: "Scaffold a new Lumen plugin from a template",
+        summary: "Start a plugin project from a template",
     },
 ];

@@ -37,8 +37,8 @@ fn window_control(
 /// Minimize / maximize / close buttons pinned to the top-right (non-macOS chrome).
 pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
     let controls_w = BUTTON_W * 3.0;
-    // main.css `.window-control:hover`: the accent fill with the foreground glyph; close is
-    // the system red with a white glyph.
+    // Hover is the accent fill with the foreground glyph; close is the system red with a white
+    // glyph.
     let neutral = t().accent;
     row()
         .size(Size::Fixed(controls_w), Size::Fixed(TOPBAR_H))

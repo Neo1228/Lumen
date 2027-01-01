@@ -224,15 +224,15 @@ pub(in crate::view) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str)
                 &[
                     (
                         "Choose a file to share",
-                        "Open an HTML or Markdown file and select Share as artifact, or ask an agent to share it.",
+                        "Open the HTML or Markdown file and press Share as artifact. An agent can do it for you too.",
                     ),
                     (
                         "Copy the public link",
-                        "After publishing, copy the link and send it to your team.",
+                        "You get a link once it is published. Pass it on to your team.",
                     ),
                     (
                         "Manage it in Lumen",
-                        "Open Artifacts from the sidebar to preview or remove links.",
+                        "Everything you shared is under Artifacts. View a page or take its link down there.",
                     ),
                 ],
                 card_w,

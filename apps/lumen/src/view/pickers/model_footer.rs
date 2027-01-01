@@ -13,7 +13,7 @@ use lumen_i18n::Arg;
 use lumen_provider::Effort;
 
 pub(super) const FOOTER_H: f32 = 37.0;
-/// Slider geometry (`NativeChatEffortSlider`): `h-7` hit area, `h-4` track, `size-5.5` thumb.
+/// Effort slider: 28px hit area, 16px track, 22px thumb.
 const SLIDER_H: f32 = 28.0;
 const TRACK_H: f32 = 16.0;
 const THUMB: f32 = 22.0;

@@ -260,7 +260,7 @@ pub fn supports_permission(spec: &AgentSpec, mode: Permission) -> bool {
     mode == Permission::Manual || !args.is_empty() || !env.is_empty()
 }
 
-/// Claude lets bypass run as root inside a declared sandbox.
+/// Whether the environment declares a sandbox. As root, Claude skips permissions only there.
 fn declares_sandbox(env: &[(String, String)]) -> bool {
     env.iter().any(|(key, value)| {
         matches!(key.as_str(), "IS_SANDBOX" | "CLAUDE_CODE_BUBBLEWRAP") && !value.is_empty()
@@ -472,7 +472,7 @@ fn place_prompt(
                     push_argv_prompt(spec, args, req.user_args, &prompt);
                 }
                 PromptInjection::FlagPrompt if fits => {
-                    // `opencode run` takes a positional message; `--prompt` belongs to its TUI.
+                    // `opencode run` reads the message as an argument. `--prompt` only works without `run`.
                     if req.user_args.first().is_some_and(|a| a == "run") {
                         if !args.iter().any(|a| a == "--") {
                             args.push("--".to_owned());

@@ -22,8 +22,8 @@ pub(super) fn allow_publish_row(state: &State, cols: SettingsCols, kp: &str) -> 
         settings_switch_row(
             state,
             cols,
-            "Allow agents and the Lumen CLI to publish skill links",
-            "Let commands publish named skills. Off by default because folders may contain scripts, settings or secrets.",
+            "Let agents and the Lumen CLI publish skill links",
+            "A command may then publish a skill by name. It starts switched off: a skill folder can hold scripts, settings or secrets.",
             state.pane_prefs().share_allow_publish,
             &format!("{kp}settings.share.allow_publish"),
             State::set_share_allow_publish,
@@ -37,19 +37,19 @@ pub(super) fn share_how_to(card_w: f32) -> El {
         &[
             (
                 "Select one or more skills",
-                "Open Skills, choose Share skills, and select the skills to bundle behind one link.",
+                "In Skills, press Share skills and tick what should go behind one link.",
             ),
             (
                 "Review and publish",
-                "Review included files, scripts, and executables before uploading the immutable bundle.",
+                "Look through the files, above all scripts and programs. A published bundle cannot be changed.",
             ),
             (
                 "Copy the unlisted link",
-                "Anyone with the link can inspect and install all or selected skills without signing in.",
+                "Whoever has the link can read the skills and install any of them. No account is needed.",
             ),
             (
                 "Manage or revoke links",
-                "Revoking blocks future access. Skills already installed on another machine remain there.",
+                "The link stops working. Copies that someone already installed stay with them.",
             ),
         ],
         card_w,

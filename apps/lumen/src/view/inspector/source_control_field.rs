@@ -1,6 +1,6 @@
-//! The panel's text fields (`text-xs`, `px-2 py-1.5`,
-//! `rounded-md border border-input`, `dark:bg-input/30`): wrapped lines, selection, IME preedit and
-//! a blinking caret. Keys come from `State::scm_key`; a press focuses the field.
+//! The panel's text fields (12px text, 8px by 6px padding, a rounded input border and a faint fill
+//! in dark themes): wrapped lines, selection, IME preedit and a blinking caret. Keys come from
+//! `State::scm_key`; a press focuses the field.
 
 use super::fit_path::text_width;
 use crate::state::ScmField;
@@ -12,12 +12,13 @@ use crate::view::theme::{
 };
 use lumen_core::textfield::wrap::layout;
 
-/// `text-xs` leading (`leading-4`).
+/// Line height of the 12px field text.
 pub(super) const FIELD_LINE_H: f32 = 16.0;
-/// `py-1.5` plus the 1px border on each side.
+/// Padding above and below the text, without the 1px border on each side.
 const FIELD_PAD_Y: f32 = 6.0;
 
-/// Fill of a text field: `dark:bg-input/30` over the panel, `bg-background` in the light theme.
+/// Fill of a text field: the input colour at 30% over the panel, the plain background in the light
+/// theme.
 pub(super) fn field_fill() -> Color {
     if t().dark {
         over(mix_alpha(t().input, 30.0, t().input.a), inspector_surface())

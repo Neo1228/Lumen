@@ -30,7 +30,7 @@ pub const TASKS_TAB: &str = "__tasks__";
 
 pub const PULL_REQUEST_TAB: &str = "__pull_request__";
 
-/// A smooth scroll from `from` to `to` over `duration` seconds (`transition-all`-like glide).
+/// A smooth scroll from `from` to `to` over `duration` seconds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ScrollGlide {
     pub(crate) from: f32,
@@ -40,7 +40,7 @@ pub(crate) struct ScrollGlide {
 }
 
 impl ScrollGlide {
-    /// Position at `now`, eased with the reference's 200 ms ease-in-out; `None` once finished.
+    /// Position at `now`, eased over 200 ms in and out; `None` once finished.
     pub(crate) fn step(self, now: Instant) -> (f32, bool) {
         let elapsed = now.saturating_duration_since(self.start).as_secs_f32();
         let t = if self.duration <= 0.0 {

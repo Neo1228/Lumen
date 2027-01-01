@@ -92,8 +92,8 @@ impl State {
             .and_then(TerminalSession::last_command_output)
             .is_some_and(|output| !output.is_empty());
         let action = |action| MenuAction::Terminal(action);
-        // Groups follow the reference: clipboard and tools, pane layout, title and copies, close,
-        // then clear and reset. Labels are Title Case source strings of the catalog.
+        // Groups: clipboard and tools, pane layout, title and copies, close, then clear and reset.
+        // Labels are Title Case source strings of the catalog.
         let mut rows = Vec::new();
         if let Some(link) = &self.terms.term.context_link {
             rows.push(row(

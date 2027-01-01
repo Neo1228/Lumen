@@ -20,7 +20,7 @@ const TOAST_W: f32 = 416.0;
 const TOAST_RIGHT: f32 = 16.0;
 /// `1rem` of air above the status bar, or above the window edge while the bar is hidden.
 const TOAST_BOTTOM_AIR: f32 = 16.0;
-/// Card border + CSS padding (`1px + 14px` top/bottom, `1px + 16px` right).
+/// Card border and padding: 1px and 14px above and below, 1px and 16px at the right.
 const PAD_TOP: f32 = 15.0;
 const PAD_LEFT: f32 = 14.0;
 const PAD_RIGHT: f32 = SPACE_2XL;
@@ -84,7 +84,7 @@ fn toast_card_height(toast: &Toast, inner_w: f32) -> f32 {
     PAD_TOP * 2.0 + content_height(toast, inner_w) + ACTIONS_GAP + ACTION_H
 }
 
-/// `icons` of Sonner: success, info, warning, error, loading.
+/// The icon that names the kind of news.
 fn icon_for(kind: ToastKind) -> AppIcon {
     match kind {
         ToastKind::Turn => AppIcon::CircleCheck,
@@ -218,7 +218,7 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     Some(stack)
 }
 
-/// One Sonner-style card: icon and copy in the first row, action buttons wrapping below the
+/// One card: icon and copy in the first row, action buttons wrapping below the
 /// copy, and the close button in the top-right corner.
 fn toast_card(
     state: &State,
@@ -266,7 +266,7 @@ fn toast_card(
     }
     let icon_box = row().size(Size::Fixed(16.0), Size::Fixed(16.0)).child(
         if toast.kind == ToastKind::Test {
-            // Sonner's loading toast: the icon turns.
+            // The icon turns while the test is under way.
             crate::view::widgets::loading_spinner(ICON_LG, fg_text())
         } else {
             El::icon(

@@ -1,7 +1,6 @@
-//! The changed-files rollup card under a settled agent turn (`NativeChatTurnDiffRollup.tsx`):
-//! a bordered card with the turn's file list and `+/-` stats, a chevron per file that unfolds the
-//! file's real line diff (read from the turn's checkpoint snapshots), and the turn actions
-//! Review and Restore files.
+//! The changed-files rollup card under a settled agent turn: a bordered card with the turn's file
+//! list and `+/-` stats, a chevron per file that unfolds the file's real line diff (read from the
+//! turn's checkpoint snapshots), and the turn actions Review and Restore files.
 
 use crate::icons::{self, AppIcon};
 use crate::state::ScmKind;
@@ -21,22 +20,22 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{blank, fixed_label, is_hovered};
 use lumen_i18n::Arg;
 
-/// Files listed before "Show N more" (`NATIVE_CHAT_TURN_DIFF_FILE_LIMIT`).
+/// Files listed before "Show N more".
 const FILE_LIMIT: usize = 20;
-/// Card `rounded-lg border p-2`.
+/// Card corners; the card pads its content by 8px.
 const CARD_RADIUS: f32 = 10.0;
 const CARD_PAD: f32 = SPACE_MD;
 const BORDER: f32 = 1.0;
-/// Header `px-1 pb-1` around one 16px text line.
+/// Header: one 16px text line with 4px below it, inside the card's padding.
 const HEADER_H: f32 = 24.0;
 /// Space between the header's actions and the first file row.
 const HEADER_GAP: f32 = SPACE_MD;
 const HEADER_PAD_X: f32 = SPACE_XS;
-/// File row `h-6`, `space-y-0.5`; the chevron button beside it is 24px.
+/// File row, 2px apart; the chevron button beside it is 24px.
 const ROW_H: f32 = 24.0;
 const ROW_GAP: f32 = SPACE_2XS;
 const CHEVRON_W: f32 = ICON_2XL;
-/// Type badge `size-5 rounded` inside `pl-1.5 pr-2 gap-2`.
+/// Type badge; the row pads it 6px left and 8px right, with 8px gaps.
 const BADGE: f32 = 20.0;
 const ROW_PAD_L: f32 = SPACE_SM;
 const ROW_PAD_R: f32 = SPACE_MD;
@@ -114,7 +113,7 @@ fn split_path(path: &str) -> (&str, &str) {
     }
 }
 
-/// The uppercased extension (`MD`, `TS`), or `FILE` without one (`nativeChatFileType`).
+/// The uppercased extension (`MD`, `TS`), or `FILE` without one.
 fn file_type(path: &str) -> String {
     let name = split_path(path).0;
     match name.rfind('.') {
@@ -474,8 +473,8 @@ pub(in crate::view) fn rollup_item(
     .on_press(move |s: &mut State| {
         s.request_undo_turn_files(turn_id);
     });
-    // `NativeChatCardHideButton`: a `size-6` ghost icon at the end of the header that turns the
-    // summary off for every turn (Settings > Agent turns it back on).
+    // A 24px ghost icon at the end of the header that turns the summary off for every turn
+    // (Settings > Agent turns it back on).
     let hide_key = format!("msg.roll.{}.hide", turn.id);
     let hide_hovered = is_hovered(state, &hide_key);
     let base = t().chat_foreground;
@@ -579,7 +578,7 @@ pub(in crate::view) fn rollup_item(
         .radius(CARD_RADIUS)
         .padding(Edges::all(BORDER + CARD_PAD))
         .child(body.size(Size::Fixed(inner_w), Size::Fixed(total)));
-    // `flex flex-col gap-4` below the action row: 16px of air above the card.
+    // 16px of air between the action row and the card.
     const GAP_ABOVE: f32 = SPACE_2XL;
     Some((
         height + GAP_ABOVE,

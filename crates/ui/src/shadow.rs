@@ -53,7 +53,7 @@ impl ShadowLayer {
 }
 
 /// A stack of up to [`MAX_SHADOW_LAYERS`] box-shadow layers painted under (or inside, for inset
-/// layers) an element's box. Token constructors mirror the reference elevation scale.
+/// layers) an element's box. The constructors below are the elevation scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     layers: [ShadowLayer; MAX_SHADOW_LAYERS],
@@ -110,7 +110,7 @@ impl Shadow {
         self.len == 0
     }
 
-    /// `shadow-xs`: `0 1px 2px 0 rgb(0 0 0 / 0.05)` — outline buttons and embedded cards.
+    /// The smallest lift: outline buttons and embedded cards.
     #[must_use]
     pub fn xs() -> Self {
         Self::one(ShadowLayer::new(
@@ -122,7 +122,7 @@ impl Shadow {
         ))
     }
 
-    /// `shadow-sm`: `0 1px 3px 0 rgb(0 0 0 / 0.10), 0 1px 2px -1px rgb(0 0 0 / 0.10)`.
+    /// Two soft layers: cards that stand off the page.
     #[must_use]
     pub fn sm() -> Self {
         Self::new(&[
@@ -172,21 +172,22 @@ impl Shadow {
         }
     }
 
-    /// The notification elevation (`--notice-shadow`, light or dark).
+    /// The notification lift: the dialog's shadow at two thirds of its reach, because a toast lies
+    /// between the page and a dialog.
     #[must_use]
     pub fn notice(dark: bool) -> Self {
-        if dark {
-            Self::new(&[
-                ShadowLayer::new(0.0, 18.0, 48.0, -8.0, Color::rgba(0, 0, 0, 179)),
-                ShadowLayer::new(0.0, 4.0, 12.0, 0.0, Color::rgba(0, 0, 0, 89)),
-                ShadowLayer::inset(0.0, 1.0, 0.0, 0.0, Color::rgba(255, 255, 255, 20)),
-            ])
+        let (offset, blur, alpha) = if dark {
+            (16.0, 48.0, 140)
         } else {
-            Self::new(&[
-                ShadowLayer::new(0.0, 16.0, 40.0, -8.0, Color::rgba(0, 0, 0, 71)),
-                ShadowLayer::new(0.0, 3.0, 8.0, 0.0, Color::rgba(0, 0, 0, 31)),
-            ])
-        }
+            (13.0, 40.0, 71)
+        };
+        Self::one(ShadowLayer::new(
+            0.0,
+            offset,
+            blur,
+            0.0,
+            Color::rgba(0, 0, 0, alpha),
+        ))
     }
 }
 

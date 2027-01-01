@@ -24,7 +24,7 @@ use crate::view::theme::{
 use crate::view::theme::{control_border, fg_text, muted, over, red, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
 
-/// `AgentSkillSetupPanel` (inline variant): icon tile, status pill, error, description, action.
+/// Skill setup card: icon tile, status pill, error, description, action.
 const SKILL_PAD_Y_PX: f32 = 16.0;
 const SKILL_TOP_PX: f32 = 5.0;
 const SKILL_TILE_PX: f32 = 40.0;
@@ -36,7 +36,7 @@ const SKILL_DESC_FS_PX: f32 = 13.0;
 const SKILL_DESC_LINE_PX: f32 = 17.875;
 const RECHECK_H_PX: f32 = 32.0;
 
-/// The status pill: `rounded-full border px-2 py-0.5 text-[11px] font-medium` with a 6px dot.
+/// The status pill: 11px medium text in a bordered pill with a 6px dot.
 fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
     let card = t().card;
     let fill = over(wash(base, 26), card);
@@ -62,8 +62,8 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let title = tr("settings.orchestration_tools");
     let missing = state.orchestration_check().map(<[_]>::to_vec);
     let ready = missing.as_ref().is_some_and(Vec::is_empty);
-    // `IntegrationStatusPill`: Tailwind emerald/amber, 500 for the dot, fill and border, 300 (dark)
-    // or 700 (light) for the text.
+    // Green when ready, amber when not: a mid tone for the dot, fill and border, a lighter (dark
+    // theme) or darker (light theme) one for the text, so that it stays readable.
     let (pill_text, tone, base) = if ready {
         (
             tr("settings.orchestration_status_ready"),
@@ -106,7 +106,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         lumen_framework::FontWeight::SemiBold,
     ) + 1.0;
     let (pill, pill_w) = status_pill(&pill_text, tone, base);
-    // The pill wraps under the title when the row is narrow (`flex-wrap gap-y-1`).
+    // The pill wraps under the title when the row is narrow.
     let wraps = title_w + 12.0 + pill_w > text_w;
     let title_row_h = if wraps {
         20.0 + 4.0 + PILL_H_PX
@@ -162,7 +162,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         .child(text_col);
     let desc = tr("settings.orchestration_tools_desc");
     let desc_lines = wrap_to_width(&desc, SKILL_DESC_FS_PX, inner_w, false);
-    // The reference's action row sits 1px lower than the line box alone gives.
+    // One pixel more than the line box alone gives.
     let desc_h = (SKILL_DESC_LINE_PX * desc_lines.len().max(1) as f32 + 1.0).ceil();
     let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
     for line in &desc_lines {
@@ -234,8 +234,8 @@ fn starter_icon(id: &str) -> AppIcon {
     }
 }
 
-/// One starter button (`variant="outline"`, `h-auto`, `px-4 py-2`): a 32px icon tile and a title
-/// over a wrapping summary. Returns the button and its height.
+/// One starter button: a 32px icon tile and a title over a wrapping summary, 16px sides. Returns
+/// the button and its height.
 fn starter_card(
     state: &State,
     kp: &str,
@@ -330,7 +330,7 @@ fn starter_grid(state: &State, kp: &str, outer_w: f32) -> El {
         .gap(SPACE_MD);
     let mut total = 8.0 * lines.len().saturating_sub(1) as f32;
     for (first, columns, width) in lines {
-        // Cards of one row share the tallest height (grid `items-stretch`).
+        // Cards of one row share the tallest height.
         let line_h = (first..first + columns)
             .map(|i| starter_card(state, kp, i, width, None).1)
             .fold(0.0_f32, f32::max);

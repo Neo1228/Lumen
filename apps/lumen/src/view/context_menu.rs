@@ -2,10 +2,9 @@
 //! come from the state's shared menu model (`State::context_menu_entries`, `InputView::
 //! context_menu_cursor`); this file only draws them and exposes the menu to assistive tech.
 //!
-//! Accessibility: the panel is `role=menu`, each row `role=menuitem`. Radix moves DOM focus to the
-//! active item (`aria-activedescendant` for a screen reader); Lumen has no app-set focus, so the
-//! roving focus is expressed the same way a roving tabindex is: while a row is active only that
-//! row is focusable, so the accessibility signature changes with the active row.
+//! Accessibility: the panel is `role=menu`, each row `role=menuitem`. The app does not set focus
+//! itself, so the menu's roving focus is expressed through focusability: while a row is active only
+//! that row is focusable, so the accessibility signature changes with the active row.
 
 use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{Elevation, RADIUS_CARD};
@@ -24,34 +23,34 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 
-/// `menuSeparatorVariants`: `h-px` with `my-[6px]` (`my-[5px]` compact).
+/// The 1px separator with its 6px margins (5px compact).
 fn group_gap() -> f32 {
     dense(13.0, 11.0)
 }
-/// `menu-surface.ts` `p-[6px]` plus the 1px border folded into the padding.
+/// 6px of padding with the 1px border folded in.
 const PANEL_PAD: f32 = 7.0;
-/// Row inset from the panel edge: the 6px of `p-[6px]` and the 1px border, widened to the 8px step.
+/// Row inset from the panel edge: the 6px padding and the 1px border, widened to the 8px step.
 const SIDE_PAD: f32 = 8.0;
 fn panel_pad() -> f32 {
     PANEL_PAD
 }
-/// `menu-item.ts` `ROW_DENSITY`: `py-[5px]` around a 16px line (compact `py-1`: 24px).
+/// 5px above and below a 16px line; compact rows are 24px.
 fn row_h() -> f32 {
     dense(24.0, 22.0)
 }
-/// `min-w-52` of the context menu root, `min-w-[11rem]` of a submenu.
+/// Narrowest root menu; a submenu may be 176px.
 const MENU_MIN_W: f32 = 208.0;
 const SUB_MIN_W: f32 = 176.0;
 
-/// `ROW_ICON` `size-[15px]`, `gap-2` to the label, `px-2.5` row padding.
+/// Row glyph, 8px from the label, with 10px row padding.
 const ICON_PX: f32 = ICON_MD_PLUS;
 const ROW_GAP: f32 = 8.0;
 const ROW_PAD_X: f32 = 10.0;
-/// `MENU_SHORTCUT_CLASS` `pl-4`.
+/// Least space between a label and its shortcut.
 const SHORTCUT_GAP: f32 = 16.0;
-/// `MENU_SUB_TRIGGER_CHEVRON_CLASS` `size-3.5`.
+/// The submenu chevron.
 const CHEVRON_PX: f32 = ICON_MD;
-/// Radix `alignOffset = -5` levels the first submenu row with its trigger.
+/// Raises a submenu so that its first row is level with its trigger.
 const SUB_ALIGN: f32 = -5.0;
 
 pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
@@ -98,7 +97,7 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
         |s: &mut State| s.close_context_menu(),
     ));
     let shadowed = |wrapper: El, left: f32, top: f32, w: f32, panel_h: f32| {
-        // `shadow-[0_12px_32px_rgba(0,0,0,0.45)]` behind the 12px-radius surface.
+        // The popover lift behind the 12px-radius surface.
         elevate(Elevation::Popover, left, top, w, panel_h, RADIUS_CARD)
             .into_iter()
             .fold(wrapper, El::child)
@@ -206,7 +205,7 @@ fn row_top(rows: &[MenuEntry], index: usize) -> f32 {
 }
 
 /// Content-sized menu width: widest row (icon + label + shortcut + chevron) plus paddings,
-/// never below the menu's `min-w`.
+/// never below `min_w`.
 fn menu_width(state: &State, rows: &[MenuEntry], min_w: f32, max_w: f32) -> f32 {
     let mut widest = 0.0_f32;
     for row in rows {
@@ -240,8 +239,8 @@ fn panel(
     panel_w: f32,
 ) -> El {
     let has_next = level + 1 < cursor.depth();
-    // menu-surface.ts `rounded-[12px] border p-[6px]` around 26px rows (menu-item.ts:21): the
-    // 1px border adds 2px; Lumen borders paint only, so it is folded into the padding.
+    // 12px corners and 6px of padding around the rows; the 1px border adds 2px. Borders paint only,
+    // so it is folded into the padding.
     let key = format!("context.menu.{level}");
     let mut list = popover_surface(key.clone())
         // A submenu opens to the right of its trigger row and slides in from there.
@@ -262,7 +261,7 @@ fn panel(
         if entry.separator_before {
             list = list.child(crate::view::widgets::menu::menu_separator(group_gap()));
         }
-        // The side padding sits on a wrapper so separators can run to the border (`-mx-[6px]`).
+        // The side padding sits on a wrapper so separators can run to the border.
         list = list.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h()))

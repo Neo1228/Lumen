@@ -91,8 +91,8 @@ pub(crate) fn group_help(group: &[String]) -> Option<String> {
     Some(out)
 }
 
-/// Resolve `lumen help ...` or `lumen <command...> --help` to help text and its exit code.
-/// An unknown path prints the reference-style `Unknown command:` block plus root help and exits 1.
+/// Resolve `lumen help ...` or `lumen <command...> --help` to help text and its exit code. An
+/// unknown path prints an `Unknown command:` block plus root help and exits 1.
 pub(crate) fn resolve_help(words: &[String]) -> Result<(String, i32), CliError> {
     if words.is_empty() {
         return Ok((help_text(), 0));
@@ -120,7 +120,7 @@ pub(crate) fn help_for_unknown(words: &[String]) -> String {
     out
 }
 
-/// Categories used by the root help, matching the reference's Startup/Diagnostics/Agent/Common layout.
+/// Categories used by the root help: Startup, Diagnostics, Agent and Common.
 pub(crate) fn category(top: &str) -> &'static str {
     match top {
         "status" | "sessions" | "ls" | "open" | "open-url" | "quit" | "window" | "tab"

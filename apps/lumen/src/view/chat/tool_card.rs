@@ -22,9 +22,9 @@ use lumen_i18n::Arg;
 
 /// First line of a shell tool result (written by the shell tool, not UI text).
 const EXIT_PREFIX: &str = "exit code: "; // i18n-ignore
-/// Maximum inline detail characters before the reference asks for the full output.
+/// Most characters of detail shown in place; the full output opens on request.
 const MAX_DETAIL_CHARS: usize = 4000;
-/// Lines shown while the card is collapsed (`max-h-64`).
+/// Lines shown while the card is collapsed.
 const VISIBLE_LINES: usize = 14;
 /// Most search hits listed.
 const MAX_SEARCH_HITS: usize = 8;
@@ -161,7 +161,7 @@ fn search_card_height(parsed: &Parsed) -> f32 {
     if parsed.hits.is_empty() {
         return 0.0;
     }
-    // `p-2` (16) around 16px rows with 2px gaps, plus the shell around the card.
+    // 8px of padding (16) around 16px rows with 2px gaps, plus the shell around the card.
     16.0 + parsed.hits.len() as f32 * 16.0
         + (parsed.hits.len().saturating_sub(1)) as f32 * 2.0
         + GAP_BELOW

@@ -20,7 +20,7 @@ use tools::Tool;
 
 /// Protocol revisions this server speaks, newest first.
 pub const SUPPORTED_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-/// Longest input line accepted (matches the reference stdio transport's 64 MiB bound).
+/// Longest input line accepted.
 pub const MAX_LINE: usize = 64 * 1024 * 1024;
 
 /// Where tool calls go.
@@ -226,7 +226,7 @@ impl<B: Backend> Server<B> {
     /// A reader thread keeps draining stdin while a tool call runs and records
     /// `notifications/cancelled` request ids. A cancelled call that has not started never reaches
     /// the backend; one cancelled while running replies JSON-RPC `-32600` `Request cancelled`
-    /// (the reference SDK's cancellation result) instead of its result.
+    /// instead of its result.
     pub fn serve<R: BufRead + Send, W: Write>(
         &mut self,
         input: R,

@@ -119,9 +119,8 @@ fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
             (height - view.header_h).max(80.0),
         ));
     }
-    // main.css:2426 `[data-shell-card] [data-right-sidebar-open] > :first-child { border-left: 1px
-    // solid var(--worktree-sidebar-section-divider) }` (`--sidebar-seam-border` is `none`): a
-    // left edge only, painted over the shell frame, never a four-sided panel border.
+    // The sidebar's section divider as a left edge only, painted over the shell frame, never a
+    // four-sided panel border.
     panel.child(
         col()
             .size(Size::Fixed(1.0), Size::Fixed(height))

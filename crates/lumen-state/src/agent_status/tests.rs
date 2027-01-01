@@ -386,7 +386,7 @@ fn golden_hooks_beat_osc_and_silence_yields_after_two_minutes() {
     assert_eq!(row.origin, StatusOrigin::Osc);
     assert_eq!(row.state(), Some(AgentStatusState::Working));
 
-    // The next hook event takes the pane back.
+    // A hook event makes the hook the owner again.
     store.apply_hook(
         update("Stop", json!({}), pane, working_at + 100),
         working_at + 100,

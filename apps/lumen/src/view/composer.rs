@@ -47,10 +47,10 @@ pub(in crate::view) fn selection_ink() -> Color {
     t().primary_foreground
 }
 
-/// `NativeChatComposerField`: `p-1.5` + 1px border card, 32px control row, `gap-2` selectors.
+/// Composer card: 6px padding and a 1px border around a 32px control row, 8px between selectors.
 const CARD_PAD_PX: f32 = 7.0;
 
-/// Border 1 + `p-1.5` 6: the card edge to its controls.
+/// Border 1 and padding 6: the card edge to its controls.
 const CARD_BORDER_PAD_PX: f32 = 7.0;
 
 const CONTROL_ROW_H_PX: f32 = 32.0;
@@ -89,7 +89,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         lumen_i18n::tr_source(state.settings().effort.label())
     };
     let model_raw = state.model_label();
-    // Border 1 + `p-1.5` 6 on each side.
+    // Border 1 and padding 6 on each side.
     let inner_w = chat_w - 2.0 * CARD_BORDER_PAD_PX;
     let dictating = state.dictation_phase() != DictationPhase::Idle;
     let border = if is_hovered(state, "composer") {
@@ -97,9 +97,8 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     } else {
         composer_border()
     };
-    // `NativeChatComposerField.tsx:352-353,375`: editor `px-2 py-1 min-h-12` (48px) over a `pt-0.5`
-    // 32px control row, inside a `p-1.5` + 1px border card: 7 + field + 2 + 32 + 7. A usage-limit
-    // banner joins the card's top edge inside the border.
+    // The editor (48px at least) over the 32px control row, inside the card's 7px edge: 7 + field +
+    // 2 + 32 + 7. A usage-limit banner joins the card's top edge inside the border.
     let mut card = col()
         .key("composer")
         .role("multiline")
@@ -151,8 +150,8 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
             .child(mic_button(state))
             .child(send_button(state));
     } else {
-        // Left: attach and the mode chip (`gap-0.5`). Right: model pill, context ring, mic and
-        // the draft mark (`gap-1.5`), then Send with its own `pl-1.5`.
+        // Left: attach and the mode chip, 2px apart. Right: model pill, context ring, mic and the
+        // draft mark, 6px apart, then Send with 6px more before it.
         let right_fixed = composer_chrome::TOOL_PX * 2.0
             + SEND_BTN_PX
             + CONTROLS_GAP_PX * 3.0
@@ -222,9 +221,8 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         .child(workspace_footer(state, chat_w))
 }
 
-/// The chat composer glow (`native-chat-composer-glow`): a 1px ring and a 16px halo for 2 s
-/// ease-out, holding full through the first half and fading to nothing. The overlay's children
-/// fade together on the flash clock.
+/// The chat composer glow: a 1px ring and a 16px halo for 2 s ease-out, holding full through the
+/// first half and fading to nothing. The overlay's children fade together on the flash clock.
 fn composer_glow_overlay(serial: u64, width: f32, height: f32, radius: f32) -> El {
     let ring = t().ring;
     let halo = {

@@ -1,6 +1,6 @@
-//! Enter and exit motion of the shared overlay surfaces, as the reference's overlay primitives
-//! play it: menus and popovers fade and scale in from 95% while sliding 8 px in, dialogs fade and
-//! scale in from 95%, scrims fade, and every surface plays the same motion back on its way out.
+//! Enter and exit motion of the shared overlay surfaces: menus and popovers fade and scale in from
+//! 95% while sliding 8 px in, dialogs fade and scale in from 95%, scrims fade, and every surface
+//! plays the same motion back on its way out.
 //!
 //! The runtime patches the retained scene ([`lumen_framework::El::enter`]), so none of this reruns the view.
 //! Reduced motion and the first frame show the settled surface.
@@ -56,7 +56,7 @@ pub(in crate::view) fn shadow(left: f32, top: f32) -> Enter {
 }
 
 /// Update card: slides in from the right by its own width over 200 ms ease-out and fades out
-/// over 150 ms ease-in when dismissed (`update-card-enter` / `update-card-exit`).
+/// over 150 ms ease-in when dismissed.
 pub(in crate::view) fn update_card(key: &str) -> Enter {
     Enter::fade(Enter::id_of(key), transitions::UPDATE_CARD_IN)
         .with_exit(transitions::UPDATE_CARD_OUT)
@@ -137,27 +137,27 @@ fn from_side(side: Side) -> ((f32, f32), (f32, f32)) {
 /// Distance a toast rises while entering.
 pub(in crate::view) const TOAST_RISE_PX: f32 = 24.0;
 
-/// Settings shell enter: `settings-shell-enter`, 180 ms ease-out, opacity 0 and translateY(8px)
-/// to settled. One-shot on mount of the settings view shell.
+/// Settings shell enter: 180 ms ease-out from transparent and 8px down to settled. One-shot on
+/// mount of the settings view shell.
 pub(in crate::view) fn settings_shell(key: &str) -> Enter {
     Enter::fade(Enter::id_of(key), transitions::SETTINGS_SHELL)
         .with_slide(0.0, SETTINGS_SHELL_RISE_PX)
 }
 
-/// Settings shell translate distance (`translateY(8px)`).
+/// Settings shell rise, in px.
 pub(in crate::view) const SETTINGS_SHELL_RISE_PX: f32 = 8.0;
 
-/// Media stage image swap: `media-stage-crossfade`, 120 ms ease-out, opacity 0.28 to 1.
+/// Media stage image swap: 120 ms ease-out, opacity 0.28 to 1.
 /// Key it by the displayed media so a swap replays the crossfade.
 pub(in crate::view) fn media_stage(key: &str) -> Enter {
     Enter::fade(Enter::id_of(key), transitions::MEDIA_CROSSFADE).with_alpha(MEDIA_CROSSFADE_FROM)
 }
 
-/// Opacity a media stage image starts its crossfade from (`media-stage-crossfade`).
+/// Opacity a media stage image starts its crossfade from.
 pub(in crate::view) const MEDIA_CROSSFADE_FROM: f32 = 0.28;
 
-/// Browser agent cursor glow breathe: `browser-agent-glow-breathe`, 2.4 s ease-in-out infinite,
-/// opacity 0.55 -> 1 -> 0.55. Reduced motion holds the glow steady at full opacity.
+/// The glow of the browser agent's cursor breathes: 2.4 s ease-in-out without end, opacity
+/// 0.55 -> 1 -> 0.55. Reduced motion holds the glow steady at full opacity.
 pub(in crate::view) fn browser_agent_glow() -> Flash {
     let t = transitions::BROWSER_GLOW;
     Flash::new(t.duration, t.easing)
@@ -168,9 +168,8 @@ pub(in crate::view) fn browser_agent_glow() -> Flash {
         .with_reduced_stop(FlashStop::new(0.0, 1.0))
 }
 
-/// Sidebar section fold/unfold: `sidebar-workspaces-fold` / `-unfold`, 180 ms
-/// `cubic-bezier(0.16, 1, 0.3, 1)`, clipping from `inset(0)` to `inset(0 0 100% 0)` (vertical
-/// collapse) while the header shift `shift` moves the list the other way on exit than on enter.
+/// Sidebar section fold/unfold: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`, clipped from the bottom
+/// up while the header shift `shift` moves the list the other way on exit than on enter.
 pub(in crate::view) fn sidebar_fold(key: &str, shift: f32) -> Enter {
     Enter::fade(Enter::id_of(key), transitions::SIDEBAR_FOLD)
         .with_alpha(1.0)
@@ -188,8 +187,8 @@ pub(in crate::view) fn board_card(key: &str) -> Enter {
         .with_scale(0.96, (0.5, 0.5))
 }
 
-/// Context menu, submenu and dropdown menu open: 150 ms CSS `ease` fade, slide 8 px from the
-/// trigger side and scale from 0.98 (`zoom-in-[0.98]`); closes at 95% (`zoom-out-95`).
+/// Context menu, submenu and dropdown menu open: 150 ms `ease` fade, slide 8 px from the trigger
+/// side and scale from 0.98; closes at 95%.
 pub(in crate::view) fn context_menu(key: &str, side: Side) -> Enter {
     let (slide, origin) = from_side(side);
     Enter::fade(Enter::id_of(key), transitions::POPOVER_IN)
@@ -204,7 +203,7 @@ pub(in crate::view) const CONTEXT_MENU_ZOOM_FROM: f32 = 0.98;
 /// Ending scale of a closing context menu (`zoom-out-95`).
 pub(in crate::view) const CONTEXT_MENU_ZOOM_OUT: f32 = 0.95;
 
-/// Tab-entry caret: `tab-entry-caret`, 850 ms step-end infinite (visible 425 ms, hidden 425 ms).
+/// Tab-entry caret: blinks every 850 ms without a fade (visible 425 ms, hidden 425 ms).
 /// Draw the caret as its own keyed element with this flash; reduced motion holds it visible.
 pub(in crate::view) fn tab_entry_caret() -> Flash {
     let t = transitions::TAB_ENTRY_CARET;

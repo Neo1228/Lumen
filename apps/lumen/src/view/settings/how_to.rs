@@ -1,5 +1,5 @@
-//! "How to use" guide body of the Sharing pane: numbered steps (`space-y-3`, 24px badge, 12px
-//! gap) in one card body with `py-4` padding and no row rules.
+//! "How to use" guide body of the Sharing pane: numbered steps (12px apart, 24px badge, 12px gap)
+//! in one card body with 16px padding and no row rules.
 
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;

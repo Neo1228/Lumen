@@ -115,10 +115,10 @@ impl CapabilityKind {
                 "Make web requests to the hosts listed below (never to private or local addresses)"
             }
             Self::ProcessSpawn => "Run the programs listed below on your computer, without a shell",
-            Self::SecretsOwn => "Store and read secrets in the plugin's own private file",
-            Self::StorageOwn => "Store data in the plugin's own storage folder",
-            Self::SettingsOwn => "Read and change the plugin's own settings",
-            Self::NotificationsShow => "Show desktop notifications labeled with the plugin name",
+            Self::SecretsOwn => "Keep secrets in a private file that belongs to the plugin",
+            Self::StorageOwn => "Keep files in a folder that belongs to the plugin",
+            Self::SettingsOwn => "See its settings and change them",
+            Self::NotificationsShow => "Post desktop notifications under the plugin's name",
             Self::TerminalSend => "Open terminals and type and run commands in them",
             Self::TerminalRead => "Read the output of your terminals",
             Self::AgentRead => "List your agents and be told when an agent's status changes",

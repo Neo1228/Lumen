@@ -2,9 +2,9 @@
 
 use crate::view::prelude::*;
 
-/// A dashed rectangle outline built from absolute 1px/2px edge segments. Used where the
-/// reference asks for `border-dashed` (empty shortcut state, folder-drop target ring) without a
-/// dashed SDF border primitive.
+/// A dashed rectangle outline built from absolute 1px/2px edge segments, because the renderer has
+/// no dashed border primitive. Marks an empty place that can be filled (empty shortcut state,
+/// folder-drop target ring).
 pub(in crate::view) fn dashed_outline(
     width: f32,
     height: f32,
@@ -62,9 +62,8 @@ pub(in crate::view) fn dot(color: Color) -> El {
         .radius(3.0)
 }
 
-/// A cell of the worker dock dot grid (`worker-dock-dot-grid`): nine 2x2 dots in a 3x3 grid
-/// with 1px gaps, each running the 2 s `worker-dock-dot-wave` opacity .3 <-> .9, offset by
-/// 250 ms * (row + col). Reduced motion holds the dots at .9.
+/// A cell of the worker dock dot grid : nine 2x2 dots in a 3x3 grid with 1px gaps.
+/// Each swings between .3 and .9 opacity in 2 s, offset by 250 ms * (row + col). Reduced motion holds the dots at .9.
 pub(in crate::view) fn worker_dock_dot_grid(color: Color) -> El {
     let mut grid = col().size(Size::Fixed(11.0), Size::Fixed(11.0)).gap(1.0);
     for row_i in 0..3u32 {

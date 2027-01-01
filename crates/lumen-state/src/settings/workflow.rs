@@ -149,7 +149,7 @@ pub struct WorkflowPrefs {
     pub show_privacy_details: bool,
     /// Show Source Control AI action buttons.
     pub source_control_ai_enabled: bool,
-    /// Prefer repository pull request templates when no description is set.
+    /// Fill an empty description from the repository's template.
     pub pr_use_template: bool,
     /// Open a hosted review in the browser after creation.
     pub pr_open_after_create: bool,

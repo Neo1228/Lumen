@@ -36,7 +36,7 @@ pub(super) fn picker_header_layout(
 ) -> PickerHeader {
     let compact = inner_w < 360.0;
     let show_title = !(compact && query_filterable);
-    // command-list-variants.ts:11 menu group heading: `text-2xs font-semibold`, sentence case.
+    // Group heading: 11px semibold, sentence case.
     let title_w = text_width_px(title, FS_TINY, true) + 1.0;
     let position = state.picker().index + 1;
     let position = position.min(total_items.max(1));

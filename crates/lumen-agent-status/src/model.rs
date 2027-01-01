@@ -188,7 +188,7 @@ impl StatusPayload {
 /// Protocol version carried in the endpoint file and detail rows.
 pub const STATUS_HOOK_PROTOCOL_VERSION: u32 = 1;
 
-/// Quiet gate constants from the reference lifecycle.
+/// Quiet gate: how long an agent must stay silent before a state counts.
 pub const AGENT_DONE_QUIET_MS: u64 = 1_500;
 pub const AGENT_AUTH_BLOCK_QUIET_MS: u64 = 3_000;
 /// How long a silent hook row keeps precedence before OSC 7501 takes the pane over.

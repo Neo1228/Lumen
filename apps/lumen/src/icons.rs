@@ -19,7 +19,7 @@ fn stroke_cache() -> &'static StrokeCache {
 }
 
 /// Return `icon` with its root `stroke-width="2"` rewritten to `width` (1.75 for the app rail,
-/// 2.25/3 for the few thicker reference glyphs). Results are interned by source pointer and width.
+/// 2.25/3 for the few glyphs drawn thicker). Results are interned by source pointer and width.
 pub(crate) fn stroke_width(icon: &'static str, width: f32) -> &'static str {
     if !icon.contains("stroke-width=\"2\"") {
         return icon;
@@ -144,14 +144,7 @@ pub(crate) enum AppIcon {
     StarFilled,
 }
 
-/// Sidebar-toggle icon (16px viewBox): 13x9 rounded
-/// frame with a filled leading slab; drawn at 15x11 logical px.
-const SIDEBAR_TOGGLE_LEFT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3.5" width="13" height="9" rx="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M3.7 3.5H6V12.5H3.7A2.2 2.2 0 0 1 1.5 10.3V5.7A2.2 2.2 0 0 1 3.7 3.5Z" fill="currentColor"/></svg>"#;
-
-/// Same component with `side="right"`.
-const SIDEBAR_TOGGLE_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3.5" width="13" height="9" rx="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M12.3 3.5H10V12.5H12.3A2.2 2.2 0 0 0 14.5 10.3V5.7A2.2 2.2 0 0 0 12.3 3.5Z" fill="currentColor"/></svg>"#;
-
-/// lucide `brain` (the glyph `NativeChatToolRunIcon iconName="brain"` draws on reasoning rows).
+/// lucide `brain`: the glyph of a reasoning row.
 const BRAIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5"/><path d="M17.997 5.125a4 4 0 0 1 2.526 5.77"/><path d="M18 18a4 4 0 0 0 2-7.464"/><path d="M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517"/><path d="M6 18a4 4 0 0 1-2-7.464"/><path d="M6.003 5.125a4 4 0 0 0-2.526 5.77"/></svg>"#;
 
 /// lucide `chevron-up`, `list-end` and `corner-down-right` (queue tray glyphs).
@@ -168,10 +161,6 @@ const STAR_FILLED: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" 
 const PANEL_TOP_LEFT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>"#;
 
 const CORNER_DOWN_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg>"#;
-
-/// Unread marker: a rounded square with an unread ring at its
-/// top-right corner on lucide's 24px grid and 2px stroke.
-const MARK_UNREAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6"/><circle cx="18" cy="6" r="3"/></svg>"#;
 
 /// The play glyph marked to keep its authored position in the box: the triangle sits half a unit
 /// right of the middle of its bounding box so that it looks centred.
@@ -191,7 +180,7 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::More => include_str!("../../../assets/icons/ellipsis.svg"),
         AppIcon::Play => &PLAY_OPTICAL_SVG,
         AppIcon::Settings => include_str!("../../../assets/icons/settings.svg"),
-        AppIcon::SidebarToggle => SIDEBAR_TOGGLE_LEFT,
+        AppIcon::SidebarToggle => include_str!("../../../assets/icons/panel-left.svg"),
         AppIcon::Plus => include_str!("../../../assets/icons/plus.svg"),
         AppIcon::Close => include_str!("../../../assets/icons/x.svg"),
         AppIcon::Search => include_str!("../../../assets/icons/search.svg"),
@@ -221,7 +210,7 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::FolderGit => include_str!("../../../assets/icons/folder-git-2.svg"),
         AppIcon::Refresh => include_str!("../../../assets/icons/refresh-cw.svg"),
         AppIcon::Stop => include_str!("../../../assets/icons/square.svg"),
-        AppIcon::PanelRight => SIDEBAR_TOGGLE_RIGHT,
+        AppIcon::PanelRight => include_str!("../../../assets/icons/panel-right.svg"),
         AppIcon::CircleDot => include_str!("../../../assets/icons/circle-dot.svg"),
         AppIcon::CircleAlert => include_str!("../../../assets/icons/circle-alert.svg"),
         AppIcon::MessageSquare => include_str!("../../../assets/icons/message-square.svg"),
@@ -243,7 +232,7 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::Sparkles => include_str!("../../../assets/icons/sparkles.svg"),
         AppIcon::Ellipsis => include_str!("../../../assets/icons/ellipsis.svg"),
         AppIcon::WrapText => include_str!("../../../assets/icons/wrap-text.svg"),
-        AppIcon::MarkUnread => MARK_UNREAD,
+        AppIcon::MarkUnread => include_str!("../../../assets/icons/mail.svg"),
         AppIcon::ShieldQuestion => include_str!("../../../assets/icons/shield-question.svg"),
         AppIcon::Reply => include_str!("../../../assets/icons/reply.svg"),
         AppIcon::History => include_str!("../../../assets/icons/history.svg"),
@@ -297,8 +286,8 @@ pub(crate) enum ToolCategory {
 }
 
 impl ToolCategory {
-    /// `NATIVE_CHAT_TOOL_ICON_NAMES`: eye, search, folder, square-terminal, pencil, globe, plug,
-    /// bot, list-checks, wrench.
+    /// One glyph per category: eye, search, folder, square-terminal, pencil, globe, plug, bot,
+    /// list-checks, wrench.
     pub(crate) fn icon(self) -> AppIcon {
         match self {
             Self::Read => AppIcon::Eye,
@@ -315,15 +304,15 @@ impl ToolCategory {
     }
 }
 
-/// Classify a tool name like `nativeChatToolCategory`: MCP prefix first, then command names, then
-/// the row-word table, then the edit-tool names; anything else is `Other`.
+/// Classify a tool name: MCP prefix first, then command names, then the row-word table, then the
+/// edit-tool names; anything else is `Other`.
 pub(crate) fn tool_category(name: &str) -> ToolCategory {
     let word = name.trim().to_lowercase();
     if word.starts_with("mcp__") {
         return ToolCategory::Mcp;
     }
     match word.as_str() {
-        // COMMAND_TOOL_NAMES.
+        // Tools that run a command.
         "bash"
         | "shell"
         | "powershell"
@@ -347,7 +336,7 @@ pub(crate) fn tool_category(name: &str) -> ToolCategory {
         "read_url_content" | "webfetch" | "web_fetch" => ToolCategory::WebFetch,
         "task" | "agent" | "subagent" => ToolCategory::SubAgent,
         "todo" | "todowrite" | "update_plan" | "update_steps" => ToolCategory::TodoList,
-        // CATEGORY_BY_ROW_WORD `diff` plus EDIT_TOOL_NAMES, lowercased.
+        // Tools that change a file, and the row word `diff`; all lowercase.
         "diff"
         | "edit"
         | "multiedit"
@@ -527,29 +516,15 @@ mod tests {
                 "{icon:?}: icons paint with strokes only"
             );
             let view_box = root.attribute("viewBox").unwrap_or_default();
-            match view_box {
-                "0 0 24 24" => {
-                    assert_eq!(root.attribute("stroke"), Some("currentColor"), "{icon:?}");
-                    assert_eq!(
-                        root.attribute("stroke-width"),
-                        Some("2"),
-                        "{icon:?}: 24px-grid icons use a 2px stroke"
-                    );
-                    assert_eq!(root.attribute("stroke-linecap"), Some("round"), "{icon:?}");
-                    assert_eq!(root.attribute("stroke-linejoin"), Some("round"), "{icon:?}");
-                }
-                "0 0 16 16" => {
-                    // The custom sidebar toggles draw on a 16px grid with a 1.4px stroke,
-                    // which matches the 2px stroke weight of the 24px set when scaled.
-                    assert!(
-                        doc.descendants().any(|node| {
-                            node.is_element() && node.attribute("stroke-width") == Some("1.4")
-                        }),
-                        "{icon:?}: 16px-grid icon must use the 1.4px stroke"
-                    );
-                }
-                other => panic!("{icon:?}: unexpected viewBox {other:?}"),
-            }
+            assert_eq!(view_box, "0 0 24 24", "{icon:?}: unexpected viewBox");
+            assert_eq!(root.attribute("stroke"), Some("currentColor"), "{icon:?}");
+            assert_eq!(
+                root.attribute("stroke-width"),
+                Some("2"),
+                "{icon:?}: icons use a 2px stroke"
+            );
+            assert_eq!(root.attribute("stroke-linecap"), Some("round"), "{icon:?}");
+            assert_eq!(root.attribute("stroke-linejoin"), Some("round"), "{icon:?}");
         }
     }
 

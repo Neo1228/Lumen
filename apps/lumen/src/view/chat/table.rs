@@ -1,6 +1,5 @@
-//! GFM tables (`comment-markdown-element-renderers.tsx:329`): a bordered `rounded-md` wrapper
-//! with `max-w-full overflow-x-auto` around a table whose columns shrink to their longest word
-//! before the table scrolls sideways.
+//! GFM tables: a bordered, rounded wrapper that scrolls sideways around a table whose columns
+//! shrink to their longest word before the table scrolls.
 
 use crate::markdown::inline_spans;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM};
@@ -18,7 +17,7 @@ use crate::view::theme::{FS_SMALL, RADIUS_MD, fg_body, fg_text, over, wash};
 use crate::view::widgets::{blank, hairline};
 use std::rc::Rc;
 
-/// `px-2` on each side of a cell.
+/// Padding on each side of a cell.
 pub(super) const CELL_PAD_X: f32 = SPACE_MD;
 /// Slack added to the measured text (rounding of the shaped width).
 pub(super) const CELL_SLACK: f32 = 2.0;
@@ -49,7 +48,7 @@ fn plain_text(cell: &str) -> String {
 }
 
 /// Content-sized column widths for a `lane`-wide table. Columns start from the proportional
-/// squeeze, never go below their longest word (a browser's `min-content`), and when even the
+/// squeeze, never go below their longest word, and when even the
 /// minimums do not fit the table keeps them and scrolls instead of breaking words.
 pub(in crate::view) fn table_column_widths(
     headers: &[String],
@@ -109,7 +108,7 @@ pub(in crate::view) fn table_column_widths(
     TableWidths { columns, total }
 }
 
-/// `border-border/50` of a cell.
+/// Cell rule: the border colour at half strength.
 fn cell_rule() -> Color {
     let b = t().border;
     wash(b, (f32::from(b.a) * 0.5) as u8)
@@ -248,14 +247,13 @@ fn table_layout(headers: &[String], rows: &[Vec<String>], lane: f32) -> Rc<Table
     })
 }
 
-/// One table row: a header row gets the `bg-muted/60` wash; every cell wraps to its column.
+/// One table row: a header row gets a muted wash at 60%; every cell wraps to its column.
 fn table_row(text: &RowText, header: bool, widths: &TableWidths, row_w: f32) -> El {
     let row_h = text.height;
     let mut row_el = row()
         .size(Size::Fixed(row_w), Size::Fixed(row_h))
         .align(Align::Start);
     if header {
-        // `[&_th]:bg-muted/60`.
         let m = t().secondary;
         row_el = row_el.fill(wash(m, 153));
     }
@@ -327,7 +325,7 @@ pub(super) fn table_items(
     };
     let margin = ctx.wide_margin();
     let mut items = Column::new(span);
-    // `my-3`: the previous block's trailing margin collapses into the top margin.
+    // The previous block's trailing margin collapses into the top margin.
     if prev_margin < margin {
         items.push(margin - prev_margin, |_| blank(margin - prev_margin));
     }
@@ -389,7 +387,7 @@ pub(super) fn table_items(
         } else {
             body
         };
-        // `border border-border/60`.
+        // The outer border at 60%, a little stronger than the cell rules.
         let border = wash(t().border, (f32::from(t().border.a) * 0.6) as u8);
         let mut table = col()
             .size(Size::Fixed(chat_w), Size::Fixed(outer_h))
