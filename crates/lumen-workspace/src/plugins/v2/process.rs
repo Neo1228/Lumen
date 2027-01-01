@@ -11,14 +11,12 @@
 use super::fault::{End, Fault, Silence};
 use super::host::HostContext;
 use super::rpc::{self, Incoming, MAX_LINE_BYTES, RpcError};
-use lumen_core::proc::{kill_tree, spawn_group};
+use lumen_core::proc::kill_tree;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Write as _};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-#[cfg(target_os = "linux")]
-use std::sync::LazyLock;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -54,6 +52,47 @@ pub struct SpawnSpec {
     pub init_timeout: Duration,
     /// Confine the child with the operating system's sandbox when one exists.
     pub sandbox: super::sandbox::SandboxMode,
+}
+
+impl SpawnSpec {
+    /// Why the plugin did not get as far as `initialize`: what was started, the last it wrote to
+    /// stderr and where the rest is.
+    fn why_not(&self, error: &str, logs: &[String], log_file: &Path) -> String {
+        let program = self
+            .program
+            .strip_prefix(&self.cwd)
+            .unwrap_or(&self.program);
+        let program = program.display();
+        let words = logs
+            .iter()
+            .rev()
+            .filter_map(|line| line.strip_prefix("stderr: "));
+        let last = words.map(str::trim).find(|line| !line.is_empty());
+        let mut why =
+            format!("the plugin did not initialize: {error}. It was started as `{program}`");
+        if let Some(last) = last {
+            let last: String = last.chars().take(300).collect();
+            why.push_str(&format!(", and its last error output is: {last}"));
+        }
+        // The launcher of the sandbox spoke, not the plugin.
+        let launcher = ["sandbox-exec:", "bwrap:", "unshare:"];
+        let launcher = last.is_some_and(|last| launcher.iter().any(|name| last.starts_with(name)));
+        if launcher && self.program.components().count() == 1 {
+            let path = lumen_common::proc::login_env::var_os("PATH").unwrap_or_default();
+            let first = lumen_common::proc::find_on_path(&self.program.to_string_lossy(), &path);
+            why.push_str(&match first {
+                Some(first) => format!(
+                    ". The first `{program}` on PATH is {}, which could not run in the sandbox. \
+                     Start the one of the system by its absolute path, from a program in the \
+                     plugin's own folder (`#!/bin/sh` and `exec /usr/bin/{program} ...`)",
+                    first.display()
+                ),
+                None => format!(". There is no `{program}` on PATH"),
+            });
+        }
+        why.push_str(&format!(". Its log is {}", log_file.display()));
+        why
+    }
 }
 
 /// Who waits for which answer. What the host says in place of one has its reason with it.
@@ -158,7 +197,7 @@ fn append_log_file(path: &PathBuf, line: &str) {
 }
 
 /// `<data>/plugins/logs/<id>.log`
-pub fn log_path(data_dir: &std::path::Path, id: &str) -> PathBuf {
+pub fn log_path(data_dir: &Path, id: &str) -> PathBuf {
     data_dir
         .join("plugins")
         .join("logs")
@@ -219,9 +258,19 @@ impl PluginProcess {
                     super::manifest::HOST_API.1
                 ),
             );
-        let mut child = spawn_kept(command)
-            .map_err(|err| format!("could not start {}: {err}", spec.program.display()))
-            .map_err(NotStarted::no_program)?;
+        let mut child =
+            super::starter::start(command, spec.init_timeout, cancel).map_err(|err| {
+                NotStarted {
+                    fault: match err.kind() {
+                        std::io::ErrorKind::TimedOut => Fault::Late,
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
+                            Fault::NoProgram
+                        }
+                        _ => Fault::Unknown,
+                    },
+                    why: format!("could not start {}: {err}", spec.program.display()),
+                }
+            })?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -233,11 +282,13 @@ impl PluginProcess {
         let logs = Arc::new(Mutex::new(VecDeque::new()));
         let log_file = log_path(&spec.data_dir, &ctx.plugin_id);
         let alive = Arc::new(AtomicBool::new(true));
+        // Everything it wrote to stderr is in the log.
+        let drained = Arc::new(AtomicBool::new(false));
         let pending: Pending = Arc::default();
         let stdin = Writer::start(stdin);
 
         {
-            let logs = Arc::clone(&logs);
+            let (logs, drained) = (Arc::clone(&logs), Arc::clone(&drained));
             let file = log_file.clone();
             std::thread::spawn(move || {
                 // Read to the end, also what is not kept: a plugin that logs into a closed pipe
@@ -255,6 +306,7 @@ impl PluginProcess {
                         push_log(&logs, Some(&file), "host: no more of stderr is kept");
                     }
                 }
+                drained.store(true, Ordering::SeqCst);
             });
         }
         {
@@ -264,7 +316,7 @@ impl PluginProcess {
                 Arc::clone(&alive),
                 stdin.clone(),
             );
-            let ctx = Arc::clone(&ctx);
+            let (ctx, log_file) = (Arc::clone(&ctx), log_file.clone());
             std::thread::spawn(move || {
                 reader(stdout, &ctx, &logs, &log_file, &pending, &stdin, &alive)
             });
@@ -289,10 +341,13 @@ impl PluginProcess {
             Err((silence, err)) => {
                 let fault = process.fault(silence);
                 process.kill();
-                Err(NotStarted {
-                    why: format!("the plugin did not initialize: {}", err.message),
-                    fault,
-                })
+                // Its last words are on their way. A helper it left may keep the pipe open.
+                let until = Instant::now() + Duration::from_millis(300);
+                while !drained.load(Ordering::SeqCst) && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let why = spec.why_not(&err.message, &process.logs(), &log_file);
+                Err(NotStarted { why, fault })
             }
         }
     }
@@ -409,7 +464,9 @@ impl PluginProcess {
     pub(super) fn fault(&self, silence: Silence) -> Fault {
         let end = match silence {
             Silence::Gone => self.end(),
-            Silence::Answered | Silence::Timeout | Silence::TooLarge => End::Unknown,
+            Silence::Answered | Silence::Timeout | Silence::TooLarge | Silence::Garbled => {
+                End::Unknown
+            }
         };
         Fault::of(silence, end)
     }
@@ -473,38 +530,6 @@ impl Drop for PluginProcess {
     }
 }
 
-/// Start `command` from a thread that never ends. `bwrap --die-with-parent` dies with the thread
-/// that started it, and a plugin outlives the call or the job that needed it first.
-#[cfg(target_os = "linux")]
-fn spawn_kept(command: Command) -> std::io::Result<Child> {
-    type Job = (Command, Sender<std::io::Result<Child>>);
-    static STARTER: LazyLock<Mutex<Sender<Job>>> = LazyLock::new(|| {
-        let (tx, rx) = mpsc::channel::<Job>();
-        std::thread::spawn(move || {
-            for (mut command, done) in rx {
-                // Nobody waits any more: do not leave it running.
-                if let Err(mpsc::SendError(Ok(mut child))) = done.send(spawn_group(&mut command)) {
-                    kill_tree(&mut child);
-                }
-            }
-        });
-        Mutex::new(tx)
-    });
-    let gone = || std::io::Error::other("the thread that starts plugins has ended");
-    let (done, started) = mpsc::channel();
-    STARTER
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .send((command, done))
-        .map_err(|_unsent| gone())?;
-    started.recv().map_err(|_ended| gone())?
-}
-
-#[cfg(not(target_os = "linux"))]
-fn spawn_kept(mut command: Command) -> std::io::Result<Child> {
-    spawn_group(&mut command)
-}
-
 /// Read one line of at most `cap` bytes into `line`; the rest of a longer one is read and dropped.
 /// Says whether the line was complete; `None` at the end.
 fn read_line(
@@ -533,6 +558,23 @@ fn read_line(
     }
 }
 
+/// End every question that waits: which one the message was for cannot be told.
+fn give_up(pending: &Pending, silence: Silence, message: &str) {
+    let waiting = std::mem::take(
+        &mut *pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    for (_, tx) in waiting {
+        let error = RpcError {
+            code: -32000,
+            message: message.to_owned(),
+            data: None,
+        };
+        let _ = tx.send(Err((silence, error)));
+    }
+}
+
 fn reader(
     stdout: std::process::ChildStdout,
     ctx: &Arc<HostContext>,
@@ -549,20 +591,7 @@ fn reader(
         if !whole {
             let message = "the plugin sent a message larger than 1 MiB";
             push_log(logs, Some(log_file), &format!("host: {message}"));
-            // Which question it was for cannot be told without reading it.
-            let waiting = std::mem::take(
-                &mut *pending
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-            );
-            for (_, tx) in waiting {
-                let error = RpcError {
-                    code: -32000,
-                    message: message.to_owned(),
-                    data: None,
-                };
-                let _ = tx.send(Err((Silence::TooLarge, error)));
-            }
+            give_up(pending, Silence::TooLarge, message);
             continue;
         }
         let text = String::from_utf8_lossy(&line);
@@ -571,11 +600,20 @@ fn reader(
             continue;
         }
         match rpc::parse_line(text) {
-            Err(err) => push_log(
-                logs,
-                Some(log_file),
-                &format!("host: ignored a malformed message: {}", err.message),
-            ),
+            Err(err) => {
+                push_log(
+                    logs,
+                    Some(log_file),
+                    &format!("host: ignored a malformed message: {}", err.message),
+                );
+                // A line of its own words on stdout is no message. One that begins as a message
+                // may have been the answer.
+                if text.starts_with('{') && err.code == rpc::PARSE_ERROR {
+                    let message =
+                        format!("it sent a message that is not valid JSON ({})", err.message);
+                    give_up(pending, Silence::Garbled, &message);
+                }
+            }
             Ok(Incoming::Response { id, result }) => {
                 if let Some(tx) = id.as_u64().and_then(|id| {
                     pending
@@ -597,6 +635,7 @@ fn reader(
             }
             Ok(Incoming::Request { id, method, params }) => {
                 if workers.load(Ordering::SeqCst) >= MAX_WORKERS {
+                    ctx.note_failed();
                     let _ = stdin.write(
                         &rpc::response_err(
                             &id,
@@ -629,4 +668,44 @@ fn reader(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clear();
+}
+
+#[cfg(all(test, unix))]
+mod why_tests {
+    use super::*;
+
+    #[test]
+    fn a_name_the_sandbox_could_not_start_is_told_with_its_place() {
+        let spec = |program: &str| SpawnSpec {
+            program: program.into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            cwd: "/copy".into(),
+            data_dir: "/data".into(),
+            init_timeout: INIT_TIMEOUT,
+            sandbox: super::super::sandbox::SandboxMode::Auto,
+        };
+        let launcher = ["stderr: sandbox-exec: execvp() failed", "stderr: "].map(str::to_owned);
+        let log = Path::new("/data/p.log");
+        let why = spec("sh").why_not("x", &launcher, log);
+        for part in [
+            "`sh`",
+            "first `sh` on PATH is /",
+            "exec /usr/bin/sh",
+            "/data/p.log",
+        ] {
+            assert!(why.contains(part), "{part}: {why}");
+        }
+        let why = spec("lumen-nowhere").why_not("x", &launcher, log);
+        assert!(why.contains("There is no `lumen-nowhere` on PATH"), "{why}");
+        // The plugin's own words say nothing about PATH.
+        let own = ["stderr: no module named x".to_owned()];
+        let why = spec("sh").why_not("x", &own, log);
+        assert!(
+            why.contains("is: no module") && !why.contains("PATH"),
+            "{why}"
+        );
+        let why = spec("/copy/run.sh").why_not("x", &launcher, log);
+        assert!(why.contains("`run.sh`") && !why.contains("PATH"), "{why}");
+    }
 }

@@ -2787,6 +2787,10 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         ru: "Плагин {plugin} не ответил перед вызовом инструмента, вызов продолжен: {reason}",
         tr: "{plugin} eklentisi bir araç çağrısından önce yanıt vermedi, çağrı devam etti: {reason}",
         de: "Plugin {plugin} hat vor einem Werkzeugaufruf nicht geantwortet, der Aufruf lief weiter: {reason}"),
+    msg!("plugins.sandbox.weaker",
+        en: "Plugin {plugin} runs with a weaker sandbox than when you allowed it: {reason}", ko: "플러그인 {plugin}: 허용할 때보다 약한 샌드박스에서 실행 중입니다. {reason}", zh: "插件 {plugin} 运行时的沙盒比您允许时更弱：{reason}", zh_hant: "外掛程式 {plugin} 執行時的沙箱比您允許時更弱：{reason}", ja: "プラグイン {plugin} は、許可したときより弱いサンドボックスで動作しています: {reason}", es: "El plugin {plugin} se ejecuta con un aislamiento más débil que cuando lo permitió: {reason}", fr: "Le plugin {plugin} s'exécute dans un bac à sable plus faible que lorsque vous l'avez autorisé : {reason}", pt: "O plugin {plugin} é executado com um isolamento mais fraco do que quando você o permitiu: {reason}", ru: "Плагин {plugin} работает в более слабой песочнице, чем когда вы его разрешили: {reason}", tr: "{plugin} eklentisi, izin verdiğiniz zamankinden daha zayıf bir korumalı alanda çalışıyor: {reason}", de: "Plugin {plugin} läuft in einer schwächeren Sandbox als bei Ihrer Erlaubnis: {reason}"),
+    msg!("plugins.sandbox.weaker_title",
+        en: "Plugin {plugin}: weaker sandbox", ko: "플러그인 {plugin}: 약해진 샌드박스", zh: "插件 {plugin}：沙盒变弱", zh_hant: "外掛程式 {plugin}：沙箱變弱", ja: "プラグイン {plugin}: サンドボックスの弱化", es: "Plugin {plugin}: aislamiento más débil", fr: "Plugin {plugin} : bac à sable plus faible", pt: "Plugin {plugin}: isolamento mais fraco", ru: "Плагин {plugin}: более слабая песочница", tr: "{plugin} eklentisi: daha zayıf korumalı alan", de: "Plugin {plugin}: schwächere Sandbox"),
     msg!(
         "plugins.slash.busy",
         en: "A plugin asked to run a command while another question was open. It was not run.",

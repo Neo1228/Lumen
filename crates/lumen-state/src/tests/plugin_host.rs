@@ -463,6 +463,12 @@ done
     assert!(state.poll_left_gate_notices());
     let entry = &state.attention.inbox[0];
     assert!(entry.title.contains("Plugin other") && entry.body.ends_with("took [2J too long"));
+    // A weaker sandbox is another matter than a call that was not judged.
+    let left = r#"{"plugin":"other","cause":"weaker_sandbox","reason":"not limited"}"#;
+    assert!(fs::write(state.host.data_dir.join("plugin-notices.jsonl"), left).is_ok());
+    assert!(state.poll_left_gate_notices());
+    let entry = &state.attention.inbox[0];
+    assert!(entry.title.contains("weaker sandbox") && entry.body.ends_with("not limited"));
     // A record nobody can read refuses calls and says so.
     let record = ["plugin-consent.json", "plugin-consent.backup.json"]
         .map(|name| state.host.data_dir.join(name));

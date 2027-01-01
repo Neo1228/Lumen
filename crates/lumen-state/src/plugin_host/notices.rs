@@ -27,6 +27,7 @@ impl State {
             let fields: [(&str, &dyn std::fmt::Display); 2] =
                 [("plugin", &plugin), ("reason", &reason)];
             let (title, body) = match cause {
+                Cause::WeakerSandbox => ("plugins.sandbox.weaker_title", "plugins.sandbox.weaker"),
                 Cause::Record => ("plugins.gate.refused_title", "plugins.gate.refused"),
                 cause if cause.refuses() => ("plugins.gate.skipped_title", "plugins.gate.stopped"),
                 _ => ("plugins.gate.skipped_title", "plugins.gate.unanswered"),

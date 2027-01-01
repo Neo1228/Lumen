@@ -314,6 +314,12 @@ fn parse_hooks(value: Option<&Value>) -> Res<Vec<(String, Vec<String>)>> {
         if event.is_empty() {
             return Err("hooks: an event name is empty".into());
         }
+        if event == crate::hook_gate::PRE_TOOL_EVENT {
+            return Err(format!(
+                "{at}: only a plugin of format 2 (\"manifestVersion\": 2) can judge tool calls; \
+                 this one would never be asked"
+            ));
+        }
         if event.chars().count() > MAX_HOOK_EVENT_CHARS {
             return Err(format!(
                 "hooks: the event name \"{event}\" is longer than {MAX_HOOK_EVENT_CHARS} characters"
@@ -489,6 +495,18 @@ mod tests {
     use super::*;
     use crate::plugins::discover::discover;
     use crate::plugins::test_support::{test_dir, write_manifest};
+
+    #[test]
+    fn a_format_1_plugin_cannot_ask_to_judge_tool_calls() {
+        let manifest = |event: &str| {
+            let hooks = serde_json::json!({event: ["true"]});
+            let text = serde_json::json!({"name": "P", "version": "1", "hooks": hooks});
+            parse_manifest(&text.to_string()).map(|manifest| manifest.hooks.len())
+        };
+        assert_eq!(manifest("on_turn_complete"), Ok(1));
+        let refused = manifest("on_pre_tool_use").err().unwrap_or_default();
+        assert!(refused.contains("format 2"), "{refused}");
+    }
 
     #[test]
     fn permission_violation_rejected() {

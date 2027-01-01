@@ -12,7 +12,8 @@ use super::plugin_tests::{Fixture, admit, manifest, refusal};
 use super::{Cause, Verdict, take_left, take_unanswered};
 use crate::plugins::v2::consent;
 use crate::plugins::v2::contrib::OnError;
-use crate::plugins::v2::runtime::TEST_SPEC;
+use crate::plugins::v2::runtime::{TEST_LEVEL, TEST_SPEC};
+use crate::plugins::v2::sandbox::detect;
 use crate::plugins::{PluginKey, discover, named, set_enabled};
 use crate::tool_pipeline::{GateSet, Pipeline, ToolCall};
 
@@ -371,7 +372,7 @@ fn a_plugin_that_says_too_much_goes_on_judging() {
     let program = REFUSE_ONCE.replace(
         "*'\"method\":\"hook\"'*) ",
         r#"*'"command":"huge"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"' "$id"; head -c 1500000 /dev/zero | tr '\0' x; echo '"}}' ;;
-*'"command":"log"'*) printf '\377\n' >&2; yes 0123456789012345678901234567890123456789 | head -c 9000000 >&2; echo end >&2 || exit 1; printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"pid %s"}}\n' "$id" "$$" ;;
+*'"command":"log"'*) printf '\377\n' >&2; yes $(head -c 2000 /dev/zero | tr '\0' y) | head -c 9000000 >&2; echo end >&2 || exit 1; printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"pid %s"}}\n' "$id" "$$" ;;
 *'"method":"hook"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"pid %s"}}\n' "$id" "$$"; continue; "#,
     );
     for on_error in ["pass", "deny"] {
@@ -389,6 +390,107 @@ fn a_plugin_that_says_too_much_goes_on_judging() {
             assert_eq!(ask(command), first, "{command}: the same process");
         }
     }
+}
+
+/// The refusal of a plugin that did not get as far as `initialize` says what was started, what it
+/// complained about and where to read more.
+#[test]
+fn a_plugin_that_does_not_start_says_why() {
+    let (fixture, dir) = made_of("pass", REFUSE_ONCE, &[]);
+    let broken = "#!/bin/sh\necho first >&2\necho 'no module named rules' >&2\nexit 1\n";
+    write_program(&dir.join("judge.sh"), broken);
+    let fixture = fixture.trust();
+    let reason = refusal(fixture.admit("ls"));
+    let log = crate::plugins::v2::process::log_path(&fixture.data, "judge");
+    for part in [
+        "started as `judge.sh`",
+        "error output is: no module named rules",
+        &*log.to_string_lossy(),
+    ] {
+        assert!(reason.contains(part), "{part}: {reason}");
+    }
+    assert!(log.is_file());
+    let _ = take_unanswered();
+}
+
+/// An agent can use up what the host allows a plugin. An answer that is none is then not the
+/// plugin's own fault.
+#[test]
+fn a_failed_host_call_makes_a_bad_answer_refuse() {
+    let call = |times: u32, method: &str| {
+        format!(
+            r#"n=0; while [ $n -lt {times} ]; do n=$((n+1)); printf '{{"jsonrpc":"2.0","id":"h%s","method":"{method}"}}\n' "$n"; read -r got; done; printf '{{"jsonrpc":"2.0","id":%s,"error":{{"code":1,"message":"x"}}}}\n' "$id"; continue"#
+        )
+    };
+    for (then, cause) in [
+        (call(3, "host.info"), Cause::BadAnswer),
+        (call(401, "host.info"), Cause::HostCall),
+        (call(1, "storage.get"), Cause::HostCall),
+    ] {
+        let (fixture, _) = made_of("pass", &ends_with(&then), &[]);
+        let verdict = fixture.admit("ls");
+        let refused = matches!(verdict, Verdict::Deny(_));
+        assert_eq!(refused, cause == Cause::HostCall, "{then}: {verdict:?}");
+        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        assert_eq!(causes, [cause], "{then}");
+    }
+}
+
+/// A message that cannot be read ends the question at once, and the plugin is asked again. Words
+/// of its own on stdout are no message.
+#[test]
+fn a_message_that_is_no_json_refuses_at_once() {
+    let program = REFUSE_ONCE.replace(
+        "*'\"method\":\"hook\"'*) ",
+        r#"*'"command":"cut"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"\\ud83d"}}\n' "$id" ;;
+*'"method":"hook"'*) echo 'judging {"a": now'; printf '{"jsonrpc":"2.0","id":%s,"result":{"decision":"refuse","reason":"pid %s"}}\n' "$id" "$$"; continue; "#,
+    );
+    for on_error in ["pass", "deny"] {
+        let (fixture, _) = made_of(on_error, &program, &[]);
+        let pipeline = pipeline(fixture.gates(Duration::from_secs(60)));
+        let first = refusal(admit(&pipeline, &fixture.work, "ls"));
+        assert!(first.contains("pid "), "{first}");
+        let began = Instant::now();
+        let cut = refusal(admit(&pipeline, &fixture.work, "cut"));
+        assert!(cut.contains("not valid JSON"), "{cut}");
+        assert!(began.elapsed() < Duration::from_secs(30));
+        assert_eq!(refusal(admit(&pipeline, &fixture.work, "ls")), first);
+        let causes: Vec<Cause> = take_unanswered().iter().map(|note| note.cause).collect();
+        let told = on_error == "pass";
+        assert_eq!(causes, if told { vec![Cause::Garbled] } else { vec![] });
+    }
+}
+
+/// The person allowed the plugin with the sandbox of that day.
+#[test]
+fn a_weaker_sandbox_than_allowed_is_told() {
+    let (fixture, _) = scripted("deny");
+    let allowed = detect().level;
+    let record = fixture.data.join(consent::FILE);
+    let text = fs::read_to_string(&record).unwrap_or_default();
+    assert!(
+        text.contains(&format!("\"sandbox\": \"{allowed}\"")),
+        "{text}"
+    );
+    for (then, now, told) in [
+        ("full", "full", false),
+        ("full", "partial", true),
+        ("partial", "none", true),
+        ("none", "full", false),
+    ] {
+        let text = text.replace(
+            &format!("\"sandbox\": \"{allowed}\""),
+            &format!("\"sandbox\": \"{then}\""),
+        );
+        assert!(fs::write(&record, text).is_ok());
+        TEST_LEVEL.set(Some(now));
+        let reason = refusal(fixture.admit("ls"));
+        assert!(reason.contains("run from "), "it judges: {reason}");
+        let notes = take_unanswered();
+        assert_eq!(notes.len(), usize::from(told), "{then} {now}: {notes:?}");
+        assert!(notes.iter().all(|note| note.cause == Cause::WeakerSandbox));
+    }
+    TEST_LEVEL.set(None);
 }
 
 /// Lumen ends a plugin that stopped reading, and says so instead of blaming a signal.

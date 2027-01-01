@@ -6,8 +6,15 @@ use std::process::ExitStatus;
 
 use serde_json::Value;
 
-/// What a plugin answered in time; the error is the one it answered with.
-pub(crate) type Answered = Result<Value, String>;
+/// What a plugin answered in time.
+#[derive(Debug)]
+pub(crate) struct Answered {
+    /// The error is the one it answered with.
+    pub(crate) value: Result<Value, String>,
+    /// A host call failed meanwhile. An agent can use up the limits of the host API, so an answer
+    /// that is none may be no fault of the plugin.
+    pub(crate) host_failed: bool,
+}
 
 /// Why a question got no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +33,8 @@ pub(crate) enum Fault {
     NoProgram,
     /// It sent more than fits into a message.
     TooLarge,
+    /// It sent a message that is not valid JSON.
+    Garbled,
     /// Anything else.
     Unknown,
 }
@@ -41,6 +50,8 @@ pub(super) enum Silence {
     Gone,
     /// It sent more than fits into a message, so nobody can tell what it answered.
     TooLarge,
+    /// It sent a message that is not valid JSON, which may have been the answer.
+    Garbled,
 }
 
 /// How the process of a plugin came to its end.
@@ -72,6 +83,7 @@ impl Fault {
     pub(super) fn of(silence: Silence, end: End) -> Self {
         match (silence, end) {
             (Silence::TooLarge, _) => Self::TooLarge,
+            (Silence::Garbled, _) => Self::Garbled,
             (Silence::Timeout, _) | (_, End::Host) => Self::Late,
             (Silence::Gone, End::Itself) => Self::Exited,
             (_, End::Signal) => Self::Ended,

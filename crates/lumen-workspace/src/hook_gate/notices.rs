@@ -45,6 +45,12 @@ pub enum Cause {
     /// The record of what the user allowed is damaged. Every call is refused, and no plugin is
     /// named.
     Record,
+    /// It sent a message that is not valid JSON.
+    Garbled,
+    /// Its answer was none after a host call of it had failed.
+    HostCall,
+    /// It did judge: the system confines it less than when the user allowed it.
+    WeakerSandbox,
     /// Anything else, also what a newer Lumen calls by another name.
     #[serde(other)]
     Unclear,
@@ -75,6 +81,7 @@ impl std::fmt::Display for Unanswered {
             reason,
         } = self;
         match cause {
+            Cause::WeakerSandbox => write!(f, "plugin {plugin} has a weaker sandbox: {reason}"),
             Cause::Record => write!(f, "tool calls are refused: {reason}"),
             cause if cause.refuses() => write!(
                 f,
@@ -130,6 +137,20 @@ pub(crate) fn note(data_dir: &Path, unanswered: Unanswered) {
         notes.push_back(unanswered);
     }
     lumen_core::jobs::notify_completion();
+}
+
+/// Tell that plugin `id` runs less confined than when the user allowed it.
+pub(crate) fn note_weaker_sandbox(data_dir: &Path, id: &str, reason: String) {
+    let plugin = id.to_owned();
+    let cause = Cause::WeakerSandbox;
+    note(
+        data_dir,
+        Unanswered {
+            plugin,
+            cause,
+            reason,
+        },
+    );
 }
 
 fn read(path: &Path) -> Vec<Unanswered> {

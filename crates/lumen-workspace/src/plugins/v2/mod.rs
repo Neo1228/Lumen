@@ -37,6 +37,7 @@ pub mod sandbox;
 pub mod schema;
 pub mod semver;
 pub mod standalone;
+mod starter;
 pub mod store;
 mod toml_json;
 pub mod ui_tree;

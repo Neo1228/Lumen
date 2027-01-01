@@ -295,6 +295,7 @@ fn load_plugin(ctx: &LoadCtx<'_>, manifest_path: &Path) -> Result<Plugin, String
             format,
             consent,
             programs: content.programs,
+            sandbox: record.and_then(|record| record.sandbox.clone()),
             provenance: ctx.locks.get(ctx.id).cloned(),
         };
         return Ok(v2::registry::into_plugin(
