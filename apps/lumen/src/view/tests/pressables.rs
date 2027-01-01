@@ -51,7 +51,7 @@ fn rules(hit: &HitTarget) -> Vec<&'static str> {
 
 fn sweep(name: &str, out: &mut Vec<(String, String)>) {
     let dir = temp_dir("pressables");
-    let mut state = State::new_with_data_dir(dir.join("data"));
+    let mut state = State::unsaved(|| State::new_with_data_dir(dir.join("data")));
     if name == "skills" || name == "artifacts" {
         state.set_workspace(&dir);
     }

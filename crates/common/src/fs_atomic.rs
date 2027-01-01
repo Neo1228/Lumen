@@ -138,6 +138,17 @@ pub fn skip_flush_for_tests() {
     SKIP_FLUSH.store(true, Ordering::Relaxed);
 }
 
+#[cfg(any(test, feature = "test-support"))]
+static WRITTEN: AtomicU64 = AtomicU64::new(0);
+
+/// Test builds only: how many files this process has replaced through this module so far, for
+/// tests that hold a piece of work to a number of writes.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub fn files_written_for_tests() -> u64 {
+    WRITTEN.load(Ordering::Relaxed)
+}
+
 /// Always `false` in a shipped build, which contains no way to change it.
 fn flush_skipped() -> bool {
     #[cfg(any(test, feature = "test-support"))]
@@ -242,6 +253,10 @@ fn write_steps(
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
+    }
+    #[cfg(any(test, feature = "test-support"))]
+    if result.is_ok() {
+        WRITTEN.fetch_add(1, Ordering::Relaxed);
     }
     result
 }

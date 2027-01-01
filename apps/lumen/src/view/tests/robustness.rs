@@ -194,7 +194,7 @@ fn report(label: &str, findings: &[String]) {
 pub(super) fn dimensions_sweep(names: &[&str]) {
     for name in names {
         let dir = temp_dir("robust-dims");
-        let mut state = State::new_with_data_dir(dir.join("data"));
+        let mut state = State::unsaved(|| State::new_with_data_dir(dir.join("data")));
         if matches!(*name, "skills" | "artifacts" | "quick" | "jump") {
             state.set_workspace(&dir);
         }

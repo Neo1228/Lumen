@@ -38,6 +38,24 @@ impl Drop for JobsEnd {
     }
 }
 
+impl State {
+    /// The state `build` makes, with its session store, its share of the phone snapshot and its
+    /// draft kept in memory: none of them is written, now or when it goes. For a state that is
+    /// only drawn. Whatever reads a state's files back (persistence, restart, recovery, a second
+    /// window, a phone) needs a state that saves.
+    pub fn unsaved(build: impl FnOnce() -> Self) -> Self {
+        struct Building;
+        impl Drop for Building {
+            fn drop(&mut self) {
+                crate::persist::BUILDS_UNSAVED.set(false);
+            }
+        }
+        crate::persist::BUILDS_UNSAVED.set(true);
+        let _building = Building;
+        build()
+    }
+}
+
 /// Direct access to presentation fields the app only changes through input handlers. View tests
 /// set a precise state with it; it exists only with the `test-support` feature.
 #[derive(Debug)]

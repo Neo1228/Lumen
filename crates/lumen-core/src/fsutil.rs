@@ -3,8 +3,8 @@
 use std::path::Path;
 
 pub use lumen_common::fs_atomic::{
-    Step, hold, release, write_atomic, write_atomic_steps, write_private, write_private_with,
-    write_private_with_parents,
+    Step, hold, release, sync_file, write_atomic, write_atomic_steps, write_private,
+    write_private_with, write_private_with_parents,
 };
 pub use lumen_common::proc::is_executable;
 use std::time::{Duration, Instant, SystemTime};
