@@ -22,6 +22,7 @@ mod mermaid;
 mod notebook;
 mod opening;
 mod pdf;
+pub(crate) mod source;
 pub(crate) mod svg;
 
 pub use media::MediaSnapshot;
@@ -60,6 +61,10 @@ pub(crate) enum Request {
         width: u32,
         height: u32,
     },
+    /// The text of the SVG file `path`, see [`source`].
+    SvgText {
+        path: String,
+    },
 }
 
 /// What a finished request produced.
@@ -91,19 +96,13 @@ pub(crate) enum Outcome {
         size: (u32, u32),
         raster: Result<lumen_documents::Bitmap, lumen_documents::Error>,
     },
+    SvgText {
+        path: String,
+        read: crate::files::OpenResult,
+    },
 }
 
 impl Outcome {
-    /// Whether there is something new to paint.
-    fn is_picture(&self) -> bool {
-        match self {
-            Self::PdfPage { result, .. } => result.is_ok(),
-            Self::Svg { document, .. } => document.is_ok(),
-            Self::SvgRaster { raster, .. } => raster.is_ok(),
-            Self::PdfInfo { .. } | Self::Media { .. } | Self::Mermaid { .. } => false,
-        }
-    }
-
     /// Why a document was not drawn, when this is about one.
     fn document_error(&self) -> Option<lumen_documents::Error> {
         match self {
@@ -111,7 +110,7 @@ impl Outcome {
             Self::PdfPage { result, .. } => result.as_ref().err().copied(),
             Self::Svg { document, .. } => document.as_ref().err().copied(),
             Self::SvgRaster { raster, .. } => raster.as_ref().err().copied(),
-            Self::Media { .. } | Self::Mermaid { .. } => None,
+            Self::Media { .. } | Self::Mermaid { .. } | Self::SvgText { .. } => None,
         }
     }
 }
@@ -141,7 +140,7 @@ struct Settling {
 
 /// Bytes of decoded pictures of documents that the app holds: all pages, thumbnails and drawings
 /// of this process together. The view shows these pixels and keeps none of its own.
-pub(crate) const MAX_PICTURE_BYTES: usize = 192 * 1024 * 1024;
+pub(crate) const MAX_PICTURE_BYTES: usize = 160 * 1024 * 1024;
 
 impl Drop for Decode {
     fn drop(&mut self) {
@@ -315,7 +314,8 @@ impl State {
                 }
                 JobPoll::Lost => changed = true,
                 JobPoll::Done(outcome) => {
-                    if outcome.is_picture()
+                    // Only what the viewer took can be painted.
+                    if self.apply_ext_outcome(outcome)
                         && let Some(mark) = &running.decode.mark
                     {
                         self.code.tools.ext.settling = Some(Settling {
@@ -323,7 +323,6 @@ impl State {
                             taken: Cell::new(false),
                         });
                     }
-                    self.apply_ext_outcome(outcome);
                     changed = true;
                 }
             }
@@ -349,6 +348,7 @@ impl State {
             Request::Media { key, .. } => self.code.tools.ext.media.has(key),
             Request::Mermaid { source } => self.code.tools.ext.mermaid.known(source),
             Request::Svg { key, .. } => self.code.tools.ext.svg.has_document(key),
+            Request::SvgText { .. } => !self.source_is_missing(),
             Request::SvgRaster { key, width, height } => {
                 self.code.tools.ext.svg.has_raster(key, (*width, *height))
             }
@@ -372,6 +372,10 @@ impl State {
             Request::SvgRaster { key, width, height } => {
                 ext.svg.is_asked(key) && ext.svg.is_asked_size((*width, *height))
             }
+            Request::SvgText { path } => {
+                let viewer = self.preview.viewer.as_ref();
+                viewer.is_some_and(|viewer| viewer.path == *path)
+            }
             Request::Media { .. } | Request::Mermaid { .. } => true,
         }
     }
@@ -380,9 +384,11 @@ impl State {
     fn decode_of(&self, request: &Request) -> Decode {
         let document = match request {
             Request::PdfInfo { path, .. } | Request::Svg { path, .. } => path.clone(),
-            Request::PdfPage { key, .. } => self.ws.cwd.join(key),
+            Request::PdfPage { .. } => self.ws.cwd.join(self.code.tools.ext.pdf.path()),
             Request::SvgRaster { .. } => self.code.tools.ext.svg.path(),
-            Request::Media { .. } | Request::Mermaid { .. } => return Decode::default(),
+            Request::Media { .. } | Request::Mermaid { .. } | Request::SvgText { .. } => {
+                return Decode::default();
+            }
         };
         let held = self.code.tools.ext.settling.as_ref().map(|s| &s.mark);
         let mark = match held.filter(|mark| mark.is_for(&self.host.data_dir, &document)) {
@@ -410,7 +416,15 @@ impl State {
     /// `None` when what `request` is about is gone.
     fn spawn_ext_request(&mut self, request: Request, cancel: Cancel) -> Option<Job<Outcome>> {
         let ext = &mut self.code.tools.ext;
+        if let Request::SvgText { path } = request {
+            let root = lumen_common::paths::canonicalize(&self.ws.cwd).ok()?;
+            return Some(Job::spawn(lumen_i18n::inherit(move || Outcome::SvgText {
+                read: crate::files::read_file_job(root.clone(), root.join(&path), path.clone(), 0),
+                path,
+            })));
+        }
         Some(match request {
+            Request::SvgText { .. } => return None,
             Request::PdfInfo { path, key } => {
                 Job::spawn(lumen_i18n::inherit(move || Outcome::PdfInfo {
                     info: pdf::open(&path, &cancel),
@@ -462,46 +476,63 @@ impl State {
         })
     }
 
-    pub(crate) fn apply_ext_outcome(&mut self, outcome: Outcome) {
+    /// `true` when the viewer has a new picture of a document.
+    pub(crate) fn apply_ext_outcome(&mut self, outcome: Outcome) -> bool {
         match outcome.document_error() {
             // Given up because it is not wanted; if it is again, it is asked for again.
-            Some(lumen_documents::Error::Cancelled) => return,
+            Some(lumen_documents::Error::Cancelled) => return false,
             Some(error) if error.is_passing() => {
                 self.code.tools.ext.retry_at = Some(Instant::now() + RETRY_AFTER);
             }
             _ => {}
         }
+        let ext = &mut self.code.tools.ext;
         match outcome {
-            Outcome::PdfInfo { key, info } => self.code.tools.ext.pdf.set_info(&key, info),
             Outcome::PdfPage {
                 key,
                 page,
                 size,
                 result,
-            } => {
-                self.code.tools.ext.pdf.set_page(&key, page, size, result);
+            } => return ext.pdf.set_page(&key, page, size, result),
+            Outcome::Svg { key, document } => return ext.svg.set_document(key, document),
+            Outcome::SvgRaster { key, size, raster } => {
+                return ext.svg.set_raster(&key, size, raster);
             }
+            Outcome::PdfInfo { key, info } => self.code.tools.ext.pdf.set_info(&key, info),
             Outcome::Media { key, info } => self.code.tools.ext.media.set(&key, info),
             Outcome::Mermaid { source, result } => self.code.tools.ext.mermaid.set(&source, result),
-            Outcome::Svg { key, document } => self.code.tools.ext.svg.set_document(key, document),
-            Outcome::SvgRaster { key, size, raster } => {
-                self.code.tools.ext.svg.set_raster(&key, size, raster);
-            }
+            Outcome::SvgText { path, read } => self.fill_missing_source(&path, read),
+        }
+        false
+    }
+
+    /// The mark of a picture goes when its document leaves the viewer: nothing paints it then.
+    fn drop_settled_elsewhere(&mut self) {
+        let Some(settling) = &self.code.tools.ext.settling else {
+            return;
+        };
+        let viewer = self.preview.viewer.as_ref();
+        let shown = viewer.map(|viewer| self.ws.cwd.join(&viewer.path));
+        if shown.is_none_or(|shown| !settling.mark.is_for(&self.host.data_dir, &shown)) {
+            self.code.tools.ext.settling = None;
         }
     }
 
     /// Reset per-document state when the open viewer file changed, and request the first
     /// round of data for the PDF or media file on screen.
     fn sync_viewer_ext(&mut self) -> bool {
+        self.drop_settled_elsewhere();
+        self.want_missing_source();
         let pdf_key = self.viewer_pdf_key();
         let media_key = self.viewer_media_key();
         let mut changed = false;
-        changed |= self
-            .code
-            .tools
-            .ext
-            .pdf
-            .sync(pdf_key.as_ref().map(|(key, _)| key.as_str()));
+        let pdf = &mut self.code.tools.ext.pdf;
+        if pdf.sync(pdf_key.as_ref().map(|(path, _)| path.as_str())) {
+            changed = true;
+            if let Some(stamp) = pdf_key.as_ref().and_then(|(_, full)| pdf::stamp_of(full)) {
+                pdf.restamp(stamp);
+            }
+        }
         changed |= self
             .code
             .tools
@@ -509,9 +540,10 @@ impl State {
             .media
             .sync(media_key.as_ref().map(|(key, _)| key.as_str()));
         self.drop_svg_off_screen();
-        if let Some((key, path)) = pdf_key
-            && !self.document_is_held(&key)
+        if let Some((shown, path)) = pdf_key
+            && !self.document_is_held(&shown)
         {
+            let key = self.code.tools.ext.pdf.key().to_owned();
             self.code.tools.ext.want(Request::PdfInfo { path, key });
         }
         if let Some((key, path)) = media_key {

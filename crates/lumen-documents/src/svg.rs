@@ -177,19 +177,8 @@ fn paint(tree: &Tree, width: u32, height: u32) -> Result<Bitmap, Error> {
     Ok(Bitmap {
         width,
         height,
-        rgba: straight(&pixmap),
+        rgba: pixmap.take(),
     })
-}
-
-fn straight(pixmap: &tiny_skia::Pixmap) -> Vec<u8> {
-    pixmap
-        .pixels()
-        .iter()
-        .flat_map(|pixel| {
-            let color = pixel.demultiply();
-            [color.red(), color.green(), color.blue(), color.alpha()]
-        })
-        .collect()
 }
 
 /// Whether the root element of `text` chooses a colour of its own, or why it is not drawn.

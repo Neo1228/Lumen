@@ -181,7 +181,8 @@ fn a_document_is_marked_from_its_decode_until_a_frame_has_shown_it() {
 
     assert!(state.pdf_page(1, state.pdf_size()).is_none(), "asked for");
     wait_for(&mut state, |s| {
-        s.code.tools.ext.pdf.has_page("doc.pdf", 1, s.pdf_size())
+        let pdf = &s.code.tools.ext.pdf;
+        pdf.has_page(pdf.key(), 1, s.pdf_size())
     });
     for _ in 0..3 {
         state.poll_viewer_ext();
@@ -212,6 +213,53 @@ fn a_document_is_marked_from_its_decode_until_a_frame_has_shown_it() {
     assert!(!mark.exists());
 }
 
+/// A page that arrives just as the person turns to another file is never painted.
+#[test]
+fn a_picture_that_nobody_shows_leaves_no_mark() {
+    let (mut state, dir) = open_pdf("pdf-unshown", &make_pdf(1));
+    fs::write(dir.join("workspace").join("b.txt"), "b").expect("text");
+    let mark = mark_of(&state, "doc.pdf");
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(1))
+    });
+    let page = |state: &State| {
+        let (key, size) = (state.code.tools.ext.pdf.key().to_owned(), state.pdf_size());
+        crate::viewer_ext::Outcome::PdfPage {
+            key,
+            page: 1,
+            size,
+            result: Ok(crate::PdfPage {
+                bitmap: std::sync::Arc::new(crate::DocumentBitmap {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![0; 4],
+                }),
+                dpi: 144,
+            }),
+        }
+    };
+    // It arrives for a document that is gone from the viewer.
+    let late = page(&state);
+    let viewer = state.preview.viewer.take();
+    state.poll_viewer_ext();
+    assert!(!state.apply_ext_outcome(late), "nobody takes it");
+    state.preview.viewer = viewer;
+
+    // It was taken, and the person leaves before a frame had it.
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(1))
+    });
+    assert!(state.pdf_page(1, state.pdf_size()).is_none(), "asked for");
+    wait_for(&mut state, |s| !s.viewer_ext_pending());
+    assert!(mark.exists(), "drawn and not painted");
+    state.open_file("b.txt");
+    wait_for(&mut state, |s| {
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == "b.txt")
+    });
+    state.poll_viewer_ext();
+    assert!(!mark.exists());
+}
+
 #[test]
 fn only_the_last_of_several_zoom_steps_is_drawn() {
     let (mut state, _dir) = open_pdf("pdf-zoom-steps", &make_pdf(3));
@@ -232,7 +280,8 @@ fn only_the_last_of_several_zoom_steps_is_drawn() {
     wait_for(&mut state, |s| s.pdf_page(1, last).is_some());
     wait_for(&mut state, |s| !s.viewer_ext_pending());
     for size in sizes {
-        let drawn = state.code.tools.ext.pdf.has_page("doc.pdf", 1, size);
+        let pdf = &state.code.tools.ext.pdf;
+        let drawn = pdf.has_page(pdf.key(), 1, size);
         assert!(!drawn, "{size:?} was no longer on screen");
     }
 }
@@ -247,7 +296,7 @@ fn a_helper_that_did_not_start_is_tried_again() {
     let size = state.pdf_size();
     let fail = |state: &mut State, error| {
         state.apply_ext_outcome(crate::viewer_ext::Outcome::PdfPage {
-            key: "doc.pdf".to_owned(),
+            key: state.code.tools.ext.pdf.key().to_owned(),
             page: 1,
             size,
             result: Err(error),

@@ -53,6 +53,10 @@ impl Faces {
         self.ids.get(usize::try_from(number).ok()?).copied()
     }
 
+    fn lend<T>(&self, number: u64, send: impl FnOnce(&[u8], u32) -> T) -> Option<T> {
+        self.db.with_face_data(self.id(number)?, send)
+    }
+
     fn covers(&self, id: ID, c: char) -> bool {
         self.db
             .with_face_data(id, |data, index| {
@@ -98,7 +102,13 @@ pub(crate) fn find(ask: &Ask) -> Option<u64> {
     }
 }
 
-/// The bytes of the face `number` and its place in its file, here in the app.
+/// Hand the bytes of the face `number` and its place in its file to `send`, here in the app. A
+/// font in a file is mapped and not copied: one can have 200 MB.
+pub(crate) fn lend<T>(number: u64, send: impl FnOnce(&[u8], u32) -> T) -> Option<T> {
+    faces().lend(number, send)
+}
+
+/// The bytes of the face `number` and its place in its file, for a decode without a helper.
 pub(crate) fn read(number: u64) -> Option<(Data, u32)> {
     let faces = faces();
     let face = faces.db.face(faces.id(number)?)?;
@@ -221,5 +231,66 @@ impl FontResolver for LumenFonts {
     fn load(&self, key: FontKey) -> Option<FontData> {
         let (data, index) = load(key.0)?;
         Some(FontData { data, index })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Seek, SeekFrom, Write};
+
+    use super::*;
+
+    /// Takes the first bytes, then changes the end of the file they come from.
+    struct ChangesTheFile {
+        file: std::fs::File,
+        taken: Vec<u8>,
+    }
+
+    impl Write for ChangesTheFile {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let now = bytes.len().min(4096);
+            self.taken
+                .extend_from_slice(bytes.get(..now).unwrap_or_default());
+            self.file.seek(SeekFrom::End(-1))?;
+            self.file.write_all(b"!")?;
+            Ok(now)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A copy made beforehand would not have the change.
+    #[test]
+    fn a_font_in_a_file_goes_to_the_pipe_without_a_copy() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-fonts", "lend");
+        let path = dir.join("font.ttf");
+        let shipped = lumen_render::document_fonts();
+        let id = shipped.faces().next().expect("a face").id;
+        let mut bytes = shipped
+            .with_face_data(id, |data, _| data.to_vec())
+            .expect("bytes");
+        bytes.extend(vec![0; 64 * 1024]);
+        std::fs::write(&path, &bytes).expect("written");
+        let mut db = Database::new();
+        db.load_font_file(&path).expect("loaded");
+        let ids = db.faces().map(|face| face.id).collect();
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("file");
+        let mut pipe = ChangesTheFile {
+            file,
+            taken: Vec::new(),
+        };
+        Faces { db, ids }
+            .lend(0, |data, index| {
+                crate::wire::put_font(&mut pipe, Some((data, index)))
+            })
+            .expect("found")
+            .expect("sent");
+        assert!(pipe.taken.len() > bytes.len());
+        assert_eq!(pipe.taken.last(), Some(&b'!'));
     }
 }

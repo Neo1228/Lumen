@@ -144,9 +144,11 @@ pub(crate) fn draw(data: &Arc<Document>, page: u32, size: PageSize) -> Result<Re
         .ok_or(Error::Broken)?;
     let (width, height) = page.render_dimensions();
     let (scale, width_px, height_px) = fit(width, height, size)?;
+    // The library rounds down; a thumbnail is one pixel wide at least.
+    let at_least_one = |points: f32| scale.max(1.001 / points);
     let settings = hayro::PixmapSettings {
-        x_scale: scale,
-        y_scale: scale,
+        x_scale: at_least_one(width),
+        y_scale: at_least_one(height),
         bg_color: hayro::vello_cpu::color::palette::css::WHITE,
     };
     let interpreter = InterpreterSettings {
@@ -188,8 +190,9 @@ fn fit(width: f32, height: f32, size: PageSize) -> Result<(f32, u32, u32), Error
     let area = (MAX_PAGE_PIXELS / (width * height)).sqrt();
     let scale = wanted.min(side).min(area);
     let pixels = |points: f32| (points * scale).ceil().max(1.0) as u32;
-    // A page so narrow that a side rounds away is not a page.
-    if width * scale < 1.0 || height * scale < 1.0 {
+    // A page so narrow that a side rounds away is not a page. Its thumbnail is a line.
+    let thumbnail = size.dpi == u32::MAX;
+    if !thumbnail && (width * scale < 1.0 || height * scale < 1.0) {
         return Err(Error::TooLarge);
     }
     Ok((scale, pixels(width), pixels(height)))

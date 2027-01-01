@@ -85,7 +85,11 @@ impl SvgUi {
         document.as_ref().ok().cloned()
     }
 
-    pub(super) fn set_document(&mut self, key: String, loaded: Result<Loaded, Error>) {
+    /// `true` when there is a new drawing. What nobody asks for any more is not kept.
+    pub(super) fn set_document(&mut self, key: String, loaded: Result<Loaded, Error>) -> bool {
+        if !self.is_asked(&key) {
+            return false;
+        }
         let (document, raster) = match loaded {
             Ok((document, drawn)) => {
                 let size = (drawn.width, drawn.height);
@@ -97,6 +101,7 @@ impl SvgUi {
         self.document = Some(document);
         self.raster = raster;
         self.failed = None;
+        self.raster.is_some()
     }
 
     pub(super) fn set_raster(
@@ -104,14 +109,19 @@ impl SvgUi {
         key: &str,
         size: (u32, u32),
         raster: Result<Bitmap, Error>,
-    ) {
-        if self.key == key {
-            match raster {
-                Ok(drawn) => {
-                    self.raster = Some((size, Arc::new(drawn)));
-                    self.failed = None;
-                }
-                Err(error) => self.failed = Some((size, error)),
+    ) -> bool {
+        if self.key != key {
+            return false;
+        }
+        match raster {
+            Ok(drawn) => {
+                self.raster = Some((size, Arc::new(drawn)));
+                self.failed = None;
+                true
+            }
+            Err(error) => {
+                self.failed = Some((size, error));
+                false
             }
         }
     }

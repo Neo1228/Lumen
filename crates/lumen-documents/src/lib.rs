@@ -75,7 +75,7 @@ impl Error {
     }
 }
 
-/// Straight (not premultiplied) RGBA pixels.
+/// RGBA pixels, premultiplied: what the graphics card takes, so the app copies none of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bitmap {
     pub width: u32,

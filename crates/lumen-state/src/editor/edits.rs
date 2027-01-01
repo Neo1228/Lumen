@@ -202,7 +202,10 @@ impl State {
 
     /// Follow disk changes for a clean read-only viewer: the content is replaced in place.
     fn sync_viewer_disk(&mut self) -> bool {
-        if self.viewer_pdf_active() || self.viewer_media_active() {
+        if self.viewer_pdf_active() {
+            return self.sync_pdf_disk();
+        }
+        if self.viewer_media_active() {
             return false;
         }
         let Some(viewer) = self.preview.viewer.as_ref() else {
@@ -240,8 +243,21 @@ impl State {
         if result.error.is_some() {
             return false;
         }
+        self.replace_viewer_content(result);
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
+            "state.msg.arg0_changed_on_disk_reloaded",
+            &[(
+                "arg0",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
+            )],
+        ));
+        true
+    }
+
+    /// Put what was read again in the place of what the viewer shows of the same file.
+    pub(crate) fn replace_viewer_content(&mut self, result: crate::files::OpenResult) {
         let Some(viewer) = self.preview.viewer.as_mut() else {
-            return false;
+            return;
         };
         viewer.rev = viewer.rev.wrapping_add(1);
         viewer.is_binary = result.is_binary;
@@ -254,13 +270,6 @@ impl State {
         viewer.search.clear();
         viewer.search_matches.clear();
         viewer.search_index = 0;
-        self.status = StatusMessage::info(lumen_i18n::tr_args(
-            "state.msg.arg0_changed_on_disk_reloaded",
-            &[(
-                "arg0",
-                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
-            )],
-        ));
-        true
+        self.refresh_split_for_active();
     }
 }

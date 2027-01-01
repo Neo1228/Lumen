@@ -105,6 +105,20 @@ fn an_oversized_page_box_is_drawn_smaller_or_refused() {
 }
 
 #[test]
+fn the_thumbnail_of_a_long_narrow_page_is_a_line() {
+    for (media, size) in [("0 0 60 14400", (1, 200)), ("0 0 14400 60", (200, 1))] {
+        let document = opened(page(media, b"")).expect("opens");
+        let drawn = document.render(1, PageSize::longest(200), &Cancel::default());
+        let bitmap = drawn.expect("drawn").bitmap;
+        let sides = (bitmap.width, bitmap.height);
+        assert!(
+            sides == size || sides == (size.0.min(199), size.1.min(199)),
+            "{sides:?}"
+        );
+    }
+}
+
+#[test]
 fn deep_nesting_does_not_overflow() {
     let mut nested = b"<< /Type /Catalog /Pages 2 0 R /Deep ".to_vec();
     nested.extend("[".repeat(500_000).bytes());

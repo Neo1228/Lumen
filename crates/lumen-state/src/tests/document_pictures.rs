@@ -30,9 +30,34 @@ fn draw_strip(state: &mut State, visible: usize, pages: usize) {
     });
 }
 
-/// A few KB of file: 500 blank pages, each 5 m wide and high.
+/// What the app may hold of documents in all, as `docs/architecture/security.md` says.
+const MAX_HELD: u64 = 512 * 1024 * 1024;
+/// Set for the process that [`enormous_pages_stay_under_the_limit`] starts.
+const ALONE: &str = "LUMEN_TEST_ENORMOUS_PAGES";
+
+/// In a process of its own: the peak of one that ran other tests says nothing.
 #[test]
-fn a_strip_of_enormous_pages_stays_under_the_limit() {
+fn enormous_pages_stay_under_the_limit() {
+    let name = "tests::document_pictures::enormous_pages_stay_under_the_limit";
+    if lumen_common::proc::login_env::var_os(ALONE).is_some() {
+        show_enormous_pages();
+        return;
+    }
+    let exe = std::env::current_exe().expect("this program");
+    let output = lumen_common::proc::command(exe)
+        .args([name, "--exact", "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .expect("started");
+    let said = String::from_utf8_lossy(&output.stdout);
+    let failed = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{said}{failed}");
+    assert!(said.contains("1 passed"), "{said}");
+}
+
+/// A few KB of file: 500 blank pages, each 5 m wide and high. The whole strip is shown, then
+/// pages at the largest zoom, which together are far over the limit.
+fn show_enormous_pages() {
     let pages = 500;
     let (mut state, _dir) = opened("pdf-strip", &make_pdf_of(pages, 14_400), pages);
     let before = lumen_common::testutil::peak_memory();
@@ -47,8 +72,6 @@ fn a_strip_of_enormous_pages_stays_under_the_limit() {
         let thumb = state.pdf_thumb(first + 1).expect("drawn");
         assert!((199..=200).contains(&thumb.bitmap.width));
         assert!((199..=200).contains(&thumb.bitmap.height));
-        let held = state.code.tools.ext.pdf.picture_bytes();
-        assert!(held <= MAX_PICTURE_BYTES, "{held} bytes");
         // Seven rows at a time, as a wheel does.
         if !(0..7).any(|_| state.pdf_scroll_thumbs(-1.0)) {
             break;
@@ -58,8 +81,108 @@ fn a_strip_of_enormous_pages_stays_under_the_limit() {
         }
     }
     assert_eq!(state.pdf_first_thumb(), pages - 7, "the end of the strip");
+
+    for _ in 0..9 {
+        state.pdf_zoom_in();
+    }
+    let mut drawn = 0;
+    for page in 1..=12 {
+        state.pdf_goto(page);
+        wait_for(&mut state, |s| s.pdf_page(page, s.pdf_size()).is_some());
+        let shown = state.pdf_page(page, state.pdf_size()).expect("drawn");
+        drawn += shown.bitmap.rgba.len() as u64;
+        let held = state.code.tools.ext.pdf.picture_bytes();
+        assert!(held <= MAX_PICTURE_BYTES, "{held} bytes");
+    }
+    assert!(drawn > MAX_HELD, "{drawn} bytes do not reach the limit");
     let grown = lumen_common::testutil::peak_memory().saturating_sub(before);
-    assert!(grown < MAX_PICTURE_BYTES as u64, "grew by {grown} bytes");
+    assert!(grown < MAX_HELD, "grew by {grown} bytes");
+}
+
+/// LaTeX builds `doc.pdf` again while it is open.
+#[test]
+fn a_rebuilt_pdf_shows_its_new_pages_at_the_same_place() {
+    let (mut state, dir) = opened("pdf-rebuilt", &make_pdf(9), 9);
+    let path = dir.join("workspace").join("doc.pdf");
+    state.pdf_goto(6);
+    state.pdf_zoom_actual();
+    let size = state.pdf_size();
+    wait_for(&mut state, |s| s.pdf_page(6, size).is_some());
+    let old = state.pdf_page(6, size).expect("drawn").bitmap.width;
+
+    // Gone for a moment, then half written, then whole.
+    fs::remove_file(&path).expect("removed");
+    assert!(!state.sync_pdf_disk());
+    assert_eq!(state.viewer_pdf().expect("pdf").pages, Some(9));
+    fs::write(&path, "%PDF-1.7\nhalf").expect("half");
+    assert!(state.sync_pdf_disk());
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.error.is_some())
+    });
+    state.pdf_next();
+    fs::write(&path, make_pdf_of(7, 50)).expect("whole");
+    assert!(state.sync_pdf_disk());
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(7))
+    });
+    let shown = state.viewer_pdf().expect("pdf");
+    assert_eq!((shown.page, shown.zoom), (6, crate::PdfZoom::Percent(100)));
+    let stands_in = state.pdf_page_any(6).expect("no blank page meanwhile");
+    assert_eq!(stands_in.bitmap.width, old);
+    wait_for(&mut state, |s| s.pdf_page(6, size).is_some());
+    let new = state.pdf_page(6, size).expect("drawn").bitmap.width;
+    assert_eq!(new, old / 2);
+    assert!(!state.sync_pdf_disk(), "nothing changed since");
+
+    // And without being asked, as the viewer follows other files.
+    fs::write(&path, make_pdf(8)).expect("again");
+    let started = std::time::Instant::now();
+    while state.viewer_pdf().expect("pdf").pages != Some(8) {
+        assert!(started.elapsed() < lumen_common::testutil::CEILING);
+        state.code.tools.disk_checked = None;
+        state.poll_editor_disk();
+        state.poll_viewer_ext();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The text of an SVG file counts in the limit: of those not on screen little is kept.
+#[test]
+fn the_text_of_svg_files_out_of_sight_is_forgotten_and_read_again() {
+    let (mut state, dir) = fresh_state("svg-text");
+    let work = dir.join("workspace");
+    // Under 2 MB each, and 36 MB as lines.
+    let many = SVG.replace("<rect", &format!("{}<rect", "\n".repeat(1_500_000)));
+    fs::write(work.join("a.svg"), &many).expect("a");
+    fs::write(work.join("small.svg"), SVG).expect("small");
+    let lines = many.lines().count();
+    let open = |state: &mut State, path: &str| {
+        state.open_file(path);
+        wait_for(state, |s| {
+            s.preview.viewer.as_ref().is_some_and(|v| v.path == path)
+        });
+    };
+    let peek = |state: &State, path: &str| {
+        let view = state.editor_peek(path).expect("stashed");
+        view.lines.len()
+    };
+    open(&mut state, "a.svg");
+    open(&mut state, "small.svg");
+    assert_eq!(peek(&state, "a.svg"), 0, "too much to keep");
+    open(&mut state, "a.svg");
+    assert_eq!(peek(&state, "small.svg"), SVG.lines().count(), "kept");
+    wait_for(&mut state, |s| {
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.lines.len() == lines)
+    });
+
+    // A file that is gone is not asked for for ever.
+    open(&mut state, "small.svg");
+    fs::remove_file(work.join("a.svg")).expect("removed");
+    open(&mut state, "a.svg");
+    wait_for(&mut state, |s| !s.viewer_ext_pending());
 }
 
 #[test]

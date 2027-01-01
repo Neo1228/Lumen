@@ -4,3 +4,6 @@ section: Changed
 - When Lumen closed while it was opening a document, the next start does not open that document by itself. The viewer says so and offers to open it anyway.
 - What Lumen holds of an open document has a limit in bytes. Thumbnails are drawn at the size of the strip, so a file with enormous pages does not fill the memory.
 - A zoom step that cannot be drawn says so under the picture that is still good.
+- A PDF that changes on disk shows its new pages, and the page and zoom stay.
+- A PDF is no longer read as text, and the text of SVG files that are not on screen is kept only up to 32 MB.
+- A long, narrow PDF page has a thumbnail.

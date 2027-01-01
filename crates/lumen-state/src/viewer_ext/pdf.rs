@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use lumen_documents::{Cancel, Error, MAX_PDF_BYTES, MAX_SIDE, PageSize, PdfDocument, PdfPage};
 
@@ -39,6 +40,9 @@ impl PdfSize {
     }
 }
 
+/// The slot of a drawing that answers no size: it is shown until there is another.
+const STAND_IN: PdfSize = PdfSize::Page(PageSize::longest(1));
+
 /// Width of the thumbnail strip beside the page (viewer layout).
 pub(crate) const PDF_THUMB_STRIP_W: f32 = 92.0;
 
@@ -52,9 +56,18 @@ pub enum PdfZoom {
     Percent(u16),
 }
 
+/// Size and modification time of a file.
+pub(super) type Stamp = (u64, Option<SystemTime>);
+
 #[derive(Default)]
 pub(crate) struct PdfUi {
+    /// The file on screen. Page and zoom belong to it, whatever is in it.
+    path: String,
+    stamp: Stamp,
+    /// Path and stamp: names what the file held when it was read.
     key: String,
+    /// The file changed and is being read again; until then the old pages stay on screen.
+    stale: bool,
     info: Option<Result<PdfDocument, Error>>,
     page: usize,
     zoom: PdfZoom,
@@ -90,10 +103,10 @@ type SeedPage = (Slot, Arc<PdfPage>);
 impl PdfUi {
     /// Keep the shown document's page and zoom for when it comes back.
     fn remember_current(&mut self) {
-        if self.key.is_empty() {
+        if self.path.is_empty() {
             return;
         }
-        let key = self.key.clone();
+        let key = self.path.clone();
         self.remembered.retain(|(known, _)| *known != key);
         self.remembered.push((key, (self.page, self.zoom)));
         if self.remembered.len() > REMEMBERED_DOCS {
@@ -101,18 +114,20 @@ impl PdfUi {
         }
     }
 
-    pub(crate) fn sync(&mut self, key: Option<&str>) -> bool {
-        match key {
-            Some(key) if key == self.key => false,
-            Some(key) => {
+    /// Turn to the document `path`. `true` when another one was shown.
+    pub(crate) fn sync(&mut self, path: Option<&str>) -> bool {
+        match path {
+            Some(path) if path == self.path => false,
+            Some(path) => {
                 self.remember_current();
                 let remembered = std::mem::take(&mut self.remembered);
                 let (page, zoom) = remembered
                     .iter()
-                    .find(|(known, _)| known == key)
+                    .find(|(known, _)| known == path)
                     .map_or((1, self.zoom), |(_, saved)| *saved);
                 *self = Self {
-                    key: key.to_owned(),
+                    path: path.to_owned(),
+                    key: path.to_owned(),
                     page: page.max(1),
                     thumbs: self.thumbs,
                     zoom,
@@ -121,10 +136,13 @@ impl PdfUi {
                 };
                 true
             }
-            None if self.key.is_empty() => false,
+            None if self.path.is_empty() => false,
             None => {
                 self.remember_current();
+                self.path.clear();
                 self.key.clear();
+                self.stamp = Stamp::default();
+                self.stale = false;
                 self.info = None;
                 self.pages.clear();
                 self.order.clear();
@@ -132,6 +150,47 @@ impl PdfUi {
                 true
             }
         }
+    }
+
+    /// The file is as `stamp` says. `true` when it was not before, so that it is read again.
+    pub(super) fn restamp(&mut self, stamp: Stamp) -> bool {
+        if self.stamp == stamp {
+            return false;
+        }
+        let modified = stamp
+            .1
+            .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map_or(0, |elapsed| elapsed.as_nanos());
+        self.key = format!("{}:{}:{modified}", self.path, stamp.0);
+        self.stamp = stamp;
+        self.stale = true;
+        true
+    }
+
+    /// Of the pages before a change, the one on screen stands in until it is drawn again.
+    fn keep_stand_in(&mut self) {
+        let page = self.page;
+        let shown = self
+            .pages
+            .iter()
+            .filter(|((of, size), _)| *of == page && *size != PdfSize::Thumb)
+            .max_by_key(|(_, drawn)| drawn.bitmap.rgba.len())
+            .map(|(_, drawn)| Arc::clone(drawn));
+        self.pages.clear();
+        self.order.clear();
+        self.failed.clear();
+        if let Some(shown) = shown {
+            self.pages.insert((page, STAND_IN), shown);
+            self.order.push((page, STAND_IN));
+        }
+    }
+
+    pub(crate) fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub(super) fn path(&self) -> &str {
+        &self.path
     }
 
     /// Scenes: a document with pages already drawn, or why it could not be opened.
@@ -143,6 +202,7 @@ impl PdfUi {
         thumbs: bool,
         pages: Vec<SeedPage>,
     ) {
+        self.path = key.to_owned();
         self.key = key.to_owned();
         self.info = Some(info);
         self.page = page;
@@ -159,7 +219,9 @@ impl PdfUi {
 
     /// The opened document for the worker, while it is still the one on screen.
     pub(super) fn document_of(&self, key: &str) -> Option<PdfDocument> {
-        self.document().filter(|_| self.key == key).cloned()
+        self.document()
+            .filter(|_| self.key == key && !self.stale)
+            .cloned()
     }
 
     pub(super) fn is_shown(&self, key: &str) -> bool {
@@ -194,8 +256,9 @@ impl PdfUi {
             let PdfSize::Page(asked) = size else {
                 return None;
             };
-            self.pages.iter().find_map(|((of, _), drawn)| {
+            self.pages.iter().find_map(|((of, held), drawn)| {
                 let same = *of == page
+                    && *held != STAND_IN
                     && drawn.dpi == asked.dpi
                     && drawn.bitmap.width <= asked.width
                     && drawn.bitmap.height <= asked.height;
@@ -212,7 +275,7 @@ impl PdfUi {
     }
 
     pub(crate) fn has_info(&self, key: &str) -> bool {
-        self.key == key && self.info.is_some()
+        self.key == key && self.info.is_some() && !self.stale
     }
 
     pub(crate) fn has_page(&self, key: &str, page: usize, size: PdfSize) -> bool {
@@ -222,23 +285,33 @@ impl PdfUi {
 
     pub(crate) fn set_info(&mut self, key: &str, info: Result<PdfDocument, Error>) {
         if self.key == key {
-            let pages = info.as_ref().map_or(1, |document| document.pages);
-            self.page = self.page.clamp(1, pages.max(1));
+            // One that cannot be read may be half written: its page is kept for the next try.
+            if let Ok(document) = &info {
+                self.page = self.page.clamp(1, document.pages.max(1));
+            }
+            if std::mem::take(&mut self.stale) {
+                self.keep_stand_in();
+            }
             self.info = Some(info);
         }
     }
 
+    /// `true` when there is a new drawing.
     pub(crate) fn set_page(
         &mut self,
         key: &str,
         page: usize,
         size: PdfSize,
         result: Result<PdfPage, Error>,
-    ) {
+    ) -> bool {
         if self.key != key {
-            return;
+            return false;
         }
         let slot = (page, size);
+        if size != PdfSize::Thumb && self.pages.remove(&(page, STAND_IN)).is_some() {
+            self.order.retain(|held| *held != (page, STAND_IN));
+        }
+        let drawn = result.is_ok();
         match result {
             Ok(drawn) => {
                 if self.pages.insert(slot, Arc::new(drawn)).is_none() {
@@ -250,6 +323,7 @@ impl PdfUi {
                 self.failed.insert(slot, err);
             }
         }
+        drawn
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -262,8 +336,7 @@ impl PdfUi {
         self.failed.insert((page, size), error);
         // Of another size, as after a zoom.
         if let Some(thumb) = self.pages.get(&(page, PdfSize::Thumb)).cloned() {
-            self.pages
-                .insert((page, PdfSize::Page(PageSize::longest(1))), thumb);
+            self.pages.insert((page, STAND_IN), thumb);
         }
     }
 
@@ -308,6 +381,12 @@ pub(crate) fn open(path: &Path, cancel: &Cancel) -> Result<PdfDocument, Error> {
     lumen_documents::load_pdf(data, cancel)
 }
 
+/// `None` when there is no such file.
+pub(super) fn stamp_of(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
 /// What the PDF viewer shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PdfSnapshot {
@@ -328,7 +407,22 @@ pub struct PdfSnapshot {
 }
 
 impl State {
-    /// Key and absolute path of the open PDF.
+    /// The open PDF changed on disk: read it again, and stay on the page. One that is gone for a
+    /// moment, as when a program builds it anew, stays as it was.
+    pub(crate) fn sync_pdf_disk(&mut self) -> bool {
+        let Some((_, full)) = self.viewer_pdf_key() else {
+            return false;
+        };
+        let Some(stamp) = stamp_of(&full) else {
+            return false;
+        };
+        if let Some(viewer) = self.preview.viewer.as_mut() {
+            viewer.size = stamp.0;
+        }
+        self.code.tools.ext.pdf.restamp(stamp)
+    }
+
+    /// Path of the open PDF, as the viewer has it and absolute.
     pub(crate) fn viewer_pdf_key(&self) -> Option<(String, PathBuf)> {
         let viewer = self.preview.viewer.as_ref()?;
         if viewer.image_png.is_some() {
@@ -348,9 +442,9 @@ impl State {
 
     /// The viewer's page state.
     pub fn viewer_pdf(&self) -> Option<PdfSnapshot> {
-        let (key, _) = self.viewer_pdf_key()?;
+        let (path, _) = self.viewer_pdf_key()?;
         let ui = &self.code.tools.ext.pdf;
-        let ready = ui.key == key;
+        let ready = ui.path == path;
         let document = ui.document().filter(|_| ready);
         let page = if ready { ui.page.max(1) } else { 1 };
         Some(PdfSnapshot {
@@ -377,19 +471,24 @@ impl State {
 
     /// `page` at `size` when drawn; otherwise queues the drawing and returns `None`.
     pub fn pdf_page(&self, page: usize, size: PdfSize) -> Option<Arc<PdfPage>> {
-        let (key, _) = self.viewer_pdf_key()?;
+        let (path, _) = self.viewer_pdf_key()?;
         let ui = &self.code.tools.ext.pdf;
-        if ui.key == key
+        if ui.path == path
             && let Some(drawn) = ui.find(page, size)
         {
             self.code.tools.ext.note_taken();
             return Some(Arc::clone(drawn));
         }
-        if ui.document().is_some() && !ui.failed.contains_key(&(page, size)) {
-            self.code
-                .tools
-                .ext
-                .want(Request::PdfPage { key, page, size });
+        if ui.path == path
+            && !ui.stale
+            && ui.document().is_some()
+            && !ui.failed.contains_key(&(page, size))
+        {
+            self.code.tools.ext.want(Request::PdfPage {
+                key: ui.key.clone(),
+                page,
+                size,
+            });
         }
         None
     }
@@ -458,6 +557,10 @@ impl State {
     pub fn pdf_goto(&mut self, page: usize) {
         let last = self.pdf_pages();
         let ui = &mut self.code.tools.ext.pdf;
+        // One that is half written has no pages to go to, and its page is kept.
+        if ui.document().is_none() {
+            return;
+        }
         let page = page.clamp(1, last);
         if ui.page != page {
             ui.page = page;

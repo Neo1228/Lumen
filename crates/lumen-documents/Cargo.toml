@@ -30,6 +30,8 @@ usvg.workspace = true
 test-support = ["lumen-common/test-support"]
 
 [dev-dependencies]
+# Fonts in files, as the app has them.
+fontdb = { workspace = true, features = ["fs", "memmap"] }
 flate2.workspace = true
 # Its own hooks, for the tests in `tests/`.
 lumen-documents = { path = ".", features = ["test-support"] }

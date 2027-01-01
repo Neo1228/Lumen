@@ -209,15 +209,20 @@ fn converse(
             wire::put_face(&mut input, fonts::find(&ask))?;
             continue;
         };
-        let font = fonts::read(face);
-        let font = font
-            .as_ref()
-            .map(|(data, index)| ((**data).as_ref(), *index));
-        font_bytes += font.map_or(0, |(bytes, _): (&[u8], u32)| bytes.len());
-        if font_bytes > MAX_FONT_BYTES {
+        let sent = fonts::lend(face, |bytes, index| {
+            font_bytes += bytes.len();
+            if font_bytes > MAX_FONT_BYTES {
+                return Ok(false);
+            }
+            wire::put_font(&mut input, Some((bytes, index))).map(|()| true)
+        });
+        let Some(sent) = sent else {
+            wire::put_font(&mut input, None)?;
+            continue;
+        };
+        if !sent? {
             return Ok(Err(Error::TooLarge));
         }
-        wire::put_font(&mut input, font)?;
     }
 }
 
