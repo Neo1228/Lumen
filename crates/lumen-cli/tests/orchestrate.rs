@@ -879,6 +879,55 @@ fn a_signal_ends_what_the_command_drives_and_leaves_the_run_for_a_resume() {
     }
 }
 
+/// A quit that takes its time is still ended by a second Ctrl+C.
+#[test]
+fn a_second_interrupt_ends_the_command_before_the_quit_is_through() {
+    use lumen_common::testutil::{is_pid_alive, wait_for};
+
+    let dir = TestDir::with_prefix("lumen-cli", "orch-second-signal");
+    let (data, work) = (dir.join("data"), dir.join("work"));
+    // Deaf to the request to leave: the quit has to wait out its grace before it kills it.
+    let agent = "trap '' TERM; echo $$ > pids; exec sleep 600";
+    let (_, run) = one_task_run(&data, &work, agent, None);
+    let mut command = lumen_common::proc::command(cli_bin())
+        .args(["orchestrate", "recover", "--drive", "--run", &run])
+        .arg("--data-dir")
+        .arg(&data)
+        .current_dir(&work)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("CLI");
+    wait_for("the agent", || noted_pids(&work).len() == 1);
+    let agent = noted_pids(&work)[0];
+    let interrupt = |pid: u32| {
+        let sent = lumen_common::proc::command("kill")
+            .args(["-INT", &pid.to_string()])
+            .status()
+            .expect("kill");
+        assert!(sent.success());
+    };
+
+    let asked = Instant::now();
+    interrupt(command.id());
+    let store = lumen_orchestration::Store::new(&data);
+    wait_for("the quit to be under way", || store.quit_marked(&run));
+    // Within a second of the first it would count as the same request.
+    std::thread::sleep(Duration::from_millis(1100));
+    interrupt(command.id());
+    let status = command.wait().expect("CLI");
+    let took = asked.elapsed();
+    // Still there: the command left at once instead of finishing its quit, which kills it.
+    let left_running = is_pid_alive(agent);
+    let _ = lumen_common::proc::command("kill")
+        .args(["-KILL", &agent.to_string()])
+        .status();
+    assert_eq!(status.code(), Some(130));
+    assert!(left_running, "the quit ran to its end: {took:?}");
+    assert!(took < lumen_orchestration::quit::QUIT_LIMIT, "{took:?}");
+}
+
 #[test]
 fn what_runs_is_changed_only_by_a_person() {
     let dir = TestDir::with_prefix("lumen-cli", "orch-settings");
