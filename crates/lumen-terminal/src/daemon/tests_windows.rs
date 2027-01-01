@@ -18,6 +18,7 @@ fn fast() -> ServerConfig {
         pipe_idle: Duration::from_secs(120),
         pipe_log_bytes: 1 << 20,
         protocol: super::proto::PROTO_VERSION,
+        write_timeout: Duration::from_secs(10),
     }
 }
 

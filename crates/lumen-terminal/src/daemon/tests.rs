@@ -1,16 +1,19 @@
 //! Real daemon over a real socket: attach, detach, reattach, close, shutdown, idle exit, auth
 //! and protocol mismatch, and the agent sessions over pipes.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::agent::{self, AgentEvent, AgentProgram, AgentSession};
 use super::proto::{self, Request, Response};
-use super::server::{ServerConfig, run_with};
+use super::server::{Hub, ServerConfig, Session, lock, run_with};
 use super::{PersistTarget, Program, kill_session, shutdown, socket_path, status};
 use crate::terminal::{TerminalConfig, TerminalSession};
 use lumen_common::testutil::{is_pid_alive, short_temp_dir, wait_for};
@@ -24,6 +27,7 @@ fn fast() -> ServerConfig {
         pipe_idle: Duration::from_secs(120),
         pipe_log_bytes: 1 << 20,
         protocol: proto::PROTO_VERSION,
+        write_timeout: Duration::from_secs(10),
     }
 }
 
@@ -140,6 +144,7 @@ fn a_detached_session_is_ended_after_its_ttl_and_the_daemon_idles_out() {
         pipe_idle: Duration::from_secs(120),
         pipe_log_bytes: 1 << 20,
         protocol: proto::PROTO_VERSION,
+        write_timeout: Duration::from_secs(10),
     };
     let server = {
         let data = dir.to_path_buf();
@@ -397,6 +402,7 @@ fn a_daemon_from_before_an_update_keeps_its_shells_and_holds_no_agent() {
     let dir = short_temp_dir();
     let old = ServerConfig {
         protocol: 1,
+        write_timeout: Duration::from_secs(10),
         ..fast()
     };
     let server = daemon(&dir, old);
@@ -502,16 +508,59 @@ fn start_detached_shell(dir: &Path, key: &str, script: &str) {
     drop(session);
 }
 
+/// Every new connection asks the table how many sessions there are, so a sweep must not keep it
+/// while it waits for a terminal that is busy, being killed for one.
+#[test]
+fn a_sweep_waiting_for_a_terminal_leaves_the_table_free() {
+    let dir = short_temp_dir();
+    let term = TerminalSession::spawn_inheriting(
+        &dir,
+        "/bin/sh",
+        &["-c", "read forever"],
+        &[],
+        &[],
+        12,
+        60,
+        TerminalConfig::default(),
+    )
+    .expect("shell");
+    let session = Arc::new(Session::new(term));
+    let hub = Arc::new(Hub {
+        sessions: Mutex::new(HashMap::from([("pane".to_owned(), Arc::clone(&session))])),
+        pipes: Mutex::default(),
+        token: String::new(),
+        shutdown: AtomicBool::new(false),
+        retiring: AtomicBool::new(false),
+        connections: AtomicUsize::new(0),
+        config: fast(),
+    });
+    let busy = lock(&session.term);
+    let sweeping = Arc::clone(&hub);
+    let sweeper = std::thread::spawn(move || sweeping.sweep());
+    wait_for("the sweep to wait without the table", || {
+        Arc::strong_count(&session) > 2 && hub.sessions.try_lock().is_ok()
+    });
+    assert_eq!(hub.session_count(), 1);
+    drop(busy);
+    assert_eq!(sweeper.join().expect("sweep"), 1);
+    lock(&session.term).kill();
+}
+
 #[test]
 fn a_takeover_from_a_stalled_client_gets_output_at_once() {
     let dir = short_temp_dir();
-    let server = daemon(&dir, fast());
+    // The daemon never gives up on a client that does not read, so any output the second one
+    // gets is the takeover's doing.
+    let config = ServerConfig {
+        write_timeout: Duration::from_secs(60 * 60),
+        ..fast()
+    };
+    let server = daemon(&dir, config);
     start_detached_shell(&dir, "pane-1", "exec seq -f %.0f 1 1000000000");
     let stalled = raw_attach(&dir, "pane-1");
     // Long enough for the socket and the queue behind it to fill.
     std::thread::sleep(Duration::from_secs(1));
 
-    let started = Instant::now();
     let mut second = TerminalSession::attach_persistent(
         &target(&dir, "pane-1"),
         (12, 60),
@@ -529,15 +578,14 @@ fn a_takeover_from_a_stalled_client_gets_output_at_once() {
     let replayed = newest(&mut second);
     // Far past the replayed screen: only live output gets there.
     wait_for("live output", || newest(&mut second) > replayed + 100_000);
-    // Well under the write timeout that would otherwise free the reader.
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "output took {:?}",
-        started.elapsed()
-    );
     second.kill();
     drop((second, stalled));
-    stop_daemon(&dir, server);
+    // Killing a shell that still floods lists every process, which on a loaded machine outlasts
+    // what a client waits for the daemon to go. The daemon's own end is what counts here.
+    if let Err(why) = shutdown(&dir) {
+        assert_eq!(why, "the terminal daemon did not stop");
+    }
+    assert!(server.join().expect("daemon thread").is_ok());
 }
 
 #[test]
@@ -631,8 +679,10 @@ fn an_agent_session_replays_to_one_holder_at_a_time() {
     let env = [("AGENT_SECRET".to_owned(), "s3cr3t-value".to_owned())];
     let script = "echo \"$AGENT_SECRET\"; read a; echo \"got $a\"; read b; echo bye >&2; exit 3";
     let mut first = start_agent(&dir, "acp-1", script, &env);
-    assert_eq!(next(&mut first), AgentEvent::Live);
-    assert_eq!(next(&mut first), said("s3cr3t-value"));
+    // The agent speaks at once: its line is history or live, whichever the daemon saw first.
+    let opening = [next(&mut first), next(&mut first)];
+    assert!(opening.contains(&AgentEvent::Live), "{opening:?}");
+    assert!(opening.contains(&said("s3cr3t-value")), "{opening:?}");
     say(&mut first, "one");
     assert_eq!(next(&mut first), said("got one"));
     let refused = agent::attach(&dir, "acp-1").expect_err("a second client");

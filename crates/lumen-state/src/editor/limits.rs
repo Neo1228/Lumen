@@ -10,6 +10,19 @@ use crate::State;
 /// `(path, viewer revision, has a very long line)`, so the lines are read once per revision.
 pub(crate) type LongLineCache = std::cell::RefCell<Option<(String, u64, bool)>>;
 
+/// Whether a large file loses a view it would otherwise have: a rendered page or a table. The
+/// picture of an SVG is drawn outside the app, up to the size its reader takes.
+fn loses_a_preview(path: &str, size: u64) -> bool {
+    let extension = std::path::Path::new(path)
+        .extension()
+        .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
+    match extension.as_deref() {
+        Some("md" | "markdown" | "ipynb" | "csv" | "tsv" | "json") => true,
+        Some("svg") => size > lumen_documents::MAX_SVG_BYTES as u64,
+        _ => false,
+    }
+}
+
 impl State {
     /// The open file is too large for the parts that read all of it after an edit: language
     /// server, folding, outline and rendered previews.
@@ -62,6 +75,7 @@ impl State {
             return None;
         }
         let lang = self.lang();
+        let previews = loses_a_preview(&viewer.path, viewer.size);
         let mib = |bytes: usize| lumen_i18n::Arg::Usize(bytes / (1024 * 1024));
         let size = if viewer.lines.is_cut() {
             Some(lumen_i18n::text_args(
@@ -78,13 +92,21 @@ impl State {
         } else if viewer.size > MAX_COPY_BYTES as u64 {
             Some(lumen_i18n::text_args(
                 lang,
-                "editor_files.limits.huge",
+                if previews {
+                    "editor_files.limits.huge"
+                } else {
+                    "editor_files.limits.huge_code"
+                },
                 &[("limit", mib(MAX_COPY_BYTES))],
             ))
         } else if self.large_file() {
             Some(lumen_i18n::text_args(
                 lang,
-                "editor_files.limits.large",
+                if previews {
+                    "editor_files.limits.large"
+                } else {
+                    "editor_files.limits.large_code"
+                },
                 &[("limit", mib(LARGE_FILE_BYTES))],
             ))
         } else {
