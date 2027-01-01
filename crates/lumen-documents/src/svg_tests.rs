@@ -6,10 +6,14 @@ fn fonts() {
     crate::set_font_source(lumen_render::document_fonts);
 }
 
+fn opened(svg: String, foreground: [u8; 3]) -> Result<SvgDocument, Error> {
+    load_svg(svg.into_bytes(), foreground, 100, &Cancel::default()).map(|(document, _)| document)
+}
+
 fn draw(svg: &str, width: u32, height: u32) -> Bitmap {
     fonts();
-    load_svg(svg.as_bytes().to_vec(), BLACK)
-        .and_then(|document| document.render(width, height))
+    opened(svg.into(), BLACK)
+        .and_then(|document| document.render(width, height, &Cancel::default()))
         .unwrap_or_else(|err| panic!("not drawn: {err:?}"))
 }
 
@@ -52,14 +56,16 @@ fn text_is_drawn_in_korean_too() {
 fn current_color_follows_the_foreground_unless_the_document_sets_one() {
     let shape = r#"<rect width="10" height="10" fill="currentColor"/>"#;
     let open = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10""#;
-    let plain = load_svg(format!("{open}>{shape}</svg>").into_bytes(), [10, 20, 30]);
-    let own = load_svg(
-        format!(r##"{open} color="#ff0000">{shape}</svg>"##).into_bytes(),
+    let plain = opened(format!("{open}>{shape}</svg>"), [10, 20, 30]);
+    let own = opened(
+        format!(r##"{open} color="#ff0000">{shape}</svg>"##),
         [10, 20, 30],
     );
     let at = |document: Result<SvgDocument, Error>| {
         pixel(
-            &document.and_then(|d| d.render(10, 10)).expect("drawn"),
+            &document
+                .and_then(|d| d.render(10, 10, &Cancel::default()))
+                .expect("drawn"),
             5,
             5,
         )
@@ -78,55 +84,83 @@ fn nothing_outside_the_document_is_read() {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#,
     )
     .expect("outside file");
+    let sheet = dir.join("outside.css");
+    std::fs::write(&sheet, "rect { fill: #00ff00 }").expect("outside sheet");
+    let sheet = sheet.display();
     let path = outside.display();
     let svg = format!(
         r##"<?xml version="1.0"?>
         <!DOCTYPE svg [<!ENTITY secret SYSTEM "file://{path}">]>
-        <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="10">
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="10">
         <image href="{path}" width="10" height="10"/>
         <image xlink:href="file://{path}" x="10" width="10" height="10"/>
         <image href="http://127.0.0.1:9/x.png" x="20" width="10" height="10"/>
         <use href="{path}#a" x="30"/>
-        <style>@import url("{path}");</style>
+        <style>@import url("{sheet}"); @import "file://{sheet}";</style>
+        <rect width="10" height="10" x="40" fill="none"/>
+        <text x="50" y="9" font-size="10">&secret;</text>
         </svg>"##
     );
-    let bitmap = draw(&svg, 40, 10);
+    let without = draw(&svg.replace("&secret;", ""), 100, 10);
+    // The parser may refuse an entity of a file; it must not show what is in it.
+    let with = opened(svg, BLACK).and_then(|d| d.render(100, 10, &Cancel::default()));
     std::fs::remove_dir_all(&dir).expect("removed");
-    assert_eq!(painted(&bitmap), 0, "every outside reference stays empty");
+    assert_eq!(painted(&without), 0, "every outside reference stays empty");
+    assert_eq!(with.map(|bitmap| painted(&bitmap)), Err(Error::Broken));
+    // The same rule inside the document does show, so the import above would have.
+    let inside = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <style>rect { fill: #00ff00 }</style><rect width="10" height="10" fill="none"/></svg>"##;
+    assert_eq!(pixel(&draw(inside, 10, 10), 5, 5), [0, 255, 0, 255]);
 }
 
 #[test]
-fn hostile_documents_are_refused_not_drawn() {
+fn what_is_known_to_be_too_large_is_refused_before_it_is_drawn() {
     let open = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">"#;
-    let refused = |svg: String| load_svg(svg.into_bytes(), BLACK).and_then(|d| d.render(10, 10));
     let deep = format!(
         "{open}{}{}</svg>",
         "<g>".repeat(200_000),
         "</g>".repeat(200_000)
     );
-    assert_eq!(refused(deep), Err(Error::TooLarge));
+    assert_eq!(opened(deep, BLACK).map(|_| ()), Err(Error::TooLarge));
     let truncated = format!("{open}<rect width=");
-    assert_eq!(refused(truncated), Err(Error::Broken));
-    let mut expanding = format!(r#"{open}<defs><rect id="a0" width="1" height="1"/>"#);
-    for level in 1..12 {
-        let uses = format!(r##"<use href="#a{}"/>"##, level - 1).repeat(10);
-        expanding.push_str(&format!(r#"<g id="a{level}">{uses}</g>"#));
+    assert_eq!(opened(truncated, BLACK).map(|_| ()), Err(Error::Broken));
+    let spaces = " ".repeat(MAX_BYTES + 1);
+    assert_eq!(opened(spaces, BLACK).map(|_| ()), Err(Error::TooLarge));
+    let square = r##"<rect width="10" height="10" fill="url(#p)"/>"##;
+    let pattern = |size: &str, attributes: &str| {
+        format!(
+            r#"<pattern id="p" width="{size}" height="{size}" patternUnits="userSpaceOnUse"
+               {attributes}><rect width="1" height="1"/></pattern>"#
+        )
+    };
+    let huge = r#"patternTransform="scale(500000000)""#;
+    let inside = format!("{open}{}{square}</svg>", pattern("1", huge));
+    let inside: String = inside.bytes().map(|b| format!("%{b:02x}")).collect();
+    for (what, body) in [
+        ("its own size", pattern("100000", "") + square),
+        ("its transform", pattern("1", huge) + square),
+        (
+            "a group around it",
+            format!(
+                "{}<g transform=\"scale(40000)\">{square}</g>",
+                pattern("1", "")
+            ),
+        ),
+        (
+            "a document inside",
+            format!(r#"<image width="10" height="10" href="data:image/svg+xml,{inside}"/>"#),
+        ),
+    ] {
+        let svg = format!("{open}{body}</svg>");
+        assert_eq!(
+            opened(svg, BLACK).map(|_| ()),
+            Err(Error::TooLarge),
+            "{what}"
+        );
     }
-    expanding.push_str(r##"</defs><use href="#a11"/></svg>"##);
-    let result = refused(expanding);
-    assert!(
-        matches!(result, Err(Error::TooLarge | Error::Timeout | Error::Busy)),
-        "{:?}",
-        result.map(|_| ())
-    );
-    let tile = format!(
-        r##"{open}<pattern id="p" width="100000" height="100000" patternUnits="userSpaceOnUse"><rect width="5" height="5"/></pattern><rect width="10" height="10" fill="url(#p)"/></svg>"##
-    );
-    assert_eq!(refused(tile), Err(Error::TooLarge));
-    assert_eq!(
-        load_svg(vec![b' '; MAX_BYTES + 1], BLACK).map(|_| ()),
-        Err(Error::TooLarge)
-    );
+    // An ordinary pattern is drawn.
+    let svg = format!("{open}{}{square}</svg>", pattern("2", ""));
+    assert!(painted(&draw(&svg, 10, 10)) > 0);
 }
 
 #[test]
@@ -137,8 +171,5 @@ fn an_embedded_picture_over_the_pixel_budget_is_refused() {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
         <image width="10" height="10" href="data:image/png;base64,{header}"/></svg>"#
     );
-    assert_eq!(
-        load_svg(svg.into_bytes(), BLACK).map(|_| ()),
-        Err(Error::TooLarge)
-    );
+    assert_eq!(opened(svg, BLACK).map(|_| ()), Err(Error::TooLarge));
 }

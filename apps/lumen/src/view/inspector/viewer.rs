@@ -152,6 +152,9 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
         }
     }
     let lower_path = viewer.path.to_lowercase();
+    if !state.inspector().edit_mode && state.document_is_held(&viewer.path) {
+        return document::held_document(state, width, body_h);
+    }
     if state.viewer_pdf_active() && !state.inspector().edit_mode {
         return super::viewer_pdf::viewer_pdf_body(state, width, body_h);
     }

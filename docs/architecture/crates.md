@@ -104,6 +104,7 @@ flowchart LR
   STORE["lumen-store"]
   KEYMAP["lumen-keymap"]
   DICT["lumen-dictation"]
+  DOCS["lumen-documents"]
   COMMON["lumen-common"]
   CORE["lumen-core"]
   EDIT["lumen-editor"]
@@ -126,6 +127,7 @@ flowchart LR
   DICT --> CORE
   DICT --> I18N
   DICT --> PROV
+  DOCS --> COMMON
 ```
 
 ### Command line, companion, bots, orchestration and providers
@@ -251,7 +253,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 
 | Crate | Directory | Responsibility | Key modules |
 | --- | --- | --- | --- |
-| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback), POSIX script runs and shell quoting, the shared outbound HTTP proxy for every `ureq` agent | `proc`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets`, `net_proxy` |
+| `lumen-common` | `crates/common` | Neutral leaf: process helpers, limited helper processes, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback), POSIX script runs and shell quoting, the shared outbound HTTP proxy for every `ureq` agent | `proc`, `isolate`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets`, `net_proxy` |
 | `lumen-i18n` | `crates/lumen-i18n` | Localised message catalog: frozen base catalog, ten locale overlays, per-owner message parts, argument, plural, number and relative-time formatting; rendering in the current language with plugin language packs, per-OS key names and translated lower-crate errors. No Lumen dependencies | `catalog`, `parts`, `tr`, `error_text`, `language`, `format` |
 | `lumen-input` | `crates/input` | Input and host-service contracts: `KeyInput`, `Chord`, `PointerDown`, `WindowCommand`, `Clipboard`, `TextMeasure`, measure cache, chord text (parse, canonical form, display) | `lib.rs`, `chord` |
 | `lumen-ui` | `crates/ui` | No GPU or window dependency: keyed `El` tree, flex/absolute/anchor layout, springs, scroll, hit testing, scene, access info, text field | `el`, `layout`, `runtime`, `scene`, `scroll`, `style`, `text_field` |
@@ -274,7 +276,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-store` | `crates/lumen-store` | Session-store IO: streamed snapshot encoding and purge scrubbing; record types stay with their owners | `stream`, `scrub` |
 | `lumen-keymap` | `crates/lumen-keymap` | Action table, chord resolution, `keybindings.json`, menu keys, hold-to-talk shortcuts | `table`, `keymap`, `hold_key`, `menu_nav` |
 | `lumen-dictation` | `crates/lumen-dictation` | Microphone capture, voice activity detection, WAV, recorder detection, transcription worker | `worker`, `native`, `detect`, `vad`, `wav` |
-| `lumen-documents` | `crates/lumen-documents` | SVG files, PDF pages and Mermaid diagrams drawn in process under limits | `svg`, `guard`, `fonts` |
+| `lumen-documents` | `crates/lumen-documents` | SVG files and PDF pages, drawn in a helper process that the system limits | `helper`, `work`, `wire`, `svg`, `pdf`, `fonts` |
 | `lumen-agent-history` | `crates/lumen-agent-history` | Read-only scanners for external agent CLI session history and usage, bounded search index, token/cost rollups and rate-limit readers | `scanners`, `index`, `usage`, `pricing`, `ratelimit`, `transcript` |
 | `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner, install/update command plans, latest-release lookup, ACP registry, pins of started agent programs | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep`, `maintain`, `release`, `registry`, `pins` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |

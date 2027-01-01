@@ -1,10 +1,10 @@
 //! PDF pages through `hayro`.
 //!
 //! The limits: the file, the number of pages, what the streams and pictures unpack to
-//! ([`crate::budget`]), the pixels of a drawn page, and the time of each step.
+//! ([`crate::budget`]), and the pixels of a drawn page. The helper
+//! process bounds the rest ([`crate::helper`]).
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_interpret::font::{FontData, FontQuery};
@@ -13,8 +13,8 @@ use hayro::hayro_syntax::{LoadPdfError, Pdf, PdfVersion};
 use hayro::{RenderCache, RenderSettings};
 
 use crate::fonts::face_with;
-use crate::guard::guarded;
-use crate::{Bitmap, Error, MAX_SIDE, budget};
+use crate::wire::{Reply, Task};
+use crate::{Bitmap, Cancel, Error, MAX_SIDE, budget, helper};
 
 /// Largest file read.
 pub const MAX_PDF_BYTES: usize = 64 * 1024 * 1024;
@@ -23,10 +23,8 @@ const MAX_PAGES: usize = 10_000;
 const MAX_PAGE_PIXELS: f32 = 16_000_000.0;
 /// Longest side a page box may have, in points; the format's own limit is 14,400.
 const MAX_PAGE_POINTS: f32 = 200_000.0;
-const OPEN_LIMIT: Duration = Duration::from_secs(20);
-const PAGE_LIMIT: Duration = Duration::from_secs(15);
 
-/// The bytes of a file, shared between the worker and the drawings.
+/// The bytes of a file, for the library to share.
 #[derive(Clone)]
 struct Bytes(Arc<[u8]>);
 
@@ -36,10 +34,10 @@ impl AsRef<[u8]> for Bytes {
     }
 }
 
-/// A PDF that passed the checks; cheap to clone.
+/// A PDF that a helper could read; cheap to clone.
 #[derive(Clone)]
 pub struct PdfDocument {
-    data: Bytes,
+    data: Arc<[u8]>,
     pub pages: usize,
     pub title: Option<String>,
     pub version: &'static str,
@@ -63,51 +61,79 @@ pub struct PdfPage {
 }
 
 /// Check and read `data`.
-pub fn load_pdf(data: Vec<u8>) -> Result<PdfDocument, Error> {
-    guarded(OPEN_LIMIT, move || {
-        if data.len() > MAX_PDF_BYTES {
-            return Err(Error::TooLarge);
-        }
-        budget::check(&data)?;
-        let encrypted = data.windows(8).any(|window| window == b"/Encrypt");
-        let data = Bytes(data.into());
-        let pdf = open(&data)?;
-        let pages = pdf.pages().len();
-        match pages {
-            0 => return Err(Error::Broken),
-            n if n > MAX_PAGES => return Err(Error::TooLarge),
-            _ => {}
-        }
-        Ok(PdfDocument {
-            pages,
-            title: pdf.metadata().title.as_deref().and_then(text_string),
-            version: version(pdf.version()),
-            encrypted,
-            data,
-        })
+///
+/// # Errors
+/// Why it cannot be shown.
+pub fn load_pdf(data: Vec<u8>, cancel: &Cancel) -> Result<PdfDocument, Error> {
+    let data: Arc<[u8]> = data.into();
+    let reply = helper::run(Task::PdfOpen, &data, cancel)?;
+    let [pages, version, encrypted] = reply.numbers;
+    Ok(PdfDocument {
+        data,
+        pages: pages as usize,
+        title: (!reply.text.is_empty()).then_some(reply.text),
+        version: VERSIONS.get(version as usize).map_or("", |known| known.1),
+        encrypted: encrypted != 0,
     })
 }
 
 impl PdfDocument {
     /// Draw page `page` (from 1) on white paper at `dpi`.
-    pub fn render(&self, page: usize, dpi: u32) -> Result<PdfPage, Error> {
-        let document = self.clone();
-        guarded(PAGE_LIMIT, move || draw(&document.data, page, dpi))
+    ///
+    /// # Errors
+    /// Why it cannot be shown.
+    pub fn render(&self, page: usize, dpi: u32, cancel: &Cancel) -> Result<PdfPage, Error> {
+        let page = u32::try_from(page).map_err(|_beyond| Error::Broken)?;
+        let reply = helper::run(Task::PdfPage { page, dpi }, &self.data, cancel)?;
+        Ok(PdfPage {
+            bitmap: Arc::new(reply.bitmap.ok_or(Error::Broken)?),
+            dpi: reply.numbers[0].max(1),
+        })
     }
 }
 
-fn open(data: &Bytes) -> Result<Pdf, Error> {
-    Pdf::new(Arc::new(data.clone())).map_err(|err| match err {
+/// [`load_pdf`] in the helper: the pages, the place in [`VERSIONS`], whether it is encrypted,
+/// and the title.
+pub(crate) fn read(data: &Arc<[u8]>) -> Result<Reply, Error> {
+    budget::check(data)?;
+    let pdf = open(data)?;
+    let pages = match pdf.pages().len() {
+        0 => return Err(Error::Broken),
+        n if n > MAX_PAGES => return Err(Error::TooLarge),
+        n => n as u32,
+    };
+    let version = pdf.version();
+    let version = VERSIONS.iter().position(|(known, _)| *known == version);
+    let encrypted = data.windows(8).any(|window| window == b"/Encrypt");
+    Ok(Reply {
+        numbers: [
+            pages,
+            version.unwrap_or_default() as u32,
+            u32::from(encrypted),
+        ],
+        text: pdf
+            .metadata()
+            .title
+            .as_deref()
+            .and_then(text_string)
+            .unwrap_or_default(),
+        bitmap: None,
+    })
+}
+
+fn open(data: &Arc<[u8]>) -> Result<Pdf, Error> {
+    Pdf::new(Arc::new(Bytes(Arc::clone(data)))).map_err(|err| match err {
         LoadPdfError::Decryption(_) => Error::Password,
         LoadPdfError::Invalid => Error::Broken,
     })
 }
 
-fn draw(data: &Bytes, page: usize, dpi: u32) -> Result<PdfPage, Error> {
+/// [`PdfDocument::render`] in the helper: the dots per inch, and the picture.
+pub(crate) fn draw(data: &Arc<[u8]>, page: u32, dpi: u32) -> Result<Reply, Error> {
     let pdf = open(data)?;
     let page = pdf
         .pages()
-        .get(page.saturating_sub(1))
+        .get((page as usize).saturating_sub(1))
         .ok_or(Error::Broken)?;
     let (width, height) = page.render_dimensions();
     let (scale, width_px, height_px) = fit(width, height, dpi)?;
@@ -132,13 +158,14 @@ fn draw(data: &Bytes, page: usize, dpi: u32) -> Result<PdfPage, Error> {
         return Err(Error::Broken);
     }
     // The paper is opaque, so premultiplied and straight pixels are the same.
-    Ok(PdfPage {
-        bitmap: Arc::new(Bitmap {
+    Ok(Reply {
+        numbers: [(scale * 72.0).round().max(1.0) as u32, 0, 0],
+        bitmap: Some(Bitmap {
             width: drawn_width,
             height: drawn_height,
             rgba: pixmap.data_as_u8_slice().to_vec(),
         }),
-        dpi: (scale * 72.0).round().max(1.0) as u32,
+        ..Reply::default()
     })
 }
 
@@ -200,19 +227,17 @@ fn text_string(raw: &[u8]) -> Option<String> {
     (!text.is_empty()).then(|| text.chars().take(200).collect())
 }
 
-fn version(version: PdfVersion) -> &'static str {
-    match version {
-        PdfVersion::Pdf10 => "1.0",
-        PdfVersion::Pdf11 => "1.1",
-        PdfVersion::Pdf12 => "1.2",
-        PdfVersion::Pdf13 => "1.3",
-        PdfVersion::Pdf14 => "1.4",
-        PdfVersion::Pdf15 => "1.5",
-        PdfVersion::Pdf16 => "1.6",
-        PdfVersion::Pdf17 => "1.7",
-        PdfVersion::Pdf20 => "2.0",
-    }
-}
+const VERSIONS: [(PdfVersion, &str); 9] = [
+    (PdfVersion::Pdf10, "1.0"),
+    (PdfVersion::Pdf11, "1.1"),
+    (PdfVersion::Pdf12, "1.2"),
+    (PdfVersion::Pdf13, "1.3"),
+    (PdfVersion::Pdf14, "1.4"),
+    (PdfVersion::Pdf15, "1.5"),
+    (PdfVersion::Pdf16, "1.6"),
+    (PdfVersion::Pdf17, "1.7"),
+    (PdfVersion::Pdf20, "2.0"),
+];
 
 #[cfg(test)]
 #[path = "pdf_tests.rs"]

@@ -1,21 +1,20 @@
 //! The SVG file on screen: parsed and drawn by `lumen_documents` on the viewer worker.
 
+use std::cell::{Cell, RefCell};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumen_documents::{Bitmap, Error, SvgDocument};
+use lumen_documents::{Bitmap, Cancel, Error, SvgDocument};
 
 use super::Request;
 use crate::State;
 
 /// Longest side of the first drawing, made with the parse so a picture shows at once; the view
 /// then asks for the exact size.
-const FIRST_SIDE: f32 = 1024.0;
+const FIRST_SIDE: u32 = 1024;
 /// A parsed document and its first drawing.
-pub(crate) type Loaded = (SvgDocument, FirstDrawing);
-/// The pixel size of a drawing and the drawing.
-pub(crate) type FirstDrawing = ((u32, u32), Result<Bitmap, Error>);
+pub(crate) type Loaded = (SvgDocument, Bitmap);
 /// Largest SVG file read for the picture.
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -28,9 +27,40 @@ pub(crate) struct SvgUi {
     key: String,
     document: Option<Result<SvgDocument, Error>>,
     raster: Option<Drawn>,
+    /// The document and the size the view asked for last.
+    asked: RefCell<Asked>,
+    asked_size: Cell<(u32, u32)>,
+}
+
+#[derive(Default)]
+struct Asked {
+    key: String,
+    path: PathBuf,
 }
 
 impl SvgUi {
+    pub(super) fn is_asked(&self, key: &str) -> bool {
+        self.asked.borrow().key == key
+    }
+
+    pub(super) fn is_asked_size(&self, size: (u32, u32)) -> bool {
+        self.asked_size.get() == size
+    }
+
+    /// The file the view asked for last.
+    pub(super) fn path(&self) -> PathBuf {
+        self.asked.borrow().path.clone()
+    }
+
+    pub(super) fn forget_passing_failures(&mut self) {
+        if matches!(&self.document, Some(Err(error)) if error.is_passing()) {
+            self.document = None;
+        }
+        if matches!(&self.raster, Some((_, Err(error))) if error.is_passing()) {
+            self.raster = None;
+        }
+    }
+
     fn load_wanted(&self, key: &str) -> bool {
         self.key != key || self.document.is_none()
     }
@@ -50,14 +80,15 @@ impl SvgUi {
 
     pub(super) fn set_document(&mut self, key: String, loaded: Result<Loaded, Error>) {
         let (document, raster) = match loaded {
-            Ok((document, (size, raster))) => (Ok(document), Some((size, raster.map(Arc::new)))),
+            Ok((document, drawn)) => {
+                let size = (drawn.width, drawn.height);
+                (Ok(document), Some((size, Ok(Arc::new(drawn)))))
+            }
             Err(error) => (Err(error), None),
         };
-        *self = Self {
-            key,
-            document: Some(document),
-            raster,
-        };
+        self.key = key;
+        self.document = Some(document);
+        self.raster = raster;
     }
 
     pub(super) fn set_raster(
@@ -72,7 +103,7 @@ impl SvgUi {
     }
 }
 
-pub(super) fn load(path: &Path, foreground: [u8; 3]) -> Result<Loaded, Error> {
+pub(super) fn load(path: &Path, foreground: [u8; 3], cancel: &Cancel) -> Result<Loaded, Error> {
     let mut data = Vec::new();
     std::fs::File::open(path)
         .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut data))
@@ -80,13 +111,7 @@ pub(super) fn load(path: &Path, foreground: [u8; 3]) -> Result<Loaded, Error> {
     if data.len() as u64 > MAX_BYTES {
         return Err(Error::TooLarge);
     }
-    let document = lumen_documents::load_svg(data, foreground)?;
-    let (width, height) = document.size();
-    let scale = FIRST_SIDE / width.max(height).max(1) as f32;
-    let side = |value: u32| (value as f32 * scale).round().max(1.0) as u32;
-    let size = (side(width), side(height));
-    let raster = document.render(size.0, size.1);
-    Ok((document, (size, raster)))
+    lumen_documents::load_svg(data, foreground, FIRST_SIDE, cancel)
 }
 
 /// What the viewer knows about the SVG file on screen.
@@ -113,12 +138,18 @@ impl State {
         let [r, g, b] = foreground;
         let key = format!("{path}:{}:{modified}:{r},{g},{b}", meta.len());
         let ui = &self.code.tools.ext.svg;
-        if ui.load_wanted(&key) {
+        *ui.asked.borrow_mut() = Asked {
+            key: key.clone(),
+            path: full.clone(),
+        };
+        if ui.load_wanted(&key) && !self.document_is_held(path) {
             self.code.tools.ext.want(Request::Svg {
                 path: full,
                 key: key.clone(),
                 foreground,
             });
+        }
+        if ui.load_wanted(&key) {
             return Some(SvgSnapshot {
                 key,
                 size: None,
@@ -141,6 +172,7 @@ impl State {
     /// drawn, the previous drawing stands in, to be stretched.
     pub fn svg_bitmap(&self, key: &str, width: u32, height: u32) -> Option<Arc<Bitmap>> {
         let ui = &self.code.tools.ext.svg;
+        ui.asked_size.set((width, height));
         if !ui.has_raster(key, (width, height)) {
             self.code.tools.ext.want(Request::SvgRaster {
                 key: key.to_owned(),

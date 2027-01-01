@@ -3206,6 +3206,7 @@ name = "lumen-common"
 version = "0.1.0"
 dependencies = [
  "dunce",
+ "nix 0.31.4",
  "rand",
  "rcgen",
  "rustix 1.1.7",
@@ -3286,6 +3287,8 @@ dependencies = [
  "fontdb",
  "hayro",
  "imagesize",
+ "lumen-common",
+ "lumen-documents",
  "lumen-render",
  "resvg",
  "skrifa 0.50.0",

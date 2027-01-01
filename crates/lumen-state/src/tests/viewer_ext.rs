@@ -125,6 +125,84 @@ fn a_damaged_pdf_reports_why_and_asks_for_no_page() {
     assert!(!state.viewer_ext_pending(), "nothing is asked for again");
 }
 
+/// A document that ended the last run is shown without being read, until the person asks.
+#[test]
+fn a_document_that_ended_the_last_run_waits_to_be_opened() {
+    let (mut state, dir) = fresh_state("pdf-held");
+    fs::write(dir.join("workspace").join("doc.pdf"), make_pdf(1)).expect("pdf");
+    // The run that ended: its mark is on disk and nothing holds it.
+    let full = state.cwd().join("doc.pdf");
+    let name = lumen_common::hash::sha256_hex(full.to_string_lossy().as_bytes());
+    let marks = state.data_dir().join("opening");
+    fs::create_dir_all(&marks).expect("marks");
+    fs::write(marks.join(&name), "").expect("mark");
+
+    state.reopen_file("doc.pdf");
+    wait_for(&mut state, |s| s.viewer_pdf().is_some());
+    assert!(state.document_is_held("doc.pdf"));
+    assert!(!state.viewer_ext_pending(), "nothing reads it");
+    state.open_held_document();
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(1))
+    });
+    assert!(!marks.join(&name).exists(), "opening it went well");
+
+    // Without a mark a start opens the file as ever.
+    state.reopen_file("doc.pdf");
+    assert!(!state.document_is_held("doc.pdf"));
+}
+
+#[test]
+fn only_the_last_of_several_zoom_steps_is_drawn() {
+    let (mut state, _dir) = open_pdf("pdf-zoom-steps", &make_pdf(3));
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(3))
+    });
+    state.pdf_zoom_actual();
+    let mut sizes = Vec::new();
+    for _ in 0..4 {
+        let dpi = state.pdf_dpi();
+        assert!(state.pdf_page(1, dpi).is_none(), "asked for");
+        sizes.push(dpi);
+        state.pdf_zoom_in();
+    }
+    let last = state.pdf_dpi();
+    sizes.retain(|dpi| *dpi != last);
+    assert!(!sizes.is_empty());
+    wait_for(&mut state, |s| s.pdf_page(1, last).is_some());
+    wait_for(&mut state, |s| !s.viewer_ext_pending());
+    for dpi in sizes {
+        let drawn = state.code.tools.ext.pdf.has_page("doc.pdf", 1, dpi);
+        assert!(!drawn, "{dpi} dpi was no longer on screen");
+    }
+}
+
+/// A failure that says nothing about the document is not kept as the document's.
+#[test]
+fn a_helper_that_did_not_start_is_tried_again() {
+    let (mut state, _dir) = open_pdf("pdf-retry", &make_pdf(1));
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(1))
+    });
+    let fail = |state: &mut State, error| {
+        state.apply_ext_outcome(crate::viewer_ext::Outcome::PdfPage {
+            key: "doc.pdf".to_owned(),
+            page: 1,
+            dpi: 144,
+            result: Err(error),
+        });
+    };
+    fail(&mut state, crate::DocumentError::Cancelled);
+    let shown = state.viewer_pdf().expect("pdf");
+    assert_eq!(shown.page_error, None, "nobody asked for it any more");
+    fail(&mut state, crate::DocumentError::Unavailable);
+    let shown = state.viewer_pdf().expect("pdf");
+    assert_eq!(shown.page_error, Some(crate::DocumentError::Unavailable));
+    assert!(state.viewer_ext_pending(), "it is to be tried again");
+    state.code.tools.ext.retry_at = Some(std::time::Instant::now());
+    wait_for(&mut state, |s| s.pdf_page(1, 144).is_some());
+}
+
 fn open_csv(tag: &str, text: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
     fs::write(dir.join("workspace").join("rows.csv"), text).expect("csv");

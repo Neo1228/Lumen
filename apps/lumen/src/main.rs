@@ -158,8 +158,10 @@ fn main() {
         eprintln!("lumen: could not raise the open-file limit: {err}");
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Started as an agent's launcher, or by `ssh` to ask for a passphrase or a confirmation.
-    let helper = lumen_core::proc::launcher_main(state::i18n::agent_prompt_refusal);
+    // Started to decode one document, as an agent's launcher, or by `ssh` to ask for a passphrase
+    // or a confirmation.
+    let helper = state::document_helper_main()
+        .or_else(|| lumen_core::proc::launcher_main(state::i18n::agent_prompt_refusal));
     if let Some(code) = helper.or_else(|| state::askpass_helper(&args)) {
         std::process::exit(code);
     }
@@ -390,7 +392,8 @@ fn app_spec() -> AppSpec<State> {
         .dock_badge(State::dock_badge_count)
         .on_close_request(State::close_requested)
         // On macOS a system quit ends the process after this, without returning to `main`.
-        .on_exit(|_| {
+        .on_exit(|state| {
+            state.end_documents();
             state::safe_mode::end_start();
             lumen_core::scratch::remove_own();
         })

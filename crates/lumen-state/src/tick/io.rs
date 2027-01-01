@@ -109,7 +109,7 @@ impl State {
         self.files.tree.open_rx = Some(rx);
         if self.files.tree.pending_open == 0 && self.restoring_buffers() {
             if let Some(path) = self.take_restore_next() {
-                self.open_file(&path);
+                self.reopen_file(&path);
             }
             changed = true;
         }

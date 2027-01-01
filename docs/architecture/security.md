@@ -66,6 +66,26 @@ Which code decides each call, and the planned consolidation: [tool-call policy](
 - Running unasked inside the sandbox (macOS only) protects the machine outside the workspace, not the workspace: commands may delete or rewrite project files. Entries that programs run by themselves (`macos.rs` `RUN_LATER`, and `.git/config` and `.git/hooks`) stay closed; build files, nested repositories and settings below the top folder do not.
 - Limits: reads outside the credential list are allowed; environment variables given to a command are readable by it; Linux at the Workspace level shares the network namespace; a kernel or `sandbox-exec` flaw is outside this model. Landlock is not used: it can only allow paths, so it cannot hide a credential folder inside a readable tree, and it does not control pathname Unix sockets.
 
+## Documents drawn outside the app
+
+An SVG file or a PDF is untrusted, and a few hundred bytes can make its decoder ask for any amount of memory, recurse until the stack ends or never finish. None of that can be caught inside a process. `lumen_documents` therefore decodes nothing in the app: each decode starts Lumen again as a helper (`lumen_common::isolate`), hands it the bytes over a pipe and takes pixels or an error back.
+
+- One helper does one decode and is gone when it has answered, failed or been given up. Two run at once; others wait. The app checks every length the helper sends.
+- Limits: 1024 MiB on top of the program, 15 seconds, a 64 MiB stack. The viewer names the one that was reached.
+
+| | Memory | Time | Files, network, processes |
+| --- | --- | --- | --- |
+| Linux | Address space, by the kernel | Processor time by the kernel, wall clock by the app | The helper lowers its limits on open files and processes to 0, so the kernel refuses new ones. `bwrap` with an empty file tree and no network in addition, where it works |
+| macOS | Address space, by the kernel, for large allocations. The allocator reserves room for small ones at the start, so the helper watches its resident size for those | As on Linux | As on Linux, with a `deny default` Seatbelt profile |
+| Windows | Physical memory by a job object; what it commits is watched by the app, because the safe wrapper has no limit for it | Wall clock by the app | Not restricted: there is no safe wrapper for a restricted token or an AppContainer |
+
+- The helper asks the app for fonts over the same pipe, by family name. It opens no file.
+- It starts from the private copy of Lumen that agents are also launched through, which no confined command can write. Without a copy nothing is decoded.
+- What a library prints or panics with can quote the document. The helper prints nothing of it, and the app keeps nothing of its error output, so no crash record is written for it. The system can write a report of its own, without the content of the document; on macOS Lumen tells it from a crash of the app by the process id.
+- While a document is being opened a mark lies in `opening` of the data folder. When it is still there at the next start, the viewer says so and waits for the person.
+- The checks before a decode (`budget`, `chain`, `tiles`) only give common oversized files an early message. They are not relied on.
+- Limits: each window counts its own helpers. Ordinary pictures (PNG, JPEG, GIF, WebP) are still decoded in the app.
+
 ## Secrets typed for a command
 
 A value entered for [`request_secret`](../guide/agent-chat.md#secrets-and-steps-by-hand) is not part of the approval decision: the card hands it to the waiting call directly. It is held in memory only, set in the environment of one `run_command` (or a mode 0600 temporary file), masked in that command's output before anything is buffered or saved, masked again in every later tool result of the turn, and overwritten when the turn ends. A command that receives it is always shown for approval. Unattended hooks cannot supply a value, and a phone can send one only over an encrypted or loopback connection, never through the file-based approvals queue. Masking cannot follow a value a command transforms or transmits.

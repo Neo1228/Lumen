@@ -29,9 +29,21 @@ impl std::fmt::Debug for Containment {
 /// still applies then.
 #[must_use]
 pub fn contain(child: &Child) -> Option<Containment> {
+    hold(child, &mut win32job::ExtendedLimitInfo::new())
+}
+
+/// [`contain`], with at most `memory` bytes in physical memory. The safe wrapper has no limit on
+/// what a process commits beyond that; the caller watches it.
+#[must_use]
+pub fn contain_within(child: &Child, memory: u64) -> Option<Containment> {
     let mut limits = win32job::ExtendedLimitInfo::new();
+    limits.limit_working_memory(1 << 20, usize::try_from(memory).ok()?);
+    hold(child, &mut limits)
+}
+
+fn hold(child: &Child, limits: &mut win32job::ExtendedLimitInfo) -> Option<Containment> {
     limits.limit_kill_on_job_close();
-    let job = win32job::Job::create_with_limit_info(&limits).ok()?;
+    let job = win32job::Job::create_with_limit_info(limits).ok()?;
     job.assign_process(child.as_raw_handle() as isize).ok()?;
     Some(Containment { _job: job })
 }

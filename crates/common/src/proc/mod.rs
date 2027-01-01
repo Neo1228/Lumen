@@ -17,7 +17,7 @@ pub mod turn_env;
 
 #[cfg(all(unix, any(test, feature = "test-support")))]
 pub use detach::use_launcher_for_tests;
-pub use detach::{agent_command, launch_failure, launcher_main, restore_prompts};
+pub use detach::{agent_command, launch_failure, launcher_main, own_program, restore_prompts};
 pub use env_policy::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, ORCHESTRATION_VARS, helper_environment,
     withhold_lumen_secrets,
@@ -29,7 +29,7 @@ pub use identity::{
     process_start,
 };
 #[cfg(windows)]
-pub use job::{Containment, contain};
+pub use job::{Containment, contain, contain_within};
 pub use login_env::command;
 pub use posix::{
     Ends, run_posix_bounded, run_posix_cancellable, run_user_shell_bounded, shell_quote, shell_word,

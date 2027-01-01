@@ -6,8 +6,10 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
+use lumen_documents::Cancel;
 use lumen_editor::media_info::PlayerCommand;
 
 use crate::State;
@@ -17,6 +19,7 @@ mod keys;
 mod media;
 mod mermaid;
 mod notebook;
+mod opening;
 mod pdf;
 pub(crate) mod svg;
 
@@ -90,10 +93,42 @@ pub(crate) enum Outcome {
     },
 }
 
+impl Outcome {
+    /// Why a document was not drawn, when this is about one.
+    fn document_error(&self) -> Option<lumen_documents::Error> {
+        match self {
+            Self::PdfInfo { info, .. } => info.as_ref().err().copied(),
+            Self::PdfPage { result, .. } => result.as_ref().err().copied(),
+            Self::Svg { document, .. } => document.as_ref().err().copied(),
+            Self::SvgRaster { raster, .. } => raster.as_ref().err().copied(),
+            Self::Media { .. } | Self::Mermaid { .. } => None,
+        }
+    }
+}
+
 /// A request running on the worker.
 pub(crate) struct ExtJob {
     pub(crate) job: Job<Outcome>,
+    request: Request,
+    decode: Decode,
 }
+
+/// The helper process of a request and the mark that its document is being opened; both end
+/// with this. For other requests it does nothing.
+#[derive(Default)]
+struct Decode {
+    cancel: Cancel,
+    _mark: Option<opening::Mark>,
+}
+
+impl Drop for Decode {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+
+/// After this long a document is asked for again whose helper could not be started.
+const RETRY_AFTER: Duration = Duration::from_secs(10);
 
 /// Launches the OS default application; replaced in tests.
 pub(crate) type Launcher = fn(&PlayerCommand) -> Result<(), String>;
@@ -111,6 +146,10 @@ pub(crate) struct ViewerExt {
     /// usual package-manager prefixes.
     pub(crate) search_dirs: Option<Vec<PathBuf>>,
     pub(crate) launcher: Launcher,
+    /// Documents that wait for the person, see [`State::document_is_held`].
+    held: Vec<String>,
+    /// When to forget failures that say nothing about the document.
+    pub(crate) retry_at: Option<Instant>,
 }
 
 fn launch_default(command: &PlayerCommand) -> Result<(), String> {
@@ -140,6 +179,8 @@ impl Default for ViewerExt {
             job: None,
             search_dirs: None,
             launcher: launch_default,
+            held: Vec::new(),
+            retry_at: None,
         }
     }
 }
@@ -170,6 +211,19 @@ impl ViewerExt {
     }
 }
 
+impl ViewerExt {
+    /// Let documents be asked for again whose helper could not be started a while ago.
+    fn forget_passing_failures(&mut self) -> bool {
+        if self.retry_at.is_none_or(|at| Instant::now() < at) {
+            return false;
+        }
+        self.retry_at = None;
+        self.pdf.forget_passing_failures();
+        self.svg.forget_passing_failures();
+        true
+    }
+}
+
 impl State {
     /// Directory for rendered pages and diagrams (inside the data directory).
     pub(crate) fn viewer_cache_dir(&self, name: &str) -> PathBuf {
@@ -181,6 +235,12 @@ impl State {
         self.code.tools.ext.job.is_some()
             || !self.code.tools.ext.queue.borrow().is_empty()
             || self.code.tools.ext.kernel.pending()
+            || self.code.tools.ext.retry_at.is_some()
+    }
+
+    /// End the decode that runs, before the app does.
+    pub fn end_documents(&mut self) {
+        self.code.tools.ext.job = None;
     }
 
     /// Advance the viewer worker: collect a finished request, then start the next. `true` when
@@ -188,9 +248,13 @@ impl State {
     pub(crate) fn poll_viewer_ext(&mut self) -> bool {
         let mut changed = self.sync_viewer_ext();
         changed |= self.poll_notebook_kernel();
+        changed |= self.code.tools.ext.forget_passing_failures();
         if let Some(running) = self.code.tools.ext.job.take() {
             match running.job.poll() {
                 JobPoll::Pending => {
+                    if !self.ext_request_wanted(&running.request) {
+                        running.decode.cancel.cancel();
+                    }
                     self.code.tools.ext.job = Some(running);
                     return changed;
                 }
@@ -204,7 +268,7 @@ impl State {
         loop {
             let next = self.code.tools.ext.queue.borrow_mut().pop_front();
             let Some(request) = next else { break };
-            if self.ext_request_satisfied(&request) {
+            if self.ext_request_satisfied(&request) || !self.ext_request_wanted(&request) {
                 continue;
             }
             self.start_ext_request(request);
@@ -228,76 +292,118 @@ impl State {
         }
     }
 
-    fn start_ext_request(&mut self, request: Request) {
-        let dirs = self.code.tools.ext.tool_dirs();
+    /// Whether what a drawing is for is still on screen. Zooming and scrolling ask for sizes and
+    /// pages faster than they are drawn; only the last ones are.
+    fn ext_request_wanted(&self, request: &Request) -> bool {
+        let ext = &self.code.tools.ext;
         match request {
+            Request::PdfInfo { key, .. } => ext.pdf.is_shown(key),
+            Request::PdfPage { key, page, dpi } => {
+                ext.pdf.is_shown(key)
+                    && if *dpi == THUMB_DPI {
+                        ext.pdf.shows_thumb(*page)
+                    } else {
+                        ext.pdf.shows_page(*page) && *dpi == self.pdf_dpi()
+                    }
+            }
+            Request::Svg { key, .. } => ext.svg.is_asked(key),
+            Request::SvgRaster { key, width, height } => {
+                ext.svg.is_asked(key) && ext.svg.is_asked_size((*width, *height))
+            }
+            Request::Media { .. } | Request::Mermaid { .. } => true,
+        }
+    }
+
+    /// What holds the decode of `request`, with the mark that it runs.
+    fn decode_of(&self, request: &Request) -> Decode {
+        let document = match request {
+            Request::PdfInfo { path, .. } | Request::Svg { path, .. } => path.clone(),
+            Request::PdfPage { key, .. } => self.ws.cwd.join(key),
+            Request::SvgRaster { .. } => self.code.tools.ext.svg.path(),
+            Request::Media { .. } | Request::Mermaid { .. } => return Decode::default(),
+        };
+        Decode {
+            cancel: Cancel::default(),
+            _mark: opening::Mark::set(&self.host.data_dir, &document),
+        }
+    }
+
+    fn start_ext_request(&mut self, request: Request) {
+        let decode = self.decode_of(&request);
+        let cancel = decode.cancel.clone();
+        if let Some(job) = self.spawn_ext_request(request.clone(), cancel) {
+            self.code.tools.ext.job = Some(ExtJob {
+                job,
+                request,
+                decode,
+            });
+        }
+    }
+
+    /// `None` when what `request` is about is gone.
+    fn spawn_ext_request(&mut self, request: Request, cancel: Cancel) -> Option<Job<Outcome>> {
+        let ext = &mut self.code.tools.ext;
+        Some(match request {
             Request::PdfInfo { path, key } => {
-                self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfInfo {
-                        info: pdf::open(&path),
-                        key,
-                    })),
-                });
+                Job::spawn(lumen_i18n::inherit(move || Outcome::PdfInfo {
+                    info: pdf::open(&path, &cancel),
+                    key,
+                }))
             }
             Request::PdfPage { key, page, dpi } => {
-                if let Some(document) = self.code.tools.ext.pdf.document_of(&key) {
-                    self.code.tools.ext.job = Some(ExtJob {
-                        job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfPage {
-                            result: document.render(page, dpi),
-                            key,
-                            page,
-                            dpi,
-                        })),
-                    });
-                }
+                let document = ext.pdf.document_of(&key)?;
+                Job::spawn(lumen_i18n::inherit(move || Outcome::PdfPage {
+                    result: document.render(page, dpi, &cancel),
+                    key,
+                    page,
+                    dpi,
+                }))
             }
             Request::Media { path, key } => {
-                self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::Media {
-                        info: media::read_info(&path),
-                        key,
-                    })),
-                });
+                Job::spawn(lumen_i18n::inherit(move || Outcome::Media {
+                    info: media::read_info(&path),
+                    key,
+                }))
             }
             Request::Mermaid { source } => {
-                self.code.tools.ext.mermaid.mark_pending(&source);
+                let dirs = ext.tool_dirs();
+                ext.mermaid.mark_pending(&source);
+                let sequence = ext.mermaid.next_sequence();
+                let network = ext.mermaid.network(&source);
                 let out = self.viewer_cache_dir("mermaid");
-                let sequence = self.code.tools.ext.mermaid.next_sequence();
-                let network = self.code.tools.ext.mermaid.network(&source);
-                self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::Mermaid {
-                        result: mermaid::render(&source, &dirs, &out, sequence, network),
-                        source,
-                    })),
-                });
+                Job::spawn(lumen_i18n::inherit(move || Outcome::Mermaid {
+                    result: mermaid::render(&source, &dirs, &out, sequence, network),
+                    source,
+                }))
             }
             Request::Svg {
                 path,
                 key,
                 foreground,
-            } => {
-                self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::Svg {
-                        document: svg::load(&path, foreground),
-                        key,
-                    })),
-                });
-            }
+            } => Job::spawn(lumen_i18n::inherit(move || Outcome::Svg {
+                document: svg::load(&path, foreground, &cancel),
+                key,
+            })),
             Request::SvgRaster { key, width, height } => {
-                if let Some(document) = self.code.tools.ext.svg.document(&key) {
-                    self.code.tools.ext.job = Some(ExtJob {
-                        job: Job::spawn(lumen_i18n::inherit(move || Outcome::SvgRaster {
-                            raster: document.render(width, height),
-                            key,
-                            size: (width, height),
-                        })),
-                    });
-                }
+                let document = ext.svg.document(&key)?;
+                Job::spawn(lumen_i18n::inherit(move || Outcome::SvgRaster {
+                    raster: document.render(width, height, &cancel),
+                    key,
+                    size: (width, height),
+                }))
             }
-        }
+        })
     }
 
-    fn apply_ext_outcome(&mut self, outcome: Outcome) {
+    pub(crate) fn apply_ext_outcome(&mut self, outcome: Outcome) {
+        match outcome.document_error() {
+            // Given up because it is not wanted; if it is again, it is asked for again.
+            Some(lumen_documents::Error::Cancelled) => return,
+            Some(error) if error.is_passing() => {
+                self.code.tools.ext.retry_at = Some(Instant::now() + RETRY_AFTER);
+            }
+            _ => {}
+        }
         match outcome {
             Outcome::PdfInfo { key, info } => self.code.tools.ext.pdf.set_info(&key, info),
             Outcome::PdfPage {
@@ -335,7 +441,9 @@ impl State {
             .ext
             .media
             .sync(media_key.as_ref().map(|(key, _)| key.as_str()));
-        if let Some((key, path)) = pdf_key {
+        if let Some((key, path)) = pdf_key
+            && !self.document_is_held(&key)
+        {
             self.code.tools.ext.want(Request::PdfInfo { path, key });
         }
         if let Some((key, path)) = media_key {

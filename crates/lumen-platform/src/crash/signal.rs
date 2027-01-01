@@ -138,7 +138,7 @@ fn recover_marker(data_dir: &Path, path: &Path) {
         return;
     }
     let store = Store::new(data_dir);
-    let crash = find_os_crash_log(marker.started);
+    let crash = find_os_crash_log(marker.started, marker.pid);
     let mut details = serde_json::json!({
         "pid": marker.pid,
         "session_started": marker.started,
@@ -223,11 +223,12 @@ fn save_dump(data_dir: &Path, source: &Path) -> Option<PathBuf> {
     Some(target)
 }
 
-/// OS crash report written after `since` (unix seconds), if any.
-fn find_os_crash_log(since: u64) -> Option<OsCrash> {
+/// OS crash report of the process `pid` written after `since` (unix seconds), if any. Only
+/// macOS names the process in it.
+fn find_os_crash_log(since: u64, pid: u32) -> Option<OsCrash> {
     #[cfg(target_os = "macos")]
     {
-        if let Some(found) = macos::find(since) {
+        if let Some(found) = macos::find(since, pid) {
             return Some(found);
         }
     }
@@ -243,7 +244,7 @@ fn find_os_crash_log(since: u64) -> Option<OsCrash> {
             return Some(found);
         }
     }
-    let _ = since;
+    let _ = (since, pid);
     None
 }
 
@@ -259,7 +260,7 @@ fn file_modified_secs(path: &Path) -> u64 {
 mod macos {
     use super::*;
 
-    pub(super) fn find(since: u64) -> Option<OsCrash> {
+    pub(super) fn find(since: u64, pid: u32) -> Option<OsCrash> {
         let home = lumen_core::proc::home_dir()?;
         let dirs = [
             home.join("Library/Logs/DiagnosticReports"),
@@ -288,8 +289,18 @@ mod macos {
             }
         }
         candidates.sort_by_key(|path| file_modified_secs(path));
-        let path = candidates.pop()?;
-        parse_ips(&path).or_else(|| Some(plain_crash(&path)))
+        let other = |path: &&PathBuf| pid_of(path).is_some_and(|of| of != pid);
+        let path = candidates.iter().rev().find(|path| !other(path))?;
+        parse_ips(path).or_else(|| Some(plain_crash(path)))
+    }
+
+    /// The process a report is about. Lumen's helpers run from a copy of it and can crash on a
+    /// hostile document; their reports have a similar name.
+    pub(super) fn pid_of(path: &Path) -> Option<u32> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let (_, body) = text.split_once('\n')?;
+        let body: serde_json::Value = serde_json::from_str(body).ok()?;
+        u32::try_from(body.get("pid")?.as_u64()?).ok()
     }
 
     fn parse_ips(path: &Path) -> Option<OsCrash> {
@@ -523,6 +534,21 @@ mod tests {
         recover_previous(&dir);
         assert!(!other.exists());
         assert_eq!(Store::new(&dir).all().len(), 1);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_crash_report_says_which_process_it_is_about() {
+        let dir = lumen_common::testutil::short_temp_dir();
+        let report = dir.join("lumen-launcher.ips");
+        std::fs::write(
+            &report,
+            "{\"app_name\":\"lumen-launcher\"}\n{\n\"pid\" : 42\n}",
+        )
+        .expect("report");
+        assert_eq!(macos::pid_of(&report), Some(42));
+        std::fs::write(&report, "Process: lumen\n").expect("report");
+        assert_eq!(macos::pid_of(&report), None, "an old format still counts");
     }
 
     #[test]

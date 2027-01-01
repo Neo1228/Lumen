@@ -21,6 +21,7 @@ mod proxy;
 mod settings;
 #[cfg(test)]
 mod tests;
+mod worker;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -33,6 +34,7 @@ pub use proxy::Proxy;
 pub use settings::{Options, load_level, load_options, parse_hosts, save_level, save_options};
 #[cfg(any(test, feature = "test-support"))]
 pub use settings::{ScopedLevel, scoped_level, scoped_options};
+pub use worker::confine_worker;
 
 /// How far an agent's shell commands are confined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

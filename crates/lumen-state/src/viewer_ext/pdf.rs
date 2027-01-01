@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumen_documents::{Error, MAX_PDF_BYTES, PdfDocument, PdfPage};
+use lumen_documents::{Cancel, Error, MAX_PDF_BYTES, PdfDocument, PdfPage};
 
 use super::Request;
 use crate::State;
@@ -141,6 +141,27 @@ impl PdfUi {
         self.document().filter(|_| self.key == key).cloned()
     }
 
+    pub(super) fn is_shown(&self, key: &str) -> bool {
+        self.key == key
+    }
+
+    pub(super) fn shows_page(&self, page: usize) -> bool {
+        self.page == page
+    }
+
+    /// Whether the thumbnail of `page` is on screen, or next to one that is.
+    pub(super) fn shows_thumb(&self, page: usize) -> bool {
+        let first = self.thumb_top.saturating_sub(1);
+        (first..=self.thumb_top + self.thumb_visible.get() + 1).contains(&page)
+    }
+
+    pub(super) fn forget_passing_failures(&mut self) {
+        self.failed.retain(|_, error| !error.is_passing());
+        if matches!(&self.info, Some(Err(error)) if error.is_passing()) {
+            self.info = None;
+        }
+    }
+
     pub(crate) fn has_info(&self, key: &str) -> bool {
         self.key == key && self.info.is_some()
     }
@@ -212,12 +233,12 @@ impl PdfUi {
     }
 }
 
-pub(crate) fn open(path: &Path) -> Result<PdfDocument, Error> {
+pub(crate) fn open(path: &Path, cancel: &Cancel) -> Result<PdfDocument, Error> {
     let mut data = Vec::new();
     std::fs::File::open(path)
         .and_then(|file| file.take(MAX_PDF_BYTES as u64 + 1).read_to_end(&mut data))
         .map_err(|_unreadable| Error::Broken)?;
-    lumen_documents::load_pdf(data)
+    lumen_documents::load_pdf(data, cancel)
 }
 
 /// What the PDF viewer shows.

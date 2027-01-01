@@ -2,14 +2,19 @@
 //!
 //! The host hands in the database it draws its interface with ([`set_font_source`]): the bundled
 //! faces and the installed ones, already scanned. Without one, documents are drawn without text.
+//!
+//! A helper process opens no file, so it asks the app for each face it needs, as the renderers
+//! of browsers do. The app looks faces up by the family names in the document, never by a path.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use fontdb::{Database, Family, ID, Query, Source, Stretch, Style, Weight};
 use skrifa::MetadataProvider;
 use usvg::{FontData, FontKey, FontResolver, FontStretch, FontStyle};
 
-use crate::Data;
+use crate::wire::Ask;
+use crate::{Data, helper};
 
 /// The proportional, monospaced and Korean faces Lumen ships, in fallback order.
 pub(crate) const SANS: &str = "Geist";
@@ -39,13 +44,13 @@ fn faces() -> &'static Faces {
 }
 
 impl Faces {
-    fn key(&self, id: ID) -> Option<FontKey> {
+    fn number(&self, id: ID) -> Option<u64> {
         let at = self.ids.iter().position(|known| *known == id)?;
-        u64::try_from(at).ok().map(FontKey)
+        u64::try_from(at).ok()
     }
 
-    fn id(&self, key: FontKey) -> Option<ID> {
-        self.ids.get(usize::try_from(key.0).ok()?).copied()
+    fn id(&self, number: u64) -> Option<ID> {
+        self.ids.get(usize::try_from(number).ok()?).copied()
     }
 
     fn covers(&self, id: ID, c: char) -> bool {
@@ -58,83 +63,155 @@ impl Faces {
     }
 }
 
+/// The face that answers `ask`, here in the app.
+pub(crate) fn find(ask: &Ask) -> Option<u64> {
+    let faces = faces();
+    match ask {
+        Ask::Select {
+            families,
+            weight,
+            stretch,
+            style,
+        } => {
+            let families: Vec<_> = families.iter().map(|name| Family::Name(name)).collect();
+            let id = faces.db.query(&Query {
+                families: &families,
+                weight: Weight(*weight),
+                stretch: STRETCHES.get(usize::from(*stretch))?.1,
+                style: STYLES.get(usize::from(*style))?.1,
+            })?;
+            faces.number(id)
+        }
+        Ask::Fallback { c, used } => {
+            let named = FALLBACKS.iter().filter_map(|name| {
+                faces.db.query(&Query {
+                    families: &[Family::Name(name)],
+                    ..Query::default()
+                })
+            });
+            named.chain(faces.ids.iter().copied()).find_map(|id| {
+                let number = faces.number(id)?;
+                (!used.contains(&number) && faces.covers(id, *c)).then_some(number)
+            })
+        }
+        Ask::Load { .. } => None,
+    }
+}
+
+/// The bytes of the face `number` and its place in its file, here in the app.
+pub(crate) fn read(number: u64) -> Option<(Data, u32)> {
+    let faces = faces();
+    let face = faces.db.face(faces.id(number)?)?;
+    let data: Data = match &face.source {
+        Source::Binary(data) => Arc::clone(data),
+        #[allow(
+            unreachable_patterns,
+            reason = "other crates turn on the sources in files"
+        )]
+        _ => Arc::new(faces.db.with_face_data(face.id, |data, _| data.to_vec())?),
+    };
+    Some((data, face.index))
+}
+
+/// [`find`], from wherever this runs.
+fn face(ask: &Ask) -> Option<u64> {
+    if helper::is_helper() {
+        helper::ask_face(ask)
+    } else {
+        find(ask)
+    }
+}
+
+/// [`read`], from wherever this runs. A helper keeps what it was sent.
+fn load(number: u64) -> Option<(Data, u32)> {
+    static SENT: Mutex<Option<HashMap<u64, (Data, u32)>>> = Mutex::new(None);
+    if !helper::is_helper() {
+        return read(number);
+    }
+    let mut sent = SENT.lock().unwrap_or_else(PoisonError::into_inner);
+    let sent = sent.get_or_insert_default();
+    if let Some((data, index)) = sent.get(&number) {
+        return Some((Arc::clone(data), *index));
+    }
+    let (bytes, index) = helper::ask_font(number)?;
+    let data: Data = Arc::new(bytes);
+    sent.insert(number, (Arc::clone(&data), index));
+    Some((data, index))
+}
+
 /// The bytes and collection index of the first face that has `c`, Lumen's own first.
 pub(crate) fn face_with(c: char) -> Option<(Data, u32)> {
-    let resolver = LumenFonts;
-    let key = resolver.fallback_key(c, &[])?;
-    let font = resolver.load(key)?;
-    Some((font.data, font.index))
+    load(face(&Ask::Fallback {
+        c,
+        used: Vec::new(),
+    })?)
 }
+
+const STRETCHES: [(FontStretch, Stretch); 9] = [
+    (FontStretch::UltraCondensed, Stretch::UltraCondensed),
+    (FontStretch::ExtraCondensed, Stretch::ExtraCondensed),
+    (FontStretch::Condensed, Stretch::Condensed),
+    (FontStretch::SemiCondensed, Stretch::SemiCondensed),
+    (FontStretch::Normal, Stretch::Normal),
+    (FontStretch::SemiExpanded, Stretch::SemiExpanded),
+    (FontStretch::Expanded, Stretch::Expanded),
+    (FontStretch::ExtraExpanded, Stretch::ExtraExpanded),
+    (FontStretch::UltraExpanded, Stretch::UltraExpanded),
+];
+const STYLES: [(FontStyle, Style); 3] = [
+    (FontStyle::Normal, Style::Normal),
+    (FontStyle::Italic, Style::Italic),
+    (FontStyle::Oblique, Style::Oblique),
+];
+
+/// Family names of one element that are looked up, and bytes of each.
+const MAX_FAMILIES: usize = 16;
+const MAX_NAME: usize = 128;
+/// Faces tried for one character.
+const MAX_TRIED: usize = 256;
 
 pub(crate) struct LumenFonts;
 
-impl LumenFonts {
-    fn fallback_key(&self, c: char, used: &[FontKey]) -> Option<FontKey> {
-        let faces = faces();
-        let named = FALLBACKS.iter().filter_map(|name| {
-            faces.db.query(&Query {
-                families: &[Family::Name(name)],
-                ..Query::default()
-            })
-        });
-        named.chain(faces.ids.iter().copied()).find_map(|id| {
-            let key = faces.key(id)?;
-            (!used.contains(&key) && faces.covers(id, c)).then_some(key)
-        })
-    }
-}
-
 impl FontResolver for LumenFonts {
     fn select_font(&self, font: &usvg::Font) -> Option<FontKey> {
-        let faces = faces();
-        let mut families: Vec<Family<'_>> = font
+        let mut families: Vec<String> = font
             .families()
             .iter()
             .map(|family| match family {
-                usvg::FontFamily::Named(name) => Family::Name(name),
-                usvg::FontFamily::Monospace => Family::Name(MONO),
-                _ => Family::Name(SANS),
+                usvg::FontFamily::Named(name) => name.as_str(),
+                usvg::FontFamily::Monospace => MONO,
+                _ => SANS,
             })
+            .filter(|name| name.len() <= MAX_NAME && !name.contains(['\n', '\r']))
+            .take(MAX_FAMILIES)
+            .map(str::to_owned)
             .collect();
-        families.push(Family::Name(SANS));
-        families.extend(FALLBACKS.map(Family::Name));
-        let query = Query {
-            families: &families,
-            weight: Weight(font.weight()),
-            stretch: match font.stretch() {
-                FontStretch::UltraCondensed => Stretch::UltraCondensed,
-                FontStretch::ExtraCondensed => Stretch::ExtraCondensed,
-                FontStretch::Condensed => Stretch::Condensed,
-                FontStretch::SemiCondensed => Stretch::SemiCondensed,
-                FontStretch::Normal => Stretch::Normal,
-                FontStretch::SemiExpanded => Stretch::SemiExpanded,
-                FontStretch::Expanded => Stretch::Expanded,
-                FontStretch::ExtraExpanded => Stretch::ExtraExpanded,
-                FontStretch::UltraExpanded => Stretch::UltraExpanded,
-            },
-            style: match font.style() {
-                FontStyle::Normal => Style::Normal,
-                FontStyle::Italic => Style::Italic,
-                FontStyle::Oblique => Style::Oblique,
-            },
-        };
-        faces.db.query(&query).and_then(|id| faces.key(id))
+        families.push(SANS.to_owned());
+        families.extend(FALLBACKS.map(str::to_owned));
+        let stretch = STRETCHES.iter().position(|(s, _)| *s == font.stretch())?;
+        let style = STYLES.iter().position(|(s, _)| *s == font.style())?;
+        face(&Ask::Select {
+            families,
+            weight: font.weight(),
+            stretch: u8::try_from(stretch).ok()?,
+            style: u8::try_from(style).ok()?,
+        })
+        .map(FontKey)
     }
 
     fn select_fallback(&self, c: char, _: &usvg::Font, used: &[FontKey]) -> Option<FontKey> {
-        self.fallback_key(c, used)
+        if used.len() > MAX_TRIED {
+            return None;
+        }
+        face(&Ask::Fallback {
+            c,
+            used: used.iter().map(|key| key.0).collect(),
+        })
+        .map(FontKey)
     }
 
     fn load(&self, key: FontKey) -> Option<FontData> {
-        let faces = faces();
-        let face = faces.db.face(faces.id(key)?)?;
-        let data: Data = match &face.source {
-            Source::Binary(data) => Arc::clone(data),
-            _ => Arc::new(faces.db.with_face_data(face.id, |data, _| data.to_vec())?),
-        };
-        Some(FontData {
-            data,
-            index: face.index,
-        })
+        let (data, index) = load(key.0)?;
+        Some(FontData { data, index })
     }
 }

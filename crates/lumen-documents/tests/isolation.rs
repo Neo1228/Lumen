@@ -1,0 +1,302 @@
+//! Small hostile files against a real helper process: each ends in a message within the time
+//! limit, this process stays alive and small, and the helper is gone afterwards.
+
+#![allow(clippy::expect_used, reason = "test assertions and fixtures")]
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use lumen_documents::{
+    Bitmap, Cancel, Error, Fault, TIME_LIMIT_SECONDS, fail_for_tests, helper_id, load_pdf,
+    load_svg, use_helper_for_tests,
+};
+
+mod files;
+
+use files::{deflate, file, page, stream};
+
+/// What the app itself may grow by while a helper fails: both sides of the pipes, the fonts and
+/// the test. The helpers reach for thousands of MiB.
+const MAX_GROWTH: u64 = 300 * 1024 * 1024;
+
+fn start() {
+    use_helper_for_tests(env!("CARGO_BIN_EXE_lumen-document-helper").into());
+}
+
+/// Run `decode` and check what every failure must leave behind.
+fn ends<T>(decode: impl FnOnce(&Cancel) -> Result<T, Error>) -> Result<(), Error> {
+    start();
+    let before = lumen_common::testutil::peak_memory();
+    let started = Instant::now();
+    let result = decode(&Cancel::default()).map(|_| ());
+    let took = started.elapsed();
+    assert!(
+        took < Duration::from_secs(u64::from(TIME_LIMIT_SECONDS) + 10),
+        "took {took:?}"
+    );
+    let grown = lumen_common::testutil::peak_memory().saturating_sub(before);
+    assert!(grown < MAX_GROWTH, "this process grew by {grown} bytes");
+    assert_ne!(helper_id(), 0, "a helper did the work");
+    assert!(!runs(helper_id()), "the helper is gone");
+    result
+}
+
+fn runs(id: u32) -> bool {
+    let mut command = if cfg!(windows) {
+        let mut command = lumen_common::proc::command("tasklist");
+        command.args(["/NH", "/FI", &format!("PID eq {id}")]);
+        command
+    } else {
+        let mut command = lumen_common::proc::command("ps");
+        command.args(["-o", "pid=", "-p", &id.to_string()]);
+        command
+    };
+    let out = command.output().expect("process list");
+    String::from_utf8_lossy(&out.stdout).contains(&id.to_string())
+}
+
+fn first_page(data: Vec<u8>, cancel: &Cancel) -> Result<Bitmap, Error> {
+    let page = load_pdf(data, cancel)?.render(1, 72, cancel)?;
+    Ok((*page.bitmap).clone())
+}
+
+fn svg(body: &str) -> Vec<u8> {
+    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">{body}</svg>"#)
+        .into_bytes()
+}
+
+fn first_drawing(data: Vec<u8>, cancel: &Cancel) -> Result<Bitmap, Error> {
+    load_svg(data, [0; 3], 10, cancel).map(|(_, bitmap)| bitmap)
+}
+
+/// A page that draws the picture with this dictionary and body.
+fn picture(dictionary: &str, body: &[u8]) -> Vec<u8> {
+    file(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /XObject << /I 5 0 R >> >> >>"
+            .to_vec(),
+        stream("", b"100 0 0 100 0 0 cm /I Do"),
+        stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 1 \
+                 {dictionary}"
+            ),
+            body,
+        ),
+    ])
+}
+
+fn fax(columns: &str) -> Vec<u8> {
+    picture(
+        &format!(
+            "/Width 1 /Height 40000000 /Filter /CCITTFaxDecode \
+             /DecodeParms << /K -1 /{columns} 2000000000 >>"
+        ),
+        b"\x00\x10\x01\x00\x10\x01",
+    )
+}
+
+#[test]
+fn a_fax_picture_of_enormous_rows() {
+    let refused = ends(|cancel| first_page(fax("Columns"), cancel));
+    assert_eq!(refused, Err(Error::TooLarge), "seen beforehand");
+    // The same name in another spelling: only the library finds the size.
+    let decoded = ends(|cancel| first_page(fax("Col#75mns"), cancel));
+    assert_eq!(decoded, Err(Error::Memory));
+}
+
+#[test]
+fn a_pattern_with_an_enormous_transform() {
+    let pattern = r##"<pattern id="p" width="1" height="1" patternUnits="userSpaceOnUse"
+        patternTransform="scale(500000000)"><rect width="1" height="1"/></pattern>"##;
+    let fill = r##"<rect width="10" height="10" fill="url(#p)"/>"##;
+    let refused = ends(|cancel| first_drawing(svg(&format!("{pattern}{fill}")), cancel));
+    assert_eq!(refused, Err(Error::TooLarge), "seen beforehand");
+    // Behind more shapes than are looked at beforehand.
+    let many = r#"<path d="M0 0h1v1"/>"#.repeat(100_001);
+    let drawn = ends(|cancel| first_drawing(svg(&format!("{pattern}{many}{fill}")), cancel));
+    assert_eq!(drawn, Err(Error::Memory));
+}
+
+#[test]
+fn a_chain_of_masks() {
+    let masks: String = (1..200_000)
+        .map(|at| {
+            format!(
+                r##"<mask id="m{at}" mask="url(#m{})"><path d="M0 0h1v1"/></mask>"##,
+                at + 1
+            )
+        })
+        .collect();
+    let body = format!(r##"{masks}<rect width="9" height="9" mask="url(#m1)"/>"##);
+    let result = ends(|cancel| first_drawing(svg(&body), cancel));
+    assert_eq!(result, Err(Error::TooLarge));
+}
+
+#[test]
+fn a_page_packed_three_times() {
+    // A block that ends at a byte can be repeated: 4 GiB of zeros without packing 4 GiB.
+    let mut block = Vec::with_capacity(1 << 16);
+    flate2::Compress::new(flate2::Compression::best(), false)
+        .compress_vec(&vec![0; 1 << 20], &mut block, flate2::FlushCompress::Full)
+        .expect("compress");
+    let mut once = vec![0x78, 0x01];
+    once.extend(block.repeat(4096));
+    let hex: String = deflate(&once).iter().map(|b| format!("{b:02x}")).collect();
+    let data = file(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>".to_vec(),
+        stream(
+            "/Filter [/ASCIIHexDecode /FlateDecode /FlateDecode]",
+            hex.as_bytes(),
+        ),
+    ]);
+    assert!(data.len() < 1 << 20, "{} bytes", data.len());
+    let result = ends(|cancel| first_page(data, cancel));
+    assert_eq!(result, Err(Error::Memory));
+}
+
+#[test]
+fn forms_that_double_fifty_times() {
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /XObject << /X 5 0 R >> >> >>"
+            .to_vec(),
+        stream("", b"/X Do"),
+    ];
+    objects.extend((5..54).map(|at| {
+        let dictionary = format!(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 100] \
+             /Resources << /XObject << /X {} 0 R >> >>",
+            at + 1
+        );
+        stream(&dictionary, b"/X Do /X Do")
+    }));
+    objects.push(stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 100 100]",
+        b"",
+    ));
+    let result = ends(|cancel| first_page(file(&objects), cancel));
+    assert_eq!(result, Err(Error::Timeout));
+}
+
+#[test]
+fn patterns_that_double_forty_times() {
+    let mut body = String::new();
+    for at in 0..40 {
+        let fill = if at == 0 {
+            "red".to_owned()
+        } else {
+            format!("url(#p{})", at - 1)
+        };
+        body.push_str(&format!(
+            r##"<pattern id="p{at}" width="4" height="4" patternUnits="userSpaceOnUse">
+                <rect width="2" height="4" fill="{fill}"/>
+                <rect x="2" width="2" height="4" fill="{fill}"/></pattern>"##
+        ));
+    }
+    body.push_str(r##"<rect width="10" height="10" fill="url(#p39)"/>"##);
+    let result = ends(|cancel| first_drawing(svg(&body), cancel));
+    assert_eq!(result, Err(Error::Timeout));
+}
+
+#[test]
+fn a_bilevel_picture_whose_own_header_is_enormous() {
+    // A page information segment: 65535 by 65535 pixels.
+    let mut body = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
+    for number in [65_535_u32, 65_535, 0, 0] {
+        body.extend(number.to_be_bytes());
+    }
+    body.extend([0, 0, 0]);
+    let data = picture("/Width 1 /Height 1 /Filter /JBIG2Decode", &body);
+    let result = ends(|cancel| first_page(data, cancel));
+    assert_eq!(result, Err(Error::Memory));
+}
+
+#[test]
+fn each_limit_ends_the_helper_and_has_its_own_message() {
+    for (fault, expected) in [
+        (Fault::LargeMemory, Error::Memory),
+        (Fault::SmallMemory, Error::Memory),
+        (Fault::Recursion, Error::TooDeep),
+    ] {
+        let result = ends(|cancel| fail_for_tests(fault, cancel));
+        assert_eq!(result, Err(expected), "{fault:?}");
+    }
+}
+
+#[test]
+fn an_endless_decode_ends_at_the_deadline_or_when_it_is_given_up() {
+    let result = ends(|cancel| fail_for_tests(Fault::Endless, cancel));
+    assert_eq!(result, Err(Error::Timeout));
+    let cancel = Cancel::default();
+    let started = Instant::now();
+    let decode = std::thread::spawn({
+        let cancel = cancel.clone();
+        move || fail_for_tests(Fault::Endless, &cancel)
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    cancel.cancel();
+    assert_eq!(decode.join().expect("joined"), Err(Error::Cancelled));
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(!runs(helper_id()));
+}
+
+#[test]
+fn a_panic_in_the_helper_is_no_crash_of_the_app_and_says_nothing_of_the_document() {
+    static PANICKED: AtomicBool = AtomicBool::new(false);
+    std::panic::set_hook(Box::new(|_| PANICKED.store(true, Ordering::Relaxed)));
+    let result = ends(|cancel| fail_for_tests(Fault::Panic, cancel));
+    let _ = std::panic::take_hook();
+    assert!(
+        !PANICKED.load(Ordering::Relaxed),
+        "a crash report is written from this hook"
+    );
+    assert_eq!(result, Err(Error::Broken));
+}
+
+/// Windows has no safe wrapper for the sandbox of a process; there this is not held.
+#[cfg(unix)]
+#[test]
+fn the_helper_reaches_no_file_no_network_and_no_process() {
+    start();
+    let reached = fail_for_tests(Fault::Reach, &Cancel::default());
+    assert_eq!(reached.as_deref(), Ok(""));
+}
+
+#[test]
+fn ordinary_documents_are_drawn_with_fonts_from_the_app() {
+    start();
+    lumen_documents::set_font_source(lumen_render::document_fonts);
+    let painted = |bitmap: &Bitmap| bitmap.rgba.chunks(4).filter(|p| p[3] > 0).count();
+    let text = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">
+        <text x="4" y="30" font-size="28">Lumen KO</text></svg>"#;
+    let text = text.replace("KO", "\u{d55c}\u{ae00}");
+    // More at once than may run: the others wait for their turn.
+    let drawings: Vec<_> = (0..6)
+        .map(|_| {
+            let text = text.clone();
+            std::thread::spawn(|| {
+                load_svg(text.into(), [0; 3], 240, &Cancel::default()).expect("drawn")
+            })
+        })
+        .collect();
+    for drawing in drawings {
+        let (document, bitmap) = drawing.join().expect("joined");
+        assert_eq!(document.size(), (120, 40));
+        assert_eq!((bitmap.width, bitmap.height), (240, 80));
+        assert!(painted(&bitmap) > 400, "{}", painted(&bitmap));
+    }
+    let words = b"BT /F1 24 Tf 10 40 Td (Lumen reads PDF) Tj ET";
+    let document = load_pdf(page("0 0 200 100", words), &Cancel::default()).expect("opens");
+    assert_eq!((document.pages, document.version), (1, "1.7"));
+    let drawn = document.render(1, 144, &Cancel::default()).expect("drawn");
+    assert_eq!((drawn.bitmap.width, drawn.dpi), (400, 144));
+    let dark = drawn.bitmap.rgba.chunks(4).filter(|p| p[0] < 128).count();
+    assert!(dark > 200, "{dark}");
+}

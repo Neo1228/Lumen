@@ -229,14 +229,14 @@ impl State {
         let document = if locked {
             Err(lumen_documents::Error::Password)
         } else {
-            lumen_documents::load_pdf(scene_pdf(12))
+            lumen_documents::load_pdf(scene_pdf(12), &lumen_documents::Cancel::default())
         };
         let mut pages = Vec::new();
         if let Ok(document) = &document {
             let shown = std::iter::once((3, 144));
             let thumbnails = (1..=12).map(|page| (page, crate::viewer_ext::THUMB_DPI));
             for (page, dpi) in shown.chain(thumbnails) {
-                if let Ok(drawn) = document.render(page, dpi) {
+                if let Ok(drawn) = document.render(page, dpi, &lumen_documents::Cancel::default()) {
                     pages.push(((page, dpi), Arc::new(drawn)));
                 }
             }
