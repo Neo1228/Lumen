@@ -144,7 +144,8 @@ pub fn bwrap_args(policy: &Policy, is_dir: impl Fn(&Path) -> bool) -> Vec<OsStri
         add("--bind", &[path, path]);
     }
     for dir in &policy.git_dirs {
-        if is_dir(dir) {
+        // A link that appeared since the policy was made is not followed into a writable bind.
+        if is_dir(dir) && !dir.is_symlink() {
             // A mount point cannot be renamed: otherwise the command could move the whole
             // folder away and write a new one with its own hooks.
             add("--bind", &[dir, dir]);
