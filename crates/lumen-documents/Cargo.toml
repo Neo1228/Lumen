@@ -15,7 +15,9 @@ categories = ["rendering", "graphics"]
 workspace = true
 
 [dependencies]
+flate2.workspace = true
 fontdb.workspace = true
+hayro.workspace = true
 imagesize.workspace = true
 resvg.workspace = true
 tiny-skia.workspace = true

@@ -1,5 +1,5 @@
-//! PDF viewer: page navigation, zoom, fit modes and a thumbnail strip over pages rasterised by
-//! an installed renderer (`pdftoppm`, `mutool` or Quick Look).
+//! PDF viewer: page navigation, zoom, fit modes and a thumbnail strip over pages that
+//! `lumen_documents` draws on the viewer worker.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -7,7 +7,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumen_editor::pdf::{PdfInfo, PdfTool, find_tool, pdf_info, render_page};
+use lumen_documents::{Error, MAX_PDF_BYTES, PdfDocument, PdfPage};
 
 use super::Request;
 use crate::State;
@@ -18,10 +18,8 @@ const ZOOM_STEPS: [u16; 9] = [25, 50, 75, 100, 125, 150, 200, 300, 400];
 const MAX_PAGES: usize = 12;
 /// Rendered thumbnails kept.
 const MAX_THUMBS: usize = 120;
-/// DPI of a thumbnail (the renderer's lower bound).
+/// DPI of a thumbnail.
 pub(crate) const THUMB_DPI: u32 = 24;
-/// Largest PDF read for its metadata.
-const MAX_INFO_BYTES: u64 = 64 * 1024 * 1024;
 /// Width of the thumbnail strip beside the page (viewer layout).
 pub(crate) const PDF_THUMB_STRIP_W: f32 = 92.0;
 
@@ -38,14 +36,14 @@ pub enum PdfZoom {
 #[derive(Default)]
 pub(crate) struct PdfUi {
     key: String,
-    info: Option<PdfInfo>,
+    info: Option<Result<PdfDocument, Error>>,
     page: usize,
     zoom: PdfZoom,
     thumbs: bool,
-    pages: HashMap<(usize, u32), Arc<[u8]>>,
+    pages: HashMap<(usize, u32), Arc<PdfPage>>,
     order: Vec<(usize, u32)>,
-    tool: Option<PdfTool>,
-    error: Option<String>,
+    /// Pages that could not be drawn; they are not asked for again.
+    failed: HashMap<(usize, u32), Error>,
     /// First page shown at the top of the thumbnail strip (0-based).
     thumb_top: usize,
     /// Thumbnails the view reports fitting in the strip; wheel scrolling uses it.
@@ -59,8 +57,8 @@ pub(crate) struct PdfUi {
 /// Documents whose page and zoom are remembered.
 const REMEMBERED_DOCS: usize = 24;
 
-/// One seeded page: `(page, width)` and its PNG bytes.
-type SeedPage = ((usize, u32), Arc<[u8]>);
+/// One seeded page: `(page, dpi)` and its drawing.
+type SeedPage = ((usize, u32), Arc<PdfPage>);
 
 impl PdfUi {
     /// Keep the shown document's page and zoom for when it comes back.
@@ -103,16 +101,17 @@ impl PdfUi {
                 self.info = None;
                 self.pages.clear();
                 self.order.clear();
+                self.failed.clear();
                 true
             }
         }
     }
 
-    /// Scenes: a document with pages already rendered (no renderer needed).
+    /// Scenes: a document with pages already drawn, or why it could not be opened.
     pub(crate) fn seed(
         &mut self,
         key: &str,
-        info: PdfInfo,
+        info: Result<PdfDocument, Error>,
         page: usize,
         thumbs: bool,
         pages: Vec<SeedPage>,
@@ -122,10 +121,18 @@ impl PdfUi {
         self.page = page;
         self.thumbs = thumbs;
         self.zoom = PdfZoom::FitWidth;
-        self.tool = (!pages.is_empty()).then_some(PdfTool::Pdftoppm);
         self.order = pages.iter().map(|(slot, _)| *slot).collect();
         self.pages = pages.into_iter().collect();
         self.thumb_top = 0;
+    }
+
+    fn document(&self) -> Option<&PdfDocument> {
+        self.info.as_ref()?.as_ref().ok()
+    }
+
+    /// The opened document for the worker, while it is still the one on screen.
+    pub(super) fn document_of(&self, key: &str) -> Option<PdfDocument> {
+        self.document().filter(|_| self.key == key).cloned()
     }
 
     pub(crate) fn has_info(&self, key: &str) -> bool {
@@ -133,12 +140,14 @@ impl PdfUi {
     }
 
     pub(crate) fn has_page(&self, key: &str, page: usize, dpi: u32) -> bool {
-        self.key == key && self.pages.contains_key(&(page, dpi))
+        self.key == key
+            && (self.pages.contains_key(&(page, dpi)) || self.failed.contains_key(&(page, dpi)))
     }
 
-    pub(crate) fn set_info(&mut self, key: &str, info: PdfInfo) {
+    pub(crate) fn set_info(&mut self, key: &str, info: Result<PdfDocument, Error>) {
         if self.key == key {
-            self.page = self.page.clamp(1, info.pages.max(1));
+            let pages = info.as_ref().map_or(1, |document| document.pages);
+            self.page = self.page.clamp(1, pages.max(1));
             self.info = Some(info);
         }
     }
@@ -148,22 +157,22 @@ impl PdfUi {
         key: &str,
         page: usize,
         dpi: u32,
-        result: Result<(Arc<[u8]>, PdfTool), String>,
+        result: Result<PdfPage, Error>,
     ) {
         if self.key != key {
             return;
         }
+        let slot = (page, dpi);
         match result {
-            Ok((png, tool)) => {
-                self.tool = Some(tool);
-                self.error = None;
-                let slot = (page, dpi);
-                if self.pages.insert(slot, png).is_none() {
+            Ok(drawn) => {
+                if self.pages.insert(slot, Arc::new(drawn)).is_none() {
                     self.order.push(slot);
                 }
                 self.trim();
             }
-            Err(err) => self.error = Some(lumen_i18n::error_text::localize(&err)),
+            Err(err) => {
+                self.failed.insert(slot, err);
+            }
         }
     }
 
@@ -197,25 +206,12 @@ impl PdfUi {
     }
 }
 
-pub(crate) fn read_info(path: &Path) -> PdfInfo {
-    let mut bytes = Vec::new();
-    let read = std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_INFO_BYTES).read_to_end(&mut bytes));
-    if read.is_err() {
-        return PdfInfo::default();
-    }
-    pdf_info(&bytes)
-}
-
-pub(crate) fn render(
-    path: &Path,
-    page: usize,
-    dpi: u32,
-    out_dir: &Path,
-    dirs: &[PathBuf],
-) -> Result<(Arc<[u8]>, PdfTool), String> {
-    std::fs::create_dir_all(out_dir).map_err(|err| format!("pdf work dir: {err}"))?;
-    render_page(path, page, dpi, out_dir, dirs).map(|(png, tool)| (png.into(), tool))
+pub(crate) fn open(path: &Path) -> Result<PdfDocument, Error> {
+    let mut data = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_PDF_BYTES as u64 + 1).read_to_end(&mut data))
+        .map_err(|_unreadable| Error::Broken)?;
+    lumen_documents::load_pdf(data)
 }
 
 /// What the PDF viewer shows.
@@ -231,11 +227,10 @@ pub struct PdfSnapshot {
     pub title: Option<String>,
     pub version: Option<String>,
     pub encrypted: bool,
-    /// Name of the renderer in use (`None` until a page rendered or when none is installed).
-    pub renderer: Option<&'static str>,
-    /// A renderer is installed (otherwise the viewer shows the metadata card only).
-    pub renderer_available: bool,
-    pub error: Option<String>,
+    /// Why the document could not be opened.
+    pub error: Option<Error>,
+    /// Why the shown page could not be drawn at the size asked for.
+    pub page_error: Option<Error>,
 }
 
 impl State {
@@ -262,65 +257,61 @@ impl State {
         let (key, _) = self.viewer_pdf_key()?;
         let ui = &self.code.tools.ext.pdf;
         let ready = ui.key == key;
-        let available = ui.tool.is_some() || find_tool(&self.code.tools.ext.tool_dirs()).is_some();
+        let document = ui.document().filter(|_| ready);
+        let page = if ready { ui.page.max(1) } else { 1 };
         Some(PdfSnapshot {
-            pages: ready
-                .then(|| ui.info.as_ref().map(|info| info.pages.max(1)))
-                .flatten(),
-            page: if ready { ui.page.max(1) } else { 1 },
+            pages: document.map(|document| document.pages.max(1)),
+            page,
             zoom: ui.zoom,
             thumbs: ui.thumbs,
             thumb_top: if ready { ui.thumb_top } else { 0 },
-            title: ui
+            title: document.and_then(|document| document.title.clone()),
+            version: document.map(|document| document.version.to_owned()),
+            encrypted: document.is_some_and(|document| document.encrypted),
+            error: ui
                 .info
                 .as_ref()
-                .and_then(|info| info.title.clone())
+                .filter(|_| ready)
+                .and_then(|info| info.as_ref().err().copied()),
+            page_error: ui
+                .failed
+                .get(&(page, self.pdf_dpi()))
+                .copied()
                 .filter(|_| ready),
-            version: ui
-                .info
-                .as_ref()
-                .and_then(|info| info.version.clone())
-                .filter(|_| ready),
-            encrypted: ready && ui.info.as_ref().is_some_and(|info| info.encrypted),
-            renderer: ui.tool.map(PdfTool::program).filter(|_| ready),
-            renderer_available: available,
-            error: ui.error.clone().filter(|_| ready),
         })
     }
 
-    /// PNG of `page` at `dpi` when rendered; otherwise queues the render and returns `None`.
-    pub fn pdf_page_png(&self, page: usize, dpi: u32) -> Option<Arc<[u8]>> {
-        let (key, path) = self.viewer_pdf_key()?;
+    /// `page` at `dpi` when drawn; otherwise queues the drawing and returns `None`.
+    pub fn pdf_page(&self, page: usize, dpi: u32) -> Option<Arc<PdfPage>> {
+        let (key, _) = self.viewer_pdf_key()?;
         let ui = &self.code.tools.ext.pdf;
         if ui.key == key
-            && let Some(png) = ui.pages.get(&(page, dpi))
+            && let Some(drawn) = ui.pages.get(&(page, dpi))
         {
-            return Some(Arc::clone(png));
+            return Some(Arc::clone(drawn));
         }
-        if ui.error.is_none() && ui.info.is_some() {
-            self.code.tools.ext.want(Request::PdfPage {
-                path,
-                key,
-                page,
-                dpi,
-            });
+        if ui.document().is_some() && !ui.failed.contains_key(&(page, dpi)) {
+            self.code
+                .tools
+                .ext
+                .want(Request::PdfPage { key, page, dpi });
         }
         None
     }
 
     /// Any rendered size of `page` with its dpi (the placeholder while the right size renders).
-    pub fn pdf_page_any(&self, page: usize) -> Option<(Arc<[u8]>, u32)> {
+    pub fn pdf_page_any(&self, page: usize) -> Option<Arc<PdfPage>> {
         let ui = &self.code.tools.ext.pdf;
         ui.pages
             .iter()
             .filter(|((p, dpi), _)| *p == page && *dpi != THUMB_DPI)
             .max_by_key(|((_, dpi), _)| *dpi)
-            .map(|((_, dpi), png)| (Arc::clone(png), *dpi))
+            .map(|(_, drawn)| Arc::clone(drawn))
     }
 
-    /// Thumbnail PNG of `page`; queues the render when it is missing.
-    pub fn pdf_thumb_png(&self, page: usize) -> Option<Arc<[u8]>> {
-        self.pdf_page_png(page, THUMB_DPI)
+    /// Thumbnail of `page`; queues the render when it is missing.
+    pub fn pdf_thumb(&self, page: usize) -> Option<Arc<PdfPage>> {
+        self.pdf_page(page, THUMB_DPI)
     }
 
     /// Dots per inch to render at for the current zoom (2x of the shown size for sharpness).
@@ -344,7 +335,8 @@ impl State {
             .pdf
             .info
             .as_ref()
-            .map_or(1, |info| info.pages.max(1))
+            .and_then(|info| info.as_ref().ok())
+            .map_or(1, |document| document.pages.max(1))
     }
 
     /// Show page `page` (1-based, clamped).

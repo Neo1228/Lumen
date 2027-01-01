@@ -36,7 +36,6 @@ pub(crate) enum Request {
         key: String,
     },
     PdfPage {
-        path: PathBuf,
         key: String,
         page: usize,
         dpi: u32,
@@ -64,13 +63,13 @@ pub(crate) enum Request {
 pub(crate) enum Outcome {
     PdfInfo {
         key: String,
-        info: lumen_editor::pdf::PdfInfo,
+        info: Result<lumen_documents::PdfDocument, lumen_documents::Error>,
     },
     PdfPage {
         key: String,
         page: usize,
         dpi: u32,
-        result: Result<(std::sync::Arc<[u8]>, lumen_editor::pdf::PdfTool), String>,
+        result: Result<lumen_documents::PdfPage, lumen_documents::Error>,
     },
     Media {
         key: String,
@@ -235,26 +234,22 @@ impl State {
             Request::PdfInfo { path, key } => {
                 self.code.tools.ext.job = Some(ExtJob {
                     job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfInfo {
-                        info: pdf::read_info(&path),
+                        info: pdf::open(&path),
                         key,
                     })),
                 });
             }
-            Request::PdfPage {
-                path,
-                key,
-                page,
-                dpi,
-            } => {
-                let out = self.viewer_cache_dir("pdf");
-                self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfPage {
-                        result: pdf::render(&path, page, dpi, &out, &dirs),
-                        key,
-                        page,
-                        dpi,
-                    })),
-                });
+            Request::PdfPage { key, page, dpi } => {
+                if let Some(document) = self.code.tools.ext.pdf.document_of(&key) {
+                    self.code.tools.ext.job = Some(ExtJob {
+                        job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfPage {
+                            result: document.render(page, dpi),
+                            key,
+                            page,
+                            dpi,
+                        })),
+                    });
+                }
             }
             Request::Media { path, key } => {
                 self.code.tools.ext.job = Some(ExtJob {

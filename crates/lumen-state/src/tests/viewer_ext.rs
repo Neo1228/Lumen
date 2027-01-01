@@ -1,10 +1,4 @@
-//! PDF, media and Mermaid viewer state with fake renderers on a private tool directory.
-
-// The tests using these run on Unix only.
-#![cfg_attr(
-    not(unix),
-    allow(unused_imports, dead_code, reason = "not used on this platform")
-)]
+//! PDF, media, table and Mermaid viewer state.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,40 +6,43 @@ use std::path::{Path, PathBuf};
 use super::support::*;
 use crate::State;
 
-fn png_bytes() -> Vec<u8> {
-    lumen_editor::image_decode::encode_png(4, 3, &[200u8; 4 * 3 * 4]).expect("png")
-}
-
-#[cfg(unix)]
-fn write_tool(dir: &Path, name: &str, script: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let path = dir.join(name);
-    fs::write(&path, script).expect("write tool");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("chmod");
-}
-
+/// A PDF of `pages` empty pages with a correct cross reference table.
 fn make_pdf(pages: usize) -> Vec<u8> {
-    let mut bytes = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\x00\n".to_vec();
-    for n in 0..pages {
-        bytes.extend(
-            format!(
-                "{} 0 obj\n<< /Type /Page /Parent 99 0 R >>\nendobj\n",
-                n + 1
-            )
-            .as_bytes(),
-        );
+    let kids: Vec<String> = (0..pages).map(|at| format!("{} 0 R", at + 3)).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+            kids.join(" ")
+        ),
+    ];
+    objects.extend(
+        (0..pages).map(|_| "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_owned()),
+    );
+    let mut out = "%PDF-1.7\n".to_owned();
+    let mut offsets = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.push_str(&format!("{} 0 obj\n{object}\nendobj\n", at + 1));
     }
-    bytes
-        .extend(format!("99 0 obj\n<< /Type /Pages /Count {pages} >>\nendobj\n%%EOF\n").as_bytes());
-    bytes
+    let table = out.len();
+    out.push_str(&format!(
+        "xref\n0 {}\n0000000000 65535 f \n",
+        objects.len() + 1
+    ));
+    for offset in offsets {
+        out.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    out.push_str(&format!(
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n",
+        objects.len() + 1
+    ));
+    out.into_bytes()
 }
 
-fn open_pdf(tag: &str, pages: usize) -> (State, TestDir, PathBuf) {
+fn open_pdf(tag: &str, data: &[u8]) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
-    fs::write(dir.join("workspace").join("doc.pdf"), make_pdf(pages)).expect("pdf");
-    let tools = dir.join("tools");
-    fs::create_dir_all(&tools).expect("tools dir");
-    state.code.tools.ext.search_dirs = Some(vec![tools.clone()]);
+    fs::write(dir.join("workspace").join("doc.pdf"), data).expect("pdf");
     state.open_file("doc.pdf");
     wait_for(&mut state, |s| {
         s.preview
@@ -53,37 +50,21 @@ fn open_pdf(tag: &str, pages: usize) -> (State, TestDir, PathBuf) {
             .as_ref()
             .is_some_and(|v| v.path == "doc.pdf")
     });
-    (state, dir, tools)
+    (state, dir)
 }
 
-#[cfg(unix)]
 #[test]
 fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
-    let (mut state, dir, tools) = open_pdf("pdf-render", 3);
-    let fixture = dir.join("page.png");
-    fs::write(&fixture, png_bytes()).expect("fixture");
-    write_tool(
-        &tools,
-        "pdftoppm",
-        &format!(
-            "#!/bin/sh\nfor last; do :; done\ncp '{}' \"$last.png\"\n",
-            fixture.display()
-        ),
-    );
+    let (mut state, _dir) = open_pdf("pdf-render", &make_pdf(3));
     wait_for(&mut state, |s| {
         s.viewer_pdf().is_some_and(|p| p.pages == Some(3))
     });
-    assert!(state.viewer_pdf().expect("pdf").renderer_available);
 
-    // The first request queues the render; the page arrives on a later tick.
-    assert!(state.pdf_page_png(1, 144).is_none());
-    wait_for(&mut state, |s| {
-        // A failed render is never retried: report its cause instead of waiting out the ceiling.
-        let error = s.viewer_pdf().and_then(|p| p.error);
-        assert_eq!(error, None, "pdf render failed");
-        s.pdf_page_png(1, 144).is_some()
-    });
-    assert_eq!(state.viewer_pdf().expect("pdf").renderer, Some("pdftoppm"));
+    // The first request queues the drawing; the page arrives on a later tick.
+    assert!(state.pdf_page(1, 144).is_none());
+    wait_for(&mut state, |s| s.pdf_page(1, 144).is_some());
+    let page = state.pdf_page(1, 144).expect("drawn");
+    assert_eq!((page.bitmap.width, page.bitmap.height), (200, 200));
 
     state.pdf_next();
     assert_eq!(state.viewer_pdf().expect("pdf").page, 2);
@@ -131,26 +112,17 @@ fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
     assert!(state.viewer_pdf().expect("pdf").thumbs);
 }
 
-#[cfg(unix)]
 #[test]
-fn a_failing_renderer_reports_an_error_once() {
-    let (mut state, _dir, tools) = open_pdf("pdf-fail", 1);
-    write_tool(&tools, "pdftoppm", "#!/bin/sh\nexit 3\n");
-    wait_for(&mut state, |s| {
-        s.viewer_pdf().is_some_and(|p| p.pages.is_some())
-    });
-    let _ = state.pdf_page_png(1, 144);
+fn a_damaged_pdf_reports_why_and_asks_for_no_page() {
+    let (mut state, _dir) = open_pdf("pdf-fail", b"%PDF-1.7\nnothing here");
     wait_for(&mut state, |s| {
         s.viewer_pdf().is_some_and(|p| p.error.is_some())
     });
-    assert!(
-        state
-            .viewer_pdf()
-            .expect("pdf")
-            .error
-            .expect("error")
-            .contains("exited")
-    );
+    let shown = state.viewer_pdf().expect("pdf");
+    assert_eq!(shown.error, Some(crate::DocumentError::Broken));
+    assert_eq!(shown.pages, None);
+    assert!(state.pdf_page(1, 144).is_none());
+    assert!(!state.viewer_ext_pending(), "nothing is asked for again");
 }
 
 fn open_csv(tag: &str, text: &str) -> (State, TestDir) {

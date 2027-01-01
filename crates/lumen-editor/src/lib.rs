@@ -39,7 +39,6 @@ pub mod metrics;
 pub mod minimap;
 pub mod notebook;
 pub mod notebook_kernel;
-pub mod pdf;
 pub mod search;
 pub mod structural;
 pub mod symbols;

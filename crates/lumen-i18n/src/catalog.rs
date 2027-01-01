@@ -5895,10 +5895,6 @@ pub(super) static BASE: &[Message] = &[
         source: "Next page",
     },
     Message {
-        id: "inspector.pdf.no_renderer",
-        source: "No PDF renderer is installed. Install poppler (pdftoppm) or MuPDF (mutool) to preview pages here.",
-    },
-    Message {
         id: "inspector.pdf.open_external",
         source: "Open in default viewer",
     },
@@ -5921,10 +5917,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "inspector.pdf.reading",
         source: "Reading document…",
-    },
-    Message {
-        id: "inspector.pdf.render_failed",
-        source: "Cannot render this page: {error}",
     },
     Message {
         id: "inspector.pdf.rendering",

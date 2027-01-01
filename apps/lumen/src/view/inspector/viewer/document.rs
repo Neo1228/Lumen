@@ -4,11 +4,13 @@ use super::*;
 use crate::state::{DocumentBitmap, DocumentError};
 
 /// Pictures kept, so a repaint does not copy the pixels again.
-const KEPT: usize = 16;
+const KEPT: usize = 128;
+const KEPT_BYTES: usize = 128 * 1024 * 1024;
 
 pub(in crate::view) fn document_error_text(error: DocumentError) -> String {
     tr(match error {
         DocumentError::Broken => "viewer.document.broken",
+        DocumentError::Password => "viewer.document.password",
         DocumentError::TooLarge => "viewer.document.too_large",
         DocumentError::Timeout => "viewer.document.timeout",
         DocumentError::Busy => "viewer.document.busy",
@@ -30,8 +32,9 @@ pub(in crate::view) fn document_image(bitmap: &Arc<DocumentBitmap>) -> Option<Ar
         }
         let image = Image::new(bitmap.width, bitmap.height, bitmap.rgba.clone())?;
         kept.push((Arc::clone(bitmap), Arc::clone(&image)));
-        if kept.len() > KEPT {
-            kept.remove(0);
+        let mut bytes: usize = kept.iter().map(|(known, _)| known.rgba.len()).sum();
+        while kept.len() > KEPT || (bytes > KEPT_BYTES && kept.len() > 1) {
+            bytes -= kept.remove(0).0.rgba.len();
         }
         Some(image)
     })

@@ -7,12 +7,18 @@
 
 #![warn(unreachable_pub, unused_qualifications, rust_2018_idioms)]
 
+mod budget;
 mod fonts;
 mod guard;
+mod pdf;
 mod svg;
 
 pub use fonts::set_font_source;
+pub use pdf::{MAX_PDF_BYTES, PdfDocument, PdfPage, load_pdf};
 pub use svg::{SvgDocument, load_svg};
+
+/// Shared bytes of a file or a font.
+type Data = std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>;
 
 /// Why a document was not drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +27,8 @@ pub enum Error {
     Broken,
     /// The input, a page or a picture inside it is over a size limit.
     TooLarge,
+    /// The document opens only with a password.
+    Password,
     /// The decode did not finish in time.
     Timeout,
     /// Earlier decodes that ran out of time are still running.

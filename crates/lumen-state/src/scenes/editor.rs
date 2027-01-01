@@ -171,16 +171,16 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_viewer_notebook();
     }),
-    ("viewer-pdf", |state| state.scene_viewer_pdf(true, true)),
+    ("viewer-pdf", |state| state.scene_viewer_pdf(false, true)),
     ("viewer-pdf-plain", |state| {
-        state.scene_viewer_pdf(true, false)
+        state.scene_viewer_pdf(false, false)
     }),
-    ("viewer-pdf-no-renderer", |state| {
-        state.scene_viewer_pdf(false, false);
+    ("viewer-pdf-locked", |state| {
+        state.scene_viewer_pdf(true, false);
     }),
     ("light-viewer-pdf", |state| {
         state.set_theme(false);
-        state.scene_viewer_pdf(true, true);
+        state.scene_viewer_pdf(false, true);
     }),
     ("viewer-media-audio", |state| {
         state.scene_viewer_media(false)

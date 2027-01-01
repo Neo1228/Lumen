@@ -8,6 +8,8 @@ use std::sync::{Arc, OnceLock};
 use fontdb::{Database, Family, ID, Query, Source, Stretch, Style, Weight};
 use usvg::{FontData, FontKey, FontResolver, FontStretch, FontStyle};
 
+use crate::Data;
+
 /// The proportional, monospaced and Korean faces Lumen ships, in fallback order.
 pub(crate) const SANS: &str = "Geist";
 const MONO: &str = "JetBrains Mono";
@@ -54,7 +56,31 @@ impl Faces {
     }
 }
 
+/// The bytes and collection index of the first face that has `c`, Lumen's own first.
+pub(crate) fn face_with(c: char) -> Option<(Data, u32)> {
+    let resolver = LumenFonts;
+    let key = resolver.fallback_key(c, &[])?;
+    let font = resolver.load(key)?;
+    Some((font.data, font.index))
+}
+
 pub(crate) struct LumenFonts;
+
+impl LumenFonts {
+    fn fallback_key(&self, c: char, used: &[FontKey]) -> Option<FontKey> {
+        let faces = faces();
+        let named = FALLBACKS.iter().filter_map(|name| {
+            faces.db.query(&Query {
+                families: &[Family::Name(name)],
+                ..Query::default()
+            })
+        });
+        named.chain(faces.ids.iter().copied()).find_map(|id| {
+            let key = faces.key(id)?;
+            (!used.contains(&key) && faces.covers(id, c)).then_some(key)
+        })
+    }
+}
 
 impl FontResolver for LumenFonts {
     fn select_font(&self, font: &usvg::Font) -> Option<FontKey> {
@@ -94,23 +120,13 @@ impl FontResolver for LumenFonts {
     }
 
     fn select_fallback(&self, c: char, _: &usvg::Font, used: &[FontKey]) -> Option<FontKey> {
-        let faces = faces();
-        let named = FALLBACKS.iter().filter_map(|name| {
-            faces.db.query(&Query {
-                families: &[Family::Name(name)],
-                ..Query::default()
-            })
-        });
-        named.chain(faces.ids.iter().copied()).find_map(|id| {
-            let key = faces.key(id)?;
-            (!used.contains(&key) && faces.covers(id, c)).then_some(key)
-        })
+        self.fallback_key(c, used)
     }
 
     fn load(&self, key: FontKey) -> Option<FontData> {
         let faces = faces();
         let face = faces.db.face(faces.id(key)?)?;
-        let data: Arc<dyn AsRef<[u8]> + Send + Sync> = match &face.source {
+        let data: Data = match &face.source {
             Source::Binary(data) => Arc::clone(data),
             _ => Arc::new(faces.db.with_face_data(face.id, |data, _| data.to_vec())?),
         };

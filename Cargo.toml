@@ -119,6 +119,10 @@ roxmltree = "0.21.3"
 # SVG files and Mermaid drawings (`lumen_documents`). No system font scan (Lumen's own fonts are
 # handed in) and no `svgz`, so nothing in a document decompresses without a bound.
 usvg = { version = "0.51.0", default-features = false, features = ["text"] }
+# PDF pages (`lumen_documents`), with stand-ins for the 14 standard fonts and the predefined CMaps.
+hayro = { version = "0.10.0" }
+# Measures what a PDF's streams unpack to before they are unpacked; already in the lock through png.
+flate2 = "1.1"
 # Pixel size of a picture embedded in a document, read before it is decoded.
 imagesize = "0.15"
 # Which face has a character, for font fallback in documents; already in the lock through fontdb.
