@@ -60,9 +60,10 @@ pub struct Hold {
 ///
 /// A path is a link, or cannot be kept closed; the command must not run.
 pub(super) fn hold(data_dir: &Path, wanted: &[Wanted]) -> Result<(Hold, Vec<PathBuf>), String> {
-    let records = data_dir.join(RECORDS);
     let failed = |err: std::io::Error| format!("cannot protect files that do not exist: {err}");
-    std::fs::create_dir_all(data_dir).map_err(failed)?;
+    let data_dir = lasting(data_dir).map_err(failed)?;
+    let records = data_dir.join(RECORDS);
+    std::fs::create_dir_all(&data_dir).map_err(failed)?;
     crate::scratch::private_folder(&records).map_err(failed)?;
     let mut held = Hold {
         records,
@@ -77,6 +78,26 @@ pub(super) fn hold(data_dir: &Path, wanted: &[Wanted]) -> Result<(Hold, Vec<Path
     let mut there = there?;
     there.sort();
     Ok((held, there))
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+fn lasting(data_dir: &Path) -> std::io::Result<PathBuf> {
+    Ok(data_dir.to_path_buf())
+}
+
+/// A test build writes nothing into the home folder it was given in place of the real one.
+#[cfg(any(test, feature = "test-support"))]
+fn lasting(data_dir: &Path) -> std::io::Result<PathBuf> {
+    let stand_in = data_dir.ancestors().any(|folder| {
+        folder
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("lumen-test-home-"))
+    });
+    if stand_in {
+        crate::scratch::Folder::Secret.path()
+    } else {
+        Ok(data_dir.to_path_buf())
+    }
 }
 
 impl Hold {

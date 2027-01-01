@@ -207,7 +207,7 @@ fn git_stand_in(name: &str) -> StandIn {
 }
 
 /// Arguments for `bwrap` that enforce `policy`, ending with `--`. `closed` are the paths of
-/// [`kept_closed`], which are there.
+/// `kept_closed`, which are there.
 ///
 /// `/tmp` is private, so that other programs' files there are out of reach, and `/run` is empty
 /// for the same reason. A hidden path that does not exist is not covered. A hidden path reached

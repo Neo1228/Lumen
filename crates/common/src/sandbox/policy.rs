@@ -99,7 +99,7 @@ pub struct Policy {
     /// Folders inside a hidden one that it may read.
     pub revealed: Vec<PathBuf>,
     /// Git directories of which everything that git takes configuration or programs from stays
-    /// read-only ([`GIT_TRUSTED`]).
+    /// read-only (`GIT_TRUSTED`).
     pub git_dirs: Vec<PathBuf>,
     /// In a linked worktree: its own folder in the repository, which commits write to.
     pub git_worktree: Option<PathBuf>,
@@ -113,7 +113,7 @@ pub struct Policy {
     /// For Seatbelt; bubblewrap gives the command a network of its own with the proxy in it.
     pub proxy: Option<u16>,
     /// Keep closed, in every writable folder, the files that make some program run code later
-    /// outside the sandbox ([`RUN_LATER`]).
+    /// outside the sandbox (`RUN_LATER`).
     pub guard_later_run: bool,
     /// The folder the command starts in, inside the workspace.
     pub cwd: PathBuf,
@@ -278,9 +278,9 @@ fn refuse_links(git_dirs: &[PathBuf]) -> Result<(), String> {
 }
 
 /// The shared git directory of a linked worktree and the worktree's own folder in it, so that
-/// commits work there. The `.git` file
-/// is in the workspace and a command could rewrite it, so it is believed only when the named
-/// directory links back and sits in that repository's own `worktrees` folder.
+/// commits work there. The `.git` file is in the workspace and a command could rewrite it, so it
+/// is believed only when the named directory links back and sits in that repository's own
+/// `worktrees` folder.
 fn linked_git_dir(workspace: &Path, home: &Path) -> Option<(PathBuf, PathBuf)> {
     let dot_git = workspace.join(".git");
     if !dot_git.is_file() {
