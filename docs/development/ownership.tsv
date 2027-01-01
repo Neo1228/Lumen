@@ -224,9 +224,12 @@ Agents	crates/lumen-state/src/headless_run.rs
 Agents	crates/lumen-state/src/permission_row.rs
 Agents	crates/lumen-state/src/cost.rs
 Agents	crates/lumen-state/src/hooks_trust.rs
+Agents	crates/lumen-state/src/tests/tool_fetch.rs
 Agents	crates/lumen-state/src/tests/tool_trust.rs
+Agents	crates/lumen-state/src/tool_fetch.rs
 Agents	crates/lumen-state/src/tool_trust.rs
 Agents	crates/lumen-state/tests/spawn_rules.rs
+Agents	crates/lumen-state/tests/spawn_sites.tsv
 Agents	crates/lumen-state/src/mcp_slash.rs
 Agents	crates/lumen-state/src/plugins.rs
 Agents	crates/lumen-state/src/provider_headers.rs
