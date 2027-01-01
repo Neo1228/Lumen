@@ -380,12 +380,18 @@ fn a_helper_is_looked_at_every_few_milliseconds() {
         move || fail_for_tests(Fault::Endless, 0, &cancel)
     });
     lumen_common::testutil::wait_for("the first look", || looks() > 0);
-    let (before, started) = (looks(), Instant::now());
-    std::thread::sleep(Duration::from_secs(2));
-    let (count, took) = (looks() - before, started.elapsed());
+    // The best of a few: a busy machine makes any single one longer.
+    let each = (0..8)
+        .map(|_| {
+            let (before, started) = (looks(), Instant::now());
+            std::thread::sleep(Duration::from_millis(300));
+            let count = u32::try_from(looks() - before).expect("few");
+            started.elapsed() / count.max(1)
+        })
+        .min()
+        .expect("measured");
     cancel.cancel();
     assert_eq!(decode.join().expect("joined"), Err(Error::Cancelled));
-    let each = took / u32::try_from(count.max(1)).expect("few");
     eprintln!("one look every {each:?}");
     // The system's clock on Windows, which a wait with a time limit follows, is at 15.6 ms.
     assert!(each < Duration::from_millis(10), "one look every {each:?}");

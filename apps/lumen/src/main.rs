@@ -443,6 +443,8 @@ mod restart_tests {
         let mut state = crate::state::State::headless_with_data_dir(dir.join("state"));
         let spec = super::app_spec();
         assert!(spec.on_close_request.is_some());
+        // The mark of a document that is being opened goes with this one.
+        assert!(spec.on_presented.is_some());
         (spec.on_exit.expect("wired"))(&mut state);
         assert!(!dir.join("startup.json").exists());
     }
