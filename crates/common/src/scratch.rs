@@ -92,16 +92,12 @@ impl Kept {
 
 struct State {
     holders: usize,
-    #[cfg(unix)]
-    launcher: Option<CopyFolder>,
     kept: [Option<Kept>; Folder::ALL.len()],
 }
 
 fn state() -> MutexGuard<'static, State> {
     static STATE: Mutex<State> = Mutex::new(State {
         holders: 0,
-        #[cfg(unix)]
-        launcher: None,
         kept: [const { None }; Folder::ALL.len()],
     });
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -112,6 +108,30 @@ fn state() -> MutexGuard<'static, State> {
 pub const PLUGIN_COPIES: &str = "plugin-copies";
 const COPY_PREFIX: &str = "lumen-plugin-";
 
+/// Where the copies that Lumen starts agents through are kept. A confined command may read
+/// and run what is there and never write it: [`Policy`](crate::sandbox::Policy) refuses a
+/// writable folder that holds it, a temporary folder included, and denies writes to it.
+#[must_use]
+pub fn launcher_root(home: &Path) -> PathBuf {
+    home.join(".cache").join("lumen-launcher")
+}
+
+/// Make `folder`, or accept the one that is there, only when it is this user's alone.
+pub(crate) fn private_folder(folder: &Path) -> io::Result<()> {
+    match create_folder(folder) {
+        Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(err),
+        _ => {}
+    }
+    let meta = std::fs::symlink_metadata(folder)?;
+    if !is_own_folder(&meta) || !is_private(&meta) {
+        return Err(io::Error::other(format!(
+            "{} is not a private folder",
+            folder.display()
+        )));
+    }
+    Ok(())
+}
+
 /// A private folder in [`PLUGIN_COPIES`], removed when dropped. One that a crash left is removed
 /// when the next one is made.
 #[derive(Debug)]
@@ -121,33 +141,8 @@ impl CopyFolder {
     /// # Errors
     /// No private folder can be made in `data_dir`.
     pub fn make(data_dir: &Path) -> io::Result<Self> {
-        Self::make_under(data_dir.join(PLUGIN_COPIES))
-    }
-
-    /// The folder in `home` that holds the copy Lumen starts agents through. No confined
-    /// command can write there: a workspace that holds the home folder is refused.
-    ///
-    /// # Errors
-    /// No private folder can be made there.
-    #[cfg(unix)]
-    pub(crate) fn for_launcher(home: &Path) -> io::Result<Self> {
-        let cache = home.join(".cache");
-        std::fs::create_dir_all(&cache)?;
-        Self::make_under(cache.join("lumen-launcher"))
-    }
-
-    fn make_under(root: PathBuf) -> io::Result<Self> {
-        match create_folder(&root) {
-            Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(err),
-            _ => {}
-        }
-        let meta = std::fs::symlink_metadata(&root)?;
-        if !is_own_folder(&meta) || !is_private(&meta) {
-            return Err(io::Error::other(format!(
-                "{} is not a private folder",
-                root.display()
-            )));
-        }
+        let root = data_dir.join(PLUGIN_COPIES);
+        private_folder(&root)?;
         sweep_in(&root);
         Ok(Self(Some(make_named(&root, COPY_PREFIX)?)))
     }
@@ -190,17 +185,7 @@ impl Drop for ProcessFolders {
     }
 }
 
-/// Keep the launcher's copy until this process's folders are removed.
-#[cfg(unix)]
-pub(crate) fn keep_launcher(folder: CopyFolder) {
-    state().launcher = Some(folder);
-}
-
 fn remove_kept(state: &mut State) {
-    #[cfg(unix)]
-    {
-        state.launcher = None;
-    }
     for kept in state.kept.iter_mut().filter_map(Option::take) {
         remove(&kept.dir, kept.lock);
     }

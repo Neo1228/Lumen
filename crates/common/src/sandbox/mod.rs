@@ -167,6 +167,26 @@ pub fn refusal(reason: &str) -> String {
     )
 }
 
+/// Why `program` did not start behind the sandbox helper, from how the helper ended. A helper
+/// that cannot start it says so, and nothing else, before anything of the command ran.
+#[must_use]
+pub fn exec_failure(
+    code: Option<i32>,
+    stdout: &str,
+    stderr: &str,
+    program: &str,
+) -> Option<String> {
+    let said = stderr.trim();
+    let said_by_helper = match code {
+        Some(71) => said.strip_prefix(&format!("sandbox-exec: execvp() of '{program}' failed: ")),
+        Some(1) => said.strip_prefix(&format!("bwrap: execvp {program}: ")),
+        _ => None,
+    };
+    said_by_helper
+        .filter(|reason| stdout.trim().is_empty() && !reason.contains('\n'))
+        .map(str::to_owned)
+}
+
 /// `path` with symbolic links resolved as far as it exists.
 fn resolved(path: &Path) -> PathBuf {
     let mut missing = Vec::new();

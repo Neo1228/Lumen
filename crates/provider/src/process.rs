@@ -148,10 +148,23 @@ pub(crate) fn kill_child_tree(child: &mut Child) {
     lumen_common::proc::kill_tree(child);
 }
 
+/// With the sandbox on, an agent CLI starts only through a verified launcher.
+pub(crate) fn require_confinement() -> Result<(), ProviderError> {
+    let data = crate::config::lumen_data_dir();
+    if lumen_common::sandbox::load_level(&data) == lumen_common::sandbox::Level::Off {
+        return Ok(());
+    }
+    lumen_common::proc::require_launcher().map_err(|why| ProviderError::Io {
+        context: "failed to spawn agent process",
+        source: std::io::Error::other(why),
+    })
+}
+
 impl StreamingChild {
     /// Spawn a command with piped stdio and optional stdin prompt, streaming stdout lines.
     /// Readers start before the prompt is written so large prompts cannot deadlock on full pipes.
     pub(crate) fn spawn(mut cmd: Command, prompt: Option<&str>) -> Result<Self, ProviderError> {
+        require_confinement()?;
         lumen_common::proc::apply_cwd_env(&mut cmd);
         lumen_common::proc::withhold_lumen_secrets(&mut cmd);
         lumen_common::proc::turn_env::apply(&mut cmd);
