@@ -196,15 +196,23 @@ impl TextRenderer {
         if self.vertex_buffer_size >= vertices_raw.len() as u64 {
             queue.write_buffer(&self.vertex_buffer, 0, vertices_raw);
         } else {
-            self.vertex_buffer.destroy();
-
-            let (buffer, buffer_size) = create_oversized_buffer(
+            // Lumen: the old buffer goes only once the new one is filled. On failure nothing
+            // is drawn from this renderer until a later `prepare` succeeds.
+            let made = create_oversized_buffer(
                 device,
                 Some("glyphon vertices"),
                 vertices_raw,
                 BufferUsages::VERTEX | BufferUsages::COPY_DST,
             );
+            let (buffer, buffer_size) = match made {
+                Ok(made) => made,
+                Err(error) => {
+                    self.glyph_vertices.clear();
+                    return Err(error);
+                }
+            };
 
+            self.vertex_buffer.destroy();
             self.vertex_buffer = buffer;
             self.vertex_buffer_size = buffer_size;
         }
@@ -424,12 +432,20 @@ fn next_copy_buffer_size(size: u64) -> u64 {
     ((size.next_power_of_two() + align_mask) & !align_mask).max(COPY_BUFFER_ALIGNMENT)
 }
 
+/// Lumen: write through a fresh mapping, or say that there is none. Apart from its caller so a
+/// test can hand it a failed mapping, which a working device does not produce.
+#[doc(hidden)]
+pub fn write_mapped<V, E>(mapped: Result<V, E>, write: impl FnOnce(V)) -> Result<(), PrepareError> {
+    write(mapped.map_err(|_| PrepareError::BufferMap)?);
+    Ok(())
+}
+
 fn create_oversized_buffer(
     device: &Device,
     label: Option<&str>,
     contents: &[u8],
     usage: BufferUsages,
-) -> (Buffer, u64) {
+) -> Result<(Buffer, u64), PrepareError> {
     let size = next_copy_buffer_size(contents.len() as u64);
     let buffer = device.create_buffer(&BufferDescriptor {
         label,
@@ -437,13 +453,12 @@ fn create_oversized_buffer(
         usage,
         mapped_at_creation: true,
     });
-    // A buffer just created mapped has a range to write to; one without stays empty and the
-    // next `prepare` fills it.
-    if let Ok(mut range) = buffer.slice(..contents.len() as u64).get_mapped_range_mut() {
-        range.copy_from_slice(contents);
-    }
+    write_mapped(
+        buffer.slice(..contents.len() as u64).get_mapped_range_mut(),
+        |mut range| range.copy_from_slice(contents),
+    )?;
     buffer.unmap();
-    (buffer, size)
+    Ok((buffer, size))
 }
 
 fn zero_depth(_: usize) -> f32 {

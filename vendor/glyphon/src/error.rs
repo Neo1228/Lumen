@@ -7,11 +7,18 @@ use std::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PrepareError {
     AtlasFull,
+    /// Lumen: a new vertex buffer could not be mapped, so nothing was written to it.
+    BufferMap,
 }
 
 impl Display for PrepareError {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        write!(f, "Prepare error: glyph texture atlas is full")
+        match self {
+            PrepareError::AtlasFull => write!(f, "Prepare error: glyph texture atlas is full"),
+            PrepareError::BufferMap => {
+                write!(f, "Prepare error: the vertex buffer could not be mapped")
+            }
+        }
     }
 }
 

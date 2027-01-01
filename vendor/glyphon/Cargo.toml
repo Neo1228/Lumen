@@ -2,6 +2,7 @@
 # (its "Upgrade wgpu to 31" commit). Kept here for one change, marked "Lumen:" in the source:
 # the coverage of grayscale glyphs is contrast-corrected by the text's brightness. The house rules
 # also took out its `unsafe` casts and panics and split its two longest functions.
+# A vertex buffer that cannot be mapped is an error of `prepare` instead of a panic.
 [package]
 name = "glyphon"
 description = "Fast, simple 2D text rendering for wgpu"

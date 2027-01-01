@@ -106,9 +106,11 @@ pub(crate) fn text_color_mode(format: TextureFormat) -> glyphon::ColorMode {
 }
 
 /// Contrast boost of grayscale glyph coverage for white text (a quarter of it for black), per
-/// platform so the themes weigh what its own text does (`scripts/perf/text_weight.py`). macOS:
-/// fitted to CoreText at 11 to 14 px, 1x and 2x. Elsewhere: fitted to DirectWrite's grayscale
-/// defaults (gamma 1.8, enhanced contrast 1.0; Windows Terminal `dwrite.hlsl`).
+/// platform (`docs/development/text-weight.md`). macOS: 3.0, fitted to CoreText drawing the same
+/// paragraphs offscreen at 11 to 14 px, 1x and 2x (`scripts/perf/text_weight.py`). Elsewhere:
+/// 0.75 is derived, not measured: DirectWrite's grayscale formula applied to our glyphs covers
+/// what 0.83 does for light text and 0.47 for dark text, and 0.75 lies between (coverage within
+/// 3.2% of the formula). No Windows or Linux monitor was looked at.
 const TEXT_CONTRAST: f64 = if cfg!(target_os = "macos") { 3.0 } else { 0.75 };
 
 /// glyphon text stack: swash cache, glyph atlas, viewport. Text renderers are created

@@ -101,6 +101,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 | [MCP client metadata](development/mcp-client-metadata.md) | The client ID document to publish for MCP sign-in |
 | [Testing](development/testing.md) | Test layers and how to run them |
 | [Benchmarks](development/benchmarks.md) | Hot-path benches, binary size budget |
+| [Text weight](development/text-weight.md) | The contrast constants of the glyph shader and where they come from |
 | [Frame timing](development/performance.md) | Per-stage frame times of the real window, measured settings |
 | [Platform support](development/platforms.md) | Support matrix |
 | [Packaging](development/packaging.md) | Release archives |

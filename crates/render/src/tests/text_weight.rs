@@ -85,11 +85,32 @@ fn light_text_is_thickened_more_than_dark_text() {
     };
     let [(_, dark_bg, dark_fg), (_, light_bg, light_fg)] = THEMES;
     let (Some(dark), Some(light)) = (covered(dark_bg, dark_fg), covered(light_bg, light_fg)) else {
-        return; // no GPU adapter available
+        let required = lumen_common::proc::login_env::var_os("LUMEN_REQUIRE_GPU");
+        assert!(
+            required.is_none_or(|value| value != "1"),
+            "no GPU adapter, and LUMEN_REQUIRE_GPU says this machine has one"
+        );
+        eprintln!("skipped: no GPU adapter");
+        return;
     };
     let ratio = dark / light;
     assert!(
         (1.05..1.3).contains(&ratio),
         "dark/light coverage {ratio:.3}"
     );
+}
+
+/// A mapping that fails is an error of `prepare`, so the renderer keeps `prepared_size` unset and
+/// the next frame prepares again. The mapping stands in: a working device does not fail one.
+#[test]
+fn a_failed_buffer_mapping_is_an_error_and_writes_nothing() {
+    let mut written = false;
+    let failed = glyphon::write_mapped(Err::<(), &str>("lost"), |()| written = true);
+    assert_eq!(failed, Err(glyphon::PrepareError::BufferMap));
+    assert!(!written);
+    assert_eq!(
+        glyphon::write_mapped(Ok::<(), &str>(()), |()| written = true),
+        Ok(())
+    );
+    assert!(written);
 }

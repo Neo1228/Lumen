@@ -4,6 +4,10 @@
     LUMEN_TEXT_PROBE=DIR cargo test -p lumen-render --lib text_weight -- --ignored
     python3 scripts/perf/text_weight.py measure DIR
     python3 scripts/perf/text_weight.py picture OUT.png DIR [DIR ...]
+    python3 scripts/perf/text_weight.py fit DIR
+
+`fit` derives the constant of the platforms without a reference (see
+`docs/development/text-weight.md`); DIR must be rendered with `TEXT_CONTRAST` set to 0.
 
 `coverage` is how far a pixel is from the background towards the text colour in the values
 written to the screen; `light` is the same share in linear light, what a display emits.
@@ -80,6 +84,46 @@ def measure(folder):
         print(" | ".join(cells))
 
 
+# DirectWrite's gamma ratios for gamma 1.8 (Windows Terminal, `dwrite.cpp` and `dwrite.hlsl`).
+GAMMA_18 = (0.148054421, -0.894594550, 1.47590804, -0.324668258)
+
+
+def directwrite(coverage, brightness):
+    """DirectWrite's grayscale coverage at its defaults: enhanced contrast 1.0, gamma 1.8."""
+    k = min(1.0, max(0.0, 4 * (0.75 - brightness)))
+    a = coverage * (k + 1) / (coverage * k + 1)
+    g = GAMMA_18
+    return a + a * (1 - a) * ((g[0] * brightness + g[1]) * a + (g[2] * brightness + g[3]))
+
+
+def covered(image, curve):
+    """Summed coverage of a raw image after `curve`, rounded to bytes as the target stores it."""
+    _, _, bg, fg, pixels = image
+    after = []
+    for v in range(256):
+        a = min(1.0, max(0.0, (v - bg) / (fg - bg)))
+        stored = round(bg + (fg - bg) * curve(a))
+        after.append((stored - bg) / (fg - bg))
+    return sum(pixels.count(v) * after[v] for v in range(256) if after[v] > 0)
+
+
+def fit(folder):
+    """The `k` that gives DirectWrite's total coverage in each theme, and the `C` it means."""
+    images = {name: rest for name, *rest in load(folder)}
+    for theme in ("dark", "light"):
+        names = [n for n in images if n.startswith(theme)]
+        brightness = images[names[0]][3] / 255
+        target = {n: covered(images[n], lambda a: directwrite(a, brightness)) for n in names}
+
+        def error(k):
+            curve = lambda a: a * (k + 1) / (a * k + 1)
+            return sum((covered(images[n], curve) / target[n] - 1) ** 2 for n in names)
+
+        k = min((step / 50 for step in range(101)), key=error)
+        print(f"{theme}: text brightness {brightness:.3f}, k {k:.2f}, "
+              f"C {k / (0.25 + 0.75 * brightness):.2f}, rms error {(error(k) / len(names)) ** 0.5:.4f}")
+
+
 def png(path, width, height, grey):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -115,6 +159,8 @@ def picture(out, folders, size="12", scale="1", zoom=8, crop=110):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["measure"]:
         measure(sys.argv[2])
+    elif sys.argv[1:2] == ["fit"]:
+        fit(sys.argv[2])
     elif sys.argv[1:2] == ["picture"]:
         picture(sys.argv[2], sys.argv[3:])
     else:
