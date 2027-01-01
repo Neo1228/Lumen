@@ -106,7 +106,7 @@ pub(super) fn agent_command_overlay(
         .role("text")
         .label(prompt.command.clone())
         .size(Size::Fixed(inner_w), Size::Fixed(command_h))
-        .fill(t().background)
+        .fill(t().surface)
         .border(divider(), 1.0)
         .radius(RADIUS_SM)
         .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))

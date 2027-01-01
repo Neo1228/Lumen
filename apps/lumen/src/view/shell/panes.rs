@@ -44,11 +44,11 @@ pub(in crate::view) fn main_pane(
     let card_right = if inspector_open { 0.0 } else { 6.0 };
     col()
         .size(Size::Fixed(main_w), Size::Fixed(height))
-        .fill(crate::view::glass::chrome(t().shell_frame))
+        .fill(crate::view::glass::chrome(t().surface_frame))
         .child(app_header(state, main_w, origin_x))
         // Ends at the card's edge: the gutter right of it is frame.
         .child(
-            hairline(over(t().sidebar_border, header_surface(state)), 1.0)
+            hairline(over(t().border, header_surface(state)), 1.0)
                 .size(Size::Fixed(card_w), Size::Fixed(1.0)),
         )
         .child(
@@ -186,7 +186,7 @@ pub(in crate::view) fn main_card(
         card = card.child(
             row()
                 .size(Size::Fixed(card_w - 2.0), Size::Fixed(1.0))
-                .fill(t().background)
+                .fill(t().surface)
                 .absolute(1.0, 0.0),
         );
     }
@@ -316,12 +316,12 @@ pub(in crate::view) fn group_pane(
         .fill(active_surface)
         .clip();
     if state.tab_drag().zone == Some(crate::dock::DockDropZone::Center(group_id)) {
-        pane = pane.border(t().primary, 2.0);
+        pane = pane.border(t().accent, 2.0);
     }
     let edge = if state.pane_focused(group_id) {
-        t().primary
+        t().accent
     } else {
-        t().sidebar_border
+        t().border
     };
     pane = pane
         .child(group_tab_strip(state, group_id, pane_w, model, strip_base))

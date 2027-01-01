@@ -219,7 +219,7 @@ fn member_card(
         .padding(Edges::all(CARD_PAD + 1.0))
         .gap(CARD_GAP)
         .radius(RADIUS_MD)
-        .border(over(t().border, t().dialog_surface), 1.0);
+        .border(over(t().border, t().surface_raised), 1.0);
     for (block, _) in blocks {
         card = card.child(block);
     }
@@ -335,8 +335,8 @@ pub(super) fn task_group_dialog(
             .frame(row())
             .size(Size::Grow(1.0), Size::Fixed(FIELD_H))
             .radius(RADIUS_MD)
-            .fill(t().background)
-            .border(over(t().input, t().background), 1.0)
+            .fill(t().surface)
+            .border(over(t().border_strong, t().surface), 1.0)
             .padding(Edges::xy(SPACE_XL, 0.0))
             .align(Align::Center)
             .on_press(|_: &mut State| {})
@@ -376,7 +376,7 @@ pub(super) fn task_group_dialog(
     }
     if view.confirm.is_some() {
         let confirm = confirm_blocks(state, view, inner);
-        blocks.push((hairline(over(t().border, t().dialog_surface), 1.0), 1.0));
+        blocks.push((hairline(over(t().border, t().surface_raised), 1.0), 1.0));
         blocks.extend(confirm);
     } else {
         let any_changes = view.members.iter().any(|member| member.changes > 0);

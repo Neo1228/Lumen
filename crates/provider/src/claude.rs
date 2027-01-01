@@ -633,7 +633,7 @@ pub(crate) fn send_claude(
         || build_prompt(&request.system, &request.messages, PROMPT_HISTORY),
         str::to_owned,
     );
-    let mut cmd = lumen_common::proc::command(executable);
+    let mut cmd = lumen_common::proc::agent_command(executable);
     cmd.args(command_args(request));
     cmd.args(request.cost_cap_args());
     request.keep_limits_reported(&mut cmd);

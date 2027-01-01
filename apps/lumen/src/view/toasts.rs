@@ -42,9 +42,9 @@ const VISIBLE_BEHIND: usize = 2;
 
 fn notice_surface() -> Color {
     if t().dark {
-        over(fg_u8(ALPHA_PRESSED), t().popover)
+        over(fg_u8(ALPHA_PRESSED), t().surface_raised)
     } else {
-        t().popover
+        t().surface_raised
     }
 }
 
@@ -440,7 +440,7 @@ fn action_button(
             } else {
                 notice_surface()
             })
-            .ink(t().popover_foreground)
+            .ink(t().text)
             .border(notice_border())
     };
     Button::new(spec).on_press(press).build(state)

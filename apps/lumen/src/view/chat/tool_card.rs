@@ -196,13 +196,9 @@ fn copy_button(state: &State, key: String, label: String, text: String, what: &'
             }),
         )
         .icon_size(ICON_SM)
-        .ink(if copied || hovered {
-            t().accent_foreground
-        } else {
-            dim()
-        })
+        .ink(if copied || hovered { t().text } else { dim() })
         .fill(if copied || hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -220,8 +216,8 @@ fn search_results(state: &State, parsed: &Parsed, card_w: f32, key: &str) -> (f3
         .role("list")
         .label(tr("chat.tool.output"))
         .size(Size::Fixed(card_w), Size::Fixed(height - GAP_BELOW))
-        .fill(t().chat_code_surface)
-        .border(t().chat_code_border, 1.0)
+        .fill(t().surface_side)
+        .border(t().border, 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::xy(SPACE_MD, SPACE_MD))
         .gap(SPACE_2XS);
@@ -349,7 +345,7 @@ pub(in crate::view) fn tool_card(
         ))
         .size(Size::Fixed(card_w), Size::Fixed(height - GAP_BELOW))
         .fill(inline_code())
-        .border(t().chat_inline_code_border, 1.0)
+        .border(t().border, 1.0)
         .radius(RADIUS_MD)
         .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
         .gap(0.0)
@@ -375,7 +371,7 @@ pub(in crate::view) fn tool_card(
         let label_w = (text_width_px(&label, FS_SMALL, true) + 1.0).ceil();
         let button = crate::view::widgets::press::Pressable::new(toggle_key, label.clone())
             .rest(if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             })
@@ -387,17 +383,9 @@ pub(in crate::view) fn tool_card(
                     .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
                     .align(Align::Center)
                     .child(
-                        El::text(
-                            label,
-                            FS_SMALL,
-                            if hovered {
-                                t().accent_foreground
-                            } else {
-                                dim()
-                            },
-                        )
-                        .medium()
-                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                        El::text(label, FS_SMALL, if hovered { t().text } else { dim() })
+                            .medium()
+                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
                     ),
                 move |s: &mut State| s.toggle_details(detail_key.clone()),
             );

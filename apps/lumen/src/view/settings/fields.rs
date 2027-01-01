@@ -17,7 +17,7 @@ use unicode_segmentation::UnicodeSegmentation;
 /// Fill of a settings control: a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
     if t().dark {
-        let input = t().input;
+        let input = t().wash;
         wash(input, (f32::from(input.a) * 0.3).round() as u8)
     } else {
         Color::TRANSPARENT

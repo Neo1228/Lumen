@@ -33,7 +33,7 @@ pub(super) fn dock_seam(state: &State, seam: &crate::dock::DockSeam) -> El {
         .position(seam.rect.x, seam.rect.y)
         .active(active)
         // At rest a pane seam is the same hairline as every other border.
-        .rest_color(t().sidebar_border)
+        .rest_color(t().border)
         .on_press(move |s: &mut State| s.focus_resize_seam(&key_for_press))
         .build()
 }
@@ -81,7 +81,7 @@ pub(super) fn dock_drop_overlay(
         .size(Size::Fixed(rect.w), Size::Fixed(rect.h))
         .absolute(rect.x, rect.y)
         .fill(fg_u8(if is_edge { 12 } else { 4 }))
-        .border(t().primary, 2.0)
+        .border(t().accent, 2.0)
         .radius(RADIUS_MD)
         .center();
     if is_edge {

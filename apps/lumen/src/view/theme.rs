@@ -8,15 +8,15 @@ pub(super) fn t() -> &'static crate::theme_tokens::ThemeTokens {
 }
 
 pub(super) fn bg() -> Color {
-    t().shell_frame
+    t().surface_frame
 }
 
 pub(super) fn canvas() -> Color {
-    t().background
+    t().surface
 }
 
 pub(super) fn chat_canvas() -> Color {
-    t().chat_canvas
+    t().surface
 }
 
 pub(super) fn tab_active_for(base: Color) -> Color {
@@ -74,42 +74,30 @@ pub(super) fn viewer_host_surface(state: &State) -> Color {
 }
 
 pub(super) fn sidebar_surface() -> Color {
-    t().worktree_sidebar
+    t().surface_frame
 }
 
 pub(super) fn inspector_surface() -> Color {
-    t().sidebar
+    t().surface_side
 }
 
-/// Border of a form control: the input wash lies over the faint fill, which lies over the card.
-/// Composite it here, because the renderer's border replaces the fill instead of lying over it.
+/// Border of a form control: the edge it is recognised by.
 pub(super) fn control_border() -> Color {
-    let input = t().input;
-    if !t().dark {
-        return input;
-    }
-    let card = t().card;
-    let over = |top: [f32; 3], alpha: f32, below: [f32; 3]| {
-        [
-            top[0] * alpha + below[0] * (1.0 - alpha),
-            top[1] * alpha + below[1] * (1.0 - alpha),
-            top[2] * alpha + below[2] * (1.0 - alpha),
-        ]
-    };
-    let wash = [f32::from(input.r), f32::from(input.g), f32::from(input.b)];
-    let base = [f32::from(card.r), f32::from(card.g), f32::from(card.b)];
-    let alpha = f32::from(input.a) / 255.0;
-    let fill = over(wash, alpha * 0.3, base);
-    let rim = over(wash, alpha, fill);
-    Color::rgb(
-        rim[0].round() as u8,
-        rim[1].round() as u8,
-        rim[2].round() as u8,
-    )
+    t().border_strong
+}
+
+/// Edge of a field: the ring while it has focus, else the edge it is recognised by.
+pub(super) fn field_edge(focused: bool) -> Color {
+    if focused { t().ring } else { t().border_strong }
+}
+
+/// Fill of cards, popovers and dialogs.
+pub(super) fn raised() -> Color {
+    t().surface_raised
 }
 
 pub(super) fn select_fill() -> Color {
-    t().worktree_sidebar_accent
+    t().selected
 }
 
 pub(super) fn divider() -> Color {
@@ -117,35 +105,35 @@ pub(super) fn divider() -> Color {
 }
 
 pub(super) fn divider_strong() -> Color {
-    t().worktree_sidebar_section_divider
+    t().border_raised
 }
 
 pub(super) fn fg_text() -> Color {
-    t().foreground
+    t().text
 }
 
 pub(super) fn fg_body() -> Color {
-    t().chat_foreground
+    t().text_body
 }
 
 pub(super) fn muted() -> Color {
-    t().muted_foreground
+    t().text_muted
 }
 
 pub(super) fn dim() -> Color {
-    t().chat_foreground_faint
+    t().text_subtle
 }
 
 pub(super) fn bubble_fill() -> Color {
-    t().chat_user_surface
+    t().fill
 }
 
 pub(super) fn composer_fill() -> Color {
-    t().chat_composer_surface
+    t().surface_raised
 }
 
 pub(super) fn floating_border() -> Color {
-    t().floating_border
+    t().border_raised
 }
 
 /// Composite a translucent border colour over the box's own background. Lumen strokes borders over
@@ -161,43 +149,43 @@ pub(super) fn over(color: Color, base: Color) -> Color {
 }
 
 pub(super) fn composer_border() -> Color {
-    over(t().chat_composer_border, composer_fill())
+    over(t().border_strong, composer_fill())
 }
 
 pub(super) fn code_bg() -> Color {
-    t().chat_code_surface
+    t().surface_side
 }
 
 pub(super) fn code_border() -> Color {
-    t().chat_code_border
+    t().border
 }
 
 pub(super) fn code_text() -> Color {
-    t().chat_code_foreground
+    t().text_body
 }
 
 pub(super) fn inline_code() -> Color {
-    t().chat_inline_code_surface
+    t().fill
 }
 
 pub(super) fn accent() -> Color {
-    t().primary
+    t().accent
 }
 
 pub(super) fn accent_ink() -> Color {
-    t().primary_foreground
+    t().on_accent
 }
 
 pub(super) fn red() -> Color {
-    t().destructive
+    t().danger
 }
 
 pub(super) fn yellow() -> Color {
-    t().warning_text
+    t().warning
 }
 
 pub(super) fn blue() -> Color {
-    t().callout_note
+    t().info
 }
 
 pub(super) fn green() -> Color {
@@ -205,7 +193,7 @@ pub(super) fn green() -> Color {
 }
 
 pub(super) fn cyan() -> Color {
-    t().callout_note
+    t().info
 }
 
 pub(super) fn code_kw() -> Color {
@@ -228,40 +216,24 @@ pub(super) fn code_fn() -> Color {
     t().code_function
 }
 
-/// Dark+/Light+ `keyword.control` (return, if, import ...).
+/// Colour of control keywords (return, if, import).
 pub(super) fn code_control() -> Color {
-    if t().dark {
-        Color::rgb(0xc5, 0x86, 0xc0)
-    } else {
-        Color::rgb(0xa1, 0x00, 0xca)
-    }
+    t().code_control
 }
 
-/// Dark+/Light+ `variable` and property names.
+/// Colour of variables and properties.
 pub(super) fn code_variable() -> Color {
-    if t().dark {
-        Color::rgb(0x9c, 0xdc, 0xfe)
-    } else {
-        Color::rgb(0x00, 0x10, 0x80)
-    }
+    t().code_variable
 }
 
-/// Dark+/Light+ `variable.other.constant` (UPPER_CASE names).
+/// Colour of constants (UPPER_CASE names).
 pub(super) fn code_constant() -> Color {
-    if t().dark {
-        Color::rgb(0x4f, 0xc1, 0xff)
-    } else {
-        Color::rgb(0x00, 0x64, 0xad)
-    }
+    t().code_constant
 }
 
-/// Dark+/Light+ `entity.name.type` (PascalCase names).
+/// Colour of type names.
 pub(super) fn code_type() -> Color {
-    if t().dark {
-        Color::rgb(0x4e, 0xc9, 0xb0)
-    } else {
-        Color::rgb(0x1d, 0x64, 0x7a)
-    }
+    t().code_type
 }
 
 pub(super) const TOPBAR_H: f32 = crate::theme_tokens::APP_HEADER_H;
@@ -280,7 +252,7 @@ pub(super) const PICKER_CHROME_H: f32 = 49.0;
 
 /// The 1px shell-card / rail edge: the sidebar border over the shell frame.
 pub(super) fn frame_divider() -> Color {
-    over(t().worktree_sidebar_border, sidebar_surface())
+    over(t().border, sidebar_surface())
 }
 
 /// Width of the three window caption buttons (46px each); every header that leaves room for them

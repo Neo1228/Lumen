@@ -123,7 +123,7 @@ mod tests {
     #[test]
     fn the_focus_ring_is_opaque_under_high_contrast() {
         crate::theme_tokens::set_high_contrast(false);
-        assert_eq!(focus_ring().a, 128);
+        assert_eq!(focus_ring().a, 255);
         crate::theme_tokens::set_high_contrast(true);
         assert_eq!(focus_ring().a, 255);
         crate::theme_tokens::set_high_contrast(false);

@@ -484,7 +484,7 @@ fn notes_link(key: &str) -> El {
             Size::Fixed(LINK_H),
         )
         .align(Align::Center)
-        .child(fixed_label(&label, FS_SMALL, t().callout_note, LINE_H_SMALL))
+        .child(fixed_label(&label, FS_SMALL, t().info, LINE_H_SMALL))
         .on_press(|s: &mut State| s.update_open_release_notes())
         .role("link")
 }

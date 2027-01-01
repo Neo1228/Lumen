@@ -96,7 +96,7 @@ pub(in crate::view) fn user_item(
     let mut bubble = col()
         .size(Size::Fixed(bubble_w), Size::Fixed(bubble_h))
         .fill(bubble_fill())
-        .border(over(t().chat_user_border, bubble_fill()), 1.0)
+        .border(over(t().border, bubble_fill()), 1.0)
         .radius(RADIUS_XL)
         .padding(Edges::xy(SPACE_XL_PLUS + HAIRLINE, SPACE_LG_PLUS))
         .gap(0.0);
@@ -160,7 +160,7 @@ pub(in crate::view) fn user_item(
                 .child(rich_line(
                     line,
                     FS_BODY,
-                    t().chat_foreground_strong,
+                    t().text,
                     (bubble_w - 30.0).max(20.0),
                 )),
         );
@@ -304,7 +304,7 @@ pub(super) fn attachment_row(msg: &Msg, chat_w: f32) -> El {
             .gap(SPACE_SM)
             .align(Align::Center)
             .fill(inline_code())
-            .border(t().chat_inline_code_border, 1.0)
+            .border(t().border, 1.0)
             .radius(RADIUS_MD)
             .on_press(move |s: &mut State| s.open_stored_image(set.clone(), index))
             .child(El::icon(icons::svg(AppIcon::FileText), ICON_SM, muted()))

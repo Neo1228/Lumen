@@ -107,7 +107,7 @@ pub use input::{
     NamedKey, encode_key, encode_mouse, encode_paste, quote_path, sanitize_paste,
 };
 pub use marks::{MarkKind, ShellCommand, ShellEvent};
-pub use palette::{TerminalColors, TerminalPalette};
+pub use palette::{APP_CHROME_DARK, APP_CHROME_LIGHT, TerminalColors, TerminalPalette};
 pub use predict::{PredictMode, PredictStyle};
 pub use program_status::{
     Osc7501Scanner, PROGRAM_STATUS_MAX_BODY_BYTES, PROGRAM_STATUS_OSC_PREFIX,

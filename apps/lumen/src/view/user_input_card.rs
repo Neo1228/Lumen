@@ -137,7 +137,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
     if let Some((name, note)) = &content.secret {
         let key = secret_field_key(id);
         let focused = state.tb_focused(&key);
-        let fill = t().background;
+        let fill = t().surface;
         let field = El::text_input(key, state.secret_field_shown(id), FS_BODY, fg_text())
             .role("password")
             .placeholder(tr("chat_agents.secret.placeholder"))

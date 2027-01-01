@@ -125,7 +125,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
             .size(Size::Fixed(22.0), Size::Fixed(11.0))
             .absolute(17.0, 21.0 + lift)
             .radius(RADIUS_SM)
-            .fill(t().background),
+            .fill(t().surface),
     );
     // Eyes.
     let (left_x, right_x) = if mood == PetMood::Running {

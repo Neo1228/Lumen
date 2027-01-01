@@ -62,7 +62,7 @@ mod tests {
         crate::theme_tokens::set_high_contrast(true);
         crate::theme_tokens::set_dark(true);
         let hc = crate::theme_tokens::tokens();
-        assert_eq!(hc.background, lumen_framework::Color::rgb(0, 0, 0));
+        assert_eq!(hc.surface, lumen_framework::Color::rgb(0, 0, 0));
         assert_eq!(hc.border, lumen_framework::Color::rgb(255, 255, 255));
         crate::theme_tokens::set_high_contrast(false);
         assert_eq!(crate::theme_tokens::tokens().border, normal);

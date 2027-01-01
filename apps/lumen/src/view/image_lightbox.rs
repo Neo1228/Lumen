@@ -167,7 +167,7 @@ fn unreadable_stage(state: &State, stage: El, avail_w: f32) -> El {
         .child(
             crate::view::widgets::press::Pressable::new("lightbox.retry", retry_label.clone())
                 .rest(if retry_hovered {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -182,11 +182,7 @@ fn unreadable_stage(state: &State, stage: El, avail_w: f32) -> El {
                             El::text(
                                 retry_label,
                                 FS_SMALL,
-                                if retry_hovered {
-                                    t().accent_foreground
-                                } else {
-                                    ON_SCRIM
-                                },
+                                if retry_hovered { t().text } else { ON_SCRIM },
                             )
                             .medium()
                             .size(

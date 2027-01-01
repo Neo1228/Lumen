@@ -268,8 +268,8 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
             .child(
                 row()
                     .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
-                    .fill(t().background)
-                    .border(t().input, 1.0)
+                    .fill(t().surface)
+                    .border(t().border_raised, 1.0)
                     .radius(RADIUS_MD)
                     .center()
                     .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
@@ -417,12 +417,12 @@ pub(super) fn field_row(
         None,
     );
     crate::view::widgets::press::Pressable::new(field_key, placeholder.to_owned())
-        .rest(t().background)
+        .rest(t().surface)
         .build(
             row()
                 .role("text")
                 .size(Size::Fixed(width), Size::Fixed(30.0))
-                .border(if focused { t().ring } else { t().input }, 1.0)
+                .border(if focused { t().ring } else { t().border_strong }, 1.0)
                 .radius(RADIUS_MD)
                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)

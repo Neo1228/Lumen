@@ -176,18 +176,18 @@ fn answer_drawn(
             10.0 + chord_w
         };
     let w = (inner_w + 2.0 * pad).ceil();
-    let base = t().chat_foreground;
+    let base = t().text_body;
     let fill = match look {
         Look::Primary => {
             if hovered {
-                crate::theme_tokens::mix(accent(), t().card, 90.0)
+                crate::theme_tokens::mix(accent(), t().surface_raised, 90.0)
             } else {
                 accent()
             }
         }
         Look::Ghost => {
             if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             }
@@ -195,19 +195,19 @@ fn answer_drawn(
         Look::Plain if quiet => wash(base, if hovered { 26 } else { 13 }),
         Look::Plain => {
             if hovered {
-                t().accent
+                t().selected
             } else {
-                t().background
+                t().surface
             }
         }
         Look::Blocked => wash(base, 13),
     };
     let ink = match look {
         Look::Primary => accent_ink(),
-        Look::Ghost if hovered => t().accent_foreground,
+        Look::Ghost if hovered => t().text,
         Look::Ghost => dim(),
         Look::Plain if quiet => fg_body(),
-        Look::Plain if hovered => t().accent_foreground,
+        Look::Plain if hovered => t().text,
         Look::Plain => fg_text(),
         Look::Blocked => wash(base, 110),
     };
@@ -277,13 +277,13 @@ pub(super) fn cancel_note(
     let pad = if quiet { 8.0 } else { 12.0 };
     let w = (cancel_w + 6.0 + esc_w + 2.0 * pad).ceil();
     let ink = if hovered {
-        t().accent_foreground
+        t().text
     } else {
         crate::view::theme::muted()
     };
     let el = crate::view::widgets::press::Pressable::new(key, label)
         .rest(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })

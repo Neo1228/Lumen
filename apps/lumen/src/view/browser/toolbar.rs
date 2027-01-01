@@ -12,7 +12,7 @@ pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El 
         .label(tr("terminal_browser.reload.menu"))
         .size(Size::Fixed(menu_w), Size::Fixed(3.0 * 26.0 + 12.0 + 2.0))
         .absolute(64.0, HEADER_H + ADDRESS_H - 4.0)
-        .fill(over(t().sidebar, canvas()))
+        .fill(over(t().surface_side, canvas()))
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::all(SPACE_SM))
@@ -78,7 +78,7 @@ pub(super) fn browser_suggestions(
             Size::Fixed(row_h * suggestions.len() as f32 + 12.0 + 2.0),
         )
         .absolute(96.0, HEADER_H + ADDRESS_H - 4.0)
-        .fill(over(t().sidebar, canvas()))
+        .fill(over(t().surface_side, canvas()))
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::all(SPACE_SM))
@@ -145,7 +145,7 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
     let back_color = if ui.page.can_back { muted() } else { dim() };
     let forward_color = if ui.page.can_forward { muted() } else { dim() };
-    let input_fill = over(t().input, canvas());
+    let input_fill = over(t().wash, canvas());
     // Everything on the row except the address text; the status dot adds itself and a gap.
     let chrome = if matches!(
         ui.status,

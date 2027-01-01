@@ -152,8 +152,8 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
         entry.catalog, entry.id
     );
     let width = button_w(&label).max(84.0);
-    let mut button =
-        small_button(state, &label, &button_key, width).border(over(t().border, t().card), 1.0);
+    let mut button = small_button(state, &label, &button_key, width)
+        .border(over(t().border, t().surface_raised), 1.0);
     if matches!(entry.action, GalleryAction::Install | GalleryAction::Update) {
         let (catalog, id) = (entry.catalog.clone(), entry.id.clone());
         button = button.on_press(move |s: &mut State| s.plugin_catalog_install(&catalog, &id));
@@ -196,8 +196,8 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
     let badge = fit_text(&permissions, FS_TINY, badge_w - 12.0, false);
     col()
         .size(Size::Fixed(w), Size::Fixed(CARD_H))
-        .fill(t().card)
-        .border(over(t().border, t().card), 1.0)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::xy(SPACE_XL, SPACE_MD))
         .gap(SPACE_XS)

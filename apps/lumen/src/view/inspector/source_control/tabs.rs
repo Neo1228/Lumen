@@ -62,16 +62,16 @@ pub(in crate::view) fn activity_tabs(state: &State, active: InspectorTab, room: 
         let is_active = tab == active;
         let hovered = is_hovered(state, &key);
         let fill = if is_active {
-            mix(t().foreground, sidebar_surface(), 7.0)
+            mix(t().text, sidebar_surface(), 7.0)
         } else if hovered {
-            mix(t().foreground, sidebar_surface(), 4.0)
+            mix(t().text, sidebar_surface(), 4.0)
         } else {
             Color::TRANSPARENT
         };
         let color = if is_active || hovered {
-            t().tab_active_foreground
+            t().text
         } else {
-            t().tab_inactive_foreground
+            t().text_muted
         };
         let hit = crate::view::widgets::press::Pressable::new(&key, &label).build(
             row()
@@ -111,7 +111,7 @@ pub(super) fn overflow_tab(state: &State, hidden: Vec<&'static str>) -> El {
                 row()
                     .size(Size::Fixed(TAB_PILL_PX), Size::Fixed(TAB_PILL_PX))
                     .fill(if hovered {
-                        mix(t().foreground, sidebar_surface(), 4.0)
+                        mix(t().text, sidebar_surface(), 4.0)
                     } else {
                         Color::TRANSPARENT
                     })
@@ -120,11 +120,7 @@ pub(super) fn overflow_tab(state: &State, hidden: Vec<&'static str>) -> El {
                     .child(El::icon(
                         glyphs::ELLIPSIS,
                         TAB_ICON_PX,
-                        if hovered {
-                            t().tab_active_foreground
-                        } else {
-                            t().tab_inactive_foreground
-                        },
+                        if hovered { t().text } else { t().text_muted },
                     )),
             ),
         move |s: &mut State| s.open_inspector_tabs_menu(&hidden),

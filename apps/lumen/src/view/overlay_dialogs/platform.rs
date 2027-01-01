@@ -27,8 +27,8 @@ fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
     let block = row()
         .size(Size::Fixed(width), Size::Fixed(height))
         .radius(RADIUS_MD)
-        .fill(t().background)
-        .border(over(t().input, t().background), 1.0)
+        .fill(t().surface)
+        .border(over(t().border_raised, t().surface), 1.0)
         .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
         .child(body);
     (block, height)
@@ -252,8 +252,8 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
     let text = pill_text(&pill);
     let hovered = state.input().hovered == Some("sidebar.update");
     let failed = matches!(pill.stage, UpdateStage::Blocked(_) | UpdateStage::Failed(_));
-    let tone = if failed { t().destructive } else { accent() };
-    let tone_ink = if failed { t().destructive } else { fg_text() };
+    let tone = if failed { t().danger } else { accent() };
+    let tone_ink = if failed { t().danger } else { fg_text() };
     // The button is there only for a step that works here; otherwise the row opens the dialog.
     let step = match state.update_main_action() {
         Some(UpdateAction::Download | UpdateAction::Retry) => {
@@ -320,7 +320,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
             .child(
                 crate::view::widgets::press::Pressable::new("sidebar.update", text)
                     .rest(if hovered {
-                        over(tone, t().background)
+                        over(tone, t().surface)
                     } else {
                         wash(tone, if failed { 31 } else { 40 })
                     })

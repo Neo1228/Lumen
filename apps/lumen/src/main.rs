@@ -150,8 +150,9 @@ fn main() {
         eprintln!("lumen: could not raise the open-file limit: {err}");
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // Started by `ssh` to ask the running window for a passphrase or a confirmation.
-    if let Some(code) = state::askpass_helper(&args) {
+    // Started as an agent's launcher, or by `ssh` to ask for a passphrase or a confirmation.
+    let helper = lumen_core::proc::launcher_main();
+    if let Some(code) = helper.or_else(|| state::askpass_helper(&args)) {
         std::process::exit(code);
     }
     // Removes this process's temporary folders (command output, sandbox) when `main` returns.

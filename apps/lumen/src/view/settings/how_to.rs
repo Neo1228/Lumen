@@ -41,11 +41,11 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
         .gap(SPACE_2XS)
         .child(title_col)
         .child(desc_col);
-    let card = t().card;
+    let card = t().surface_raised;
     let badge = row()
         .size(Size::Fixed(BADGE_PX), Size::Fixed(BADGE_PX))
         .radius(RADIUS_PILL)
-        .fill(faded(t().secondary, 30, card))
+        .fill(faded(t().fill, 30, card))
         .border(faded(t().border, 60, card), 1.0)
         .center()
         .child(fixed_label_semibold(

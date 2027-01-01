@@ -170,7 +170,7 @@ pub(super) fn editor_line_code(
         out = out.child(
             col()
                 .size(Size::Fixed(width), Size::Fixed(height))
-                .fill(t().background)
+                .fill(t().surface)
                 .absolute(mono_width(&prefix, size), 0.0)
                 .child(
                     El::mono(text.to_owned(), size, code_text())
@@ -200,9 +200,9 @@ pub(super) fn editor_line_code(
 /// Colour of a diagnostic by LSP severity (1 error, 2 warning, 3 information, 4 hint).
 pub(super) fn severity_color(severity: u8) -> Color {
     match severity {
-        1 => t().destructive,
-        2 => t().warning_text,
-        3 => t().callout_note,
+        1 => t().danger,
+        2 => t().warning,
+        3 => t().info,
         _ => muted(),
     }
 }

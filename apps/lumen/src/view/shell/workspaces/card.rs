@@ -553,7 +553,7 @@ fn drop_targets(
     }
     if drop_target {
         use crate::state::WorkspaceDropZone;
-        let primary = t().primary;
+        let primary = t().accent;
         card = match state.workspace_drag_zone() {
             WorkspaceDropZone::Nest => card.child(
                 row()

@@ -49,8 +49,8 @@ pub(super) fn shortcuts_overlay(
         .focusable(true)
         .size(Size::Fixed(inner_w), Size::Fixed(search_h))
         .radius(RADIUS_MD)
-        .fill(t().background)
-        .border(over(t().input, t().background), 1.0)
+        .fill(t().surface)
+        .border(over(t().border_strong, t().surface), 1.0)
         .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
         .child(

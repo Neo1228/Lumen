@@ -75,7 +75,7 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
                     fixed_label_semibold(
                         "Lumen", // i18n-ignore
                         FS_SMALL,
-                        t().worktree_sidebar_foreground,
+                        t().text,
                         16.0,
                     )
                 }),
@@ -127,7 +127,7 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
     let tint = if hovered {
         fg_text()
     } else if enabled {
-        t().worktree_sidebar_foreground
+        t().text
     } else {
         crate::theme_tokens::mix(muted(), sidebar_surface(), 45.0)
     };
@@ -136,7 +136,7 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
         .size(Size::Fixed(HISTORY_BUTTON_W), Size::Fixed(HISTORY_BUTTON_H))
         .radius(RADIUS_XS)
         .fill(if hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         })
@@ -163,7 +163,7 @@ pub(in crate::view) fn sidebar_toggle_button(state: &State) -> El {
     // hover.
     .radius(RADIUS_XS)
     .fill(if hovered {
-        t().accent
+        t().selected
     } else {
         Color::TRANSPARENT
     })
@@ -590,7 +590,7 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     };
     // Sidebar nav rows: 13px medium in the sidebar foreground at 60%, 8px sides and gap, 16px icon;
     // the typed query reads at full foreground.
-    let fg = t().worktree_sidebar_foreground;
+    let fg = t().text;
     let tone = if searching { fg_text() } else { wash(fg, 153) };
     // The magnifier is the sidebar foreground at 30% over the field (blended here: the icon
     // renderer composites alpha in linear light).
@@ -773,7 +773,7 @@ pub(in crate::view) fn session_row(
         row_el = row_el.child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .fill(t().chat_unread)
+                .fill(t().info)
                 .radius(RADIUS_CHIP),
         );
     }

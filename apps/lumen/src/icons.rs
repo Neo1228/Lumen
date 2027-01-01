@@ -12,6 +12,26 @@ use lumen_render::svg_icon::OPTICAL_ATTRIBUTE;
 type StrokeCacheKey = (usize, usize, u32);
 type StrokeCache = Mutex<HashMap<StrokeCacheKey, &'static str>>;
 
+/// The stop mark: a filled square, because an outlined one reads as an empty checkbox. Icons are
+/// drawn with strokes only, so the inside of the lucide square is closed with nested rectangles
+/// whose strokes overlap.
+fn filled_square() -> &'static str {
+    static FILLED: LazyLock<String> = LazyLock::new(|| {
+        let mut inner = String::new();
+        for step in 1..=5_u8 {
+            let at = 5.0 + 1.25 * f32::from(step);
+            let side = 24.0 - 2.0 * at;
+            inner.push_str(&format!(
+                r#"<rect x="{at}" y="{at}" width="{side}" height="{side}" />"#
+            ));
+        }
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2" />{inner}</svg>"#
+        )
+    });
+    &FILLED
+}
+
 /// Cache of stroke-width-rewritten SVG sources, keyed by the original static slice and weight.
 fn stroke_cache() -> &'static StrokeCache {
     static CACHE: OnceLock<StrokeCache> = OnceLock::new();
@@ -209,7 +229,7 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::FilePlus => include_str!("../../../assets/icons/file-plus.svg"),
         AppIcon::FolderGit => include_str!("../../../assets/icons/folder-git-2.svg"),
         AppIcon::Refresh => include_str!("../../../assets/icons/refresh-cw.svg"),
-        AppIcon::Stop => include_str!("../../../assets/icons/square.svg"),
+        AppIcon::Stop => filled_square(),
         AppIcon::PanelRight => include_str!("../../../assets/icons/panel-right.svg"),
         AppIcon::CircleDot => include_str!("../../../assets/icons/circle-dot.svg"),
         AppIcon::CircleAlert => include_str!("../../../assets/icons/circle-alert.svg"),

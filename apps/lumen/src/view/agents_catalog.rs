@@ -472,7 +472,7 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
                 .child(
                     row()
                         .size(Size::Fixed(command_w), Size::Fixed(32.0))
-                        .fill(t().background)
+                        .fill(t().surface)
                         .border(divider(), 1.0)
                         .radius(RADIUS_SM)
                         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
@@ -580,7 +580,7 @@ fn settings_card(
     let mut card = col()
         .key(format!("agents.settings.card.{}", cli.id))
         .size(Size::Fixed(content_w), Size::Fixed(SETTINGS_H))
-        .fill(t().background)
+        .fill(t().surface)
         .border(divider(), 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::all(SPACE_XL))
@@ -711,7 +711,7 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
         .padding(edges(SPACE_LG, SPACE_XS_PLUS, SPACE_SM, SPACE_XS_PLUS))
         .gap(SPACE_LG)
         .align(Align::Center)
-        .child(dot(t().callout_note))
+        .child(dot(t().info))
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(38.0))

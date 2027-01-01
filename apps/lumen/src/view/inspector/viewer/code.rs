@@ -42,9 +42,9 @@ pub(super) fn breakpoint_marker(mark: crate::state::BpMark, row_h: f32) -> El {
         .radius(RADIUS_XS)
         .absolute(32.0, ((row_h - 8.0) * 0.5).floor());
     match mark {
-        BpMark::Plain => dot.fill(t().destructive),
-        BpMark::Conditional => dot.fill(t().destructive).border(t().warning_text, 1.5),
-        BpMark::Log => dot.border(t().destructive, 1.5),
+        BpMark::Plain => dot.fill(t().danger),
+        BpMark::Conditional => dot.fill(t().danger).border(t().warning, 1.5),
+        BpMark::Log => dot.border(t().danger, 1.5),
         BpMark::Unverified => dot.border(muted(), 1.0),
     }
 }
@@ -88,11 +88,11 @@ pub(super) fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
     } else if has_match || selected_line {
         line_row.fill(fg_u8(ALPHA_SOFT))
     } else if diff_line && line.starts_with('+') && !line.starts_with("+++") {
-        line_row.fill(t().diff_added_background)
+        line_row.fill(t().diff_added)
     } else if diff_line && line.starts_with('-') && !line.starts_with("---") {
-        line_row.fill(t().diff_removed_background)
+        line_row.fill(t().diff_removed)
     } else if diff_line && line.starts_with("@@") {
-        line_row.fill(crate::theme_tokens::mix_alpha(t().callout_note, 12.0, 255))
+        line_row.fill(crate::theme_tokens::mix_alpha(t().info, 12.0, 255))
     } else {
         line_row
     }
@@ -576,7 +576,7 @@ fn code_row(
     let stopped_here = stopped_line == Some(line_index);
     let mut line_row = viewer_line_row(flags, line, row_h);
     if stopped_here {
-        line_row = line_row.fill(t().warning_text.alpha(46));
+        line_row = line_row.fill(t().warning.alpha(46));
     }
     if let Some(mark) = breakpoint_here {
         line_row = line_row.child(breakpoint_marker(mark, row_h));

@@ -59,7 +59,8 @@ use self::owed::{HOLD_PROCESS, HOLD_UNTRUSTED};
 pub use self::ownership::DispatchStep;
 use self::parse_results::{
     acceptance_brief, continuation, criteria_report, merge_judgements, name_failed_criteria,
-    parse_reviewer_result, parse_verification, unknown_task, verifier_prompt, worker_report,
+    parse_reviewer_result, parse_verification, stated_report, unknown_task, verifier_prompt,
+    worker_report,
 };
 use self::watch::answered;
 use crate::quit::{self, Ticket};

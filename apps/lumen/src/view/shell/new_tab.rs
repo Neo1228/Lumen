@@ -43,15 +43,15 @@ fn agent_glyph(id: &str, size: f32, color: Color) -> El {
 
 fn input_fill() -> Color {
     if t().dark {
-        over(rt::NEW_TAB_INPUT_FILL_DARK, t().popover)
+        over(rt::NEW_TAB_INPUT_FILL_DARK, t().surface_raised)
     } else {
-        t().popover
+        t().surface_raised
     }
 }
 
 fn input_border() -> Color {
     if t().dark {
-        over(rt::NEW_TAB_INPUT_BORDER.dark, t().popover)
+        over(rt::NEW_TAB_INPUT_BORDER.dark, t().surface_raised)
     } else {
         rt::NEW_TAB_INPUT_BORDER.light
     }
@@ -212,7 +212,7 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
         .key("newtab.submenu")
         .role("menu")
         .label(tr("shell.newtab.launch_agent_menu"))
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .border(panel_border(), 1.0)
         .radius(RADIUS_CARD)
         .padding(Edges::all(pad))
@@ -299,7 +299,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         .key("newtab.menu")
         .role("menu")
         .label(tr("shell.tabs.new_tab"))
-        .fill(t().popover)
+        .fill(t().surface_raised)
         .border(panel_border(), 1.0)
         .radius(CORNER)
         .size(Size::Fixed(PANEL_W), Size::Fixed(panel_h))

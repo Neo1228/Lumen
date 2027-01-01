@@ -172,7 +172,7 @@ fn stash_row(state: &State, width: f32, stash: &StashEntry) -> El {
         )
         .child(line2);
     if hovered {
-        el = el.fill(mix_alpha(t().accent, 25.0, 255));
+        el = el.fill(mix_alpha(t().selected, 25.0, 255));
     }
     el
 }
@@ -451,7 +451,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         },
     );
     if hovered {
-        el = el.fill(mix_alpha(t().accent, 40.0, 255));
+        el = el.fill(mix_alpha(t().selected, 40.0, 255));
     }
     el.child(spacer())
         .child(right.size(Size::Fixed(right_w.max(1.0)), Size::Fixed(26.0)))

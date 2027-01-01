@@ -90,7 +90,7 @@ pub(super) fn start_buttons(state: &State, index: usize, task: &ForgeTask, key_p
     let label_w = text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
     let start_hover = is_hovered(state, &start_key);
     let more_hover = is_hovered(state, &more_key);
-    let border = over(t().input, t().background);
+    let border = over(t().border_raised, t().surface);
     let start_w = (label_w + 12.0 + 12.0 + 4.0).max(72.0);
     let group = row()
         .size(Size::Fixed(start_w + 24.0), Size::Fixed(24.0))

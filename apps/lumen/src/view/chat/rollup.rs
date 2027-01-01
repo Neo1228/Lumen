@@ -150,7 +150,7 @@ fn counts(added: u32, removed: u32, size: f32, line_h: f32, top: f32) -> (El, f3
 
 fn row_button_fill(hovered: bool) -> Color {
     if hovered {
-        t().accent
+        t().selected
     } else {
         Color::TRANSPARENT
     }
@@ -264,11 +264,7 @@ fn file_row(
             IconButtonSpec::new(&key, &tr("chat.code.copy"), icons::svg(AppIcon::Copy))
                 .size(CHEVRON_W)
                 .icon_size(ICON_MD)
-                .ink(if hovered {
-                    t().accent_foreground
-                } else {
-                    dim()
-                })
+                .ink(if hovered { t().text } else { dim() })
                 .fill(row_button_fill(hovered))
                 .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
             move |s: &mut State| s.copy_with_feedback(&source, "diff", &press_key),
@@ -360,11 +356,7 @@ fn file_row(
                 chevron_glyph_key,
                 open,
                 ICON_MD,
-                if chevron_hover {
-                    t().accent_foreground
-                } else {
-                    dim()
-                },
+                if chevron_hover { t().text } else { dim() },
             )),
         move |s: &mut State| s.toggle_details(toggle_key.clone()),
     );
@@ -477,7 +469,7 @@ pub(in crate::view) fn rollup_item(
     // (Settings > Agent turns it back on).
     let hide_key = format!("msg.roll.{}.hide", turn.id);
     let hide_hovered = is_hovered(state, &hide_key);
-    let base = t().chat_foreground;
+    let base = t().text_body;
     let hide = crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new(
@@ -550,17 +542,9 @@ pub(in crate::view) fn rollup_item(
                         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
                         .center()
                         .child(
-                            El::text(
-                                label,
-                                FS_SMALL,
-                                if hovered {
-                                    t().accent_foreground
-                                } else {
-                                    muted()
-                                },
-                            )
-                            .medium()
-                            .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
+                            El::text(label, FS_SMALL, if hovered { t().text } else { muted() })
+                                .medium()
+                                .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
                         ),
                     move |s: &mut State| s.toggle_details(toggle.clone()),
                 ),

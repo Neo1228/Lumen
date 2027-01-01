@@ -84,7 +84,7 @@ pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El>
             .child(next);
     }
     right = right.child(crate::view::approval::approval_cancel(state));
-    let primary = t().primary;
+    let primary = t().accent;
     Some(
         row()
             .size(Size::Grow(1.0), Size::Fixed(head_h))
@@ -147,7 +147,7 @@ pub(super) fn option_list(state: &State, chat_w: f32, id: u64) -> Option<El> {
         .size(Size::Grow(1.0), Size::Fixed(options_h))
         .child(list);
     if more_below {
-        let base = t().card;
+        let base = t().surface_raised;
         let mut fade = col()
             .key(format!("agent.question.fade.{id}"))
             .size(Size::Fixed(width + 2.0 * Q_SIDE), Size::Fixed(14.0))
@@ -189,7 +189,7 @@ pub(super) fn typed_answer(state: &State, chat_w: f32, id: u64) -> Option<El> {
     let current = ui.current.min(total.saturating_sub(1));
     let question = questions.get(current)?;
     let inner_w = chat_w - 2.0;
-    let base = t().chat_foreground;
+    let base = t().text_body;
     let width = inner_w - 2.0 * Q_SIDE;
     if !question.allow_other {
         return None;
@@ -277,7 +277,7 @@ pub(super) fn footer_shadow(state: &State, chat_w: f32, id: u64) -> Option<El> {
         } else {
             0.0
         };
-        let base = t().card;
+        let base = t().surface_raised;
         let shadow_y = 1.0 + head_h + options_h + typed_h - 4.0;
         return Some(
             row()

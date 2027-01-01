@@ -45,13 +45,13 @@ pub(super) fn editor_row_marks(
                 .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(18.0))
                 .radius(RADIUS_XXS)
                 .fill(if span.current {
-                    t().warning_text.alpha(110)
+                    t().warning.alpha(110)
                 } else {
-                    t().warning_text.alpha(60)
+                    t().warning.alpha(60)
                 })
                 .absolute(left, 1.0);
             if span.current {
-                mark = mark.border(t().warning_text, 1.0);
+                mark = mark.border(t().warning, 1.0);
             }
             line_row = line_row.child(mark);
         }

@@ -65,7 +65,7 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
             panel_x + (panel_w - menu_w - 10.0).max(8.0),
             panel_y + HEADER_H + ADDRESS_H + 3.0,
         )
-        .fill(t().sidebar)
+        .fill(t().surface_side)
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_SM, SPACE_SM))

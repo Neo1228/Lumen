@@ -159,11 +159,11 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
         .fill(field_fill())
         .border(
             if invalid {
-                t().destructive
+                t().danger
             } else if focused {
                 t().ring
             } else {
-                over(t().input, field_fill())
+                over(t().border_strong, field_fill())
             },
             1.0,
         )
@@ -197,9 +197,9 @@ fn filter_toggle(state: &State, width: f32) -> El {
     let has_filters = state.search_has_filters();
     let hovered = is_hovered(state, "search.toggle.filters");
     let fill = if active {
-        mix_alpha(t().primary, 24.0, 255)
+        mix_alpha(t().accent, 24.0, 255)
     } else if hovered {
-        t().accent
+        t().selected
     } else {
         Color::TRANSPARENT
     };
@@ -306,9 +306,9 @@ fn match_toggle(
 ) -> El {
     let hovered = is_hovered(state, key);
     let fill = if active {
-        mix_alpha(t().primary, 24.0, 255)
+        mix_alpha(t().accent, 24.0, 255)
     } else if hovered {
-        t().accent
+        t().selected
     } else {
         Color::TRANSPARENT
     };
@@ -323,7 +323,7 @@ fn match_toggle(
                     if active {
                         over(t().ring, inspector_surface())
                     } else {
-                        over(t().input, inspector_surface())
+                        over(t().border_raised, inspector_surface())
                     },
                     1.0,
                 )
@@ -362,13 +362,13 @@ fn pill(
             true,
             if active { fg_text() } else { muted() },
             if active {
-                mix_alpha(t().primary, 20.0, 255)
+                mix_alpha(t().accent, 20.0, 255)
             } else if hovered {
-                t().accent
+                t().selected
             } else {
                 Color::TRANSPARENT
             },
-            Some((over(t().input, inspector_surface()), 1.0)),
+            Some((over(t().border_raised, inspector_surface()), 1.0)),
             8.0,
             TOGGLE_H,
             RADIUS_SM,
@@ -384,8 +384,8 @@ fn summary_row(state: &State, width: f32) -> El {
     let panel = state.search();
     let summary = panel.summary_line();
     let color = match &panel.phase {
-        SearchPhase::Error(_) => t().destructive,
-        _ if panel.truncated() => t().warning_text,
+        SearchPhase::Error(_) => t().danger,
+        _ if panel.truncated() => t().warning,
         _ => muted(),
     };
     let action_w = if panel.is_running() {
@@ -491,12 +491,8 @@ fn replace_row(state: &State, width: f32) -> El {
             &replace_all,
             FS_TINY,
             true,
-            if count > 0 {
-                t().primary_foreground
-            } else {
-                dim()
-            },
-            if count > 0 { t().primary } else { t().accent },
+            if count > 0 { t().on_accent } else { dim() },
+            if count > 0 { t().accent } else { t().selected },
             None,
             8.0,
             TOGGLE_H,
@@ -545,7 +541,7 @@ fn result_list(state: &State, width: f32, height: f32) -> El {
             SearchPhase::Idle => tr("inspector.search.idle"),
         };
         let color = if matches!(panel.phase, SearchPhase::Error(_)) {
-            t().destructive
+            t().danger
         } else {
             muted()
         };
@@ -641,7 +637,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
     let path_text = path.to_string();
     let toggle = crate::view::widgets::press::Pressable::new(key, path)
         .rest(if hovered {
-            t().explorer_hover
+            t().fill
         } else {
             Color::TRANSPARENT
         })
@@ -786,9 +782,9 @@ fn match_row(
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(if active {
-            t().explorer_selected
+            t().selected
         } else if hovered {
-            t().explorer_hover
+            t().fill
         } else {
             Color::TRANSPARENT
         })
@@ -889,7 +885,7 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
         row_el = row_el.child(
             row()
                 .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
-                .fill(mix_alpha(t().warning_text, 42.0, 255))
+                .fill(mix_alpha(t().warning, 42.0, 255))
                 .radius(RADIUS_XXS)
                 .align(Align::Center)
                 .child(

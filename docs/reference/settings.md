@@ -163,14 +163,15 @@ Themes live as JSON files in `<data dir>/themes/<id>.json`. The directory is wat
 ```json
 {
   "name": "Moss",
+  "version": 2,
   "dark": true,
   "colors": {
-    "background": "#102010",
-    "foreground": "#e6f0e6",
-    "card": "#182818",
-    "accent": "#2f6f4f",
+    "surface": "#102010",
+    "text": "#e6f0e6",
+    "surface_raised": "#182818",
+    "selected": "#2f6f4f",
     "border": "#ffffff16",
-    "muted_foreground": "#9eb89e"
+    "text_muted": "#9eb89e"
   },
   "terminal": {
     "background": "#102010",
@@ -187,7 +188,9 @@ Themes live as JSON files in `<data dir>/themes/<id>.json`. The directory is wat
 
 `name` is required. `dark` selects the built-in dark or light palette as the base (default `true`). Every key in `colors` is optional and overrides one token of that base; unsupported keys are ignored and missing keys keep the base value. Colours accept `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` (the leading `#` is optional).
 
-Supported `colors` keys: `background`, `foreground`, `card`, `popover`, `popover_foreground`, `panel_surface`, `panel_border`, `menu_border`, `primary`, `primary_foreground`, `secondary`, `secondary_foreground`, `muted_foreground`, `accent`, `accent_foreground`, `border`, `input`, `ring`, `destructive`, `success`, `warning_text`, `sidebar`, `sidebar_border`, `callout_note`, `worktree_sidebar`, `worktree_sidebar_foreground`, `worktree_sidebar_accent`, `worktree_sidebar_border`, `worktree_sidebar_section_divider`, `shell_frame`, `split_divider`, `split_divider_hover`, `tab_hover`, `tab_inactive_foreground`, `tab_active_foreground`, `explorer_selected`, `explorer_hover`, `chat_canvas`, `chat_foreground`, `chat_foreground_strong`, `chat_foreground_faint`, `chat_user_surface`, `chat_user_border`, `chat_code_surface`, `chat_code_foreground`, `chat_code_border`, `chat_inline_code_surface`, `chat_inline_code_border`, `chat_composer_surface`, `chat_composer_border`, `chat_focus_ring`, `chat_unread`, `diff_added_background`, `diff_removed_background`, `code_keyword`, `code_string`, `code_number`, `code_comment`, `code_function`, `terminal_background`, `terminal_foreground`.
+Supported `colors` keys with `"version": 2`: `surface`, `surface_raised`, `surface_side`, `surface_frame`, `fill`, `selected`, `hover`, `wash`, `border`, `border_raised`, `border_strong`, `ring`, `text`, `text_body`, `text_muted`, `text_subtle`, `accent`, `on_accent`, `danger`, `on_danger`, `success`, `warning`, `info`, `important`, `diff_added`, `diff_removed`, `code_keyword`, `code_string`, `code_number`, `code_comment`, `code_function`, `code_control`, `code_variable`, `code_constant`, `code_type`. [Colour](../design/colour.md) says what each is for.
+
+A file without `version` is read with the token names Lumen used before; the table in [Colour](../design/colour.md#old-and-new-values) says which token each old key now sets. There `accent` means the selected fill.
 
 The optional `terminal` object sets the terminal background, foreground and sixteen ANSI colours. When present it overrides `terminal_palette` for new output and OSC colour replies; when absent the chosen built-in palette (Midnight, Paper, Tundra, Ember, Slate, Orchid) applies.
 

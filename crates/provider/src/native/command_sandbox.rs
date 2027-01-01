@@ -183,7 +183,7 @@ pub(crate) fn confined(
         }
         None => sandbox::confine(program, args, &policy)?,
     };
-    let mut command = lumen_common::proc::command(confined.program);
+    let mut command = lumen_common::proc::agent_command(confined.program);
     command.args(confined.args);
     Ok((command, policy.tmpdir))
 }

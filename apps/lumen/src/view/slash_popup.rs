@@ -119,11 +119,7 @@ fn row_content(
 ) -> (El, bool) {
     let (hint, description) = split_detail(suggestion.kind, &suggestion.detail, about);
     let emphasized = selected || hovered;
-    let token_color = if emphasized {
-        t().accent_foreground
-    } else {
-        t().popover_foreground
-    };
+    let token_color = t().text;
     let token = fit_mono(&suggestion.command, FS_TOKEN, text_w);
     let token_w = mono_width(&token, FS_TOKEN).ceil() + 1.0;
     let mut first = row().gap(HINT_GAP).align(Align::Center);
@@ -135,11 +131,7 @@ fn row_content(
             first = first.child(mono_box(
                 hint,
                 FS_HINT,
-                if emphasized {
-                    t().accent_foreground
-                } else {
-                    muted()
-                },
+                if emphasized { t().text } else { muted() },
                 16.0,
             ));
         }
@@ -155,16 +147,8 @@ fn row_content(
         let shown = fit_text(&description, FS_DESC, text_w, false);
         let width = text_width_px(&shown, FS_DESC, false) + 1.0;
         lines = lines.child(
-            El::text(
-                shown,
-                FS_DESC,
-                if emphasized {
-                    t().accent_foreground
-                } else {
-                    muted()
-                },
-            )
-            .size(Size::Fixed(width.min(text_w)), Size::Fixed(16.0)),
+            El::text(shown, FS_DESC, if emphasized { t().text } else { muted() })
+                .size(Size::Fixed(width.min(text_w)), Size::Fixed(16.0)),
         );
     }
     (lines, has_description)
@@ -290,8 +274,8 @@ pub(in crate::view) fn slash_popup(
         .role("listbox")
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(panel_h))
-        .fill(t().popover)
-        .border(over(t().border, t().popover), BORDER)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), BORDER)
         .radius(RADIUS_LG)
         .padding(Edges::all(PAD))
         .gap(0.0);
@@ -358,8 +342,8 @@ fn empty_popup(
             &[("n", Arg::Usize(0))],
         ))
         .size(Size::Fixed(width), Size::Fixed(panel_h))
-        .fill(t().popover)
-        .border(over(t().border, t().popover), BORDER)
+        .fill(t().surface_raised)
+        .border(over(t().border, t().surface_raised), BORDER)
         .radius(RADIUS_LG)
         .padding(Edges::all(PAD))
         .align(Align::Center)
@@ -480,7 +464,7 @@ fn suggestion_row(
         .radius(RADIUS_MD)
         .border(
             if is_selected {
-                over(t().border, t().accent)
+                over(t().border, t().selected)
             } else {
                 Color::TRANSPARENT
             },
@@ -488,7 +472,7 @@ fn suggestion_row(
         )
         .align(Align::Start)
         .fill(if is_selected || hovered {
-            t().accent
+            t().selected
         } else {
             Color::TRANSPARENT
         });
@@ -501,7 +485,7 @@ fn suggestion_row(
                     PACKAGE,
                     GLYPH,
                     if is_selected || hovered {
-                        t().accent_foreground
+                        t().text
                     } else {
                         muted()
                     },
@@ -515,7 +499,7 @@ fn suggestion_row(
                 scope,
                 FS_TINY,
                 if is_selected || hovered {
-                    t().accent_foreground
+                    t().text
                 } else {
                     muted()
                 },

@@ -55,7 +55,7 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
     let mut bar = row()
         .key("scm.bulk")
         .size(Size::Fixed(width), Size::Fixed(BULK_H))
-        .fill(mix_alpha(t().accent, 55.0, 255))
+        .fill(mix_alpha(t().selected, 55.0, 255))
         .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
@@ -72,7 +72,7 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
                 .frame(row())
                 .size(Size::Fixed(26.0), Size::Fixed(26.0))
                 .fill(if hovered {
-                    t().accent
+                    t().selected
                 } else {
                     Color::TRANSPARENT
                 })
@@ -84,7 +84,7 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
                     if !enabled {
                         crate::view::theme::dim()
                     } else if hovered {
-                        t().accent_foreground
+                        t().text
                     } else {
                         fg_text()
                     },
@@ -137,20 +137,18 @@ pub(super) fn select_box(state: &State, key: &str, selected: bool, tone: Color) 
         .radius(RADIUS_CHIP)
         .center();
     el = if selected {
-        el.fill(t().primary)
-            .border(t().primary, 1.0)
-            .child(El::icon(
-                icons::svg(AppIcon::Check),
-                ICON_XS,
-                t().primary_foreground,
-            ))
+        el.fill(t().accent).border(t().accent, 1.0).child(El::icon(
+            icons::svg(AppIcon::Check),
+            ICON_XS,
+            t().on_accent,
+        ))
     } else {
         el.fill(if hovered {
             mix_alpha(tone, 20.0, 255)
         } else {
             Color::TRANSPARENT
         })
-        .border(over(t().input, inspector_surface()), 1.0)
+        .border(over(t().border_raised, inspector_surface()), 1.0)
     };
     crate::view::widgets::press::Pressable::new(key.to_owned(), tr("git.bulk.select"))
         .frame(row())
@@ -289,7 +287,7 @@ fn action_label(action: RecoveryAction) -> String {
 /// The card after a failed push or pull: what went wrong and the actions that fix it.
 pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
     let recovery = state.scm_depth().recovery()?;
-    let tone = t().destructive;
+    let tone = t().danger;
     let title = failure_title(recovery.kind, recovery.operation);
     let title_lines: Vec<String> = wrap_to_width(&title, FS_SMALL, inner - 44.0, true)
         .into_iter()

@@ -25,7 +25,7 @@ pub(super) fn foreign_row(state: &State, chat_w: f32, session: String, title: &s
     );
     let card = row()
         .size(Size::Fixed(chat_w), Size::Fixed(FOREIGN_ROW_H - 6.0))
-        .fill(t().card)
+        .fill(t().surface_raised)
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
         .padding(Edges::xy(SPACE_LG, 0.0))
@@ -188,9 +188,9 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
     let ctx_width = if full { chat_w - 34.0 } else { chat_w - 42.0 };
     let ctx = card_context(state, id, kind, chat_w, ctx_width.max(80.0), !full);
     let dark_surface = if t().dark {
-        crate::theme_tokens::mix(t().foreground, t().card, 4.5)
+        crate::theme_tokens::mix(t().text, t().surface_raised, 4.5)
     } else {
-        t().card
+        t().surface_raised
     };
     // An `alert`: assistive technology announces the request when it appears, with what it asks.
     // The title is whole here, however short the header cuts it.

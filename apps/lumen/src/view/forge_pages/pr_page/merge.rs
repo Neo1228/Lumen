@@ -57,7 +57,7 @@ pub(super) fn pr_merge_bar(
         MergeTone::Yellow => yellow(),
         MergeTone::Red => red(),
         MergeTone::Gray => muted(),
-        MergeTone::Purple => t().callout_important,
+        MergeTone::Purple => t().important,
     };
     let status_text = tr(&format!("forge.pr.merge.status.{}", decision.status));
     let mut bar = row()
@@ -205,9 +205,9 @@ pub(super) fn pr_merge_split(
     // 15% toward the foreground. The ink is chosen per fill to stay AA.
     let merge_fill = |hover: bool| {
         if !merge_enabled {
-            mix_alpha(t().muted_foreground, 35.0, 255)
+            mix_alpha(t().text_muted, 35.0, 255)
         } else if hover {
-            crate::theme_tokens::mix(t().foreground, green(), 15.0)
+            crate::theme_tokens::mix(t().text, green(), 15.0)
         } else {
             green()
         }

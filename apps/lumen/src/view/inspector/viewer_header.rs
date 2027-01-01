@@ -238,7 +238,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H - 1.0))
-                    .fill(t().editor_surface)
+                    .fill(t().surface)
                     .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(title_row),
