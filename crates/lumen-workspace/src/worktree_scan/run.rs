@@ -161,8 +161,7 @@ pub(super) fn all_or_nothing(
         let left = uncancelled(|| {
             let mut left = Vec::new();
             let folder = real.to_string_lossy().into_owned();
-            // Refused because it is there: another process made it since the look above, and
-            // `add` made nothing.
+            // Refused because it is there: another process made it since the look above.
             let refused = exists_already(&error);
             if !theirs && !refused {
                 let registered =
@@ -185,7 +184,9 @@ pub(super) fn all_or_nothing(
                     left.push(format!("git worktree {folder}"));
                 }
             }
-            if !branch_before && !refused {
+            // Git makes the branch before it looks at the folder, so only a refusal of the
+            // branch itself says that the branch is someone else's.
+            if !branch_before && !branch_exists_already(&error) {
                 let _ = run(root, &["branch", "-D", branch]);
                 if git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok() {
                     left.push(format!("branch {branch}"));
@@ -214,6 +215,11 @@ fn real_path(path: &Path) -> PathBuf {
             .map_or_else(|_| path.to_path_buf(), |parent| parent.join(name)),
         _ => path.to_path_buf(),
     }
+}
+
+fn branch_exists_already(error: &WorkspaceError) -> bool {
+    let said = error.to_string();
+    said.contains("a branch named ") && said.contains("' already exists")
 }
 
 /// Git's refusal of a folder or a branch that is there already.
@@ -313,6 +319,25 @@ mod tests {
         assert!(dir.join("empty").is_dir());
     }
 
+    /// Git makes the `-b` branch before it looks at the folder.
+    #[test]
+    fn a_refused_folder_leaves_no_new_branch() {
+        let dir = TestDir::with_prefix("lumen-worktree", "refused");
+        let repo = repo_in(&dir);
+        let dest = repo.parent().expect("parent").join("dest");
+        let folder = dest.to_string_lossy().into_owned();
+        // Registered, and its folder deleted by hand.
+        run(&repo, &["worktree", "add", "-q", "-b", "gone", &folder]);
+        fs::remove_dir_all(&dest).expect("by hand");
+        let add = || quiet_git_ok(&repo, &["worktree", "add", "-b", "made", &folder]).map(drop);
+        all_or_nothing(&repo, &dest, "made", quiet_git_ok, add).expect_err("refused");
+        let made = quiet_git_ok(
+            &repo,
+            &["rev-parse", "--verify", "--quiet", "refs/heads/made"],
+        );
+        assert!(made.is_err(), "the branch stayed");
+    }
+
     #[test]
     fn a_folder_another_process_made_meanwhile_is_not_deleted() {
         let dir = TestDir::with_prefix("lumen-worktree", "raced");
@@ -325,6 +350,11 @@ mod tests {
             quiet_git_ok(&repo, &["worktree", "add", "-b", "made", &folder]).map(drop)
         };
         all_or_nothing(&repo, &dest, "made", quiet_git_ok, raced).expect_err("refused");
+        let made = quiet_git_ok(
+            &repo,
+            &["rev-parse", "--verify", "--quiet", "refs/heads/made"],
+        );
+        assert!(made.is_err(), "the branch stayed");
         assert_eq!(
             fs::read_to_string(dest.join("theirs.txt")).ok().as_deref(),
             Some("keep")
