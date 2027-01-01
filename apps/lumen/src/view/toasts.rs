@@ -9,8 +9,8 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
     ALPHA_PRESSED, ALPHA_STRONG, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY,
-    FS_DISPLAY, FS_EMPHASIS, ICON_LG, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS,
-    edges, fg_text, green, muted, over, red, yellow,
+    FS_EMPHASIS, ICON_LG, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS, edges, fg_text,
+    green, muted, over, red, yellow,
 };
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;

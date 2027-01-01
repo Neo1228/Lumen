@@ -1,7 +1,6 @@
 //! The jump dialog.
 
 use super::*;
-use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::{SPACE_3XL, SPACE_LG};
 use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::field::{FieldLook, query_line};

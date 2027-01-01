@@ -106,6 +106,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 | [Platform support](development/platforms.md) | Support matrix |
 | [Packaging](development/packaging.md) | Release archives |
 | [Design tokens](development/design-tokens.md) | Colour, type, spacing and motion |
+| [Size scale](design/scale.md) | Text, spacing, radius, icon and control sizes, their sources and the guard |
 | [Colour](design/colour.md) | How the palette is derived, and every contrast pair |
 | [Retrospective](development/retrospective.md) | Recurring failures and their guards |
 | [Internationalization](development/i18n.md) | Adding messages, pseudo-localization and right-to-left status |

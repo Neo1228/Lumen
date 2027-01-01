@@ -3,8 +3,8 @@
 use crate::theme_tokens::SPACE_4XL;
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_ROW_HOVER, CONTROL, CONTROL_LARGE, FS_CAPTION, FS_EMPHASIS, FS_SMALL,
-    ICON_LG, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, RADIUS_PILL, RADIUS_SM, dim,
-    edges, fg_text, muted, over, prose_measure, wash,
+    ICON_LG, ICON_SM, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_PILL, RADIUS_SM, dim, edges,
+    fg_text, muted, over, prose_measure, wash,
 };
 pub(super) mod blocks;
 pub(super) mod code;

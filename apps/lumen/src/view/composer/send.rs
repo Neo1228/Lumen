@@ -5,8 +5,7 @@ use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::theme::{
-    CONTROL_LARGE, ICON_LG, RADIUS_LG, RADIUS_PILL, accent, accent_ink, composer_fill, fg_text,
-    muted,
+    CONTROL_LARGE, ICON_LG, RADIUS_PILL, accent, accent_ink, composer_fill, fg_text, muted,
 };
 use crate::view::widgets::is_hovered;
 use lumen_framework::AccessInfo;

@@ -7,7 +7,7 @@
 //! * [`wants_ime`] / [`ime_cursor_area`]: the candidate window follows the composer, search and
 //!   picker caret (those fields are painted by the app, not `El::text_input`).
 
-use crate::view::theme::{FS_SMALL, HAIRLINE, ICON_LG, ICON_MD, LINE_H_SMALL, SPACE_LG, SPACE_MD};
+use crate::view::theme::{FS_SMALL, ICON_LG, ICON_MD, LINE_H_SMALL, SPACE_LG, SPACE_MD};
 use std::cell::{Cell, RefCell};
 
 use lumen_framework::{Announce, FocusRequest, Rect};

@@ -6,7 +6,6 @@
 //! itself, so the menu's roving focus is expressed through focusability: while a row is active only
 //! that row is focusable, so the accessibility signature changes with the active row.
 
-use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{
     Elevation, FS_SMALL, ICON_LG, ICON_MD, MENU_SCRIM_ALPHA, RADIUS_LG, SPACE_MD, SPACE_XL,
     SPACE_XS,

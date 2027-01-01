@@ -4,7 +4,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{SetupAction, SetupGuideView, SetupMilestone};
-use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 

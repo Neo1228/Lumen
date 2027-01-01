@@ -18,8 +18,7 @@ use crate::view::settings::metrics::{
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    CONTROL, CONTROL_LARGE, FS_DISPLAY, FS_SMALL, HAIRLINE, ICON_MD, RADIUS_MD, SPACE_MD, fg_text,
-    muted,
+    CONTROL, CONTROL_LARGE, FS_DISPLAY, FS_SMALL, ICON_MD, RADIUS_MD, SPACE_MD, fg_text, muted,
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{

@@ -2,7 +2,6 @@
 
 use crate::state::SettingsField;
 use crate::state::worktree_sources::BUILT_IN;
-use crate::theme_tokens::HAIRLINE;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{outline_button, text_field_sized};
 use crate::view::settings::general_sub::{

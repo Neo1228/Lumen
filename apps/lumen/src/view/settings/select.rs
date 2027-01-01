@@ -6,8 +6,8 @@
 
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_EMPHASIS,
-    FS_SMALL, HAIRLINE, ICON_MD, LINE_H_BODY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_LG,
-    SPACE_MD, SPACE_XS, control_border, fg_text, green, muted,
+    FS_SMALL, ICON_MD, LINE_H_BODY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD,
+    SPACE_XS, control_border, fg_text, green, muted,
 };
 use std::cell::RefCell;
 

@@ -3,7 +3,6 @@
 //! per-workspace floating session, so minimizing keeps it running.
 
 use crate::icons::AppIcon;
-use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
