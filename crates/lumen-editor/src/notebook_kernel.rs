@@ -59,7 +59,8 @@ pub struct KernelHost {
 }
 
 impl KernelHost {
-    /// Start kernel `name` for the workspace `cwd`; `program` overrides the Python lookup.
+    /// Start kernel `name` for the workspace `cwd`; `program` overrides the Python lookup. The
+    /// caller has asked about a Python of the project.
     ///
     /// # Errors
     /// When the worker thread cannot be started.
@@ -97,7 +98,7 @@ impl KernelHost {
 }
 
 /// `LUMEN_NOTEBOOK_PYTHON`, else the workspace's virtual environment, else Python on `PATH`.
-fn find_python(cwd: &Path) -> Option<KernelProgram> {
+pub fn find_python(cwd: &Path) -> Option<KernelProgram> {
     if let Some(program) =
         proc::login_env::var_os("LUMEN_NOTEBOOK_PYTHON").filter(|p| !p.is_empty())
     {

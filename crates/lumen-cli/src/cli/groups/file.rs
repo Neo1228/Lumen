@@ -24,15 +24,7 @@ pub(crate) fn file_extra(
             emit(&value, json_out, || println!("opened {path}"))
         }
         "open-changed" => {
-            let output = lumen_common::proc::git_command()
-                .args([
-                    "-C",
-                    &std::env::current_dir()
-                        .unwrap_or_default()
-                        .to_string_lossy(),
-                    "diff",
-                    "--name-only",
-                ])
+            let output = lumen_common::proc::git_in(".", &["diff", "--name-only"])
                 .output()
                 .map_err(|err| CliError::coded("git_failed", err.to_string()))?;
             if !output.status.success() {

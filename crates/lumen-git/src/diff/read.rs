@@ -88,17 +88,20 @@ pub fn read_diff(
     }
     let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let context = if full_file { "-U999999" } else { "-U3" };
-    let line = git_line(&[
-        "diff",
-        "--no-index",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        context,
-        "--",
-        null,
-        path,
-    ]);
+    let line = git_line(
+        root,
+        &[
+            "diff",
+            "--no-index",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            context,
+            "--",
+            null,
+            path,
+        ],
+    );
     let (code, stdout, stderr) =
         lumen_common::proc::run_posix_bounded(root, &line, timeout).map_err(GitError::Shell)?;
     match code {

@@ -137,6 +137,9 @@ pub struct ApprovalContext {
     pub explicit: bool,
     /// The command asks for the network, which the command sandbox closes.
     pub network: bool,
+    /// The command asks to run outside the command sandbox, with the person's full access. Said
+    /// on every card beside whatever else there is to say.
+    pub leaves: bool,
     /// What the command sandbox comes to for this command; `None` for anything but a command
     /// Lumen runs.
     pub sandbox: Option<lumen_common::sandbox::Standing>,

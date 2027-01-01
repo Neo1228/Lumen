@@ -513,6 +513,20 @@ pub(super) static MESSAGES: &[PartMessage] = &[
         tr: "Fork upstream ile aynı",
         de: "Der Fork entspricht upstream"
     ),
+    msg!(
+        "git.depth.rebase_runs",
+        en: "Not continued: this rebase would run commands that Lumen did not write. To run them, continue in a terminal.\n{commands}",
+        ko: "계속하지 않았습니다. 이 리베이스는 Lumen이 쓰지 않은 명령을 실행합니다. 실행하려면 터미널에서 계속하세요.\n{commands}",
+        zh: "未继续：此变基会运行并非由 Lumen 写入的命令。若要运行，请在终端中继续。\n{commands}",
+        zh_hant: "未繼續：此重定基底會執行並非由 Lumen 寫入的命令。若要執行，請在終端機中繼續。\n{commands}",
+        ja: "続行しませんでした。このリベースは Lumen が書いていないコマンドを実行します。実行するにはターミナルで続行してください。\n{commands}",
+        es: "No se continuó: este rebase ejecutaría comandos que Lumen no escribió. Para ejecutarlos, continúe en una terminal.\n{commands}",
+        fr: "Non poursuivi : ce rebase exécuterait des commandes que Lumen n'a pas écrites. Pour les exécuter, continuez dans un terminal.\n{commands}",
+        pt: "Não continuado: este rebase executaria comandos que o Lumen não escreveu. Para executá-los, continue em um terminal.\n{commands}",
+        ru: "Не продолжено: это перебазирование запустит команды, которые написал не Lumen. Чтобы их запустить, продолжите в терминале.\n{commands}",
+        tr: "Devam edilmedi: bu rebase, Lumen'in yazmadığı komutları çalıştırır. Çalıştırmak için bir terminalde devam edin.\n{commands}",
+        de: "Nicht fortgesetzt: Dieser Rebase würde Befehle ausführen, die nicht von Lumen stammen. Um sie auszuführen, fahren Sie in einem Terminal fort.\n{commands}"
+    ),
     msg!("git.depth.reverted",
         en: "Reverted the commit", ko: "커밋을 되돌렸습니다.", zh: "已还原该提交。",
         zh_hant: "已還原該提交。", ja: "コミットを元に戻しました。",

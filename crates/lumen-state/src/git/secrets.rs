@@ -92,7 +92,11 @@ pub(crate) fn add_request_text(found: &mut Scan, title: &str, body: &str) {
     scan_text(&tr("git.secrets.pr_body"), 1, body, &mut found.leaks);
 }
 
-/// The gate of one `git <args>`: nothing for commands that neither commit nor push.
+/// How long finding the list of a stopped rebase may take.
+const REBASE_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The gate of one `git <args>`: nothing for commands that neither commit nor push. Going on
+/// with a rebase is refused while it would run commands that Lumen did not write.
 pub(crate) fn git_gate(
     root: &Path,
     args: &[String],
@@ -108,6 +112,10 @@ pub(crate) fn git_gate(
             word => break word,
         }
     };
+    let goes_on = |arg: &String| arg == "--continue" || arg == "--skip";
+    if verb == Some("rebase") && args.iter().any(goes_on) {
+        lumen_git::scm::refuse_foreign_commands(root, REBASE_LIST_TIMEOUT)?;
+    }
     let push = match verb {
         Some("commit") => false,
         // Continuing records the resolved files.

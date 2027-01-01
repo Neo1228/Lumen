@@ -4,19 +4,14 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use lumen_common::proc::{CaptureLimits, WaitOutcome, engine_git, run_git_bounded};
+use lumen_common::proc::{CaptureLimits, WaitOutcome, git_in, run_git_bounded};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Run git in `dir` with what a repository's configuration may start turned off, reading at
 /// most `max_bytes`. The flag says the output was cut.
 fn git(dir: &Path, args: &[&str], max_bytes: usize) -> Result<(String, bool), String> {
-    let mut command = engine_git();
-    command
-        .args(args)
-        // No index write, so no `post-index-change` hook and no lock in the user's way.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .current_dir(dir);
+    let mut command = git_in(dir, args);
     let limits = CaptureLimits {
         timeout: TIMEOUT,
         max_bytes,

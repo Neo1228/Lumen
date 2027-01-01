@@ -15,4 +15,4 @@ pub mod scm;
 pub mod status;
 pub mod uncommitted;
 
-pub use error::{Blocked, GitError, git_command, run_shell_in};
+pub use error::{Blocked, GitError, git_command, run_git_in, run_shell_in};

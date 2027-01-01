@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use super::settings::split_entry;
 use crate::admin_policy::host_matches;
 use crate::url_policy::is_loopback_host;
 use crate::web_policy::{is_blocked_ip, split_authority};
@@ -203,10 +204,10 @@ fn handle(mut client: TcpStream, hosts: &[String]) -> io::Result<()> {
     let Some(request) = parse_request(&head) else {
         return answer(&mut client, "400 Bad Request", "unreadable request");
     };
-    if !permitted(&request.host, hosts) {
+    if !permitted(&request.host, request.port, hosts) {
         let why = format!(
-            "{} is not on the sandbox's list of allowed hosts",
-            request.host
+            "{} with port {} is not on the sandbox's list of allowed hosts",
+            request.host, request.port
         );
         return answer(&mut client, "403 Forbidden", &why);
     }
@@ -283,8 +284,17 @@ fn authority(text: &str, default_port: Option<u16>) -> Option<(String, u16)> {
     Some((host, port.or(default_port)?))
 }
 
-fn permitted(host: &str, hosts: &[String]) -> bool {
-    hosts.iter().any(|entry| host_matches(entry, host))
+/// The ports of an entry that names none: those of HTTP and HTTPS. Behind another port of a
+/// listed host can be anything, a mail or login service as well.
+const WEB_PORTS: [u16; 2] = [80, 443];
+
+fn permitted(host: &str, port: u16, hosts: &[String]) -> bool {
+    hosts.iter().any(|entry| {
+        split_entry(entry).is_some_and(|(name, named)| {
+            host_matches(name, host)
+                && named.map_or(WEB_PORTS.contains(&port), |named| named == port)
+        })
+    })
 }
 
 fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
@@ -362,7 +372,21 @@ mod tests {
             ("b.test", false),
             ("evilb.test", false),
         ] {
-            assert_eq!(permitted(host, &hosts), allowed, "{host}");
+            for port in [80, 443] {
+                assert_eq!(permitted(host, port, &hosts), allowed, "{host}");
+            }
+            for port in [22, 25, 8080] {
+                assert!(!permitted(host, port, &hosts), "{host}:{port}");
+            }
+        }
+        let hosts = ["a.test:8443".to_owned(), "[::1]:81".to_owned()];
+        for (host, port, allowed) in [
+            ("a.test", 8443, true),
+            ("a.test", 443, false),
+            ("::1", 81, true),
+            ("::1", 80, false),
+        ] {
+            assert_eq!(permitted(host, port, &hosts), allowed, "{host}:{port}");
         }
     }
 

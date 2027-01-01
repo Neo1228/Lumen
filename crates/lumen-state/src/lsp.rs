@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self};
 use std::time::Duration;
 
+use lumen_common::sandbox::Tools;
 use lumen_editor::diagnostics::{Diagnostic, cargo_diagnostics};
 use lumen_editor::limits::LARGE_FILE_BYTES;
 use lumen_editor::lsp::{Detection, Event, Session};
 
 use crate::State;
 use crate::status::StatusMessage;
+use crate::tool_trust::ToolThen;
 
 /// Bound for a `cargo` diagnostics pass.
 const DIAGNOSTICS_TIMEOUT: Duration = Duration::from_secs(20);
@@ -140,11 +142,16 @@ impl State {
     /// Spawn the server for `plan` (replacing a running one) and open the editor's document.
     pub(crate) fn lsp_start(&mut self, plan: LspPlan, open: &Path) {
         self.lsp_stop_session();
+        let then = ToolThen::Serve(plan.clone(), open.to_path_buf());
+        if !self.tool_may_start(&plan.binary, then) {
+            return;
+        }
         match Session::spawn_with(
             &plan.binary,
             &plan.args,
             &self.ws.cwd,
             self.code.remote_schemas,
+            &self.tools(),
         ) {
             Ok(session) => {
                 self.code.tools.lsp = Some(session);
@@ -594,9 +601,10 @@ impl State {
         self.code.diag.requested = print_when_done;
         self.status = StatusMessage::info(lumen_i18n::tr("state.msg.running_diagnostics"));
         let cwd = self.ws.cwd.clone();
+        let tools = self.tools();
         let check = self.code.diag.check.unwrap_or(cargo_diagnostics);
         std::thread::spawn(lumen_i18n::inherit(move || {
-            let diagnostics = check(&cwd, DIAGNOSTICS_TIMEOUT);
+            let diagnostics = check(&tools, &cwd, DIAGNOSTICS_TIMEOUT);
             let _ = tx.send(diagnostics);
         }));
     }
@@ -616,6 +624,6 @@ pub(crate) struct DiagState {
     pub(crate) requested: bool,
     pub(crate) auto_pending: bool,
     /// Stands in for `cargo check` in tests, which must not build whatever surrounds them.
-    pub(crate) check: Option<fn(&Path, Duration) -> Vec<Diagnostic>>,
+    pub(crate) check: Option<fn(&Tools, &Path, Duration) -> Vec<Diagnostic>>,
     pub(crate) rx: Option<mpsc::Receiver<Vec<Diagnostic>>>,
 }

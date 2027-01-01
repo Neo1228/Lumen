@@ -117,25 +117,8 @@ fn confined_shell(
     level: Level,
     data_dir: &Path,
 ) -> Result<(Command, sandbox::Hold), String> {
-    let home = lumen_common::host::home_dir()
-        .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
-    let mut policy = Policy::new(workspace, &home, data_dir, &[], level != Level::Offline)?;
-    policy.seal(&sandbox::secret_root()?, None);
-    let args: Vec<OsString> = shell.get_args().map(OsStr::to_owned).collect();
-    let confined = sandbox::confine(shell.get_program(), &args, &policy)?;
-    let mut command = lumen_common::proc::command(confined.program);
-    command.args(confined.args);
-    for (name, value) in shell.get_envs() {
-        match value {
-            Some(value) => command.env(name, value),
-            None => command.env_remove(name),
-        };
-    }
-    if let Some(dir) = shell.get_current_dir() {
-        command.current_dir(dir);
-    }
+    let (mut command, hold) = sandbox::confined(shell, workspace, level, data_dir, &[])?;
     command
-        .env("TMPDIR", &policy.tmpdir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -144,7 +127,7 @@ fn confined_shell(
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    Ok((command, confined.hold))
+    Ok((command, hold))
 }
 
 /// The outcome of a command that could not be started.

@@ -7,7 +7,6 @@
 mod outcome;
 
 pub use outcome::HookOutcome;
-use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,7 +22,7 @@ pub(crate) use stream::run_confined_streaming;
 pub use stream::{Script, run_commands_streaming, run_sandboxed_streaming, run_shell_streaming};
 
 use crate::error::WorkspaceError;
-use lumen_common::sandbox::{self, Level, Policy};
+use lumen_common::sandbox::{self, Level};
 use lumen_common::trust::{self, Access, Kind, Pending};
 use lumen_core::jobs::join_within;
 use lumen_core::proc::{WaitOutcome, read_bounded, wait_bounded};

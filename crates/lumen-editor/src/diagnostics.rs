@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use lumen_common::sandbox::{Tool, Tools};
 use lumen_core::proc::{self, CaptureLimits};
 
 const MAX_DIAGNOSTICS: usize = 200;
@@ -84,21 +85,28 @@ fn json_u32(value: Option<&Value>) -> u32 {
         .unwrap_or(0)
 }
 
-/// Run `cargo check --message-format=json --quiet` with a bounded runtime.
-pub fn cargo_diagnostics(cwd: &Path, timeout: Duration) -> Vec<Diagnostic> {
+/// Run `cargo check --message-format=json --quiet` with a bounded runtime. It builds and runs the
+/// build scripts of the project, so it goes through `tools`.
+pub fn cargo_diagnostics(tools: &Tools, cwd: &Path, timeout: Duration) -> Vec<Diagnostic> {
     let args = ["check", "--message-format=json", "--quiet"];
-    let output = command_diagnostics("cargo", &args, cwd, timeout);
+    let output = command_diagnostics(tools, "cargo", &args, cwd, timeout);
     parse_cargo_json_diagnostics(&output)
 }
 
 /// Run a command with piped, bounded stdout and a wall-clock timeout.
 /// Returns an empty string on spawn failure or timeout with no output. On timeout the whole
 /// process tree is killed and any output read so far is returned.
-fn command_diagnostics(program: &str, args: &[&str], cwd: &Path, timeout: Duration) -> String {
+fn command_diagnostics(
+    tools: &Tools,
+    program: &str,
+    args: &[&str],
+    cwd: &Path,
+    timeout: Duration,
+) -> String {
     let deadline = std::time::Instant::now()
         .checked_add(timeout)
         .unwrap_or_else(std::time::Instant::now);
-    command_diagnostics_until(program, args, cwd, &mut || {
+    command_diagnostics_until(tools, program, args, cwd, &mut || {
         std::time::Instant::now() >= deadline
     })
 }
@@ -106,6 +114,7 @@ fn command_diagnostics(program: &str, args: &[&str], cwd: &Path, timeout: Durati
 /// [`command_diagnostics`] with the deadline as a predicate (the test seam of
 /// [`lumen_core::proc::capture_until`]).
 fn command_diagnostics_until(
+    tools: &Tools,
     program: &str,
     args: &[&str],
     cwd: &Path,
@@ -113,9 +122,16 @@ fn command_diagnostics_until(
 ) -> String {
     let mut command = proc::command(program);
     proc::withhold_lumen_secrets(&mut command);
+    command.args(args).current_dir(cwd);
+    let Ok(Tool {
+        mut command,
+        hold: _hold,
+        ..
+    }) = tools.prepare(command)
+    else {
+        return String::new();
+    };
     command
-        .args(args)
-        .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -177,10 +193,13 @@ mod tests {
             "printf partial; : > '{}'; sleep 600 & wait",
             ready.display()
         );
-        let out =
-            command_diagnostics_until("/bin/sh", &["-c", &script], Path::new("/tmp"), &mut || {
-                ready.exists()
-            });
+        let out = command_diagnostics_until(
+            &Tools::unconfined(Path::new("/tmp")),
+            "/bin/sh",
+            &["-c", &script],
+            Path::new("/tmp"),
+            &mut || ready.exists(),
+        );
         let _ = std::fs::remove_file(&ready);
         assert_eq!(out, "partial");
     }
@@ -188,6 +207,7 @@ mod tests {
     #[test]
     fn command_diagnostics_missing_program_is_empty() {
         let out = command_diagnostics(
+            &Tools::unconfined(Path::new("/tmp")),
             "lumen-definitely-missing-program",
             &[],
             Path::new("/tmp"),
@@ -210,7 +230,13 @@ mod env_secret_tests {
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
         let program = env_dumper(&dir);
         let program = program.to_string_lossy();
-        command_diagnostics(&program, &[], &dir, Duration::from_secs(30));
+        command_diagnostics(
+            &Tools::unconfined(&dir),
+            &program,
+            &[],
+            &dir,
+            Duration::from_secs(30),
+        );
         assert_clean(&dir);
     }
 }

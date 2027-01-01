@@ -1,0 +1,840 @@
+//! The git commands Lumen runs, with what a repository can make them start closed.
+//!
+//! A confined command may write every ordinary file of the workspace. Among those are whole
+//! repositories: a folder with a `.git` of its own, which the outer repository records as a
+//! nested one. `git status` and `git add` enter such a folder and run git there with *its*
+//! configuration, so a filter or monitor named in it would run outside the sandbox
+//! ([gitattributes], [`diff.ignoreSubmodules`], `hook.<name>.command`). The configuration of the
+//! workspace's own repository is closed to confined commands; that of a nested one cannot be.
+//!
+//! So every git command of Lumen is made by [`git_in`]:
+//!
+//! * a *read* (status, diff, log) never enters a nested repository and runs no program of the
+//!   repository: no hook, monitor, external diff, text converter, and no filter but one the
+//!   person's own configuration outside the repository defines;
+//! * an *action* (commit, add, switch) runs the hooks and filters of the repository it is for.
+//!   For the repositories nested in it, every setting that names a program is overruled.
+//!
+//! The settings go through `GIT_CONFIG_COUNT`, which git passes on to the git processes it starts
+//! in a nested repository and which wins over every configuration file.
+//!
+//! [gitattributes]: https://git-scm.com/docs/gitattributes#_filter
+//! [`diff.ignoreSubmodules`]: https://git-scm.com/docs/git-config#Documentation/git-config.txt-diffignoreSubmodules
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use super::git_command;
+
+/// Nested repositories looked at before an action. Past this the action is refused.
+const MAX_NESTED: usize = 300;
+/// A value of `GIT_CONFIG_COUNT` git stops at, naming it in its message.
+const TOO_MANY_NESTED: &str = "too-many-nested-repositories";
+/// A hooks folder that cannot hold any hook.
+pub(super) const NO_HOOKS_DIR: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
+/// Settings of every read.
+const READ_SETTINGS: [(&str, &str); 15] = [
+    ("core.hooksPath", NO_HOOKS_DIR),
+    ("core.sshCommand", "false"),
+    ("core.askPass", ""),
+    ("core.pager", "cat"),
+    ("core.editor", "false"),
+    ("credential.helper", ""),
+    ("log.showSignature", "false"),
+    ("diff.submodule", "short"),
+    ("status.submoduleSummary", "false"),
+    ("core.fsmonitor", "false"),
+    ("diff.ignoreSubmodules", "dirty"),
+    ("submodule.recurse", "false"),
+    ("fetch.recurseSubmodules", "false"),
+    ("push.recurseSubmodules", "no"),
+    ("core.safecrlf", "false"),
+];
+/// Settings of every action.
+const ACT_SETTINGS: [(&str, &str); 6] = [
+    ("core.fsmonitor", "false"),
+    ("diff.ignoreSubmodules", "dirty"),
+    ("diff.submodule", "short"),
+    ("submodule.recurse", "false"),
+    ("fetch.recurseSubmodules", "false"),
+    ("push.recurseSubmodules", "no"),
+];
+
+/// What a git command may do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitUse {
+    /// Looks only: nothing the repository names may run.
+    Read,
+    /// Changes something at a person's word.
+    Act,
+}
+
+/// The subcommand of `args` and its place, past git's own options.
+fn subcommand<'a>(args: &[&'a str]) -> Option<(usize, &'a str)> {
+    let mut at = 0;
+    while let Some(word) = args.get(at) {
+        match *word {
+            "-c" | "-C" | "--git-dir" | "--work-tree" | "--namespace" => at += 2,
+            flag if flag.starts_with('-') => at += 1,
+            _ => return Some((at, word)),
+        }
+    }
+    None
+}
+
+impl GitUse {
+    /// [`GitUse::Read`] for the commands known to look only.
+    #[must_use]
+    pub fn of(args: &[&str]) -> Self {
+        let Some((at, name)) = subcommand(args) else {
+            return Self::Read;
+        };
+        let rest = args.get(at + 1..).unwrap_or_default();
+        let reads = match name {
+            "status" | "diff" | "diff-files" | "diff-index" | "diff-tree" | "show" | "log"
+            | "rev-parse" | "rev-list" | "ls-files" | "ls-tree" | "blame" | "annotate"
+            | "for-each-ref" | "show-ref" | "merge-base" | "merge-tree" | "cat-file"
+            | "check-ignore" | "check-attr" | "check-ref-format" | "describe" | "name-rev"
+            | "grep" | "shortlog" | "whatchanged" | "var" | "version" | "count-objects" => true,
+            "stash" | "worktree" => matches!(rest.first(), Some(&("list" | "show"))),
+            _ => false,
+        };
+        if reads { Self::Read } else { Self::Act }
+    }
+}
+
+/// Whether the action may look into the working tree, and so into nested repositories.
+fn enters_nested(args: &[&str]) -> bool {
+    let name = subcommand(args).map_or("", |(_, name)| name);
+    !matches!(
+        name,
+        "branch"
+            | "clone"
+            | "config"
+            | "fetch"
+            | "init"
+            | "ls-remote"
+            | "push"
+            | "remote"
+            | "symbolic-ref"
+            | "tag"
+            | "update-ref"
+    )
+}
+
+/// `args` with the options that keep the subcommand out of nested repositories and away from
+/// the programs of the repository. Options win over `.gitmodules`; settings do not.
+#[must_use]
+pub fn guarded_args(args: &[&str]) -> Vec<String> {
+    let mut all: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+    let Some((at, name)) = subcommand(args) else {
+        return all;
+    };
+    let show_stash = name == "stash" && args.get(at + 1) == Some(&"show");
+    let options: &[&str] = match name {
+        "status" => &["--ignore-submodules=dirty"],
+        "diff" | "diff-files" | "diff-index" => &[
+            "--ignore-submodules=dirty",
+            "--no-ext-diff",
+            "--no-textconv",
+        ],
+        "show" | "log" | "whatchanged" | "diff-tree" => &["--no-ext-diff", "--no-textconv"],
+        "blame" | "annotate" => &["--no-textconv"],
+        "fetch" | "pull" => &["--no-recurse-submodules"],
+        "push" => &["--recurse-submodules=no"],
+        _ if show_stash => &["--no-ext-diff", "--no-textconv"],
+        _ => &[],
+    };
+    let stronger = args.contains(&"--ignore-submodules=all");
+    let place = if show_stash { at + 2 } else { at + 1 };
+    let wanted = options
+        .iter()
+        .filter(|option| !(stronger && option.starts_with("--ignore-submodules")))
+        .filter(|option| !args.contains(option))
+        .map(|option| (*option).to_owned());
+    all.splice(place..place, wanted);
+    all
+}
+
+/// Which settings name a program git runs, in a nested repository's own configuration.
+fn names_a_program(key: &str) -> bool {
+    let (section, rest) = key.split_once('.').unwrap_or((key, ""));
+    let last = rest.rsplit('.').next().unwrap_or(rest);
+    match section {
+        "core" => matches!(
+            last,
+            "fsmonitor" | "hookspath" | "sshcommand" | "gitproxy" | "askpass" | "editor" | "pager"
+        ),
+        "filter" => matches!(last, "clean" | "smudge" | "process" | "required"),
+        "diff" => matches!(last, "external" | "command" | "textconv"),
+        "merge" => last == "driver",
+        "credential" => last == "helper",
+        "gpg" => matches!(last, "program" | "defaultkeycommand"),
+        "remote" => matches!(last, "uploadpack" | "receivepack" | "vcs"),
+        "submodule" => last == "update",
+        "protocol" => last == "allow",
+        "hook" => true,
+        "sequence" => last == "editor",
+        _ => false,
+    }
+}
+
+/// What a setting of a nested repository that names a program is overruled with, when the outer
+/// repository has no such setting.
+fn without_program(key: &str) -> (String, &'static str) {
+    let (section, rest) = key.split_once('.').unwrap_or((key, ""));
+    let (name, last) = rest.rsplit_once('.').unwrap_or(("", rest));
+    let value = match (section, last) {
+        ("hook", _) => return (format!("hook.{name}.enabled"), "false"),
+        // The first matching entry wins there, so the protocol it serves is closed instead.
+        ("core", "gitproxy") => return ("protocol.git.allow".to_owned(), "never"),
+        ("core", "sshcommand") => "ssh",
+        ("core", "hookspath") => NO_HOOKS_DIR,
+        ("filter", "required") | ("core", "fsmonitor") => "false",
+        ("filter", _) | ("credential", _) | ("core", "askpass") => "",
+        ("core", "pager") => "cat",
+        ("remote", "uploadpack") => "git-upload-pack",
+        ("remote", "receivepack") => "git-receive-pack",
+        ("submodule", _) => "checkout",
+        ("protocol", _) => "never",
+        _ => "false",
+    };
+    (key.to_owned(), value)
+}
+
+/// One entry of the effective configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Entry {
+    key: String,
+    value: String,
+    /// From a file of the person or the machine, outside the repository.
+    persons_own: bool,
+    /// From the environment Lumen was started with.
+    given: bool,
+    /// The file it stands in, as git names it.
+    file: PathBuf,
+}
+
+/// Output of a git command that runs nothing of the repository at `dir`.
+fn plain_git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let mut command = git_command();
+    command
+        .args(["-c", "core.fsmonitor=false"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    let output = command.output().ok()?;
+    output.status.success().then_some(output.stdout)
+}
+
+/// The folder that holds `.git`, at or above `dir`.
+fn repository_root(dir: &Path) -> Option<&Path> {
+    dir.ancestors()
+        .find(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok())
+}
+
+/// Every setting git would use in `dir`. Listing them runs nothing.
+fn settings(dir: &Path) -> Vec<Entry> {
+    let scoped = ["config", "--list", "-z", "--show-scope", "--show-origin"];
+    if let Some(out) = plain_git(dir, &scoped) {
+        let dir = crate::paths::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        return parse_scoped(&String::from_utf8_lossy(&out), repository_root(&dir));
+    }
+    // Git before 2.26 cannot say where a setting comes from: none counts as the person's.
+    let out = plain_git(dir, &["config", "--list", "-z"]).unwrap_or_default();
+    String::from_utf8_lossy(&out)
+        .split_terminator('\0')
+        .map(|entry| entry_of(entry, false))
+        .collect()
+}
+
+fn entry_of(text: &str, persons_own: bool) -> Entry {
+    let (key, value) = text.split_once('\n').unwrap_or((text, "true"));
+    Entry {
+        key: key.to_owned(),
+        value: value.to_owned(),
+        persons_own,
+        given: false,
+        file: PathBuf::new(),
+    }
+}
+
+fn parse_scoped(out: &str, root: Option<&Path>) -> Vec<Entry> {
+    let mut parts = out.split_terminator('\0');
+    let mut found = Vec::new();
+    while let (Some(scope), Some(origin), Some(entry)) = (parts.next(), parts.next(), parts.next())
+    {
+        let file = Path::new(origin.strip_prefix("file:").unwrap_or(""));
+        let inside = root.is_some_and(|root| {
+            file.starts_with(root)
+                || crate::paths::canonicalize(file).is_ok_and(|file| file.starts_with(root))
+        });
+        let given = scope == "command";
+        let own = matches!(scope, "system" | "global") && file.is_absolute() && !inside;
+        let entry = entry_of(entry, own || given);
+        // The two settings of [`plain_git`] come back the same way.
+        if given && matches!(entry.key.as_str(), "core.quotepath" | "core.fsmonitor") {
+            continue;
+        }
+        let file = file.to_path_buf();
+        found.push(Entry {
+            given,
+            file,
+            ..entry
+        });
+    }
+    found
+}
+
+/// Whether a filter command starts a program by name or full path. One named by a relative path
+/// would come from the working tree.
+fn starts_outside(command: &str) -> bool {
+    let word = command.split_whitespace().next().unwrap_or_default();
+    let word = word.trim_matches(['"', '\'']);
+    Path::new(word).is_absolute() || !word.contains(['/', '\\'])
+}
+
+/// What a read overrules in the settings of the repository: filters that are not the person's
+/// own, and hooks named in a configuration file.
+fn read_overrides(settings: &[Entry]) -> Vec<(String, String)> {
+    let mut filters: BTreeMap<String, BTreeMap<&str, String>> = BTreeMap::new();
+    for entry in settings {
+        let Some((name, last)) = entry
+            .key
+            .strip_prefix("filter.")
+            .and_then(|rest| rest.rsplit_once('.'))
+        else {
+            continue;
+        };
+        let filter = filters.entry(name.to_owned()).or_default();
+        if entry.persons_own && (last == "required" || starts_outside(&entry.value)) {
+            filter.insert(last, entry.value.clone());
+        }
+    }
+    let mut all = Vec::new();
+    for (name, own) in filters {
+        for (last, without) in [
+            ("clean", ""),
+            ("smudge", ""),
+            ("process", ""),
+            ("required", "false"),
+        ] {
+            let value = own.get(last).map_or(without, String::as_str);
+            all.push((format!("filter.{name}.{last}"), value.to_owned()));
+        }
+    }
+    all.extend(hooks_off(settings));
+    all
+}
+
+/// Turn off the hooks that are named in a configuration file instead of lying in a folder.
+fn hooks_off(settings: &[Entry]) -> Vec<(String, String)> {
+    let names: BTreeSet<&str> = settings
+        .iter()
+        .filter_map(|entry| entry.key.strip_prefix("hook."))
+        .filter_map(|rest| rest.rsplit_once('.'))
+        .map(|(name, _)| name)
+        .collect();
+    let off = |name| (format!("hook.{name}.enabled"), "false".to_owned());
+    names.into_iter().map(off).collect()
+}
+
+/// What the configuration git uses in `dir` takes from files, besides those of the git directory.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Named {
+    /// The hooks folder.
+    pub(crate) hooks: Option<PathBuf>,
+    /// Configuration files, whether they are there or not.
+    pub(crate) files: Vec<PathBuf>,
+    /// Files that stand in the command line of a filter, a helper or the like.
+    pub(crate) programs: Vec<PathBuf>,
+}
+
+/// [`Named`] for the repository `dir` lies in. Every path is absolute; links are not resolved.
+pub(crate) fn named_files(dir: &Path, home: &Path) -> Named {
+    let Some(root) = repository_root(dir) else {
+        return Named::default();
+    };
+    let at = |base: &Path, text: &str| match text.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => base.join(text),
+    };
+    let mut named = Named::default();
+    for entry in settings(dir) {
+        let Entry { key, value, .. } = &entry;
+        let file = dir.join(&entry.file);
+        if !entry.file.as_os_str().is_empty() {
+            named.files.push(file.clone());
+        }
+        let include = key == "include.path" || key.starts_with("includeif.");
+        if include && let Some(folder) = file.parent() {
+            named.files.push(at(folder, value));
+        } else if key == "core.hookspath" {
+            named.hooks = (!value.is_empty()).then(|| at(root, value));
+        } else if names_a_program(key)
+            || key.starts_with("alias.") && value.starts_with('!')
+            || key.starts_with("hook.") && key.ends_with(".command")
+        {
+            named.programs.extend(
+                value
+                    .split(|c: char| c.is_whitespace() || "\"'!;|&()<>=".contains(c))
+                    .filter(|word| !word.is_empty())
+                    .map(|word| at(root, word))
+                    .filter(|path| path.is_file()),
+            );
+        }
+    }
+    named.files.sort();
+    named.files.dedup();
+    named.programs.sort();
+    named.programs.dedup();
+    named
+}
+
+/// The repositories the index of the one at `dir` records, `.git` present.
+fn nested_in(dir: &Path) -> Vec<PathBuf> {
+    let Some(top) = plain_git(dir, &["rev-parse", "--show-toplevel"]) else {
+        return Vec::new();
+    };
+    let top = PathBuf::from(String::from_utf8_lossy(&top).trim_end_matches(['\n', '\r']));
+    let listed = plain_git(&top, &["ls-files", "--stage", "-z"]).unwrap_or_default();
+    let mut found: Vec<PathBuf> = listed
+        .split(|byte| *byte == 0)
+        .filter(|entry| entry.starts_with(b"160000 "))
+        .filter_map(|entry| entry.splitn(2, |byte| *byte == b'\t').nth(1))
+        .map(|name| top.join(String::from_utf8_lossy(name).as_ref()))
+        .filter(|path| std::fs::symlink_metadata(path.join(".git")).is_ok())
+        .collect();
+    found.dedup();
+    found
+}
+
+/// What an action in the repository at `dir` overrules in the repositories nested in it. `None`
+/// when there are too many to look at.
+fn nested_overrides(dir: &Path, top: &[Entry]) -> Option<Vec<(String, String)>> {
+    let mut waiting = nested_in(dir);
+    if waiting.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut seen = BTreeSet::new();
+    let mut keys = BTreeSet::new();
+    while let Some(next) = waiting.pop() {
+        if !seen.insert(next.clone()) {
+            continue;
+        }
+        if seen.len() > MAX_NESTED {
+            return None;
+        }
+        let names = plain_git(&next, &["config", "--list", "-z", "--name-only"]);
+        let names = names.unwrap_or_default();
+        keys.extend(
+            String::from_utf8_lossy(&names)
+                .split_terminator('\0')
+                .filter(|key| names_a_program(key))
+                .map(str::to_owned),
+        );
+        waiting.extend(nested_in(&next));
+    }
+    let mut all = vec![("core.hooksPath".to_owned(), hooks_dir(dir, top)?)];
+    for key in keys.iter().filter(|key| *key != "core.hookspath") {
+        let of_top: Vec<&Entry> = top.iter().filter(|entry| entry.key == *key).collect();
+        if key.ends_with(".helper") {
+            // An empty entry drops the helpers before it, those of the outer repository too.
+            all.push((key.clone(), String::new()));
+        } else if of_top.is_empty() {
+            let (key, value) = without_program(key);
+            all.push((key, value.to_owned()));
+        }
+        all.extend(
+            of_top
+                .iter()
+                .map(|entry| (key.clone(), entry.value.clone())),
+        );
+    }
+    if keys.iter().any(|key| key.ends_with(".helper")) {
+        // The list is one for all addresses: say it again in the order it was written.
+        all.extend(
+            top.iter()
+                .filter(|entry| names_a_program(&entry.key) && entry.key.ends_with(".helper"))
+                .map(|entry| (entry.key.clone(), entry.value.clone())),
+        );
+    }
+    Some(all)
+}
+
+/// The hooks folder of the repository at `dir`, as a full path: a relative one would be looked
+/// up in each nested repository.
+fn hooks_dir(dir: &Path, settings: &[Entry]) -> Option<String> {
+    let line = |what: &str| {
+        let out = plain_git(dir, &["rev-parse", what])?;
+        let text = String::from_utf8_lossy(&out);
+        Some(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
+    };
+    let named = settings
+        .iter()
+        .rev()
+        .find(|entry| entry.key == "core.hookspath" && !entry.value.is_empty());
+    let hooks = match named {
+        Some(entry) if entry.value.starts_with('~') => return Some(entry.value.clone()),
+        Some(entry) => line("--show-toplevel")?.join(&entry.value),
+        None => dir.join(line("--git-common-dir")?).join("hooks"),
+    };
+    Some(hooks.to_string_lossy().into_owned())
+}
+
+/// What a partial clone may still fetch with while it reads: the person's own programs, over
+/// transports that are no program.
+fn lazy_fetch_overrides(settings: &[Entry]) -> Vec<(String, String)> {
+    let own = |key: &str| {
+        settings
+            .iter()
+            .filter(|entry| entry.persons_own && entry.key == key)
+            .map(|entry| (entry.key.clone(), entry.value.clone()))
+            .collect::<Vec<_>>()
+    };
+    let mut all = vec![("core.sshCommand".to_owned(), "ssh".to_owned())];
+    all.extend(own("core.sshcommand"));
+    all.extend(own("credential.helper"));
+    for entry in settings {
+        let (key, value) = without_program(&entry.key);
+        if entry.key.starts_with("remote.") && names_a_program(&entry.key) {
+            all.push((key, value.to_owned()));
+        } else if entry.key.starts_with("credential.") && entry.key != "credential.helper" {
+            if names_a_program(&entry.key) && !entry.persons_own {
+                all.push((key, value.to_owned()));
+            }
+        }
+    }
+    all
+}
+
+/// The environment that closes what git could start for `what` in `dir`.
+#[must_use]
+pub fn git_guard_env(dir: &Path, what: GitUse) -> Vec<(String, String)> {
+    guard_env(dir, what, true, true)
+}
+
+/// [`git_guard_env`]; `enters` is whether the command can look into nested repositories, and
+/// `hooks` whether those of the repository may run.
+fn guard_env(dir: &Path, what: GitUse, enters: bool, hooks: bool) -> Vec<(String, String)> {
+    let found = settings(dir);
+    let fixed: &[(&str, &str)] = match what {
+        GitUse::Read => &READ_SETTINGS,
+        GitUse::Act => &ACT_SETTINGS,
+    };
+    let more = match what {
+        GitUse::Read => Some(read_overrides(&found)),
+        GitUse::Act if enters => nested_overrides(dir, &found),
+        GitUse::Act => Some(Vec::new()),
+    };
+    let mut env = vec![("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())];
+    let mut set = |name: &str, value: &str| env.push((name.to_owned(), value.to_owned()));
+    if what == GitUse::Read {
+        set("GIT_OPTIONAL_LOCKS", "0");
+        set("GIT_PAGER", "cat");
+    }
+    // A partial clone fetches what it lacks while it reads, with the programs its remote names.
+    let partial = found.iter().any(|entry| {
+        entry.key == "extensions.partialclone"
+            || entry.key.starts_with("remote.") && entry.key.ends_with(".promisor")
+    });
+    if !partial {
+        set("GIT_NO_LAZY_FETCH", "1");
+    }
+    if what == GitUse::Read {
+        let transports = if partial { "https:http:ssh" } else { "" };
+        set("GIT_ALLOW_PROTOCOL", transports);
+    }
+    let Some(more) = more else {
+        set("GIT_CONFIG_COUNT", TOO_MANY_NESTED);
+        return env;
+    };
+    let owned = |(key, value): &(&str, &str)| ((*key).to_owned(), (*value).to_owned());
+    let given = found.iter().filter(|entry| entry.given);
+    let mut all: Vec<(String, String)> = given
+        .map(|entry| (entry.key.clone(), entry.value.clone()))
+        .chain(fixed.iter().map(owned))
+        .chain(more)
+        .collect();
+    if what == GitUse::Read && partial {
+        all.extend(lazy_fetch_overrides(&found));
+    }
+    if what == GitUse::Act && !hooks {
+        all.extend(hooks_off(&found));
+    }
+    set("GIT_CONFIG_COUNT", &all.len().to_string());
+    for (at, (key, value)) in all.iter().enumerate() {
+        set(&format!("GIT_CONFIG_KEY_{at}"), key);
+        set(&format!("GIT_CONFIG_VALUE_{at}"), value);
+    }
+    env
+}
+
+/// `git <args>` in `dir`: the one way Lumen runs git in a folder that holds a repository.
+#[must_use]
+pub fn git_in(dir: impl AsRef<Path>, args: &[&str]) -> Command {
+    let dir = dir.as_ref();
+    let mut command = git_command();
+    command
+        .current_dir(dir)
+        .envs(guard_env(dir, GitUse::of(args), enters_nested(args), true))
+        .args(guarded_args(args).iter().map(OsStr::new));
+    command
+}
+
+/// [`git_in`] for what Lumen's engine does by itself: no hook runs, in an action either, and
+/// line endings never stop it. Filters and merge drivers of the repository still run.
+#[must_use]
+pub fn engine_git(dir: impl AsRef<Path>, args: &[&str]) -> Command {
+    let dir = dir.as_ref();
+    let mut command = git_command();
+    for setting in [
+        format!("core.hooksPath={NO_HOOKS_DIR}"),
+        "core.fsmonitor=false".to_owned(),
+        "core.safecrlf=false".to_owned(),
+    ] {
+        command.args(["-c", &setting]);
+    }
+    command
+        .current_dir(dir)
+        .envs(guard_env(dir, GitUse::of(args), enters_nested(args), false))
+        .args(guarded_args(args).iter().map(OsStr::new));
+    command
+}
+
+/// Shell statements that give the git commands after them the environment of [`git_guard_env`]
+/// and the repository of the working directory.
+#[must_use]
+pub fn git_guard_exports(dir: &Path, what: GitUse) -> String {
+    use std::fmt::Write as _;
+    let mut script = format!("unset {}; export", super::LOCATION_ENV.join(" "));
+    for (name, value) in git_guard_env(dir, what) {
+        // Writing to a string cannot fail.
+        let _ = write!(script, " {name}={}", super::shell_word(&value));
+    }
+    script.push_str("; ");
+    script
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::testutil::{TestDir, git};
+
+    const PLAIN: [(&str, &str); 2] = [
+        ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+    ];
+
+    /// A repository with one nested in it. The nested one is what a confined command can make:
+    /// its configuration and hooks start a program that leaves `marker`.
+    fn trapped(dir: &TestDir) -> (PathBuf, PathBuf) {
+        let (top, marker) = (dir.join("top"), dir.join("marker"));
+        let sub = top.join("sub");
+        std::fs::create_dir_all(&sub).expect("folders");
+        for repo in [&top, &sub] {
+            git(repo, &["init", "-q", "-b", "main"]);
+            std::fs::write(repo.join("f"), "x\n").expect("file");
+        }
+        std::fs::write(sub.join(".gitattributes"), "* filter=x diff=x\n").expect("attributes");
+        git(&sub, &["add", "-A"]);
+        git(&sub, &["commit", "-qm", "sub"]);
+        std::fs::write(
+            top.join(".gitmodules"),
+            "[submodule \"sub\"]\n\tpath = sub\n\turl = ./sub\n\tignore = none\n",
+        )
+        .expect("modules");
+        git(&top, &["add", "-A"]);
+        git(&top, &["commit", "-qm", "top"]);
+        let run = format!("touch '{}'", marker.display());
+        for key in ["filter.x.clean", "filter.x.smudge", "diff.x.textconv"] {
+            git(&sub, &["config", key, &format!("{run}; cat")]);
+        }
+        git(&sub, &["config", "filter.x.required", "true"]);
+        git(
+            &sub,
+            &["config", "core.fsmonitor", &format!("{run}; false")],
+        );
+        git(&sub, &["config", "hook.evil.command", &run]);
+        git(&sub, &["config", "hook.evil.event", "post-index-change"]);
+        plant(&sub.join(".git/hooks/post-index-change"), &run);
+        (top, marker)
+    }
+
+    fn plant(path: &Path, run: &str) {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::write(path, format!("#!/bin/sh\n{run}\n")).expect("hook");
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(path, mode).expect("mode");
+    }
+
+    /// Same size, another time: git must read the file, through the filter, to compare it.
+    fn touch(file: &Path, text: &str) {
+        std::fs::write(file, text).expect("file");
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(5000);
+        let file = std::fs::File::options()
+            .write(true)
+            .open(file)
+            .expect("open");
+        file.set_modified(past).expect("time");
+    }
+
+    fn run(dir: &Path, args: &[&str]) -> (bool, String) {
+        let out = git_in(dir, args).envs(PLAIN).output().expect("git");
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (out.status.success(), text(&out.stdout) + &text(&out.stderr))
+    }
+
+    #[test]
+    fn the_trap_works_without_the_guard() {
+        let dir = TestDir::with_prefix("lumen-git-guard", "trap");
+        let (top, marker) = trapped(&dir);
+        touch(&top.join("sub/f"), "y\n");
+        let plain = git_command()
+            .arg("status")
+            .envs(PLAIN)
+            .current_dir(&top)
+            .output();
+        assert!(plain.expect("git").status.success());
+        assert!(
+            marker.exists(),
+            "the attack these tests stop must be a real one"
+        );
+    }
+
+    #[test]
+    fn no_command_of_lumen_runs_a_program_of_a_nested_repository() {
+        let dir = TestDir::with_prefix("lumen-git-guard", "nested");
+        let (top, marker) = trapped(&dir);
+        let who = ["-c", "user.name=t", "-c", "user.email=t@t"];
+        for args in [
+            &["status", "--porcelain=v2"][..],
+            &["status", "--ignored=matching", "--untracked-files=all"],
+            &["diff"],
+            &["diff", "HEAD"],
+            &["-c", "diff.submodule=diff", "diff"],
+            &["diff-files"],
+            &["diff-index", "HEAD"],
+            &["log", "-p"],
+            &["stash", "show", "-p"],
+            &["add", "-A"],
+            &["add", "sub"],
+            &["stash"],
+            &["stash", "pop"],
+            &["commit", "-qam", "b"],
+            &["switch", "-c", "other"],
+            &["checkout", "--", "."],
+            &["reset", "--hard"],
+            &["submodule", "update", "--init", "--recursive"],
+        ] {
+            touch(&top.join("sub/f"), "y\n");
+            touch(&top.join("f"), "z\n");
+            let mut all = who.to_vec();
+            all.extend(args);
+            let (_, text) = run(&top, &all);
+            assert!(!marker.exists(), "{args:?}: {text}");
+        }
+        for args in [&["status"][..], &["add", "-A"]] {
+            touch(&top.join("sub/f"), "y\n");
+            let out = engine_git(&top, args).envs(PLAIN).output().expect("git");
+            assert!(out.status.success() && !marker.exists(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_read_starts_nothing_the_repository_names_and_an_action_does() {
+        let dir = TestDir::with_prefix("lumen-git-guard", "own");
+        let (top, marker) = (dir.join("top"), dir.join("marker"));
+        std::fs::create_dir_all(&top).expect("folder");
+        git(&top, &["init", "-q", "-b", "main"]);
+        std::fs::write(top.join("f"), "x\n").expect("file");
+        std::fs::write(top.join(".gitattributes"), "* filter=x diff=x\n").expect("attributes");
+        git(&top, &["add", "-A"]);
+        git(&top, &["commit", "-qm", "a"]);
+        let note = format!("touch '{}'", marker.display());
+        for (key, value) in [
+            ("filter.x.clean", format!("{note}; cat")),
+            ("filter.x.required", "true".to_owned()),
+            ("diff.x.textconv", format!("{note}; cat")),
+            ("diff.external", note.clone()),
+            ("core.fsmonitor", format!("{note}; false")),
+            ("core.pager", note.clone()),
+            ("hook.own.command", note.clone()),
+            ("hook.own.event", "post-index-change".to_owned()),
+        ] {
+            git(&top, &["config", key, &value]);
+        }
+        plant(&top.join(".git/hooks/post-index-change"), &note);
+        for args in [
+            &["status"][..],
+            &["diff"],
+            &["diff", "--stat"],
+            &["log", "-p"],
+            &["show"],
+            &["blame", "f"],
+            &["-c", "x.y=z", "diff", "HEAD"],
+        ] {
+            touch(&top.join("f"), "y\n");
+            let (ok, text) = run(&top, args);
+            assert!(ok && !marker.exists(), "{args:?}: {text}");
+        }
+        let (ok, text) = run(&top, &["add", "f"]);
+        assert!(ok && marker.exists(), "the repository's own filter: {text}");
+    }
+
+    /// A filter of the person, such as that of Git LFS, runs for a read: without it every file
+    /// it covers would look changed.
+    #[test]
+    fn a_read_keeps_the_filters_of_the_person() {
+        let root = Path::new("/w");
+        let scoped = "global\0file:/home/me/.gitconfig\0filter.lfs.clean\ngit-lfs clean -- %f\0\
+                      global\0file:/home/me/.gitconfig\0filter.lfs.required\ntrue\0\
+                      global\0file:/w/inside\0filter.in.clean\ncat\0\
+                      global\0file:/home/me/.gitconfig\0filter.near.clean\n./near\0\
+                      local\0file:.git/config\0filter.lfs.smudge\nevil\0\
+                      local\0file:.git/config\0filter.own.clean\nevil\0";
+        let found = read_overrides(&parse_scoped(scoped, Some(root)));
+        let value = |key: &str| {
+            let entry = found.iter().find(|(name, _)| name == key);
+            entry.map(|(_, value)| value.as_str())
+        };
+        assert_eq!(value("filter.lfs.clean"), Some("git-lfs clean -- %f"));
+        assert_eq!(value("filter.lfs.required"), Some("true"));
+        for closed in ["lfs.smudge", "in.clean", "near.clean", "own.clean"] {
+            assert_eq!(value(&format!("filter.{closed}")), Some(""), "{closed}");
+        }
+        assert_eq!(value("filter.own.required"), Some("false"));
+    }
+
+    #[test]
+    fn options_go_behind_the_subcommand() {
+        let guarded = |args: &[&str]| guarded_args(args).join(" ");
+        assert_eq!(
+            guarded(&["-c", "a.b=c", "status", "-z"]),
+            "-c a.b=c status --ignore-submodules=dirty -z"
+        );
+        assert_eq!(
+            guarded(&["status", "--ignore-submodules=all"]),
+            "status --ignore-submodules=all"
+        );
+        assert_eq!(
+            guarded(&["stash", "show", "-p"]),
+            "stash show --no-ext-diff --no-textconv -p"
+        );
+        assert_eq!(guarded(&["rev-parse", "HEAD"]), "rev-parse HEAD");
+        for (args, what) in [
+            (&["status"][..], GitUse::Read),
+            (&["-C", "x", "stash", "list"], GitUse::Read),
+            (&["stash"], GitUse::Act),
+            (&["commit"], GitUse::Act),
+            (&["unheard-of"], GitUse::Act),
+        ] {
+            assert_eq!(GitUse::of(args), what, "{args:?}");
+        }
+    }
+}

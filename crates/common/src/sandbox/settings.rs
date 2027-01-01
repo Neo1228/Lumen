@@ -108,7 +108,7 @@ pub fn save_options(data_dir: &Path, options: &Options) -> Result<(), String> {
 ///
 /// # Errors
 ///
-/// The first entry that is not a host name, address or `*.domain`.
+/// The first entry that is not a host name, address or `*.domain`, each with or without a port.
 pub fn parse_hosts(text: &str) -> Result<Vec<String>, String> {
     let mut hosts = Vec::new();
     for word in text.split([',', ' ', '\t', '\n']).filter(|w| !w.is_empty()) {
@@ -120,8 +120,44 @@ pub fn parse_hosts(text: &str) -> Result<Vec<String>, String> {
     Ok(hosts)
 }
 
+/// An entry of the list as its host and the port it names. An IPv6 address with a port stands
+/// in brackets.
+pub(super) fn split_entry(entry: &str) -> Option<(&str, Option<u16>)> {
+    if entry.parse::<std::net::IpAddr>().is_ok() {
+        return Some((entry, None));
+    }
+    let (host, port) = match entry.strip_prefix('[') {
+        Some(rest) => {
+            let (host, port) = rest.split_once("]:")?;
+            host.parse::<std::net::Ipv6Addr>().ok()?;
+            (host, Some(port))
+        }
+        None => match entry.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (entry, None),
+        },
+    };
+    match port {
+        // Digits only: a number may also be read with a sign.
+        Some(port) if !port.chars().all(|c| c.is_ascii_digit()) => None,
+        Some(port) => Some((host, Some(port.parse().ok().filter(|port| *port != 0)?))),
+        None => Some((host, None)),
+    }
+}
+
 fn host_entry(word: &str) -> Option<String> {
-    let host = word.trim_end_matches('.').to_ascii_lowercase();
+    let word = word.to_ascii_lowercase();
+    let (host, port) = split_entry(&word)?;
+    let host = host_name(host)?;
+    Some(match port {
+        Some(port) if host.contains(':') => format!("[{host}]:{port}"),
+        Some(port) => format!("{host}:{port}"),
+        None => host,
+    })
+}
+
+fn host_name(word: &str) -> Option<String> {
+    let host = word.trim_end_matches('.').to_owned();
     if host.parse::<std::net::IpAddr>().is_ok() {
         return Some(host);
     }

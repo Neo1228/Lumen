@@ -118,6 +118,9 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("agent-sandbox-closed", |state| {
         state.scene_agent_sandbox(CONFINED);
     }),
+    ("agent-sandbox-leave", |state| {
+        state.scene_agent_sandbox_leave();
+    }),
     ("agent-sandbox-network", |state| {
         state.scene_agent_sandbox(CONFINED.with_network());
     }),

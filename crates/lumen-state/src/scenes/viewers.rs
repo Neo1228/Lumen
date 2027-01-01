@@ -381,6 +381,12 @@ impl State {
         self.code.tools.prompt = Some(crate::EditPrompt::Conflict);
     }
 
+    /// The line that asks about a language server of the project.
+    pub(crate) fn scene_editor_tool_question(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.scene_tool_question();
+    }
+
     /// Recent pasted images as chips above the terminal grid.
     pub(crate) fn scene_terminal_chips(&mut self) {
         self.scene_terminal_empty();

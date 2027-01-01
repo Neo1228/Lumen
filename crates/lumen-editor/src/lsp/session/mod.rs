@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use lumen_common::sandbox::{Tool, Tools};
 use lumen_core::jobs::join_within;
 use lumen_core::proc;
 use serde_json::{Value, json};
@@ -63,6 +64,10 @@ pub struct Session {
     exit_reported: bool,
     /// The JSON and YAML servers may download schemas a document or the server's catalog names.
     remote_schemas: bool,
+    /// Runs in the command sandbox.
+    confined: bool,
+    /// What the sandbox relies on while the server runs.
+    _hold: lumen_common::sandbox::Hold,
 }
 
 /// Where the YAML server's downloads are sent while remote schemas are off: nothing listens.
@@ -71,8 +76,9 @@ const CLOSED_PROXY: &str = "http://127.0.0.1:9";
 impl Session {
     /// Start the server and send `initialize`. Returns at once; [`Event::Ready`] follows. The
     /// server downloads no schemas.
-    pub fn spawn(command: &Path, args: &[String], root: &Path) -> Result<Self, String> {
-        Self::spawn_with(command, args, root, false)
+    #[cfg(test)]
+    pub(crate) fn spawn(command: &Path, args: &[String], root: &Path) -> Result<Self, String> {
+        Self::spawn_with(command, args, root, false, &Tools::unconfined(root))
     }
 
     /// [`Self::spawn`], with the user's choice whether the JSON and YAML servers may download
@@ -82,6 +88,7 @@ impl Session {
         args: &[String],
         root: &Path,
         remote_schemas: bool,
+        tools: &Tools,
     ) -> Result<Self, String> {
         let name = command.file_name().map_or_else(
             || command.to_string_lossy().into_owned(),
@@ -89,9 +96,13 @@ impl Session {
         );
         let mut server = proc::command(command);
         proc::withhold_lumen_secrets(&mut server);
+        server.args(args).current_dir(root);
+        let Tool {
+            command: mut server,
+            hold,
+            confined,
+        } = tools.prepare(server)?;
         server
-            .args(args)
-            .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -165,6 +176,8 @@ impl Session {
             command: name,
             exit_reported: false,
             remote_schemas,
+            confined,
+            _hold: hold,
         };
         session.send_initialize();
         Ok(session)
@@ -253,7 +266,9 @@ impl Session {
             .unwrap_or("workspace")
             .to_owned();
         let params = json!({
-            "processId": std::process::id(),
+            // A server ends itself when it cannot find this process, which is not to be seen
+            // from inside the sandbox.
+            "processId": (!self.confined).then(std::process::id),
             "clientInfo": {"name": "Lumen"},
             "rootPath": self.root.to_string_lossy(),
             "rootUri": root_uri,

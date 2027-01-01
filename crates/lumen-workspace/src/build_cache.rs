@@ -64,10 +64,7 @@ fn clone_cache(main: &Path, worktree: &Path) -> bool {
 
 /// `target` must not show up as changes in the new worktree.
 fn ignored_by_git(worktree: &Path) -> bool {
-    lumen_core::proc::git_command()
-        .arg("-C")
-        .arg(worktree)
-        .args(["check-ignore", "--quiet", "target/"])
+    lumen_core::proc::git_in(worktree, &["check-ignore", "--quiet", "target/"])
         .stdin(Stdio::null())
         .status()
         .is_ok_and(|status| status.success())

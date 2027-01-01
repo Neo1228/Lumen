@@ -24,7 +24,7 @@ pub use scm::{
 };
 pub use secrets::{SecretStop, StopKind};
 
-use lumen_git::{GitError, git_command, run_shell_in};
+use lumen_git::{GitError, git_command, run_git_in, run_shell_in};
 
 #[cfg(all(test, unix))]
 pub(super) use lumen_workspace::worktree::copy_includes as copy_worktree_includes;
@@ -39,8 +39,13 @@ impl State {
         args: &[&str],
         done: impl FnOnce(&mut State, Result<String, GitError>) + 'static,
     ) {
-        let command = git_command(args);
-        self.shell_task(command, done);
+        let words: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        let (cwd, timeout) = (self.ws.cwd.clone(), self.ws.shell_timeout);
+        let work = move || {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            run_git_in(&cwd, &words, timeout)
+        };
+        self.spawn_task(git_command(args), work, done);
     }
 
     /// Run a shell command in the workspace off the UI thread.

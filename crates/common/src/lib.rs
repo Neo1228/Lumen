@@ -45,6 +45,7 @@ pub mod store_file;
 pub mod testutil;
 pub mod text;
 pub mod text_encoding;
+mod tool_print;
 mod tool_status;
 pub mod trust;
 pub mod url_policy;

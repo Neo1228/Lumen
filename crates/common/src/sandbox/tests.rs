@@ -59,11 +59,27 @@ fn choices_are_stored_together_and_a_host_list_is_checked() {
         options.allowed_hosts,
         ["crates.io", "*.github.com", "127.0.0.1"]
     );
+    let ports = "A.test:8443, *.b.test:81 [::1]:82 ::1";
+    assert_eq!(
+        parse_hosts(ports).expect("ports"),
+        ["a.test:8443", "*.b.test:81", "[::1]:82", "::1"]
+    );
     save_options(&fx.data, &options).expect("save");
     assert_eq!(load_options(&fx.data), options);
     save_level(&fx.data, Level::Workspace).expect("save");
     assert_eq!(load_options(&fx.data).allowed_hosts, options.allowed_hosts);
-    for bad in ["*", "*.com", "http://a.test", "a.test/x", "a..test"] {
+    for bad in [
+        "*",
+        "*.com",
+        "http://a.test",
+        "a.test/x",
+        "a..test",
+        "a.test:",
+        "a.test:0",
+        "a.test:+80",
+        "a.test:99999",
+        "a:b:1",
+    ] {
         assert_eq!(parse_hosts(bad), Err(bad.to_owned()));
     }
 }
@@ -286,6 +302,9 @@ mod enforced {
 
     use super::*;
 
+    /// A confined command sets the trap, then something outside the sandbox acts.
+    mod attacks;
+
     /// Skip only where the system offers no sandbox, which is the refusal tested elsewhere.
     fn available() -> bool {
         match support() {
@@ -309,16 +328,17 @@ mod enforced {
 
     fn run(policy: &Policy, script: &str) -> (bool, String) {
         let args: Vec<OsString> = vec!["-c".into(), script.into()];
-        let confined = confine("/bin/sh".as_ref(), &args, policy).expect("confine");
-        let out = crate::proc::command(confined.program)
+        let mut confined = confine("/bin/sh".as_ref(), &args, policy).expect("confine");
+        let mut command = crate::proc::command(confined.program);
+        command
             .args(confined.args)
             .current_dir(&policy.workspace)
             .env("HOME", &policy.tmpdir)
             .env("TMPDIR", &policy.tmpdir)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
-            .expect("run");
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        confined.hold.complete(&mut command);
+        let out = command.output().expect("run");
         let text = format!(
             "{}{}",
             String::from_utf8_lossy(&out.stdout),
@@ -453,7 +473,7 @@ mod enforced {
                 let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nserved");
             }
         });
-        let proxy = Proxy::start(vec!["localhost".to_owned()]).expect("proxy");
+        let proxy = Proxy::start(vec![format!("localhost:{port}")]).expect("proxy");
         let fx = fixture();
         let mut policy = fx.policy(false);
         policy.proxy = Some(proxy.port());
@@ -473,6 +493,13 @@ mod enforced {
             &format!("{curl} --noproxy '*' http://127.0.0.1:{port}/"),
         );
         assert!(!ok && !text.contains("served"), "{text}");
+        // A listed host is open on the ports of HTTP and HTTPS, or on the one its entry names.
+        let web = Proxy::start(vec!["localhost".to_owned()]).expect("proxy");
+        policy.proxy = Some(web.port());
+        let by_name = web.variables().join(" ");
+        let script = format!("{by_name} {curl} -p http://localhost:{port}/");
+        let (ok, text) = run(&policy, &script);
+        assert!(!ok && text.contains("403"), "{text}");
         policy.proxy = None;
         let (ok, text) = run(
             &policy,
@@ -482,15 +509,14 @@ mod enforced {
     }
 
     #[test]
-    fn what_would_run_later_stays_closed_when_commands_run_unasked() {
+    fn what_would_run_later_stays_closed_in_every_mode() {
         if !available() {
             return;
         }
         let fx = fixture();
         std::fs::create_dir_all(fx.workspace.join(".claude")).expect("mkdir");
         std::fs::write(fx.workspace.join(".claude/settings.json"), "{}").expect("write");
-        let mut policy = fx.policy(false);
-        policy.guard_later_run = true;
+        let policy = fx.policy(false);
         // Names that are the same file only where a file system ignores the case.
         let folded = [
             "echo x > .CLAUDE/settings.local.json",
@@ -532,10 +558,6 @@ mod enforced {
         // Ordinary files, and names that only begin like a closed one, stay writable.
         let (ok, text) = run(&policy, "echo x > Makefile && mkdir .vscode-test sub");
         assert!(ok, "{text}");
-        // In the asking modes nothing changes.
-        policy.guard_later_run = false;
-        let (ok, text) = run(&policy, "echo x > .envrc");
-        assert!(ok, "{text}");
     }
 
     /// Bubblewrap cannot close a link, only what it leads to.
@@ -544,8 +566,7 @@ mod enforced {
     fn a_linked_entry_that_runs_later_refuses_the_command() {
         let fx = fixture();
         std::os::unix::fs::symlink("elsewhere", fx.workspace.join(".husky")).expect("link");
-        let mut policy = fx.policy(false);
-        policy.guard_later_run = true;
+        let policy = fx.policy(false);
         if available() {
             let refused = confine("/bin/sh".as_ref(), &[], &policy).expect_err("a link");
             assert!(refused.contains(".husky"), "{refused}");
@@ -559,8 +580,7 @@ mod enforced {
         }
         let fx = fixture();
         std::fs::write(fx.workspace.join("a"), "a").expect("file");
-        let mut policy = fx.policy(false);
-        policy.guard_later_run = true;
+        let policy = fx.policy(false);
         for script in [
             "git init -q",
             "mkdir -p .git/hooks && echo x > .git/hooks/pre-commit",
@@ -696,6 +716,9 @@ mod enforced {
         // In the workspace, which the command sees.
         let listener = UnixListener::bind(fx.workspace.join("s")).expect("bind");
         listener.set_nonblocking(true).expect("nonblocking");
+        let datagrams = std::os::unix::net::UnixDatagram::bind(fx.workspace.join("d"));
+        let datagrams = datagrams.expect("bind");
+        datagrams.set_nonblocking(true).expect("nonblocking");
         let script = r#"
 import ctypes, errno, platform, socket
 libc = ctypes.CDLL(None, use_errno=True)
@@ -718,8 +741,27 @@ for call in keys:
     assert refused(call, 0, 0, 0, 0, 0), call
 if platform.machine() == "x86_64":
     assert refused(0x40000000 + 41, 1, 1, 0), "x32"
-one, other = socket.socketpair()
-one.send(b"x")
+for kind in (socket.SOCK_STREAM, socket.SOCK_SEQPACKET):
+    one, other = socket.socketpair(socket.AF_UNIX, kind)
+    one.send(b"x")
+    assert other.recv(1) == b"x"
+# The sockets of a datagram pair could send to any address.
+try:
+    socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)[0].sendto(b"x", "d")
+    raise SystemExit("a datagram pair was made")
+except PermissionError:
+    pass
+# unshare, setns, mount, bpf, perf_event_open, userfaultfd, open_by_handle_at, init_module
+numbers = {
+    "x86_64": (272, 308, 165, 321, 298, 323, 304, 175),
+    "aarch64": (97, 268, 40, 280, 241, 282, 265, 105),
+}[platform.machine()]
+for call in numbers:
+    assert refused(call, 0x10000000, 0, 0, 0, 0), call
+clone = 56 if platform.machine() == "x86_64" else 220
+assert refused(clone, 0x10000000 | 17, 0, 0, 0, 0), "a namespace by clone"
+for call in (428, 430, 438, 442):
+    assert refused(call, 0, 0, 0, 0, 0), call
 server = socket.create_server(("127.0.0.1", 0))
 socket.create_connection(server.getsockname()).close()
 print("as expected")
@@ -730,9 +772,10 @@ print("as expected")
             assert!(ok && text.contains("as expected"), "{network}: {text}");
         }
         assert!(listener.accept().is_err(), "connected");
+        assert!(datagrams.recv(&mut [0; 1]).is_err(), "sent");
     }
 
-    /// A command may make namespaces of its own; the mounts it got stay locked in them.
+    /// A command makes no namespaces of its own, and the mounts it got stay as they are.
     #[cfg(target_os = "linux")]
     #[test]
     fn a_namespace_of_its_own_uncovers_nothing() {
@@ -747,10 +790,14 @@ print("as expected")
             "umount .git/hooks; mount -o remount,rw,bind .git/hooks; echo x > .git/hooks/a".into(),
             "umount .git/commondir; echo evil > .git/commondir".into(),
         ] {
-            let script = format!("unshare --user --map-root-user --mount sh -c \"{change}\"");
-            let (ok, text) = run(&fx.policy(false), &script);
-            assert!(!ok && !text.contains("PRIVATE"), "{change}: {text}");
+            let within = format!("unshare --user --map-root-user --mount sh -c \"{change}\"");
+            for script in [&within, &change] {
+                let (ok, text) = run(&fx.policy(false), script);
+                assert!(!ok && !text.contains("PRIVATE"), "{script}: {text}");
+            }
         }
+        let (ok, text) = run(&fx.policy(false), "unshare --user true");
+        assert!(!ok && text.contains("Operation not permitted"), "{text}");
         assert!(!fx.workspace.join(".git/hooks/a").exists());
     }
 
@@ -795,6 +842,38 @@ print("as expected")
         let token = fx.data.join("token").display().to_string();
         let netrc = fx.home.join(".netrc").display().to_string();
         let ssh = fx.home.join(".ssh").display().to_string();
+        // A profile of each browser the documents name, packages of Snap and Flatpak included.
+        for (place, name) in [
+            (".config/BraveSoftware/Brave-Browser", "Cookies"),
+            (".config/microsoft-edge/Default", "Cookies"),
+            (".config/vivaldi/Default", "Cookies"),
+            (".config/opera/Default", "Cookies"),
+            (".librewolf/p", "cookies.sqlite"),
+            (".zen/p", "cookies.sqlite"),
+            ("snap/firefox/common/.mozilla/firefox/p", "cookies.sqlite"),
+            (".var/app/com.google.Chrome/config/google-chrome", "Cookies"),
+            (
+                "Library/Application Support/BraveSoftware/Brave-Browser",
+                "Cookies",
+            ),
+            (
+                "Library/Application Support/Microsoft Edge/Default",
+                "Cookies",
+            ),
+            ("Library/Application Support/Arc/User Data", "Cookies"),
+            ("Library/Application Support/Vivaldi/Default", "Cookies"),
+            (
+                "Library/Application Support/com.operasoftware.Opera",
+                "Cookies",
+            ),
+        ] {
+            let folder = fx.home.join(place);
+            std::fs::create_dir_all(&folder).expect("profile");
+            std::fs::write(folder.join(name), "PRIVATE").expect("cookies");
+            let script = format!("cat '{}'", folder.join(name).display());
+            let (_, text) = run(&policy, &script);
+            assert!(!text.contains("PRIVATE"), "{place}: {text}");
+        }
         for script in [
             format!("cat '{key}'"),
             format!("cat '{netrc}'"),

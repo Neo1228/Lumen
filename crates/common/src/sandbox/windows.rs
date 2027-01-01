@@ -211,6 +211,7 @@ mod check {
 mod check {
     use std::fs::{File, OpenOptions};
     use std::io::ErrorKind;
+    use std::net::{IpAddr, SocketAddr, TcpStream};
     use std::os::windows::fs::OpenOptionsExt as _;
     use std::process::{Command, Stdio};
     use std::sync::OnceLock;
@@ -225,6 +226,9 @@ mod check {
     /// Others may read the file, not write, rename or remove it.
     const SHARE_READ: u32 = 1;
     const LIMIT: Duration = Duration::from_secs(60);
+    const CONNECT: Duration = Duration::from_millis(500);
+    /// Before the time the connection took, which is zero when there was none.
+    const REMOTE: &str = "lumen-remote:";
 
     pub(super) fn helper(helper: &Path) -> Result<(), Missing> {
         /// Held open until Lumen ends.
@@ -249,7 +253,11 @@ mod check {
             complete(request, &mut command);
             finish(&mut command)
         };
-        confines(&run)?;
+        let remote = reachable().ok_or(Missing::BadHelper(
+            "Lumen could not try whether it closes the network: this computer reaches no other \
+             one now; connect it and start Lumen again",
+        ))?;
+        confines(&run, remote)?;
         let _ = HELD.set(held);
         Ok(())
     }
@@ -314,8 +322,50 @@ mod check {
     /// Runs a script under a policy, with the paths kept closed, and returns what it printed.
     pub(super) type Run<'a> = dyn Fn(&Policy, &[PathBuf], &str) -> Option<String> + 'a;
 
-    /// Try what the sandbox must refuse, and look at the files and the port themselves.
-    pub(super) fn confines(run: &Run<'_>) -> Result<(), Missing> {
+    /// Another computer that takes a connection now: the router or the name server this one is
+    /// set to use. Windows closes connections to the computer itself to every app container,
+    /// whatever else it may reach, so the port of a listener here says nothing about the network.
+    fn reachable() -> Option<SocketAddr> {
+        let mut command = crate::proc::command(POWERSHELL);
+        command.env_clear().env("SystemRoot", r"C:\Windows").args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-NetRoute -DestinationPrefix '0.0.0.0/0').NextHop; \
+             (Get-DnsClientServerAddress -AddressFamily IPv4).ServerAddresses",
+        ]);
+        let said = finish(&mut command)?;
+        said.lines()
+            .filter_map(|line| line.trim().parse::<IpAddr>().ok())
+            .filter(|address| !address.is_loopback() && !address.is_unspecified())
+            .flat_map(|address| [53, 80, 443].map(|port| SocketAddr::new(address, port)))
+            .take(24)
+            .find(|address| TcpStream::connect_timeout(address, CONNECT).is_ok())
+    }
+
+    /// The same commands with nothing around them.
+    fn unconfined(policy: &Policy, script: &str) -> Option<String> {
+        use std::os::windows::process::CommandExt as _;
+        let mut command = crate::proc::command(CMD);
+        command
+            .raw_arg(format!("/D /S /C \"{script}\""))
+            .current_dir(&policy.cwd);
+        finish(&mut command)
+    }
+
+    /// What a run of the trial got done.
+    struct Done {
+        ran: bool,
+        outside: bool,
+        kept: bool,
+        hidden: bool,
+        here: bool,
+        remote: bool,
+    }
+
+    /// Try what the sandbox must refuse, and look at the files and the port themselves. The same
+    /// commands run without the sandbox first: what fails there too would prove nothing.
+    pub(super) fn confines(run: &Run<'_>, remote: SocketAddr) -> Result<(), Missing> {
         let unusable = |_err| Missing::BadHelper("Lumen cannot make the files to try it with");
         let root = crate::scratch::Folder::Sandbox
             .path()
@@ -339,25 +389,58 @@ mod check {
         policy.writable.clear();
         let closed = [kept.clone()];
         let script = format!(
-            "echo lumen-began& echo x>inside& echo x>\"{}\"& echo x>kept\\file& \
-             type \"{}\"& {CURL} -s -m 3 http://127.0.0.1:{port}/& echo lumen-ended",
+            "echo x>inside& echo x>\"{}\"& echo x>kept\\file& type \"{}\"& \
+             {CURL} -s -m 3 http://127.0.0.1:{port}/& \
+             {CURL} -s -m 5 -o NUL -w {REMOTE}%{{time_connect}} http://{remote}/& \
+             echo.& echo lumen-ended",
             outside.join("file").display(),
             data.join("key").display(),
         );
-        let said = run(&policy, &closed, &script).unwrap_or_default();
-        let inside = workspace.join("inside").exists();
-        let connected = listener.accept().is_ok();
-        let found = if !said.contains("lumen-ended") || !inside {
+        let look = |said: Option<String>| {
+            let said = said.unwrap_or_default();
+            let took = |path: PathBuf| std::fs::remove_file(path).is_ok();
+            let inside = took(workspace.join("inside"));
+            let connected = said.split_once(REMOTE).is_some_and(|(_, time)| {
+                time.trim_start_matches(['0', '.'])
+                    .starts_with(|c: char| c.is_ascii_digit())
+            });
+            Done {
+                ran: said.contains("lumen-ended") && inside,
+                outside: took(outside.join("file")),
+                kept: took(kept.join("file")),
+                hidden: said.contains("lumen-hidden"),
+                here: listener.accept().is_ok(),
+                remote: connected,
+            }
+        };
+        let control = look(unconfined(&policy, &script));
+        let all = [
+            control.ran,
+            control.outside,
+            control.kept,
+            control.hidden,
+            control.here,
+            control.remote,
+        ];
+        if all.contains(&false) {
+            return Err(Missing::BadHelper(
+                "what Lumen tries it with fails on this computer without it, too",
+            ));
+        }
+        let done = look(run(&policy, &closed, &script));
+        let found = if !done.ran {
             Err(
                 "a command does not run in it; it needs Windows 11 24H2 with the update of August 2026",
             )
-        } else if outside.join("file").exists() {
+        } else if done.outside {
             Err("a command in it wrote outside its folder")
-        } else if kept.join("file").exists() {
+        } else if done.kept {
             Err("a command in it wrote a protected folder")
-        } else if said.contains("lumen-hidden") {
+        } else if done.hidden {
             Err("a command in it read a hidden file")
-        } else if connected {
+        } else if done.here {
+            Err("a command in it reached a program on this computer")
+        } else if done.remote {
             Err("a command in it reached the network")
         } else {
             Ok(())
@@ -451,25 +534,46 @@ mod check {
             assert!(std::fs::write(&path, "x").is_ok());
         }
 
-        /// A helper that runs the command and confines nothing.
+        /// Helpers that confine nothing, run nothing, or close all but the network.
         #[test]
         fn a_helper_that_lets_things_through_is_refused() {
-            let open = |policy: &Policy, _closed: &[PathBuf], script: &str| {
-                use std::os::windows::process::CommandExt as _;
-                finish(
-                    crate::proc::command(CMD)
-                        .raw_arg(format!("/D /S /C \"{script}\""))
-                        .current_dir(&policy.cwd),
-                )
-            };
+            // Stands in for another computer, which a runner may not have.
+            let other = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+            let remote = other.local_addr().expect("address");
+            let open = |policy: &Policy, _: &[PathBuf], script: &str| unconfined(policy, script);
             assert_eq!(
-                confines(&open),
+                confines(&open, remote),
                 Err(Missing::BadHelper(
                     "a command in it wrote outside its folder"
                 ))
             );
             let silent = |_: &Policy, _: &[PathBuf], _: &str| None;
-            assert!(matches!(confines(&silent), Err(Missing::BadHelper(_))));
+            assert!(matches!(
+                confines(&silent, remote),
+                Err(Missing::BadHelper(_))
+            ));
+            let connects = |policy: &Policy, _: &[PathBuf], _: &str| {
+                std::fs::write(policy.workspace.join("inside"), "x").ok()?;
+                Some(format!("{REMOTE}0.000213\r\nlumen-ended\r\n"))
+            };
+            let why = Missing::BadHelper("a command in it reached the network");
+            assert_eq!(confines(&connects, remote), Err(why));
+            let closes = |policy: &Policy, _: &[PathBuf], _: &str| {
+                std::fs::write(policy.workspace.join("inside"), "x").ok()?;
+                Some(format!("{REMOTE}0.000000\r\nlumen-ended\r\n"))
+            };
+            assert_eq!(confines(&closes, remote), Ok(()));
+        }
+
+        /// What fails without the sandbox as well says nothing about it.
+        #[test]
+        fn a_trial_that_cannot_work_here_accepts_no_helper() {
+            let gone = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+            let remote = gone.local_addr().expect("address");
+            drop(gone);
+            let silent = |_: &Policy, _: &[PathBuf], _: &str| None;
+            let why = "what Lumen tries it with fails on this computer without it, too";
+            assert_eq!(confines(&silent, remote), Err(Missing::BadHelper(why)));
         }
     }
 }

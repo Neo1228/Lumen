@@ -197,6 +197,9 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     if request_has_hidden(state, id, &context) {
         paragraphs.push(plain(tr("chat.approval.hidden_characters"), true));
     }
+    if context.leaves {
+        paragraphs.push(plain(tr("chat_agents.sandbox.leave_ask"), true));
+    }
     if context.network {
         paragraphs.push(plain(tr("chat_agents.sandbox.network_ask"), true));
     }

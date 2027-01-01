@@ -17,6 +17,7 @@
 #[cfg(target_os = "linux")]
 pub(crate) mod handoff;
 mod holds;
+pub(crate) mod inside;
 mod linux;
 mod macos;
 mod policy;
@@ -27,6 +28,7 @@ mod settings;
 mod standing;
 #[cfg(test)]
 mod tests;
+mod tools;
 mod windows;
 
 use std::ffi::{OsStr, OsString};
@@ -43,6 +45,7 @@ pub use settings::{Options, load_level, load_options, parse_hosts, save_level, s
 #[cfg(any(test, feature = "test-support"))]
 pub use settings::{ScopedLevel, scoped_level, scoped_options};
 pub use standing::{APPARMOR_FIX, Missing, Reach, Standing, WINDOWS_HELPER};
+pub use tools::{Tool, Tools, confined};
 
 /// How far an agent's shell commands are confined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -160,11 +163,7 @@ pub struct Confined {
 /// The sandbox cannot be enforced; the command must not run.
 pub fn confine(program: &OsStr, args: &[OsString], policy: &Policy) -> Result<Confined, String> {
     let mut confined = match support() {
-        Support::Seatbelt => Confined {
-            program: PathBuf::from(macos::SANDBOX_EXEC),
-            args: vec!["-p".into(), profile(policy)?.into()],
-            hold: Hold::default(),
-        },
+        Support::Seatbelt => seatbelt(policy)?,
         Support::Bubblewrap(bwrap) => {
             let (hold, closed) = hold_closed(policy)?;
             let helper = linux::helper(bwrap, bwrap_args(policy, &closed));
@@ -185,9 +184,25 @@ pub fn confine(program: &OsStr, args: &[OsString], policy: &Policy) -> Result<Co
         }
         Support::Unavailable(missing) => return Err(refusal(&missing.to_string())),
     };
-    confined.args.push(program.to_owned());
-    confined.args.extend_from_slice(args);
+    confined.hold.carries = true;
+    confined.args.extend(inside::wrap(program, args));
     Ok(confined)
+}
+
+#[cfg(target_os = "macos")]
+fn seatbelt(policy: &Policy) -> Result<Confined, String> {
+    let (program, mut args) = inside::around(macos::SANDBOX_EXEC);
+    args.extend(["-p".into(), profile(policy)?.into()]);
+    Ok(Confined {
+        program,
+        args,
+        hold: Hold::default(),
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn seatbelt(_policy: &Policy) -> Result<Confined, String> {
+    Err(refusal("this system has no Seatbelt"))
 }
 
 /// Stand-ins for what `policy` keeps closed and is missing, and the paths to close.

@@ -327,6 +327,7 @@ impl State {
         if extra.kind != ApprovalKind::Tool
             || context.reason.is_some()
             || context.network
+            || context.leaves
             || !context.secrets.is_empty()
             || self.approval_risk(id).is_some()
             || (!context.explicit && self.models.mode == HarnessMode::Build)

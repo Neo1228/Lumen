@@ -200,6 +200,9 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_editor_minimap_blame(false)
     }),
     ("editor-conflict", |state| state.scene_editor_conflict()),
+    ("editor-tool-question", |state| {
+        state.scene_editor_tool_question();
+    }),
     ("light-editor-conflict", |state| {
         state.set_theme(false);
         state.scene_editor_conflict();

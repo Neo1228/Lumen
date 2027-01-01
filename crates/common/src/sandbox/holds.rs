@@ -51,6 +51,8 @@ pub struct Hold {
     locks: Vec<(PathBuf, File)>,
     /// For the Windows helper, which is told the environment of the command with the policy.
     pub(super) request: Option<Value>,
+    /// The command's variables travel under other names and are set inside the sandbox.
+    pub(super) carries: bool,
 }
 
 /// Make what is missing of `wanted`. Returns the paths that are there to be protected: all of
@@ -69,6 +71,7 @@ pub(super) fn hold(data_dir: &Path, wanted: &[Wanted]) -> Result<(Hold, Vec<Path
         records,
         locks: Vec::new(),
         request: None,
+        carries: false,
     };
     let turn = lock_file(&held.records.join(".lock"), TURN_WAIT).map_err(failed)?;
     sweep(&held.records);
@@ -102,9 +105,12 @@ fn lasting(data_dir: &Path) -> std::io::Result<PathBuf> {
 
 impl Hold {
     /// Call on the command of a [`Confined`](super::Confined) when its environment is set, last
-    /// before it starts. Without it the Windows helper has no policy and runs nothing; elsewhere
-    /// this does nothing.
+    /// before it starts: what is set on it is moved into the sandbox, so that none of it acts on
+    /// the helper outside. Without this the Windows helper has no policy and runs nothing.
     pub fn complete(&mut self, command: &mut std::process::Command) {
+        if self.carries {
+            super::inside::carry(command);
+        }
         if let Some(request) = self.request.take() {
             super::windows::complete(request, command);
         }
@@ -114,6 +120,7 @@ impl Hold {
         let mut there = Vec::new();
         let mut folders: BTreeMap<&Path, Vec<&Wanted>> = BTreeMap::new();
         for entry in wanted {
+            no_link(&entry.path)?;
             if let Some(folder) = entry.path.parent() {
                 folders.entry(folder).or_default().push(entry);
             }
@@ -171,13 +178,7 @@ impl Hold {
                 }
                 Err(err) => return Err(cannot(path, err)),
             }
-            if path.is_symlink() {
-                return Err(format!(
-                    "`{}` is a symbolic link, which a command could point anywhere; put what it \
-                     points to in its place, or remove it",
-                    path.display()
-                ));
-            }
+            no_link(path)?;
             if answers_to_other_case(folder, name) {
                 return Err(format!(
                     "the file system of `{}` takes `{name}` in capitals for the same file, which \
@@ -305,6 +306,18 @@ impl StandIn {
             made => made,
         }
     }
+}
+
+/// Bubblewrap closes only what a link leads to, and a command could point it elsewhere.
+fn no_link(path: &Path) -> Result<(), String> {
+    if path.is_symlink() {
+        return Err(format!(
+            "`{}` is a symbolic link, which a command could point anywhere; put what it points \
+             to in its place, or remove it",
+            path.display()
+        ));
+    }
+    Ok(())
 }
 
 /// Whether nothing this user runs can make a file in `folder`. An owner could change the mode.

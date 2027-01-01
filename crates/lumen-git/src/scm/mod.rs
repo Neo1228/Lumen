@@ -5,9 +5,12 @@ use std::path::PathBuf;
 
 pub mod graph;
 pub mod history;
+mod nested;
 mod read;
+mod unfinished;
 
 pub use read::*;
+pub use unfinished::refuse_foreign_commands;
 
 /// Files listed per area before the panel says there are too many changes to list.
 pub const LIST_CAP: usize = 5000;

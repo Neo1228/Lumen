@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use super::policy::RUN_LATER;
+use super::policy::{GIT_UNFINISHED, RUN_LATER};
 use super::{Missing, Policy, Support, refusal, resolved};
 
 pub(super) const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
@@ -130,12 +130,21 @@ fn any_case(name: &str) -> String {
 /// Deny the [`RUN_LATER`] entries of every writable folder, present or not, and moving a
 /// folder that leads to one.
 fn deny_later_run(text: &mut String, policy: &Policy) -> Result<(), String> {
-    let names = RUN_LATER.map(any_case).join("|");
+    // The profile language takes no string longer than about a thousand characters.
+    let names: Vec<String> = RUN_LATER
+        .chunks(4)
+        .map(|some| {
+            let some: Vec<String> = some.iter().map(|name| any_case(name)).collect();
+            some.join("|")
+        })
+        .collect();
     for root in std::iter::once(&policy.workspace).chain(&policy.writable) {
         let base = literal_regex(root)?;
-        text.push_str(&format!(
-            "(deny file-write* (regex #\"^{base}/({names})(/|$)\"))\n"
-        ));
+        for names in &names {
+            text.push_str(&format!(
+                "(deny file-write* (regex #\"^{base}/({names})(/|$)\"))\n"
+            ));
+        }
         for folder in root.ancestors() {
             text.push_str(&format!(
                 "(deny file-write-unlink (literal {}))\n",
@@ -163,10 +172,14 @@ fn deny_git_trusted(text: &mut String, dir: &Path) -> Result<(), String> {
         .map(any_case)
         .join("|");
     let nested = ["modules", "worktrees"].map(any_case).join("|");
-    let hooks = any_case("hooks");
+    let folders = std::iter::once("hooks")
+        .chain(GIT_UNFINISHED)
+        .map(any_case)
+        .collect::<Vec<_>>()
+        .join("|");
     // At any depth below the nested ones, also for a repository made while the command runs.
     text.push_str(&format!(
-        "(deny file-write* (regex #\"^{}/(({nested})/.+/)?({hooks}(/|$)|({files})$)\"))\n",
+        "(deny file-write* (regex #\"^{}/(({nested})/.+/)?(({folders})(/|$)|({files})$)\"))\n",
         literal_regex(dir)?
     ));
     // A folder is moved without a look at what is in it: no nested repository can be moved
@@ -257,9 +270,23 @@ pub fn profile(policy: &Policy) -> Result<String, String> {
         text.push_str(&format!("(deny file-write* (literal {}))\n", quoted(dir)?));
         deny_git_trusted(&mut text, dir)?;
     }
-    if policy.guard_later_run {
-        deny_later_run(&mut text, policy)?;
+    for named in &policy.git_named {
+        let path = quoted(&named.path)?;
+        text.push_str(&format!(
+            "(deny file-write* (literal {path}) (subpath {path}))\n"
+        ));
+        // A folder above it stays in its place, or another could be put there with it in.
+        for folder in named.path.ancestors().skip(1) {
+            text.push_str(&format!(
+                "(deny file-write-unlink (literal {}))\n",
+                quoted(folder)?
+            ));
+            if folder == named.root {
+                break;
+            }
+        }
     }
+    deny_later_run(&mut text, policy)?;
     for path in &policy.locked {
         let path = quoted(path)?;
         text.push_str(&format!("(deny file-write* (subpath {path}))\n"));

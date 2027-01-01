@@ -99,7 +99,8 @@ pub(super) const TOOL_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) type FormatResult = Result<Option<String>, String>;
 
-pub(super) type FormatRunner = fn(&Path, &str, Duration) -> FormatResult;
+pub(super) type FormatRunner =
+    fn(&lumen_common::sandbox::Tools, &Path, &str, Duration) -> FormatResult;
 
 /// External formatter run off the UI thread on a snapshot of the editor buffer.
 pub(super) struct FormatJob {
@@ -617,6 +618,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) lsp_disabled: bool,
     /// Why there is no server (not installed, crashed ...), shown in the footer.
     pub(crate) lsp_note: Option<String>,
+    /// Programs of the project that wait for the user's trust.
+    pub(crate) trust: crate::tool_trust::ToolTrust,
     pub(crate) lsp_caps: Option<lumen_editor::lsp::ServerCaps>,
     /// Whether the server is still loading its workspace, judged from its answers.
     pub(crate) lsp_load: intel::LspLoad,
@@ -712,6 +715,7 @@ impl EditorToolsState {
             agent_lsp: lsp_agent::AgentLsp::default(),
             lsp_disabled: false,
             lsp_note: None,
+            trust: Default::default(),
             lsp_caps: None,
             lsp_load: intel::LspLoad::default(),
             lsp_reopen: Vec::new(),

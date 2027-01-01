@@ -195,7 +195,6 @@ pub(crate) fn confined(
         level != Level::Offline || matches!(network, Network::Granted),
     )?;
     policy.seal(&sandbox::secret_root()?, place.secrets);
-    policy.guard_later_run = asks_only_to_leave();
     policy.start_in(place.cwd)?;
     let (confined, input) = match network {
         Network::Hosts(proxy) => sandbox::confine_through(proxy, program, args, &mut policy)?,
@@ -341,6 +340,26 @@ mod tests {
             *seen.lock().expect("lock"),
             [(true, false), (false, true), (false, true)]
         );
+        // Whatever else there is to say on the card, it says that the command leaves.
+        for second in [None, Some("a gate hook asks".to_owned())] {
+            let asked: Arc<Mutex<Vec<crate::ApprovalContext>>> = Arc::default();
+            let record = Arc::clone(&asked);
+            let hook: ApprovalHook = Arc::new(move |request| {
+                record.lock().expect("lock").push(request.context);
+                ApprovalDecision::Deny
+            });
+            let asks = |args: &Value| {
+                let (mode, second) = (HarnessMode::Full, second.clone());
+                let name = "run_command";
+                request_approval(mode, name, args, String::new(), None, Some(&hook), second)
+            };
+            assert!(asks(&leaving).is_err());
+            assert_eq!(asks(&inside).is_err(), second.is_some());
+            let asked = asked.lock().expect("lock");
+            assert!(asked[0].leaves && asked[0].sandbox.is_none());
+            assert_eq!(asked[0].reason, second);
+            assert!(asked.iter().skip(1).all(|other| !other.leaves));
+        }
         let run = |args: &Value| tool_run_command(&dir, args);
         assert!(matches!(run(&inside), ToolOutcome::Error(_)));
         assert!(!outside.exists(), "a contained command wrote outside");
@@ -401,7 +420,7 @@ os.execvp(args[0], args)
         });
         let _hosts = scoped_options(Options {
             level: Level::Offline,
-            allowed_hosts: vec!["localhost".to_owned()],
+            allowed_hosts: vec![format!("localhost:{port}")],
             ..Options::default()
         });
         let listed = run(&dir, &format!("curl -sS -m 5 http://localhost:{port}/"));

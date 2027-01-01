@@ -231,30 +231,6 @@ fn requested_env(params: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// `program args` with `env` set inside the sandbox: a variable such as `LD_PRELOAD` on the
-/// sandbox helper itself would run the agent's code outside. Lumen's own are not for the agent
-/// to set.
-fn with_env_inside(
-    program: OsString,
-    args: Vec<OsString>,
-    env: &[(String, String)],
-) -> (OsString, Vec<OsString>) {
-    if env.is_empty() || cfg!(windows) {
-        return (program, args);
-    }
-    let set = env
-        .iter()
-        .filter(|(name, _)| !name.to_ascii_uppercase().starts_with("LUMEN_"))
-        .map(|(name, value)| OsString::from(format!("{name}={value}")));
-    // `--` ends the options: a name may begin with a dash.
-    let all = std::iter::once("--".into())
-        .chain(set)
-        .chain([program])
-        .chain(args)
-        .collect();
-    ("/usr/bin/env".into(), all)
-}
-
 /// The terminals one ACP session created.
 #[derive(Default)]
 pub(crate) struct Terminals {
@@ -311,20 +287,18 @@ impl Terminals {
                 shared: &[],
                 secrets: None,
             };
-            let (program, args) = with_env_inside(program.into_os_string(), args, &env);
             let confined = command_sandbox::confined(
                 place,
-                &program,
+                program.as_os_str(),
                 &args,
                 level,
                 command_sandbox::Network::Closed,
             )?;
             hold = confined.hold;
             let mut cmd = confined.command;
-            if cfg!(windows) {
-                // Passed on by the helper, which gets none of them.
-                cmd.envs(env);
-            }
+            // Set inside the sandbox by `Hold::complete`. Lumen's own are not for the agent to set.
+            let ours = |name: &str| name.to_ascii_uppercase().starts_with("LUMEN_");
+            cmd.envs(env.into_iter().filter(|(name, _)| !ours(name)));
             cmd.env("TMPDIR", confined.tmpdir);
             cmd
         };
@@ -551,11 +525,6 @@ mod tests {
         let _level = scoped_level(Level::Workspace);
         let root = temp_root("confined");
         std::fs::create_dir(root.join("sub")).unwrap();
-        let env = [("LD_PRELOAD", "x"), ("LUMEN_TASK_ID", "other"), ("-u", "y")]
-            .map(|(name, value)| (name.to_owned(), value.to_owned()));
-        let (program, args) = with_env_inside("sh".into(), vec!["-c".into()], &env);
-        assert_eq!(program, "/usr/bin/env");
-        assert_eq!(args, ["--", "LD_PRELOAD=x", "-u=y", "sh", "-c"]);
         if matches!(support(), Support::Unavailable(_)) {
             return;
         }
@@ -566,8 +535,12 @@ mod tests {
                 &root,
                 &json!({
                     "command": "sh",
-                    "args": ["-c", "echo \"$GREETING in ${PWD##*/}\""],
-                    "env": [{"name": "GREETING", "value": "hello"}],
+                    "args": ["-c", "echo \"$GREETING in ${PWD##*/}, task ${LUMEN_TASK_ID-none}\""],
+                    "env": [
+                        {"name": "GREETING", "value": "hello"},
+                        {"name": "LUMEN_TASK_ID", "value": "other"},
+                        {"name": "-u", "value": "y"},
+                    ],
                     "cwd": cwd.to_str().unwrap(),
                 }),
             )
@@ -576,6 +549,9 @@ mod tests {
             terminals.exit_of(&id).unwrap().is_some()
                 && terminals.output(&id).unwrap()["output"] != ""
         });
-        assert_eq!(terminals.output(&id).unwrap()["output"], "hello in sub\n");
+        assert_eq!(
+            terminals.output(&id).unwrap()["output"],
+            "hello in sub, task none\n"
+        );
     }
 }

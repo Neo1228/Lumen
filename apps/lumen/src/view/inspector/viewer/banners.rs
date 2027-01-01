@@ -9,8 +9,21 @@ pub(super) const PROMPT_H: f32 = 68.0;
 /// Height of the line saying what is off for a large file.
 const LIMIT_NOTICE_H: f32 = 22.0;
 
-/// What is off for the open file (when anything is), then the editor/viewer body.
+/// The question about a program of the project, then the rest of the viewer.
 pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
+    if let Some(question) = state.tool_question() {
+        let (banner_h, banner) = tool_question_banner(state, &question, width);
+        let inner_h = (body_h - banner_h).max(40.0);
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(banner)
+            .child(limits_and_body(state, width, inner_h));
+    }
+    limits_and_body(state, width, body_h)
+}
+
+/// What is off for the open file (when anything is), then the editor/viewer body.
+fn limits_and_body(state: &State, width: f32, body_h: f32) -> El {
     let Some(notice) = state.editor_limit_notice() else {
         return prompt_and_body(state, width, body_h);
     };
@@ -71,42 +84,92 @@ fn prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
     viewer_body_inner(state, width, body_h)
 }
 
+/// Why a program of the project was not started, and the answers. Returns its height and the
+/// element.
+fn tool_question_banner(state: &State, question: &str, width: f32) -> (f32, El) {
+    banner_strip(
+        state,
+        width,
+        question,
+        ("editor.tool", tr("editor_files.tool.allow")),
+        vec![
+            BannerAction {
+                label: tr("editor_files.tool.allow"),
+                key: "tool.allow",
+                ghost: false,
+                press: |s| s.tool_allow(),
+            },
+            BannerAction {
+                label: tr("editor_files.tool.not_now"),
+                key: "tool.not_now",
+                ghost: true,
+                press: |s| s.tool_not_now(),
+            },
+        ],
+    )
+}
+
+/// One button of a [`banner_strip`].
+struct BannerAction {
+    label: String,
+    key: &'static str,
+    ghost: bool,
+    press: fn(&mut State),
+}
+
 /// The external-change conflict banner: one row with the warning on the left (wrapping when
 /// narrow) and the outline/ghost actions on the right, on an amber-tinted strip. Returns its
 /// total height (row plus its bottom border) and the element.
 pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
     let message = tr("inspector.viewer.conflict_message");
-    let actions: Vec<(String, &str, PromptChoice)> = vec![
-        (
-            tr("inspector.viewer.compare"),
-            "prompt.compare",
-            PromptChoice::Compare,
-        ),
-        (
-            tr("inspector.viewer.reload_from_disk"),
-            "prompt.reload",
-            PromptChoice::Reload,
-        ),
-        (
-            tr("inspector.viewer.overwrite"),
-            "prompt.overwrite",
-            PromptChoice::Overwrite,
-        ),
-        (
-            tr("inspector.viewer.keep_my_edits"),
-            "prompt.cancel",
-            PromptChoice::Cancel,
-        ),
+    let actions = vec![
+        BannerAction {
+            label: tr("inspector.viewer.compare"),
+            key: "prompt.compare",
+            ghost: false,
+            press: |s| s.resolve_edit_prompt(PromptChoice::Compare),
+        },
+        BannerAction {
+            label: tr("inspector.viewer.reload_from_disk"),
+            key: "prompt.reload",
+            ghost: false,
+            press: |s| s.resolve_edit_prompt(PromptChoice::Reload),
+        },
+        BannerAction {
+            label: tr("inspector.viewer.overwrite"),
+            key: "prompt.overwrite",
+            ghost: false,
+            press: |s| s.resolve_edit_prompt(PromptChoice::Overwrite),
+        },
+        BannerAction {
+            label: tr("inspector.viewer.keep_my_edits"),
+            key: "prompt.cancel",
+            ghost: true,
+            press: |s| s.resolve_edit_prompt(PromptChoice::Cancel),
+        },
     ];
+    let name = ("editor.prompt", tr("inspector.viewer.unsaved_changes"));
+    banner_strip(state, width, &message, name, actions)
+}
+
+/// A warning on an amber-tinted strip with its actions on the right; `name` is its key and what
+/// it is called. Returns its total height (row plus its bottom border) and the element.
+fn banner_strip(
+    state: &State,
+    width: f32,
+    message: &str,
+    (key, label): (&'static str, String),
+    actions: Vec<BannerAction>,
+) -> (f32, El) {
     // Small button: 12px medium label, 8px side padding, 1px border, 24px tall.
     let widths: Vec<f32> = actions
         .iter()
-        .map(|(label, _, _)| (text_width_px(label, FS_SMALL, true) + 18.0).ceil())
+        .map(|BannerAction { label, .. }| (text_width_px(label, FS_SMALL, true) + 18.0).ceil())
         .collect();
-    let actions_w: f32 = widths.iter().sum::<f32>() + 4.0 * 3.0;
+    let actions_w: f32 = widths.iter().sum::<f32>() + 4.0 * actions.len().saturating_sub(1) as f32;
     let inner_w = (width - 32.0).max(80.0);
     let text_budget = (inner_w - 14.0 - 8.0 - 12.0 - actions_w).max(60.0);
-    let lines = wrap_to_width(&message, FS_SMALL, text_budget, true);
+    let lines = wrap_to_width(message, FS_SMALL, text_budget, true);
     let line_count = lines.len().max(1) as f32;
     let text_h = (line_count * 16.0).max(24.0);
     let row_h = (text_h + 16.0).max(40.0);
@@ -138,9 +201,14 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
         .size(Size::Fixed(actions_w), Size::Fixed(24.0))
         .gap(SPACE_XS)
         .align(Align::Center);
-    for ((label, key, choice), w) in actions.into_iter().zip(widths) {
+    for (action, w) in actions.into_iter().zip(widths) {
+        let BannerAction {
+            label,
+            key,
+            ghost,
+            press,
+        } = action;
         let hovered = is_hovered(state, key);
-        let ghost = choice == PromptChoice::Cancel;
         let mut btn = crate::view::widgets::press::Pressable::new(key, &label)
             .frame(row())
             .size(Size::Fixed(w), Size::Fixed(24.0))
@@ -162,13 +230,12 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
                 .border(outline_border, 1.0);
         }
         actions_row = actions_row.child(
-            btn.on_press(move |s: &mut State| s.resolve_edit_prompt(choice))
-                .child(
-                    El::text(label, FS_SMALL, fg_text())
-                        .medium()
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                ),
+            btn.on_press(move |s: &mut State| press(s)).child(
+                El::text(label, FS_SMALL, fg_text())
+                    .medium()
+                    .fit_content()
+                    .height(Size::Fixed(16.0)),
+            ),
         );
     }
     let left = row()
@@ -184,9 +251,9 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
         )
         .child(text_col);
     let banner = col()
-        .key("editor.prompt")
+        .key(key)
         .role("group")
-        .label(tr("inspector.viewer.unsaved_changes"))
+        .label(label)
         .size(Size::Grow(1.0), Size::Fixed(total_h))
         .gap(0.0)
         .child(

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use super::holds::{Hold, StandIn, Wanted};
-use super::policy::{GIT_TRUSTED, RUN_LATER};
+use super::policy::{GIT_TRUSTED, GIT_UNFINISHED, RUN_LATER};
 use super::{Confined, Missing, Policy, Support};
 
 /// Only system locations: a `bwrap` found through `PATH` could be a file the agent wrote.
@@ -174,6 +174,12 @@ pub(super) fn kept_closed(policy: &Policy) -> Vec<Wanted> {
             for name in GIT_TRUSTED {
                 want(dir.join(name), git_stand_in(name));
             }
+            for name in GIT_UNFINISHED {
+                let path = dir.join(name);
+                if std::fs::symlink_metadata(&path).is_ok() {
+                    want(path, StandIn::Folder);
+                }
+            }
         } else {
             want(dir.clone(), StandIn::Folder);
         }
@@ -182,17 +188,37 @@ pub(super) fn kept_closed(policy: &Policy) -> Vec<Wanted> {
         for name in ["commondir", "config.worktree", "gitdir"] {
             want(own.join(name), git_stand_in(name));
         }
-    }
-    if policy.guard_later_run {
-        for root in std::iter::once(&policy.workspace).chain(&policy.writable) {
-            // `/tmp` is a folder of Lumen's in there, and no program opens a git directory.
-            if root.as_path() != Path::new("/tmp") && !policy.git_dirs.contains(root) {
-                for name in RUN_LATER {
-                    want(root.join(name), StandIn::Folder);
-                }
+        for name in GIT_UNFINISHED {
+            let path = own.join(name);
+            if std::fs::symlink_metadata(&path).is_ok() {
+                want(path, StandIn::Folder);
             }
         }
     }
+    for named in &policy.git_named {
+        // Where the folder around it is missing too, the first missing one is closed.
+        let missing = named
+            .path
+            .ancestors()
+            .take_while(|path| std::fs::symlink_metadata(path).is_err())
+            .last();
+        match missing {
+            Some(path) if path != named.path => want(path.to_path_buf(), StandIn::Folder),
+            _ if named.folder => want(named.path.clone(), StandIn::Folder),
+            _ => want(named.path.clone(), StandIn::File("")),
+        }
+    }
+    for root in std::iter::once(&policy.workspace).chain(&policy.writable) {
+        // `/tmp` is a folder of Lumen's in there, and no program opens a git directory.
+        if root.as_path() != Path::new("/tmp") && !policy.git_dirs.contains(root) {
+            for name in RUN_LATER {
+                want(root.join(name), StandIn::Folder);
+            }
+        }
+    }
+    // Two rules may name the same entry. The first stays: a git directory is named before all.
+    let mut seen = std::collections::BTreeSet::new();
+    wanted.retain(|entry| seen.insert(entry.path.clone()));
     wanted
 }
 
@@ -250,13 +276,29 @@ pub fn bwrap_args(policy: &Policy, closed: &[PathBuf]) -> Vec<OsString> {
     // A mount point cannot be renamed: otherwise the command could move the whole folder away
     // and write a new one with its own hooks. `worktrees` is closed but for the workspace's own.
     let repositories = policy.git_dirs.iter().filter(|dir| is_repository(dir));
+    // So are the folders above what the git configuration names.
+    let above: Vec<PathBuf> = policy
+        .git_named
+        .iter()
+        .flat_map(|named| {
+            let inside = |path: &&Path| *path != named.root && path.is_dir();
+            let folders = named.path.ancestors().skip(1);
+            folders
+                .take_while(|path| *path != named.root)
+                .filter(inside)
+                .map(Path::to_path_buf)
+        })
+        .filter(|path| !closed.contains(path))
+        .collect();
     let mut git: Vec<(&PathBuf, &str)> = repositories
         .chain(&policy.git_worktree)
         .filter(|dir| !closed.contains(dir))
         .map(|dir| (dir, "--bind"))
+        .chain(above.iter().map(|path| (path, "--bind")))
         .chain(closed.iter().map(|path| (path, "--ro-bind")))
         .collect();
     git.sort();
+    git.dedup();
     for (path, flag) in git {
         add(flag, &[path, path]);
     }

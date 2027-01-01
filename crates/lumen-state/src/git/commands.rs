@@ -7,7 +7,7 @@ use crate::util::keyword_arg;
 use lumen_common::proc::shell_word;
 use lumen_common::secrets::outgoing::Outgoing;
 use lumen_common::secrets::scan::Leak;
-use lumen_git::{GitError, git_command, run_shell_in};
+use lumen_git::{GitError, git_command, run_git_in, run_shell_in};
 
 const GIT_USAGE: &str = "Usage: /git status|panel|diff|log|stage [path]|unstage [path]|commit <msg>|amend [msg]|push|force-push|pull|fetch|sync|pr <title>";
 
@@ -283,7 +283,7 @@ impl State {
                         if lumen_git::scm::rewrites_work(&words) {
                             lumen_git::scm::git_text_cancellable(&cwd, &words, &cancel)
                         } else {
-                            run_shell_in(&cwd, &command, timeout)
+                            run_git_in(&cwd, &words, timeout)
                         }
                     });
                 (args, result, warnings)

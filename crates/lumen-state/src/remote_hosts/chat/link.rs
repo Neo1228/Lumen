@@ -202,6 +202,14 @@ impl RemoteLink {
                         text_of(&message, "tool"),
                         text_of(&message, "detail"),
                     );
+                    let holds = |key: &str| message.get(key).and_then(Value::as_bool) == Some(true);
+                    request.context.explicit = holds("explicit");
+                    request.context.leaves = holds("leaves");
+                    request.context.network = holds("network");
+                    request.context.reason = message
+                        .get("reason")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
                     request.preview = message
                         .get("preview")
                         .and_then(|preview| serde_json::from_value(preview.clone()).ok());

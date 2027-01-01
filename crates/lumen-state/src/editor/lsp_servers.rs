@@ -263,8 +263,8 @@ impl State {
             let reopen = std::mem::take(&mut parked.reopen);
             let name = parked.name().to_owned();
             let remote = self.code.remote_schemas;
-            match Session::spawn_with(&parked.plan.binary, &parked.plan.args, &self.ws.cwd, remote)
-            {
+            let (plan, tools) = (&parked.plan, self.tools());
+            match Session::spawn_with(&plan.binary, &plan.args, &self.ws.cwd, remote, &tools) {
                 Ok(mut session) => {
                     for (path, language, text) in reopen {
                         if text.len() > lumen_editor::limits::LARGE_FILE_BYTES {

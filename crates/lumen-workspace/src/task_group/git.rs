@@ -25,12 +25,8 @@ pub(super) fn rev(path: &Path, reference: &str) -> Option<String> {
 
 /// One bounded git child; stdout on success, else git's reason.
 pub(super) fn git(path: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
-    let mut command = proc::git_command();
+    let mut command = proc::git_in(lumen_common::paths::simplified(path), args);
     command
-        .arg("-C")
-        .arg(lumen_common::paths::simplified(path))
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

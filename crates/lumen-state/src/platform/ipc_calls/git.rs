@@ -82,11 +82,8 @@ impl GitRead {
         use lumen_common::proc::{CaptureLimits, WaitOutcome, capture};
         // An external client's request: bound it, and never let git prompt on a terminal that
         // is not there.
-        let mut child = lumen_common::proc::git_command()
-            .current_dir(&self.cwd)
-            .args(&self.args)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_OPTIONAL_LOCKS", "0")
+        let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
+        let mut child = lumen_common::proc::git_in(&self.cwd, &args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

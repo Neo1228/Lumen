@@ -1,6 +1,7 @@
 //! Starting a session from launch configurations, prelaunch tasks and attach.
 
 use super::*;
+use crate::tool_trust::ToolThen;
 
 /// The exception filters (id, label) an adapter offers.
 pub(super) fn parse_exception_filters(body: &Value) -> Vec<(String, String)> {
@@ -497,6 +498,11 @@ impl State {
                             ],
                         )));
                     };
+                    match self.tools().pending(path.as_os_str()) {
+                        Ok(None) => {}
+                        Ok(Some(_)) => return Err(StartError::Untrusted(path)),
+                        Err(why) => return Err(StartError::Failed(why)),
+                    }
                     (
                         path,
                         spec.args.iter().map(|a| (*a).to_owned()).collect(),
@@ -567,6 +573,9 @@ impl State {
             Err(StartError::Failed(text)) => {
                 self.status = StatusMessage::error(text);
             }
+            Err(StartError::Untrusted(adapter)) => {
+                self.tool_may_start(&adapter, ToolThen::Again);
+            }
         }
     }
 
@@ -606,6 +615,9 @@ impl State {
             Err(StartError::Failed(text)) => {
                 self.code.tools.debug.log_as(Category::Error, text.clone());
                 self.status = StatusMessage::error(text);
+            }
+            Err(StartError::Untrusted(adapter)) => {
+                self.tool_may_start(&adapter, ToolThen::Again);
             }
         }
     }

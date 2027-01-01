@@ -150,21 +150,27 @@ fn a_listed_host_is_reached_over_http_and_https_and_no_other_is() {
     // curl itself turns the other spellings of an address into the usual one.
     let elsewhere = ["[::1]", "0.0.0.0", "lumen.invalid"];
     let spellings = ["127.0.0.1", "127.1", "2130706433"];
+    let ports = |host: &str| [format!("{host}:{http}"), format!("{host}:{}", https.port)];
     for (listed, others) in [
         ("localhost", [&elsewhere[..], &spellings].concat()),
         ("127.0.0.1", [&elsewhere[..], &["localhost"]].concat()),
     ] {
+        let named = ports(listed);
+        let named = [named[0].as_str(), named[1].as_str()];
         for (url, expected) in [plain(listed), tls(listed)] {
-            let (ok, text) = sandbox.run(&[listed], &format!("{CURL} {url}"));
+            let (ok, text) = sandbox.run(&named, &format!("{CURL} {url}"));
             assert!(ok && text.contains(expected), "{listed}, {url}: {text}");
+            // Without a port in its entry a host is open on the web ports only.
+            let (ok, text) = sandbox.run(&[listed], &format!("{CURL} {url}"));
+            assert!(!ok && text.contains("403"), "{listed}, {url}: {text}");
         }
         // Plain HTTP through a tunnel is asked for by host as well.
-        let (ok, text) = sandbox.run(&[listed], &format!("{CURL} -p {}", plain(listed).0));
+        let (ok, text) = sandbox.run(&named, &format!("{CURL} -p {}", plain(listed).0));
         assert!(ok && text.contains("served"), "{listed}, tunnel: {text}");
         // The same servers under what is not listed, and other places.
         for refused in others {
             for (url, _) in [plain(refused), tls(refused)] {
-                let (ok, text) = sandbox.run(&[listed], &format!("{CURL} {url}"));
+                let (ok, text) = sandbox.run(&named, &format!("{CURL} {url}"));
                 assert!(!ok && text.contains("403"), "{listed}, {url}: {text}");
             }
         }
@@ -203,6 +209,8 @@ fn the_proxy_itself_answers_nothing_but_requests_for_hosts() {
     let machine = String::from_utf8_lossy(&machine.stdout)
         .trim()
         .to_ascii_lowercase();
+    let port = http_server();
+    let machine_entry = format!("{machine}:{port}");
     for (listed, request, answer) in [
         (
             "a.test",
@@ -213,8 +221,8 @@ fn the_proxy_itself_answers_nothing_but_requests_for_hosts() {
         ("a.test", format!("{CURL} -p \"$http_proxy/\""), "403"),
         // A listed name that leads to this machine or its network is not followed.
         (
-            machine.as_str(),
-            format!("{CURL} http://{machine}:{}/", http_server()),
+            machine_entry.as_str(),
+            format!("{CURL} http://{machine}:{port}/"),
             "502",
         ),
     ] {

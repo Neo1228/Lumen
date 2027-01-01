@@ -268,7 +268,8 @@ impl State {
         let (key, _) = self.viewer_pdf_key()?;
         let ui = &self.code.tools.ext.pdf;
         let ready = ui.key == key;
-        let available = ui.tool.is_some() || find_tool(&self.code.tools.ext.tool_dirs()).is_some();
+        let available =
+            ui.tool.is_some() || find_tool(&self.code.tools.ext.tool_dirs(&self.ws.cwd)).is_some();
         Some(PdfSnapshot {
             pages: ready
                 .then(|| ui.info.as_ref().map(|info| info.pages.max(1)))

@@ -176,6 +176,24 @@ impl State {
         );
     }
 
+    /// A command that asks to leave the sandbox, where a gate hook has a reason of its own to ask.
+    pub(crate) fn scene_agent_sandbox_leave(&mut self) {
+        self.scene_agent_request(
+            "run_command",
+            "run_command cargo publish",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: None,
+                context: lumen_provider::ApprovalContext {
+                    explicit: true,
+                    leaves: true,
+                    reason: Some("publishing needs a second look".into()),
+                    ..Default::default()
+                },
+            },
+        );
+    }
+
     /// A saved "always allow" that no longer applies, on the card that asks again.
     pub(crate) fn scene_approval_rule_stale(&mut self) {
         let reason = lumen_provider::approval_rules::stale_reason(&[

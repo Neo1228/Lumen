@@ -255,11 +255,11 @@ pub(crate) fn request_approval(
         ..ApprovalRequest::tool(name, detail)
     };
     request.context.explicit = explicit;
-    request.context.reason =
-        required.or_else(|| leaves.then(|| lumen_i18n::tr("chat_agents.sandbox.leave_ask")));
+    request.context.reason = required;
+    request.context.leaves = leaves;
     request.context.secrets = secrets;
     request.context.network = network;
-    // For a command that asks to leave, the reason above says it.
+    // A command that asks to leave is in no sandbox, which its own line says.
     request.context.sandbox =
         (name == "run_command" && !leaves).then(|| super::command_sandbox::standing(args));
     request.context.contained = contained && !explicit;

@@ -236,7 +236,7 @@ echo \"remote=$(git remote get-url origin 2>/dev/null)\"
 echo \"name=$(git config user.name 2>/dev/null)\"
 echo \"email=$(git config user.email 2>/dev/null)\"
 echo \"worktrees=$(git worktree list --porcelain 2>/dev/null | grep -c '^worktree ')\"
-echo \"changed=$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')\"
+echo \"changed=$(git status --porcelain --ignore-submodules=dirty 2>/dev/null | wc -l | tr -d ' ')\"
 ";
 
 /// `https://user:token@host/x.git` as `https://host/x.git` (a remote can carry a credential).
@@ -403,7 +403,9 @@ impl State {
         self.spawn_task(
             lumen_i18n::tr("korean.msg.reading_repository"),
             move || {
-                lumen_common::proc::run_posix_bounded(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT)
+                let guard = lumen_common::proc::GitUse::Read;
+                let script = lumen_common::proc::git_guard_exports(&cwd, guard) + GIT_FACTS_SCRIPT;
+                lumen_common::proc::run_posix_bounded(&cwd, &script, FACTS_TIMEOUT)
                     .map(|(_, stdout, _)| stdout)
                     .unwrap_or_default()
             },

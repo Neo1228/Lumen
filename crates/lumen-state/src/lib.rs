@@ -173,6 +173,7 @@ mod terminal;
 mod test_explorer;
 mod tick;
 mod todos;
+mod tool_trust;
 mod turn_machine;
 mod turn_stall;
 mod turn_state;

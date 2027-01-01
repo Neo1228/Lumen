@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use super::resolved;
 
 /// Credential folders and files below the home folder.
-const HOME_SECRETS: [&str; 30] = [
+const HOME_SECRETS: &[&str] = &[
     ".ssh",
     ".aws",
     ".azure",
@@ -27,29 +27,71 @@ const HOME_SECRETS: [&str; 30] = [
     ".cargo/credentials.toml",
     ".claude/.credentials.json",
     ".codex/auth.json",
-    ".mozilla",
-    ".config/google-chrome",
-    ".config/chromium",
     ".local/share/keyrings",
     "Library/Keychains",
+];
+
+/// Where browsers keep their cookies and passwords: Firefox, LibreWolf and Zen; Chrome, Chromium,
+/// Brave, Edge, Vivaldi, Opera and Arc; Safari. On Linux also as packages of Snap and Flatpak.
+const BROWSERS: &[&str] = &[
+    ".mozilla",
+    ".config/mozilla",
+    ".librewolf",
+    ".zen",
+    ".config/google-chrome",
+    ".config/google-chrome-beta",
+    ".config/chromium",
+    ".config/BraveSoftware",
+    ".config/microsoft-edge",
+    ".config/vivaldi",
+    ".config/opera",
+    "snap/firefox",
+    "snap/chromium",
+    "snap/brave",
+    "snap/opera",
+    "snap/vivaldi",
+    ".var/app/org.mozilla.firefox",
+    ".var/app/io.gitlab.librewolf-community",
+    ".var/app/app.zen_browser.zen",
+    ".var/app/com.google.Chrome",
+    ".var/app/org.chromium.Chromium",
+    ".var/app/com.brave.Browser",
+    ".var/app/com.microsoft.Edge",
+    ".var/app/com.vivaldi.Vivaldi",
+    ".var/app/com.opera.Opera",
     "Library/Cookies",
     "Library/Safari",
+    "Library/Containers/com.apple.Safari",
     "Library/Application Support/Firefox",
+    "Library/Application Support/LibreWolf",
+    "Library/Application Support/zen",
     "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Google/Chrome Beta",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/BraveSoftware",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/Vivaldi",
+    "Library/Application Support/com.operasoftware.Opera",
+    "Library/Application Support/Arc",
 ];
 
 /// Credential folders and files of Windows programs below the home folder.
 #[cfg(windows)]
-const WINDOWS_SECRETS: [&str; 9] = [
+const WINDOWS_SECRETS: &[&str] = &[
+    "AppData/Local/BraveSoftware/Brave-Browser/User Data",
+    "AppData/Local/Chromium/User Data",
     "AppData/Local/Google/Chrome/User Data",
     "AppData/Local/Microsoft/Credentials",
     "AppData/Local/Microsoft/Edge/User Data",
+    "AppData/Local/Vivaldi/User Data",
     "AppData/Roaming/GitHub CLI",
     "AppData/Roaming/Microsoft/Credentials",
     "AppData/Roaming/Microsoft/Crypto",
     "AppData/Roaming/Microsoft/Protect",
     "AppData/Roaming/Mozilla/Firefox",
+    "AppData/Roaming/Opera Software",
     "AppData/Roaming/gcloud",
+    "AppData/Roaming/librewolf",
 ];
 
 /// What git reads configuration or starts programs from, in a git directory. `commondir` names
@@ -64,18 +106,42 @@ pub(super) const GIT_TRUSTED: [&str; 6] = [
     "worktrees",
 ];
 
-/// Entries of a project folder whose content an editor, agent or shell runs by itself.
-pub(super) const RUN_LATER: [&str; 10] = [
+/// What git keeps of a rebase, a patch series or a pick that stopped. An `exec` line in there
+/// runs when somebody continues. Git takes the mere presence of one for an unfinished operation,
+/// so nothing can stand in for one that is missing.
+pub(super) const GIT_UNFINISHED: [&str; 3] = ["rebase-apply", "rebase-merge", "sequencer"];
+
+/// Entries of a project folder whose content an editor, agent, shell, package manager or
+/// toolchain runs by itself.
+pub(super) const RUN_LATER: [&str; 28] = [
     ".agents",
+    ".bazelrc",
+    ".cargo",
     ".claude",
     ".codex",
     ".cursor",
+    ".devcontainer",
+    ".devcontainer.json",
+    ".dir-locals.el",
     ".envrc",
+    ".exrc",
     ".gemini",
+    ".githooks",
     ".husky",
+    ".idea",
     ".lumen",
     ".mcp.json",
+    ".mise.toml",
+    ".npmrc",
+    ".nvim.lua",
+    ".pnpmfile.cjs",
+    ".tool-versions",
     ".vscode",
+    ".yarnrc.yml",
+    ".zed",
+    "mise.toml",
+    "rust-toolchain",
+    "rust-toolchain.toml",
 ];
 
 /// Variables that move a credential file or folder away from its usual place.
@@ -112,9 +178,9 @@ pub struct Policy {
     /// Without network: the loopback port of the [`Proxy`](super::Proxy) it may still reach.
     /// For Seatbelt; bubblewrap gives the command a network of its own with the proxy in it.
     pub proxy: Option<u16>,
-    /// Keep closed, in every writable folder, the files that make some program run code later
-    /// outside the sandbox (`RUN_LATER`).
-    pub guard_later_run: bool,
+    /// Files and folders in the writable ones that the git configuration names: hooks, further
+    /// configuration, programs. They stay read-only.
+    pub(super) git_named: Vec<GitNamed>,
     /// The folder the command starts in, inside the workspace.
     pub cwd: PathBuf,
     /// A writable folder kept for temporary files and local sockets (`TMPDIR`).
@@ -185,6 +251,14 @@ impl Policy {
             git_worktree = Some(own);
         }
         refuse_links(&git_dirs)?;
+        // Bubblewrap gives the command another `/tmp`.
+        let real_tmp =
+            |root: &&PathBuf| cfg!(target_os = "macos") || root.as_path() != Path::new("/tmp");
+        let roots: Vec<&Path> = std::iter::once(&workspace)
+            .chain(writable.iter().filter(real_tmp))
+            .map(PathBuf::as_path)
+            .collect();
+        let git_named = git_named(&workspace, &home, &roots, &git_dirs)?;
         Ok(Self {
             cwd: workspace.clone(),
             workspace,
@@ -197,7 +271,7 @@ impl Policy {
             locked: vec![launcher],
             network,
             proxy: None,
-            guard_later_run: false,
+            git_named,
             tmpdir,
         })
     }
@@ -230,7 +304,11 @@ impl Policy {
 /// The credential paths to hide: the usual places, the ones environment variables name and
 /// Lumen's data folder. A link is hidden together with its target.
 fn hidden(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = HOME_SECRETS.iter().map(|rel| home.join(rel)).collect();
+    let mut found: Vec<PathBuf> = HOME_SECRETS
+        .iter()
+        .chain(BROWSERS)
+        .map(|rel| home.join(rel))
+        .collect();
     #[cfg(windows)]
     found.extend(WINDOWS_SECRETS.iter().map(|rel| home.join(rel)));
     for name in SECRET_VARS {
@@ -275,6 +353,91 @@ fn refuse_links(git_dirs: &[PathBuf]) -> Result<(), String> {
             link.display()
         ))),
     }
+}
+
+/// Something the git configuration names, in a folder a command may write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct GitNamed {
+    pub(super) path: PathBuf,
+    pub(super) folder: bool,
+    /// The writable folder it lies in.
+    pub(super) root: PathBuf,
+}
+
+/// What the git configuration in force in `workspace` names below `roots`.
+fn git_named(
+    workspace: &Path,
+    home: &Path,
+    roots: &[&Path],
+    git_dirs: &[PathBuf],
+) -> Result<Vec<GitNamed>, String> {
+    let named = crate::proc::named_files(workspace, home);
+    let all = named
+        .hooks
+        .into_iter()
+        .map(|path| (path, true))
+        .chain(named.files.into_iter().map(|path| (path, false)))
+        .chain(named.programs.into_iter().map(|path| (path, false)));
+    let mut found: Vec<GitNamed> = Vec::new();
+    for (path, folder) in all {
+        let path = plain(&path);
+        // The entries of the git directories have rules of their own.
+        let own = |dir: &PathBuf| {
+            GIT_TRUSTED
+                .iter()
+                .any(|name| path.starts_with(dir.join(name)))
+        };
+        if git_dirs.iter().any(own) {
+            continue;
+        }
+        // As written and where it leads: a folder can have two names (`/tmp` on macOS).
+        let real = resolved(&path);
+        let Some(root) = roots
+            .iter()
+            .filter(|root| path.starts_with(root) || real.starts_with(root))
+            .max_by_key(|root| root.as_os_str().len())
+        else {
+            continue;
+        };
+        if path.starts_with(root) && real != path {
+            return Err(super::refusal(&format!(
+                "git is set to use `{}`, which lies behind a symbolic link in a folder the \
+                 command may write; name the place itself in the git configuration",
+                path.display()
+            )));
+        }
+        if real == **root || git_dirs.contains(&real) {
+            return Err(super::refusal(&format!(
+                "git is set to take its hooks from `{}`, the folder the command works in; set \
+                 core.hooksPath to a folder of its own",
+                real.display()
+            )));
+        }
+        if !found.iter().any(|known| known.path == real) {
+            found.push(GitNamed {
+                path: real,
+                folder,
+                root: root.to_path_buf(),
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// `path` without `.` and with `..` taken by name, as far as it can be.
+fn plain(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
 }
 
 /// The shared git directory of a linked worktree and the worktree's own folder in it, so that

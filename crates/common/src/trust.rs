@@ -8,6 +8,8 @@
 //!   revokes the grant until the user looks again.
 //! * [`read`] returns the bytes it verified, so the caller parses exactly what was trusted (no
 //!   check-then-read race).
+//! * A program of the project that Lumen starts by itself (a language server in `node_modules/.bin`)
+//!   is gated the same way, by its path and the contents of its package: [`pending_tool`].
 //! * Grants live in `<data dir>/workspace-trust.json`, mode 0600, rewritten atomically under a lock.
 
 use serde_json::{Map, Value};
@@ -162,6 +164,78 @@ pub fn revoke(data_dir: &Path, workspace: &Path, kind: Kind) -> Result<(), Strin
     update(data_dir, |store| {
         store.remove(&key(kind, &workspace));
     })
+}
+
+/// A program of the project that Lumen starts by itself, waiting for the user's decision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingTool {
+    /// The program as it was found, below the workspace.
+    pub program: PathBuf,
+    /// What a grant would bind to.
+    pub fingerprint: String,
+    /// A grant existed for other contents.
+    pub changed: bool,
+}
+
+/// Whether `program` lies in `workspace`, by its name or by where a link leads.
+#[must_use]
+pub fn lies_in(program: &Path, workspace: &Path) -> bool {
+    let real = crate::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    let target = crate::paths::canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
+    // The folder it is in, resolved: the entry itself may be a link out of the project.
+    let place = program
+        .parent()
+        .and_then(|folder| crate::paths::canonicalize(folder).ok())
+        .unwrap_or_default();
+    program.is_relative()
+        || program.starts_with(workspace)
+        || [target, place].iter().any(|path| path.starts_with(&real))
+}
+
+/// Whether Lumen may start `program` for `workspace` by itself: `None` when it may, because it is
+/// not the project's own (`node_modules/.bin`, `.venv`, `target`) or is as the user trusted it.
+///
+/// # Errors
+/// The program cannot be read.
+pub fn pending_tool(
+    data_dir: &Path,
+    workspace: &Path,
+    program: &Path,
+) -> Result<Option<PendingTool>, String> {
+    if !lies_in(program, workspace) {
+        return Ok(None);
+    }
+    let fingerprint = crate::tool_print::fingerprint(program)?;
+    let store = load(data_dir);
+    let granted = store.get(&tool_key(program)).and_then(Value::as_str);
+    if granted == Some(fingerprint.as_str()) {
+        return Ok(None);
+    }
+    Ok(Some(PendingTool {
+        program: program.to_path_buf(),
+        fingerprint,
+        changed: granted.is_some(),
+    }))
+}
+
+/// Trust exactly the program `pending` showed the user. Refused when it changed since.
+///
+/// # Errors
+/// It changed, or the grant cannot be stored.
+pub fn grant_tool(data_dir: &Path, pending: &PendingTool) -> Result<(), String> {
+    if crate::tool_print::fingerprint(&pending.program)? != pending.fingerprint {
+        return Err("the file changed while you were deciding; review it again".to_string());
+    }
+    update(data_dir, |store| {
+        store.insert(
+            tool_key(&pending.program),
+            Value::String(pending.fingerprint.clone()),
+        );
+    })
+}
+
+fn tool_key(program: &Path) -> String {
+    format!("tool:{}", program.display())
 }
 
 fn update(data_dir: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), String> {
