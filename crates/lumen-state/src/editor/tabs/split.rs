@@ -34,7 +34,7 @@ pub(crate) struct SplitRecord {
 #[derive(Clone, Copy, Debug)]
 pub struct SplitView<'a> {
     pub path: &'a str,
-    pub lines: &'a [String],
+    pub lines: &'a lumen_core::textlines::TextLines,
     pub scroll: f32,
     pub focused: bool,
     /// Caret (line, column) when the pane shows the buffer being edited.
@@ -160,7 +160,7 @@ impl State {
     /// same file.
     pub fn split_editor_view(&self) -> Option<SplitView<'_>> {
         let split = self.code.tools.tabs.split.as_ref()?;
-        let lines: &[String] = match self.preview.viewer.as_ref() {
+        let lines: &lumen_core::textlines::TextLines = match self.preview.viewer.as_ref() {
             Some(viewer) if viewer.path == split.viewer.path => &viewer.lines,
             _ => &split.viewer.lines,
         };

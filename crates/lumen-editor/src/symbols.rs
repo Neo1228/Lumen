@@ -3,6 +3,8 @@
 //! scanner is the fallback and needs no server, reading the same language names the syntax
 //! highlighter uses.
 
+use lumen_core::textlines::LineSource;
+
 /// What a symbol in the outline is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SymbolKind {
@@ -531,9 +533,9 @@ fn assemble<'a>(fam: Family, lines: impl Iterator<Item = &'a LineSymbol>) -> Vec
 }
 
 /// Scan `lines` for outline symbols of `lang` (extension or language name).
-pub fn scan_symbols(lang: &str, lines: &[String]) -> Vec<OutlineSymbol> {
+pub fn scan_symbols<L: LineSource + ?Sized>(lang: &str, lines: &L) -> Vec<OutlineSymbol> {
     let fam = family(lang);
-    let parsed: Vec<LineSymbol> = lines.iter().map(|line| parse_line(line, fam)).collect();
+    let parsed: Vec<LineSymbol> = lines.all().map(|line| parse_line(line, fam)).collect();
     assemble(fam, parsed.iter())
 }
 
@@ -549,7 +551,7 @@ pub struct SymbolScanner {
 
 impl SymbolScanner {
     /// The same symbols as [`scan_symbols`].
-    pub fn scan(&mut self, lang: &str, lines: &[String]) -> Vec<OutlineSymbol> {
+    pub fn scan<L: LineSource + ?Sized>(&mut self, lang: &str, lines: &L) -> Vec<OutlineSymbol> {
         if self.lang != lang {
             lang.clone_into(&mut self.lang);
             self.lines.clear();
@@ -558,28 +560,28 @@ impl SymbolScanner {
         let prefix = self
             .lines
             .iter()
-            .zip(lines)
+            .zip(lines.all())
             .take_while(|((old, _), new)| old == *new)
             .count();
-        let limit = self.lines.len().min(lines.len()) - prefix;
+        let limit = self.lines.len().min(lines.count()) - prefix;
         let suffix = self.lines[prefix..]
             .iter()
             .rev()
-            .zip(lines[prefix..].iter().rev())
+            .zip(lines.span(prefix..lines.count()).rev())
             .take(limit)
             .take_while(|((old, _), new)| old == *new)
             .count();
         let old_end = self.lines.len() - suffix;
-        let new_end = lines.len() - suffix;
+        let new_end = lines.count() - suffix;
         #[cfg(test)]
         {
             self.parsed = new_end - prefix;
         }
         self.lines.splice(
             prefix..old_end,
-            lines[prefix..new_end]
-                .iter()
-                .map(|line| (line.clone(), parse_line(line, fam))),
+            lines
+                .span(prefix..new_end)
+                .map(|line| (line.to_owned(), parse_line(line, fam))),
         );
         assemble(fam, self.lines.iter().map(|(_, parsed)| parsed))
     }

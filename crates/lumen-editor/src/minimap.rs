@@ -1,6 +1,7 @@
 //! Minimap model: a document compressed into horizontal bars, one per group of lines, and the
 //! viewport window drawn over them. Pure data so the geometry is testable without a view.
 
+use lumen_core::textlines::LineSource;
 /// Columns a bar of full width stands for.
 const FULL_WIDTH_COLUMNS: usize = 100;
 
@@ -37,16 +38,18 @@ fn is_comment(trimmed: &str) -> bool {
 
 /// Compress `lines` into at most `max_bars` bars. Blank groups produce no bar.
 #[must_use]
-pub fn bars<S: AsRef<str>>(lines: &[S], max_bars: usize) -> Vec<MinimapBar> {
+pub fn bars<L: LineSource + ?Sized>(lines: &L, max_bars: usize) -> Vec<MinimapBar> {
     let max_bars = max_bars.max(1);
-    let group = lines.len().div_ceil(max_bars).max(1);
-    let mut out = Vec::with_capacity(lines.len().div_ceil(group));
-    for (index, chunk) in lines.chunks(group).enumerate() {
+    let total = lines.count();
+    let group = total.div_ceil(max_bars).max(1);
+    let mut out = Vec::with_capacity(total.div_ceil(group));
+    for (index, first) in (0..total).step_by(group).enumerate() {
+        let chunk = lines.span(first..first + group);
+        let chunk_len = chunk.len();
         let mut longest = 0usize;
         let mut indent = usize::MAX;
         let mut code = false;
-        for line in chunk {
-            let text = line.as_ref();
+        for text in chunk {
             let trimmed = text.trim_start();
             if trimmed.is_empty() {
                 continue;
@@ -63,7 +66,7 @@ pub fn bars<S: AsRef<str>>(lines: &[S], max_bars: usize) -> Vec<MinimapBar> {
         let start = indent.min(end.saturating_sub(1));
         out.push(MinimapBar {
             line: index * group,
-            span: chunk.len(),
+            span: chunk_len,
             offset: start as f32 / FULL_WIDTH_COLUMNS as f32,
             length: ((end - start).max(1)) as f32 / FULL_WIDTH_COLUMNS as f32,
             kind: if code {

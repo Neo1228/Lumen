@@ -275,6 +275,17 @@ impl History {
         *self = Self::default();
     }
 
+    /// Bytes of removed and inserted text the history holds.
+    #[must_use]
+    pub fn held_bytes(&self) -> usize {
+        self.done
+            .iter()
+            .chain(&self.undone)
+            .chain(&self.group)
+            .map(Transaction::bytes)
+            .sum()
+    }
+
     /// End the current typing run: the next edit is its own step.
     pub fn break_run(&mut self) {
         self.open = false;

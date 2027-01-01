@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use lumen_core::textlines::{MAX_LINES, TextLines};
 use lumen_editor::metrics::EditorMetrics;
 
 use super::Request;
@@ -33,17 +34,17 @@ pub(crate) fn is_svg(path: &str) -> bool {
     has_extension(path, "svg")
 }
 
-/// What one line takes: its text, in pieces of 16 bytes, and its place in the list.
+/// What one line takes: its text, its break and its offset.
 fn line_bytes(line: &str) -> usize {
-    line.len().next_multiple_of(16) + size_of::<String>()
+    line.len() + 1 + size_of::<u32>()
 }
 
-fn text_bytes(lines: &[String]) -> usize {
-    lines.iter().map(|line| line_bytes(line)).sum()
+fn text_bytes(lines: &TextLines) -> usize {
+    lines.held_bytes()
 }
 
 /// The lines of an SVG file that fit in `most` bytes, and whether some did not.
-pub(crate) fn lines_within(text: &str, most: usize) -> (Vec<String>, bool) {
+pub(crate) fn lines_within(text: &str, most: usize) -> (TextLines, bool) {
     let mut left = most;
     let fits = text
         .lines()
@@ -53,10 +54,10 @@ pub(crate) fn lines_within(text: &str, most: usize) -> (Vec<String>, bool) {
             rest.is_some()
         })
         .count();
-    // Of the right size from the start: a list that grows takes twice as much for a moment.
-    let mut lines = Vec::with_capacity(fits);
-    lines.extend(text.lines().take(fits).map(str::to_owned));
-    (lines, text.lines().nth(fits).is_some())
+    let end: usize = text.split_inclusive('\n').take(fits).map(str::len).sum();
+    let lines = TextLines::from_text(text[..end].to_owned(), MAX_LINES);
+    let cut = end < text.len() || lines.is_cut();
+    (lines, cut)
 }
 
 impl State {
@@ -126,7 +127,7 @@ impl State {
             return;
         }
         if read.lines.is_empty() {
-            read.lines.push(String::new());
+            read.lines = [""].into_iter().collect();
         }
         if let Some(error) = read.error.take() {
             self.status = crate::status::StatusMessage::from(error);
@@ -171,14 +172,11 @@ mod tests {
 
     #[test]
     fn the_text_of_an_svg_ends_at_its_limit() {
-        // Each empty line takes 24 bytes, one with text 16 more.
-        let (lines, cut) = lines_within("\n\nabc\n\n", 24 * 3 + 16);
-        assert_eq!(
-            (lines.as_slice(), cut),
-            (["", "", "abc"].map(String::from).as_slice(), true)
-        );
+        // An empty line takes 5 bytes, one with text its length more.
+        let (lines, cut) = lines_within("\n\nabc\n\n", 5 * 3 + 3);
+        assert_eq!((lines, cut), (vec!["", "", "abc"].into(), true));
         let (lines, cut) = lines_within("a\nb", 80);
-        assert_eq!((lines.len(), cut, text_bytes(&lines)), (2, false, 80));
+        assert_eq!((lines.len(), cut, text_bytes(&lines)), (2, false, 11));
     }
 
     /// What `docs/architecture/security.md` says adds up.

@@ -166,6 +166,14 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
     if state.viewer_media_active() && !state.inspector().edit_mode {
         return super::viewer_media::viewer_media_body(state, width, body_h);
     }
+    // The picture of an SVG is drawn outside the app, so it stays for a large one.
+    if lower_path.ends_with(".svg")
+        && !viewer.is_binary
+        && !state.inspector().edit_mode
+        && let Some(body) = svg_viewer_body(state, &viewer.path, width, body_h)
+    {
+        return body;
+    }
     // A rendered preview lays out the whole file: off for a large one.
     if state.large_file() {
         return if state.inspector().edit_mode && state.inspector().editor.is_some() {
@@ -173,13 +181,6 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
         } else {
             viewer_code_body(state, width, body_h)
         };
-    }
-    if lower_path.ends_with(".svg")
-        && !viewer.is_binary
-        && !state.inspector().edit_mode
-        && let Some(body) = svg_viewer_body(state, &viewer.path, width, body_h)
-    {
-        return body;
     }
     if state.inspector().viewer_preview
         && let Some((_, book)) = state.open_notebook()
@@ -215,7 +216,12 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
 }
 
 /// Markdown split preview: source rows on the left, rendered page on the right.
-fn viewer_split_preview_body(state: &State, lines: &[String], width: f32, body_h: f32) -> El {
+fn viewer_split_preview_body(
+    state: &State,
+    lines: &lumen_core::textlines::TextLines,
+    width: f32,
+    body_h: f32,
+) -> El {
     let left_w = ((width - 1.0) * 0.5).floor().max(120.0);
     let right_w = (width - left_w - 1.0).max(120.0);
     row()

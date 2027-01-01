@@ -3,6 +3,7 @@
 //! state's regular viewer/editor fields; inactive buffers rest here with their text, undo
 //! history, scroll and folds.
 
+mod budget;
 mod buffers;
 mod drag;
 mod model;
@@ -13,6 +14,8 @@ use self::model::{ClosedTab, PendingRestore, file_title, parse_tab_key};
 pub(crate) use self::model::{EditorTabs, OpenBufferRecord, StashedBuffer};
 pub use self::split::SplitView;
 pub(crate) use self::split::{SplitPane, SplitRecord};
+#[cfg(all(test, unix))]
+pub(crate) use budget::TAB_TEXT_LIMIT;
 
 use std::collections::HashMap;
 
@@ -167,9 +170,7 @@ impl State {
                     self.code.editor.as_ref().is_some_and(|editor| editor.dirty)
                         || self.code.edit_mode
                 } else {
-                    slot.payload
-                        .as_ref()
-                        .is_some_and(|payload| payload.edit_mode && payload.editor.is_some())
+                    slot.payload.as_ref().is_some_and(StashedBuffer::editing)
                 };
                 (!dirty).then_some(index)
             })

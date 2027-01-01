@@ -218,7 +218,7 @@ impl State {
             path: path.clone(),
             is_binary: false,
             size,
-            lines: std::sync::Arc::new(lines),
+            lines: std::sync::Arc::new(lines.into()),
             image_png: None,
             encoding: None,
             eol: None,

@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use lumen_core::textlines::{LineSource, MAX_LINES, TextLines};
+
 use lumen_core::textfield::code;
 
 use crate::code_scan::{Carry, Syntax};
@@ -159,16 +161,21 @@ impl WrapIndex {
         self.total = self.counts.iter().sum();
     }
 
-    pub fn apply(&mut self, lines: &[String], splice: LineSplice, max_chars: usize) {
+    pub fn apply<L: LineSource + ?Sized>(
+        &mut self,
+        lines: &L,
+        splice: LineSplice,
+        max_chars: usize,
+    ) {
         if self.max_chars != max_chars || self.counts.is_empty() {
-            self.rebuild(lines.iter().map(String::as_str), max_chars);
+            self.rebuild(lines.all(), max_chars);
             return;
         }
         let old_lines = splice.old_end - splice.head;
         let new_lines = splice.new_end - splice.head;
         let mut scratch = Vec::new();
-        let replacement: Vec<u32> = lines[splice.head..splice.new_end]
-            .iter()
+        let replacement: Vec<u32> = lines
+            .span(splice.head..splice.new_end)
             .map(|line| {
                 code::wrap_code_line_count_with(line, max_chars, &mut scratch).max(1) as u32
             })
@@ -265,16 +272,16 @@ impl ViewCache {
         self.spans = None;
     }
 
-    fn splice(&mut self, lines: &[String], splice: LineSplice) {
+    fn splice<L: LineSource + ?Sized>(&mut self, lines: &L, splice: LineSplice) {
         self.spans = None;
         self.carries.truncate(splice.head / CARRY_STRIDE + 1);
-        if self.widths.len() + splice.new_end != lines.len() + splice.old_end {
+        if self.widths.len() + splice.new_end != lines.count() + splice.old_end {
             self.widths.clear();
             return;
         }
-        let added: Vec<u32> = lines[splice.head..splice.new_end]
-            .iter()
-            .map(|line| shown_width(line))
+        let added: Vec<u32> = lines
+            .span(splice.head..splice.new_end)
+            .map(shown_width)
             .collect();
         self.lines_read += added.len();
         let longest = added.iter().copied().max().unwrap_or(0);
@@ -357,7 +364,13 @@ impl EditorMetrics {
 
     /// Follow one edit. The line starts and the wrap index each advance only from the exact
     /// revision before this one; anything else is dropped and rebuilt on next use.
-    pub fn apply_editor(&mut self, rev: u64, text: &str, lines: &[String], splice: LineSplice) {
+    pub fn apply_editor<L: LineSource + ?Sized>(
+        &mut self,
+        rev: u64,
+        text: &str,
+        lines: &L,
+        splice: LineSplice,
+    ) {
         let before = rev.wrapping_sub(1);
         if self.source == Source::Editor {
             if self.rev == before {
@@ -380,11 +393,11 @@ impl EditorMetrics {
     /// Make the wrap index describe `lines` at `max_chars`. `fingerprint` identifies the viewer's
     /// content; while editing, `editor_rev` is the buffer revision the lines mirror, which the
     /// per-keystroke updates keep current without a rescan. Returns whether it had to rebuild.
-    pub fn sync_viewer(
+    pub fn sync_viewer<L: LineSource + ?Sized>(
         &mut self,
         fingerprint: u64,
         editor_rev: Option<u64>,
-        lines: &[String],
+        lines: &L,
         max_chars: usize,
     ) -> bool {
         let fresh = self.max_chars == max_chars
@@ -398,8 +411,7 @@ impl EditorMetrics {
         }
         self.view.clear();
         self.max_chars = max_chars;
-        self.wrap
-            .rebuild(lines.iter().map(String::as_str), max_chars);
+        self.wrap.rebuild(lines.all(), max_chars);
         self.wrap_origin = Some(match editor_rev {
             Some(rev) => WrapOrigin::Editor(rev),
             None => WrapOrigin::Viewer(fingerprint),
@@ -408,21 +420,26 @@ impl EditorMetrics {
     }
 
     /// Characters of the longest of `lines`, counted once per revision.
-    pub fn widest_line(&mut self, lines: &[String]) -> usize {
+    pub fn widest_line<L: LineSource + ?Sized>(&mut self, lines: &L) -> usize {
         let view = &mut self.view;
-        if view.widths.len() != lines.len() {
-            view.widths = lines.iter().map(|line| shown_width(line)).collect();
+        if view.widths.len() != lines.count() {
+            view.widths = lines.all().map(shown_width).collect();
             view.widest = view.widths.iter().copied().max().unwrap_or(0);
-            view.lines_read += lines.len();
+            view.lines_read += lines.count();
         }
         view.widest as usize
     }
 
     /// The syntax state before line `line`: resumed from the nearest remembered
     /// one, so a frame reads less than a stride of lines off screen.
-    pub fn carry_before(&mut self, syntax: Syntax, lines: &[String], line: usize) -> Carry {
+    pub fn carry_before<L: LineSource + ?Sized>(
+        &mut self,
+        syntax: Syntax,
+        lines: &L,
+        line: usize,
+    ) -> Carry {
         let view = &mut self.view;
-        let line = line.min(lines.len());
+        let line = line.min(lines.count());
         let block = line / CARRY_STRIDE;
         if view.carries.is_empty() {
             view.carries.push(Carry::default());
@@ -430,15 +447,15 @@ impl EditorMetrics {
         while view.carries.len() <= block {
             let from = (view.carries.len() - 1) * CARRY_STRIDE;
             let mut carry = view.carries[view.carries.len() - 1];
-            for text in &lines[from..from + CARRY_STRIDE] {
+            for text in lines.span(from..from + CARRY_STRIDE) {
                 carry = syntax.advance(carry, text);
             }
             view.lines_read += CARRY_STRIDE;
             view.carries.push(carry);
         }
         view.lines_read += line - block * CARRY_STRIDE;
-        lines[block * CARRY_STRIDE..line]
-            .iter()
+        lines
+            .span(block * CARRY_STRIDE..line)
             .fold(view.carries[block], |carry, text| {
                 syntax.advance(carry, text)
             })
@@ -499,7 +516,7 @@ pub fn logical_lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
 /// Update `rows` to `text` and report the logical-line splice. The unchanged head and tail are
 /// matched against the text in place, without splitting it: a keystroke in a large file costs a
 /// comparison of its bytes and allocates only the changed lines.
-pub fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<LineSplice> {
+pub fn sync_plain_lines(rows: &mut TextLines, text: &str) -> Option<LineSplice> {
     let old_count = rows.len();
     // Where the next head line starts. A buffer without text still has one empty line.
     let mut start = 0usize;
@@ -511,7 +528,7 @@ pub fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<LineSplice
             start = end;
             head += 1;
         }
-    } else if rows.first().is_some_and(String::is_empty) {
+    } else if rows.first().is_some_and(str::is_empty) {
         head = 1;
     }
     let mut tail = 0usize;
@@ -520,7 +537,7 @@ pub fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<LineSplice
     while !text.is_empty() && tail < old_count - head && tail_start > start {
         let line = &text[..end];
         let body = line.strip_suffix('\r').unwrap_or(line);
-        let row = rows[old_count - 1 - tail].as_str();
+        let row = &rows[old_count - 1 - tail];
         // A line loses one final `\r`, so a row ending in one needs a second in the text.
         if body.len() == line.len() && row.ends_with('\r') {
             break;
@@ -535,12 +552,12 @@ pub fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<LineSplice
         tail_start = before.len();
         end = before.len().saturating_sub(1);
     }
-    let replacement: Vec<String> = if text.is_empty() {
-        (head == 0).then(String::new).into_iter().collect()
+    let replacement: Vec<&str> = if text.is_empty() {
+        (head == 0).then_some("").into_iter().collect()
     } else {
         text[start..tail_start]
             .split_terminator('\n')
-            .map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned())
+            .map(|line| line.strip_suffix('\r').unwrap_or(line))
             .collect()
     };
     let old_end = old_count - tail;
@@ -571,12 +588,11 @@ fn line_end(text: &str, start: usize, row: &str) -> Option<usize> {
 }
 
 /// Viewer rows of a buffer: its lines without line breaks, at least one.
-pub fn editor_plain_lines(text: &str) -> Vec<String> {
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    if lines.is_empty() {
-        lines.push(String::new());
+pub fn editor_plain_lines(text: &str) -> TextLines {
+    if text.is_empty() {
+        return [""].into_iter().collect();
     }
-    lines
+    TextLines::from_text(text.to_owned(), MAX_LINES)
 }
 
 #[cfg(test)]
@@ -614,7 +630,7 @@ mod tests {
                 _ => lines.push("tail".into()),
             }
             let new_text = text_of(&lines);
-            let mut rows: Vec<String> = logical_lines(&text).map(str::to_owned).collect();
+            let mut rows: TextLines = logical_lines(&text).map(str::to_owned).collect();
             let splice = sync_plain_lines(&mut rows, &new_text).expect("changed");
             index.apply(&new_text, splice);
             let mut want = LineIndex::default();
@@ -634,7 +650,7 @@ mod tests {
         let old_text = "alpha\nbeta";
         let mut index = LineIndex::default();
         index.rebuild(old_text);
-        let mut rows: Vec<String> = logical_lines(old_text).map(str::to_owned).collect();
+        let mut rows: TextLines = logical_lines(old_text).map(str::to_owned).collect();
         let new_text = "alpha\nbeta\ngamma";
         let splice = sync_plain_lines(&mut rows, new_text).expect("changed");
         index.apply(new_text, splice);
@@ -646,7 +662,7 @@ mod tests {
         // Empty buffer: the first new line starts at 0, the second after the newline.
         let mut index = LineIndex::default();
         index.rebuild("");
-        let mut rows: Vec<String> = logical_lines("").map(str::to_owned).collect();
+        let mut rows: TextLines = logical_lines("").map(str::to_owned).collect();
         let new_text = "\nnext";
         let splice = sync_plain_lines(&mut rows, new_text).expect("changed");
         index.apply(new_text, splice);
@@ -707,7 +723,7 @@ mod tests {
         ];
         for old in texts {
             for new in texts {
-                let mut rows: Vec<String> = logical_lines(old).map(str::to_owned).collect();
+                let mut rows: TextLines = logical_lines(old).map(str::to_owned).collect();
                 sync_plain_lines(&mut rows, new);
                 let want: Vec<String> = logical_lines(new).map(str::to_owned).collect();
                 assert_eq!(rows, want, "{old:?} -> {new:?}");
@@ -720,7 +736,7 @@ mod tests {
         for text in ["", "a", "a\n", "a\nb", "a\nb\n", "\n", "\n\n", "a\r\nb\r\n"] {
             let got: Vec<&str> = logical_lines(text).collect();
             let want = editor_plain_lines(text);
-            assert_eq!(got, want, "{text:?}");
+            assert_eq!(want, got, "{text:?}");
         }
     }
 

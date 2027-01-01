@@ -416,7 +416,7 @@ fn a_notebook_opens_as_a_rendered_preview_and_other_json_stays_source() {
     });
     assert!(state.preview.viewer_preview, "the notebook shows rendered");
     let lines = state.viewer_notebook_lines().expect("converted");
-    assert_eq!(lines.first().map(String::as_str), Some("# Hi"));
+    assert_eq!(lines.first(), Some("# Hi"));
     state.open_file("b.json");
     wait_for(&mut state, |s| {
         s.preview

@@ -143,7 +143,7 @@ pub(crate) struct OpenResult {
     pub(crate) path: String,
     pub(crate) is_binary: bool,
     pub(crate) size: u64,
-    pub(crate) lines: Vec<String>,
+    pub(crate) lines: lumen_core::textlines::TextLines,
     pub(crate) image_png: Option<Vec<u8>>,
     pub(crate) encoding: Option<&'static str>,
     pub(crate) eol: Option<&'static str>,

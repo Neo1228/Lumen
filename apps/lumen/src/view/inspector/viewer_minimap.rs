@@ -28,7 +28,11 @@ thread_local! {
     static CACHE: RefCell<Option<BarCache>> = const { RefCell::new(None) };
 }
 
-fn cached_bars(state: &State, lines: &[String], max_bars: usize) -> Rc<[MinimapBar]> {
+fn cached_bars(
+    state: &State,
+    lines: &lumen_core::textlines::TextLines,
+    max_bars: usize,
+) -> Rc<[MinimapBar]> {
     let identity = state.viewer_identity();
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -47,7 +51,7 @@ fn cached_bars(state: &State, lines: &[String], max_bars: usize) -> Rc<[MinimapB
 /// The map as an absolutely placed overlay at (`x`, `y`), `view_h` tall.
 pub(super) fn minimap_overlay(
     state: &State,
-    lines: &[String],
+    lines: &lumen_core::textlines::TextLines,
     (x, y): (f32, f32),
     view_h: f32,
     (first_row, visible_rows, total_rows): (usize, usize, usize),
