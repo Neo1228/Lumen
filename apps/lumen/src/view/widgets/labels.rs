@@ -5,7 +5,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{ICON_SM, RADIUS_XS};
 
-/// Quick Open footer keycap: an 18px pill in the muted tone with 10px medium text.
+/// Quick Open footer keycap: a pill in the muted tone with 11px medium text.
 pub(in crate::view) fn keycap(key: &str) -> El {
     keys::key_cap(key, keys::KeyStyle::pill())
 }
@@ -161,7 +161,7 @@ pub(in crate::view) fn badge_pill_sized(
     row_el.child(text_el)
 }
 
-/// Compact glyph badge: optional leading icon plus 10px medium text fitted to `max_w`, all centred
+/// Compact glyph badge: optional leading icon plus 11px medium text fitted to `max_w`, all centred
 /// with symmetric padding.
 #[allow(clippy::too_many_arguments, reason = "shared badge geometry")]
 pub(in crate::view) fn badge_pill_glyph(

@@ -535,7 +535,12 @@ fn header_row(
     let mut line = row()
         .size(Size::Fixed(w), Size::Fixed(height))
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-        .align(Align::End)
+        // Beside a button the two texts share a centre line; alone the heading sits on its group.
+        .align(if fix.is_some() {
+            Align::Center
+        } else {
+            Align::End
+        })
         .gap(SPACE_MD)
         .child(fixed_label_semibold(
             &fit_text(&text, FS_CAPTION, w - 24.0 - button_w, true),

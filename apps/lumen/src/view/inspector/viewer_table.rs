@@ -17,7 +17,7 @@ use lumen_i18n::Arg;
 const TABLE_ROW_H: f32 = CONTROL_COMPACT;
 /// Height of the toolbar above an editable grid.
 const TABLE_TOOL_H: f32 = CONTROL;
-/// Text box of a cell: 11.5px type on a 16px line, centred in the row.
+/// Text box of a cell: 12px type on a 16px line, centred in the row.
 const TABLE_CELL_H: f32 = LINE_H_SMALL;
 
 /// One toolbar button of the editable table.

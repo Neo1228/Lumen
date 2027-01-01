@@ -257,12 +257,33 @@ pub(super) fn mono_width_family(text: &str, size: f32, family: Option<&str>) -> 
 /// [`wrap_to_width`] for help and dialog text: no line is longer than reading allows, however wide
 /// the page is.
 pub(super) fn wrap_help(text: &str, size: f32, width: f32) -> Vec<String> {
-    wrap_to_width(
+    wrap_settled(
         text,
         size,
         width.min(crate::view::theme::help_measure(size)),
-        false,
     )
+}
+
+/// Regular-weight text in lines of at most `measure`, without a single word on the last line when
+/// a slightly narrower column avoids it.
+pub(super) fn wrap_settled(text: &str, size: f32, measure: f32) -> Vec<String> {
+    let lines = wrap_to_width(text, size, measure, false);
+    // A last line of one word reads as a mistake: a slightly narrower column carries a second word
+    // down to it, as long as the text needs no further line.
+    let lonely = |lines: &[String]| {
+        lines.len() > 1
+            && lines
+                .last()
+                .is_some_and(|last| last.split_whitespace().count() == 1)
+    };
+    if !lonely(&lines) {
+        return lines;
+    }
+    [0.95, 0.9, 0.85, 0.8]
+        .into_iter()
+        .map(|share| wrap_to_width(text, size, measure * share, false))
+        .find(|narrower| narrower.len() == lines.len() && !lonely(narrower))
+        .unwrap_or(lines)
 }
 
 pub(super) fn wrap_to_width(text: &str, size: f32, width: f32, bold: bool) -> Vec<String> {

@@ -24,7 +24,7 @@ const SEPARATOR_H: f32 = 2.0 * SPACE_XS + 1.0;
 fn item_h() -> f32 {
     CONTROL_COMPACT
 }
-/// Confirmation modal metrics: 20px padding, 15px title, 13px description, 32px buttons.
+/// Confirmation modal metrics: 24px padding, 18px title, 13px description, 32px buttons.
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_GAP, DIALOG_PAD, DialogButton};
 const DIALOG_TITLE_FS: f32 = FS_TITLE;
 const DIALOG_TITLE_LH: f32 = LINE_H_TITLE;
@@ -404,7 +404,7 @@ fn scm_confirm_copy(confirm: &ScmConfirm) -> (String, String, String) {
     }
 }
 
-/// The centred full-window confirmation modal (420px wide, 20px padding, 10px corners): the
+/// The centred full-window confirmation modal (420px wide, 24px padding, 12px corners): the
 /// discard/depth confirmations replace the panel card with a modal dialog over a full-window scrim.
 pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     // A stopped action is asked about over everything else.

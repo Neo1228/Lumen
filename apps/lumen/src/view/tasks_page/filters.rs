@@ -235,7 +235,7 @@ pub(super) fn query_box(state: &State, key: &str, width: f32) -> El {
     field
 }
 
-/// One chip of the Filters popover: 12px medium label with 10px sides and a border.
+/// One chip of the Filters popover: 12px medium label with 8px sides and a border.
 pub(super) fn filter_chip(
     state: &State,
     key: String,

@@ -18,7 +18,7 @@ use crate::view::widgets::feedback::error_box;
 use crate::view::widgets::{dialog_surface, elevate, modal_overlay, scrim};
 
 pub(in crate::view) use crate::view::widgets::controls::{DIALOG_GAP as GAP, DIALOG_PAD as PAD};
-/// Height of a field block: 16px label, 2px gap, 30px input.
+/// Height of a field block: 16px label, gap, 32px input.
 pub(in crate::view) const FIELD_BLOCK_H: f32 = 48.0;
 /// Button height.
 pub(in crate::view) const BUTTON_H: f32 = CONTROL_LARGE;
@@ -79,7 +79,7 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
     (block.size(Size::Fixed(inner), Size::Fixed(height)), height)
 }
 
-/// A labelled single-line input: 11px muted label above a 30px bordered field.
+/// A labelled single-line input: 11px muted label above a 32px bordered field.
 #[allow(
     clippy::too_many_arguments,
     reason = "key, label, value, hint and the width"

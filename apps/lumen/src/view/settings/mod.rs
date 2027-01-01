@@ -254,7 +254,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
             .label(title.clone())
             .size(Size::Grow(1.0), Size::Fixed(PAGE_TITLE_H_PX))
             .align(Align::Center)
-            // 24px semibold on a 30px line, then 24px to the first group.
+            // 24px semibold on a 32px line, then 24px to the first group.
             .child(fixed_label_semibold(
                 &title,
                 FS_DISPLAY,

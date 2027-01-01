@@ -115,7 +115,7 @@ pub(super) fn approval_card_full(
 }
 
 /// Compact approval (a tool call's prompt): one-line title, the request in mono on a code surface,
-/// what is known about it and the reply footer. 10px sides, 6px above and between parts; the footer runs edge to edge.
+/// what is known about it and the reply footer. 12px sides, 6px above and between parts; the footer runs edge to edge.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn approval_card_compact(
     card: El,

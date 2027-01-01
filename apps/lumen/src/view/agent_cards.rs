@@ -76,7 +76,7 @@ fn card_width(chat_w: f32) -> f32 {
 
 /// Tallest plan body before it is cut.
 const PLAN_BODY_MAX_H: f32 = 288.0;
-/// Content sits 17px from the card's sides: 16px padding and the 1px border.
+/// Distance of the content from the card's sides.
 const PLAN_SIDE: f32 = SPACE_XL + HAIRLINE;
 
 /// The plan rendered as the chat's Markdown at 14px, cut at the body's 288px with a trailing "more
@@ -224,7 +224,7 @@ fn q_lines(
 }
 
 /// Preview box under a picked option: indented 44px to the label, 12px from the right edge, at most
-/// 224px tall, padded 10px by 8px, 12px mono on a 16px line. Returns the wrapped lines and the box
+/// 224px tall, padded 12px by 8px, 12px mono on a 16px line. Returns the wrapped lines and the box
 /// height (0 without a preview).
 fn q_preview_lines(
     question: &AgentQuestion,
@@ -353,7 +353,7 @@ fn split_recommended(label: &str) -> (&str, bool) {
     }
 }
 
-/// One numbered option row: a 22px badge (a check once picked), the label with an optional
+/// One numbered option row: a 20px badge (a check once picked), the label with an optional
 /// Recommended pill, the description and, while a preview option is picked, its preview box. Picked
 /// rows fill with `accent` and a 1.5px inset ring.
 fn option_row(

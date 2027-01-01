@@ -306,7 +306,7 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
         )
 }
 
-/// `Enter Open  Esc Close  ↑↓ Move  Tab Filter` in 10px, inset 25px.
+/// `Enter Open  Esc Close  ↑↓ Move  Tab Filter` in 11px, inset with the rows.
 pub(super) fn jump_footer() -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - 1.0))

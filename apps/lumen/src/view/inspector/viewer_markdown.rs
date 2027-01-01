@@ -27,9 +27,8 @@ const MEASURE_EM: f32 = 60.0;
 /// Page padding: 32px at the sides, 24px above and below.
 const PAD_X: f32 = SPACE_4XL;
 const PAD_Y: f32 = SPACE_3XL;
-/// Front-matter card: 12px by 8px padding, 1px border, 10px label (line height 1.7), then the raw
-/// text in a box (1em margin, 14px by 18px padding, line height 1.55, a 6% white wash in dark,
-/// `#f6f8fa` in light) capped at 192px, with 16px below the card.
+/// Front-matter card: a label, then the raw text in a box (a faint wash) capped at 192px,
+/// with 16px below the card.
 const FRONT_PAD_X: f32 = SPACE_LG;
 const FRONT_PAD_Y: f32 = SPACE_MD;
 const FRONT_LABEL_H: f32 = CONTROL_COMPACT;

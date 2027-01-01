@@ -46,7 +46,7 @@ pub(in crate::view) fn section_header(title: &str, right: &str) -> El {
         )
 }
 
-/// Reasoning / tool-run header: 6px gaps, 14px faint glyph, a 13px faint label on a 21px line (a
+/// Reasoning / tool-run header: 6px gaps, 14px faint glyph, a 13px faint label on a 20px line (a
 /// 25px row) that turns to the foreground on hover. Only the reasoning row carries a trailing 14px
 /// chevron: hidden until hover, always shown and rotated 90deg while open.
 pub(in crate::view) const META_TOGGLE_H: f32 = CONTROL_COMPACT;

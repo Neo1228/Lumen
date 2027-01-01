@@ -29,7 +29,7 @@ use lumen_i18n::Arg;
 
 const SETUP_W: f32 = 1080.0;
 const SETUP_H: f32 = 780.0;
-/// An 18px/24px title, 4px and a 14px/20px description, 16px above and below.
+/// A title, its description and the padding above and below.
 const HEAD_H: f32 = 80.0;
 const PAD_X: f32 = SPACE_3XL;
 const NAV_W: f32 = 256.0;

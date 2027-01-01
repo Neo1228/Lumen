@@ -85,9 +85,9 @@ pub(in crate::view) struct InChat {
     pub(in crate::view) plain_start: usize,
 }
 
-/// File preview metrics: 1.7 line height and 0.75em block margins for reading a document, instead
+/// File preview metrics: 1.6 line height and 0.75em block margins for reading a document, instead
 /// of the chat transcript's compact 1.5 / 10 px.
-pub(super) const DOC_LINE_HEIGHT_RATIO: f32 = 1.7;
+pub(super) const DOC_LINE_HEIGHT_RATIO: f32 = 1.6;
 pub(super) const DOC_BLOCK_MARGIN_EM: f32 = 0.75;
 pub(super) const DOC_HEADING_MARGIN_TOP_EM: f32 = 1.5;
 pub(super) const DOC_HEADING_MARGIN_BOTTOM_EM: f32 = 0.5;

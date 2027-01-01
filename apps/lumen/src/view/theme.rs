@@ -331,11 +331,11 @@ pub(super) const SCRIM_ALPHA: u8 = Material::ModalScrim.alpha();
 pub(super) const SHEET_SCRIM_ALPHA: u8 = Material::SheetScrim.alpha();
 pub(super) const MENU_SCRIM_ALPHA: u8 = Material::MenuScrim.alpha();
 
-/// Tab strip: an 88px pill that may shrink to 44px, 220px content cap, 6px gap, 26px controls.
+/// Tab strip: an 88px pill that may shrink to 44px, 220px content cap, 6px gap, 24px controls.
 pub(super) const TAB_MIN_W_PX: f32 = 88.0;
 pub(super) const TAB_MAX_W_PX: f32 = 220.0;
 pub(super) const TAB_GAP_PX: f32 = 6.0;
-pub(super) const TAB_ACTION_W_PX: f32 = 26.0;
+pub(super) const TAB_ACTION_W_PX: f32 = CONTROL_COMPACT;
 
 /// `Edges` from `(left, top, right, bottom)`.
 pub(super) const fn edges(left: f32, top: f32, right: f32, bottom: f32) -> Edges {

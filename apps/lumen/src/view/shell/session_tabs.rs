@@ -149,7 +149,7 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color, orig
         .into_iter()
         .map(f32::floor)
         .collect();
-    // Tab headers: 35px of content plus a 1px bottom border; the 26px pill spans y=5..31 (centre 18).
+    // Tab headers: 35px of content plus a 1px bottom border; the 24px pill is centred.
     let mut strip = row()
         .key("tabs.primary")
         .role("tablist")
@@ -186,7 +186,7 @@ fn primary_tab_overflow(state: &State, hidden: usize) -> El {
     )
     .build(
         row()
-            .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(CONTROL_INNER))
+            .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .then_if(hovered, |el| el.fill(t().hover))
             .center()

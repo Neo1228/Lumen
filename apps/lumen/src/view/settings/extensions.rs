@@ -408,7 +408,7 @@ fn plugin_rows(
     rows
 }
 
-/// An outline button made of `parts` (icons and a label) with 10px side padding and 6px gaps.
+/// An outline button made of `parts` (icons and a label) with 12px side padding and 6px gaps.
 fn icon_outline_button(
     state: &State,
     key: String,

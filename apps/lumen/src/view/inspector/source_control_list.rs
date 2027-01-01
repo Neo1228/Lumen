@@ -800,7 +800,13 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
     let sent_tag = tr("scm.sent_tag");
     let tag = if note.sent { sent_tag.as_str() } else { "" };
     let name = format!("{tag}{base} ·");
-    let name_w = (text_width(&name, FS_CAPTION, false) + 1.0).min((width * 0.5).round());
+    let natural_w = text_width(&name, FS_CAPTION, false) + 1.0;
+    let name_w = natural_w.min((width * 0.5).round());
+    let shown_name = if natural_w <= name_w {
+        name
+    } else {
+        fit_text(&name, FS_CAPTION, name_w, false)
+    };
     let budget = (width - 16.0 - chip_w - 8.0 - 36.0 - name_w - SPACE_XS).max(40.0);
     let body = if note.body.contains('\n') {
         Cow::Owned(note.body.replace('\n', " "))
@@ -840,7 +846,7 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
                     .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                     .gap(SPACE_XS)
                     .child(
-                        El::text(fit_text(&name, FS_CAPTION, name_w, false), FS_CAPTION, ink)
+                        El::text(shown_name, FS_CAPTION, ink)
                             .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(

@@ -165,7 +165,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> 
     bar
 }
 
-/// The 30px sidebar toggle shown while the sidebar is collapsed.
+/// The sidebar toggle shown while the sidebar is collapsed.
 fn sidebar_toggle(state: &State) -> El {
     row()
         .key("sidebar.toggle")

@@ -27,9 +27,9 @@ use crate::view::widgets::{
 use lumen_i18n::Arg;
 
 const ADD_W: f32 = 512.0;
-/// Card: a 20px title, 2px, a 20px description, 10px above and below, 1px borders.
+/// Card: a 20px title and a 20px description with padding above and below.
 const CARD_H: f32 = 64.0;
-/// Secondary row: a 20px title and a 16px description, 10px above and below, 1px borders.
+/// Secondary row: a 20px title and a 16px description with padding above and below.
 const ROW_H: f32 = 56.0;
 /// Gap between the start page's blocks.
 const START_GAP: f32 = SPACE_LG;

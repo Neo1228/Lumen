@@ -20,7 +20,7 @@ const FOOTER_PAD_X_PX: f32 = SPACE_LG;
 /// A footer chip: glyph, label, copy key and value (none for the machine), monospace label.
 type FooterChip = (AppIcon, String, Option<(&'static str, String)>, bool);
 
-/// The faint 22px line under the card: machine, workspace folder and branch (or detached commit).
+/// The faint line under the card: machine, workspace folder and branch (or detached commit).
 /// The folder and branch copy on press.
 pub(super) fn workspace_footer(state: &State, chat_w: f32) -> El {
     let folder = state

@@ -199,7 +199,7 @@ pub(super) fn time_label(text: &str, color: Color, medium: bool) -> El {
         .child(if medium { label.medium() } else { label })
 }
 
-/// Width of the "Needs you" pill: its text at 10px semibold and 6px either side.
+/// Width of the "Needs you" pill: its text at 11px semibold and 6px either side.
 pub(super) fn pill_width() -> f32 {
     text_width_px(&tr("shell.workspaces.needs_you"), FS_CAPTION, true) + 18.0
 }

@@ -242,7 +242,7 @@ fn landing_action(
     max_w: f32,
     press: fn(&mut State),
 ) -> (f32, El) {
-    // 24px of padding and an 18px icon slot around the label.
+    // Padding and an icon slot around the label.
     let label = fit_text(
         label,
         ButtonSize::Md32.font(),

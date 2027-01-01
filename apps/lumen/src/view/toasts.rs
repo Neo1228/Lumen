@@ -8,9 +8,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_PRESSED, ALPHA_STRONG, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_DISPLAY, FS_EMPHASIS,
-    ICON_LG, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS, edges, fg_text, green, muted,
-    over, red, yellow,
+    ALPHA_PRESSED, ALPHA_STRONG, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY,
+    FS_DISPLAY, FS_EMPHASIS, ICON_LG, ICON_SM, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_XS,
+    edges, fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
@@ -34,7 +34,7 @@ const ACTIONS_GAP: f32 = SPACE_LG;
 const ACTION_H: f32 = CONTROL_LARGE;
 const ACTION_RADIUS: f32 = RADIUS_MD;
 const ACTION_FONT: f32 = FS_EMPHASIS;
-const CLOSE_SIZE: f32 = FS_DISPLAY;
+const CLOSE_SIZE: f32 = CONTROL_COMPACT;
 /// Collapsed-stack step between the front card and each toast tucked behind it.
 const SLIVER_STEP: f32 = 8.0;
 /// Close button inset from the card's top and right border: centred on the title line.

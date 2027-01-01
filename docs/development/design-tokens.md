@@ -33,13 +33,15 @@ When the system asks for high contrast, a derived high-contrast set replaces the
 
 ## Scales
 
+Sizes come from `crates/ui/src/scale.rs`; `docs/design/scale.md` has the sources, the guard and its exceptions.
+
 | Scale | Values |
 | --- | --- |
-| Spacing (`SPACE_*`) | `2XS` 2, `XS` 4, `SM` 6, `MD` 8, `LG` 10, `XL` 12, `2XL` 16, `3XL` 20, `4XL` 24 |
-| Control height (`CONTROL_*`) | `XS` 20, `SM` 24, `MD` 28, `LG` 32, `XL` 36 |
-| List row | `ROW_H` 28 (compact 24), with a detail line 44 (38) |
-| Radius | `XS` 4, `SM` 6, `MD` 8, `LG` 10, `XL` 14, `2XL` 18, `PILL` 999 |
-| Font size | `3XS` 10, `TINY` 11, `CAPTION` 11.5, `SMALL` 12, `LABEL` 12.5, `BODY` 13, `MD` 14, `LG` 16, `XL` 18, `2XL` 22 |
+| Spacing (`SPACE_*`) | `2XS` 2, `XS` 4, `SM` 6, `MD` 8, `LG` 12, `XL` 16, `2XL` 20, `3XL` 24, `4XL` 32; `HAIRLINE` 1 |
+| Control height | `CONTROL_INNER` 20 (only inside a control), `CONTROL_COMPACT` 24, `CONTROL` 28, `CONTROL_LARGE` 32 |
+| List row | `ROW_H` 28 (24 and 32 where the list says so), with a detail line `ROW_DETAIL_H` 44 |
+| Radius | `XS` 4, `SM` 6, `MD` 8, `LG` 12, `PILL` 999 |
+| Font size | `CAPTION` 11, `SMALL` 12, `BODY` 13, `EMPHASIS` 14, `TITLE` 18, `DISPLAY` 24 |
 | Type role (`TextRole`) | `GroupTitle`, `Label`, `Caption` |
 | Elevation | `Card`, `Raised`, `Popover`, `Floating`, `Dialog` |
 | Material | scrims `ModalScrim`, `SheetScrim`, `MenuScrim`; opaque `Popover`, `Sheet` |

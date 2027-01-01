@@ -583,7 +583,7 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
 }
 
 /// The project chip at the row's right end: 11px semibold on the muted fill with a border, led by
-/// an 18px badge with the letter of the name.
+/// a badge with the letter of the name.
 fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     if project.is_empty() {
         return None;

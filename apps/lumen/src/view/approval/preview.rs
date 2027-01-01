@@ -269,7 +269,7 @@ pub(super) struct PreviewCard<'a> {
     pub(super) badge: Option<El>,
 }
 
-/// Width of the rows inside a preview card: the card border and its 9px padding on each side.
+/// Width of the rows inside a preview card: its padding on each side.
 pub(super) fn inner_width(chat_w: f32) -> f32 {
     (chat_w - 20.0).max(160.0)
 }

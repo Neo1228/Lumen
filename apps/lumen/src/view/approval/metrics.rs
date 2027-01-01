@@ -64,7 +64,7 @@ pub(super) fn foreign_height(state: &State) -> f32 {
 }
 
 /// Geometry of the approval card: a gutter of 8px above and [`below`] under a bordered card. Quiet
-/// (a tool call's prompt): 10px sides, 6px gaps, a 24px header, the request indented 20px on
+/// (a tool call's prompt): 12px sides, 6px gaps, a 24px header, the request indented 20px on
 /// a code surface in 13px mono, folded when long, then a 24px action row. Full (plans, sign-ins, terminal
 /// prompts): 16px sides, 12px above and below, 8px gaps, 20px title, 13px/20px prose, and 32px
 /// buttons.

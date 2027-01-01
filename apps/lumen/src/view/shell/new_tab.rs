@@ -201,8 +201,6 @@ fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El
     entry.build(state, move |s: &mut State| s.new_tab_click_row(&row_key))
 }
 
-const LINE_H_BODY_CONST: f32 = LINE_H_BODY;
-
 fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limit: f32) -> El {
     let rows = state.new_tab_submenu_rows(agent_id);
     let cursor = state.new_tab_submenu_cursor();
@@ -240,12 +238,7 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
             .align(Align::Center)
             .fill(row_fill(active || hovered))
             .on_press(move |s: &mut State| s.new_tab_click_sub(&key))
-            .child(fixed_label_medium(
-                &label,
-                FS_BODY,
-                fg_text(),
-                LINE_H_BODY_CONST,
-            ));
+            .child(fixed_label_medium(&label, FS_BODY, fg_text(), LINE_H_BODY));
         if !sub_row.detail.is_empty() {
             el = el.child(spacer()).child(fixed_label(
                 &sub_row.detail,
@@ -320,7 +313,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
     );
     panel = panel.child(crate::view::widgets::menu::menu_separator(1.0));
     panel = panel.child(row().size(Size::Grow(1.0), Size::Fixed(INPUT_TOP_GAP)));
-    // Filter field: 16px inset each side, 36px high, rounded 6, border and input wash.
+    // Filter field: 16px inset each side, 32px high, border and input wash.
     let input_w = PANEL_W - 2.0 * INPUT_INSET_X;
     let input_outer_top = top + PANEL_PAD + ICON_BTN_H + SEPARATOR_ABOVE + 1.0 + INPUT_TOP_GAP;
     let input_x = left + INPUT_INSET_X;
@@ -364,7 +357,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
             .child(input_el),
     );
     panel = panel.child(row().size(Size::Grow(1.0), Size::Fixed(8.0)));
-    // Rows: 4px side padding, 36px rows (26px muted header), 1px gap.
+    // Rows: 4px side padding, rows and a muted header without gaps.
     let mut list = col()
         .size(Size::Grow(1.0), Size::Fixed(row_total))
         .padding(edges(PANEL_PAD, 0.0, PANEL_PAD, 0.0))

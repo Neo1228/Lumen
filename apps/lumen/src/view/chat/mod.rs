@@ -241,7 +241,7 @@ fn transcript_column_scrolled(
                         ),
                         1.0,
                     )
-                    .radius(RADIUS_LG)
+                    .radius(RADIUS_PILL)
                     .gap(SPACE_XS)
                     .center()
                     .child(El::icon(icons::svg(AppIcon::ArrowDown), ICON_LG, t().text)),
@@ -488,7 +488,7 @@ fn message_items_inner(
                 },
                 span,
             );
-            // The trailing 22px spacer closes the message: the action row and the changed-files
+            // The trailing spacer closes the message: the action row and the changed-files
             // rollup go before it.
             let spacer_item = reply.pop();
             let mut items = Column::new(span);

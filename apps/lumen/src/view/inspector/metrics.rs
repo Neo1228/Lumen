@@ -13,12 +13,12 @@ pub(super) const HEADER_PAD_LEFT_PX: f32 = SPACE_MD;
 pub(super) const HEADER_PAD_RIGHT_PX: f32 = SPACE_LG;
 pub(super) const HEADER_GAP_PX: f32 = SPACE_SM;
 pub(super) const HEADER_ROW2_GAP_PX: f32 = SPACE_2XS;
-/// Title line: one step above `FS_SMALL`, on a 20px row and 18px line; directory line is 15px.
+/// Title line: one step above `FS_SMALL`, on a 20px line; directory line is 16px.
 pub(super) const TITLE_FS_PX: f32 = FS_BODY;
 pub(super) const TITLE_ROW_H_PX: f32 = CONTROL_INNER;
 pub(super) const TITLE_LINE_H_PX: f32 = LINE_H_BODY;
 pub(super) const SUBTITLE_LINE_H_PX: f32 = LINE_H_SMALL;
-/// Metadata chip beside the file name: text + 14px horizontal padding in an 18px pill.
+/// Metadata chip beside the file name: text + 14px horizontal padding in a 20px pill.
 pub(super) const CHIP_PAD_X_PX: f32 = SPACE_LG;
 pub(super) const CHIP_H_PX: f32 = LINE_H_SMALL;
 /// Padding around a 14px icon button glyph.

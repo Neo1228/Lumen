@@ -61,7 +61,7 @@ pub(super) fn quick_open_row(
     picker_dock_row(panel, chat_w.max(pane_w), height)
 }
 
-/// A 21px pill keycap: 10px medium text at 85% on a faint muted fill with a hairline border.
+/// A pill keycap: 11px medium text at 85% on a faint muted fill with a hairline border.
 pub(super) fn quick_keycap(key: &str) -> El {
     let border = t().border;
     let surface = t().surface_raised;
@@ -80,7 +80,7 @@ pub(super) fn quick_keycap(key: &str) -> El {
     )
 }
 
-/// `Enter Open  Esc Close  ↑↓ Move`: 10px pill keycaps, 11px captions.
+/// `Enter Open  Esc Close  ↑↓ Move`: pill keycaps, 11px captions.
 pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(QUICK_FOOTER_H))

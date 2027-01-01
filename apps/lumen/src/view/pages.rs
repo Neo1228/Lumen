@@ -162,7 +162,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         .radius(RADIUS_MD),
         |s: &mut State| s.close_open_page(),
     );
-    // Page header: 15px semibold title at the 24px gutter, actions at the far right, on the page
+    // Page header: 14px semibold title at the 24px gutter, actions at the far right, on the page
     // surface itself (no tinted band), 51px plus the hairline below.
     row()
         .key(format!("page.header.{}", kind.key()))

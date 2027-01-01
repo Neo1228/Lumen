@@ -42,7 +42,7 @@ fn row_h() -> f32 {
 const MENU_MIN_W: f32 = 208.0;
 const SUB_MIN_W: f32 = 176.0;
 
-/// Row glyph, 8px from the label, with 10px row padding.
+/// Row glyph, 8px from the label, with 12px row padding.
 const ICON_PX: f32 = ICON_LG;
 const ROW_GAP: f32 = SPACE_MD;
 const ROW_PAD_X: f32 = SPACE_MD;
@@ -318,7 +318,7 @@ fn shortcut_hint(state: &State, action: &MenuAction) -> String {
     state.shortcut_label(id)
 }
 
-/// One 26px menu row. Pressing an enabled row runs its action (which closes the menu).
+/// One 24px menu row. Pressing an enabled row runs its action (which closes the menu).
 fn entry_row(
     state: &State,
     entry: &MenuEntry,

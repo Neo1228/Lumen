@@ -1,7 +1,7 @@
 //! The Files tab of the pull/merge request page and the review threads shared with the
 //! Conversation tab. File diffs are the diff viewer's rows (`inspector::diff::embedded_rows`),
 //! built only for the part of the page in view. Sizes: 36px file header, 12px chevron, 14px
-//! viewed checkbox, 28px thread header, 18px comment meta line.
+//! viewed checkbox, 28px thread header, 16px comment meta line.
 
 use crate::view::theme::{
     CONTROL, CONTROL_LARGE, FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_SM, SPACE_LG, SPACE_MD,

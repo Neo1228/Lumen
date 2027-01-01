@@ -29,7 +29,6 @@ const TRIGGER_TEXT_CHROME_W: f32 = 12.0 + 12.0 + 14.0 + 8.0;
 /// Chrome around an option label: 8px sides, the 8px gap and the 14px check slot.
 const OPTION_TEXT_CHROME_W: f32 = 8.0 + 8.0 + 8.0 + 14.0;
 /// Font of the trigger and its choices.
-pub(in crate::view) const FS_TITLE: f32 = FS_EMPHASIS;
 /// Height of a select that filters a page: the height of the toolbar pills beside it.
 pub(in crate::view) const FILTER_TRIGGER_H: f32 = CONTROL_COMPACT;
 /// Height of one choice.
@@ -114,7 +113,7 @@ pub(in crate::view) fn button(
         selected_label,
         width,
         open,
-        (FS_TITLE, TRIGGER_H),
+        (FS_EMPHASIS, TRIGGER_H),
     )
 }
 
@@ -279,7 +278,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         .map(|entry| {
             lumen_framework::render::measure_text_weight(
                 &entry.label,
-                FS_TITLE,
+                FS_EMPHASIS,
                 false,
                 lumen_framework::FontWeight::Medium,
             )
@@ -333,7 +332,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         };
         let label = fit_text_weight(
             &entry.label,
-            FS_TITLE,
+            FS_EMPHASIS,
             (inner_w - OPTION_TEXT_CHROME_W).max(24.0),
             weight,
         );
@@ -361,7 +360,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
                     action(s);
                 })
                 .child(
-                    El::text(label, FS_TITLE, fg_text())
+                    El::text(label, FS_EMPHASIS, fg_text())
                         .weight(if entry.selected {
                             lumen_framework::FontWeight::Medium
                         } else {

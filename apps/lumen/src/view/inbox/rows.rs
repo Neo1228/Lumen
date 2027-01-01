@@ -20,9 +20,9 @@ use lumen_core::layout::{
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 
-/// Inbox row card: borderless, 10px corners, 6px padding; a 16px avatar slot and a column of title
+/// Inbox row card: borderless, 8px corners, 8px padding; a 16px avatar slot and a column of title
 /// (13px/20px, semibold unread, medium read, full colour either way) with the age at its end (12px
-/// medium at 60%), a two-line 13px preview at 80%, then an 11px muted context line, 2px apart.
+/// medium at 60%), a two-line 13px preview at 80%, then an 11px muted context line, without gaps.
 /// Hover paints the sidebar card wash; read toggle and Clear are the hover action pill that covers
 /// the age (4px from the top, 6px from the right, 20px ghost buttons in a bordered pill).
 pub(super) fn inbox_row(

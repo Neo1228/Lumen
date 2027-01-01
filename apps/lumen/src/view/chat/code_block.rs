@@ -288,7 +288,7 @@ pub(super) fn code_block_items(
         Some(owner) => wrap_key(owner.session, owner.message, seq),
         None => stable_key_from("code.wrap", shared.hash, lang, seq),
     };
-    // A fenced language gets a 30px header with a 12px faint sans label and 24px icon actions, then
+    // A fenced language gets a 28px header with a 12px faint sans label and 24px icon actions, then
     // the code with 14px sides, 2px above and 12px below on 16px rows. No language: no header, 12px
     // insets, room at the right for the actions, which float 6px from the top right corner. The
     // code padding scrolls with its content. Borders paint without taking layout space, so the 1px

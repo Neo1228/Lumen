@@ -25,7 +25,7 @@ fn tile_colors() -> (Color, Color) {
 }
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 
-/// Height of a link row: a 20px title, 2px and a 17px subtitle, 9px above and below.
+/// Height of a link row: a 20px title and a 16px subtitle, 8px above and below.
 const LINK_ROW_H: f32 = 56.0;
 const TILE: f32 = 32.0;
 /// How the subtitle is drawn.

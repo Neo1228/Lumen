@@ -76,7 +76,7 @@ pub(super) const CODE_ACTION_INSET_PX: f32 = SPACE_SM;
 pub(super) const CODE_ACTION_ICON_PX: f32 = ICON_LG;
 /// Overflow test slack (px).
 pub(super) const CODE_OVERFLOW_EPS_PX: f32 = 0.5;
-/// Header row of a code block: 30px high, 12px sides, 8px gap.
+/// Header row of a code block: 28px high, 12px sides, 8px gap.
 pub(super) const CODE_HEADER_PAD_X_PX: f32 = SPACE_LG;
 pub(super) const CODE_HEADER_GAP_PX: f32 = SPACE_MD;
 /// Monospace advance as a fraction of the code font size (calibrated against Menlo 12px).

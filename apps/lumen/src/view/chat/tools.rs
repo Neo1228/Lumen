@@ -251,7 +251,7 @@ pub(in crate::view) fn tool_row_target(
     lumen_core::visible::reveal(detail).into_owned()
 }
 
-/// Tool activity line, at least 26px high with 6px gaps: a 14px category glyph, the faint verb,
+/// Tool activity line, at least 24px high with 6px gaps: a 14px category glyph, the faint verb,
 /// then the target in the chat foreground. A command row shows the command alone (its verb is
 /// screen-reader text); a failed call tints the glyph with the destructive colour at 70%. Shell
 /// commands carry their exit code at the end.

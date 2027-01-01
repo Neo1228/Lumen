@@ -1,6 +1,6 @@
 //! The change scope row above the Changes list and its menu: all changes, uncommitted work, the
-//! last commit, one commit or a range of commits. A 34px row with 12px side padding, the scope word
-//! in 12px medium, the file count in 10px muted; the menu lists two-line items (title, 10px detail)
+//! last commit, one commit or a range of commits. A 32px row with 12px side padding, the scope word
+//! in 12px medium, the file count in 11px muted; the menu lists two-line items (title, 11px detail)
 //! and the commits of the branch.
 
 use super::fit_path::text_width;
@@ -160,10 +160,10 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
             row()
                 .checked(open)
                 .size(
-                    Size::Fixed(shown_w + 4.0 + 12.0 + 2.0),
+                    Size::Fixed(shown_w + 2.0 * SPACE_XS + ICON_SM + SPACE_2XS),
                     Size::Fixed(CONTROL_COMPACT),
                 )
-                .padding(edges(SPACE_2XS, 0.0, SPACE_2XS, 0.0))
+                .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                 .radius(RADIUS_MD)
                 .align(Align::Center)
                 .child(
@@ -252,7 +252,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
     bar
 }
 
-/// A 10px line of text vertically centred in a row of `height`.
+/// An 11px line of text vertically centred in a row of `height`.
 fn micro_row(width: f32, height: f32, text: El) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(height))

@@ -38,10 +38,10 @@ pub const FILES_ROW_H: f32 = 24.0;
 
 /// Wheel step of the Inbox page, in pixels per `inbox_scroll` unit.
 pub const INBOX_SCROLL_STEP: f32 = 28.0;
-/// Inbox row: 8px padding, a text column with 4px gaps, 20px title/preview lines, a 16px context
+/// Inbox row: 8px padding, a text column without gaps (the line boxes carry the air), 20px title/preview lines, a 16px context
 /// line.
 pub const INBOX_ROW_PAD: f32 = 8.0;
-pub const INBOX_ROW_GAP: f32 = 4.0;
+pub const INBOX_ROW_GAP: f32 = 0.0;
 pub const INBOX_LINE_H: f32 = 20.0;
 pub const INBOX_CONTEXT_H: f32 = 16.0;
 /// Spacer after every row.
@@ -165,9 +165,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_line_inbox_row_is_80px() {
-        assert_eq!(inbox_row_height(1), 80.0);
-        assert_eq!(inbox_row_height(0), 56.0);
+    fn one_line_inbox_row_is_72px() {
+        assert_eq!(inbox_row_height(1), 72.0);
+        assert_eq!(inbox_row_height(0), 52.0);
     }
 
     #[test]

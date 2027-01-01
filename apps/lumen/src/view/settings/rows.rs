@@ -8,12 +8,12 @@ use crate::view::settings::metrics::{
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, LABEL_H_PX, ROW_H_PX, ROW_MIN_H_PX, TITLE_FS_PX,
     TITLE_LINE_H_PX,
 };
-use crate::view::settings::select::{self, FS_TITLE};
+use crate::view::settings::select;
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, HAIRLINE, ICON_LG,
-    LINE_H_SMALL, PROSE_MAX_W, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, divider, fg_text,
-    help_measure, muted,
+    ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_EMPHASIS, HAIRLINE,
+    ICON_LG, LINE_H_SMALL, PROSE_MAX_W, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, divider,
+    fg_text, help_measure, muted,
 };
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group_height, segment_group_locked,
@@ -83,7 +83,7 @@ fn row_h() -> f32 {
 pub(in crate::view) struct SettingsCols {
     pub(in crate::view) stacked: bool,
     pub(in crate::view) content_w: f32,
-    /// Small segmented control: 12px labels, 10px sides.
+    /// Small segmented control: 12px labels, 8px sides.
     pub(in crate::view) small: bool,
 }
 
@@ -120,7 +120,7 @@ fn label_block_within(
         Vec::new()
     } else {
         let measure = measure.unwrap_or_else(|| help_measure(DESC_FS_PX));
-        wrap_to_width(description, DESC_FS_PX, width.clamp(60.0, measure), false)
+        crate::view::text::wrap_settled(description, DESC_FS_PX, width.clamp(60.0, measure))
     };
     // The title wraps too: a saved host or command label is the user's own text and can be long.
     let title_lines = wrap_to_width(title, TITLE_FS_PX, width.max(60.0), true);
@@ -377,7 +377,7 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
     // The box follows the current value.
     let selected_w = text_width_px_weight(
         &selected_label,
-        FS_TITLE,
+        FS_EMPHASIS,
         lumen_framework::FontWeight::Medium,
     );
     let max_w = (cols.content_w - 8.0).max(select::TRIGGER_CHROME_W + 12.0);
@@ -442,7 +442,7 @@ pub(in crate::view) fn settings_picker_row(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let (title, description) = (tr(title), tr(description));
-    let width = (text_width_px_weight(label, FS_TITLE, lumen_framework::FontWeight::Medium)
+    let width = (text_width_px_weight(label, FS_EMPHASIS, lumen_framework::FontWeight::Medium)
         + select::TRIGGER_CHROME_W)
         .max(128.0)
         .min((cols.content_w - 8.0).max(120.0))
@@ -670,7 +670,7 @@ pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description:
     row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
 }
 
-/// Wrap each run of settings rows under a marker in a group card: a semibold title (15px on a 21px
+/// Wrap each run of settings rows under a marker in a group card: a semibold title (14px on a 20px
 /// line), 12px, then a bordered card with 20px sides whose rows are split by hairlines. The shadow
 /// is drawn behind the card by `widgets::shadow_card`. Groups sit 40px apart.
 pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_prefix: &str) -> El {

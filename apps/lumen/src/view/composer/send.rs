@@ -5,7 +5,8 @@ use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::theme::{
-    CONTROL_LARGE, ICON_LG, RADIUS_LG, accent, accent_ink, composer_fill, fg_text, muted,
+    CONTROL_LARGE, ICON_LG, RADIUS_LG, RADIUS_PILL, accent, accent_ink, composer_fill, fg_text,
+    muted,
 };
 use crate::view::widgets::is_hovered;
 use lumen_framework::AccessInfo;
@@ -67,7 +68,7 @@ pub(super) fn send_button(state: &State) -> El {
         .access(AccessInfo::default().with_disabled(send_disabled))
         .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
         .fill(send_bg)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_PILL)
         .center()
         .role("button")
         .label(label);

@@ -25,7 +25,7 @@ use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 
 /// Titlebar over the sidebar column: the traffic-light gutter, the app name, then the sidebar
-/// toggle right after it. The name chip is a 12px semibold name with 8px before it and 10px after
+/// toggle right after it. The name chip is a 12px semibold name with 8px on either side
 /// it (margins folded into padding: there is no margin in the layout model).
 pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
     let sidebar_visible = state.panels().sidebar_width > 0.0

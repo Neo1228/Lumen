@@ -412,7 +412,7 @@ fn inspector_file_row_with(
     cursor: Option<&str>,
     drop_target: Option<&str>,
 ) -> El {
-    // A 26px row with 8px sides, 4px gaps and 12px text; each level indents 16px. Chevron, file and
+    // A 24px row with 8px sides, 4px gaps and 12px text; each level indents 16px. Chevron, file and
     // folder glyphs are 12px and muted.
     let indent = 8.0 + entry.depth as f32 * 16.0;
     if entry.more {

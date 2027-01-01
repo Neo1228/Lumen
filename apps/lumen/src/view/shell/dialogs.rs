@@ -40,7 +40,7 @@ pub(super) use workspace_creating::{NEW_PAD, NEW_W, new_workspace_creating};
 pub(super) const FIELD_H: f32 = CONTROL_LARGE;
 pub(super) const LABEL_H: f32 = LINE_H_SMALL;
 pub(super) const BUTTON_H: f32 = CONTROL_LARGE;
-/// Dialog title: 18px semibold on a 22px line above an 18px description.
+/// Dialog title: 18px semibold on a 24px line above a 20px description.
 const TITLE_FS_PX: f32 = FS_TITLE;
 const TITLE_LINE_H_PX: f32 = LINE_H_TITLE;
 const TITLE_BLOCK_H_PX: f32 = TITLE_LINE_H_PX + SPACE_XS + LINE_H_BODY;

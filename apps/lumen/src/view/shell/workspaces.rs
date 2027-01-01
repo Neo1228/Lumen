@@ -40,9 +40,9 @@ const TITLE_ROW_H: f32 = CONTROL_INNER;
 const RUN_BUTTON_W: f32 = 20.0;
 /// Height of a group header row inside its slot.
 const GROUP_ROW_H: f32 = CONTROL;
-/// Width the elapsed time is right-aligned in: 2.5em at 10px.
+/// Width the elapsed time is right-aligned in: 2.5em at 11px.
 const TIME_W: f32 = 25.0;
-/// Height of the time label's box (the 10px text has no extra leading).
+/// Height of the time label's box .
 const TIME_H: f32 = LINE_H_SMALL;
 /// Space between the cluster at the right of a row and the card's inner edge.
 const CLUSTER_PAD: f32 = SPACE_SM;
