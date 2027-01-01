@@ -42,6 +42,7 @@ pub mod notebook_kernel;
 pub mod search;
 pub mod structural;
 pub mod symbols;
+pub mod syntax_colour;
 pub mod table;
 pub mod table_edit;
 pub mod transaction;

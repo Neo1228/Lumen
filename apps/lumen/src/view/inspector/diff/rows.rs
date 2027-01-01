@@ -116,6 +116,7 @@ pub(super) fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> E
         notes: state.diff_notes(),
         key_prefix: "scm.diff.row.",
         readonly: matches!(diff.source, DiffSource::All(_)),
+        colours: code::diff(diff),
     };
     let window = diff.window(scroll, height);
     // Code rows first, then the sideways scrollers over their code, then the full-width rows,
@@ -123,8 +124,7 @@ pub(super) fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> E
     let (code_rows, other_rows): (Vec<usize>, Vec<usize>) = window
         .clone()
         .partition(|&index| matches!(diff.rows[index], DiffRow::Line(_) | DiffRow::Pair(..)));
-    let lanes = ctx.lanes(window, scroll, height);
-    let mut lanes = Some(lanes);
+    let mut lanes = Some(ctx.lanes(window, scroll, height));
     let first_other = code_rows.len();
     for (at, index) in code_rows.into_iter().chain(other_rows).enumerate() {
         if at == first_other {
@@ -192,6 +192,8 @@ pub(super) struct Ctx<'a> {
     pub(super) key_prefix: &'a str,
     /// Rows only show: no line selection and no note buttons.
     pub(super) readonly: bool,
+    /// Tree-sitter colours by diff line.
+    pub(super) colours: Option<code::Table>,
 }
 
 impl Ctx<'_> {
@@ -245,69 +247,6 @@ impl Ctx<'_> {
 
     pub(super) fn carry(&self, line: usize) -> Carry {
         self.diff.carry.get(line).copied().unwrap_or_default()
-    }
-
-    /// One drawn piece of a line starting at column `start`, with its changed words marked.
-    pub(super) fn chunk(
-        &self,
-        line: usize,
-        chunk: &str,
-        start: usize,
-        carry: Carry,
-        width: f32,
-    ) -> El {
-        let kind = self.diff.lines[line].kind;
-        if kind == LineKind::Meta {
-            let text = El::mono(lumen_core::visible::reveal(chunk), 11.0, dim())
-                .italic()
-                .size(Size::Fixed(width), Size::Fixed(LINE_H));
-            return self.in_row(text, width);
-        }
-        let filtered = !self.diff.filter_admits(line);
-        let lang = file_lang(self.diff.line_path(line));
-        let mut el = code_line_el_carried(chunk, lang, carry, CODE_SIZE, LINE_H)
-            .size(Size::Fixed(width), Size::Fixed(LINE_H));
-        let color = if kind == LineKind::Added {
-            self.added()
-        } else {
-            self.removed()
-        };
-        let len = chunk.chars().count();
-        for range in self.diff.intra.get(&line).into_iter().flatten() {
-            let (a, b) = (range.start.max(start), range.end.min(start + len));
-            if a >= b {
-                continue;
-            }
-            let x = |col: usize| {
-                let upto: String = chunk.chars().take(col - start).collect();
-                if upto.is_empty() {
-                    0.0
-                } else {
-                    code_line_width(&upto, lang, CODE_SIZE)
-                }
-            };
-            let left = x(a);
-            el = el.child(
-                row()
-                    .size(
-                        Size::Fixed((x(b) - left).max(2.0)),
-                        Size::Fixed(LINE_H - 2.0),
-                    )
-                    .radius(RADIUS_SM)
-                    .fill(mix_alpha(color, 30.0, 255))
-                    .absolute(left, 1.0),
-            );
-        }
-        if filtered {
-            // Left in place for context, faded so the chosen author's lines stand out.
-            el = el.child(
-                row()
-                    .size(Size::Fixed(width), Size::Fixed(LINE_H))
-                    .fill(mix_alpha(inspector_surface(), 65.0, 255))
-                    .absolute(0.0, 0.0),
-            );
-        }
-        self.in_row(el, width)
     }
 
     /// A 20px text line centred in a code row: the line box keeps its height in a taller row.
@@ -828,6 +767,7 @@ pub(in crate::view) fn embedded_rows(
         notes: Vec::new(),
         key_prefix,
         readonly: true,
+        colours: code::diff(diff),
     };
     let mut canvas = col()
         .size(Size::Fixed(width), Size::Fixed(diff.content_h()))
