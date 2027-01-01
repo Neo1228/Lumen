@@ -477,6 +477,56 @@ fn a_gate_command_that_left_cleanly_during_a_quit_runs_again() {
     assert!(fixture.work.join("again").exists(), "the gate ran again");
 }
 
+/// The added tests are tried on the old code too. A run of them that a quit cut off says
+/// nothing about whether they fail there.
+#[test]
+fn a_baseline_run_cut_off_by_a_quit_does_not_judge_the_task() {
+    let seen = TestDir::new("quit-baseline-seen");
+    let pids = seen.join("pids");
+    let release = seen.join("release");
+    let gate = GateSpec::Tests {
+        command: vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            format!(
+                "grep -q changed a.txt && exit 0; [ -f '{}' ] && exit 1; echo $$ >> '{}'; \
+                 exec sleep 600",
+                release.display(),
+                pids.display()
+            ),
+        ],
+    };
+    let worker = "mkdir -p tests; echo 'fn t() {}' > tests/new.rs; echo changed >> a.txt";
+    let fixture = Fixture::start(
+        "quit-baseline",
+        settings(worker),
+        vec![spec("a", vec![gate])],
+        true,
+    );
+    let mut orch = fixture.engine();
+    wait_for("the run on the old code", || {
+        orch.tick(&fixture.run).expect("tick");
+        pids_in(&pids).len() == 1
+    });
+    stopped_from_outside(&pids_in(&pids));
+    wait_until_gone(&pids_in(&pids));
+
+    quit::begin(&fixture.data).wait();
+    orch.tick(&fixture.run).expect("tick");
+    let task = fixture.load().tasks[0].clone();
+    assert_eq!(task.state, TaskState::Verifying, "{:?}", task.gate_output);
+    drop(orch);
+
+    quit::reopen(&fixture.data);
+    fixture.engine().recover(&fixture.run).expect("recover");
+    std::fs::write(&release, "").expect("release");
+    let run = fixture
+        .engine()
+        .drive(&fixture.run, 120, 20, false)
+        .expect("drive");
+    assert_eq!(run.tasks[0].state, TaskState::Passed);
+}
+
 #[test]
 fn a_run_that_also_waits_for_a_person_still_says_what_the_quit_cut_off() {
     let judged = spec(
