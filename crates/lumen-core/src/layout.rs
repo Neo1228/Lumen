@@ -20,7 +20,7 @@ pub const SIDEBAR_GAP: f32 = 4.0;
 /// One rail button and the gap under it.
 pub const RAIL_PITCH: f32 = 40.0;
 /// Session row and "N more" row heights in the sidebar.
-pub const SIDEBAR_SESSION_ROW_H: f32 = 28.0;
+pub const SIDEBAR_SESSION_ROW_H: f32 = 32.0;
 pub const SIDEBAR_OVERFLOW_ROW_H: f32 = 28.0;
 /// Fixed sidebar chrome counted next to the section blocks (header rows and padding).
 pub const SIDEBAR_CHROME_H: f32 = 26.0;

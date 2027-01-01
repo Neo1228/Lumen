@@ -16,8 +16,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::{
-    CONTROL_COMPACT, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_XS,
-    SPACE_2XL, SPACE_LG, SPACE_SM, SPACE_XS, divider, fg_body, muted, red,
+    CONTROL_COMPACT, CONTROL_LARGE, FS_EMPHASIS, FS_SMALL, FS_TITLE, LINE_H_BODY, LINE_H_SMALL,
+    LINE_H_TITLE, RADIUS_XS, SPACE_2XL, SPACE_LG, SPACE_SM, SPACE_XS, divider, fg_body, muted, red,
 };
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{is_hovered, small_button};
@@ -28,8 +28,8 @@ const TOOLBAR_H: f32 = CONTROL_LARGE;
 const HEAD_H: f32 = CONTROL_COMPACT;
 const CELL_GAP: f32 = SPACE_LG;
 const BODY_SIZE: f32 = FS_EMPHASIS;
-const HEADING_SIZE: f32 = FS_EMPHASIS;
-const HEADING_LINE_H: f32 = LINE_H_BODY;
+const HEADING_SIZE: f32 = FS_TITLE;
+const HEADING_LINE_H: f32 = LINE_H_TITLE;
 /// Longest reading column.
 const MEASURE: f32 = 860.0;
 /// Cells drawn; a longer notebook says so and is edited as text.

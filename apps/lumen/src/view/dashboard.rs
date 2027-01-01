@@ -10,7 +10,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY,
+    ALPHA_ROW_HOVER, ALPHA_SOFT, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY,
     FS_CAPTION, FS_SMALL, ICON_MD, ICON_XL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_XS,
     ROW_DETAIL_H, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, cyan, dim, edges, fg_text,
     green, muted, yellow,
@@ -380,12 +380,12 @@ fn command_lines(card: &DashboardCard, width: f32) -> Vec<String> {
 fn command_height(card: &DashboardCard, width: f32) -> f32 {
     match command_lines(card, width - 16.0).len() {
         0 => 0.0,
-        n => n.min(COMMAND_LINES) as f32 * COMMAND_LINE_H + 2.0,
+        n => n.min(COMMAND_LINES) as f32 * COMMAND_LINE_H + SPACE_XS,
     }
 }
 
 /// The Approve / Review line.
-const FOOTER_H: f32 = CONTROL;
+const FOOTER_H: f32 = CONTROL_COMPACT;
 
 /// Cards of one board share a height whether or not one waits, so the columns line up.
 fn card_height(card: &DashboardCard, width: f32) -> f32 {

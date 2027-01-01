@@ -731,7 +731,10 @@ pub(in crate::view) fn session_row(
         row()
             .role("listitem")
             .checked(selected)
-            .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(lumen_core::layout::SIDEBAR_SESSION_ROW_H),
+            )
             .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)
