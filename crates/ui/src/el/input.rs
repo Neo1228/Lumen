@@ -16,7 +16,7 @@ impl El {
         size: f32,
         color: Color,
     ) -> Self {
-        let line = (size * TEXT_LINE_HEIGHT_RATIO).ceil();
+        let line = crate::scale::line_height(size);
         let mut el = Self {
             kind: NodeKind::Input(InputSpec {
                 value: value.into(),

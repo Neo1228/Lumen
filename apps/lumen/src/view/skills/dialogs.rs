@@ -1,7 +1,8 @@
 //! The install, import and share dialogs.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM};
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Title and one-line description at the top of the install and share dialogs.
 pub(super) const INSTALL_HEAD_H: f32 = DIALOG_TITLE_LINE + 6.0 + 18.0;
@@ -85,7 +86,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
         .fill(t().surface)
         .border(t().ring, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
         .child(body);
     let panel = dialog_surface("skills.install.dialog")
@@ -102,14 +103,14 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
                     &fit_text(&tr("skills.install_detail"), FS_SMALL, inner, false),
                     FS_SMALL,
                     muted(),
-                    18.0,
+                    LINE_H_SMALL,
                 )),
         )
         .child(dialog_block(inner, 56.0).child(field).child(fixed_label(
-            &fit_text(&tr("skills.install_hint"), FS_TINY, inner, false),
-            FS_TINY,
+            &fit_text(&tr("skills.install_hint"), FS_CAPTION, inner, false),
+            FS_CAPTION,
             dim(),
-            16.0,
+            LINE_H_SMALL,
         )))
         .children(error.map(|(line, _)| line))
         .child(
@@ -218,14 +219,14 @@ pub(super) fn import_preview_dialog(
             String::new()
         };
         files = files.child(fixed_label(
-            &fit_text(&format!("{}{flag}", file.path), FS_TINY, inner, false),
-            FS_TINY,
+            &fit_text(&format!("{}{flag}", file.path), FS_CAPTION, inner, false),
+            FS_CAPTION,
             if file.executable || file.script {
                 yellow()
             } else {
                 muted()
             },
-            15.0,
+            LINE_H_SMALL,
         ));
     }
     if preview.files.len() > 6 {
@@ -234,9 +235,9 @@ pub(super) fn import_preview_dialog(
                 "skills.import_more",
                 &[("n", Arg::Usize(preview.files.len() - 6))],
             ),
-            FS_TINY,
+            FS_CAPTION,
             dim(),
-            15.0,
+            LINE_H_SMALL,
         ));
     }
     let scripts = if preview.scripts.is_empty() {
@@ -273,39 +274,39 @@ pub(super) fn import_preview_dialog(
     let content = dialog_block(inner, content_h.max(0.0))
         .clip()
         .child(fixed_label(
-            &fit_text(&source, FS_TINY, inner, false),
-            FS_TINY,
+            &fit_text(&source, FS_CAPTION, inner, false),
+            FS_CAPTION,
             muted(),
-            15.0,
+            LINE_H_SMALL,
         ))
         .child(fixed_label(
             &fit_text(
                 &format!("{}: {}", tr("skills.import_freshness"), freshness),
-                FS_TINY,
+                FS_CAPTION,
                 inner,
                 false,
             ),
-            FS_TINY,
+            FS_CAPTION,
             dim(),
-            15.0,
+            LINE_H_SMALL,
         ))
         .child(fixed_label(
-            &fit_text(&scripts, FS_TINY, inner, false),
-            FS_TINY,
+            &fit_text(&scripts, FS_CAPTION, inner, false),
+            FS_CAPTION,
             yellow(),
-            15.0,
+            LINE_H_SMALL,
         ))
         .child(fixed_label(
-            &fit_text(&executables, FS_TINY, inner, false),
-            FS_TINY,
+            &fit_text(&executables, FS_CAPTION, inner, false),
+            FS_CAPTION,
             yellow(),
-            15.0,
+            LINE_H_SMALL,
         ))
         .child(fixed_label(
-            &fit_text(&secrets, FS_TINY, inner, false),
-            FS_TINY,
+            &fit_text(&secrets, FS_CAPTION, inner, false),
+            FS_CAPTION,
             yellow(),
-            15.0,
+            LINE_H_SMALL,
         ))
         .child(fixed_label(
             &fit_text(&attention, FS_SMALL, inner, false),
@@ -315,14 +316,14 @@ pub(super) fn import_preview_dialog(
             } else {
                 yellow()
             },
-            17.0,
+            LINE_H_SMALL,
         ))
         .children(warnings.iter().map(|text| {
             fixed_label(
-                &fit_text(text, FS_TINY, inner, false),
-                FS_TINY,
+                &fit_text(text, FS_CAPTION, inner, false),
+                FS_CAPTION,
                 yellow(),
-                15.0,
+                LINE_H_SMALL,
             )
         }))
         .child(files);
@@ -390,7 +391,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
                     &fit_text(&tr("skills.share_detail"), FS_SMALL, inner, false),
                     FS_SMALL,
                     muted(),
-                    18.0,
+                    LINE_H_SMALL,
                 )),
         )
         .child(
@@ -406,7 +407,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
                     &fit_text(&path, FS_SMALL, inner - 16.0, false),
                     FS_SMALL,
                     fg_text(),
-                    17.0,
+                    LINE_H_SMALL,
                 )),
         )
         .child(

@@ -12,11 +12,12 @@ use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::theme::{TARGET_MIN, accent, divider};
 use lumen_i18n::Arg;
+use crate::view::theme::{SPACE_SM};
 
 /// Width of the map.
 pub(super) const MINIMAP_W: f32 = 64.0;
 /// Horizontal inset of the bars inside the map.
-const PAD_X: f32 = 6.0;
+const PAD_X: f32 = SPACE_SM;
 /// Most press strips along the map's height; a short map has fewer so each stays a full target.
 const STRIPS: usize = 20;
 /// Tallest a bar is drawn.

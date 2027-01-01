@@ -7,15 +7,14 @@ use crate::state::ScmField;
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{
-    FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text, inspector_surface, muted, over,
-};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text, inspector_surface, muted, over};
 use lumen_core::textfield::wrap::layout;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Line height of the 12px field text.
-pub(super) const FIELD_LINE_H: f32 = 16.0;
+pub(super) const FIELD_LINE_H: f32 = LINE_H_SMALL;
 /// Padding above and below the text, without the 1px border on each side.
-const FIELD_PAD_Y: f32 = 6.0;
+const FIELD_PAD_Y: f32 = SPACE_SM;
 
 /// Fill of a text field: the input colour at 30% over the panel, the plain background in the light
 /// theme.

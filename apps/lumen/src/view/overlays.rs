@@ -1,11 +1,11 @@
 //! Hover tooltips: the label for a control key and the overlay that shows it.
 
-use crate::theme_tokens::{SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_SM, SPACE_LG};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::ICON_XS;
-use crate::view::theme::{FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over};
+use crate::view::theme::ICON_SM;
+use crate::view::theme::{FS_SMALL, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over};
 use crate::view::widgets::{fixed_label, overlay_root};
 use lumen_i18n::Arg;
 
@@ -475,7 +475,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         let w = 288.0_f32.min((width - 8.0).max(160.0));
         let inner_w = w - 24.0;
         let heading = fit_text(&heading, FS_SMALL, inner_w, true);
-        let body_lines = wrap_to_width(&body, FS_TINY, inner_w, false);
+        let body_lines = wrap_to_width(&body, FS_CAPTION, inner_w, false);
         let h = 12.0 + 16.0 + 4.0 + body_lines.len() as f32 * LINE_H_SMALL;
         let below_y = pointer.1 + 18.0;
         let above = below_y + h + 4.0 > height;
@@ -490,11 +490,11 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .child(
                 El::text(heading, FS_SMALL, fg_text())
                     .semibold()
-                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)));
         for line in &body_lines {
-            tip_col = tip_col.child(fixed_label(line, FS_TINY, muted(), LINE_H_SMALL));
+            tip_col = tip_col.child(fixed_label(line, FS_CAPTION, muted(), LINE_H_SMALL));
         }
         let tip = row()
             .key("tooltip")
@@ -504,12 +504,12 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .fill(t().surface_raised)
             .border(over(t().border, t().surface_raised), 1.0)
             .radius(RADIUS_MD)
-            .padding(Edges::xy(SPACE_XL, SPACE_SM))
+            .padding(Edges::xy(SPACE_LG, SPACE_SM))
             .align(Align::Start)
             .child(tip_col);
         return Some(
             overlay_root(width, height).child(tip).child(
-                El::icon(TOOLTIP_ARROW, ICON_XS, t().surface_raised)
+                El::icon(TOOLTIP_ARROW, ICON_SM, t().surface_raised)
                     .absolute(arrow_x, arrow_y)
                     .enter(tooltip_enter(above)),
             ),
@@ -538,7 +538,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         .size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 16.0))
         .gap(0.0);
     for line in &lines {
-        text_col = text_col.child(fixed_label(line, FS_SMALL, t().surface, 16.0));
+        text_col = text_col.child(fixed_label(line, FS_SMALL, t().surface, LINE_H_SMALL));
     }
     let tip = row()
         .key("tooltip")
@@ -547,12 +547,12 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         .enter(tooltip_enter(above))
         .fill(t().text)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, SPACE_SM))
+        .padding(Edges::xy(SPACE_LG, SPACE_SM))
         .align(Align::Center)
         .child(text_col);
     Some(
         overlay_root(width, height).child(tip).child(
-            El::icon(TOOLTIP_ARROW, ICON_XS, t().text)
+            El::icon(TOOLTIP_ARROW, ICON_SM, t().text)
                 .absolute(arrow_x, arrow_y)
                 .enter(tooltip_enter(above)),
         ),

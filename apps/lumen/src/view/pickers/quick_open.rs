@@ -1,8 +1,9 @@
 //! Quick open rows and footer.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XL, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::field::{FieldLook, query_line};
+use crate::view::theme::{LINE_H_SMALL, RADIUS_MD};
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
 pub(super) fn quick_open_row(
@@ -25,12 +26,12 @@ pub(super) fn quick_open_row(
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_HEADER_H))
         .fill(wash(t().fill, 77))
-        .radius_top(9.0)
-        .padding(Edges::xy(SPACE_XL, SPACE_XS))
+        .radius_top(RADIUS_MD)
+        .padding(Edges::xy(SPACE_LG, SPACE_XS))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
-    let look = FieldLook::sized(FS_LABEL, fg_text());
+    let look = FieldLook::sized(FS_SMALL, fg_text());
     let header = header.child(query_line(
         state,
         raw_query,
@@ -65,7 +66,7 @@ pub(super) fn quick_keycap(key: &str) -> El {
         key,
         KeyStyle {
             height: 21.0,
-            font: FS_3XS,
+            font: FS_CAPTION,
             radius: RADIUS_PILL,
             pad_x: 8.5,
             min_width: 0.0,
@@ -80,7 +81,7 @@ pub(super) fn quick_keycap(key: &str) -> El {
 pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(QUICK_FOOTER_H))
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .justify(Justify::End);
@@ -88,9 +89,9 @@ pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
         footer = footer
             .child(fixed_label(
                 &tr("inspector.table.truncated"),
-                FS_TINY,
+                FS_CAPTION,
                 muted(),
-                15.0,
+                LINE_H_SMALL,
             ))
             .child(spacer());
     }
@@ -103,14 +104,14 @@ pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
         footer =
             footer
                 .child(quick_keycap(key))
-                .child(fixed_label(&caption, FS_TINY, muted(), 15.0));
+                .child(fixed_label(&caption, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     if show_filter {
         footer = footer.child(quick_keycap("Tab")).child(fixed_label(
             &tr("picker.key.filter"),
-            FS_TINY,
+            FS_CAPTION,
             muted(),
-            15.0,
+            LINE_H_SMALL,
         ));
     }
     footer

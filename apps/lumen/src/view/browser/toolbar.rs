@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Right-click menu of the reload button: normal, hard and cache-clearing reload.
 pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El {
@@ -121,11 +122,11 @@ pub(super) fn browser_suggestions(
                 ))
                 .child(
                     El::text(title, FS_SMALL, fg_text())
-                        .size(Size::Fixed(title_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
-                    El::text(fit_middle(&entry.url, FS_TINY, url_w), FS_TINY, muted())
-                        .size(Size::Fixed(url_w), Size::Fixed(16.0)),
+                    El::text(fit_middle(&entry.url, FS_CAPTION, url_w), FS_CAPTION, muted())
+                        .size(Size::Fixed(url_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -233,7 +234,7 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
                     },
                     1.0,
                 )
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)

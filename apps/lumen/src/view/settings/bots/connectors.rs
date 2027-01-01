@@ -1,7 +1,7 @@
 //! Connector rows and the connector form.
 
 use super::*;
-use crate::view::theme::SPACE_LG;
+use crate::view::theme::SPACE_MD;
 
 pub(super) fn connector_rows(
     state: &State,
@@ -53,7 +53,7 @@ pub(super) fn connector_rows(
             row()
                 .size(Size::Grow(1.0), height)
                 .align(Align::Center)
-                .gap(SPACE_LG)
+                .gap(SPACE_MD)
                 .child(mark)
                 .child(line),
         );

@@ -1,24 +1,25 @@
 //! The diff rows drawn for the visible window.
 
 use super::*;
-use crate::view::theme::{SPACE_2XL, SPACE_4XL, SPACE_MD, SPACE_XS};
+use crate::view::theme::{SPACE_XL, SPACE_3XL, SPACE_MD, SPACE_XS};
+use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
 
 pub(in crate::view::inspector) fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_2XL, SPACE_4XL, SPACE_2XL, 0.0))
+        .padding(edges(SPACE_XL, SPACE_3XL, SPACE_XL, 0.0))
         .gap(SPACE_XS)
         .child(
             El::text(text, FS_SMALL, fg_text())
                 .medium()
-                .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
-    for line in wrap_to_width(detail, FS_TINY, (width - 32.0).max(80.0), false)
+    for line in wrap_to_width(detail, FS_CAPTION, (width - 32.0).max(80.0), false)
         .into_iter()
         .take(8)
     {
         body =
-            body.child(El::text(line, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+            body.child(El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
     }
     body
 }
@@ -258,7 +259,7 @@ impl Ctx<'_> {
     ) -> El {
         let kind = self.diff.lines[line].kind;
         if kind == LineKind::Meta {
-            let text = El::mono(lumen_core::visible::reveal(chunk), 11.0, dim())
+            let text = El::mono(lumen_core::visible::reveal(chunk), FS_CAPTION, dim())
                 .italic()
                 .size(Size::Fixed(width), Size::Fixed(LINE_H));
             return self.in_row(text, width);
@@ -407,7 +408,7 @@ impl Ctx<'_> {
             label.push_str(" · ");
             label.push_str(&tr("inspector.diff.binary"));
         }
-        let shown = fit_path_tail(&label, FS_TINY, (self.width - 24.0).max(40.0));
+        let shown = fit_path_tail(&label, FS_CAPTION, (self.width - 24.0).max(40.0));
         let key = format!("scm.diff.file.{index}");
         let hovered = is_hovered(self.state, &key);
         crate::view::widgets::press::Pressable::new(key, label)
@@ -422,9 +423,9 @@ impl Ctx<'_> {
                     .align(Align::Center)
                     .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                     .child(
-                        El::text(shown, FS_TINY, fg_text())
+                        El::text(shown, FS_CAPTION, fg_text())
                             .medium()
-                            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| s.diff_open_file_of_all(index),
             )
@@ -456,10 +457,10 @@ impl Ctx<'_> {
             .child(
                 El::mono(
                     shown,
-                    11.0,
+                    FS_CAPTION,
                     crate::view::inspector::diff_preview::number_ink(bg),
                 )
-                .size(Size::Auto, Size::Fixed(16.0)),
+                .size(Size::Auto, Size::Fixed(LINE_H_SMALL)),
             )
     }
 
@@ -526,14 +527,14 @@ impl Ctx<'_> {
                     icons::svg(AppIcon::Plus),
                 )
                 .chip(14.0)
-                .icon_size(ICON_XS)
+                .icon_size(ICON_SM)
                 .ink(t().on_accent)
                 .fill(if hovered {
                     t().accent
                 } else {
                     mix_alpha(t().accent, 85.0, 255)
                 })
-                .radius(RADIUS_CHIP),
+                .radius(RADIUS_XS),
                 move |s: &mut State| s.note_open_press(line),
             )
             .absolute(x - 5.0, (self.diff.line_h - 24.0) / 2.0),
@@ -692,7 +693,7 @@ impl Ctx<'_> {
         let hovered = is_hovered(self.state, &key);
         let label_w = crate::view::text::text_width_px_weight(
             &label,
-            FS_TINY,
+            FS_CAPTION,
             lumen_framework::FontWeight::Medium,
         ) + 1.0;
         crate::view::widgets::press::Pressable::new(key, label.clone())
@@ -706,9 +707,9 @@ impl Ctx<'_> {
                     .size(Size::Fixed(self.width), Size::Fixed(FOLD_H))
                     .align(Align::Center)
                     .child(
-                        El::text(label, FS_TINY, muted())
+                        El::text(label, FS_CAPTION, muted())
                             .medium()
-                            .size(Size::Fixed(label_w), Size::Fixed(16.0))
+                            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL))
                             .absolute(12.0, 4.0),
                     ),
                 move |s: &mut State| s.diff_expand_fold(start),
@@ -724,7 +725,7 @@ impl Ctx<'_> {
             let small = |label: &str, suffix: &str, destructive: bool| {
                 let k = format!("{key}|{suffix}");
                 let hovered = is_hovered(self.state, &k);
-                let w = text_width(label, FS_MICRO, true) + 14.0;
+                let w = text_width(label, FS_CAPTION, true) + 14.0;
                 let el = crate::view::widgets::press::Pressable::new(k, label)
                     .frame(row())
                     .size(Size::Fixed(w), Size::Fixed(24.0))
@@ -739,13 +740,13 @@ impl Ctx<'_> {
                     .child(
                         El::text(
                             label,
-                            FS_MICRO,
+                            FS_CAPTION,
                             if destructive { t().danger } else { fg_text() },
                         )
                         .medium()
                         .size(
-                            Size::Fixed(text_width(label, FS_MICRO, false) + 1.0),
-                            Size::Fixed(LINE_H_MICRO),
+                            Size::Fixed(text_width(label, FS_CAPTION, false) + 1.0),
+                            Size::Fixed(LINE_H_SMALL),
                         ),
                     );
                 (el, w)
@@ -772,7 +773,7 @@ impl Ctx<'_> {
             }
         }
         let counts = format!("+{} −{}", h.added, h.removed);
-        let counts_w = text_width(&counts, FS_MICRO, false) + 1.0;
+        let counts_w = text_width(&counts, FS_CAPTION, false) + 1.0;
         let budget = (self.width - 16.0 - counts_w - actions_w - 16.0).max(30.0);
         let max = (budget / mono_width("0", 11.0).max(1.0)).floor().max(4.0) as usize;
         let header: String = if h.header.chars().count() > max {
@@ -788,10 +789,10 @@ impl Ctx<'_> {
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .gap(SPACE_MD)
             .align(Align::Center)
-            .child(El::mono(header, 11.0, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)))
+            .child(El::mono(header, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
             .child(
-                El::text(counts, FS_MICRO, muted())
-                    .size(Size::Fixed(counts_w), Size::Fixed(LINE_H_MICRO)),
+                El::text(counts, FS_CAPTION, muted())
+                    .size(Size::Fixed(counts_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(actions.size(Size::Fixed(actions_w), Size::Fixed(24.0)))
     }

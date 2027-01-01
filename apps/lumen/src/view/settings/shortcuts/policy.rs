@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
+use crate::view::theme::{FS_EMPHASIS};
 
 pub(super) fn fixed_h(el: &El) -> f32 {
     match el.style.height {
@@ -20,7 +21,7 @@ pub(super) fn fixed_w(el: &El) -> f32 {
 // ---- heading, file actions, banners ------------------------------------------------------
 
 pub(super) fn button_w(label: &str) -> f32 {
-    (text_width_px(label, 14.0, true) + 32.0).ceil().max(56.0)
+    (text_width_px(label, FS_EMPHASIS, true) + 32.0).ceil().max(56.0)
 }
 
 /// The shortcut-priority card at the top: who handles a chord both the app and a terminal use.
@@ -76,7 +77,7 @@ pub(super) fn policy_card(state: &State, outer_w: f32, kp: &str) -> El {
 pub(super) fn file_actions(state: &State, kp: &str) -> (El, f32) {
     let id = "shortcut_file_actions";
     let title = tr("settings_b.shortcuts.file_actions");
-    let width = (text_width_px(&title, 14.0, true) + 48.0).ceil().max(120.0);
+    let width = (text_width_px(&title, FS_EMPHASIS, true) + 48.0).ceil().max(120.0);
     let open = state.settings_ui().open_select() == Some(id);
     let trigger = select::button(
         state,

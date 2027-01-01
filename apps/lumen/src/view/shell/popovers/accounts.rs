@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::widgets::inline_empty;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 296.0;
@@ -21,7 +22,7 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
         let id = account.id.clone();
         let detail = fit_text(
             &format!("{} · {}", account.base_host, account.default_model),
-            FS_TINY,
+            FS_CAPTION,
             (inner - 16.0 - 14.0 - 8.0).max(40.0),
             false,
         );
@@ -61,8 +62,8 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
                     .size(Size::Grow(1.0), Size::Fixed(32.0))
                     .gap(0.0)
                     .justify(Justify::Center)
-                    .child(fixed_label_medium(&account.name, FS_BODY, fg_text(), 17.0))
-                    .child(fixed_label(&detail, FS_TINY, muted(), 15.0)),
+                    .child(fixed_label_medium(&account.name, FS_BODY, fg_text(), LINE_H_BODY))
+                    .child(fixed_label(&detail, FS_CAPTION, muted(), LINE_H_SMALL)),
             );
         children.push(el);
     }

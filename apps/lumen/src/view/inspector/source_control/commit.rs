@@ -1,7 +1,8 @@
 //! The commit message field, button and status line.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, disabled};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, disabled};
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn status_line(state: &State, inner: f32) -> El {
     let snapshot = state.scm_snapshot();
@@ -19,20 +20,20 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
             .child(
                 El::text(
                     lumen_i18n::tr_source(operation),
-                    FS_TINY,
+                    FS_CAPTION,
                     git_color(ScmKind::Modified),
                 )
                 .medium()
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
             );
     }
     let compare = state.scm().compare();
     match compare {
         Some(c) if c.error.is_some() => {
-            let shown = fit_text(&tr("scm.compare_unavailable"), FS_TINY, inner - 28.0, false);
-            let shown_w = text_width(&shown, FS_TINY, false) + 1.0;
+            let shown = fit_text(&tr("scm.compare_unavailable"), FS_CAPTION, inner - 28.0, false);
+            let shown_w = text_width(&shown, FS_CAPTION, false) + 1.0;
             line = line.child(
-                El::text(shown, FS_TINY, muted()).size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                El::text(shown, FS_CAPTION, muted()).size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
             );
             let hovered = is_hovered(state, "scm.compare.retry");
             line = line
@@ -67,18 +68,18 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
                 stats.push(["\u{2193}", c.behind.to_string().as_str()].concat());
             }
             for stat in &stats {
-                let w = text_width(stat, FS_TINY, false).ceil() + 2.0;
+                let w = text_width(stat, FS_CAPTION, false).ceil() + 2.0;
                 line = line.child(
-                    El::text(stat.clone(), FS_TINY, muted())
-                        .size(Size::Fixed(w), Size::Fixed(16.0)),
+                    El::text(stat.clone(), FS_CAPTION, muted())
+                        .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
                 );
             }
         }
         None if snapshot.is_some_and(|s| !s.has_commits) => {
             let text = tr("scm.no_commits");
-            let w = text_width(&text, FS_TINY, false) + 1.0;
+            let w = text_width(&text, FS_CAPTION, false) + 1.0;
             line = line
-                .child(El::text(text, FS_TINY, muted()).size(Size::Fixed(w), Size::Fixed(16.0)));
+                .child(El::text(text, FS_CAPTION, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)));
         }
         None => {}
     }
@@ -92,17 +93,17 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
     if added > 0 || removed > 0 {
         let plus = format!("+{added}");
         let minus = ["\u{2212}", removed.to_string().as_str()].concat();
-        let plus_w = text_width(&plus, FS_TINY, false) + 1.0;
-        let minus_w = text_width(&minus, FS_TINY, false) + 1.0;
+        let plus_w = text_width(&plus, FS_CAPTION, false) + 1.0;
+        let minus_w = text_width(&minus, FS_CAPTION, false) + 1.0;
         line = line
             .child(spacer())
             .child(
-                El::text(plus, FS_TINY, git_color(ScmKind::Added))
-                    .size(Size::Fixed(plus_w), Size::Fixed(16.0)),
+                El::text(plus, FS_CAPTION, git_color(ScmKind::Added))
+                    .size(Size::Fixed(plus_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(
-                El::text(minus, FS_TINY, git_color(ScmKind::Deleted))
-                    .size(Size::Fixed(minus_w), Size::Fixed(16.0)),
+                El::text(minus, FS_CAPTION, git_color(ScmKind::Deleted))
+                    .size(Size::Fixed(minus_w), Size::Fixed(LINE_H_SMALL)),
             );
     }
     line
@@ -205,8 +206,8 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         PrimaryKind::Publish => Some(glyphs::PUBLISH),
         PrimaryKind::Pull | PrimaryKind::Cancel => None,
     };
-    let label = fit_text(&primary.label, FS_TINY, (primary_w - 36.0).max(30.0), true);
-    let label_w = text_width(&label, FS_TINY, true) + 1.0;
+    let label = fit_text(&primary.label, FS_CAPTION, (primary_w - 36.0).max(30.0), true);
+    let label_w = text_width(&label, FS_CAPTION, true) + 1.0;
     let has_glyph = glyph.is_some() && !primary.spinning;
     let mut label_row = row().gap(SPACE_XS).align(Align::Center).size(
         Size::Fixed(label_w + if has_glyph { 18.0 } else { 0.0 }),
@@ -216,9 +217,9 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         label_row = label_row.child(El::icon(glyph, ICON_MD, label_color));
     }
     label_row = label_row.child(
-        El::text(label, FS_TINY, label_color)
+        El::text(label, FS_CAPTION, label_color)
             .medium()
-            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
     );
     let button_fill = super::super::source_control_field::field_fill();
     let button_border = if t().dark {
@@ -292,7 +293,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         );
     let mut block = col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(edges(SPACE_XL, SPACE_SM, SPACE_XL, SPACE_MD))
+        .padding(edges(SPACE_LG, SPACE_SM, SPACE_LG, SPACE_MD))
         .gap(0.0)
         .child(field)
         .child(row().size(Size::Fixed(inner), Size::Fixed(11.0)))
@@ -305,7 +306,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         };
         // The dismiss button stands 6px in, in one column with the recovery card's.
         let text_w = inner - 28.0;
-        let lines: Vec<String> = wrap_to_width(&notice.text, FS_TINY, text_w, false)
+        let lines: Vec<String> = wrap_to_width(&notice.text, FS_CAPTION, text_w, false)
             .into_iter()
             .take(6)
             .collect();
@@ -313,7 +314,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         let mut text = col().size(Size::Fixed(text_w), Size::Fixed(notice_h));
         for line in lines {
             text =
-                text.child(El::text(line, FS_TINY, color).size(Size::Grow(1.0), Size::Fixed(15.0)));
+                text.child(El::text(line, FS_CAPTION, color).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
         }
         // The dismiss target is 24px tall, so a one-line notice keeps that much room.
         let row_h = notice_h.max(24.0);

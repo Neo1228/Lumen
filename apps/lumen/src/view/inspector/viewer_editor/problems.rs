@@ -1,8 +1,8 @@
 //! The problems panel.
 
 use super::*;
-use crate::theme_tokens::SPACE_2XS_PLUS;
-use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
 
 /// The problems list under the text (opened from the footer).
 pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> El {
@@ -22,17 +22,17 @@ pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> E
                     "inspector.editor.problems_count",
                     &[("n", Arg::Usize(rows.len()))],
                 ),
-                FS_CAPTION,
+                FS_SMALL,
                 muted(),
             )
             .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .padding(Edges::xy(SPACE_LG, SPACE_XS)),
+            .padding(Edges::xy(SPACE_MD, SPACE_XS)),
         );
     if rows.is_empty() {
         return panel.child(
-            El::text(tr("inspector.editor.no_problems"), FS_CAPTION, muted())
+            El::text(tr("inspector.editor.no_problems"), FS_SMALL, muted())
                 .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
-                .padding(Edges::xy(SPACE_LG, SPACE_2XS_PLUS)),
+                .padding(Edges::xy(SPACE_MD, SPACE_XS)),
         );
     }
     for (index, problem) in rows.iter().take(PROBLEM_ROWS).enumerate() {
@@ -54,7 +54,7 @@ pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> E
             .build(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
-                    .padding(Edges::xy(SPACE_LG, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(
@@ -64,8 +64,8 @@ pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> E
                             .fill(severity_color(problem.severity)),
                     )
                     .child(
-                        El::mono(position, 12.0, muted())
-                            .size(Size::Fixed(56.0), Size::Fixed(16.0)),
+                        El::mono(position, FS_SMALL, muted())
+                            .size(Size::Fixed(56.0), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
                         El::text(
@@ -73,15 +73,15 @@ pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> E
                             FS_SMALL,
                             fg_text(),
                         )
-                        .size(Size::Fixed(message_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(message_w), Size::Fixed(LINE_H_SMALL)),
                     )
                     .children((file_w > 0.0).then(|| {
                         El::text(
-                            fit_text(&problem.file, FS_CAPTION, file_w, false),
-                            FS_CAPTION,
+                            fit_text(&problem.file, FS_SMALL, file_w, false),
+                            FS_SMALL,
                             muted(),
                         )
-                        .size(Size::Fixed(file_w), Size::Fixed(14.0))
+                        .size(Size::Fixed(file_w), Size::Fixed(LINE_H_SMALL))
                     })),
                 move |s: &mut State| s.jump_to_problem(index),
             ),

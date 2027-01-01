@@ -184,7 +184,7 @@ pub(crate) fn ink_offset(text: &TextPrimitive, buffer: &Buffer) -> (f32, f32) {
 #[must_use]
 pub fn cap_center(size: f32) -> f32 {
     let size = safe_font_size(size);
-    let line_height = (size * lumen_ui::TEXT_LINE_HEIGHT_RATIO).ceil().max(size);
+    let line_height = lumen_ui::scale::line_height(size).max(size);
     let ui = ui_family_override();
     let mut fonts = font_system();
     let attrs = Attrs::new().family(family_for(&fonts, false, ui));

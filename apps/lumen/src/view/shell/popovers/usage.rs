@@ -1,8 +1,9 @@
 //! The usage popover.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_LG};
 use lumen_core::pricing::format_usd;
+use crate::view::theme::{LINE_H_SMALL};
 
 // ---- usage ------------------------------------------------------------------------------------
 
@@ -59,7 +60,7 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
     // The offer's explanation is read whole, on as many lines as the language needs.
     let note = wrap_to_width(
         &tr("sidebar_home.usage_limits.offer_desc"),
-        FS_TINY,
+        FS_CAPTION,
         inner - 16.0,
         false,
     );
@@ -368,7 +369,7 @@ fn usage_header(state: &State, total_cost: f64) -> El {
             16.0,
         ))
         .child(spacer())
-        .child(fixed_label(&format_usd(total_cost), FS_TINY, dim(), 16.0))
+        .child(fixed_label(&format_usd(total_cost), FS_CAPTION, dim(), LINE_H_SMALL))
         .child(crate::view::widgets::controls::icon_button(
             state,
             IconButtonSpec::new(
@@ -388,7 +389,7 @@ fn section_line(title: &str) -> El {
         .size(Size::Grow(1.0), Size::Fixed(USAGE_GROUP_H))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
-        .child(fixed_label_medium(title, FS_TINY, dim(), 15.0))
+        .child(fixed_label_medium(title, FS_CAPTION, dim(), LINE_H_SMALL))
 }
 
 /// Why limits are not shown, with the button that turns polling on.
@@ -399,7 +400,7 @@ fn offer_line(state: &State, note: &[String], inner: f32) -> El {
     let label = tr("sidebar_home.usage_limits.show");
     let mut note_col = col().size(Size::Grow(1.0), Size::Fixed(note_h)).gap(0.0);
     for line in note {
-        note_col = note_col.child(fixed_label(line, FS_TINY, muted(), 16.0));
+        note_col = note_col.child(fixed_label(line, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     col()
         .key("usage.offer_limits")
@@ -414,7 +415,7 @@ fn offer_line(state: &State, note: &[String], inner: f32) -> El {
                     .size(ButtonSize::Md32)
                     .height(24.0)
                     .width((inner - 16.0).max(80.0))
-                    .font(FS_TINY)
+                    .font(FS_CAPTION)
                     .radius(RADIUS_SM),
             )
             .on_press(|s: &mut State| s.set_agent_history_rate_polling(true))
@@ -433,12 +434,12 @@ fn bar_line(pct: u8, inner: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(bar_w), Size::Fixed(6.0))
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(fg_u8(ALPHA_TINT))
                 .child(
                     row()
                         .size(Size::Fixed(fill_w), Size::Fixed(6.0))
-                        .radius(RADIUS_CHIP)
+                        .radius(RADIUS_XS)
                         .fill(t().accent),
                 ),
         )
@@ -449,33 +450,33 @@ fn value_line(label: &str, value: &str, id: &str, inner: f32) -> El {
     let value_w = if value.is_empty() {
         0.0
     } else {
-        text_width_px(value, FS_CAPTION, true) + 1.0
+        text_width_px(value, FS_SMALL, true) + 1.0
     };
     let label_w = (inner - 16.0 - value_w - 12.0).max(40.0);
     let label = if value.is_empty() {
         fit_text(label, FS_BODY, inner - 16.0, false)
     } else {
-        fit_text(label, FS_CAPTION, label_w, false)
+        fit_text(label, FS_SMALL, label_w, false)
     };
     row()
         .key(line_key)
         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(fixed_label(
             &label,
             if value.is_empty() {
                 FS_BODY
             } else {
-                FS_CAPTION
+                FS_SMALL
             },
             muted(),
             if value.is_empty() { 18.0 } else { 16.0 },
         ))
         .child(spacer())
         .then_if(!value.is_empty(), |row_el| {
-            row_el.child(fixed_label(value, FS_CAPTION, fg_text(), 16.0))
+            row_el.child(fixed_label(value, FS_SMALL, fg_text(), LINE_H_SMALL))
         })
 }

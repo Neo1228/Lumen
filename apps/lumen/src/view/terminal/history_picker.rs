@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Command history palette floating at the top left of the grid.
 pub(super) fn history_picker_el(
@@ -16,10 +17,10 @@ pub(super) fn history_picker_el(
     let query_shown = fit_text(&picker.query, FS_SMALL, field_w - 12.0, false);
     let query = if picker.query.is_empty() {
         El::text(tr("terminal.history.filter_placeholder"), FS_SMALL, muted())
-            .size(Size::Fixed(field_w - 12.0), Size::Fixed(16.0))
+            .size(Size::Fixed(field_w - 12.0), Size::Fixed(LINE_H_SMALL))
     } else {
         El::text(query_shown.clone(), FS_SMALL, t().text)
-            .size(Size::Fixed(field_w - 12.0), Size::Fixed(16.0))
+            .size(Size::Fixed(field_w - 12.0), Size::Fixed(LINE_H_SMALL))
     };
     let mut field = row()
         .key(format!("{key_prefix}terminal.history.field"))
@@ -63,7 +64,7 @@ pub(super) fn history_picker_el(
                         "terminal.history.found",
                         &[("n", Arg::Str(&picker.total.to_string()))],
                     ),
-                    FS_TINY,
+                    FS_CAPTION,
                     muted(),
                 )),
         );

@@ -1,10 +1,9 @@
 //! Shared overlay chrome: the full-window root, the dim scrim and the dialog/popover surfaces.
 
 use crate::view::prelude::*;
-use crate::view::theme::{
-    Elevation, Material, RADIUS_CARD, RADIUS_LG, floating_border, locate, over,
-};
+use crate::view::theme::{Elevation, Material, RADIUS_LG, RADIUS_MD, floating_border, locate, over};
 use lumen_framework::{Shadow, ShadowLayer};
+use crate::view::theme::{SPACE_MD};
 
 /// How far the root view raises each window-level overlay (see [`El::raise`]). Every layer is
 /// composited whole, so an overlay covers the text of everything in a lower band. Inside one
@@ -84,7 +83,7 @@ pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
         col().enter(super::enter::dialog(&key)).key(key),
         Material::Sheet,
     )
-    .radius(RADIUS_LG)
+    .radius(RADIUS_MD)
     .shadow(Elevation::Dialog.shadow())
     .clip_rounded()
 }
@@ -156,8 +155,8 @@ pub(in crate::view) fn popover_surface_on(key: impl Into<String>, side: super::e
         col().enter(super::enter::popover(&key, side)).key(key),
         Material::Popover,
     )
-    .radius(RADIUS_CARD)
-    .padding(Edges::all(8.0))
+    .radius(RADIUS_LG)
+    .padding(Edges::all(SPACE_MD))
     .gap(0.0)
 }
 

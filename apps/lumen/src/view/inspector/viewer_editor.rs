@@ -15,10 +15,7 @@ use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{ALPHA_FADED, ALPHA_MUTED, ALPHA_TRACK};
-use crate::view::theme::{
-    ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, accent, code_cmt, code_fn, code_kw, code_num,
-    code_str, code_text, divider, edges, fg_text, muted,
-};
+use crate::view::theme::{ALPHA_SOFT, RADIUS_XS, accent, code_cmt, code_fn, code_kw, code_num, code_str, code_text, divider, edges, fg_text, muted};
 use crate::view::widgets::{is_hovered, small_button, spacer};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;

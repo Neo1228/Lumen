@@ -3,13 +3,13 @@
 
 use crate::state::approval_reading::approval_shown_text;
 use crate::state::attention_list::{AttentionItem, AttentionOwner, ResolvedAttention};
-use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG};
 use crate::view::composer::composer_row_height;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::queue_panel::trays;
 use crate::view::text::{fit_text, fit_text_weight, humanize_tool, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_LG, dim, edges, fg_body, muted};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, dim, edges, fg_body, muted};
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec, icon_button,
@@ -20,9 +20,10 @@ use lumen_i18n::Arg;
 
 use super::reading::{ROW_H, excerpt_within};
 use super::{Excerpt, foreign_height, shield_icon};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const HEADER_H: f32 = 24.0;
-const LINE_H: f32 = 16.0;
+const LINE_H: f32 = LINE_H_SMALL;
 const ACTIONS_H: f32 = 32.0;
 const PAD_Y: f32 = SPACE_MD;
 /// Gap between the card and what sits above it.
@@ -214,8 +215,8 @@ fn waiting_row(state: &State, chat_w: f32, item: &AttentionItem, more: usize) ->
         .label(label)
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
-        .radius(RADIUS_LG)
-        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(shield_icon(muted(), ICON_MD))
@@ -314,7 +315,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
             title,
             FS_BODY,
             fg_body(),
-            21.0,
+            LINE_H_BODY,
             FontWeight::Medium,
         ))
         .child(spacer());
@@ -351,8 +352,8 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
         .size(Size::Fixed(chat_w), Size::Fixed(height))
         .fill(t().surface_raised)
         .border(t().border, 1.0)
-        .radius(RADIUS_LG)
-        .padding(edges(SPACE_XL, PAD_Y, SPACE_XL, PAD_Y))
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_LG, PAD_Y, SPACE_LG, PAD_Y))
         .gap(0.0)
         .child(header);
     for el in request.elements(state, FS_SMALL, t().text_body, 0.0) {
@@ -444,8 +445,8 @@ fn resolved_row(state: &State, chat_w: f32, ended: &ResolvedAttention, folded: u
         .label(label)
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
-        .radius(RADIUS_LG)
-        .padding(edges(SPACE_LG, 0.0, SPACE_2XS, 0.0))
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_MD, 0.0, SPACE_2XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(shield_icon(muted(), ICON_MD))
@@ -505,8 +506,8 @@ fn missed_row(state: &State, chat_w: f32) -> El {
         .label(text.clone())
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
-        .radius(RADIUS_LG)
-        .padding(edges(SPACE_LG, 0.0, SPACE_2XS, 0.0))
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_MD, 0.0, SPACE_2XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(shield_icon(muted(), ICON_MD))

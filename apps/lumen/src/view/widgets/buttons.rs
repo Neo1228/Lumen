@@ -7,9 +7,8 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight};
-use crate::view::theme::{
-    ALPHA_HOVER, FS_SMALL, ICON_MD, ICON_SM, RADIUS_MD, RADIUS_SM, dim, fg_text, muted, wash,
-};
+use crate::view::theme::{ALPHA_HOVER, FS_SMALL, ICON_MD, ICON_SM, RADIUS_MD, RADIUS_SM, dim, fg_text, muted, wash};
+use crate::view::theme::{LINE_H_SMALL, SPACE_XS};
 
 /// The quiet 24px button: [`controls::Button`] without fill or border. Its ink is full strength,
 /// so it never reads like a disabled control.
@@ -121,13 +120,13 @@ pub(in crate::view) fn small_button_with_icon(
         })
         .fade_fill()
         .radius(RADIUS_SM)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .center()
         .child(El::icon(icons::svg(icon), ICON_SM, color))
         .child(
             El::text(shown, FS_SMALL, color)
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -279,7 +278,7 @@ pub(in crate::view) fn xs_button(
     let mut spec = controls::ButtonSpec::new(key, label)
         .variant(tone.variant())
         .size(controls::ButtonSize::Sm24)
-        .font(12.0)
+        .font(FS_SMALL)
         .width(xs_button_width(label, 12.0, icon.is_some()));
     if let Some(icon) = icon {
         spec = spec.icon(icon);
@@ -407,7 +406,7 @@ pub(in crate::view) fn text_button_icon(
     row()
         .button(key.to_owned(), label.to_owned())
         .size(Size::Fixed(width), Size::Fixed(height))
-        .radius(8.0)
+        .radius(RADIUS_MD)
         .fill(fill)
         .fade_fill()
         .border(

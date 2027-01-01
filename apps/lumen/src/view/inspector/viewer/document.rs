@@ -63,8 +63,8 @@ pub(in crate::view) fn failure_line(text: &str, width: f32) -> El {
         .padding(Edges::xy(SPACE_MD, 0.0))
         .child(
             El::text(
-                fit_text(text, FS_TINY, (width - 24.0).max(40.0), false),
-                FS_TINY,
+                fit_text(text, FS_CAPTION, (width - 24.0).max(40.0), false),
+                FS_CAPTION,
                 muted(),
             )
             .fit_content(),

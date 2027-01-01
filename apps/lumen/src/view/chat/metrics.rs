@@ -2,7 +2,7 @@
 //! blocks, and the token and cost figures of a turn.
 
 use crate::state::{BreakTotal, Msg, UsageParts};
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
@@ -11,19 +11,20 @@ use crate::view::theme::{FS_SMALL, dim, edges};
 use crate::view::widgets::is_hovered;
 pub(in crate::view) use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
+use crate::view::theme::{RADIUS_XS, SPACE_3XL};
 
 /// Body line height as a multiple of the body font size.
 pub(super) const BODY_LINE_HEIGHT_RATIO: f32 = 1.5;
 /// Prose lane inset from the message width and its minimum width (px).
-pub(super) const LANE_INSET_PX: f32 = 24.0;
+pub(super) const LANE_INSET_PX: f32 = SPACE_3XL;
 pub(super) const LANE_MIN_W_PX: f32 = 60.0;
 /// Horizontal reserve for a block's border when fitting its content width.
-pub(super) const BLOCK_BORDER_INSET_PX: f32 = 2.0;
+pub(super) const BLOCK_BORDER_INSET_PX: f32 = SPACE_2XS;
 
 /// Bottom margin after every markdown block.
-pub(super) const BLOCK_MARGIN_PX: f32 = 10.0;
+pub(super) const BLOCK_MARGIN_PX: f32 = SPACE_MD;
 /// Space a heading adds above itself, on top of the previous block's margin.
-pub(super) const HEADING_MARGIN_PX: f32 = 10.0;
+pub(super) const HEADING_MARGIN_PX: f32 = SPACE_MD;
 /// Heading scale (18 / 16 / 15 px at 14 px body) and its tight line height.
 pub(super) const HEADING_H1_EM: f32 = 1.2857143;
 pub(super) const HEADING_H2_EM: f32 = 1.1428571;
@@ -36,20 +37,20 @@ pub(super) const HEADING_WIDTH_RATIO: f32 = 0.88;
 pub(super) const LIST_MARKER_W_PX: f32 = 12.0;
 pub(super) const LIST_MARKER_GAP_PX: f32 = SPACE_MD;
 /// Gap between list items: tighter than the space between blocks, so that a list reads as one.
-pub(super) const LIST_ITEM_GAP_PX: f32 = 3.0;
+pub(super) const LIST_ITEM_GAP_PX: f32 = SPACE_XS;
 
 /// Quote margins, rule and text inset.
-pub(super) const QUOTE_MARGIN_PX: f32 = 12.0;
+pub(super) const QUOTE_MARGIN_PX: f32 = SPACE_LG;
 /// Text starts 14px right of the quote edge (2px border + 12px padding).
-pub(super) const QUOTE_TEXT_INSET_PX: f32 = 14.0;
-pub(super) const QUOTE_TEXT_GAP_PX: f32 = SPACE_XL;
+pub(super) const QUOTE_TEXT_INSET_PX: f32 = SPACE_LG;
+pub(super) const QUOTE_TEXT_GAP_PX: f32 = SPACE_LG;
 pub(super) const QUOTE_BAR_W_PX: f32 = 2.0;
-pub(super) const QUOTE_BAR_RADIUS_PX: f32 = 1.0;
+pub(super) const QUOTE_BAR_RADIUS_PX: f32 = RADIUS_XS;
 pub(super) const QUOTE_PAD_Y_PX: f32 = 0.0;
 pub(super) const QUOTE_VERTICAL_INSET_PX: f32 = 0.0;
 
 /// Fenced code block geometry.
-pub(super) const CODE_FONT_PX: f32 = 12.0;
+pub(super) const CODE_FONT_PX: f32 = FS_SMALL;
 pub(super) const CODE_ROW_H_PX: f32 = 16.0;
 pub(super) const CODE_HEADER_H_PX: f32 = 30.0;
 pub(super) const CODE_BORDER_PX: f32 = 1.0;
@@ -57,25 +58,25 @@ pub(super) const CODE_BORDER_PX: f32 = 1.0;
 pub(super) const CODE_FLOATING_ACTIONS_W_PX: f32 = 68.0;
 /// Code insets: 14px sides, 2px above and 12px below under a header; 12px (6px at the right)
 /// without one.
-pub(super) const CODE_PAD_X_PX: f32 = 14.0;
+pub(super) const CODE_PAD_X_PX: f32 = SPACE_LG;
 pub(super) const CODE_PAD_TOP_PX: f32 = SPACE_2XS;
-pub(super) const CODE_PAD_BOTTOM_PX: f32 = SPACE_XL;
-pub(super) const CODE_PAD_START_PX: f32 = SPACE_XL;
+pub(super) const CODE_PAD_BOTTOM_PX: f32 = SPACE_LG;
+pub(super) const CODE_PAD_START_PX: f32 = SPACE_LG;
 pub(super) const CODE_PAD_END_PX: f32 = SPACE_SM;
 /// Minimum width of a code block or scrolled row.
 pub(super) const CODE_MIN_W_PX: f32 = 40.0;
 /// Margin above a code block; it collapses with the previous block's.
-pub(super) const CODE_MARGIN_PX: f32 = 12.0;
+pub(super) const CODE_MARGIN_PX: f32 = SPACE_LG;
 /// Header action buttons: two 24px boxes with a 2px gap, inset 6px (`top-1.5 right-1.5`).
 pub(super) const CODE_ACTION_BTN_PX: f32 = 28.0;
 pub(super) const CODE_ACTION_GAP_PX: f32 = SPACE_2XS;
 pub(super) const CODE_ACTIONS_W_PX: f32 = 50.0;
-pub(super) const CODE_ACTION_INSET_PX: f32 = 6.0;
+pub(super) const CODE_ACTION_INSET_PX: f32 = SPACE_SM;
 pub(super) const CODE_ACTION_ICON_PX: f32 = ICON_LG;
 /// Overflow test slack (px).
 pub(super) const CODE_OVERFLOW_EPS_PX: f32 = 0.5;
 /// Header row of a code block: 30px high, 12px sides, 8px gap.
-pub(super) const CODE_HEADER_PAD_X_PX: f32 = SPACE_XL;
+pub(super) const CODE_HEADER_PAD_X_PX: f32 = SPACE_LG;
 pub(super) const CODE_HEADER_GAP_PX: f32 = SPACE_MD;
 /// Monospace advance as a fraction of the code font size (calibrated against Menlo 12px).
 pub(super) const CODE_CHAR_WIDTH_RATIO: f32 = 0.605;
@@ -91,7 +92,7 @@ pub(super) fn inline_code_size(size: f32) -> f32 {
     (size * INLINE_CODE_SIZE_RATIO).round()
 }
 pub(super) const INLINE_CODE_EXTRA_W_PX: f32 = 12.0;
-pub(super) const INLINE_CODE_PAD_X_PX: f32 = 5.0;
+pub(super) const INLINE_CODE_PAD_X_PX: f32 = SPACE_XS;
 pub(super) const INLINE_CODE_MIN_W_PX: f32 = 18.0;
 /// Semibold advance slack and minimum run width in `rich_line`.
 pub(super) const INLINE_BOLD_SLACK_PX: f32 = 0.6;

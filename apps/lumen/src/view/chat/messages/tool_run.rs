@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
 pub(in crate::view) fn worked_fold(msg: &Msg, streaming: bool) -> Option<u32> {
@@ -65,7 +66,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
     let counts_ink = if failed > 0 { red() } else { dim() };
     let count_label = |text: String| {
         let w = (text_width_px(&text, FS_SMALL, false) + 1.0).ceil();
-        El::text(text, FS_SMALL, counts_ink).size(Size::Fixed(w), Size::Fixed(16.0))
+        El::text(text, FS_SMALL, counts_ink).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
     };
     let counts = (!marks.is_empty()).then(|| count_label(format!("· {}", marks.join(", "))));
     let counts_w = counts.as_ref().map_or(0.0, |_| {
@@ -140,7 +141,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
             .align(Align::Center)
             .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
             .child(El::icon(icons::svg(icon), ICON_MD, dim()))
-            .child(El::text(label, FS_BODY, color).size(Size::Fixed(label_w), Size::Fixed(21.0)));
+            .child(El::text(label, FS_BODY, color).size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)));
         if let Some(counts) = counts {
             toggle = toggle.child(counts);
         }
@@ -149,7 +150,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         }
         if let Some(latest) = latest_text {
             toggle = toggle.child(
-                El::text(latest, FS_SMALL, dim()).size(Size::Fixed(latest_w), Size::Fixed(16.0)),
+                El::text(latest, FS_SMALL, dim()).size(Size::Fixed(latest_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         return (META_TOGGLE_H, toggle);
@@ -160,7 +161,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         .size(Size::Grow(1.0), Size::Fixed(height - 4.0))
         .gap(0.0);
     for line in &lines {
-        text = text.child(fixed_label(line, FS_BODY, color, 20.0));
+        text = text.child(fixed_label(line, FS_BODY, color, LINE_H_BODY));
     }
     let mut toggle = row()
         .key(toggle_key)

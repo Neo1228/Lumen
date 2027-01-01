@@ -1,7 +1,7 @@
 //! The board grouped by status.
 
 use super::*;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 
 pub(super) fn board_view(
     state: &State,
@@ -71,7 +71,7 @@ pub(super) fn board_view(
         .role("list")
         .label(format!("{} board", table.title))
         .size(Size::Fixed(main_w), Size::Fixed(height))
-        .padding(Edges::xy(GUTTER, SPACE_XL))
+        .padding(Edges::xy(GUTTER, SPACE_LG))
         .gap(col_gap)
         .align(Align::Start)
         .clip();
@@ -170,7 +170,7 @@ fn board_lane(
                     .height(Size::Fixed(16.0)),
             )
             .child(spacer())
-            .child(text_line(count_text, FS_TINY, muted(), 14.0)),
+            .child(text_line(count_text, FS_CAPTION, muted(), 14.0)),
     );
     if col_rows.is_empty() {
         column = column.child(
@@ -179,7 +179,7 @@ fn board_lane(
                 .center()
                 .child(text_line(
                     tr("forge.projects.no_items"),
-                    FS_TINY,
+                    FS_CAPTION,
                     dim(),
                     14.0,
                 )),
@@ -233,7 +233,7 @@ pub(super) fn board_card(
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" · ");
-        fit_text(&combined, FS_TINY, width - 16.0, false)
+        fit_text(&combined, FS_CAPTION, width - 16.0, false)
     };
     let title_key = k(&format!("projects.card.{col_index}.{card_index}"));
     state.kanban_card(&title_key, Board::Projects, lane, &project_row.id);
@@ -287,7 +287,7 @@ pub(super) fn board_card(
             row()
                 .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
                 .align(Align::Center)
-                .child(text_line(meta, FS_TINY, muted(), 14.0)),
+                .child(text_line(meta, FS_CAPTION, muted(), 14.0)),
         )
         .child(
             crate::view::widgets::press::Pressable::new(move_key, tr("forge.projects.move"))
@@ -306,7 +306,7 @@ pub(super) fn board_card(
                         .align(Align::Center)
                         .child(text_line(
                             tr("forge.projects.move"),
-                            FS_TINY,
+                            FS_CAPTION,
                             fg_text(),
                             14.0,
                         ))

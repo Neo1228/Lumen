@@ -22,7 +22,7 @@ pub(super) fn data_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             "settings.dir_size",
             &[("dir", Arg::Str(&dir)), ("size", Arg::Str(&size))],
         ),
-        FS_LABEL,
+        FS_SMALL,
         (cols.content_w - 110.0).max(100.0),
         false,
     );

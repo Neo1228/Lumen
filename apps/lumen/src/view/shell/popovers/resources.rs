@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_MD;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 320.0;
@@ -34,7 +35,7 @@ pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
     let mut children = Vec::new();
     for (id, label_key, value) in rows {
         let label = tr(label_key);
-        let value_w = text_width_px(&value, FS_TINY, true) + 1.0;
+        let value_w = text_width_px(&value, FS_CAPTION, true) + 1.0;
         children.push(
             row()
                 .key(id.to_string())
@@ -42,11 +43,11 @@ pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
-                .child(fixed_label(&label, FS_BODY, muted(), 18.0))
+                .child(fixed_label(&label, FS_BODY, muted(), LINE_H_BODY))
                 .child(spacer())
                 .child(
-                    El::text(value, FS_TINY, fg_text())
-                        .size(Size::Fixed(value_w), Size::Fixed(16.0)),
+                    El::text(value, FS_CAPTION, fg_text())
+                        .size(Size::Fixed(value_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -62,7 +63,7 @@ pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
         );
         let pid = terminal.pid;
         let stop = tr("sidebar_home.resources.stop");
-        let stop_w = text_width_px(&stop, FS_TINY, true) + 12.0;
+        let stop_w = text_width_px(&stop, FS_CAPTION, true) + 12.0;
         let key = format!("resources.stop.{pid}");
         children.push(
             status_text_row(
@@ -74,13 +75,13 @@ pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
             )
             .size(Size::Fixed(inner), Size::Fixed(ROW_H))
             .child(
-                El::text(stop.clone(), FS_TINY, red())
+                El::text(stop.clone(), FS_CAPTION, red())
                     .key(key)
                     .role("button")
                     .label(stop)
                     .focusable(true)
                     .on_press(move |s: &mut State| s.stop_terminal_process(pid))
-                    .size(Size::Fixed(stop_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(stop_w), Size::Fixed(LINE_H_SMALL)),
             ),
         );
     }

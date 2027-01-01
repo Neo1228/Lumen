@@ -15,20 +15,19 @@ use crate::view::chat::code_block::quiet_headers;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, RADIUS_XS, SPACE_SM, SPACE_XS, divider, fg_body, muted, red,
-};
+use crate::view::theme::{FS_SMALL, RADIUS_XS, SPACE_SM, SPACE_XS, divider, fg_body, muted, red};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{is_hovered, small_button};
 use lumen_i18n::Arg;
+use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL, LINE_H_TITLE, SPACE_2XL, SPACE_LG};
 
-const PAD: f32 = 20.0;
+const PAD: f32 = SPACE_2XL;
 const TOOLBAR_H: f32 = 32.0;
 const HEAD_H: f32 = 26.0;
-const CELL_GAP: f32 = 14.0;
-const BODY_SIZE: f32 = 14.0;
-const HEADING_SIZE: f32 = 16.0;
-const HEADING_LINE_H: f32 = 24.0;
+const CELL_GAP: f32 = SPACE_LG;
+const BODY_SIZE: f32 = FS_EMPHASIS;
+const HEADING_SIZE: f32 = FS_EMPHASIS;
+const HEADING_LINE_H: f32 = LINE_H_TITLE;
 /// Longest reading column.
 const MEASURE: f32 = 860.0;
 /// Cells drawn; a longer notebook says so and is edited as text.
@@ -196,9 +195,9 @@ fn head(state: &State, index: usize, cell: &Cell, running: bool, width: f32) -> 
         .size(Size::Fixed(width), Size::Fixed(HEAD_H))
         .gap(SPACE_XS)
         .align(Align::Center)
-        .child(El::text(kind, FS_CAPTION, muted()).size(
+        .child(El::text(kind, FS_SMALL, muted()).size(
             Size::Fixed((width - taken - 4.0).max(40.0)),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ));
     for (el, _) in buttons {
         out = out.child(el);
@@ -213,8 +212,8 @@ fn toolbar(state: &State, book: &Notebook, width: f32) -> El {
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
-            El::text(book.kernel.clone(), FS_CAPTION, muted())
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            El::text(book.kernel.clone(), FS_SMALL, muted())
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
     let (run, _) = button(
         state,

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// One row of the toolbar overflow menu.
 pub(super) fn browser_menu_item(
@@ -17,7 +18,7 @@ pub(super) fn browser_menu_item(
     let hint_w = if hint.is_empty() {
         0.0
     } else {
-        text_width_px(hint, FS_TINY, false) + 8.0
+        text_width_px(hint, FS_CAPTION, false) + 8.0
     };
     let label_w = (menu_w - 28.0 - hint_w).max(60.0);
     let child = crate::view::widgets::press::Pressable::new(key, label)
@@ -39,12 +40,12 @@ pub(super) fn browser_menu_item(
                         FS_SMALL,
                         fg_text(),
                     )
-                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .then_if(!hint.is_empty(), |row_el| {
                     row_el.child(
-                        El::text(hint, FS_TINY, muted())
-                            .size(Size::Fixed(hint_w), Size::Fixed(14.0)),
+                        El::text(hint, FS_CAPTION, muted())
+                            .size(Size::Fixed(hint_w), Size::Fixed(LINE_H_SMALL)),
                     )
                 }),
             press,
@@ -219,7 +220,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
         .align(Align::Center)
         .child(El::text(tr("browser.menu.zoom"), FS_SMALL, fg_text()).size(
             Size::Fixed((menu_w - 12.0 - 140.0).max(40.0)),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ))
         .child(
             crate::view::widgets::press::Pressable::new(
@@ -243,7 +244,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
         .child(
             El::text(format!("{}%", ui.zoom), FS_SMALL, fg_text())
                 .key("browser.menu.zoom.value")
-                .size(Size::Fixed(44.0), Size::Fixed(16.0)),
+                .size(Size::Fixed(44.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             crate::view::widgets::press::Pressable::new(

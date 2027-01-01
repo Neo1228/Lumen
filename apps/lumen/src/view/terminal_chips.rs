@@ -1,9 +1,7 @@
 //! Row of recently pasted or dropped image chips under the terminal toolbar: a thumbnail and the
 //! file name per chip, newest first; pressing one opens the image.
 
-use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
-use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{ALPHA_SOFT, ICON_SM};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -17,7 +15,8 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_CAPTION, RADIUS_XS, divider, fg_text, muted, over};
+use crate::view::theme::{FS_SMALL, RADIUS_XS, divider, fg_text, muted, over};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Height of the chip row.
 pub(super) const CHIP_ROW_H: f32 = 30.0;
@@ -69,7 +68,7 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
         .role("list")
         .label(tr("terminal.chips.label"))
         .size(Size::Grow(1.0), Size::Fixed(CHIP_ROW_H))
-        .padding(Edges::xy(SPACE_MD, SPACE_2XS_PLUS))
+        .padding(Edges::xy(SPACE_MD, SPACE_XS))
         .gap(SPACE_SM)
         .align(Align::Center)
         .clip();
@@ -85,8 +84,8 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
             chip.label.clone()
         };
         let text_budget = CHIP_MAX_W - THUMB - 22.0;
-        let shown = fit_text(&label, FS_CAPTION, text_budget, false);
-        let chip_w = THUMB + 8.0 + text_width_px(&shown, FS_CAPTION, false) + 12.0;
+        let shown = fit_text(&label, FS_SMALL, text_budget, false);
+        let chip_w = THUMB + 8.0 + text_width_px(&shown, FS_SMALL, false) + 12.0;
         if used + chip_w > width {
             break;
         }
@@ -94,7 +93,7 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
         let thumb = match thumbnail(&chip.path) {
             Some(image) => El::image(image)
                 .size(Size::Fixed(THUMB), Size::Fixed(THUMB))
-                .radius(RADIUS_XXS),
+                .radius(RADIUS_XS),
             None => El::icon(icons::svg(AppIcon::File), ICON_SM, muted())
                 .size(Size::Fixed(THUMB), Size::Fixed(THUMB)),
         };
@@ -119,9 +118,9 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
                     .border(over(divider(), crate::theme_tokens::terminal_bg()), 1.0)
                     .radius(RADIUS_XS)
                     .child(thumb)
-                    .child(El::text(shown.clone(), FS_CAPTION, fg_text()).size(
-                        Size::Fixed(text_width_px(&shown, FS_CAPTION, false) + 1.0),
-                        Size::Fixed(16.0),
+                    .child(El::text(shown.clone(), FS_SMALL, fg_text()).size(
+                        Size::Fixed(text_width_px(&shown, FS_SMALL, false) + 1.0),
+                        Size::Fixed(LINE_H_SMALL),
                     )),
                 move |s: &mut State| s.terminal_open_recent_image(index),
             )

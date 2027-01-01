@@ -3,7 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{NewTabAction, NewTabRow, NewTabRowKind};
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_LG};
 use crate::view::brand as rt;
 use crate::view::field::{FieldLook, single_line_body_eased};
 use crate::view::i18n::tr;
@@ -11,28 +11,26 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::fit_text;
 use crate::view::theme::Elevation;
-use crate::view::theme::{
-    FS_3XS, FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, dim, edges, fg_text, muted,
-    over,
-};
-use crate::view::theme::{ICON_3XL, ICON_BUTTON_H, SPACE_XS};
+use crate::view::theme::{FS_CAPTION, FS_BODY, FS_SMALL, LINE_H_SMALL, dim, edges, fg_text, muted, over};
+use crate::view::theme::{ICON_XL, CONTROL, SPACE_XS};
 use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
-use crate::view::theme::{RADIUS_CARD, RADIUS_MD};
+use crate::view::theme::{RADIUS_LG, RADIUS_MD};
 use crate::view::widgets::menu::MenuItem;
 use crate::view::widgets::{
     elevate, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
 };
+use crate::view::theme::{HAIRLINE, SPACE_XL};
 
 const PANEL_W: f32 = 288.0;
-const PANEL_PAD: f32 = 4.0;
-const ICON_BTN_W: f32 = ICON_3XL + SPACE_XS;
-const ICON_BTN_H: f32 = ICON_BUTTON_H;
+const PANEL_PAD: f32 = SPACE_XS;
+const ICON_BTN_W: f32 = ICON_XL + SPACE_XS;
+const ICON_BTN_H: f32 = CONTROL;
 const ROW_H: f32 = 36.0;
-const ROW_GAP: f32 = 1.0;
+const ROW_GAP: f32 = HAIRLINE;
 const SEPARATOR_ABOVE: f32 = 6.0;
-const INPUT_TOP_GAP: f32 = 8.0;
+const INPUT_TOP_GAP: f32 = SPACE_MD;
 const INPUT_H: f32 = 36.0;
-const INPUT_INSET_X: f32 = 16.0;
+const INPUT_INSET_X: f32 = SPACE_XL;
 const SUB_W: f32 = 208.0;
 const CORNER: f32 = 11.0;
 
@@ -184,7 +182,7 @@ fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El
             .size(Size::Fixed(width), Size::Fixed(26.0))
             .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
-            .child(fixed_label_medium(&item.label, FS_3XS, dim(), LINE_H_MICRO));
+            .child(fixed_label_medium(&item.label, FS_CAPTION, dim(), LINE_H_SMALL));
     }
     let shortcut = agent_shortcut(state, item);
     let row_key = item.key.clone();
@@ -199,7 +197,7 @@ fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El
     entry.build(state, move |s: &mut State| s.new_tab_click_row(&row_key))
 }
 
-const LINE_H_BODY_CONST: f32 = 18.0;
+const LINE_H_BODY_CONST: f32 = LINE_H_SMALL;
 
 fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limit: f32) -> El {
     let rows = state.new_tab_submenu_rows(agent_id);
@@ -214,7 +212,7 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
         .label(tr("shell.newtab.launch_agent_menu"))
         .fill(t().surface_raised)
         .border(panel_border(), 1.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_LG)
         .padding(Edges::all(pad))
         .size(Size::Fixed(SUB_W), Size::Fixed(h))
         .absolute(left, y);
@@ -247,7 +245,7 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
         if !sub_row.detail.is_empty() {
             el = el.child(spacer()).child(fixed_label(
                 &sub_row.detail,
-                FS_TINY,
+                FS_CAPTION,
                 dim(),
                 LINE_H_SMALL,
             ));
@@ -350,7 +348,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         .radius(RADIUS_SM)
         .fill(input_fill())
         .border(input_border(), 1.0)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .child(field_body);
     panel = panel.child(

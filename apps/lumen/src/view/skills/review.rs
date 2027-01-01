@@ -1,9 +1,10 @@
 //! What a skill asks for, before it runs.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_SM};
 
 /// Inner side padding of the kind badge.
-pub(super) const KIND_PAD: f32 = 6.0;
+pub(super) const KIND_PAD: f32 = SPACE_SM;
 
 /// Width of the kind column: the longest kind name of the current language, so every row's badge
 /// and title start at the same place.
@@ -14,7 +15,7 @@ pub(super) fn kind_column_width() -> f32 {
         SkillKind::Instructions,
     ]
     .into_iter()
-    .map(|kind| text_width_px(&kind_label(kind), FS_TINY, false) + 2.0 * KIND_PAD)
+    .map(|kind| text_width_px(&kind_label(kind), FS_CAPTION, false) + 2.0 * KIND_PAD)
     .fold(56.0, f32::max)
     .ceil()
 }
@@ -96,7 +97,7 @@ pub(super) fn review_block(
     entry: &SkillEntry,
     review: &SkillReview,
 ) -> (El, f32) {
-    const PAD: f32 = 12.0;
+    const PAD: f32 = SPACE_LG;
     const LINE: f32 = 16.0;
     let inner = width - 2.0 * PAD - 2.0;
     let mut rows: Vec<El> = Vec::new();
@@ -139,7 +140,7 @@ pub(super) fn review_block(
     for finding in &review.findings {
         prose(&mut rows, &finding_label(finding), yellow());
     }
-    let columns = ((inner / mono_width("0", FS_TINY).max(1.0)).floor() as usize).max(8);
+    let columns = ((inner / mono_width("0", FS_CAPTION).max(1.0)).floor() as usize).max(8);
     for line in &review.lines {
         let (color, text) = match line.kind {
             ReviewLineKind::File => (fg_text(), line.text.clone()),
@@ -156,8 +157,8 @@ pub(super) fn review_block(
             ),
         };
         for part in code_lines(&text, columns) {
-            rows.push(El::mono(part.clone(), FS_TINY, color).size(
-                Size::Fixed((mono_width(&part, FS_TINY) + 1.0).min(inner)),
+            rows.push(El::mono(part.clone(), FS_CAPTION, color).size(
+                Size::Fixed((mono_width(&part, FS_CAPTION) + 1.0).min(inner)),
                 Size::Fixed(LINE),
             ));
             height += LINE;

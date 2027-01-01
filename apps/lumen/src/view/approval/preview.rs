@@ -1,12 +1,13 @@
 //! The preview of what would change.
 
 use super::*;
-use crate::theme_tokens::{HAIRLINE, SPACE_MD_PLUS};
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{HAIRLINE, SPACE_MD};
+use crate::theme_tokens::{SPACE_SM, SPACE_XS};
 use crate::view::theme::ICON_MD;
 
 mod rows;
 use rows::{file_row, hunk_row, preview_header, preview_viewport};
+use crate::view::theme::{LINE_H_BODY};
 
 pub(super) const PREVIEW_FILE_H: f32 = 28.0;
 
@@ -251,7 +252,7 @@ pub(super) fn preview_announce(preview: &ApprovalPreview, split: bool) -> Vec<St
 }
 
 pub(super) fn mini_label_width(label: &str) -> f32 {
-    (text_width_px(label, FS_MICRO, true) + 12.0).ceil()
+    (text_width_px(label, FS_CAPTION, true) + 12.0).ceil()
 }
 
 pub(super) struct PreviewCard<'a> {
@@ -296,7 +297,7 @@ pub(super) fn preview_screen(
     rows: usize,
 ) -> Option<DiffScreen> {
     let code_w = mono_width("0", 12.0).max(1.0);
-    let micro_w = mono_width("0", FS_MICRO).max(1.0);
+    let micro_w = mono_width("0", FS_CAPTION).max(1.0);
     let cells = |hunk: &PreviewHunk| {
         let budget = inline_budget(inner_w, micro_w, diff_preview::hunk_digits(hunk));
         ((budget / code_w).floor() as usize).max(8)
@@ -389,7 +390,7 @@ pub(super) fn preview_is_cut(
     choosing: bool,
 ) -> bool {
     let code_w = mono_width("0", 12.0).max(1.0);
-    let micro_w = mono_width("0", FS_MICRO).max(1.0);
+    let micro_w = mono_width("0", FS_CAPTION).max(1.0);
     // A short window draws fewer lines than the usual bound.
     let lines: usize = preview
         .files
@@ -558,8 +559,8 @@ pub(super) fn approval_card_preview(
             PreviewItem::Note(text) => {
                 body = body.child(
                     El::text(
-                        fit_text(&text, FS_TINY, inner_w - 12.0, false),
-                        FS_TINY,
+                        fit_text(&text, FS_CAPTION, inner_w - 12.0, false),
+                        FS_CAPTION,
                         muted(),
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
@@ -584,7 +585,7 @@ pub(super) fn approval_card_preview(
     let mut col_body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
-        .padding(edges(SPACE_MD_PLUS, SPACE_MD, SPACE_MD_PLUS, 0.0))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0))
         .child(header)
         .child(blank(6.0))
         .child(body);
@@ -594,7 +595,7 @@ pub(super) fn approval_card_preview(
     if !extra.is_empty() {
         col_body = col_body
             .child(blank(6.0))
-            .child(fixed_label(extra, FS_BODY, dim(), 20.0));
+            .child(fixed_label(extra, FS_BODY, dim(), LINE_H_BODY));
     }
     // The footer sits outside the padded column, so its divider spans the card like the others.
     card = card

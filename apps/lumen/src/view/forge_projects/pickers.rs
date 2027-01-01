@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG};
 
 /// The picker popover: search, accessible projects, and add-by-URL/paste.
 pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
@@ -134,7 +134,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
         panel = panel.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(34.0))
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(text_line(
                     tr("forge.projects.loading"),
@@ -150,7 +150,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
         panel = panel.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(40.0))
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .fill(mix(yellow(), t().surface, 10.0))
                 .align(Align::Center)
                 .child(text_line(shown, FS_SMALL, yellow(), 16.0)),
@@ -159,7 +159,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
         panel = panel.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(34.0))
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(text_line(
                     tr("forge.projects.picker_none"),
@@ -180,7 +180,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
             let title = fit_text(&title_source, FS_SMALL, width - 24.0, true);
             let subtitle = fit_text(
                 &format!("{} · #{}", project.owner, project.number),
-                FS_TINY,
+                FS_CAPTION,
                 width - 24.0,
                 false,
             );
@@ -197,7 +197,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
                 .build(
                     row()
                         .size(Size::Fixed(width), Size::Fixed(44.0))
-                        .padding(Edges::xy(SPACE_XL, 0.0))
+                        .padding(Edges::xy(SPACE_LG, 0.0))
                         .child(
                             col()
                                 .size(Size::Fixed(width - 24.0), Size::Fixed(34.0))
@@ -210,7 +210,7 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
                                         .height(Size::Fixed(16.0)),
                                 )
                                 .child(
-                                    El::text(subtitle, FS_TINY, muted())
+                                    El::text(subtitle, FS_CAPTION, muted())
                                         .fit_content()
                                         .height(Size::Fixed(13.0)),
                                 ),
@@ -316,14 +316,14 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
         );
     panel = panel.child(paste_row);
     if let Some(error) = &projects.paste_error {
-        let shown = fit_text(error, FS_TINY, width - 16.0, false);
+        let shown = fit_text(error, FS_CAPTION, width - 16.0, false);
         panel = panel.child(
             row()
                 .key(k("projects.picker.paste_error"))
                 .role("status")
                 .size(Size::Fixed(width), Size::Fixed(18.0))
                 .padding(Edges::xy(SPACE_MD, 0.0))
-                .child(text_line(shown, FS_TINY, red(), 14.0)),
+                .child(text_line(shown, FS_CAPTION, red(), 14.0)),
         );
     }
 
@@ -370,8 +370,8 @@ pub(super) fn option_overlay(
             .align(Align::Center)
             .child(
                 El::text(
-                    fit_text(&field.name, FS_TINY, width - 32.0, true),
-                    FS_TINY,
+                    fit_text(&field.name, FS_CAPTION, width - 32.0, true),
+                    FS_CAPTION,
                     muted(),
                 )
                 .medium()

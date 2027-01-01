@@ -9,7 +9,7 @@ use crate::theme_tokens::HAIRLINE;
 pub(super) use send::composer_offers_stop;
 
 use crate::state::DictationPhase;
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM};
 use crate::view::composer_chrome;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
@@ -49,10 +49,10 @@ pub(in crate::view) fn selection_ink() -> Color {
 }
 
 /// Composer card: 6px padding and a 1px border around a 32px control row, 8px between selectors.
-const CARD_PAD_PX: f32 = 7.0;
+const CARD_PAD_PX: f32 = SPACE_MD;
 
 /// Border 1 and padding 6: the card edge to its controls.
-const CARD_BORDER_PAD_PX: f32 = 7.0;
+const CARD_BORDER_PAD_PX: f32 = SPACE_MD;
 
 const CONTROL_ROW_H_PX: f32 = 32.0;
 
@@ -215,7 +215,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
 
     col()
         .size(Size::Grow(1.0), Size::Fixed(paint.geometry.row_h()))
-        .padding(edges(0.0, SPACE_MD, 0.0, SPACE_2XL))
+        .padding(edges(0.0, SPACE_MD, 0.0, SPACE_XL))
         .align(Align::Center)
         .gap(0.0)
         .child(card)

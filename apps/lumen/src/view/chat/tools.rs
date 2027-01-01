@@ -9,6 +9,7 @@ use crate::view::theme::ICON_MD;
 use crate::view::theme::{FS_BODY, FS_SMALL, dim, fg_body, fg_text, red, wash};
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Phase of a tool call, from the free-form status word the provider reports.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -360,18 +361,18 @@ pub(in crate::view) fn activity_row_from_note(
         row_el = row_el
             .child(
                 El::text(server_shown, FS_BODY, dim())
-                    .size(Size::Fixed(server_w), Size::Fixed(20.0)),
+                    .size(Size::Fixed(server_w), Size::Fixed(LINE_H_BODY)),
             )
-            .child(El::text("/", FS_BODY, dim()).size(Size::Fixed(slash_w), Size::Fixed(20.0)))
+            .child(El::text("/", FS_BODY, dim()).size(Size::Fixed(slash_w), Size::Fixed(LINE_H_BODY)))
             .child(
-                El::text(tool_shown, FS_BODY, dim()).size(Size::Fixed(tool_w), Size::Fixed(20.0)),
+                El::text(tool_shown, FS_BODY, dim()).size(Size::Fixed(tool_w), Size::Fixed(LINE_H_BODY)),
             );
     } else if let Some(label_text) = label_text {
         let label = fit_text(&label_text, FS_BODY, 200.0, false);
         let label_w = text_width_px(&label, FS_BODY, false);
         used += label_w + 1.0 + 6.0;
         row_el = row_el.child(
-            El::text(label, FS_BODY, dim()).size(Size::Fixed(label_w + 1.0), Size::Fixed(20.0)),
+            El::text(label, FS_BODY, dim()).size(Size::Fixed(label_w + 1.0), Size::Fixed(LINE_H_BODY)),
         );
     }
     if !target_text.is_empty() {
@@ -400,13 +401,13 @@ pub(in crate::view) fn activity_row_from_note(
                             &target,
                             FS_BODY,
                             if hovered_file { fg_text() } else { fg_body() },
-                            20.0,
+                            LINE_H_BODY,
                         )),
                     move |s: &mut State| s.open_file(&path),
                 ),
             );
         } else {
-            row_el = row_el.child(fixed_label(&target, FS_BODY, fg_body(), 20.0));
+            row_el = row_el.child(fixed_label(&target, FS_BODY, fg_body(), LINE_H_BODY));
         }
     }
     if has_detail {
@@ -434,7 +435,7 @@ pub(in crate::view) fn activity_row_from_note(
         let color = if code == "0" { dim() } else { red() };
         row_el = row_el
             .child(spacer())
-            .child(El::text(label, FS_SMALL, color).size(Size::Fixed(label_w), Size::Fixed(16.0)));
+            .child(El::text(label, FS_SMALL, color).size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)));
     }
     row_el
 }

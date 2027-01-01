@@ -12,12 +12,9 @@ use crate::view::inspector::fit_path::text_width;
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::RADIUS_CARD;
-use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, SPACE_MD, accent, canvas, divider,
-    edges, fg_text, green, muted, over, readable_ink, red, t, yellow,
-};
-use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
+use crate::view::theme::RADIUS_LG;
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, accent, canvas, divider, edges, fg_text, green, muted, over, readable_ink, red, t, yellow};
+use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 pub(super) use crate::view::widgets::text_line as line;
@@ -36,9 +33,10 @@ use checks::{check_row, checks_card_summary};
 use conversation::conversation_left;
 pub(super) use conversation::short_stamp;
 use details::pr_detail_sections;
+use crate::view::theme::{LINE_H_SMALL};
 pub(super) use pr_page::{header_button, pr_page};
 
-pub(super) const LINE_H: f32 = 18.0;
+pub(super) const LINE_H: f32 = LINE_H_SMALL;
 
 pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
     row()
@@ -48,7 +46,7 @@ pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(28.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(title, FS_LABEL, fg_text(), 18.0))
+        .child(fixed_label_semibold(title, FS_SMALL, fg_text(), 18.0))
 }
 
 pub(super) use crate::view::widgets::feedback::error_box;

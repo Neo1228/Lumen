@@ -13,11 +13,9 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
 use crate::view::text::fit_text_weight;
-use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XL,
-    control_border, fg_text, green, muted,
-};
+use crate::view::theme::{ALPHA_HOVER, ALPHA_SOFT, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_LG, control_border, fg_text, green, muted};
 use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
+use crate::view::theme::{FS_EMPHASIS, LINE_H_TITLE, SPACE_XS};
 
 /// Height of the trigger (`min-height: 28px` in the settings shell).
 pub(in crate::view) const TRIGGER_H: f32 = 28.0;
@@ -29,13 +27,13 @@ const TRIGGER_TEXT_CHROME_W: f32 = 12.0 + 12.0 + 14.0 + 8.0;
 /// Chrome around an option label: 8px sides, the 8px gap and the 14px check slot.
 const OPTION_TEXT_CHROME_W: f32 = 8.0 + 8.0 + 8.0 + 14.0;
 /// Font of the trigger and its choices.
-pub(in crate::view) const FS_TITLE: f32 = 14.0;
+pub(in crate::view) const FS_TITLE: f32 = FS_EMPHASIS;
 /// Height of a select that filters a page: the height of the toolbar pills beside it.
 pub(in crate::view) const FILTER_TRIGGER_H: f32 = 26.0;
 /// Height of one choice.
 const ITEM_H: f32 = 32.0;
 /// Panel padding: 4px plus the 1px border.
-const PANEL_PAD: f32 = 5.0;
+const PANEL_PAD: f32 = SPACE_XS;
 /// Gap between trigger and list.
 const OFFSET: f32 = 4.0;
 /// Narrowest choice panel.
@@ -177,7 +175,7 @@ fn sized_button(
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center);
     if full_access {
@@ -367,7 +365,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
                         } else {
                             lumen_framework::FontWeight::Regular
                         })
-                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_TITLE)),
                 )
                 .child(if entry.selected {
                     El::icon(icons::svg(AppIcon::Check), ICON_MD, fg_text())

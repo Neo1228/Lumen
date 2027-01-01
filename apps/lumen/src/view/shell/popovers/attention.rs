@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::widgets::inline_empty;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 360.0;
@@ -23,7 +24,7 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
         let item_key = key.clone();
         let budget = (inner - 16.0 - 14.0 - 8.0).max(40.0);
         let title = fit_text(&item.title, FS_BODY, budget, true);
-        let detail = fit_text(&item.detail, FS_TINY, budget, false);
+        let detail = fit_text(&item.detail, FS_CAPTION, budget, false);
         let el = row()
             .key(key)
             .role("menuitem")
@@ -41,8 +42,8 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
                     .size(Size::Grow(1.0), Size::Fixed(34.0))
                     .gap(0.0)
                     .justify(Justify::Center)
-                    .child(fixed_label_medium(&title, FS_BODY, fg_text(), 18.0))
-                    .child(fixed_label(&detail, FS_TINY, muted(), 16.0)),
+                    .child(fixed_label_medium(&title, FS_BODY, fg_text(), LINE_H_BODY))
+                    .child(fixed_label(&detail, FS_CAPTION, muted(), LINE_H_SMALL)),
             );
         children.push(el);
     }

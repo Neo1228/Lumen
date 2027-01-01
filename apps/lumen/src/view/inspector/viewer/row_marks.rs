@@ -43,7 +43,7 @@ pub(super) fn editor_row_marks(
             let (left, right) = (x_at(a), x_at(b));
             let mut mark = row()
                 .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(18.0))
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(if span.current {
                     t().warning.alpha(110)
                 } else {
@@ -65,7 +65,7 @@ pub(super) fn editor_row_marks(
                             Size::Fixed(mono_width("m", font_size).max(7.0)),
                             Size::Fixed(18.0),
                         )
-                        .radius(RADIUS_XXS)
+                        .radius(RADIUS_XS)
                         .border(fg_u8(ALPHA_SECONDARY), 1.0)
                         .absolute(x_at(col), 1.0),
                 );

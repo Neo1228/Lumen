@@ -13,11 +13,12 @@ use crate::view::settings::rows::{
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
 use crate::view::theme::FS_BODY;
 use crate::view::theme::ICON_LG;
-use crate::view::theme::{FS_LABEL, FS_SMALL, SPACE_2XS, SPACE_LG, dim, fg_body, green};
+use crate::view::theme::{FS_SMALL, SPACE_2XS, SPACE_MD, dim, fg_body, green};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::small_button;
 use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const ROW_H: f32 = 48.0;
 
@@ -79,17 +80,17 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
                 .justify(Justify::Center)
                 .gap(SPACE_2XS)
                 .child(
-                    El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    El::text(fit_text(&name, FS_BODY, budget, false), FS_BODY, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 )
                 .child(
-                    El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
-                        .size(Size::Grow(1.0), Size::Fixed(17.0)),
+                    El::text(fit_text(&detail, FS_SMALL, budget, false), FS_SMALL, dim())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 );
             let line = row()
                 .size(Size::Grow(1.0), Size::Fixed(40.0))
                 .align(Align::Center)
-                .gap(SPACE_LG);
+                .gap(SPACE_MD);
             match mark {
                 Some(mark) => line.child(mark),
                 None => line,
@@ -188,12 +189,12 @@ fn cli_entry_row(cols: SettingsCols, name: String, detail: String, trailing: Vec
                 .justify(Justify::Center)
                 .gap(SPACE_2XS)
                 .child(
-                    El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    El::text(fit_text(&name, FS_BODY, budget, false), FS_BODY, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 )
                 .child(
-                    El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
-                        .size(Size::Grow(1.0), Size::Fixed(17.0)),
+                    El::text(fit_text(&detail, FS_SMALL, budget, false), FS_SMALL, dim())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
         },
         trailing,
@@ -550,7 +551,7 @@ fn footer_rows(state: &State) -> Vec<El> {
                 ("text", Arg::Str(&note.text)),
                 (
                     "session",
-                    Arg::Str(&fit_text(&note.session, FS_LABEL, 160.0, false)),
+                    Arg::Str(&fit_text(&note.session, FS_SMALL, 160.0, false)),
                 ),
                 ("age", Arg::Str(&age)),
             ],

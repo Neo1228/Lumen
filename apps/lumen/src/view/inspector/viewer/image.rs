@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Buffer address, length, content fingerprint, frame, rotation and the decoded image.
 pub(super) type ImageCacheEntry = (usize, usize, u64, usize, u8, Arc<Image>);
@@ -130,7 +131,7 @@ pub(in crate::view::inspector) fn image_tool(
         .child(
             El::text(shown, FS_SMALL, if active { fg_text() } else { muted() })
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -266,7 +267,7 @@ pub(super) fn viewer_image_body(
         .on_press(|s: &mut State| {
             s.image_zoom_out();
         }),
-        El::text(format!("{percent}%"), FS_TINY, fg_text()) // i18n-ignore
+        El::text(format!("{percent}%"), FS_CAPTION, fg_text()) // i18n-ignore
             .key("viewer.image.percent")
             .size(Size::Fixed(36.0), Size::Fixed(16.0)),
         image_tool_icon(
@@ -311,7 +312,7 @@ pub(super) fn viewer_image_body(
             (AppIcon::Play, "inspector.viewer.image_play")
         };
         let counter = format!("{} / {frame_count}", frame + 1); // i18n-ignore
-        let counter_w = text_width_px(&counter, FS_TINY, true) + 16.0;
+        let counter_w = text_width_px(&counter, FS_CAPTION, true) + 16.0;
         let buttons = vec![
             image_tool_icon(
                 icons::svg(AppIcon::ChevronLeft),
@@ -340,9 +341,9 @@ pub(super) fn viewer_image_body(
         ];
         let group_w = 3.0 * 26.0 + counter_w + 3.0 * 4.0 + 16.0;
         let mut group = image_tool_row(state, "viewer.image.transport", buttons).child(
-            El::mono(counter, FS_TINY, muted())
+            El::mono(counter, FS_CAPTION, muted())
                 .key("viewer.image.frame")
-                .size(Size::Fixed(counter_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(counter_w), Size::Fixed(LINE_H_SMALL)),
         );
         if merged {
             group = group.width(Size::Fixed(group_w));

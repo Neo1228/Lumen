@@ -12,10 +12,9 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::Elevation;
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_3XL, SPACE_MD, SPACE_XL, fg_text, muted, over,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_LG, fg_text, muted, over};
 use crate::view::widgets::DialogScaffold;
+use crate::view::theme::{LINE_H_BODY};
 
 /// Widest the note card grows.
 const CARD_W: f32 = 420.0;
@@ -99,16 +98,16 @@ pub(in crate::view) fn design_card(
         .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .shadow(Elevation::Dialog.shadow())
-        .padding(Edges::all(SPACE_XL))
+        .padding(Edges::all(SPACE_LG))
         .gap(0.0)
         .on_press(|_s: &mut State| {})
         .child(
             El::text(tr("shell_ux.design.title"), FS_BODY, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner), Size::Fixed(20.0)),
+                .size(Size::Fixed(inner), Size::Fixed(LINE_H_BODY)),
         )
         .child(row().size(Size::Fixed(inner), Size::Fixed(6.0)))
-        .child(line(&pick.selector, FS_TINY, muted(), inner))
+        .child(line(&pick.selector, FS_CAPTION, muted(), inner))
         .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)));
     if let Some(image) = shot {
         let ratio = image.width() as f32 / (image.height().max(1) as f32);
@@ -176,12 +175,12 @@ pub(in crate::view) fn clear_confirm(
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(SPACE_3XL))
+        .padding(Edges::all(SPACE_2XL))
         .gap(0.0)
         .child(
             El::text(tr("shell_ux.browser.clear_title"), FS_BODY, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner), Size::Fixed(20.0)),
+                .size(Size::Fixed(inner), Size::Fixed(LINE_H_BODY)),
         )
         .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)))
         .child(text)

@@ -4,42 +4,11 @@ use lumen_framework::{Color, Shadow, ShadowLayer};
 
 use super::{fg_u8, is_dark, tokens};
 
-// Spacing: gaps and paddings, in px.
-pub(crate) const SPACE_2XS: f32 = 2.0;
-pub(crate) const SPACE_XS: f32 = 4.0;
-pub(crate) const SPACE_SM: f32 = 6.0;
-pub(crate) const SPACE_MD: f32 = 8.0;
-pub(crate) const SPACE_LG: f32 = 10.0;
-pub(crate) const SPACE_XL: f32 = 12.0;
-pub(crate) const SPACE_2XL: f32 = 16.0;
-pub(crate) const SPACE_3XL: f32 = 20.0;
-pub(crate) const SPACE_4XL: f32 = 24.0;
-pub(crate) const SPACE_5XL: f32 = 28.0;
-pub(crate) const SPACE_6XL: f32 = 32.0;
-
-// Half steps, for dense rows and optical insets that fall between two steps.
-pub(crate) const SPACE_2XS_PLUS: f32 = 3.0;
-pub(crate) const SPACE_XS_PLUS: f32 = 5.0;
-pub(crate) const SPACE_SM_PLUS: f32 = 7.0;
-pub(crate) const SPACE_MD_PLUS: f32 = 9.0;
-pub(crate) const SPACE_LG_PLUS: f32 = 11.0;
-pub(crate) const SPACE_XL_PLUS: f32 = 14.0;
-pub(crate) const SPACE_2XL_PLUS: f32 = 18.0;
-pub(crate) const SPACE_3XL_PLUS: f32 = 22.0;
-
-/// One-pixel insets and gaps: the room a hairline border or divider takes.
-pub(crate) const HAIRLINE: f32 = 1.0;
-
-// Control heights.
-pub(crate) const CONTROL_XS: f32 = 20.0;
-pub(crate) const CONTROL_SM: f32 = 24.0;
-pub(crate) const CONTROL_MD: f32 = 28.0;
-pub(crate) const CONTROL_LG: f32 = 32.0;
-pub(crate) const CONTROL_XL: f32 = 36.0;
-
-// List rows.
-pub(crate) const ROW_H: f32 = 28.0;
-pub(crate) const ROW_DETAIL_H: f32 = 44.0;
+// Sizes come from the one scale every surface shares (`docs/design/scale.md`).
+pub(crate) use lumen_framework::scale::{
+    HAIRLINE,
+    SPACE_2XL, SPACE_2XS, SPACE_3XL, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+};
 
 /// Opacity of a disabled control's ink and fills.
 const DISABLED_ALPHA: f32 = 0.5;

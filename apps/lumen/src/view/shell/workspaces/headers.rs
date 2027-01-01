@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::text::monogram;
 use crate::view::theme::ICON_SM;
+use crate::view::theme::{FS_CAPTION, LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn empty_text(section: &WorkspaceSection) -> String {
     if section.view.scanning {
@@ -31,7 +32,7 @@ pub(super) fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -
     } else {
         tr("shell.workspaces.new")
     };
-    let action_w = text_width_px(&action_label, FS_TINY, false) + 14.0;
+    let action_w = text_width_px(&action_label, FS_CAPTION, false) + 14.0;
     let said = if none_added {
         tr("sidebar_home.workspaces.no_projects")
     } else {
@@ -39,17 +40,17 @@ pub(super) fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -
     };
     // Two lines beside the action, which is the room the row already has.
     let text_w = (inner - 16.0 - action_w - 8.0).max(40.0);
-    let mut lines = crate::view::text::wrap_to_width(&said, FS_CAPTION, text_w, false);
+    let mut lines = crate::view::text::wrap_to_width(&said, FS_SMALL, text_w, false);
     if lines.len() > 2 {
         let rest = lines.split_off(1).join(" ");
-        lines.push(fit_text(&rest, FS_CAPTION, text_w, false));
+        lines.push(fit_text(&rest, FS_SMALL, text_w, false));
     }
     let words = lines.iter().fold(
         col().size(
             Size::Fixed(text_w),
             Size::Fixed(16.0 * lines.len().max(1) as f32),
         ),
-        |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), 16.0)),
+        |words, line| words.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL)),
     );
     let action = if searching {
         clear_search_button(state, "workspaces.clear_search")
@@ -93,8 +94,8 @@ pub(super) fn sidebar_text_button(
     let spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Ghost)
         .height(24.0)
-        .width((text_width_px(label, FS_TINY, false) + 1.0).ceil() + 12.0)
-        .font(FS_TINY)
+        .width((text_width_px(label, FS_CAPTION, false) + 1.0).ceil() + 12.0)
+        .font(FS_CAPTION)
         .radius(RADIUS_SM);
     Button::new(spec)
         .on_press(move |s: &mut State| action(s))
@@ -141,10 +142,10 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                         scanning.then(|| El::icon(icons::svg(AppIcon::Refresh), ICON_SM, muted())),
                     )
                     .child(fixed_label(
-                        &fit_text(&note, FS_CAPTION, (width - 120.0).max(40.0), false),
-                        FS_CAPTION,
+                        &fit_text(&note, FS_SMALL, (width - 120.0).max(40.0), false),
+                        FS_SMALL,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     ))
                     .children((!scanning).then(spacer))
                     .children((!scanning).then(|| {
@@ -175,7 +176,7 @@ pub(super) fn section_header(
         tr("shell.workspaces.title")
     };
     // Title padding (8), the title, the fold chevron box (4 + 20) and 4 of air.
-    let title_w = text_width_px(&title, crate::view::theme::FS_SMALL, true) + 1.0;
+    let title_w = text_width_px(&title, FS_SMALL, true) + 1.0;
     let action_budget = (width - 8.0 - title_w - 24.0 - 4.0).max(0.0);
     let max_actions = if width < 380.0 {
         1
@@ -293,7 +294,7 @@ pub(super) fn group_header(
     let root = group.root.clone();
     let new_root = group.root.clone();
     let letters = monogram(&group.name);
-    let letters_w = crate::view::text::text_width_px_weight(&letters, 10.0, FontWeight::SemiBold);
+    let letters_w = crate::view::text::text_width_px_weight(&letters, FS_CAPTION, FontWeight::SemiBold);
     let badge = row()
         .key(format!("workspaces.repo.badge.{index}"))
         .size(Size::Fixed(16.0), Size::Fixed(16.0))
@@ -301,9 +302,9 @@ pub(super) fn group_header(
         .fill(monogram_fill())
         .center()
         .child(
-            El::text(letters, FS_3XS, monogram_ink())
+            El::text(letters, FS_CAPTION, monogram_ink())
                 .semibold()
-                .size(Size::Fixed(letters_w), Size::Fixed(14.0)),
+                .size(Size::Fixed(letters_w), Size::Fixed(LINE_H_SMALL)),
         );
     let show_chevron = hovered || group.collapsed;
     let toggle = crate::view::widgets::press::Pressable::new(key, {
@@ -334,7 +335,7 @@ pub(super) fn group_header(
                 name,
                 FS_BODY,
                 fg_text(),
-                18.0,
+                LINE_H_BODY,
                 FontWeight::SemiBold,
             ))
             .child(spacer())
@@ -389,7 +390,7 @@ pub(super) fn group_header(
                     .chip(20.0)
                     .icon_size(ICON_SM)
                     .ink(if new_hovered { fg_text() } else { muted() })
-                    .radius(crate::view::theme::RADIUS_MD),
+                    .radius(RADIUS_MD),
                     move |s: &mut State| s.new_workspace_in_project(&new_root),
                 )
                 .then_if(new_hovered, |el| el.fill(fg_u8(ALPHA_HOVER))),
@@ -411,10 +412,10 @@ pub(super) fn note_row(
         .align(Align::Center)
         .radius(RADIUS_SM)
         .child(fixed_label(
-            &fit_text(text, FS_CAPTION, (width - 16.0).max(24.0), false),
-            FS_CAPTION,
+            &fit_text(text, FS_SMALL, (width - 16.0).max(24.0), false),
+            FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ));
     if let Some(action) = action {
         note = note

@@ -3,14 +3,15 @@
 use super::*;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::theme::ICON_MD;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_3XL, SPACE_LG};
 
 // ---- new workspace ---------------------------------------------------------------------------
 
 pub(in super::super) const NEW_W: f32 = 512.0;
 
-pub(in super::super) const NEW_PAD: f32 = 24.0;
+pub(in super::super) const NEW_PAD: f32 = SPACE_3XL;
 
-pub(super) const NEW_GAP: f32 = 12.0;
+pub(super) const NEW_GAP: f32 = SPACE_LG;
 
 pub(super) fn compact_panel(key: &str) -> El {
     dialog_surface(key)
@@ -56,7 +57,7 @@ pub(in super::super) fn new_workspace_creating(
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(crate::view::widgets::loading_spinner(ICON_MD, cyan()))
-            .child(fixed_label(&progress, FS_BODY, fg_body(), 18.0)),
+            .child(fixed_label(&progress, FS_BODY, fg_body(), LINE_H_BODY)),
         28.0,
     ));
     let log_h = 18.0 * view.log.len().max(1) as f32 + 16.0;
@@ -73,14 +74,14 @@ pub(in super::super) fn new_workspace_creating(
     if view.log.is_empty() {
         output = output.child(fixed_label(
             &tr("newws.waiting_output"),
-            FS_CAPTION,
+            FS_SMALL,
             dim(),
-            18.0,
+            LINE_H_SMALL,
         ));
     }
     for line in &view.log {
-        let shown = fit_text(line, FS_CAPTION, inner - 18.0, false);
-        output = output.child(fixed_label(&shown, FS_CAPTION, muted(), 18.0));
+        let shown = fit_text(line, FS_SMALL, inner - 18.0, false);
+        output = output.child(fixed_label(&shown, FS_SMALL, muted(), LINE_H_SMALL));
     }
     blocks.push((output, log_h));
     let cancel_label = if view.cancelling {

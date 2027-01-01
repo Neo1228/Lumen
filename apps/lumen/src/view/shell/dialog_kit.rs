@@ -3,11 +3,11 @@
 //! for and passes the total to [`frame`].
 
 use crate::state::State;
-use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{Elevation, RADIUS_CARD};
+use crate::view::theme::{Elevation, RADIUS_LG};
 use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over};
 use crate::view::widgets::controls::{
     ButtonVariant, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, footer_button,
@@ -109,10 +109,10 @@ pub(in crate::view) fn field(
 
 /// The shared error banner, cut to three lines so a long message cannot outgrow its dialog.
 pub(in crate::view) fn capped_dialog_error(message: &str, inner: f32) -> (El, f32) {
-    let mut shown = wrap_to_width(message, FS_SMALL, inner - 2.0 * SPACE_XL, false);
+    let mut shown = wrap_to_width(message, FS_SMALL, inner - 2.0 * SPACE_LG, false);
     if shown.len() > 3 {
         let rest = shown.split_off(2).join(" ");
-        shown.push(fit_text(&rest, FS_SMALL, inner - 2.0 * SPACE_XL, false));
+        shown.push(fit_text(&rest, FS_SMALL, inner - 2.0 * SPACE_LG, false));
     }
     error_box(&shown, inner)
 }
@@ -238,7 +238,7 @@ pub(in crate::view) fn menu_frame(
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
     let mut overlay = modal_overlay(width, height, scrim_el, panel);
-    let layers = elevate(Elevation::Popover, left, top, panel_w, panel_h, RADIUS_CARD);
+    let layers = elevate(Elevation::Popover, left, top, panel_w, panel_h, RADIUS_LG);
     let at = overlay.children.len().saturating_sub(1);
     for (offset, layer) in layers.into_iter().enumerate() {
         overlay.children.insert(at + offset, layer);

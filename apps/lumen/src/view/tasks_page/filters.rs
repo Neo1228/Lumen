@@ -1,7 +1,8 @@
 //! The scope menu, search box and filter chips.
 
 use super::*;
-use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Label of the repository scope button.
 pub(super) fn scope_label(state: &State) -> String {
@@ -96,7 +97,7 @@ pub(super) fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &s
                         .child(El::icon(FOLDER, ICON_MD, muted()))
                         .child(El::text(shown, FS_SMALL, fg_text()).size(
                             Size::Fixed(width - 16.0 - 16.0 - 16.0 - 19.0),
-                            Size::Fixed(16.0),
+                            Size::Fixed(LINE_H_SMALL),
                         ))
                         .child(spacer())
                         .child(if active {
@@ -178,7 +179,7 @@ pub(super) fn query_box(state: &State, key: &str, width: f32) -> El {
         )
         .fill(mix(fg_text(), t().surface, 2.0))
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .on_press(|s: &mut State| s.tasks_query_focus())
@@ -189,7 +190,7 @@ pub(super) fn query_box(state: &State, key: &str, width: f32) -> El {
                 FS_BODY,
                 if text.is_empty() { dim() } else { fg_text() },
             )
-            .size(Size::Fixed(text_w), Size::Fixed(18.0)),
+            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
         );
     if editing {
         field = field.child(
@@ -273,7 +274,7 @@ pub(super) fn filter_chip(
                         if active { t().surface } else { fg_text() },
                     )
                     .medium()
-                    .size(Size::Fixed(w - 20.0), Size::Fixed(16.0)),
+                    .size(Size::Fixed(w - 20.0), Size::Fixed(LINE_H_SMALL)),
                 ),
             press,
         );
@@ -317,7 +318,7 @@ pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefi
     let body = popover_surface(k("tasks.filters.panel"))
         .role("dialog")
         .label(tr("forge.tasks.filters_aria"))
-        .padding(Edges::all(SPACE_XL))
+        .padding(Edges::all(SPACE_LG))
         .gap(SPACE_MD);
     let h = 24.0;
 
@@ -357,9 +358,9 @@ fn state_filters(
     let kind = tasks.tab_kind();
     let k = |name: &str| format!("{key_prefix}{name}");
     let heading = |text: String| {
-        El::text(text, FS_TINY, muted())
+        El::text(text, FS_CAPTION, muted())
             .medium()
-            .size(Size::Fixed(inner), Size::Fixed(14.0))
+            .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL))
     };
     // State.
     let mut state_chips = Vec::new();
@@ -427,9 +428,9 @@ fn people_filters(
     let kind = tasks.tab_kind();
     let k = |name: &str| format!("{key_prefix}{name}");
     let heading = |text: String| {
-        El::text(text, FS_TINY, muted())
+        El::text(text, FS_CAPTION, muted())
             .medium()
-            .size(Size::Fixed(inner), Size::Fixed(14.0))
+            .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL))
     };
     // People and labels from the rows already loaded.
     let pool = tasks.pool();

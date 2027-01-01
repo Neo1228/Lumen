@@ -11,18 +11,17 @@ use lumen_state::ScreenFrame;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_SM, divider, fg_text, muted, red,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SPACE_XL, SPACE_MD, SPACE_SM, divider, fg_text, muted, red};
 use crate::view::widgets::small_button;
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// The element whose place on screen turns a click into a point of the device.
 pub(in crate::view) const SCREEN_KEY: &str = "emulator.screen";
 const MAX_SCREEN_H: f32 = 620.0;
 const ROW_H: f32 = 30.0;
-const GAP: f32 = 10.0;
-const LINE_H: f32 = 18.0;
+const GAP: f32 = SPACE_MD;
+const LINE_H: f32 = LINE_H_SMALL;
 /// Devices offered; a longer list is narrowed in Settings.
 const MAX_DEVICES: usize = 12;
 
@@ -227,7 +226,7 @@ pub(in crate::view) fn screen_body(state: &State, width: f32) -> (El, f32) {
     let body = col()
         .key("emulator.page")
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(crate::view::theme::edges(0.0, SPACE_2XL, 0.0, 0.0))
+        .padding(crate::view::theme::edges(0.0, SPACE_XL, 0.0, 0.0))
         .gap(0.0)
         .child(column.body.gap(GAP));
     (body, height)

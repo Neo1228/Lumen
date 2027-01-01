@@ -2,12 +2,13 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_XS};
 use lumen_integrations::forge::PrDetail;
 use lumen_integrations::forge::merge_state::MergeDecision;
 
 mod merge;
 use merge::{pr_merge_bar, pr_move_bar};
+use crate::view::theme::{FS_SMALL, FS_TITLE, LINE_H_BODY, LINE_H_SMALL};
 
 /// Width of a labelled header button.
 fn header_button_w(label: &str, icon: bool) -> f32 {
@@ -60,7 +61,7 @@ pub(super) fn branch_chip(text: &str) -> El {
         .border(divider(), 1.0)
         .radius(RADIUS_MD)
         .center()
-        .child(El::mono(text, 12.0, fg_text()).size(Size::Fixed(w - 12.0), Size::Fixed(16.0)))
+        .child(El::mono(text, FS_SMALL, fg_text()).size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)))
 }
 
 pub(super) fn tab_button(
@@ -98,18 +99,18 @@ pub(super) fn tab_button(
         .child(
             El::text(label, FS_BODY, color)
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
         );
     if let Some(badge) = badge {
         content = content.child(
             row()
                 .size(Size::Fixed(badge_w), Size::Fixed(18.0))
                 .fill(over(t().wash, canvas()))
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .center()
-                .child(El::text(badge.clone(), FS_TINY, muted()).medium().size(
+                .child(El::text(badge.clone(), FS_CAPTION, muted()).medium().size(
                     Size::Fixed(text_width(&badge, 11.0, true).ceil() + 1.0),
-                    Size::Fixed(16.0),
+                    Size::Fixed(LINE_H_SMALL),
                 )),
         );
     }
@@ -192,7 +193,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
     let body_h = (height - fixed_h).max(80.0);
     let mut page = col()
         .size(Size::Fixed(inner), Size::Fixed(body_h))
-        .padding(edges(0.0, SPACE_2XL, 0.0, SPACE_2XL))
+        .padding(edges(0.0, SPACE_XL, 0.0, SPACE_XL))
         .gap(0.0)
         .clip();
     if pr.loading {
@@ -274,11 +275,11 @@ fn pr_top_row(
         .child(back)
         .child(El::text(repo_shown.clone(), FS_BODY, fg_text()).size(
             Size::Fixed(text_width(&repo_shown, FS_BODY, false).ceil() + 1.0),
-            Size::Fixed(20.0),
+            Size::Fixed(LINE_H_BODY),
         ))
         .child(El::text(number_tail.clone(), FS_BODY, muted()).size(
             Size::Fixed(text_width(&number_tail, FS_BODY, false).ceil() + 1.0),
-            Size::Fixed(20.0),
+            Size::Fixed(LINE_H_BODY),
         ))
         .child(spacer());
     top = pr_work_actions(state, top, compact, key_prefix);
@@ -454,7 +455,7 @@ fn pr_title_row(detail: &PrDetail, title: String, main_w: f32, gutter: f32) -> E
     } else {
         status.title.clone()
     };
-    let shown = fit_text(&heading, 20.0, inner, true);
+    let shown = fit_text(&heading, FS_TITLE, inner, true);
 
     row()
         .size(Size::Fixed(main_w), Size::Fixed(35.0))
@@ -499,17 +500,17 @@ fn pr_meta_row(detail: &PrDetail, main_w: f32, gutter: f32) -> El {
         .size(Size::Fixed(main_w), Size::Fixed(34.0))
         .padding(edges(gutter, 0.0, gutter, 0.0))
         .align(Align::Center)
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .child(
             row()
                 .size(Size::Fixed(pill_w), Size::Fixed(20.0))
                 .fill(tone)
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .center()
                 .child(
                     El::text(state_text, FS_SMALL, pill_ink)
                         .medium()
-                        .size(Size::Fixed(pill_w - 16.0), Size::Fixed(16.0)),
+                        .size(Size::Fixed(pill_w - 16.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         )
         .child(
@@ -523,7 +524,7 @@ fn pr_meta_row(detail: &PrDetail, main_w: f32, gutter: f32) -> El {
                 .child(
                     El::text(author.clone(), FS_SMALL, fg_text())
                         .medium()
-                        .size(Size::Fixed(author_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(author_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         )
         .then_if(
@@ -569,19 +570,19 @@ fn pr_chip_row(detail: &PrDetail, main_w: f32, gutter: f32) -> Option<El> {
             if avail < 24.0 {
                 break;
             }
-            let shown = fit_text(&chip, FS_TINY, avail - 14.0, false);
-            let w = text_width(&shown, FS_TINY, false).ceil() + 15.0;
+            let shown = fit_text(&chip, FS_CAPTION, avail - 14.0, false);
+            let w = text_width(&shown, FS_CAPTION, false).ceil() + 15.0;
             used += w + 6.0;
             chip_row = chip_row.child(
                 row()
                     .size(Size::Fixed(w), Size::Fixed(20.0))
                     .fill(over(t().wash, canvas()))
                     .border(divider(), 1.0)
-                    .radius(RADIUS_LG)
+                    .radius(RADIUS_MD)
                     .center()
                     .child(
-                        El::text(shown, FS_TINY, muted())
-                            .size(Size::Fixed(w - 14.0), Size::Fixed(14.0)),
+                        El::text(shown, FS_CAPTION, muted())
+                            .size(Size::Fixed(w - 14.0), Size::Fixed(LINE_H_SMALL)),
                     ),
             );
         }

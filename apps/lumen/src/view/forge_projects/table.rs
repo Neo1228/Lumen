@@ -1,8 +1,8 @@
 //! The editable project table.
 
 use super::*;
-use crate::theme_tokens::SPACE_XS_PLUS;
-use crate::view::theme::ICON_SM_PLUS;
+use crate::theme_tokens::SPACE_XS;
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM};
 use crate::view::widgets::empty_state;
 
@@ -150,9 +150,9 @@ pub(super) fn table_view(
         } else {
             *width
         };
-        let label = fit_text(&field.name.to_uppercase(), FS_TINY, w, true);
+        let label = fit_text(&field.name.to_uppercase(), FS_CAPTION, w, true);
         header = header.child(
-            El::text(label, FS_TINY, muted())
+            El::text(label, FS_CAPTION, muted())
                 .semibold()
                 .fit_content()
                 .height(Size::Fixed(14.0)),
@@ -258,7 +258,7 @@ pub(super) fn table_view(
                             &tr("forge.projects.open_item"),
                             EXTERNAL_LINK,
                         )
-                        .icon_size(ICON_SM_PLUS)
+                        .icon_size(ICON_MD)
                         .ink(if ext_hover { fg_text() } else { muted() })
                         .fill(if ext_hover {
                             fg_u8(ALPHA_SOFT)
@@ -275,7 +275,7 @@ pub(super) fn table_view(
     if let Some(field) = group_field {
         let groups = group_rows(&rows, field);
         for (gi, (label, bucket)) in groups.into_iter().enumerate() {
-            let shown = fit_text(&label, FS_TINY, inner - 48.0, true);
+            let shown = fit_text(&label, FS_CAPTION, inner - 48.0, true);
             let count = format!("{}", bucket.len());
             content = content.child(
                 row()
@@ -289,12 +289,12 @@ pub(super) fn table_view(
                     .fill(mix(muted(), t().surface, 7.0))
                     .border(over(divider(), t().surface), 1.0)
                     .child(
-                        El::text(shown, FS_TINY, fg_body())
+                        El::text(shown, FS_CAPTION, fg_body())
                             .semibold()
                             .fit_content()
                             .height(Size::Fixed(14.0)),
                     )
-                    .child(text_line(count, FS_TINY, muted(), 14.0)),
+                    .child(text_line(count, FS_CAPTION, muted(), 14.0)),
             );
             content_h += GROUP_H;
             for (index, project_row) in &bucket {
@@ -345,7 +345,7 @@ pub(super) fn cell_value(
         crate::view::widgets::press::Pressable::new(key.clone(), project_row.title.clone())
             .frame(row())
             .size(Size::Fixed(width), Size::Fixed(24.0))
-            .gap(SPACE_XS_PLUS)
+            .gap(SPACE_XS)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.projects_open_row(row_index))
             .child(El::icon(
@@ -381,7 +381,7 @@ pub(super) fn cell_value(
             if people.len() > 3 {
                 stack = stack.child(text_line(
                     format!("+{}", people.len() - 3),
-                    FS_TINY,
+                    FS_CAPTION,
                     muted(),
                     14.0,
                 ));

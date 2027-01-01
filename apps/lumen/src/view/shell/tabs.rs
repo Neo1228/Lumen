@@ -2,7 +2,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::tabs::TabKind;
-use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
@@ -12,15 +11,13 @@ use crate::view::text::{
     text_width,
 };
 use crate::view::theme::ICON_SM;
-use crate::view::theme::ICON_SM_PLUS;
-use crate::view::theme::{
-    ALPHA_HOVER_STRONG, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text,
-    muted, tab_active_for,
-};
-use crate::view::theme::{ALPHA_SECONDARY, ALPHA_SUBDUED, ALPHA_TRACK, RADIUS_CHIP, RADIUS_XXS};
+use crate::view::theme::ICON_MD;
+use crate::view::theme::{ALPHA_HOVER_STRONG, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text, muted, tab_active_for};
+use crate::view::theme::{ALPHA_SECONDARY, ALPHA_SUBDUED, ALPHA_TRACK};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(in crate::view) fn group_tab_meta(
     state: &State,
@@ -74,7 +71,7 @@ fn group_max_tabs(total_tabs: usize, width: f32) -> usize {
     for k in 1..=total_tabs {
         let hidden_k = total_tabs.saturating_sub(k);
         let overflow_k = if hidden_k > 0 {
-            (text_width(&format!("+{hidden_k}"), FS_TINY, false) + 14.0).max(26.0)
+            (text_width(&format!("+{hidden_k}"), FS_CAPTION, false) + 14.0).max(26.0)
         } else {
             0.0
         };
@@ -112,7 +109,7 @@ pub(in crate::view) fn group_tab_strip(
     let overflow_label = (hidden > 0).then(|| format!("+{hidden}"));
     let overflow_w = overflow_label
         .as_deref()
-        .map(|label| (text_width(label, FS_TINY, false) + 14.0).max(26.0))
+        .map(|label| (text_width(label, FS_CAPTION, false) + 14.0).max(26.0))
         .unwrap_or(0.0);
     let hidden_flag = if hidden > 0 { 1.0 } else { 0.0 };
     let gaps = (metas.len() as f32 + hidden_flag + 2.0) * 6.0;
@@ -143,7 +140,7 @@ pub(in crate::view) fn group_tab_strip(
             Size::Fixed(crate::theme_tokens::TAB_STRIP_H - 1.0),
         )
         .fill(base)
-        .padding(edges(SPACE_SM, SPACE_XS_PLUS, SPACE_SM, SPACE_XS))
+        .padding(edges(SPACE_SM, SPACE_XS, SPACE_SM, SPACE_XS))
         .gap(SPACE_SM)
         .align(Align::Center)
         .clip();
@@ -202,7 +199,7 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     let dragging = drag.drag_group == group_id && drag.dragging == Some(&kind);
     let drop_target = drag.drop_group == group_id && drag.drop_target == Some(&kind);
     let mut tab = row()
-        .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
+        .size(Size::Fixed(tab_w), Size::Fixed(lumen_framework::scale::CONTROL))
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
@@ -286,9 +283,9 @@ pub(super) fn tab_palette_color(index: u8) -> Color {
 pub(super) fn tab_color_bar(tab_w: f32, index: u8) -> El {
     row()
         .size(Size::Fixed((tab_w - 16.0).max(8.0)), Size::Fixed(2.0))
-        .absolute(8.0, crate::theme_tokens::PILL_H - 3.0)
+        .absolute(8.0, lumen_framework::scale::CONTROL - 3.0)
         .fill(tab_palette_color(index))
-        .radius(RADIUS_XXS)
+        .radius(RADIUS_XS)
 }
 
 /// The 2px insertion bar shown on the tab a dragged tab would land next to.
@@ -297,7 +294,7 @@ pub(super) fn tab_drop_bar(bar_x: f32) -> El {
         .size(Size::Fixed(2.0), Size::Fixed(18.0))
         .absolute(bar_x, 4.0)
         .fill(t().accent)
-        .radius(RADIUS_XXS)
+        .radius(RADIUS_XS)
 }
 
 /// Icon and title of a tab pill.
@@ -313,7 +310,7 @@ pub(super) fn tab_dirty_dot() -> El {
         .child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(fg_u8(ALPHA_SECONDARY)),
         )
 }
@@ -339,7 +336,7 @@ pub(super) fn tab_label_row_styled(
 ) -> El {
     let foreground = if active { t().text } else { t().text_muted };
     row()
-        .size(Size::Grow(1.0), Size::Fixed(crate::theme_tokens::PILL_H))
+        .size(Size::Grow(1.0), Size::Fixed(lumen_framework::scale::CONTROL))
         .padding(Edges::xy(0.0, 0.0))
         .align(Align::Center)
         .gap(SPACE_XS)
@@ -350,7 +347,7 @@ pub(super) fn tab_label_row_styled(
                 .then_if(italic, El::italic)
                 .size(
                     Size::Fixed(tab_title_width(title, active)),
-                    Size::Fixed(16.0),
+                    Size::Fixed(LINE_H_SMALL),
                 ),
         )
 }
@@ -439,12 +436,12 @@ fn group_tab_overflow(
         row()
             .size(
                 Size::Fixed(overflow_w),
-                Size::Fixed(crate::theme_tokens::PILL_H),
+                Size::Fixed(lumen_framework::scale::CONTROL),
             )
             .radius(RADIUS_MD)
             .center()
             .then_if(hovered, |el| el.fill(t().hover))
-            .child(fixed_label(label, FS_TINY, muted(), 15.0)),
+            .child(fixed_label(label, FS_CAPTION, muted(), LINE_H_SMALL)),
         move |s: &mut State| s.cycle_group_tab(group_id, 1),
     )
 }
@@ -473,7 +470,7 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
             &tr("shell.tabs.toggle_split"),
             icons::svg(axis_icon),
         )
-        .icon_size(ICON_SM_PLUS)
+        .icon_size(ICON_MD)
         .ink(if axis_hovered { fg_text() } else { muted() })
         .radius(RADIUS_SM),
         move |s: &mut State| s.toggle_group_axis(group_id),
@@ -489,7 +486,7 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
             ),
             icons::svg(AppIcon::Close),
         )
-        .icon_size(ICON_SM_PLUS)
+        .icon_size(ICON_MD)
         .ink(if close_hovered { fg_text() } else { muted() })
         .radius(RADIUS_SM),
         move |s: &mut State| s.close_dock_group(group_id),
@@ -535,9 +532,9 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
             .padding(Edges::xy(SPACE_SM, 0.0))
             .align(Align::Center)
             .child(
-                El::text(tr("overlays.switch_tab"), FS_TINY, muted())
+                El::text(tr("overlays.switch_tab"), FS_CAPTION, muted())
                     .semibold()
-                    .size(Size::Grow(1.0), Size::Fixed(15.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
             ),
     );
     for (offset, item) in view.items.iter().skip(start).take(visible).enumerate() {
@@ -580,18 +577,18 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
         if !item.detail.is_empty() {
             tab_row = tab_row.child(
                 El::text(
-                    fit_text_exact(&item.detail, FS_TINY, (inner_w * 0.32).max(30.0), false),
-                    FS_TINY,
+                    fit_text_exact(&item.detail, FS_CAPTION, (inner_w * 0.32).max(30.0), false),
+                    FS_CAPTION,
                     dim(),
                 )
-                .size(Size::Fixed((inner_w * 0.32).max(30.0)), Size::Fixed(15.0)),
+                .size(Size::Fixed((inner_w * 0.32).max(30.0)), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if item.dirty {
             tab_row = tab_row.child(
                 row()
                     .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .radius(RADIUS_CHIP)
+                    .radius(RADIUS_XS)
                     .fill(t().accent),
             );
         }

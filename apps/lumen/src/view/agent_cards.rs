@@ -4,16 +4,16 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::approval_reading::{approval_text_is_long, approval_text_key};
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::approval::{Excerpt, excerpt, shield_icon, show_all};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::RADIUS_XXS;
-use crate::view::theme::{FS_3XS, FS_TINY, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_MD};
+use crate::view::theme::RADIUS_XS;
+use crate::view::theme::{FS_CAPTION, ICON_MD, ICON_SM, RADIUS_MD};
 use crate::view::theme::{FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted, wash};
-use crate::view::theme::{HAIRLINE, ICON_LG, SPACE_6XL, SPACE_XL_PLUS};
+use crate::view::theme::{HAIRLINE, ICON_LG, SPACE_4XL};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 use lumen_i18n::Arg;
 use lumen_provider::{AgentQuestion, ApprovalKind};
@@ -21,6 +21,7 @@ use lumen_state::QUESTION_TYPED_PREFIX;
 
 mod question_parts;
 use question_parts::{footer_shadow, option_list, question_header, typed_answer};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, RADIUS_LG};
 
 /// Plan body lines shown before the rest is summarised.
 const PLAN_LINES: usize = 10;
@@ -111,7 +112,7 @@ fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>
         );
         kept.push((
             20.0,
-            El::text(note, FS_BODY, dim()).size(Size::Grow(1.0), Size::Fixed(20.0)),
+            El::text(note, FS_BODY, dim()).size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
         ));
         height += 20.0;
     }
@@ -176,7 +177,7 @@ const Q_OPTION_DESC_H: f32 = 58.0;
 const Q_OPTION_GAP: f32 = SPACE_SM;
 const Q_TYPED_H: f32 = 38.0;
 const Q_FOOTER_H: f32 = 58.0;
-const Q_RADIUS: f32 = 14.0;
+const Q_RADIUS: f32 = RADIUS_LG;
 
 /// Width of the header's pager group (`1 of 2`, previous, next, cancel) or of the lone cancel.
 fn q_header_right(state_total: usize, pager: &str, answered: bool) -> f32 {
@@ -378,7 +379,7 @@ fn option_row(
     let text_w = (width - 12.0 - 22.0 - 10.0 - 12.0).max(40.0);
     let (shown, recommended) = split_recommended(&option.label);
     let pill_label = tr("chat.agent_card.recommended");
-    let pill_w = text_width_px(&pill_label, 11.0, true).ceil() + 1.0 + 12.0;
+    let pill_w = text_width_px(&pill_label, FS_CAPTION, true).ceil() + 1.0 + 12.0;
     let label_budget = if recommended {
         (text_w - pill_w - 6.0).max(40.0)
     } else {
@@ -409,13 +410,13 @@ fn option_row(
     } else {
         El::text(format!("{}", o_index + 1), FS_SMALL, badge_ink)
             .semibold()
-            .size(Size::Fixed(8.0), Size::Fixed(16.0))
+            .size(Size::Fixed(8.0), Size::Fixed(LINE_H_SMALL))
     });
     let mut label_row = row()
         .size(Size::Fixed(text_w), Size::Fixed(20.0))
         .gap(SPACE_SM)
         .align(Align::Center)
-        .child(fixed_label_medium(&label, FS_BODY, ink, 20.0));
+        .child(fixed_label_medium(&label, FS_BODY, ink, LINE_H_BODY));
     if recommended {
         let success = t().success;
         label_row = label_row.child(
@@ -425,9 +426,9 @@ fn option_row(
                 .radius(RADIUS_MD)
                 .center()
                 .child(
-                    El::text(&pill_label, FS_TINY, success)
+                    El::text(&pill_label, FS_CAPTION, success)
                         .semibold()
-                        .size(Size::Fixed(pill_w - 12.0), Size::Fixed(16.0)),
+                        .size(Size::Fixed(pill_w - 12.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -441,7 +442,7 @@ fn option_row(
             &fit_text(&description, FS_SMALL, text_w, false),
             FS_SMALL,
             if selected { ink } else { muted() },
-            16.0,
+            LINE_H_SMALL,
         ));
     }
     let lines = q_preview_lines(question, o_index, selected, width);
@@ -457,9 +458,9 @@ fn option_row(
         .fill(fill)
         .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, pad_bottom))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, pad_bottom))
         .align(Align::Start)
-        .gap(SPACE_LG);
+        .gap(SPACE_MD);
     if selected {
         button = button.border(wash(base, 115), 1.5);
     }
@@ -478,12 +479,12 @@ fn option_row(
         )
         .fill(t().surface_side)
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .clip();
     for line in &lines {
         preview = preview.child(El::mono(line.clone(), FS_SMALL, t().text_body).size(
             Size::Fixed(mono_width(line, FS_SMALL) + 1.0),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ));
     }
     // One tile holds both, which ties the preview to the option it belongs to.
@@ -495,7 +496,7 @@ fn option_row(
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(preview_h + 8.0))
-                .padding(edges(SPACE_6XL + SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_4XL + SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .child(preview),
         )
 }
@@ -596,7 +597,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .build(
             row()
                 .size(Size::Fixed(confirm_w), Size::Fixed(32.0))
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .center()
                 .gap(SPACE_SM)
                 .child(
@@ -613,15 +614,15 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     };
     if hint {
         confirm = confirm.child(
-            El::text("\u{21b5}", FS_3XS, wash(ink, 178))
+            El::text("\u{21b5}", FS_CAPTION, wash(ink, 178))
                 .medium()
-                .size(Size::Fixed(8.0), Size::Fixed(14.0)),
+                .size(Size::Fixed(8.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     card = card.children(footer_shadow(state, chat_w, id));
     let mut buttons = row()
         .size(Size::Grow(1.0), Size::Fixed(Q_FOOTER_H))
-        .padding(edges(Q_SIDE, SPACE_XL, Q_SIDE, SPACE_XL_PLUS))
+        .padding(edges(Q_SIDE, SPACE_LG, Q_SIDE, SPACE_LG))
         .gap(SPACE_MD)
         .align(Align::Center);
     if current > 0 {
@@ -680,7 +681,7 @@ pub(super) fn plan_card(
             Size::Grow(1.0),
             Size::Fixed(12.0 + 24.0 + 8.0 + body_h + 12.0),
         )
-        .padding(edges(SPACE_2XL, SPACE_XL, SPACE_2XL, SPACE_XL))
+        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
         .gap(SPACE_MD)
         .child(header(title, cancel));
     let mut body = col()

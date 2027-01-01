@@ -22,10 +22,11 @@ use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::wrap_code_line;
-use crate::view::theme::{LINE_H_SMALL, RADIUS_LG, code_bg, code_border, dim, edges, muted, over};
+use crate::view::theme::{LINE_H_SMALL, RADIUS_MD, code_bg, code_border, dim, edges, muted, over};
 use crate::view::widgets::{blank, fixed_label, is_hovered, spacer};
 use std::cell::RefCell;
 use std::rc::Rc;
+use crate::view::theme::{FS_CAPTION};
 
 /// Horizontal scroll lane: the 12px track reserved while text overflows.
 pub(super) const SCROLLBAR_STRIP: f32 = 12.0;
@@ -468,7 +469,7 @@ fn code_box(lang: &str, actions: El, lines_col: El, frame: CodeFrame) -> El {
         .size(Size::Grow(1.0), Size::Fixed(code_h))
         .fill(code_bg())
         .border(over(code_border(), code_bg()), CODE_BORDER_PX)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .clip_rounded() // `overflow-hidden`
         .padding(Edges::all(CODE_BORDER_PX))
         .gap(0.0);
@@ -483,7 +484,7 @@ fn code_box(lang: &str, actions: El, lines_col: El, frame: CodeFrame) -> El {
                     .gap(CODE_HEADER_GAP_PX)
                     .child(fixed_label(
                         &label.to_uppercase(),
-                        11.0,
+                        FS_CAPTION,
                         muted(),
                         LINE_H_SMALL,
                     ))

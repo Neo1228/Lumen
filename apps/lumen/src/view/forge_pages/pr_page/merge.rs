@@ -1,6 +1,7 @@
 //! The tracker status bar and the merge bar of the pull request page.
 
 use super::*;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// The statuses a tracker issue can move to.
 pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &str) -> El {
@@ -19,7 +20,7 @@ pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &
         .gap(SPACE_MD);
     let lead = tr("git.forge.pr.move_to");
     let lead_w = text_width(&lead, FS_BODY, false).ceil() + 1.0;
-    bar = bar.child(El::text(lead, FS_BODY, muted()).size(Size::Fixed(lead_w), Size::Fixed(20.0)));
+    bar = bar.child(El::text(lead, FS_BODY, muted()).size(Size::Fixed(lead_w), Size::Fixed(LINE_H_BODY)));
     let mut room = inner - lead_w - 8.0;
     for (index, target) in pr.moves.iter().enumerate() {
         let w = text_width(&target.name, 12.0, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
@@ -79,7 +80,7 @@ pub(super) fn pr_merge_bar(
         )
         .child(El::text(status_text.clone(), FS_BODY, fg_text()).size(
             Size::Fixed(text_width(&status_text, FS_BODY, false).ceil() + 1.0),
-            Size::Fixed(20.0),
+            Size::Fixed(LINE_H_BODY),
         ));
     if !pr.is_busy() {
         let room =
@@ -236,7 +237,7 @@ pub(super) fn pr_merge_split(
                     .child(
                         El::text(merge_label, FS_SMALL, merge_ink(mhover))
                             .medium()
-                            .size(Size::Fixed(merge_w - 16.0), Size::Fixed(16.0)),
+                            .size(Size::Fixed(merge_w - 16.0), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| {
                     if merge_enabled {

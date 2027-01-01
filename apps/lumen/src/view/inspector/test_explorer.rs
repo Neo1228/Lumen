@@ -6,18 +6,19 @@ use crate::icons::{self, AppIcon};
 use crate::state::{State, TestRow, TestStatus};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::theme::{FS_TINY, ICON_SM, SPACE_2XS, SPACE_MD, edges, muted};
+use crate::view::theme::{FS_CAPTION, ICON_SM, SPACE_2XS, SPACE_MD, edges, muted};
 use crate::view::widgets::list_row::ListRow;
 use crate::view::widgets::{
     ScrollThumb, fixed_label, icon_button, inline_empty, scroll_thumb, small_button, spacer,
     thumb_len,
 };
+use crate::view::theme::{LINE_H_SMALL};
 
 const ROW_H: f32 = 26.0;
 const TOOLBAR_H: f32 = 34.0;
 /// Width of the run button beside a row.
 const RUN_W: f32 = 24.0;
-const NOTE_LINE_H: f32 = 16.0;
+const NOTE_LINE_H: f32 = LINE_H_SMALL;
 const NOTE_LINES: usize = 8;
 
 #[derive(Clone, Copy)]
@@ -48,7 +49,7 @@ pub(in crate::view) fn inspector_tests_body(state: &State, width: f32, height: f
         .padding(edges(0.0, SPACE_2XS, 0.0, SPACE_2XS))
         .align(Align::Center);
     let button = |label: &str, key: &str| {
-        let w = crate::view::text::text_width_px(label, FS_TINY, true) + 24.0;
+        let w = crate::view::text::text_width_px(label, FS_CAPTION, true) + 24.0;
         small_button(state, label, key, w)
     };
     if state.tests_running() {
@@ -124,7 +125,7 @@ pub(in crate::view) fn inspector_tests_body(state: &State, width: f32, height: f
 
 /// Why nothing ran, or the end of the output, cut to the panel.
 fn note_block(text: &str, width: f32) -> (El, f32) {
-    let lines = crate::view::text::wrap_to_width(text, FS_TINY, width, false);
+    let lines = crate::view::text::wrap_to_width(text, FS_CAPTION, width, false);
     let skip = lines.len().saturating_sub(NOTE_LINES);
     let height = (lines.len() - skip) as f32 * NOTE_LINE_H;
     let mut block = col()
@@ -132,7 +133,7 @@ fn note_block(text: &str, width: f32) -> (El, f32) {
         .size(Size::Fixed(width), Size::Fixed(height))
         .label(text);
     for line in lines.iter().skip(skip) {
-        block = block.child(fixed_label(line, FS_TINY, muted(), NOTE_LINE_H));
+        block = block.child(fixed_label(line, FS_CAPTION, muted(), NOTE_LINE_H));
     }
     (block, height)
 }

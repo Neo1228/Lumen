@@ -4,9 +4,10 @@ use lumen_framework::Position;
 
 use crate::view::prelude::*;
 use crate::view::widgets::{ScrollThumb, scroll_thumb, thumb_len};
+use crate::view::theme::{SPACE_XL};
 
 /// Space kept between a dialog panel and the window edge.
-pub(in crate::view) const DIALOG_MARGIN: f32 = 16.0;
+pub(in crate::view) const DIALOG_MARGIN: f32 = SPACE_XL;
 
 /// Summed height of a column whose children all have fixed heights.
 pub(in crate::view) fn content_height(col: &El) -> f32 {

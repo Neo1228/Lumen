@@ -1,7 +1,8 @@
 //! The export dialog.
 
 use super::*;
-use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 // ---- session export ----------------------------------------------------------------
 
@@ -18,7 +19,7 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
         "a11y_i18n.plural.overlay.export.characters",
         &[("count", Arg::Usize(export.characters))],
     );
-    let path_lines = wrap_path(&export.path, FS_TINY, inner_w - 24.0);
+    let path_lines = wrap_path(&export.path, FS_CAPTION, inner_w - 24.0);
     let path_h = (path_lines.len() as f32 * 16.0 + 16.0).min(80.0);
     let note = tr("overlay.export.note");
     let (note_el, note_h) = wrapped_lines(&note, FS_SMALL, muted(), inner_w, LINE_H_SMALL);
@@ -50,15 +51,15 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
         .gap(0.0);
     for line in path_lines.iter().take(4) {
         path_col = path_col.child(
-            El::mono(line.clone(), FS_TINY, muted())
-                .size(Size::Fixed(inner_w - 24.0), Size::Fixed(16.0)),
+            El::mono(line.clone(), FS_CAPTION, muted())
+                .size(Size::Fixed(inner_w - 24.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let panel = dialog_surface("export.dialog")
         .padding(Edges::all(PANEL_PAD))
         .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
-        .child(fixed_label_medium(&title, FS_BODY, fg_text(), 20.0))
+        .child(fixed_label_medium(&title, FS_BODY, fg_text(), LINE_H_BODY))
         .child(fixed_label(&messages, FS_SMALL, muted(), LINE_H_SMALL))
         .child(fixed_label(&chars, FS_SMALL, muted(), LINE_H_SMALL))
         .child(path_col)
@@ -66,7 +67,7 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
         .child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(24.0))
-                .gap(SPACE_XL)
+                .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(switch_control(
                     state,

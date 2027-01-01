@@ -1,7 +1,8 @@
 //! The unsaved-change and on-disk conflict banners above the editor.
 
 use super::*;
-use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Height of the unsaved/conflict banner above the editor.
 pub(super) const PROMPT_H: f32 = 68.0;
@@ -22,9 +23,9 @@ pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h:
                 .key("editor.limits")
                 .size(Size::Grow(1.0), Size::Fixed(LIMIT_NOTICE_H))
                 .align(Align::Center)
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .child(El::text(
-                    fit_text(&notice, FS_SMALL, (width - 2.0 * SPACE_XL).max(80.0), false),
+                    fit_text(&notice, FS_SMALL, (width - 2.0 * SPACE_LG).max(80.0), false),
                     FS_SMALL,
                     muted(),
                 )),
@@ -131,7 +132,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
         text_col = text_col.child(
             El::text(line, FS_SMALL, fg_text())
                 .medium()
-                .size(Size::Fixed(text_budget), Size::Fixed(16.0)),
+                .size(Size::Fixed(text_budget), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let mut actions_row = row()
@@ -193,8 +194,8 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h))
                 .fill(bg)
-                .padding(Edges::xy(SPACE_2XL, SPACE_MD))
-                .gap(SPACE_XL)
+                .padding(Edges::xy(SPACE_XL, SPACE_MD))
+                .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(left)
                 .child(actions_row),
@@ -341,7 +342,7 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
             12.0,
             255,
         ))
-        .padding(Edges::xy(SPACE_LG, SPACE_MD))
+        .padding(Edges::xy(SPACE_MD, SPACE_MD))
         .gap(SPACE_SM)
         .child(
             El::text(
@@ -349,7 +350,7 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
                 FS_SMALL,
                 fg_text(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(buttons_row)
 }

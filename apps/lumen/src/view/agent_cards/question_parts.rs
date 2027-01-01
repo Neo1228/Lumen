@@ -1,6 +1,7 @@
 //! The parts of the question card.
 
 use super::*;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// The question, which one of how many, and the way to step or stop.
 pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El> {
@@ -26,7 +27,7 @@ pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El>
         .padding(edges(0.0, SPACE_2XS, 0.0, SPACE_2XS))
         .gap(0.0);
     for line in &lines {
-        title = title.child(fixed_label_medium(line, FS_BODY, fg_text(), 20.0));
+        title = title.child(fixed_label_medium(line, FS_BODY, fg_text(), LINE_H_BODY));
     }
     let mut right = row()
         .size(
@@ -78,7 +79,7 @@ pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El>
         right = right
             .child(El::text(&pager, FS_SMALL, dim()).medium().size(
                 Size::Fixed(text_width_px(&pager, FS_SMALL, true).ceil() + 1.0),
-                Size::Fixed(16.0),
+                Size::Fixed(LINE_H_SMALL),
             ))
             .child(prev)
             .child(next);
@@ -91,7 +92,7 @@ pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El>
             .fill(wash(primary, 23))
             // Clipping is rectangular, so the band rounds its own top corners inside the border.
             .radius_top(Q_RADIUS - 1.0)
-            .padding(edges(SPACE_XL_PLUS, Q_HEAD_PAD, SPACE_SM, Q_HEAD_PAD))
+            .padding(edges(SPACE_LG, Q_HEAD_PAD, SPACE_SM, Q_HEAD_PAD))
             .gap(SPACE_SM)
             .align(Align::Start)
             .child(
@@ -134,7 +135,7 @@ pub(super) fn option_list(state: &State, chat_w: f32, id: u64) -> Option<El> {
             question.question.clone()
         })
         .size(Size::Grow(1.0), Size::Fixed(options_h))
-        .padding(edges(Q_SIDE, SPACE_LG, Q_SIDE, SPACE_XS))
+        .padding(edges(Q_SIDE, SPACE_MD, Q_SIDE, SPACE_XS))
         .gap(Q_OPTION_GAP)
         .clip();
     for index in start..end {
@@ -173,7 +174,7 @@ pub(super) fn option_list(state: &State, chat_w: f32, id: u64) -> Option<El> {
         shell = shell.child(
             row()
                 .size(Size::Fixed(3.0), Size::Fixed(thumb_h))
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(wash(base, 70))
                 .absolute(inner_w - 5.0, 8.0 + (track_h - thumb_h) * pos),
         );
@@ -242,8 +243,8 @@ pub(super) fn typed_answer(state: &State, chat_w: f32, id: u64) -> Option<El> {
                     .size(Size::Fixed(width), Size::Fixed(Q_TYPED_H))
                     .fill(wash(base, 13))
                     .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                    .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
-                    .gap(SPACE_LG)
+                    .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(badge)
                     .child(field),

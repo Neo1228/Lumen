@@ -8,18 +8,15 @@ use crate::state::{
     CleanupView, EvidenceTone, FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
 };
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel, scroll_body};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_XL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, cyan,
-    dim, edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
-};
-use crate::view::theme::{ALPHA_TINT, RADIUS_XL, RADIUS_XXS};
+use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TITLE, LINE_H_BODY, RADIUS_MD, RADIUS_SM, cyan, dim, edges, fg_body, fg_text, green, muted, over, red, wash, yellow};
+use crate::view::theme::{ALPHA_TINT, RADIUS_LG, RADIUS_XS};
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::checkbox;
 pub(super) use crate::view::widgets::controls::ButtonVariant;
@@ -38,13 +35,14 @@ mod quick;
 mod workspace_creating;
 use cleanup::cleanup_dialog;
 use quick::quick_manage_dialog;
+use crate::view::theme::{LINE_H_TITLE};
 pub(super) use workspace_creating::{NEW_PAD, NEW_W, new_workspace_creating};
 pub(super) const FIELD_H: f32 = 36.0;
 pub(super) const LABEL_H: f32 = 16.0;
 pub(super) const BUTTON_H: f32 = 32.0;
 /// Dialog title: 18px semibold on a 22px line above an 18px description.
-const TITLE_FS_PX: f32 = 18.0;
-const TITLE_LINE_H_PX: f32 = 24.0;
+const TITLE_FS_PX: f32 = FS_TITLE;
+const TITLE_LINE_H_PX: f32 = LINE_H_TITLE;
 const TITLE_BLOCK_H_PX: f32 = 46.0;
 
 /// The open workspace dialog, as an overlay over the whole window.
@@ -228,7 +226,7 @@ pub(super) fn labelled_field(
         .radius(RADIUS_MD)
         .fill(t().surface)
         .border(over(border, t().surface), 1.0)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .on_press(press)
         .child(body);

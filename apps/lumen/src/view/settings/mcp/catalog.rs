@@ -1,8 +1,8 @@
 //! The MCP server catalog overlay.
 
 use super::*;
-use crate::theme_tokens::SPACE_XS_PLUS;
-use crate::view::theme::{SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{FS_BODY, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, SPACE_XL};
 
 pub(super) fn catalog_pill(
     state: &State,
@@ -119,7 +119,7 @@ pub(super) fn catalog_entry_row(
             })
             .align(Align::Center)
             .padding(Edges::xy(SPACE_MD, 0.0))
-            .gap(SPACE_XL)
+            .gap(SPACE_LG)
             .child(
                 row()
                     .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -144,17 +144,17 @@ pub(super) fn catalog_entry_row(
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(
-                        El::text(fit_text(entry.name, 14.0, text_w, false), FS_MD, fg_text())
+                        El::text(fit_text(entry.name, FS_EMPHASIS, text_w, false), FS_EMPHASIS, fg_text())
                             .medium()
-                            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
                     )
                     .child(
                         El::text(
-                            fit_text(&tr(entry.line), 12.0, text_w, false),
+                            fit_text(&tr(entry.line), FS_SMALL, text_w, false),
                             FS_SMALL,
                             dim(),
                         )
-                        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                     ),
             )
             .child(action),
@@ -248,7 +248,7 @@ struct Grid {
 }
 
 const ROW_H: f32 = 60.0;
-const GRID_GAP: f32 = 16.0;
+const GRID_GAP: f32 = SPACE_XL;
 
 /// Title, how many servers are added, and Close.
 fn catalog_header(state: &State, panel_w: f32) -> El {
@@ -265,7 +265,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
         })
         .gap(SPACE_MD)
         .child(
-            El::text(tr("settings_a.mcp.add_title"), FS_XL, fg_text())
+            El::text(tr("settings_a.mcp.add_title"), FS_TITLE, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(24.0)),
         )
@@ -314,7 +314,7 @@ fn catalog_search(state: &State, panel_w: f32) -> El {
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(52.0))
         .align(Align::Center)
-        .padding(Edges::xy(SPACE_4XL, 0.0))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .gap(SPACE_MD)
         .child(crate::view::settings::fields::search_field(
             state,
@@ -357,7 +357,7 @@ fn category_chips(state: &State, panel_w: f32) -> (El, f32) {
     let mut row_used = 0.0;
     for (id, label_key) in category_chips {
         let label = tr(label_key);
-        let w = (crate::view::text::text_width_px(&label, 13.0, true) + 24.0).ceil();
+        let w = (crate::view::text::text_width_px(&label, FS_BODY, true) + 24.0).ceil();
         if row_used > 0.0 && row_used + 6.0 + w > chip_inner {
             chip_rows.push(Vec::new());
             row_used = 0.0;
@@ -380,7 +380,7 @@ fn category_chips(state: &State, panel_w: f32) -> (El, f32) {
     let chips_h = chip_rows_n * 28.0 + (chip_rows_n - 1.0).max(0.0) * 6.0 + 10.0;
     let mut chips = col()
         .size(Size::Fixed(panel_w), Size::Fixed(chips_h))
-        .padding(Edges::xy(SPACE_4XL, SPACE_XS_PLUS))
+        .padding(Edges::xy(SPACE_3XL, SPACE_XS))
         .gap(SPACE_SM);
     for chip_row in chip_rows {
         chips = chips.child(
@@ -411,11 +411,11 @@ fn mine_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El {
                 tr("settings_a.mcp.added_caption"),
                 ui.entries().len()
             ),
-            FS_TINY,
+            FS_CAPTION,
             dim(),
         )
         .semibold()
-        .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+        .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
     );
     let servers: Vec<_> = ui
         .entries()
@@ -466,7 +466,7 @@ fn mine_row(state: &State, server_name: &str, target: &str, cell_w: f32) -> El {
             })
             .align(Align::Center)
             .padding(Edges::xy(SPACE_MD, 0.0))
-            .gap(SPACE_XL)
+            .gap(SPACE_LG)
             .child(
                 row()
                     .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -495,13 +495,13 @@ fn mine_row(state: &State, server_name: &str, target: &str, cell_w: f32) -> El {
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(
-                        El::text(fit_text(&name, 14.0, text_w, false), FS_MD, fg_text())
+                        El::text(fit_text(&name, FS_EMPHASIS, text_w, false), FS_EMPHASIS, fg_text())
                             .medium()
-                            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
                     )
                     .child(
-                        El::text(fit_text(&detail, 12.0, text_w, false), FS_SMALL, dim())
-                            .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                        El::text(fit_text(&detail, FS_SMALL, text_w, false), FS_SMALL, dim())
+                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                     ),
             )
             .child(catalog_pill(
@@ -560,11 +560,11 @@ fn catalog_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El 
         list = list.child(
             El::text(
                 format!("{} · 1", tr("settings_a.mcp.chip_custom")),
-                FS_TINY,
+                FS_CAPTION,
                 dim(),
             )
             .semibold()
-            .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+            .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
         );
         list = list.child(custom_server_row(state, inner_w, 0.0));
     } else if entries.is_empty() && !show_custom {
@@ -574,7 +574,7 @@ fn catalog_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El 
                     "settings_a.mcp.no_match",
                     &[("query", Arg::Str(query.trim()))],
                 ),
-                FS_MD,
+                FS_EMPHASIS,
                 dim(),
             )
             .size(Size::Fixed(inner_w), Size::Fixed(48.0)),
@@ -583,11 +583,11 @@ fn catalog_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El 
         list = list.child(
             El::text(
                 format!("{} · {}", caption, entries.len() + usize::from(show_custom)),
-                FS_TINY,
+                FS_CAPTION,
                 dim(),
             )
             .semibold()
-            .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+            .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
         );
         let max_items = fit_rows * col_count;
         let shown: Vec<_> = entries
@@ -632,7 +632,7 @@ fn custom_server_row(state: &State, inner_w: f32, line_gap: f32) -> El {
             .radius(RADIUS_MD)
             .align(Align::Center)
             .padding(Edges::xy(SPACE_MD, 0.0))
-            .gap(SPACE_XL)
+            .gap(SPACE_LG)
             .child(
                 row()
                     .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -652,13 +652,13 @@ fn custom_server_row(state: &State, inner_w: f32, line_gap: f32) -> El {
                     .justify(Justify::Center)
                     .gap(line_gap)
                     .child(
-                        El::text(tr("settings_a.mcp.custom_server"), FS_MD, fg_text())
+                        El::text(tr("settings_a.mcp.custom_server"), FS_EMPHASIS, fg_text())
                             .medium()
-                            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                     )
                     .child(
                         El::text(tr("settings_a.mcp.custom_line"), FS_SMALL, dim())
-                            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     ),
             )
             .child(catalog_pill(

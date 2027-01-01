@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::field::{FieldLook, query_line};
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn picker_title(kind: PickerKind) -> String {
     match kind {
@@ -38,7 +39,7 @@ pub(super) fn picker_header_layout(
     let compact = inner_w < 360.0;
     let show_title = !(compact && query_filterable);
     // Group heading: 11px semibold, sentence case.
-    let title_w = text_width_px(title, FS_TINY, true) + 1.0;
+    let title_w = text_width_px(title, FS_CAPTION, true) + 1.0;
     let position = state.picker().index + 1;
     let position = position.min(total_items.max(1));
     let show_position = total_items > 0 && (query_filterable || total_items > max_rows);
@@ -103,10 +104,10 @@ pub(super) fn picker_header_layout(
     }
     let hint = candidates
         .iter()
-        .find(|candidate| text_width_px(candidate, FS_TINY, false) <= hint_avail)
+        .find(|candidate| text_width_px(candidate, FS_CAPTION, false) <= hint_avail)
         .cloned()
-        .unwrap_or_else(|| fit_text(&candidates[0], FS_TINY, hint_avail, false));
-    let hint_w = text_width_px(&hint, FS_TINY, false) + 1.0;
+        .unwrap_or_else(|| fit_text(&candidates[0], FS_CAPTION, hint_avail, false));
+    let hint_w = text_width_px(&hint, FS_CAPTION, false) + 1.0;
     PickerHeader {
         show_title,
         title_w,
@@ -149,9 +150,9 @@ pub(super) fn picker_query_row(
         .gap(SPACE_MD);
     if layout.show_title {
         header = header.child(
-            El::text(title, FS_TINY, muted())
+            El::text(title, FS_CAPTION, muted())
                 .semibold()
-                .size(Size::Fixed(layout.title_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(layout.title_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     if query_filterable {
@@ -171,7 +172,7 @@ pub(super) fn picker_query_row(
             .label(placeholder.clone())
             .access(query_access(state))
             .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
-        let look = FieldLook::sized(FS_LABEL, fg_text());
+        let look = FieldLook::sized(FS_SMALL, fg_text());
         header = header.child(query_line(
             state,
             raw_query,
@@ -186,13 +187,13 @@ pub(super) fn picker_query_row(
         let name = state.account_active_name();
         let count = state.accounts_profile_count();
         let label = if count > 1 {
-            let shown = fit_text(&name, FS_TINY, 90.0, false);
+            let shown = fit_text(&name, FS_CAPTION, 90.0, false);
             tr_args(
                 "picker.account.label_count",
                 &[("name", Arg::Str(&shown)), ("count", Arg::Usize(count))],
             )
         } else {
-            let shown = fit_text(&name, FS_TINY, 100.0, false);
+            let shown = fit_text(&name, FS_CAPTION, 100.0, false);
             tr_args("picker.account.label", &[("name", Arg::Str(&shown))])
         };
         let key = "picker.account";
@@ -215,16 +216,16 @@ pub(super) fn picker_query_row(
                     .align(Align::Center)
                     .child(fixed_label_medium(
                         &label,
-                        FS_TINY,
+                        FS_CAPTION,
                         if hovered { fg_text() } else { muted() },
-                        15.0,
+                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.accounts_cycle_profile(),
             ),
         );
     }
     header.child(
-        El::text(layout.hint.clone(), FS_TINY, muted())
-            .size(Size::Fixed(layout.hint_w), Size::Fixed(15.0)),
+        El::text(layout.hint.clone(), FS_CAPTION, muted())
+            .size(Size::Fixed(layout.hint_w), Size::Fixed(LINE_H_SMALL)),
     )
 }

@@ -1,7 +1,7 @@
 //! Header of the inspector's file viewer: title row, mode controls and the `N lines · size` note.
 
-use crate::theme_tokens::SPACE_XL_PLUS;
-use crate::view::theme::{ICON_MD, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::SPACE_LG;
+use crate::view::theme::{ICON_MD, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
@@ -12,15 +12,13 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer_media::media_note;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes, mono_width, shorten, text_width_px};
-use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_SM, accent, divider,
-    edges, muted, over, sidebar_surface,
-};
+use crate::view::theme::{ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_SMALL, RADIUS_SM, accent, divider, edges, muted, over, sidebar_surface};
 use crate::view::widgets::{
     badge_pill, fixed_label, hairline, icon_button, is_hovered, small_button,
     small_button_with_icon, spacer,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 /// `N lines · size · flags` summary of the open file, as shown under its path.
 pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
     if let Some(note) = media_note(state) {
@@ -116,10 +114,10 @@ pub(in crate::view) const CENTRE_FOOTER_H: f32 = 28.0;
 pub(in crate::view) fn centre_viewer_footer(state: &State, width: f32) -> El {
     let inner_w = (width - 24.0).max(80.0);
     let read_only_w = viewer_read_only_label(state).map_or(0.0, |label| {
-        (text_width_px(&label, FS_CAPTION, false) + 16.0).ceil()
+        (text_width_px(&label, FS_SMALL, false) + 16.0).ceil()
     });
     let meta_budget = (inner_w - 64.0 - read_only_w - 12.0).max(40.0);
-    let meta = fit_text(&viewer_meta_note(state), FS_CAPTION, meta_budget, false);
+    let meta = fit_text(&viewer_meta_note(state), FS_SMALL, meta_budget, false);
     col()
         .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H))
         .gap(0.0)
@@ -127,7 +125,7 @@ pub(in crate::view) fn centre_viewer_footer(state: &State, width: f32) -> El {
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H - 1.0))
-                .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_XL_PLUS, 0.0))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(viewer_meta_row(state, &meta, false, false, None)),
         )
@@ -211,14 +209,14 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
         3.0 + if show_wide { 1.0 } else { 0.0 } + if move_close { 1.0 } else { 0.0 };
     let row2_gaps = (row2_children - 1.0).max(0.0) * 6.0;
     let read_only_w = viewer_read_only_label(state).map_or(0.0, |label| {
-        (text_width_px(&label, FS_CAPTION, false) + 16.0).ceil()
+        (text_width_px(&label, FS_SMALL, false) + 16.0).ceil()
     });
     let meta_budget = inner_w - mode_w - 26.0 - wide_w - close2_w - read_only_w - row2_gaps - 2.0;
     // Too little room for the facts: the controls keep the row.
     let meta = if meta_budget < 60.0 {
         String::new()
     } else {
-        fit_text(&meta_label, FS_CAPTION, meta_budget, false)
+        fit_text(&meta_label, FS_SMALL, meta_budget, false)
     };
     let title_row = viewer_title_row(
         state,
@@ -239,7 +237,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H - 1.0))
                     .fill(t().surface)
-                    .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_MD, 0.0))
+                    .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(title_row),
             )
@@ -255,14 +253,14 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(36.0))
                 .fill(sidebar_surface())
-                .padding(Edges::xy(SPACE_LG, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(title_row),
         )
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(38.0))
-                .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_XS))
+                .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
                 .align(Align::Center)
                 .child(meta_row),
         )
@@ -371,7 +369,7 @@ fn viewer_title_row(
                 .key("viewer.path.prefix")
                 .size(
                     Size::Fixed(mono_width(path_prefix, FS_SMALL).ceil()),
-                    Size::Fixed(18.0),
+                    Size::Fixed(LINE_H_SMALL),
                 ),
         );
     }
@@ -381,7 +379,7 @@ fn viewer_title_row(
                 .key("viewer.path.name")
                 .size(
                     Size::Fixed((mono_width(path_name, FS_SMALL) + 1.0).ceil()),
-                    Size::Fixed(18.0),
+                    Size::Fixed(LINE_H_SMALL),
                 ),
         );
     }
@@ -688,7 +686,7 @@ fn viewer_meta_row(
         row2 = row2.child(modes);
     }
     if !meta.is_empty() {
-        row2 = row2.child(fixed_label(meta, FS_CAPTION, muted(), 16.0).key("viewer.meta"));
+        row2 = row2.child(fixed_label(meta, FS_SMALL, muted(), LINE_H_SMALL).key("viewer.meta"));
     }
     row2 = row2
         .child(spacer())
@@ -697,7 +695,7 @@ fn viewer_meta_row(
             row_el.child(
                 badge_pill(
                     &label,
-                    FS_CAPTION,
+                    FS_SMALL,
                     false,
                     muted(),
                     fg_u8(ALPHA_SOFT),

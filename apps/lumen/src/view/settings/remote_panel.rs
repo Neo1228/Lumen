@@ -11,20 +11,21 @@ use crate::view::shell::dialog_kit::{
     BUTTON_H, FIELD_BLOCK_H, PAD, button, field, footer, frame, surface,
 };
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_MD, FS_SMALL, FS_TINY, SPACE_2XS, fg_text, muted, red};
+use crate::view::theme::{FS_EMPHASIS, FS_SMALL, FS_CAPTION, SPACE_2XS, fg_text, muted, red};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, segment_group, segment_group_height, spacer,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_MD};
 
 const PANEL_W: f32 = 640.0;
 const PANEL_H: f32 = 560.0;
 /// A result or file row: a name and a detail line.
 const ROW_H: f32 = 38.0;
 /// A single line of text in the body.
-const LINE_H: f32 = 18.0;
-const GAP: f32 = 8.0;
+const LINE_H: f32 = LINE_H_SMALL;
+const GAP: f32 = SPACE_MD;
 /// A changed-file row and its group heading.
 const CHANGE_H: f32 = 28.0;
 
@@ -88,14 +89,14 @@ fn item(
             &fit_text(title, FS_SMALL, text_w, true),
             FS_SMALL,
             fg_text(),
-            17.0,
+            LINE_H_SMALL,
         ));
     if !detail.is_empty() {
         text = text.child(fixed_label(
-            &fit_text(detail, FS_TINY, text_w, false),
-            FS_TINY,
+            &fit_text(detail, FS_CAPTION, text_w, false),
+            FS_CAPTION,
             muted(),
-            15.0,
+            LINE_H_SMALL,
         ));
     }
     if let Some((name, open)) = open {
@@ -538,10 +539,10 @@ fn change_row(
         .child(fixed_label(&name, FS_SMALL, fg_text(), LINE_H));
     if !folder.is_empty() && folder_w > 24.0 {
         text = text.child(fixed_label(
-            &fit_text(folder, FS_TINY, folder_w, false),
-            FS_TINY,
+            &fit_text(folder, FS_CAPTION, folder_w, false),
+            FS_CAPTION,
             muted(),
-            15.0,
+            LINE_H_SMALL,
         ));
     }
     let open = crate::view::widgets::press::Pressable::new(
@@ -569,7 +570,7 @@ fn change_row(
                     &kind.letter().to_string(),
                     FS_SMALL,
                     git_color(kind),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         )
         .child(open)
@@ -625,8 +626,8 @@ fn worktree_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<
             branch
         };
         let trailing = if worktree.active {
-            fixed_label(&label("open_now"), FS_TINY, muted(), 16.0).size(
-                Size::Fixed(text_width_px(&label("open_now"), FS_TINY, false) + 2.0),
+            fixed_label(&label("open_now"), FS_CAPTION, muted(), LINE_H_SMALL).size(
+                Size::Fixed(text_width_px(&label("open_now"), FS_CAPTION, false) + 2.0),
                 Size::Fixed(16.0),
             )
         } else {
@@ -847,10 +848,10 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
     let mut blocks: Vec<(El, f32)> = vec![
         (
             fixed_label_medium(
-                &fit_text(&title, FS_MD, inner, true),
-                FS_MD,
+                &fit_text(&title, FS_EMPHASIS, inner, true),
+                FS_EMPHASIS,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
             ),
             20.0,
         ),

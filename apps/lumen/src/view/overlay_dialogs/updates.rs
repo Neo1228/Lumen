@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::state::UpdateAction;
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_LG};
 use crate::view::theme::ICON_MD;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 // ---- what's new --------------------------------------------------------------------
 
@@ -32,7 +33,7 @@ pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
         "overlay.whatsnew.subtitle",
         &[("version", Arg::Str(version))],
     );
-    let mut body = col().size(Size::Grow(1.0), Size::Auto).gap(SPACE_XL);
+    let mut body = col().size(Size::Grow(1.0), Size::Auto).gap(SPACE_LG);
     let mut body_h = 0.0_f32;
     for (made, (title_id, body_id)) in WHATS_NEW.into_iter().enumerate() {
         let title = tr(title_id);
@@ -63,9 +64,9 @@ pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
                 .child(
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(row_h))
-                        .padding(edges(SPACE_2XL, 0.0, 0.0, 0.0))
+                        .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
                         .gap(SPACE_2XS)
-                        .child(fixed_label_medium(&title, FS_BODY, fg_text(), 20.0))
+                        .child(fixed_label_medium(&title, FS_BODY, fg_text(), LINE_H_BODY))
                         .child(text),
                 ),
         );
@@ -167,7 +168,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
     });
     let header = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(36.0))
-        .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(phase_icon)
@@ -185,7 +186,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
                         &fit_text(&tr("overlay.update.title"), FS_SMALL, 150.0, true),
                         FS_SMALL,
                         fg_text(),
-                        17.0,
+                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.open_update_dialog(),
             ),
@@ -194,7 +195,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
             &format!("v{}", version.trim_start_matches('v')),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
         .children(action);
     let footer = row()
@@ -217,7 +218,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
                         &tr("fixup.platform.update.later"),
                         FS_SMALL,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.close_update_dialog(),
             ),
@@ -316,7 +317,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
             &fit_text(&text, FS_SMALL, inner_w, false),
             FS_SMALL,
             color,
-            18.0,
+            LINE_H_SMALL,
         ));
     }
     if let Some((text, color)) = stage_line {
@@ -324,7 +325,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
             &fit_text(&text, FS_SMALL, inner_w, false),
             FS_SMALL,
             color,
-            18.0,
+            LINE_H_SMALL,
         ));
     }
     if !notes_lines.is_empty() {
@@ -337,7 +338,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         for line in &notes_lines {
             notes_col = notes_col.child(
                 El::text(line.clone(), FS_SMALL, muted())
-                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         content = content
@@ -345,7 +346,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
                 &tr("platform.update.notes"),
                 FS_SMALL,
                 fg_text(),
-                18.0,
+                LINE_H_SMALL,
             ))
             .child(notes_col);
     }

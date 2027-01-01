@@ -11,6 +11,7 @@ use lumen_core::visible::{has_hidden, reveal, reveal_prose};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 use lumen_provider::ApprovalContext;
+use crate::view::theme::{LINE_H_BODY};
 
 /// Most lines one paragraph shows before it ends in an ellipsis.
 const MAX_LINES: usize = 6;
@@ -98,17 +99,17 @@ impl ContextBlock {
                     && let Some(lead) = &p.lead
                     && let Some(tail) = line.strip_prefix(lead.as_str())
                 {
-                    line_row = line_row.child(fixed_label_medium(lead, FS_BODY, lead_ink, 20.0));
+                    line_row = line_row.child(fixed_label_medium(lead, FS_BODY, lead_ink, LINE_H_BODY));
                     rest = tail.to_owned();
                 }
                 if !rest.is_empty() {
                     line_row = line_row.child(if p.mono {
                         El::mono(rest.clone(), FS_BODY, crate::view::theme::code_text()).size(
                             Size::Fixed(mono_width(&rest, FS_BODY) + 1.0),
-                            Size::Fixed(20.0),
+                            Size::Fixed(LINE_H_BODY),
                         )
                     } else {
-                        fixed_label(&rest, FS_BODY, if p.warn { t().warning } else { ink }, 20.0)
+                        fixed_label(&rest, FS_BODY, if p.warn { t().warning } else { ink }, LINE_H_BODY)
                     });
                 }
                 body = body.child(line_row);

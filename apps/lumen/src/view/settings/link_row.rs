@@ -3,13 +3,13 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{SettingsPane, SettingsSub};
-use crate::theme_tokens::SPACE_XL_PLUS;
+use crate::theme_tokens::SPACE_LG;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_mono_head, fit_text_weight, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ICON_LG, RADIUS_LG, RADIUS_MD};
+use crate::view::theme::{ICON_LG, RADIUS_MD};
 use crate::view::theme::{dim, fg_text, muted, over, wash};
 
 /// `color` at an alpha of `a` out of 255.
@@ -120,12 +120,12 @@ pub(in crate::view) fn link_row(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(LINK_ROW_H))
                     .align(Align::Center)
-                    .gap(SPACE_XL_PLUS)
+                    .gap(SPACE_LG)
                     .radius(RADIUS_MD)
                     .child(
                         row()
                             .size(Size::Fixed(TILE), Size::Fixed(TILE))
-                            .radius(RADIUS_LG)
+                            .radius(RADIUS_MD)
                             .fill(tile_colors().0)
                             .border(tile_colors().1, 1.0)
                             .center()
@@ -194,12 +194,12 @@ pub(in crate::view) fn link_row(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h))
                 .align(Align::Center)
-                .gap(SPACE_XL_PLUS)
+                .gap(SPACE_LG)
                 .radius(RADIUS_MD)
                 .child(
                     row()
                         .size(Size::Fixed(TILE), Size::Fixed(TILE))
-                        .radius(RADIUS_LG)
+                        .radius(RADIUS_MD)
                         .fill(tile_colors().0)
                         .border(tile_colors().1, 1.0)
                         .center()

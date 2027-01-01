@@ -203,7 +203,7 @@ impl<'a> DropIndicator<'a> {
                 } else {
                     color
                 })
-                .radius(1.0),
+                .radius(RADIUS_XS),
             ResizeOrientation::Horizontal => row()
                 .size(Size::Fixed(self.width), Size::Fixed((self.height).max(2.0)))
                 .fill(if self.fill_only {
@@ -211,7 +211,7 @@ impl<'a> DropIndicator<'a> {
                 } else {
                     color
                 })
-                .radius(1.0),
+                .radius(RADIUS_XS),
         };
         indicator
             .key(self.key)

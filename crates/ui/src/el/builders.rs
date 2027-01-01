@@ -635,8 +635,9 @@ impl El {
     /// Text: font size in px (the line height follows).
     pub fn font(mut self, size: f32) -> Self {
         if let NodeKind::Text(spec) = &mut self.kind {
+            let size = crate::scale::drawn_size(&spec.content, size);
             spec.size = size;
-            self.style.height = Size::Fixed((size * TEXT_LINE_HEIGHT_RATIO).ceil());
+            self.style.height = Size::Fixed(crate::scale::line_height(size));
         }
         self
     }

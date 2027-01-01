@@ -3,8 +3,8 @@
 //! clearing data and screenshots. The page itself is a live screenshot of the
 //! workspace Chrome attached over CDP.
 
-use crate::view::theme::{FS_LG, FS_MD, ICON_MD, ICON_XL, ICON_XS, RADIUS_LG};
-use crate::view::theme::{ICON_LG_PLUS, RADIUS_2XL, RADIUS_CHIP, RADIUS_PILL};
+use crate::view::theme::{ICON_MD, ICON_XL, ICON_SM, RADIUS_MD};
+use crate::view::theme::{ICON_LG, RADIUS_LG, RADIUS_XS, RADIUS_PILL};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
 use std::cell::RefCell;
@@ -21,11 +21,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::lift;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, FS_BODY, FS_CAPTION,
-    FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, accent, canvas, dim, divider,
-    edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
-};
+use crate::view::theme::{ALPHA_HOVER, ALPHA_HOVER_STRONG, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_CAPTION, FS_BODY, FS_SMALL, RADIUS_SM, accent, canvas, dim, divider, edges, fg_body, fg_text, green, muted, over, red, wash, yellow};
 use crate::view::widgets::{ElExt, dot, hairline, is_hovered, overlay_root, small_button, spacer};
 use lumen_i18n::Arg;
 use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind};
@@ -171,7 +167,7 @@ fn favicon_tile(letter: &str, size: f32) -> El {
         .child(
             El::text(
                 letter,
-                if size < 16.0 { FS_3XS } else { FS_TINY },
+                if size < 16.0 { FS_CAPTION } else { FS_CAPTION },
                 fg_text(),
             )
             .fit_content(),

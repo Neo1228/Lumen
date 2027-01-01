@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::widgets::inline_empty;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 300.0;
@@ -34,7 +35,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                     ("status", Arg::Str(&status)),
                 ],
             ),
-            FS_TINY,
+            FS_CAPTION,
             budget,
             false,
         );
@@ -44,12 +45,12 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
             .is_some_and(|session| session.connected());
         let disconnect = tr("terminal_browser.ssh.disconnect");
         let disconnect_w = if connected {
-            text_width_px(&disconnect, FS_TINY, true).ceil() + 16.0
+            text_width_px(&disconnect, FS_CAPTION, true).ceil() + 16.0
         } else {
             0.0
         };
         let budget = (budget - disconnect_w).max(40.0);
-        let detail = fit_text(&detail, FS_TINY, budget, false);
+        let detail = fit_text(&detail, FS_CAPTION, budget, false);
         let label = fit_text(&label, FS_BODY, budget, true);
         let mut line = row()
             .size(Size::Fixed(inner), Size::Fixed(44.0))
@@ -83,8 +84,8 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                             .size(Size::Grow(1.0), Size::Fixed(34.0))
                             .gap(0.0)
                             .justify(Justify::Center)
-                            .child(fixed_label_medium(&label, FS_BODY, fg_text(), 18.0))
-                            .child(fixed_label(&detail, FS_TINY, muted(), 16.0)),
+                            .child(fixed_label_medium(&label, FS_BODY, fg_text(), LINE_H_BODY))
+                            .child(fixed_label(&detail, FS_CAPTION, muted(), LINE_H_SMALL)),
                     ),
             );
         if connected {
@@ -104,7 +105,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                         Color::TRANSPARENT
                     })
                     .on_press(move |s: &mut State| s.settings_remote_disconnect(index))
-                    .child(fixed_label_medium(&disconnect, FS_TINY, muted(), 16.0)),
+                    .child(fixed_label_medium(&disconnect, FS_CAPTION, muted(), LINE_H_SMALL)),
             );
         }
         children.push(line);
@@ -128,7 +129,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
             })
             .on_press(|s: &mut State| s.ssh_add_open())
             .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, muted()))
-            .child(fixed_label_medium(&add_label, FS_SMALL, muted(), 16.0)),
+            .child(fixed_label_medium(&add_label, FS_SMALL, muted(), LINE_H_SMALL)),
     );
     let body_h = (hosts.len().max(1) as f32) * 44.0 + 30.0;
     status_popover(

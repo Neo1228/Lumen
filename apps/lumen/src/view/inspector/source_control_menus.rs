@@ -4,16 +4,13 @@
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
 use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField, ScmMenu, ScmView};
-use crate::theme_tokens::SPACE_3XL_PLUS;
+use crate::theme_tokens::SPACE_3XL;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::ICON_SM;
-use crate::view::theme::RADIUS_CARD;
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_SM, SCRIM_ALPHA, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges,
-    fg_text, muted,
-};
+use crate::view::theme::RADIUS_LG;
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_SM, SCRIM_ALPHA, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges, fg_text, muted};
 use crate::view::widgets::{dialog_surface, hairline, is_hovered, modal_overlay, spacer};
 use lumen_i18n::Arg;
 
@@ -25,9 +22,10 @@ fn item_h() -> f32 {
 }
 /// Confirmation modal metrics: 20px padding, 15px title, 13px description, 32px buttons.
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_GAP, DIALOG_PAD, DialogButton};
-const DIALOG_TITLE_FS: f32 = 18.0;
-const DIALOG_TITLE_LH: f32 = 24.0;
-const DIALOG_DESC_LH: f32 = 20.0;
+use crate::view::theme::{FS_TITLE, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE};
+const DIALOG_TITLE_FS: f32 = FS_TITLE;
+const DIALOG_TITLE_LH: f32 = LINE_H_TITLE;
+const DIALOG_DESC_LH: f32 = LINE_H_BODY;
 const DIALOG_BTN_H: f32 = 32.0;
 
 /// A click-away layer under a popover.
@@ -46,7 +44,7 @@ fn card(width: f32, height: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().surface_raised)
         .border(t().border, 1.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_LG)
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
 }
 
@@ -74,7 +72,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             let status = item
                 .status
                 .as_ref()
-                .map_or(0.0, |status| text_width(status, FS_TINY, false) + 12.0);
+                .map_or(0.0, |status| text_width(status, FS_CAPTION, false) + 12.0);
             text_width(&label, FS_BODY, false) + status + 36.0
         })
         .fold(MENU_W, f32::max);
@@ -114,7 +112,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             .align(Align::Center)
             .child(
                 El::text(label, FS_BODY, if hovered { t().text } else { color })
-                    .size(Size::Fixed(label_w), Size::Fixed(18.0)),
+                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)),
             )
             .child(spacer());
         if let Some(status) = item.status.as_ref().filter(|_| {
@@ -123,10 +121,10 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         }) {
             // What the label leaves in the row, less the padding and a gap.
             let budget = (w - 16.0 - 16.0 - label_w - 8.0).clamp(16.0, w * 0.5);
-            let shown = fit_text(status, FS_TINY, budget, false);
-            line = line.child(El::text(shown.clone(), FS_TINY, muted()).size(
-                Size::Fixed(text_width(&shown, FS_TINY, false) + 1.0),
-                Size::Fixed(15.0),
+            let shown = fit_text(status, FS_CAPTION, budget, false);
+            line = line.child(El::text(shown.clone(), FS_CAPTION, muted()).size(
+                Size::Fixed(text_width(&shown, FS_CAPTION, false) + 1.0),
+                Size::Fixed(LINE_H_SMALL),
             ));
         }
         if item.disabled {
@@ -200,7 +198,7 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
                     .align(Align::Center)
                     .child(
                         El::text(label, FS_SMALL, fg_text())
-                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| match suffix {
                     "all" => {
@@ -261,11 +259,11 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                 row()
                     .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
                     .radius(RADIUS_SM)
-                    .padding(edges(SPACE_3XL_PLUS, 0.0, SPACE_MD, 0.0))
+                    .padding(edges(SPACE_3XL, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(
                         El::text(tr("scm.use_default_branch"), FS_SMALL, muted())
-                            .size(Size::Auto, Size::Fixed(16.0)),
+                            .size(Size::Auto, Size::Fixed(LINE_H_SMALL)),
                     ),
                 |s: &mut State| s.scm_pick_base(None),
             ),
@@ -278,16 +276,16 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
             tr("scm.no_matching_branch")
         };
         menu = menu.child(
-            El::text(&message, FS_TINY, muted())
+            El::text(&message, FS_CAPTION, muted())
                 .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
-                .padding(edges(SPACE_3XL_PLUS, SPACE_XS, 0.0, 0.0)),
+                .padding(edges(SPACE_3XL, SPACE_XS, 0.0, 0.0)),
         );
     }
     for name in refs.iter().take(8) {
         let key = format!("scm.base.{name}");
         let hovered = is_hovered(state, &key);
         let selected = current.as_deref() == Some(*name);
-        let label = fit_mono_head(name, FS_TINY + 0.5, w - 50.0);
+        let label = fit_mono_head(name, FS_CAPTION + 0.5, w - 50.0);
         let pick = (*name).to_owned();
         menu = menu.child(
             crate::view::widgets::press::Pressable::new(key, (*name).to_owned())
@@ -310,8 +308,8 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                             row().size(Size::Fixed(12.0), Size::Fixed(12.0))
                         })
                         .child({
-                            let label_w = mono_width(&label, FS_TINY + 0.5) + 1.0;
-                            El::mono(label, FS_TINY + 0.5, fg_text())
+                            let label_w = mono_width(&label, FS_CAPTION + 0.5) + 1.0;
+                            El::mono(label, FS_CAPTION + 0.5, fg_text())
                                 .size(Size::Fixed(label_w), Size::Fixed(16.0))
                         }),
                     move |s: &mut State| s.scm_pick_base(Some(pick.clone())),

@@ -9,23 +9,17 @@ use crate::theme_tokens::mix;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::RADIUS_CHIP;
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM,
-    SPACE_XL, SPACE_XS,
-};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, cyan, dim, edges, fg_text, green, muted,
-    yellow,
-};
+use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, cyan, dim, edges, fg_text, green, muted, yellow};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
-const LANE_GAP: f32 = 10.0;
+const LANE_GAP: f32 = SPACE_MD;
 const LANE_HEADER_H: f32 = 32.0;
 const CARD_H: f32 = 108.0;
-const CARD_GAP: f32 = 8.0;
+const CARD_GAP: f32 = SPACE_MD;
 
 fn lane_color(lane: DashboardLane) -> Color {
     match lane {
@@ -95,7 +89,7 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
                 .fill(crate::view::settings::fields::control_fill())
                 .border(crate::view::theme::control_border(), 1.0)
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .on_press(|_s: &mut State| {})
@@ -104,7 +98,7 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
                     &fit_text(&shown, FS_BODY, (search_w - 48.0).max(40.0), false),
                     FS_BODY,
                     if query.is_empty() { dim() } else { fg_text() },
-                    18.0,
+                    LINE_H_BODY,
                 )),
         )
         .child(
@@ -192,7 +186,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     ),
                     FS_BODY,
                     muted(),
-                    20.0,
+                    LINE_H_BODY,
                 )),
         );
         total += 120.0 + 12.0;
@@ -218,7 +212,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     &tr("dashboard.empty_detail"),
                     FS_SMALL,
                     muted(),
-                    18.0,
+                    LINE_H_SMALL,
                 ))
                 .child(
                     crate::view::widgets::small_button(
@@ -277,9 +271,9 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     ))
                     .child(fixed_label(
                         &lane_cards.len().to_string(),
-                        FS_TINY,
+                        FS_CAPTION,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     ));
                 state.kanban_lane(
                     &format!("dashboard.column.{}", lane.key()),
@@ -300,7 +294,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                         t().surface_raised
                     })
                     .border(if drop_here { t().ring } else { t().border }, 1.0)
-                    .radius(RADIUS_LG)
+                    .radius(RADIUS_MD)
                     .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
                     .gap(CARD_GAP)
                     .child(header);
@@ -319,7 +313,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                                 ),
                                 FS_SMALL,
                                 dim(),
-                                17.0,
+                                LINE_H_SMALL,
                             )),
                     );
                     lane_h += 44.0 + CARD_GAP;
@@ -355,14 +349,14 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     let body = col()
         .key("dashboard.body")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .children(blocks);
     (body, total)
 }
 
 /// Lines of a waiting command the card shows.
 const COMMAND_LINES: usize = 3;
-const COMMAND_LINE_H: f32 = 16.0;
+const COMMAND_LINE_H: f32 = LINE_H_SMALL;
 
 /// The waiting call as the card prints it, wrapped to `width`.
 fn command_lines(card: &DashboardCard, width: f32) -> Vec<String> {
@@ -376,7 +370,7 @@ fn command_lines(card: &DashboardCard, width: f32) -> Vec<String> {
     };
     // Approved from this card without opening it: hidden characters are shown.
     let text = lumen_core::visible::reveal(&text);
-    wrap_to_width(text.trim(), FS_TINY, width - 4.0, false)
+    wrap_to_width(text.trim(), FS_CAPTION, width - 4.0, false)
 }
 
 /// Extra height of the waiting command block, its gap included.
@@ -414,7 +408,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         .is_some_and(|drag| drag.board == Board::Dashboard && drag.card == card.path);
     // The ⋯ button holds the top right corner.
     let name = fit_text(&card.name, FS_BODY, width - 16.0 - OVERFLOW_W - 12.0, true);
-    let detail = fit_text(&card.detail, FS_TINY, width - 12.0, false);
+    let detail = fit_text(&card.detail, FS_CAPTION, width - 12.0, false);
     let parked = card.archived || card.sleeping;
     let status = match card.lane {
         DashboardLane::NeedsYou => tr("dashboard.lane.needs_you"),
@@ -452,7 +446,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         },
     );
     let meta = if moved_note.is_empty() {
-        fit_text(&activity, FS_TINY, width - 12.0, false)
+        fit_text(&activity, FS_CAPTION, width - 12.0, false)
     } else {
         fit_text(
             &tr_args(
@@ -462,7 +456,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                     ("moved", Arg::Str(&moved_note)),
                 ],
             ),
-            FS_TINY,
+            FS_CAPTION,
             width - 12.0,
             false,
         )
@@ -525,7 +519,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                                     .child(
                                         El::text(name.clone(), FS_BODY, fg_text()).semibold().size(
                                             Size::Fixed(text_width_px(&name, FS_BODY, true)),
-                                            Size::Fixed(18.0),
+                                            Size::Fixed(LINE_H_BODY),
                                         ),
                                     )
                                     .then_if(card.unread, |el| {
@@ -533,12 +527,12 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                                             row()
                                                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                                                 .fill(cyan())
-                                                .radius(RADIUS_CHIP),
+                                                .radius(RADIUS_XS),
                                         )
                                     }),
                             )
                             .child(
-                                El::text(detail, FS_TINY, muted())
+                                El::text(detail, FS_CAPTION, muted())
                                     .fit_content()
                                     .height(Size::Fixed(16.0)),
                             )
@@ -551,8 +545,8 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                                     // say (archived, sleeping) is written on the card.
                                     .children(parked.then(|| {
                                         El::text(
-                                            fit_text(&status_text, FS_TINY, status_w, false),
-                                            FS_TINY,
+                                            fit_text(&status_text, FS_CAPTION, status_w, false),
+                                            FS_CAPTION,
                                             dim(),
                                         )
                                         .fit_content()
@@ -561,8 +555,8 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                                     .children(parked.then(spacer))
                                     .child(
                                         El::text(
-                                            fit_text(&meta, FS_TINY, meta_w, false),
-                                            FS_TINY,
+                                            fit_text(&meta, FS_CAPTION, meta_w, false),
+                                            FS_CAPTION,
                                             dim(),
                                         )
                                         .fit_content()
@@ -586,11 +580,11 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         );
         for (at, line) in lines.iter().take(shown).enumerate() {
             let line = if at + 1 == shown && lines.len() > shown {
-                format!("{}…", fit_text(line, FS_TINY, width - 32.0, false))
+                format!("{}…", fit_text(line, FS_CAPTION, width - 32.0, false))
             } else {
                 line.clone()
             };
-            block = block.child(fixed_label(&line, FS_TINY, fg_text(), COMMAND_LINE_H));
+            block = block.child(fixed_label(&line, FS_CAPTION, fg_text(), COMMAND_LINE_H));
         }
         card_col.child(block)
     };
@@ -618,7 +612,7 @@ fn footer_button(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
-    let width = (text_width_px(label, FS_TINY, true) + 16.0).ceil();
+    let width = (text_width_px(label, FS_CAPTION, true) + 16.0).ceil();
     let spec = ButtonSpec::new(&key, label)
         .name(&aria)
         .variant(ButtonVariant::Ghost)
@@ -626,7 +620,7 @@ fn footer_button(
         .border(t().border)
         .height(24.0)
         .width(width)
-        .font(FS_TINY);
+        .font(FS_CAPTION);
     Button::new(spec).on_press(on_press).build(state)
 }
 

@@ -2,6 +2,7 @@
 
 use super::*;
 use lumen_core::pricing::format_usd;
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
     let inner_w = width - CARD_PAD * 2.0;
@@ -54,7 +55,7 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             .gap(SPACE_MD)
             .child(fixed_label_semibold(
                 &tr("stats.agent_external"),
-                FS_LABEL,
+                FS_SMALL,
                 fg_text(),
                 20.0,
             ))
@@ -66,9 +67,9 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
                         "a11y_i18n.plural.stats.agent_sessions_indexed",
                         &[("n", Arg::Usize(sessions))],
                     ),
-                    FS_TINY,
+                    FS_CAPTION,
                     muted(),
-                    16.0,
+                    LINE_H_SMALL,
                 )
             })),
     ];

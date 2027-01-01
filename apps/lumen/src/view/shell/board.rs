@@ -4,27 +4,25 @@
 use crate::state::{BoardRowView, FieldBox};
 use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::ALPHA_TINT;
-use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, cyan, dim,
-    fg_body, fg_text, field_edge, green, muted, over, red, yellow,
-};
+use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SCRIM_ALPHA, cyan, dim, fg_body, fg_text, field_edge, green, muted, over, red, yellow};
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant, OVERFLOW_W, row_overflow};
 use crate::view::widgets::inline_empty;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, is_hovered, modal_overlay, scrim,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_2XL};
 
 const BOARD_W: f32 = 920.0;
-const BOARD_PAD: f32 = 20.0;
-const BOARD_GAP: f32 = 10.0;
+const BOARD_PAD: f32 = SPACE_2XL;
+const BOARD_GAP: f32 = SPACE_MD;
 const BOARD_ROW_H: f32 = 46.0;
 const BOARD_TITLE_H: f32 = 48.0;
 const BOARD_PROMPT_H: f32 = 36.0;
@@ -56,7 +54,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     };
     let fixed_w = actions_w + extra_cols_w + if compact { 2.0 } else { 4.0 } * 8.0;
     let name_w = (inner - fixed_w - 16.0).max(60.0);
-    let name = fit_text(&card.name, 13.0, name_w, true);
+    let name = fit_text(&card.name, FS_BODY, name_w, true);
     let mut tags = Vec::new();
     if compact {
         if card.agent_busy {
@@ -94,10 +92,10 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     } else {
         format!("{branch} · {} · {}", card.repo, tags.join(" "))
     };
-    let subtitle = fit_text(&subtitle, FS_CAPTION, name_w, false);
+    let subtitle = fit_text(&subtitle, FS_SMALL, name_w, false);
     let agent_color = if card.agent_busy { cyan() } else { muted() };
     // The comment an agent or the user left sits after the name.
-    let name_px = text_width_px(&name, 13.0, true);
+    let name_px = text_width_px(&name, FS_BODY, true);
     let comment_w = name_w - name_px - 8.0;
     let mut title = row()
         .size(Size::Fixed(name_w), Size::Fixed(18.0))
@@ -107,27 +105,27 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     if !card.comment.is_empty() && comment_w > 40.0 {
         let comment = card.comment.replace('\n', " ");
         title = title.child(fixed_label(
-            &fit_text(&comment, FS_CAPTION, comment_w, false),
-            FS_CAPTION,
+            &fit_text(&comment, FS_SMALL, comment_w, false),
+            FS_SMALL,
             fg_body(),
-            16.0,
+            LINE_H_SMALL,
         ));
     }
     let mut agent_col = col()
         .size(Size::Fixed(COL_AGENT_W), Size::Fixed(32.0))
         .justify(Justify::Center)
         .child(fixed_label(
-            &fit_text(&card.agent_state, FS_CAPTION, COL_AGENT_W, false),
-            FS_CAPTION,
+            &fit_text(&card.agent_state, FS_SMALL, COL_AGENT_W, false),
+            FS_SMALL,
             agent_color,
-            16.0,
+            LINE_H_SMALL,
         ));
     if !card.status.is_empty() {
         agent_col = agent_col.child(fixed_label(
-            &fit_text(&card.status, FS_TINY, COL_AGENT_W, false),
-            FS_TINY,
+            &fit_text(&card.status, FS_CAPTION, COL_AGENT_W, false),
+            FS_CAPTION,
             muted(),
-            15.0,
+            LINE_H_SMALL,
         ));
     }
     let open_path = card.path.clone();
@@ -145,30 +143,30 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
             .child(fixed_label(
                 &fit_text(
                     &format!("{} {}", pr.label(), pr.state_text()),
-                    FS_TINY,
+                    FS_CAPTION,
                     COL_PR_W,
                     false,
                 ),
-                FS_TINY,
+                FS_CAPTION,
                 pr_color,
-                16.0,
+                LINE_H_SMALL,
             ))
             .child(fixed_label(
-                &fit_text(&card.ci, FS_TINY, COL_PR_W, false),
-                FS_TINY,
+                &fit_text(&card.ci, FS_CAPTION, COL_PR_W, false),
+                FS_CAPTION,
                 if card.ci.is_empty() {
                     muted()
                 } else {
                     checks_color(pr.checks_tone())
                 },
-                16.0,
+                LINE_H_SMALL,
             ));
     } else {
         pr_col = pr_col.justify(Justify::Center).child(fixed_label(
             &tr("board.no_pr"),
-            FS_TINY,
+            FS_CAPTION,
             dim(),
-            16.0,
+            LINE_H_SMALL,
         ));
     }
     let sleep_state = if card.archived {
@@ -215,7 +213,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                             .size(Size::Fixed(name_w), Size::Fixed(32.0))
                             .gap(HAIRLINE)
                             .child(title)
-                            .child(fixed_label(&subtitle, FS_CAPTION, muted(), 15.0)),
+                            .child(fixed_label(&subtitle, FS_SMALL, muted(), LINE_H_SMALL)),
                     )
                     .then_if(!compact, |el| el.child(agent_col))
                     .child(pr_col)
@@ -227,13 +225,13 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                                 .child(fixed_label(
                                     &fit_text(
                                         &card.activity_label,
-                                        FS_CAPTION,
+                                        FS_SMALL,
                                         COL_ACTIVITY_W,
                                         false,
                                     ),
-                                    FS_CAPTION,
+                                    FS_SMALL,
                                     muted(),
-                                    16.0,
+                                    LINE_H_SMALL,
                                 )),
                         )
                     }),
@@ -288,7 +286,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                 fg_text(),
                 24.0,
             ))
-            .child(fixed_label(&description, FS_BODY, muted(), 18.0)),
+            .child(fixed_label(&description, FS_BODY, muted(), LINE_H_BODY)),
         BOARD_TITLE_H,
     );
     let shown = view.rows.len().max(1);
@@ -319,7 +317,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             row()
                 .size(Size::Grow(1.0), Size::Fixed(BOARD_ERROR_H))
                 .align(Align::Center)
-                .child(fixed_label(&text, FS_SMALL, red(), 16.0)),
+                .child(fixed_label(&text, FS_SMALL, red(), LINE_H_SMALL)),
             BOARD_ERROR_H,
         );
     }
@@ -390,7 +388,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                     .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
                     .radius(RADIUS_MD)
                     .border(over(field_edge(prompt_focus), t().surface), 1.0)
-                    .padding(Edges::xy(SPACE_LG, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(body),
                 |s: &mut State| s.board_focus_rows(false),

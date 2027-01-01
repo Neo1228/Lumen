@@ -3,7 +3,8 @@
 use super::*;
 use crate::view::settings::fields::fill_text;
 use crate::view::theme::ICON_SM;
-use crate::view::theme::SPACE_3XL;
+use crate::view::theme::SPACE_2XL;
+use crate::view::theme::{SPACE_SM};
 
 pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
     let toggle_name = entry.name.clone();
@@ -84,7 +85,7 @@ pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &Mcp
                     .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
                 )
                 .child(
-                    El::text(fill_text(&detail, FS_LABEL, budget), FS_LABEL, dim())
+                    El::text(fill_text(&detail, FS_SMALL, budget), FS_SMALL, dim())
                         .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX + 1.0)),
                 )
         },
@@ -235,9 +236,9 @@ impl BlockLine {
 /// Wrapped lines, each in its own colour, as one block of the card: no rules between them, and a
 /// line keeps its indentation.
 pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
-    const INDENT_PX: f32 = 6.0;
+    const INDENT_PX: f32 = SPACE_SM;
     const MARK_PX: f32 = ICON_SM;
-    const PAD_PX: f32 = 6.0;
+    const PAD_PX: f32 = SPACE_SM;
     let marked = lines.iter().any(|line| line.mark.is_some());
     let margin = if marked { MARK_PX } else { 0.0 };
     let mut rows = Vec::new();
@@ -245,7 +246,7 @@ pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
         let body = line.text.trim_start_matches(' ');
         let indent = (line.text.len() - body.len()) as f32 * INDENT_PX;
         let width = (budget - margin - indent).max(80.0);
-        let wrapped = wrap_to_width(body, FS_LABEL, width, false);
+        let wrapped = wrap_to_width(body, FS_SMALL, width, false);
         for (index, piece) in wrapped.into_iter().enumerate() {
             let mut el = row()
                 .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
@@ -258,13 +259,13 @@ pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
             if marked {
                 let mark = line.mark.filter(|_| index == 0).unwrap_or_default();
                 el = el.child(
-                    El::text(mark, FS_LABEL, line.color)
+                    El::text(mark, FS_SMALL, line.color)
                         .size(Size::Fixed(MARK_PX), Size::Fixed(DESC_LINE_H_PX)),
                 );
             }
             rows.push(
                 el.child(
-                    El::text(piece, FS_LABEL, line.color)
+                    El::text(piece, FS_SMALL, line.color)
                         .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX)),
                 ),
             );
@@ -273,7 +274,7 @@ pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
     let height = rows.len() as f32 * DESC_LINE_H_PX + 2.0 * PAD_PX;
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(Edges::xy(SPACE_3XL, PAD_PX))
+        .padding(Edges::xy(SPACE_2XL, PAD_PX))
         .children(rows)
 }
 
@@ -489,12 +490,12 @@ pub(in crate::view) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> 
     if let Some(warning) = ui.warnings().first() {
         rows.push(
             El::text(
-                fit_text(warning, FS_LABEL, (cols.content_w - 40.0).max(80.0), false),
-                FS_LABEL,
+                fit_text(warning, FS_SMALL, (cols.content_w - 40.0).max(80.0), false),
+                FS_SMALL,
                 yellow(),
             )
             .size(Size::Grow(1.0), Size::Fixed(44.0))
-            .padding(Edges::xy(SPACE_3XL, 0.0)),
+            .padding(Edges::xy(SPACE_2XL, 0.0)),
         );
     }
     rows

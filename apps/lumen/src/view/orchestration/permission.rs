@@ -11,12 +11,11 @@ use crate::view::approval::{Excerpt, excerpt};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_LG, SPACE_2XS, SPACE_MD, SPACE_XL, edges, fg_text, muted, over,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_LG, edges, fg_text, muted, over};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
 use lumen_framework::FontWeight;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// How an answered request reads: who answered it, or that nobody did in time.
 pub(super) fn decided_line(request: &Permission) -> String {
@@ -104,15 +103,15 @@ pub(super) fn permission_card(
         &fit_text(&detail, FS_SMALL, text_w, false),
         FS_SMALL,
         muted(),
-        18.0,
+        LINE_H_SMALL,
     ));
     let mut card = row()
         .key(format!("orchestration.permission.{}", request.id))
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), 1.0)
-        .radius(RADIUS_LG)
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(text);

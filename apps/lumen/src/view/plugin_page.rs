@@ -8,27 +8,22 @@ use crate::state::plugin_ui::{
     ButtonVariant, Column, Direction, FieldKind, FormField, ListItem, Tone, UiNode, Value, json,
 };
 use crate::view::theme::ALPHA_HOVER;
-use crate::view::theme::{
-    ALPHA_EDGE, ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP, SPACE_3XL, SPACE_4XL, SPACE_LG,
-    SPACE_MD, SPACE_XL, SPACE_XS,
-};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, RADIUS_XS, SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_LG, SPACE_XS};
 
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, accent,
-    accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 use lumen_i18n::Arg;
+use crate::view::theme::{SPACE_SM};
 
-const GAP_UNIT: f32 = 6.0;
+const GAP_UNIT: f32 = SPACE_SM;
 const BUTTON_H: f32 = 32.0;
 const ROW_H: f32 = 44.0;
 const TABLE_ROW_H: f32 = 30.0;
 const FIELD_H: f32 = 32.0;
-const CODE_LINE_H: f32 = 16.0;
+const CODE_LINE_H: f32 = LINE_H_SMALL;
 
 fn tone_color(tone: Tone) -> Color {
     match tone {
@@ -49,7 +44,7 @@ pub(super) fn plugin_body(state: &State, width: f32) -> (El, f32) {
         return (
             col()
                 .size(Size::Fixed(width), Size::Fixed(60.0))
-                .padding(Edges::xy(0.0, SPACE_3XL))
+                .padding(Edges::xy(0.0, SPACE_2XL))
                 .child(note),
             60.0,
         );
@@ -72,8 +67,8 @@ pub(super) fn plugin_body(state: &State, width: f32) -> (El, f32) {
     let body = col()
         .key("plugin.page.body")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .padding(edges(0.0, SPACE_3XL, 0.0, SPACE_4XL))
-        .gap(SPACE_XL)
+        .padding(edges(0.0, SPACE_2XL, 0.0, SPACE_3XL))
+        .gap(SPACE_LG)
         .child(caption)
         .child(content);
     (body, total)
@@ -170,7 +165,7 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
     let inner = col()
         .key("plugin.dock.body")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .padding(edges(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_XL))
+        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
         .child(content);
     let mut viewport = col()
         .size(Size::Fixed(width), Size::Fixed(view_h))
@@ -325,11 +320,11 @@ fn text_block(text: &str, tone: Tone, bold: bool, mono: bool, width: f32) -> (El
 }
 
 fn badge(text: &str, tone: Tone, width: f32) -> (El, f32) {
-    let shown = fit_text(text, FS_TINY, (width - 16.0).max(16.0), false);
+    let shown = fit_text(text, FS_CAPTION, (width - 16.0).max(16.0), false);
     let color = tone_color(tone);
     let el = crate::view::widgets::badge_pill(
         &shown,
-        FS_TINY,
+        FS_CAPTION,
         false,
         color,
         Color::TRANSPARENT,
@@ -448,7 +443,7 @@ fn list(
         let badge_w = item
             .badge
             .as_ref()
-            .map_or(0.0, |b| text_width_px(b, FS_TINY, false) + 24.0);
+            .map_or(0.0, |b| text_width_px(b, FS_CAPTION, false) + 24.0);
         let text_w = (width - 24.0 - badge_w).max(40.0);
         let mut texts = col()
             .size(Size::Grow(1.0), Size::Fixed(ROW_H - 8.0))
@@ -565,7 +560,7 @@ fn key_value(items: &[(String, String)], width: f32) -> (El, f32) {
         el = el.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(28.0))
-                .gap(SPACE_XL)
+                .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(
                     fixed_label(
@@ -606,7 +601,7 @@ fn progress(value: f64, label: &str, width: f32) -> (El, f32) {
     el = el.child(
         row()
             .size(Size::Fixed(width), Size::Fixed(bar_h))
-            .radius(RADIUS_CHIP)
+            .radius(RADIUS_XS)
             .fill(crate::theme_tokens::fg_u8(ALPHA_HOVER))
             .clip_rounded()
             .child(crate::view::widgets::progress_fill(
@@ -636,7 +631,7 @@ fn code(text: &str, width: f32) -> (El, f32) {
     let h = lines.len() as f32 * CODE_LINE_H + 16.0;
     let mut el = col()
         .size(Size::Fixed(width), Size::Fixed(h))
-        .padding(Edges::xy(SPACE_XL, SPACE_MD))
+        .padding(Edges::xy(SPACE_LG, SPACE_MD))
         .radius(RADIUS_MD)
         .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
         .border(divider(), 1.0);
@@ -660,7 +655,7 @@ fn form(
 ) -> (El, f32) {
     let mut el = col()
         .size(Size::Fixed(width), Size::Fixed(0.0))
-        .gap(SPACE_LG);
+        .gap(SPACE_MD);
     let mut total = 0.0;
     for (i, field) in fields.iter().enumerate() {
         let key = format!("plugin.ui.field.{path}.{i}");
@@ -792,7 +787,7 @@ fn field_control(
         .build(
             row()
                 .size(Size::Fixed(width), Size::Fixed(FIELD_H))
-                .padding(Edges::xy(SPACE_LG, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .radius(RADIUS_MD)
                 .border(if hovered { muted() } else { divider() }, 1.0)
                 .align(Align::Center)
@@ -836,7 +831,7 @@ fn editing_control(
         .frame(row())
         .role("text")
         .size(Size::Fixed(width), Size::Fixed(FIELD_H))
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .radius(RADIUS_MD)
         .border(accent(), 1.0)
         .align(Align::Center)

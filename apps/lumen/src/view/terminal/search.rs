@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) const SEARCH_W: f32 = 340.0;
 
@@ -72,7 +73,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
     {
         field = field.child(rule(6.0 + half_px(caret_x), 4.0, 1.0, 18.0, t().text));
     }
-    let summary = fit_text(&bar.summary, FS_TINY, 56.0, false);
+    let summary = fit_text(&bar.summary, FS_CAPTION, 56.0, false);
     row()
         .key(format!("{key_prefix}terminal.search"))
         .role("search")
@@ -82,7 +83,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         .layer(2)
         .fill(over(t().surface_raised, page))
         .border(over(t().border, page), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
@@ -118,9 +119,9 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         })
         .then_if(show_summary, |row_el| {
             row_el.child(
-                El::text(summary, FS_TINY, muted())
+                El::text(summary, FS_CAPTION, muted())
                     .key(format!("{key_prefix}terminal.search.summary"))
-                    .size(Size::Fixed(56.0), Size::Fixed(14.0)),
+                    .size(Size::Fixed(56.0), Size::Fixed(LINE_H_SMALL)),
             )
         })
         .child(search_divider(page))
@@ -191,7 +192,7 @@ pub(super) fn search_text_toggle(
                 .center()
                 .child(El::text(
                     text,
-                    FS_TINY,
+                    FS_CAPTION,
                     if filled { t().text } else { muted() },
                 )),
             |s: &mut State| s.terminal_search_toggle_all_tabs(),

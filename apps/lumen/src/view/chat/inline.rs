@@ -456,7 +456,7 @@ pub(in crate::view) fn rich_line_weighted(
                         .size(Size::Fixed(chip_w), Size::Fixed(line_h))
                         .fill(inline_code())
                         .border(t().border, 1.0)
-                        .radius(crate::theme_tokens::RADIUS_SM)
+                        .radius(RADIUS_SM)
                         .padding(Edges::xy(INLINE_CODE_PAD_X_PX, 0.0))
                         .center()
                         .child(

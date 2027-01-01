@@ -1,7 +1,7 @@
 //! Check rows and the checks card summary.
 
 use super::*;
-use crate::view::theme::ICON_SM_PLUS;
+use crate::view::theme::ICON_MD;
 use crate::view::theme::SPACE_MD;
 
 pub(super) fn checks_card_summary(
@@ -35,7 +35,7 @@ pub(super) fn check_row(
 ) -> El {
     let tone = check_tone(check);
     let label = tone.label();
-    let label_w = text_width(&label, FS_TINY, false).ceil();
+    let label_w = text_width(&label, FS_CAPTION, false).ceil();
     let failed = tone == crate::view::forge_checks::CheckTone::Failed;
     let fix_w = if failed { 24.0 } else { 0.0 };
     let name_w = (width - 12.0 - 14.0 - 8.0 - 8.0 - label_w - fix_w).max(60.0);
@@ -59,7 +59,7 @@ pub(super) fn check_row(
             .height(Size::Fixed(16.0)),
         )
         .child(spacer())
-        .child(line(label, FS_TINY, tone.color(), 16.0));
+        .child(line(label, FS_CAPTION, tone.color(), 16.0));
     if failed {
         item = item.child(
             icon_button(
@@ -67,7 +67,7 @@ pub(super) fn check_row(
                 AppIcon::Sparkles,
                 &format!("{key_prefix}pr.check.fix.{index}"),
                 &tr("review_loop.check.fix"),
-                ICON_SM_PLUS,
+                ICON_MD,
                 muted(),
             )
             .on_press(move |s: &mut State| s.ask_agent_about_pr_check(index)),

@@ -1,8 +1,9 @@
 //! The automations and runs lists.
 
 use super::*;
-use crate::view::theme::{HAIRLINE, ICON_MD_PLUS};
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{HAIRLINE, ICON_LG};
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32) {
     let tab = state.automation_tab();
@@ -83,7 +84,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                 AppIcon::Refresh,
                 "automations.refresh",
                 &tr("automations.refresh"),
-                ICON_MD_PLUS,
+                ICON_LG,
                 muted(),
             )
             .on_press(|s: &mut State| s.refresh_automations()),
@@ -101,7 +102,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
     tabs = tabs
         .child(spacer())
         .child(tab_actions)
-        .padding(edges(0.0, 0.0, 0.0, SPACE_LG));
+        .padding(edges(0.0, 0.0, 0.0, SPACE_MD));
     blocks.push(tabs);
     total += HEADER_H + 1.0;
     blocks.push(hairline(divider(), 1.0));
@@ -125,7 +126,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                 .size(Size::Fixed(search_w), Size::Fixed(32.0))
                 .align(Align::Center)
                 .gap(SPACE_SM)
-                .padding(Edges::xy(SPACE_LG, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .radius(RADIUS_MD)
                 .fill(crate::view::settings::fields::control_fill())
                 .border(crate::view::theme::control_border(), 1.0)
@@ -146,9 +147,9 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                 .child(spacer())
                 .child(fixed_label(
                     &state.shortcut_label("find"),
-                    FS_TINY,
+                    FS_CAPTION,
                     dim(),
-                    15.0,
+                    LINE_H_SMALL,
                 )),
         );
         blocks.push(tools);
@@ -175,7 +176,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                     &fit_text(&count_line, FS_SMALL, width - 12.0, false),
                     FS_SMALL,
                     muted(),
-                    17.0,
+                    LINE_H_SMALL,
                 )),
         );
         total += 26.0 + GAP;
@@ -235,7 +236,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                     .key("automations.runs.summary")
                     .size(Size::Fixed(width), Size::Fixed(26.0))
                     .align(Align::Center)
-                    .child(fixed_label(&header_line, FS_SMALL, muted(), 17.0)),
+                    .child(fixed_label(&header_line, FS_SMALL, muted(), LINE_H_SMALL)),
             );
             total += 26.0 + GAP;
             for (index, row_data) in runs.iter().enumerate() {
@@ -293,7 +294,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
     // Each card says what its automation does, on as many lines as the language needs.
     let text_w = card_w - 24.0;
     let described =
-        |title: &str| wrap_to_width(&tr(&format!("{title}_desc")), FS_TINY, text_w, false);
+        |title: &str| wrap_to_width(&tr(&format!("{title}_desc")), FS_CAPTION, text_w, false);
     let lines = templates
         .iter()
         .map(|(_, title)| described(title).len())
@@ -308,7 +309,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
             .build(
                 row()
                     .size(Size::Fixed(card_w), Size::Fixed(card_h))
-                    .padding(Edges::xy(SPACE_XL, SPACE_LG))
+                    .padding(Edges::xy(SPACE_LG, SPACE_MD))
                     .radius(RADIUS_MD)
                     .border(divider(), 1.0)
                     .child(
@@ -316,14 +317,14 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
                             col()
                                 .size(Size::Fixed(text_w), Size::Fixed(card_h - 20.0))
                                 .gap(SPACE_2XS)
-                                .child(fixed_label_semibold(&tr(cat), FS_TINY, muted(), 15.0))
+                                .child(fixed_label_semibold(&tr(cat), FS_CAPTION, muted(), 15.0))
                                 .child(fixed_label_medium(
                                     &fit_text(&tr(title), FS_SMALL, text_w, true),
                                     FS_SMALL,
                                     fg_text(),
-                                    18.0,
+                                    LINE_H_SMALL,
                                 )),
-                            |words, line| words.child(fixed_label(line, FS_TINY, muted(), 16.0)),
+                            |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), LINE_H_SMALL)),
                         ),
                     ),
                 |s: &mut State| s.automation_editor_open_create(),
@@ -557,7 +558,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
                                     &fit_text(&workspace_short, FS_SMALL, ws_w - 8.0, false),
                                     FS_SMALL,
                                     muted(),
-                                    17.0,
+                                    LINE_H_SMALL,
                                 )),
                         )
                     })
@@ -570,7 +571,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
                                     &fit_text(&last_run, FS_SMALL, last_w, false),
                                     FS_SMALL,
                                     muted(),
-                                    17.0,
+                                    LINE_H_SMALL,
                                 )),
                         )
                     }),
@@ -779,7 +780,7 @@ pub(super) fn run_row(
         .radius(RADIUS_MD)
         .fill(t().surface_raised)
         .border(t().border, 1.0)
-        .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
@@ -813,7 +814,7 @@ pub(super) fn run_row(
                     &fit_text(&status_label, FS_SMALL, RUN_STATUS_W, false),
                     FS_SMALL,
                     color,
-                    17.0,
+                    LINE_H_SMALL,
                 )),
         )
         .child(
@@ -821,7 +822,7 @@ pub(super) fn run_row(
                 .size(Size::Fixed(when_w), Size::Fixed(24.0))
                 .justify(Justify::End)
                 .align(Align::Center)
-                .child(fixed_label(&when, FS_SMALL, muted(), 17.0)),
+                .child(fixed_label(&when, FS_SMALL, muted(), LINE_H_SMALL)),
         )
         .then_if(show_rerun, |el| {
             let disabled = state.automation_rerunning();
@@ -852,7 +853,7 @@ pub(super) fn run_row(
                 &label,
                 FS_SMALL,
                 if disabled { dim() } else { fg_text() },
-                17.0,
+                LINE_H_SMALL,
             ));
             if !disabled {
                 button = button.on_press(move |s: &mut State| {

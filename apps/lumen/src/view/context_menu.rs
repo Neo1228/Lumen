@@ -7,8 +7,8 @@
 //! that row is focusable, so the accessibility signature changes with the active row.
 
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{Elevation, RADIUS_CARD};
-use crate::view::theme::{ICON_MD, ICON_MD_PLUS};
+use crate::view::theme::{Elevation, RADIUS_LG};
+use crate::view::theme::{ICON_MD, ICON_LG};
 use crate::view::widgets::menu::MenuItem;
 
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
@@ -21,15 +21,16 @@ use crate::view::widgets::{
     ScrollThumb, elevate, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{SPACE_MD, SPACE_XL};
 
 /// The 1px separator with its 6px margins (5px compact).
 fn group_gap() -> f32 {
     13.0
 }
 /// 6px of padding with the 1px border folded in.
-const PANEL_PAD: f32 = 7.0;
+const PANEL_PAD: f32 = SPACE_MD;
 /// Row inset from the panel edge: the 6px padding and the 1px border, widened to the 8px step.
-const SIDE_PAD: f32 = 8.0;
+const SIDE_PAD: f32 = SPACE_MD;
 fn panel_pad() -> f32 {
     PANEL_PAD
 }
@@ -42,11 +43,11 @@ const MENU_MIN_W: f32 = 208.0;
 const SUB_MIN_W: f32 = 176.0;
 
 /// Row glyph, 8px from the label, with 10px row padding.
-const ICON_PX: f32 = ICON_MD_PLUS;
-const ROW_GAP: f32 = 8.0;
-const ROW_PAD_X: f32 = 10.0;
+const ICON_PX: f32 = ICON_LG;
+const ROW_GAP: f32 = SPACE_MD;
+const ROW_PAD_X: f32 = SPACE_MD;
 /// Least space between a label and its shortcut.
-const SHORTCUT_GAP: f32 = 16.0;
+const SHORTCUT_GAP: f32 = SPACE_XL;
 /// The submenu chevron.
 const CHEVRON_PX: f32 = ICON_MD;
 /// Raises a submenu so that its first row is level with its trigger.
@@ -97,7 +98,7 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     ));
     let shadowed = |wrapper: El, left: f32, top: f32, w: f32, panel_h: f32| {
         // The popover lift behind the 12px-radius surface.
-        elevate(Elevation::Popover, left, top, w, panel_h, RADIUS_CARD)
+        elevate(Elevation::Popover, left, top, w, panel_h, RADIUS_LG)
             .into_iter()
             .fold(wrapper, El::child)
     };

@@ -3,7 +3,6 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{INBOX_TAB, SETTINGS_TAB};
 use crate::tabs::TabKind;
-use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::files::file_icon;
@@ -14,10 +13,7 @@ use crate::view::shell::tabs::{
 };
 use crate::view::text::{distribute_tab_widths, fit_text_weight, tab_desired_width, text_width};
 use crate::view::theme::ICON_MD;
-use crate::view::theme::{
-    FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_MD, RADIUS_SM, TAB_ACTION_W_PX, TAB_GAP_PX,
-    TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
-};
+use crate::view::theme::{FS_SMALL, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, TAB_ACTION_W_PX, TAB_GAP_PX, TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
 
@@ -160,7 +156,7 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color, orig
             Size::Grow(1.0),
             Size::Fixed(crate::theme_tokens::APP_HEADER_H - 1.0),
         )
-        .padding(edges(0.0, SPACE_XS_PLUS, 0.0, SPACE_XS))
+        .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
         .gap(TAB_GAP_PX)
         .align(Align::Center);
     if hidden > 0 {
@@ -192,9 +188,9 @@ fn primary_tab_overflow(state: &State, hidden: usize) -> El {
             .radius(RADIUS_SM)
             .then_if(hovered, |el| el.fill(t().hover))
             .center()
-            .child(El::text(format!("+{hidden}"), FS_TINY, muted()).size(
-                Size::Fixed(text_width(&format!("+{hidden}"), FS_TINY, false) + 1.0),
-                Size::Fixed(LINE_H_MICRO + 1.0),
+            .child(El::text(format!("+{hidden}"), FS_CAPTION, muted()).size(
+                Size::Fixed(text_width(&format!("+{hidden}"), FS_CAPTION, false) + 1.0),
+                Size::Fixed(LINE_H_SMALL + 1.0),
             )),
         |s: &mut State| s.cycle_tab(1),
     )
@@ -261,7 +257,7 @@ fn primary_tab_pill(
         .label(raw_title.clone())
         .selected(active)
         .focusable(true)
-        .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
+        .size(Size::Fixed(tab_w), Size::Fixed(lumen_framework::scale::CONTROL))
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
@@ -309,7 +305,7 @@ fn primary_tab_pill(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(color)
-                .radius(crate::view::theme::RADIUS_CHIP),
+                .radius(crate::view::theme::RADIUS_XS),
         );
     }
     tab.child(tab_label_row_styled(leading, &title, active, preview))

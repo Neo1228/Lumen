@@ -15,9 +15,7 @@ use crate::view::settings::rows::{
     settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, format_bytes, text_width_px};
-use crate::view::theme::{
-    FS_BODY, FS_LABEL, RADIUS_MD, SPACE_3XL, SPACE_MD, dim, fg_body, green, yellow,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SPACE_2XL, SPACE_MD, dim, fg_body, green, yellow};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use lumen_i18n::Arg;
 
@@ -690,7 +688,7 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
                 .size(Size::Grow(1.0), Size::Fixed(44.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
-                .padding(Edges::xy(SPACE_3XL, 0.0))
+                .padding(Edges::xy(SPACE_2XL, 0.0))
                 .child(
                     El::text(probe.name, TITLE_FS_PX, fg_body())
                         .size(Size::Fixed(110.0), Size::Fixed(TITLE_LINE_H_PX)),
@@ -699,11 +697,11 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
                     El::text(
                         fit_text(
                             &detail,
-                            FS_LABEL,
+                            FS_SMALL,
                             (cols.content_w - 110.0 - 90.0 - 56.0).max(40.0),
                             false,
                         ),
-                        FS_LABEL,
+                        FS_SMALL,
                         dim(),
                     )
                     .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX)),

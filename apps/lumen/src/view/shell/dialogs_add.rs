@@ -5,7 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, FieldBox};
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -15,16 +15,14 @@ use crate::view::shell::dialogs::{
 };
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, RADIUS_CHIP};
-use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, cyan, dim, edges,
-    fg_body, fg_text, muted, over,
-};
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_XL, ICON_LG, ICON_MD, ICON_SM};
+use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, RADIUS_XS};
+use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, cyan, dim, edges, fg_body, fg_text, muted, over};
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_TITLE, ICON_LG, ICON_MD, ICON_SM};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, popover_surface, spacer,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const ADD_W: f32 = 512.0;
 /// Card: a 20px title, 2px, a 20px description, 10px above and below, 1px borders.
@@ -32,7 +30,7 @@ const CARD_H: f32 = 64.0;
 /// Secondary row: a 20px title and a 16px description, 10px above and below, 1px borders.
 const ROW_H: f32 = 58.0;
 /// Gap between the start page's blocks.
-const START_GAP: f32 = 12.0;
+const START_GAP: f32 = SPACE_LG;
 const HOST_H: f32 = 28.0;
 const PROGRESS_H: f32 = 36.0;
 const BACK_H: f32 = 24.0;
@@ -66,9 +64,9 @@ pub(in crate::view) fn add_repo_dialog(
                     .size(Size::Grow(1.0), Size::Fixed(16.0))
                     .child(fixed_label(
                         &tr("nav_flows.addrepo.drop_hint"),
-                        FS_CAPTION,
+                        FS_SMALL,
                         dim(),
-                        16.0,
+                        LINE_H_SMALL,
                     )),
                 16.0,
             ));
@@ -208,7 +206,7 @@ fn page_head(state: &State, title: &str, hint: &str, inner: f32, blocks: &mut Ve
                             &back,
                             FS_SMALL,
                             if hovered { fg_text() } else { muted() },
-                            16.0,
+                            LINE_H_SMALL,
                         )),
                     |s: &mut State| s.add_repo_back(),
                 ),
@@ -333,14 +331,14 @@ fn target_line(view: &AddRepoView, inner: f32, blocks: &mut Vec<(El, f32)>) {
     };
     let text = fit_text(
         &tr_args("addrepo.target", &[("path", Arg::Str(target))]),
-        FS_CAPTION,
+        FS_SMALL,
         inner,
         false,
     );
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(16.0))
-            .child(fixed_label(&text, FS_CAPTION, dim(), 16.0)),
+            .child(fixed_label(&text, FS_SMALL, dim(), LINE_H_SMALL)),
         16.0,
     ));
 }
@@ -413,18 +411,18 @@ fn progress_block(view: &AddRepoView, inner: f32) -> (El, f32) {
                     .child(crate::view::widgets::loading_spinner(ICON_SM, cyan()))
                     .child(row().size(Size::Fixed(6.0), Size::Fixed(1.0)))
                     .child(fixed_label(
-                        &fit_text(&phase, FS_CAPTION, inner - 60.0, false),
-                        FS_CAPTION,
+                        &fit_text(&phase, FS_SMALL, inner - 60.0, false),
+                        FS_SMALL,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     ))
                     .child(spacer())
-                    .child(fixed_label(&percent, FS_CAPTION, muted(), 16.0)),
+                    .child(fixed_label(&percent, FS_SMALL, muted(), LINE_H_SMALL)),
             )
             .child(
                 row()
                     .size(Size::Fixed(bar_w), Size::Fixed(6.0))
-                    .radius(RADIUS_CHIP)
+                    .radius(RADIUS_XS)
                     .fill(fg_u8(ALPHA_HOVER))
                     .clip_rounded()
                     .child(crate::view::widgets::progress_fill(
@@ -502,8 +500,8 @@ fn start_action(
         .build(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(height))
-                .gap(SPACE_XL)
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .gap(SPACE_LG)
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(
                     row()
@@ -564,7 +562,7 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
             &tr("addrepo.host"),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
         .child(
             crate::view::widgets::press::Pressable::new("addrepo.host", tr("addrepo.host_menu"))
@@ -578,10 +576,10 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
                         .size(Size::Fixed(select_w), Size::Fixed(HOST_H))
                         .radius(RADIUS_MD)
                         .border(over(t().border, t().surface_raised), 1.0)
-                        .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
+                        .padding(edges(SPACE_LG, 0.0, 0.0, 0.0))
                         .gap(SPACE_XS)
                         .align(Align::Center)
-                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0))
+                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL))
                         .child(El::icon(
                             icons::svg(AppIcon::ChevronsUpDown),
                             ICON_MD,
@@ -624,15 +622,15 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_MD)
                     .align(Align::Center)
-                    .child(fixed_label_medium(&shown, FS_SMALL, fg_text(), 16.0)),
+                    .child(fixed_label_medium(&shown, FS_SMALL, fg_text(), LINE_H_SMALL)),
                 move |s: &mut State| s.add_repo_select_host(index),
             );
         if !address.is_empty() {
             item = item.child(fixed_label(
-                &fit_text(address, FS_TINY, 80.0, false),
-                FS_TINY,
+                &fit_text(address, FS_CAPTION, 80.0, false),
+                FS_CAPTION,
                 muted(),
-                16.0,
+                LINE_H_SMALL,
             ));
         }
         item = item.child(spacer());
@@ -673,10 +671,10 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
             .size(Size::Grow(1.0), Size::Fixed(head_h))
             .gap(SPACE_XS)
             .child(
-                El::text(tr("addrepo.title"), FS_XL, fg_text())
+                El::text(tr("addrepo.title"), FS_TITLE, fg_text())
                     .semibold()
                     .size(
-                        Size::Fixed(text_width_px(&tr("addrepo.title"), 18.0, true) + 1.0),
+                        Size::Fixed(text_width_px(&tr("addrepo.title"), FS_TITLE, true) + 1.0),
                         Size::Fixed(24.0),
                     ),
             )
@@ -685,7 +683,7 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
                     &fit_text(&description, FS_BODY, inner, false),
                     FS_BODY,
                     muted(),
-                    18.0,
+                    LINE_H_BODY,
                 ))
             }),
         head_h,
@@ -735,7 +733,7 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(16.0))
-                    .child(fixed_label_medium(&other, FS_SMALL, muted(), 16.0)),
+                    .child(fixed_label_medium(&other, FS_SMALL, muted(), LINE_H_SMALL)),
             )
             .child(group),
         block_h,

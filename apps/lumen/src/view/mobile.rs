@@ -1,8 +1,8 @@
 //! App-level Mobile page: intro, then the pairing QR with paired devices.
 
-use crate::theme_tokens::SPACE_5XL;
-use crate::view::theme::{CONTROL_LG, FS_2XL, ICON_MD, SPACE_LG, SPACE_MD, SPACE_XL};
-use crate::view::theme::{FS_3XL, FS_HERO, RADIUS_CARD};
+use crate::theme_tokens::SPACE_3XL;
+use crate::view::theme::{CONTROL_LARGE, FS_DISPLAY, ICON_MD, SPACE_MD, SPACE_LG};
+use crate::view::theme::{RADIUS_LG};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,12 +10,11 @@ use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, divider, fg_text, green, muted,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, divider, fg_text, green, muted};
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
 use lumen_core::qr;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const QR_SIZE: f32 = 192.0;
 const QR_QUIET: usize = 4;
@@ -103,16 +102,16 @@ fn intro(state: &State, width: f32) -> (El, f32) {
         .size(Size::Fixed(width), Size::Grow(1.0))
         .justify(Justify::Center)
         .align(Align::Center)
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(
             col()
                 .size(Size::Fixed(body_w), Size::Fixed(300.0))
-                .gap(SPACE_XL)
+                .gap(SPACE_LG)
                 .justify(Justify::Center)
                 .child(
                     El::text(
-                        fit_text(&tr("settings_a.mobile_page.title"), 24.0, body_w, true),
-                        FS_HERO,
+                        fit_text(&tr("settings_a.mobile_page.title"), FS_DISPLAY, body_w, true),
+                        FS_DISPLAY,
                         fg_text(),
                     )
                     .semibold()
@@ -124,7 +123,7 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                         .gap(0.0)
                         .children(lead.into_iter().map(|line| {
                             El::text(line, FS_BODY, muted())
-                                .size(Size::Fixed(body_w), Size::Fixed(20.0))
+                                .size(Size::Fixed(body_w), Size::Fixed(LINE_H_BODY))
                         })),
                 )
                 .child(
@@ -134,25 +133,25 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                         .gap(SPACE_MD)
                         .child(fixed_label(
                             &tr("settings_a.mobile_page.available"),
-                            FS_LABEL,
+                            FS_SMALL,
                             muted(),
-                            18.0,
+                            LINE_H_SMALL,
                         ))
                         .child(
                             row()
                                 .size(Size::Fixed(66.0), Size::Fixed(24.0))
-                                .radius(RADIUS_CARD)
+                                .radius(RADIUS_LG)
                                 .border(divider(), 1.0)
                                 .center()
-                                .child(fixed_label("iOS", FS_SMALL, fg_text(), 16.0)),
+                                .child(fixed_label("iOS", FS_SMALL, fg_text(), LINE_H_SMALL)),
                         )
                         .child(
                             row()
                                 .size(Size::Fixed(86.0), Size::Fixed(24.0))
-                                .radius(RADIUS_CARD)
+                                .radius(RADIUS_LG)
                                 .border(divider(), 1.0)
                                 .center()
-                                .child(fixed_label("Android", FS_SMALL, fg_text(), 16.0)),
+                                .child(fixed_label("Android", FS_SMALL, fg_text(), LINE_H_SMALL)),
                         ),
                 )
                 .child(button(
@@ -200,9 +199,9 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
     let mut copy = col()
         .size(Size::Fixed(content_w - 220.0), Size::Grow(1.0))
         .justify(Justify::Center)
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .child(
-            El::text(tr("settings_a.mobile_page.pair"), FS_3XL, fg_text())
+            El::text(tr("settings_a.mobile_page.pair"), FS_DISPLAY, fg_text())
                 .semibold()
                 .size(Size::Fixed(content_w - 220.0), Size::Fixed(34.0)),
         )
@@ -216,13 +215,13 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
             .into_iter()
             .map(|line| {
                 El::text(line, FS_BODY, muted())
-                    .size(Size::Fixed(content_w - 220.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(content_w - 220.0), Size::Fixed(LINE_H_BODY))
             }),
         );
     if running {
         if let Some(code) = &code {
             copy = copy.child(
-                El::text(code.clone(), FS_2XL, fg_text())
+                El::text(code.clone(), FS_DISPLAY, fg_text())
                     .semibold()
                     .size(Size::Fixed(content_w - 220.0), Size::Fixed(30.0)),
             );
@@ -284,7 +283,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
     if !devices.is_empty() {
         copy = copy.child(fixed_label_semibold(
             &tr("settings_a.mobile_page.paired"),
-            FS_LABEL,
+            FS_SMALL,
             muted(),
             18.0,
         ));
@@ -307,9 +306,9 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                             FS_BODY,
                             fg_text(),
                         )
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                     )
-                    .child(fixed_label(&seen, FS_TINY, muted(), 15.0))
+                    .child(fixed_label(&seen, FS_CAPTION, muted(), LINE_H_SMALL))
                     .child({
                         let armed = state
                             .settings_ui()
@@ -319,7 +318,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                             label: &tr("settings.revoke"),
                             confirm: &tr("session.undo.confirm_again"),
                             armed,
-                            height: CONTROL_LG,
+                            height: CONTROL_LARGE,
                         }
                         .build(state, move |s| {
                             if s.settings_confirm(crate::state::Confirm::DeviceRevoke(
@@ -353,7 +352,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                         &tr("settings_a.mobile_page.no_code"),
                         FS_SMALL,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     ))
             })
     } else {
@@ -367,14 +366,14 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
                 &tr("settings_a.mobile_page.no_code"),
                 FS_SMALL,
                 muted(),
-                16.0,
+                LINE_H_SMALL,
             ))
     };
     let content = row()
         .key("mobile.page.pair_step")
         .size(Size::Fixed(content_w), Size::Fixed(340.0))
         .align(Align::Center)
-        .gap(SPACE_5XL)
+        .gap(SPACE_3XL)
         .child(copy)
         .child(qr_el);
     let footer = row()
@@ -395,7 +394,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
         .size(Size::Fixed(width), Size::Grow(1.0))
         .justify(Justify::Center)
         .align(Align::Center)
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(content)
         .child(footer);
     (body, 420.0)

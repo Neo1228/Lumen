@@ -1,8 +1,9 @@
 //! The new tab page.
 
 use super::*;
-use crate::theme_tokens::SPACE_6XL;
-use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::theme_tokens::SPACE_4XL;
+use crate::view::theme::{SPACE_MD, SPACE_LG};
+use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL};
 
 /// New Tab page: a centered empty state, or Suggested tiles from bookmarks and recent visits.
 pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
@@ -22,22 +23,22 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
     if !has_suggested {
         let hint = tr("terminal_browser.newtab.empty_hint");
         let hint_w = (width - 80.0).clamp(200.0, 384.0);
-        let lines = crate::view::text::wrap_to_width(&hint, 14.0, hint_w, false);
+        let lines = crate::view::text::wrap_to_width(&hint, FS_EMPHASIS, hint_w, false);
         let hint_h = lines.len().max(1) as f32 * 22.0;
         let mut hint_col = col()
             .size(Size::Fixed(hint_w), Size::Fixed(hint_h))
             .gap(0.0);
         for line in lines {
             hint_col = hint_col
-                .child(El::text(line, FS_MD, muted()).size(Size::Fixed(hint_w), Size::Fixed(22.0)));
+                .child(El::text(line, FS_EMPHASIS, muted()).size(Size::Fixed(hint_w), Size::Fixed(22.0)));
         }
         return col()
             .key("browser.newtab")
             .size(Size::Grow(1.0), Size::Grow(1.0))
             .fill(canvas())
             .align(Align::Center)
-            .padding(Edges::xy(0.0, SPACE_6XL * 2.0))
-            .gap(SPACE_LG)
+            .padding(Edges::xy(0.0, SPACE_4XL * 2.0))
+            .gap(SPACE_MD)
             .clip()
             .child(
                 row()
@@ -48,7 +49,7 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
                     .child(El::icon(icons::svg(AppIcon::Globe), ICON_XL, muted())),
             )
             .child(
-                El::text(tr("terminal_browser.newtab.title"), FS_LG, fg_text())
+                El::text(tr("terminal_browser.newtab.title"), FS_EMPHASIS, fg_text())
                     .semibold()
                     .fit_content()
                     .height(Size::Fixed(24.0)),
@@ -67,7 +68,7 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
             right: ((width - inner_w) / 2.0).max(12.0),
             bottom: 48.0,
         })
-        .gap(SPACE_6XL)
+        .gap(SPACE_4XL)
         .clip();
     if !bookmarks.is_empty() {
         page = page.child(newtab_section(
@@ -113,7 +114,7 @@ pub(super) fn newtab_section(
         for (index, (title, url)) in chunk.iter().enumerate() {
             let key = format!("browser.newtab.tile.{id}.{row_index}.{index}");
             let label_text = if title.trim().is_empty() { url } else { title };
-            let shown = fit_text(label_text, 14.0, (tile_w - 14.0).max(24.0), false);
+            let shown = fit_text(label_text, FS_EMPHASIS, (tile_w - 14.0).max(24.0), false);
             let url_owned = url.clone();
             let hovered = is_hovered(state, &key);
             let label_w = (tile_w - 12.0).max(24.0);
@@ -122,11 +123,11 @@ pub(super) fn newtab_section(
                     .frame(
                         col()
                             .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
-                            .radius(RADIUS_2XL)
+                            .radius(RADIUS_LG)
                             .then_if(hovered, |el| el.fill(fg_u8(ALPHA_SOFT)))
                             .align(Align::Center)
                             .justify(Justify::Center)
-                            .gap(SPACE_XL),
+                            .gap(SPACE_LG),
                     )
                     .on_press(move |s: &mut State| s.browser_navigate_to(&url_owned))
                     .child(favicon_tile(
@@ -137,7 +138,7 @@ pub(super) fn newtab_section(
                         row()
                             .size(Size::Fixed(label_w), Size::Fixed(20.0))
                             .justify(Justify::Center)
-                            .child(El::text(shown, FS_MD, fg_text()).fit_content()),
+                            .child(El::text(shown, FS_EMPHASIS, fg_text()).fit_content()),
                     ),
             );
         }
@@ -152,9 +153,9 @@ pub(super) fn newtab_section(
         .size(Size::Fixed(inner_w), Size::Fixed(23.0 + rows_h))
         .gap(SPACE_MD)
         .child(
-            El::text(tr(label_key).to_uppercase(), FS_3XS, muted())
+            El::text(tr(label_key).to_uppercase(), FS_CAPTION, muted())
                 .semibold()
-                .size(Size::Fixed(inner_w), Size::Fixed(15.0)),
+                .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(grid)
 }

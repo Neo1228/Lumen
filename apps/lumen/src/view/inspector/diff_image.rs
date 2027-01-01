@@ -11,10 +11,11 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_TINY, SPACE_LG, SPACE_XL, SPACE_XS, accent, divider, fg_text, muted};
+use crate::view::theme::{FS_CAPTION, SPACE_MD, SPACE_LG, SPACE_XS, accent, divider, fg_text, muted};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 const CAPTION_H: f32 = 26.0;
 const TOOLBAR_H: f32 = 34.0;
@@ -60,40 +61,40 @@ pub(super) fn image_diff_panel(
         (Some(a), Some(b)) if a != b => (tr("inspector.diff.image_resized"), accent()),
         _ => (tr("inspector.diff.image_modified"), muted()),
     };
-    let kind_w = text_width_px(&kind_label, FS_TINY, true) + 4.0;
+    let kind_w = text_width_px(&kind_label, FS_CAPTION, true) + 4.0;
     let caption_label_w = ((width - 24.0 - 74.0 - kind_w) * 0.5 - 8.0).max(18.0);
     let before_caption = fit_text(
         &side_caption(tr("inspector.diff.image_before"), before),
-        FS_TINY,
+        FS_CAPTION,
         caption_label_w,
         false,
     );
     let after_caption = fit_text(
         &side_caption(tr("inspector.diff.image_after"), after),
-        FS_TINY,
+        FS_CAPTION,
         caption_label_w,
         false,
     );
     let caption = row()
         .key("diff.image.caption")
         .size(Size::Grow(1.0), Size::Fixed(CAPTION_H))
-        .padding(Edges::xy(SPACE_XL, 0.0))
-        .gap(SPACE_LG)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(kind_label, FS_TINY, kind_color)
+            El::text(kind_label, FS_CAPTION, kind_color)
                 .key("diff.image.kind")
                 .medium()
                 .fit_content(),
         )
         .child(
-            El::text(before_caption, FS_TINY, muted())
+            El::text(before_caption, FS_CAPTION, muted())
                 .key("diff.image.before")
                 .fit_content(),
         )
-        .child(El::text("→", FS_TINY, muted()).fit_content())
+        .child(El::text("→", FS_CAPTION, muted()).fit_content())
         .child(
-            El::text(after_caption, FS_TINY, fg_text())
+            El::text(after_caption, FS_CAPTION, fg_text())
                 .key("diff.image.after")
                 .fit_content(),
         );
@@ -104,7 +105,7 @@ pub(super) fn image_diff_panel(
     let mut bar = row()
         .key("diff.image.toolbar")
         .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H - 1.0))
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
@@ -144,12 +145,12 @@ pub(super) fn image_diff_panel(
         })
         .sum();
     let value_text = |text: String| -> Option<El> {
-        let w = text_width_px(&text, FS_TINY, false) + 1.0;
+        let w = text_width_px(&text, FS_CAPTION, false) + 1.0;
         let steppers = 26.0 * 2.0 + 8.0;
         (mode_w + 20.0 + steppers + w + 8.0 <= width).then(|| {
-            El::text(text, FS_TINY, fg_text())
+            El::text(text, FS_CAPTION, fg_text())
                 .key("diff.image.value")
-                .size(Size::Fixed(w), Size::Fixed(16.0))
+                .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
         })
     };
     match mode {

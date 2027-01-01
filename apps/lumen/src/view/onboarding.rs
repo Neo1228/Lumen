@@ -8,26 +8,22 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    ALPHA_DIM, ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, FS_XL, RADIUS_CHIP,
-    RADIUS_MD, RADIUS_SM, RADIUS_XXS, SCRIM_ALPHA, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM,
-    SPACE_XL, SPACE_XS, control_border, dim, divider, edges, fg_body, fg_text, green, muted, red,
-    yellow,
-};
+use crate::view::theme::{ALPHA_DIM, ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_SMALL, FS_TITLE, RADIUS_XS, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, control_border, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, hairline, modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL, SPACE_3XL};
 
 mod choice;
 
-const PANEL_PAD: f32 = 24.0;
+const PANEL_PAD: f32 = SPACE_3XL;
 /// Room the step keeps free for the scroll bar (and the focus ring beside it) when a short window
 /// makes it scroll.
-const SCROLL_GUTTER: f32 = 12.0;
+const SCROLL_GUTTER: f32 = SPACE_LG;
 /// Side padding inside a provider tile.
-const TILE_PAD_X: f32 = 12.0;
+const TILE_PAD_X: f32 = SPACE_LG;
 const BODY_H: f32 = 421.0;
 /// Height of the step body between the title and the footer.
 const BODY_STEP_H: f32 = 204.0;
@@ -128,7 +124,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
         .role("dialog")
         .label(title)
         .padding(Edges::all(PANEL_PAD))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .child(progress_row(step, inner_w))
         .child(title_block(step, inner_w))
@@ -198,7 +194,7 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
             ("total", Arg::Usize(OnboardingStep::ALL.len())),
         ],
     );
-    let label = fit_text(&label, FS_CAPTION, (width * 0.3).max(40.0), false);
+    let label = fit_text(&label, FS_SMALL, (width * 0.3).max(40.0), false);
     let mut bars = row()
         .size(Size::Auto, Size::Fixed(STEP_H))
         .gap(SPACE_MD)
@@ -238,7 +234,7 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
             .child(
                 row()
                     .size(Size::Fixed(bar_w), Size::Fixed(4.0))
-                    .radius(RADIUS_XXS)
+                    .radius(RADIUS_XS)
                     .fill(fill),
             );
         if active {
@@ -248,11 +244,11 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(STEP_H))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(bars)
         .child(spacer())
-        .child(fixed_label(&label, FS_CAPTION, muted(), 16.0))
+        .child(fixed_label(&label, FS_SMALL, muted(), LINE_H_SMALL))
 }
 
 fn title_block(step: OnboardingStep, width: f32) -> El {
@@ -276,7 +272,7 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
         .size(Size::Grow(1.0), Size::Fixed(32.0 + 18.0 * lines))
         .gap(SPACE_XS)
         .child(
-            El::text(fit_text(&title, 18.0, width, true), FS_XL, fg_text())
+            El::text(fit_text(&title, FS_TITLE, width, true), FS_TITLE, fg_text())
                 .semibold()
                 .size(Size::Fixed(width), Size::Fixed(26.0)),
         )
@@ -368,7 +364,7 @@ fn connection_tile(
     let cell_w = width;
     let width = width - slot;
     let text_w = width - TILE_PAD_X * 2.0;
-    let status_lines = wrap_to_width(&status, FS_CAPTION, text_w - 14.0, false);
+    let status_lines = wrap_to_width(&status, FS_SMALL, text_w - 14.0, false);
     let words_h = TILE_NAME_H + TILE_STATUS_H * status_lines.len().max(1) as f32;
     let content = row()
         .size(Size::Fixed(width), Size::Fixed(tile_h))
@@ -380,7 +376,7 @@ fn connection_tile(
         .child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(color),
         )
         .child(
@@ -394,7 +390,7 @@ fn connection_tile(
                         fg_text(),
                         TILE_NAME_H,
                     )),
-                |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), TILE_STATUS_H)),
+                |words, line| words.child(fixed_label(line, FS_SMALL, muted(), TILE_STATUS_H)),
             ),
         );
     let name = format!("{}, {status}", connection.label); // i18n-ignore
@@ -448,7 +444,7 @@ fn connect_body(state: &State, width: f32) -> El {
         .enumerate()
         .map(|(index, c)| {
             let room = tile_w - slots[index % 2] - TILE_PAD_X * 2.0 - 14.0;
-            wrap_to_width(&status_label(c.status).0, FS_CAPTION, room, false).len()
+            wrap_to_width(&status_label(c.status).0, FS_SMALL, room, false).len()
         })
         .max()
         .unwrap_or(1)
@@ -461,10 +457,10 @@ fn connect_body(state: &State, width: f32) -> El {
     // Only an empty list needs words: the tiles under the subtitle speak for themselves.
     body = body.children(summary.map(|summary| {
         fixed_label(
-            &fit_text(&summary, FS_CAPTION, width, false),
-            FS_CAPTION,
+            &fit_text(&summary, FS_SMALL, width, false),
+            FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         )
     }));
     let mut tiles = connections.into_iter().take(MAX_TILES).peekable();
@@ -549,7 +545,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                     1.0,
                                 )
                                 .radius(RADIUS_SM)
-                                .padding(Edges::xy(SPACE_LG, SPACE_XS))
+                                .padding(Edges::xy(SPACE_MD, SPACE_XS))
                                 .gap(SPACE_MD)
                                 .align(Align::Center)
                                 .child(
@@ -582,7 +578,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                             dot.child(
                                                 row()
                                                     .size(Size::Fixed(5.0), Size::Fixed(5.0))
-                                                    .radius(RADIUS_CHIP)
+                                                    .radius(RADIUS_XS)
                                                     .fill(t().accent),
                                             )
                                         }),
@@ -627,7 +623,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                     // The focus ring marks focus; at rest this is a field like any other.
                     .border(control_border(), 1.0)
                     .radius(RADIUS_MD)
-                    .padding(Edges::xy(SPACE_LG, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_2XS)
                     .align(Align::Center)
                     .child(body_el),
@@ -642,7 +638,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                 ],
             );
             body = body
-                .child(fixed_label_medium(&field_label, FS_SMALL, fg_body(), 16.0))
+                .child(fixed_label_medium(&field_label, FS_SMALL, fg_body(), LINE_H_SMALL))
                 .child(field)
                 .then_if(state.folder_chooser_available(), |el| {
                     el.child(card_button_with(
@@ -657,17 +653,17 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                     ))
                 })
                 .child(fixed_label(
-                    &fit_text(&current, FS_CAPTION, width, false),
-                    FS_CAPTION,
+                    &fit_text(&current, FS_SMALL, width, false),
+                    FS_SMALL,
                     muted(),
-                    16.0,
+                    LINE_H_SMALL,
                 ));
             if let Some(error) = state.onboarding().folder_error() {
                 body = body.child(fixed_label(
                     &fit_text(error, FS_SMALL, width, false),
                     FS_SMALL,
                     red(),
-                    16.0,
+                    LINE_H_SMALL,
                 ));
             }
         }
@@ -683,7 +679,7 @@ fn footer_block(state: &State, step: OnboardingStep, width: f32) -> El {
         .child(
             footer_row(state, step, width)
                 .size(Size::Grow(1.0), Size::Grow(1.0))
-                .padding(edges(0.0, SPACE_XL, 0.0, 0.0)),
+                .padding(edges(0.0, SPACE_LG, 0.0, 0.0)),
         )
 }
 
@@ -702,7 +698,7 @@ fn skip_confirm_row(state: &State, width: f32) -> El {
             &fit_text(&question, FS_SMALL, (width - 220.0).max(60.0), false),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
         .child(spacer())
         .child(card_button(

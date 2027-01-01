@@ -215,6 +215,7 @@ pub(super) fn text_width(text: &str, size: f32, bold: bool) -> f32 {
     } else {
         lumen_framework::FontWeight::Regular
     };
+    let size = lumen_framework::scale::drawn_size(text, size);
     lumen_framework::render::measure_text_weight(text, size, false, weight)
 }
 
@@ -232,6 +233,7 @@ pub(super) fn text_width_px_weight(
     size: f32,
     weight: lumen_framework::FontWeight,
 ) -> f32 {
+    let size = lumen_framework::scale::drawn_size(text, size);
     lumen_framework::render::measure_text_weight(text, size, false, weight).ceil()
 }
 

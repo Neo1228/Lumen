@@ -5,11 +5,12 @@ use crate::state::StatusKind;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::RADIUS_MD;
-use crate::view::theme::{FS_BODY, SPACE_2XL, SPACE_MD, fg_text, red};
+use crate::view::theme::{FS_BODY, SPACE_XL, SPACE_MD, fg_text, red};
 use crate::view::widgets::fixed_label;
+use crate::view::theme::{LINE_H_BODY, SPACE_2XL};
 
 const PILL_H: f32 = 32.0;
-const BOTTOM_GAP: f32 = 20.0;
+const BOTTOM_GAP: f32 = SPACE_2XL;
 
 /// The pill for the current status message, `None` while the line is idle.
 pub(in crate::view) fn settings_status_pill(
@@ -51,14 +52,14 @@ pub(in crate::view) fn settings_status_pill(
         .fill(t().surface_raised)
         .border(if error { red() } else { t().border }, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(fixed_label(
             &text,
             FS_BODY,
             if error { red() } else { fg_text() },
-            20.0,
+            LINE_H_BODY,
         ));
     if let Some((button, _)) = open {
         pill = pill.child(button);

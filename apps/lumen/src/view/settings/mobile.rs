@@ -25,9 +25,7 @@ use crate::view::settings::rows::{
     settings_toggle_row_locked,
 };
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::{
-    FS_LABEL, RADIUS_MD, SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XL, dim, fg_body, fg_text,
-};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_LG, dim, fg_body, fg_text};
 use crate::view::widgets::controls::ConfirmButton;
 use lumen_core::qr;
 use lumen_i18n::Arg;
@@ -130,7 +128,7 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
     };
     let label = settings_label_col(
         "settings.pairing_qr_code",
-        fit_text(&description, FS_LABEL, desc_w, false),
+        fit_text(&description, FS_SMALL, desc_w, false),
         LABEL_H_PX,
         4.0,
     );
@@ -140,15 +138,15 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
             .size(Size::Grow(1.0), Size::Fixed(height + 54.0))
             .align(Align::Start)
             .gap(SPACE_MD)
-            .padding(Edges::xy(0.0, SPACE_XL))
+            .padding(Edges::xy(0.0, SPACE_LG))
             .child(label)
             .child(card)
     } else {
         row()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Center)
-            .gap(SPACE_2XL)
-            .padding(Edges::xy(0.0, SPACE_XL))
+            .gap(SPACE_XL)
+            .padding(Edges::xy(0.0, SPACE_LG))
             .child(label)
             .child(card)
     }
@@ -172,7 +170,7 @@ fn device_row(
         .size(Size::Grow(1.0), Size::Fixed(44.0))
         .align(Align::Center)
         .gap(SPACE_SM)
-        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .padding(Edges::xy(SPACE_2XL, 0.0))
         .child(
             El::text(
                 fit_text(name, TITLE_FS_PX, (cols.content_w - 220.0).max(40.0), false),
@@ -182,7 +180,7 @@ fn device_row(
             .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
         )
         .child(
-            El::text(fit_text(&seen, FS_LABEL, 140.0, false), FS_LABEL, dim())
+            El::text(fit_text(&seen, FS_SMALL, 140.0, false), FS_SMALL, dim())
                 .size(Size::Fixed(140.0), Size::Fixed(DESC_LINE_H_PX)),
         )
         .child(

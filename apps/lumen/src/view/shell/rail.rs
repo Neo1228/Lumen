@@ -10,18 +10,16 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_PILL};
-use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS, SPACE_XL_PLUS};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges, fg_body,
-    fg_text, frame_divider, muted, sidebar_surface, wash,
-};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_XS, RADIUS_PILL};
+use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, SPACE_LG};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, edges, fg_body, fg_text, frame_divider, muted, sidebar_surface, wash};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Titlebar over the sidebar column: the traffic-light gutter, the app name, then the sidebar
 /// toggle right after it. The name chip is a 12px semibold name with 8px before it and 10px after
@@ -191,7 +189,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             right: 0.0,
             bottom: 4.0,
         })
-        .gap(SPACE_XL_PLUS)
+        .gap(SPACE_LG)
         .align(Align::Center);
     // A 1px divider on the rail's right edge (x=39), inset 10px from the top and bottom, in the
     // sidebar border colour.
@@ -379,7 +377,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                     .child(
                         row()
                             .size(Size::Fixed(18.0), Size::Fixed(24.0))
-                            .radius(RADIUS_LG)
+                            .radius(RADIUS_MD)
                             .fill(if is_hovered(state, "rail.auto_hide") {
                                 fg_u8(ALPHA_EDGE)
                             } else if rail_hovered {
@@ -395,7 +393,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
                                     } else {
                                         AppIcon::ChevronLeft
                                     }),
-                                    ICON_XS,
+                                    ICON_SM,
                                     muted(),
                                 )
                             })),
@@ -433,7 +431,7 @@ fn account_avatar(state: &State) -> El {
                         .child(
                             El::text(letter, FS_SMALL, fg_text())
                                 .semibold()
-                                .size(Size::Fixed(letter_w), Size::Fixed(16.0)),
+                                .size(Size::Fixed(letter_w), Size::Fixed(LINE_H_SMALL)),
                         ),
                 ),
             |s: &mut State| s.toggle_accounts_panel(),
@@ -575,7 +573,7 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
         .filter(|label| !label.is_empty());
     let shortcut_w = shortcut
         .as_deref()
-        .map_or(0.0, |label| text_width_px(label, 10.0, false) + 16.0 + 8.0);
+        .map_or(0.0, |label| text_width_px(label, FS_CAPTION, false) + 16.0 + 8.0);
     let has_clear = !state.input().search.is_empty();
     let clear_w = if has_clear { 24.0 } else { 0.0 };
     let children: f32 =
@@ -616,7 +614,7 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
                 .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, icon_tone))
                 .then_if(!searching && !text_label.is_empty(), |row_el| {
-                    row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
+                    row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, LINE_H_BODY))
                 })
                 .then_if(shortcut.is_some(), |row_el| {
                     row_el
@@ -681,7 +679,7 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
             |s: &mut State| s.clear_search(),
         );
     }
-    let label_w = (text_width_px(&label, FS_TINY, false) + 1.0).ceil();
+    let label_w = (text_width_px(&label, FS_CAPTION, false) + 1.0).ceil();
     crate::view::widgets::press::Pressable::new(key, label.clone())
         .rest(if hovered {
             fg_u8(ALPHA_TINT)
@@ -695,9 +693,9 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
                 .center()
                 .child(fixed_label_medium(
                     &label,
-                    FS_TINY,
+                    FS_CAPTION,
                     if hovered { fg_text() } else { muted() },
-                    15.0,
+                    LINE_H_SMALL,
                 )),
             |s: &mut State| s.clear_search(),
         )
@@ -716,7 +714,7 @@ pub(in crate::view) fn session_row(
     let age = crate::view::shell::workspaces::elapsed_label(
         (session.updated > 0).then_some(session.updated),
     );
-    let age_w = text_width_px(&age, FS_TINY, false) + 4.0;
+    let age_w = text_width_px(&age, FS_CAPTION, false) + 4.0;
     let marks = [unread, dot.is_some()].iter().filter(|on| **on).count();
     let title_budget = (width - 40.0 - age_w - 14.0 * marks as f32).max(60.0);
     let shown = State::display_session_title(&session.title);
@@ -728,7 +726,7 @@ pub(in crate::view) fn session_row(
             .role("listitem")
             .checked(selected)
             .size(Size::Grow(1.0), Size::Fixed(38.0))
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)
             .align(Align::Center),
@@ -750,7 +748,7 @@ pub(in crate::view) fn session_row(
                 .label(crate::view::shell::workspaces::mark_state_label(status))
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(color)
-                .radius(RADIUS_CHIP),
+                .radius(RADIUS_XS),
         );
     }
     row_el = row_el.child(sized_label(
@@ -761,7 +759,7 @@ pub(in crate::view) fn session_row(
         } else {
             fg_body()
         },
-        19.0,
+        LINE_H_BODY,
         if selected || unread {
             FontWeight::Medium
         } else {
@@ -774,10 +772,10 @@ pub(in crate::view) fn session_row(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(t().info)
-                .radius(RADIUS_CHIP),
+                .radius(RADIUS_XS),
         );
     }
     row_el.child(
-        fixed_label(&age, FS_TINY, muted(), 16.0).size(Size::Fixed(age_w), Size::Fixed(16.0)),
+        fixed_label(&age, FS_CAPTION, muted(), LINE_H_SMALL).size(Size::Fixed(age_w), Size::Fixed(16.0)),
     )
 }

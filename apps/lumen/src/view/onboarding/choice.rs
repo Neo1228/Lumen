@@ -1,21 +1,22 @@
 //! The words under a choice of the last step.
 
 use super::*;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// The sentence of a choice, in as many lines as it needs, and their height beyond the first.
 pub(super) fn choice_words(text: &str, width: f32) -> (El, f32) {
     // Padding, the gap and the mark of the choice leave this much.
     let lines = wrap_to_width(
         text,
-        FS_CAPTION,
-        width - 2.0 * SPACE_LG - SPACE_MD - 12.0,
+        FS_SMALL,
+        width - 2.0 * SPACE_MD - SPACE_MD - 12.0,
         false,
     );
     let height = 16.0 * lines.len().max(1) as f32;
     let words = col().size(Size::Grow(1.0), Size::Fixed(height)).children(
         lines
             .iter()
-            .map(|line| fixed_label(line, FS_CAPTION, muted(), 16.0)),
+            .map(|line| fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL)),
     );
     (words, height - 16.0)
 }

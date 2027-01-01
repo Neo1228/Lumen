@@ -5,14 +5,15 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_TINY, RADIUS_MD, disabled, wash};
+use crate::view::theme::{FS_CAPTION, RADIUS_MD, disabled, wash};
 use crate::view::widgets::is_hovered;
+use crate::view::theme::{SPACE_MD, SPACE_XL};
 
 const CHEVRON: f32 = ICON_MD;
-const PAD_X: f32 = 8.0;
-const GAP: f32 = 8.0;
+const PAD_X: f32 = SPACE_MD;
+const GAP: f32 = SPACE_MD;
 /// Space between a label and its shortcut.
-pub(in crate::view) const SHORTCUT_GAP: f32 = 16.0;
+pub(in crate::view) const SHORTCUT_GAP: f32 = SPACE_XL;
 
 fn faded(color: Color, factor: f32) -> Color {
     wash(color, (f32::from(color.a) * factor).round() as u8)
@@ -216,11 +217,11 @@ impl<'a> MenuItem<'a> {
         // The detail gives way before it can push the shortcut or chevron off the panel.
         let room = self.panel_width - reserved - shown_w - GAP;
         if !self.detail.is_empty() && room >= 24.0 {
-            let detail = fit_text(self.detail, FS_TINY, room, false);
-            let detail_w = text_width_px(&detail, FS_TINY, false) + 1.0;
+            let detail = fit_text(self.detail, FS_CAPTION, room, false);
+            let detail_w = text_width_px(&detail, FS_CAPTION, false) + 1.0;
             el = el.child(
-                El::text(detail, FS_TINY, secondary)
-                    .size(Size::Fixed(detail_w), Size::Fixed((FS_TINY * 1.35).round())),
+                El::text(detail, FS_CAPTION, secondary)
+                    .size(Size::Fixed(detail_w), Size::Fixed((FS_CAPTION * 1.35).round())),
             );
         }
         if shortcut_w > 0.0 || self.submenu.is_some() || self.checked {

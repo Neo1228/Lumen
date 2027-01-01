@@ -9,12 +9,8 @@ use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
 use crate::view::settings::select;
 use crate::view::text::{fit_text, format_tokens, short_time_ago, text_width_px_weight};
-use crate::view::theme::{
-    ALPHA_HOVER, CONTROL_MD, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM,
-};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, dim, divider, fg_text, muted, red,
-};
+use crate::view::theme::{ALPHA_HOVER, CONTROL, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, accent, dim, divider, fg_text, muted, red};
 use crate::view::widgets::SEARCH_BOX_H;
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
@@ -23,11 +19,12 @@ use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, is_hovered, spacer};
 use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const FILTER_H: f32 = 34.0;
 const BULK_H: f32 = 34.0;
 const ROW_H: f32 = 68.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = SPACE_MD;
 
 pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
     let rows = state.history_rows();
@@ -67,10 +64,10 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
                 .size(Size::Fixed(width), Size::Fixed(18.0))
                 .align(Align::Center)
                 .child(fixed_label(
-                    &fit_text(&action, FS_TINY, width - 8.0, false),
-                    FS_TINY,
+                    &fit_text(&action, FS_CAPTION, width - 8.0, false),
+                    FS_CAPTION,
                     dim(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
         total += 18.0 + GAP;
@@ -138,7 +135,7 @@ fn search_row(state: &State, width: f32) -> El {
 
 /// Narrowest a flexible filter pill shrinks to before the row wraps.
 const FILTER_PILL_FLOOR: f32 = 72.0;
-const FILTER_GAP: f32 = 6.0;
+const FILTER_GAP: f32 = SPACE_SM;
 
 struct FilterPill {
     label: String,
@@ -344,14 +341,14 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
         .fill(t().surface_raised)
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(SPACE_SM)
         .child(fixed_label_medium(
             &tr_args("history.selected_n", &[("n", Arg::Usize(selected))]),
             FS_SMALL,
             fg_text(),
-            17.0,
+            LINE_H_SMALL,
         ))
         .child({
             let all_label = if all_selected {
@@ -388,7 +385,7 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
                 label: &tr("history.delete_selected"),
                 confirm: &tr("history.press_again"),
                 armed,
-                height: CONTROL_MD,
+                height: CONTROL,
             }
             .build(state, |s: &mut State| {
                 s.history_delete_selected_armed();
@@ -475,14 +472,14 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
                     &fit_text(&title, FS_BODY, text_w - 60.0, false),
                     FS_BODY,
                     fg_text(),
-                    19.0,
+                    LINE_H_BODY,
                 ))
                 .then_if(item.errors > 0, |el| {
                     el.child(fixed_label(
                         &tr_args("history.error_count", &[("n", Arg::Usize(item.errors))]),
-                        FS_TINY,
+                        FS_CAPTION,
                         red(),
-                        15.0,
+                        LINE_H_SMALL,
                     ))
                 }),
         )
@@ -502,8 +499,8 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
             17.0,
         ))
         .child(line(
-            fit_text(&meta, FS_TINY, text_w, false),
-            FS_TINY,
+            fit_text(&meta, FS_CAPTION, text_w, false),
+            FS_CAPTION,
             muted(),
             15.0,
         ));

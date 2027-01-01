@@ -10,12 +10,11 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::ICON_XS_PLUS;
-use crate::view::theme::{
-    ALPHA_HOVER, FS_TINY, RADIUS_CHIP, RADIUS_XS, SPACE_XS, dim, fg_text, muted,
-};
+use crate::view::theme::ICON_SM;
+use crate::view::theme::{ALPHA_HOVER, FS_CAPTION, RADIUS_XS, SPACE_XS, dim, fg_text, muted};
 use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{SPACE_2XS};
 
 /// Text line with name, model and age.
 const TITLE_H: f32 = 16.0;
@@ -23,7 +22,7 @@ const TITLE_H: f32 = 16.0;
 const ACTION_H: f32 = 24.0;
 const ROW_H: f32 = TITLE_H + ACTION_H;
 const MORE_H: f32 = 16.0;
-const GAP: f32 = 2.0;
+const GAP: f32 = SPACE_2XS;
 const BUTTON_W: f32 = 24.0;
 
 fn shown(card: &DashboardCard) -> usize {
@@ -82,7 +81,7 @@ fn title_line(row_data: &DashboardAgentRow, width: f32) -> El {
     let since_w = if row_data.since.is_empty() {
         0.0
     } else {
-        text_width_px(&row_data.since, FS_TINY, false) + 1.0
+        text_width_px(&row_data.since, FS_CAPTION, false) + 1.0
     };
     let free = (width - 6.0 - since_w - 16.0).max(16.0);
     let model_w = if row_data.model.is_empty() {
@@ -98,25 +97,25 @@ fn title_line(row_data: &DashboardAgentRow, width: f32) -> El {
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .fill(dot_color(row_data.state))
-                .radius(RADIUS_CHIP),
+                .radius(RADIUS_XS),
         )
         .child(fixed_label(
-            &fit_text(&name, FS_TINY, free - model_w, false),
-            FS_TINY,
+            &fit_text(&name, FS_CAPTION, free - model_w, false),
+            FS_CAPTION,
             fg_text(),
             TITLE_H,
         ));
     if !row_data.model.is_empty() {
         line = line.child(fixed_label(
-            &fit_text(&row_data.model, FS_TINY, model_w - 4.0, false),
-            FS_TINY,
+            &fit_text(&row_data.model, FS_CAPTION, model_w - 4.0, false),
+            FS_CAPTION,
             dim(),
             TITLE_H,
         ));
     }
     line = line.child(spacer());
     if !row_data.since.is_empty() {
-        line = line.child(fixed_label(&row_data.since, FS_TINY, dim(), TITLE_H));
+        line = line.child(fixed_label(&row_data.since, FS_CAPTION, dim(), TITLE_H));
     }
     line
 }
@@ -135,7 +134,7 @@ fn stop_buttons(state: &State, row_data: &DashboardAgentRow, key: &str) -> Vec<E
                 AppIcon::Stop,
                 &format!("dashboard.agent.stop.{key}"),
                 &label,
-                ICON_XS_PLUS,
+                ICON_SM,
                 muted(),
             )
             .on_press(move |s: &mut State| {
@@ -157,7 +156,7 @@ fn stop_buttons(state: &State, row_data: &DashboardAgentRow, key: &str) -> Vec<E
                 AppIcon::Stop,
                 &format!("dashboard.agent.interrupt.{key}"),
                 &label,
-                ICON_XS_PLUS,
+                ICON_SM,
                 muted(),
             )
             .on_press(move |s: &mut State| {
@@ -195,11 +194,11 @@ fn agent_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f32
                         .child(fixed_label(
                             &fit_text(
                                 &lumen_i18n::tr_source(&row_data.preview),
-                                FS_TINY,
+                                FS_CAPTION,
                                 press_w - 4.0,
                                 false,
                             ),
-                            FS_TINY,
+                            FS_CAPTION,
                             muted(),
                             TITLE_H,
                         )),
@@ -258,8 +257,8 @@ pub(super) fn section(state: &State, index: usize, card: &DashboardCard, width: 
                 .size(Size::Fixed(width), Size::Fixed(MORE_H))
                 .on_press(move |s: &mut State| s.dashboard_toggle_agents(&path))
                 .child(fixed_label(
-                    &fit_text(&label, FS_TINY, width, false),
-                    FS_TINY,
+                    &fit_text(&label, FS_CAPTION, width, false),
+                    FS_CAPTION,
                     dim(),
                     MORE_H,
                 )),

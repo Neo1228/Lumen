@@ -2,12 +2,12 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT};
-use crate::theme_tokens::{SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_text, fit_text, mono_width, text_width_px};
 use crate::view::theme::ICON_SM;
-use crate::view::theme::{FS_TINY, RADIUS_MD, dim, edges, inline_code};
+use crate::view::theme::{FS_CAPTION, RADIUS_MD, dim, edges, inline_code};
 use crate::view::widgets::{ghost_hover_fill, is_hovered};
 use lumen_i18n::Arg;
 
@@ -16,7 +16,7 @@ const FOOTER_ICON_PX: f32 = ICON_SM;
 
 const FOOTER_GAP_PX: f32 = SPACE_SM;
 
-const FOOTER_PAD_X_PX: f32 = SPACE_XL;
+const FOOTER_PAD_X_PX: f32 = SPACE_LG;
 
 /// A footer chip: glyph, label, copy key and value (none for the machine), monospace label.
 type FooterChip = (AppIcon, String, Option<(&'static str, String)>, bool);
@@ -30,7 +30,7 @@ pub(super) fn workspace_footer(state: &State, chat_w: f32) -> El {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| state.cwd_display());
     let branch = state.workspace_branch();
-    let size = FS_TINY;
+    let size = FS_CAPTION;
     let icon = FOOTER_ICON_PX;
     let gap = FOOTER_GAP_PX;
     let budget = (chat_w - 24.0).max(60.0);

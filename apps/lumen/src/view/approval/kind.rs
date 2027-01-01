@@ -103,7 +103,7 @@ pub(super) fn undo_words(undo: Undo) -> String {
 /// The chip's room for its words: the text and the chip's own side padding. Fitting a label
 /// keeps 3% of its room back, so long words ask for that much more.
 pub(super) fn badge_width(words: &str) -> f32 {
-    (text_width_px(words, FS_TINY, true) / 0.97).ceil() + 18.0
+    (text_width_px(words, FS_CAPTION, true) / 0.97).ceil() + 18.0
 }
 
 /// The chip that says whether what is asked can be taken back.

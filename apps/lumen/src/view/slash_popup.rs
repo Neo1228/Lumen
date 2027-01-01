@@ -13,10 +13,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_TINY, RADIUS_LG, RADIUS_MD, edges, muted, over};
+use crate::view::theme::{FS_CAPTION, RADIUS_MD, edges, muted, over};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
 use lumen_i18n::Arg;
 use unicode_segmentation::UnicodeSegmentation;
+use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
 
 /// Row height: a 18 px token line, 6 px above and below, plus a 16 px description line when
 /// present.
@@ -35,9 +36,9 @@ const ROW_PY: f32 = 6.0;
 const GLYPH: f32 = ICON_MD;
 const GLYPH_GAP: f32 = SPACE_MD;
 /// Type sizes: token, hint and description.
-const FS_TOKEN: f32 = 12.0;
-const FS_HINT: f32 = 11.0;
-const FS_DESC: f32 = 12.0;
+const FS_TOKEN: f32 = FS_SMALL;
+const FS_HINT: f32 = FS_CAPTION;
+const FS_DESC: f32 = FS_SMALL;
 /// Gap between the token and its hint.
 const HINT_GAP: f32 = SPACE_SM;
 /// Gap between the popover and the composer card.
@@ -276,7 +277,7 @@ pub(in crate::view) fn slash_popup(
         .size(Size::Fixed(width), Size::Fixed(panel_h))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), BORDER)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(Edges::all(PAD))
         .gap(0.0);
     for entry in &entries[start..end] {
@@ -344,7 +345,7 @@ fn empty_popup(
         .size(Size::Fixed(width), Size::Fixed(panel_h))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), BORDER)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(Edges::all(PAD))
         .align(Align::Center)
         .child(
@@ -383,19 +384,19 @@ fn empty_popup(
 fn heading_row(text: &str, inner_w: f32) -> El {
     let shown = fit_text(
         &text.to_uppercase(),
-        FS_TINY,
+        FS_CAPTION,
         (inner_w - ROW_PX * 2.0).max(20.0),
         false,
     );
-    let shown_w = text_width_px(&shown, FS_TINY, true).ceil() + 1.0;
+    let shown_w = text_width_px(&shown, FS_CAPTION, true).ceil() + 1.0;
 
     row()
         .size(Size::Fixed(inner_w), Size::Fixed(HEADING_H))
         .padding(edges(ROW_PX, SPACE_SM, ROW_PX, SPACE_XS))
         .align(Align::Start)
-        .child(El::text(shown, FS_TINY, muted()).semibold().size(
+        .child(El::text(shown, FS_CAPTION, muted()).semibold().size(
             Size::Fixed(shown_w.min(inner_w - ROW_PX * 2.0)),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ))
 }
 
@@ -421,14 +422,14 @@ fn suggestion_row(
     let scope = scope_label(suggestion.scope).map(|text| {
         fit_text(
             &text,
-            FS_TINY,
+            FS_CAPTION,
             (inner_w - ROW_PX * 2.0 - glyph_w - 12.0).max(20.0),
             false,
         )
     });
     let scope_w = scope
         .as_ref()
-        .map_or(0.0, |text| text_width_px(text, FS_TINY, false).ceil() + 1.0);
+        .map_or(0.0, |text| text_width_px(text, FS_CAPTION, false).ceil() + 1.0);
     // Right padding is the same as the left; the thumb gutter lives inside that padding.
     let text_w =
         (inner_w - ROW_PX * 2.0 - glyph_w - scope_w - if scope_w > 0.0 { 4.0 } else { 0.0 })
@@ -497,14 +498,14 @@ fn suggestion_row(
         line = line.child(
             El::text(
                 scope,
-                FS_TINY,
+                FS_CAPTION,
                 if is_selected || hovered {
                     t().text
                 } else {
                     muted()
                 },
             )
-            .size(Size::Fixed(scope_w), Size::Fixed(16.0)),
+            .size(Size::Fixed(scope_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     line.on_press(move |s: &mut State| s.slash_popup_accept(row_index))

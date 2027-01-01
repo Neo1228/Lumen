@@ -57,8 +57,9 @@ use crate::view::settings::nav::{
     HEADER_H, NARROW_W, SHEET_W, SIDEBAR_W, settings_header, settings_sidebar,
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
-use crate::view::theme::{SPACE_2XL, edges, fg_text, muted};
+use crate::view::theme::{SPACE_XL, edges, fg_text, muted};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
+use crate::view::theme::{FS_BODY, FS_EMPHASIS, LINE_H_BODY};
 
 pub(super) fn settings_page(
     state: &State,
@@ -166,7 +167,7 @@ fn report_sidebar_search(state: &State, key_prefix: &str, sidebar: &El, origin: 
             y: origin.1 + y + (h - 18.0) / 2.0,
             w: inner.max(24.0),
             h: 18.0,
-            font: crate::view::theme::FS_BODY,
+            font: FS_BODY,
         },
     );
 }
@@ -238,7 +239,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     };
     page = page
         .size(Size::Fixed(outer_w), Size::Fixed(height))
-        .padding(edges(0.0, top, 0.0, SPACE_2XL));
+        .padding(edges(0.0, top, 0.0, SPACE_XL));
     // The card's padding and border take 42px.
     let content_w = outer_w - 42.0;
     let control_w = 214.0_f32;
@@ -284,10 +285,10 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     page = page.child(title_row);
     page = match description {
         Some(text) => {
-            let lines = crate::view::text::wrap_to_width(&text, 14.0, outer_w, false);
+            let lines = crate::view::text::wrap_to_width(&text, FS_EMPHASIS, outer_w, false);
             let mut block = col().size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 20.0));
             for line in &lines {
-                block = block.child(fixed_label(line, 14.0, muted(), 20.0));
+                block = block.child(fixed_label(line, FS_EMPHASIS, muted(), LINE_H_BODY));
             }
             page.child(blank(4.0)).child(block).child(blank(24.0))
         }
@@ -295,14 +296,14 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     };
     let notes = state.admin_notes(pane);
     for (index, note) in notes.iter().enumerate() {
-        let lines = crate::view::text::wrap_to_width(note, 13.0, outer_w, false);
+        let lines = crate::view::text::wrap_to_width(note, FS_BODY, outer_w, false);
         let mut block = col()
             .key(format!("{key_prefix}settings.admin.{index}"))
             .label(note.clone())
             .size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 19.0));
         for line in &lines {
             let color = if index == 0 { fg_text() } else { muted() };
-            block = block.child(fixed_label(line, 13.0, color, 19.0));
+            block = block.child(fixed_label(line, FS_BODY, color, LINE_H_BODY));
         }
         page = page.child(block).child(blank(4.0));
     }

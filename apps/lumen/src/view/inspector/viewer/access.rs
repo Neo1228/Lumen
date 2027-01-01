@@ -2,7 +2,7 @@
 //! multiline text with their line boxes, the caret and the selection.
 
 use crate::state::{EditorMarks, State};
-use crate::view::theme::SPACE_LG;
+use crate::view::theme::SPACE_MD;
 use lumen_framework::{AccessInfo, El, TextLine, TextLines};
 
 /// One painted row: the columns of its line it shows, and where its bytes start.
@@ -63,7 +63,7 @@ impl EditorText {
         last: bool,
     ) {
         let key = format!("edit.{line}.{}.{}", columns.0, columns.1);
-        self.push(&key, line, columns, text, last, SPACE_LG + 40.0);
+        self.push(&key, line, columns, text, last, SPACE_MD + 40.0);
     }
 
     /// [`Self::field`] with the editor's font and caret: the rows together are one text field

@@ -2,9 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::view::theme::ALPHA_TINT;
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_SM,
-};
+use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_SMALL, RADIUS_SM};
 
 use crate::keepawake::KeepAwakeMode;
 use crate::state::{

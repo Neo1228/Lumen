@@ -8,14 +8,15 @@
 //! minimum and the group do not fit one line.
 
 use crate::icons::{self, AppIcon};
-use crate::theme_tokens::{SPACE_LG, SPACE_SM};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::prelude::*;
 use crate::view::text::text_width_px_weight;
-use crate::view::theme::{FS_3XS, ICON_SM, RADIUS_XS};
+use crate::view::theme::{FS_CAPTION, ICON_SM, RADIUS_XS};
 use crate::view::theme::{FS_BODY, accent, accent_ink, dim, edges, fg_body, fg_text, wash};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_state::APPROVAL_REPLY_KEY;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Minimum width of the field: less than this shows too few words of a reply.
 const FIELD_MIN_W: f32 = 192.0;
@@ -166,7 +167,7 @@ fn answer_drawn(
     let chord_w = if chord.is_empty() {
         0.0
     } else {
-        text_width_px_weight(chord, FS_3XS, FontWeight::Medium).ceil() + 1.0
+        text_width_px_weight(chord, FS_CAPTION, FontWeight::Medium).ceil() + 1.0
     };
     let inner_w = label_w
         + if hint { 10.0 + HINT_W } else { 0.0 }
@@ -218,7 +219,7 @@ fn answer_drawn(
         .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .center()
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .child(El::text(label, size, ink).weight(label_weight(quiet)).size(
             Size::Fixed(label_w),
             Size::Fixed(if quiet { 16.0 } else { 20.0 }),
@@ -237,9 +238,9 @@ fn answer_drawn(
             ink
         };
         button = button.child(
-            El::text(chord, FS_3XS, chord_ink)
+            El::text(chord, FS_CAPTION, chord_ink)
                 .weight(FontWeight::Medium)
-                .size(Size::Fixed(chord_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(chord_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     Answer { el: button, w }
@@ -273,7 +274,7 @@ pub(super) fn cancel_note(
     let hovered = is_hovered(state, &key);
     let size = label_size(quiet);
     let cancel_w = text_width_px_weight(cancel, size, label_weight(quiet)).ceil() + 1.0;
-    let esc_w = text_width_px_weight(esc, 10.0, FontWeight::Medium).ceil() + 1.0;
+    let esc_w = text_width_px_weight(esc, FS_CAPTION, FontWeight::Medium).ceil() + 1.0;
     let pad = if quiet { 8.0 } else { 12.0 };
     let w = (cancel_w + 6.0 + esc_w + 2.0 * pad).ceil();
     let ink = if hovered {
@@ -302,9 +303,9 @@ pub(super) fn cancel_note(
                         ),
                 )
                 .child(
-                    El::text(esc, FS_3XS, ink)
+                    El::text(esc, FS_CAPTION, ink)
                         .medium()
-                        .size(Size::Fixed(esc_w), Size::Fixed(14.0)),
+                        .size(Size::Fixed(esc_w), Size::Fixed(LINE_H_SMALL)),
                 ),
             move |s: &mut State| s.clear_approval_reply(id),
         );

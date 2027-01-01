@@ -6,20 +6,18 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{pill_button, pill_width};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, short_time_ago};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, cyan, dim, divider,
-    fg_text, muted,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, cyan, dim, divider, fg_text, muted};
 use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const MODE_H: f32 = 30.0;
 const FILTER_H: f32 = 30.0;
 const ROW_H: f32 = 60.0;
 const ROW_H_STACKED: f32 = 96.0;
 const ROW_TEXT_MIN: f32 = 160.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = SPACE_MD;
 
 /// Height of the mode tab row.
 pub(super) const MODE_ROW_H: f32 = MODE_H;
@@ -118,10 +116,10 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
                 .size(Size::Fixed(width), Size::Fixed(18.0))
                 .align(Align::Center)
                 .child(fixed_label(
-                    &fit_text(&notice, FS_TINY, width - 8.0, false),
-                    FS_TINY,
+                    &fit_text(&notice, FS_CAPTION, width - 8.0, false),
+                    FS_CAPTION,
                     dim(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
         total += 18.0 + GAP;
@@ -157,13 +155,13 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
                 &fit_text(&tr(title), FS_BODY, width - 16.0, false),
                 FS_BODY,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
             ))
             .child(fixed_label(
                 &fit_text(&tr(hint), FS_SMALL, width - 16.0, false),
                 FS_SMALL,
                 muted(),
-                18.0,
+                LINE_H_SMALL,
             ));
         if let Some((open, _)) = crate::view::settings::fields::open_pane_button(
             state,
@@ -246,7 +244,7 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
             &fit_text(&title, FS_BODY, text_w, false),
             FS_BODY,
             fg_text(),
-            19.0,
+            LINE_H_BODY,
         ))
         .child(line(
             fit_text(&second, FS_SMALL, text_w, false),
@@ -255,8 +253,8 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
             17.0,
         ))
         .child(line(
-            fit_text(&meta, FS_TINY, text_w, false),
-            FS_TINY,
+            fit_text(&meta, FS_CAPTION, text_w, false),
+            FS_CAPTION,
             cyan(),
             15.0,
         ));

@@ -4,7 +4,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::{CenterTab, PickerKind};
 use crate::tabs::TabKind;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG};
 use crate::view::approval::{approval_card_height, approval_row};
 use crate::view::chat::{transcript_column_for, transcript_row};
 use crate::view::composer::{composer_row, composer_row_height};
@@ -22,10 +22,7 @@ use crate::view::shell::tabs::group_tab_strip;
 use crate::view::slash_popup::slash_popup;
 use crate::view::terminal::{terminal_body, terminal_body_with};
 use crate::view::theme::ICON_SM;
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_BODY, FS_CAPTION, canvas, center_surface, chat_canvas, dim, divider,
-    frame_divider, header_surface, muted, over,
-};
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, FS_SMALL, canvas, center_surface, chat_canvas, dim, divider, frame_divider, header_surface, muted, over};
 use crate::view::todo_panel::todo_panel;
 use crate::view::widgets::{hairline, spacer};
 use crate::view::worker::worker_sheet_overlay;
@@ -413,12 +410,12 @@ pub(in crate::view) fn group_session_body(
         .key(format!("chat.readonly.dock.{group_id}"))
         .size(Size::Grow(1.0), Size::Fixed(banner_h))
         .fill(fg_u8(ALPHA_ROW_HOVER))
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::MessageSquare), ICON_SM, dim()))
         .child(
-            El::text(tr("shell.panes.readonly"), FS_CAPTION, muted())
+            El::text(tr("shell.panes.readonly"), FS_SMALL, muted())
                 .fit_content()
                 .height(Size::Fixed(16.0)),
         );

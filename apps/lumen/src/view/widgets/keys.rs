@@ -3,9 +3,7 @@
 use crate::theme_tokens::mix;
 use crate::view::prelude::*;
 use crate::view::text::text_width_px_weight;
-use crate::view::theme::{
-    ALPHA_STRONG, FS_3XS, FS_CAPTION, FS_SMALL, RADIUS_PILL, RADIUS_XS, fg_text, muted, over, wash,
-};
+use crate::view::theme::{ALPHA_STRONG, FS_CAPTION, FS_SMALL, RADIUS_PILL, RADIUS_XS, fg_text, muted, over, wash};
 
 /// Look of one key cap.
 #[derive(Clone, Copy, Debug)]
@@ -26,7 +24,7 @@ impl KeyStyle {
     pub(in crate::view) fn pill() -> Self {
         Self {
             height: 18.0,
-            font: FS_3XS,
+            font: FS_CAPTION,
             radius: RADIUS_PILL,
             pad_x: 7.5,
             min_width: 0.0,
@@ -40,7 +38,7 @@ impl KeyStyle {
     pub(in crate::view) fn landing() -> Self {
         Self {
             height: 22.0,
-            font: FS_CAPTION,
+            font: FS_SMALL,
             radius: RADIUS_XS,
             pad_x: 6.5,
             min_width: 24.0,

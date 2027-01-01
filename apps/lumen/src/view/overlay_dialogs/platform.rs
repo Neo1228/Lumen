@@ -5,14 +5,15 @@
 use super::*;
 use crate::icons::{self, AppIcon};
 use crate::state::{TelemetryPane, UpdateAction, UpdatePill, UpdateStage};
-use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
 use crate::view::theme::wash;
 use crate::view::theme::{ICON_MD, RADIUS_SM};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// A bordered block of wrapped mono-spaced text lines, at most `max_lines` tall.
 fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
-    let lines = wrap_mono(text, FS_TINY, width - 24.0);
+    let lines = wrap_mono(text, FS_CAPTION, width - 24.0);
     let shown = lines.len().min(max_lines);
     let height = shown as f32 * 16.0 + 16.0;
     let mut body = col()
@@ -20,8 +21,8 @@ fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
         .gap(0.0);
     for line in lines.iter().take(shown) {
         body = body.child(
-            El::mono(line.clone(), FS_TINY, muted())
-                .size(Size::Fixed(width - 24.0), Size::Fixed(16.0)),
+            El::mono(line.clone(), FS_CAPTION, muted())
+                .size(Size::Fixed(width - 24.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let block = row()
@@ -29,7 +30,7 @@ fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
         .radius(RADIUS_MD)
         .fill(t().surface)
         .border(over(t().border_raised, t().surface), 1.0)
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .child(body);
     (block, height)
 }
@@ -167,19 +168,19 @@ pub(super) fn telemetry_viewer_overlay(state: &State, width: f32, height: f32) -
             &fit_text(&status, FS_BODY, inner_w, false),
             FS_BODY,
             fg_text(),
-            18.0,
+            LINE_H_BODY,
         ))
         .child(fixed_label(
             &fit_text(&destination, FS_SMALL, inner_w, false),
             FS_SMALL,
             muted(),
-            18.0,
+            LINE_H_SMALL,
         ))
         .child(fixed_label_medium(
             &tr("platform.viewer.recent"),
             FS_SMALL,
             muted(),
-            18.0,
+            LINE_H_SMALL,
         ))
         .child(list_el);
     if let Some((block, _)) = preview_part {
@@ -188,7 +189,7 @@ pub(super) fn telemetry_viewer_overlay(state: &State, width: f32, height: f32) -
                 &tr("platform.viewer.preview_title"),
                 FS_SMALL,
                 muted(),
-                18.0,
+                LINE_H_SMALL,
             ))
             .child(block);
     }
@@ -300,7 +301,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
         })
         .padding(Edges::xy(SPACE_MD, 0.0))
         .center()
-        .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, 16.0));
+        .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, LINE_H_SMALL));
         let stage = pill.stage.clone();
         crate::view::widgets::press::gate(button, action_enabled, move |s: &mut State| match &stage
         {
@@ -327,11 +328,11 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
                             .size(Size::Grow(1.0), Size::Fixed(28.0))
                             .radius(RADIUS_MD)
                             .border(wash(tone, if failed { 120 } else { 90 }), 1.0)
-                            .padding(Edges::xy(SPACE_LG, 0.0))
+                            .padding(Edges::xy(SPACE_MD, 0.0))
                             .gap(SPACE_SM)
                             .align(Align::Center)
                             .child(phase_icon)
-                            .child(fixed_label_medium(&shown, FS_SMALL, tone_ink, 16.0)),
+                            .child(fixed_label_medium(&shown, FS_SMALL, tone_ink, LINE_H_SMALL)),
                         |s: &mut State| s.open_update_popover(),
                     ),
             )
@@ -369,13 +370,13 @@ fn data_folder_row(state: &State, width: f32) -> El {
                     &tr("ui_polish.data_folder"),
                     FS_SMALL,
                     muted(),
-                    18.0,
+                    LINE_H_SMALL,
                 ))
                 .child(fixed_label(
                     &crate::view::text::fit_mono_left(&path, FS_SMALL, text_w),
                     FS_SMALL,
                     fg_text(),
-                    20.0,
+                    LINE_H_SMALL,
                 )),
         )
         .child(button)
@@ -419,12 +420,12 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
         col()
             .size(Size::Fixed(inner_w), Size::Fixed(40.0))
             .gap(SPACE_2XS)
-            .child(fixed_label_medium(name, FS_SMALL, muted(), 18.0))
+            .child(fixed_label_medium(name, FS_SMALL, muted(), LINE_H_SMALL))
             .child(fixed_label(
                 &fit_text(value, FS_BODY, inner_w, false),
                 FS_BODY,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
             ))
     };
     let mut content = dialog_surface("crash.dialog")
@@ -449,7 +450,7 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
                 &tr("platform.crash.preview"),
                 FS_SMALL,
                 muted(),
-                18.0,
+                LINE_H_SMALL,
             ))
             .child(block);
     }

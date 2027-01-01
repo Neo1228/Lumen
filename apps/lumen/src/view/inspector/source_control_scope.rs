@@ -10,14 +10,12 @@ use crate::theme_tokens::HAIRLINE;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{
-    FS_MICRO, FS_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
-    SPACE_XS, edges, fg_text, muted,
-};
+use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, edges, fg_text, muted};
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{hairline, hit_target, is_hovered, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Height of the scope row.
 pub(super) const SCOPE_H: f32 = 34.0;
@@ -110,7 +108,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
         let clear_hover = is_hovered(state, "scm.filter.clear");
         return row()
             .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
-            .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(super::source_control_field::scm_filter_field(
@@ -143,7 +141,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
         .scm_scope_summary()
         .map(|(files, _)| files.to_string())
         .unwrap_or_default();
-    let count_w = text_width(&count, FS_MICRO, false).ceil() + 1.0;
+    let count_w = text_width(&count, FS_CAPTION, false).ceil() + 1.0;
     let clear_w = if narrowed { 20.0 } else { 0.0 };
     let tools_w = 80.0;
     let label_budget = (inner - clear_w - count_w - 8.0 - tools_w - 8.0).max(40.0);
@@ -167,7 +165,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
                 .child(
                     El::text(shown, FS_SMALL, fg_text())
                         .medium()
-                        .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, muted())),
             |s: &mut State| s.scm_toggle_scope_menu(),
@@ -175,7 +173,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
         // Right 10: the last tool's 24px target holds a 20px chip that sits 12px from the edge.
-        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .gap(0.0)
         .align(Align::Center)
         .child(trigger);
@@ -198,7 +196,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
     }
     if !count.is_empty() {
         bar = bar.child(
-            El::text(count, FS_MICRO, muted()).size(Size::Fixed(count_w), Size::Fixed(14.0)),
+            El::text(count, FS_CAPTION, muted()).size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let query_active = !state
@@ -278,11 +276,11 @@ fn item(
             FS_SMALL,
             fg_text(),
         )
-        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+        .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
     );
     text = text.child(
-        El::text(fit_text(detail, FS_MICRO, text_w, false), FS_MICRO, muted())
-            .size(Size::Fixed(text_w), Size::Fixed(14.0)),
+        El::text(fit_text(detail, FS_CAPTION, text_w, false), FS_CAPTION, muted())
+            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
     );
     crate::view::widgets::press::Pressable::new(key, title.to_owned())
         .rest(if hovered {
@@ -423,10 +421,10 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
     menu = menu.child(micro_row(
         w - 8.0,
         22.0,
-        El::text(heading, FS_MICRO, muted()).medium(),
+        El::text(heading, FS_CAPTION, muted()).medium(),
     ));
     if let Some(note) = note {
-        menu = menu.child(micro_row(w - 8.0, 26.0, El::text(note, FS_MICRO, muted())));
+        menu = menu.child(micro_row(w - 8.0, 26.0, El::text(note, FS_CAPTION, muted())));
     }
     let shown = commits.len().min(MENU_COMMITS);
     if shown > 0 {
@@ -471,7 +469,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
                         .align(Align::Center)
                         .child(
                             El::text(tr("scm.scope.older"), FS_SMALL, fg_text())
-                                .size(Size::Auto, Size::Fixed(16.0)),
+                                .size(Size::Auto, Size::Fixed(LINE_H_SMALL)),
                         ),
                     |s: &mut State| {
                         s.scm_close_menu();
@@ -483,8 +481,8 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
             w - 8.0,
             18.0,
             El::text(
-                fit_text(&tr("scm.scope.hint"), FS_MICRO, w - 24.0, false),
-                FS_MICRO,
+                fit_text(&tr("scm.scope.hint"), FS_CAPTION, w - 24.0, false),
+                FS_CAPTION,
                 muted(),
             ),
         ));

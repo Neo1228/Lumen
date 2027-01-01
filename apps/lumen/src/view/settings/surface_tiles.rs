@@ -11,11 +11,8 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
 use crate::view::theme::ICON_XL;
-use crate::view::theme::{
-    FS_BODY, ICON_MD, ICON_SM, ICON_XS, RADIUS_LG, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM,
-    SPACE_XS,
-};
-use crate::view::theme::{ICON_2XS, RADIUS_2XL, RADIUS_CHIP, RADIUS_XL};
+use crate::view::theme::{FS_BODY, ICON_MD, ICON_SM, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{RADIUS_LG, RADIUS_XS};
 use crate::view::theme::{accent, accent_ink, fg_text, muted, over, raised, wash};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
 use lumen_state::AgentSurface;
@@ -47,14 +44,14 @@ fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
     let mut layer = row()
         .size(Size::Fixed(w - 2.0), Size::Fixed(h - 2.0))
         .absolute(1.0, 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .clip_rounded();
     for part in parts {
         layer = layer.child(part);
     }
     row()
         .size(Size::Fixed(w), Size::Fixed(h))
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .fill(fill)
         .border(t().border, 1.0)
         .clip_rounded()
@@ -86,7 +83,7 @@ fn tab_strip(inner_w: f32, title: &str, header_fill: Color) -> Vec<El> {
             .fill(pill_color()),
         El::icon(claude, ICON_SM, crate::view::brand::CLAUDE_ORANGE).absolute(13.0, 7.0),
         fixed_label(title, 10.5, fg_text(), 14.0).absolute(31.0, 6.0),
-        El::icon(icons::svg(AppIcon::Close), ICON_XS, muted()).absolute(5.0 + pill_w - 18.0, 8.0),
+        El::icon(icons::svg(AppIcon::Close), ICON_SM, muted()).absolute(5.0 + pill_w - 18.0, 8.0),
         El::icon(icons::svg(AppIcon::Plus), ICON_SM, muted()).absolute(pill_w.ceil() + 13.0, 8.0),
     ]
 }
@@ -116,7 +113,7 @@ fn flow_arrow(x: f32, y: f32, color: Color) -> El {
         .absolute(x + 4.0, y)
         .align(Align::Center)
         .child(row().size(Size::Fixed(11.0), Size::Fixed(1.0)).fill(color))
-        .child(El::icon(icons::svg(AppIcon::ChevronRight), ICON_2XS, color).absolute(8.0, 1.5))
+        .child(El::icon(icons::svg(AppIcon::ChevronRight), ICON_SM, color).absolute(8.0, 1.5))
 }
 
 fn half_grid(v: f32) -> f32 {
@@ -159,7 +156,7 @@ fn chat_preview(w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(bubble_w), Size::Fixed(22.0))
                 .absolute(inner_w - 8.5 - bubble_w, top)
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .fill(t().fill)
                 .border(t().border, 1.0)
                 .center()
@@ -241,7 +238,7 @@ fn chat_preview(w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(comp_w), Size::Fixed(45.0))
                 .absolute(9.0, comp_y)
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .fill(raised())
                 .border(t().border_strong, 1.0),
         )
@@ -255,10 +252,10 @@ fn chat_preview(w: f32, h: f32) -> El {
             .absolute(16.0, comp_y + 5.5),
         )
         .child(El::icon(icons::svg(AppIcon::Plus), ICON_SM, faint).absolute(14.0, comp_y + 25.0))
-        .child(El::icon(hand, ICON_XS, faint).absolute(31.0, comp_y + 26.0))
+        .child(El::icon(hand, ICON_SM, faint).absolute(31.0, comp_y + 26.0))
         .child(fixed_label(&approval, 9.0, faint, 12.0).absolute(43.0, comp_y + 25.0))
         .child(
-            El::icon(icons::svg(AppIcon::ChevronDown), ICON_XS, faint).absolute(
+            El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, faint).absolute(
                 43.0 + text_width_px(&approval, 9.0, false) + 3.0,
                 comp_y + 26.0,
             ),
@@ -268,19 +265,19 @@ fn chat_preview(w: f32, h: f32) -> El {
                 .absolute(inner_w - 8.0 - 41.0 - opus_w, comp_y + 25.0),
         )
         .child(
-            El::icon(icons::svg(AppIcon::ChevronDown), ICON_XS, faint)
+            El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, faint)
                 .absolute(inner_w - 8.0 - 38.0, comp_y + 26.0),
         )
         .child(
             row()
                 .size(Size::Fixed(17.0), Size::Fixed(17.0))
                 .absolute(inner_w - 9.0 - 22.0, comp_y + 23.0)
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .fill(over(wash(accent(), 128), raised()))
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::ArrowUp),
-                    ICON_XS,
+                    ICON_SM,
                     over(wash(accent_ink(), 128), over(wash(accent(), 128), raised())),
                 )),
         );
@@ -333,7 +330,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .absolute(10.0, 98.0)
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(green),
         )
         .child(mono("Read", fg, true, 23.0, 92.0)) // i18n-ignore
@@ -396,7 +393,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
         row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
             .absolute(10.0, 128.0)
-            .radius(RADIUS_CHIP)
+            .radius(RADIUS_XS)
             .fill(fg),
     );
     for (index, line) in lines.iter().enumerate() {
@@ -457,7 +454,7 @@ fn tile(
     let muted_fill = wash(t().fill, 179);
     let well = row()
         .size(Size::Fixed(well_w), Size::Fixed(WELL_H))
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .fill(over(muted_fill, fill))
         .padding(Edges::all(WELL_PAD))
         .child(preview);
@@ -465,7 +462,7 @@ fn tile(
     let radio = {
         let mark = row()
             .size(Size::Fixed(18.0), Size::Fixed(18.0))
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .center();
         if selected {
             mark.fill(fg)
@@ -506,7 +503,7 @@ fn tile(
         .checked(selected)
         .focusable(true)
         .size(Size::Fixed(tile_w), Size::Fixed(tile_h))
-        .radius(RADIUS_XL)
+        .radius(RADIUS_LG)
         .fill(fill)
         .border(border, 1.0)
         .padding(Edges {
@@ -528,7 +525,7 @@ fn tile(
             row()
                 .size(Size::Fixed(tile_w + 2.0), Size::Fixed(tile_h + 2.0))
                 .absolute(-1.0, -1.0)
-                .radius(RADIUS_2XL)
+                .radius(RADIUS_LG)
                 .fill(fg),
         );
     }

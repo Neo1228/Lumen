@@ -16,11 +16,8 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr as sheet_text;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_code_line, wrap_to_width};
 use crate::view::theme::RADIUS_NONE;
-use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
-    accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, over, red, yellow,
-};
-use crate::view::theme::{FS_XL, ICON_LG, ICON_MD, RADIUS_XS};
+use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, accent, accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, over, red, yellow};
+use crate::view::theme::{FS_TITLE, ICON_LG, ICON_MD, RADIUS_XS};
 use crate::view::widgets::checkbox;
 use crate::view::widgets::switch_control;
 use crate::view::widgets::{
@@ -82,8 +79,8 @@ use trust::trust_overlay;
 use updates::{update_overlay, update_popover_overlay, whats_new_overlay};
 
 fn title_line(title: &str, width: f32) -> El {
-    let title = fit_text(title, 18.0, width, true);
-    El::text(title, FS_XL, fg_text())
+    let title = fit_text(title, FS_TITLE, width, true);
+    El::text(title, FS_TITLE, fg_text())
         .semibold()
         .size(Size::Fixed(width), Size::Fixed(24.0))
 }
@@ -237,7 +234,7 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
         &[("chars", Arg::Usize(chars)), ("lines", Arg::Usize(lines))],
     );
     let (body_el, body_h) = wrapped_lines(&body, FS_BODY, muted(), inner_w, LINE_H_BODY);
-    let preview_lines = wrap_mono(&state.large_paste_preview(), FS_TINY, inner_w - 24.0);
+    let preview_lines = wrap_mono(&state.large_paste_preview(), FS_CAPTION, inner_w - 24.0);
     let preview_h = 96.0;
     let mut preview_col = col()
         .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
@@ -249,8 +246,8 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
         .clip();
     for line in preview_lines.iter().take(5) {
         preview_col = preview_col.child(
-            El::mono(line.clone(), FS_TINY, muted())
-                .size(Size::Fixed(inner_w - 24.0), Size::Fixed(16.0)),
+            El::mono(line.clone(), FS_CAPTION, muted())
+                .size(Size::Fixed(inner_w - 24.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let note = tr("overlay.paste.note");

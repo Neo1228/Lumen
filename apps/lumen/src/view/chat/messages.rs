@@ -3,7 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
 use crate::state::Msg;
-use crate::theme_tokens::SPACE_3XL_PLUS;
+use crate::theme_tokens::SPACE_3XL;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::chat::blocks::{InChat, Lines, build_markdown_items_in, plain_len, wrapped_plain};
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
@@ -14,11 +14,8 @@ use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, WHOLE_RO
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, inline_code, muted,
-    over, red,
-};
-use crate::view::theme::{FS_MD, RADIUS_XL};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, inline_code, muted, over, red};
+use crate::view::theme::{FS_EMPHASIS, RADIUS_LG};
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::feedback::error_box;
@@ -51,6 +48,7 @@ use errors::{
 };
 pub(in crate::view) use tool_run::worked_fold;
 use tool_run::{ToolRunHeader, tool_run_header};
+use crate::view::theme::{LINE_H_BODY};
 
 #[expect(
     clippy::too_many_arguments,
@@ -121,7 +119,7 @@ pub(in crate::view) fn assistant_items(
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
-                    El::text(tr("chat.working"), FS_MD, muted())
+                    El::text(tr("chat.working"), FS_EMPHASIS, muted())
                         .shimmer(fg_text())
                         .fit_content()
                         .height(Size::Fixed(20.0)),
@@ -257,8 +255,8 @@ fn process_summary(
                 items.push(20.0, |_| {
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(20.0))
-                        .padding(edges(SPACE_3XL_PLUS, 0.0, 0.0, 0.0))
-                        .child(fixed_label(line, FS_BODY, dim(), 20.0))
+                        .padding(edges(SPACE_3XL, 0.0, 0.0, 0.0))
+                        .child(fixed_label(line, FS_BODY, dim(), LINE_H_BODY))
                 });
             }
             items.push(6.0, |_| blank(6.0));

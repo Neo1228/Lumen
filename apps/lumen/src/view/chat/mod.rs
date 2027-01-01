@@ -1,6 +1,6 @@
 //! The chat transcript: the scrolled column of messages (built lazily from the layout memo in [`layout`]), the jump-to-latest button and the per-message item builders.
 
-use crate::theme_tokens::SPACE_6XL;
+use crate::theme_tokens::SPACE_4XL;
 use crate::view::theme::ICON_SM;
 pub(super) mod blocks;
 pub(super) mod code;
@@ -39,10 +39,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::wrap_to_width;
 use crate::view::theme::{ALPHA_HOVER, ICON_XL};
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_CAPTION, FS_LABEL, FS_TINY, RADIUS_SM, dim, edges, fg_text, muted, over,
-};
-use crate::view::theme::{ICON_LG, RADIUS_2XL, RADIUS_PILL, wash};
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_SMALL, FS_CAPTION, RADIUS_SM, dim, edges, fg_text, muted, over};
+use crate::view::theme::{ICON_LG, RADIUS_LG, RADIUS_PILL, wash};
 use crate::view::widgets::{
     ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, sized_label,
     spacer, thumb_len,
@@ -50,6 +48,7 @@ use crate::view::widgets::{
 use crate::view::worker::subagent_row;
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
+use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn transcript_row(
     state: &State,
@@ -206,7 +205,7 @@ fn transcript_column_scrolled(
         .role("list")
         .label(tr("chat.transcript"))
         .size(Size::Fixed(chat_w), Size::Fixed(height))
-        .padding(edges(0.0, SPACE_6XL + SPACE_MD, 0.0, SPACE_6XL))
+        .padding(edges(0.0, SPACE_4XL + SPACE_MD, 0.0, SPACE_4XL))
         .clip()
         .children(children);
     if show_jump && effective_scroll > 48.0 {
@@ -242,7 +241,7 @@ fn transcript_column_scrolled(
                         ),
                         1.0,
                     )
-                    .radius(RADIUS_2XL)
+                    .radius(RADIUS_LG)
                     .gap(SPACE_XS)
                     .center()
                     .child(El::icon(icons::svg(AppIcon::ArrowDown), ICON_LG, t().text)),
@@ -251,9 +250,9 @@ fn transcript_column_scrolled(
         if unread > 0 {
             let count = unread.min(99).to_string();
             jump = jump.child(
-                El::text(count, FS_TINY, t().text)
+                El::text(count, FS_CAPTION, t().text)
                     .medium()
-                    .size(Size::Fixed(18.0), Size::Fixed(16.0)),
+                    .size(Size::Fixed(18.0), Size::Fixed(LINE_H_SMALL)),
             );
         }
         column = column.child(jump);
@@ -575,7 +574,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
         // A 48px icon disc, a 14px medium title and a 12px muted line.
         let heading = tr("chat.empty.heading");
         let hint = tr("chat.empty.hint");
-        let hint_lines = wrap_to_width(&hint, 12.0, chat_w - 24.0, false);
+        let hint_lines = wrap_to_width(&hint, FS_SMALL, chat_w - 24.0, false);
         let mut intro = col()
             .size(Size::Grow(1.0), Size::Fixed(180.0))
             .center()
@@ -594,13 +593,13 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
             )
             .child(sized_label(
                 &heading,
-                14.0,
+                FS_EMPHASIS,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
                 FontWeight::Medium,
             ));
         for line in hint_lines {
-            intro = intro.child(fixed_label(&line, 12.0, muted(), 16.0));
+            intro = intro.child(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL));
         }
         items.push((180.0, intro));
     }
@@ -630,8 +629,8 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                     ICON_SM,
                     dim(),
                 ))
-                .child(fixed_label_medium(&label, FS_LABEL, fg_text(), 18.0))
-                .child(fixed_label(&summary, FS_CAPTION, muted(), 16.0));
+                .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL))
+                .child(fixed_label(&summary, FS_SMALL, muted(), LINE_H_SMALL));
             if active > 0 {
                 header = header.child(crate::view::widgets::worker_dock_dot_grid(
                     crate::view::shell::agents::run_state_color(crate::state::RunState::Running),
@@ -653,14 +652,14 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
 }
 
 pub(super) fn system_item(msg: &Msg, chat_w: f32) -> (f32, El) {
-    let lines = blocks::wrapped_plain(&msg.text, FS_LABEL, chat_w - 28.0);
+    let lines = blocks::wrapped_plain(&msg.text, FS_SMALL, chat_w - 28.0);
     let h = lines.len() as f32 * 20.0 + 16.0;
     let mut col_el = col()
         .size(Size::Grow(1.0), Size::Fixed(h))
         .padding(Edges::xy(SPACE_MD, SPACE_MD))
         .gap(0.0);
     for line in lines.iter() {
-        col_el = col_el.child(El::text(line.clone(), FS_LABEL, muted()).height(Size::Fixed(20.0)));
+        col_el = col_el.child(El::text(line.clone(), FS_SMALL, muted()).height(Size::Fixed(20.0)));
     }
     (h, col_el)
 }

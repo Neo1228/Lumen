@@ -4,7 +4,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::PermissionRow;
 use crate::state::{PickerKind, ProviderFix};
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::composer;
 use crate::view::composer_chrome;
 use crate::view::field::{FieldLook, query_line};
@@ -13,17 +13,16 @@ use crate::view::pickers::model_footer;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::Elevation;
-use crate::view::theme::{ALPHA_TINT, ICON_LG_PLUS, RADIUS_CARD};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, muted, over, yellow,
-};
-use crate::view::theme::{ICON_LG, RADIUS_SM};
+use crate::view::theme::{ALPHA_TINT, ICON_LG, RADIUS_LG};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, dim, edges, fg_text, muted, over, yellow};
+use crate::view::theme::{RADIUS_SM};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
 use lumen_provider::ModelSpec;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Model popover: wide enough for a model name beside its badge.
 const MODEL_W: f32 = 440.0;
@@ -34,14 +33,14 @@ const HEADER_H: f32 = 24.0;
 const HEADER_FIX_H: f32 = 28.0;
 /// Tallest model list, and its padding.
 const LIST_MAX_H: f32 = 233.0;
-const LIST_PAD: f32 = 4.0;
+const LIST_PAD: f32 = SPACE_XS;
 const SIDE_OFFSET: f32 = 4.0;
 /// Permission menu.
 const MODE_W: f32 = 288.0;
 const MODE_ROW_H: f32 = 46.0;
 
 /// The composer card's bottom inset under its control row.
-const CARD_PAD: f32 = 7.0;
+const CARD_PAD: f32 = SPACE_MD;
 
 macro_rules! lucide {
     ($body:expr) => {
@@ -84,7 +83,7 @@ pub(in crate::view) fn provider_glyph(provider: &str) -> (&'static str, Color) {
 /// Agent rail: one tile per provider, narrowing the list.
 const RAIL_W: f32 = 44.0;
 const TILE: f32 = 28.0;
-const TILE_GAP: f32 = 2.0;
+const TILE_GAP: f32 = SPACE_2XS;
 
 fn agent_rail(state: &State, h: f32) -> El {
     let mut rail = col()
@@ -118,7 +117,7 @@ fn agent_rail(state: &State, h: f32) -> El {
                 })
                 .center()
                 .on_press(move |s: &mut State| s.toggle_provider_filter(&pick))
-                .child(crate::view::brand_marks::fitted(glyph, ICON_LG_PLUS, tint)),
+                .child(crate::view::brand_marks::fitted(glyph, ICON_LG, tint)),
         );
     }
     rail
@@ -288,7 +287,7 @@ pub(in crate::view) fn composer_popover(
         y,
         w,
         h,
-        RADIUS_CARD,
+        RADIUS_LG,
     ));
     layers.push(panel.absolute(x, y));
     Some(
@@ -312,7 +311,7 @@ fn surface(key: &str, label: String, w: f32, h: f32) -> El {
         .size(Size::Fixed(w), Size::Fixed(h))
         .fill(t().surface_raised)
         .border(over(t().border_raised, t().surface_raised), 1.0)
-        .radius(RADIUS_CARD)
+        .radius(RADIUS_LG)
         .clip()
         .gap(0.0)
 }
@@ -375,7 +374,7 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
                     &fit_text(&tr("picker.empty.models"), FS_BODY, list_w - 16.0, false),
                     FS_BODY,
                     muted(),
-                    20.0,
+                    LINE_H_BODY,
                 )),
         );
     }
@@ -434,8 +433,8 @@ fn query_header(state: &State, w: f32) -> El {
         .label(tr("picker.placeholder.models"))
         .access(access)
         .size(Size::Fixed(w), Size::Fixed(SEARCH_H))
-        .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, 0.0))
-        .gap(SPACE_LG)
+        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
     let placeholder = tr("picker.placeholder.models");
@@ -470,7 +469,7 @@ const ACCOUNT_W: f32 = 150.0;
 fn account_chip(state: &State) -> Option<El> {
     let name = state.account_active_name();
     let count = state.accounts_profile_count();
-    let shown = fit_text(&name, FS_TINY, 96.0, false);
+    let shown = fit_text(&name, FS_CAPTION, 96.0, false);
     let label = if count > 1 {
         tr_args(
             "picker.account.label_count",
@@ -498,10 +497,10 @@ fn account_chip(state: &State) -> Option<El> {
                 .padding(Edges::xy(SPACE_SM, 0.0))
                 .align(Align::Center)
                 .child(fixed_label_medium(
-                    &fit_text(&label, FS_TINY, ACCOUNT_W - 12.0, false),
-                    FS_TINY,
+                    &fit_text(&label, FS_CAPTION, ACCOUNT_W - 12.0, false),
+                    FS_CAPTION,
                     if hovered { fg_text() } else { muted() },
-                    15.0,
+                    LINE_H_SMALL,
                 )),
             |s: &mut State| s.accounts_cycle_profile(),
         ),
@@ -539,8 +538,8 @@ fn header_row(
         .align(Align::End)
         .gap(SPACE_MD)
         .child(fixed_label_semibold(
-            &fit_text(&text, FS_TINY, w - 24.0 - button_w, true),
-            FS_TINY,
+            &fit_text(&text, FS_CAPTION, w - 24.0 - button_w, true),
+            FS_CAPTION,
             dim(),
             16.0,
         ));
@@ -561,7 +560,7 @@ fn header_row(
                     .size(Size::Fixed(button_w), Size::Fixed(24.0))
                     .radius(RADIUS_SM)
                     .center()
-                    .child(fixed_label_medium(&title, FS_SMALL, fg_text(), 16.0)),
+                    .child(fixed_label_medium(&title, FS_SMALL, fg_text(), LINE_H_SMALL)),
                 move |s: &mut State| s.apply_provider_fix(&provider, fix),
             ),
         );
@@ -643,7 +642,7 @@ fn model_item(
         ))
         .child(spacer());
     if !note.is_empty() {
-        let text = fixed_label(&note, FS_SMALL, yellow(), 16.0);
+        let text = fixed_label(&note, FS_SMALL, yellow(), LINE_H_SMALL);
         let chip_key = format!("pick.fix.{}::{}", model.provider, model.id);
         let chip = row()
             .size(Size::Fixed(note_w), Size::Fixed(22.0))
@@ -717,8 +716,8 @@ fn mode_panel(state: &State) -> (El, f32) {
             .focusable(state.picker().index == index)
             .size(Size::Fixed(inner), Size::Fixed(row_h(value)))
             .radius(RADIUS_MD)
-            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
-            .gap(SPACE_LG)
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(El::icon(
                 composer_chrome::permission_glyph(value),
@@ -740,9 +739,9 @@ fn mode_panel(state: &State) -> (El, f32) {
                             &name,
                             FS_BODY,
                             if lock.is_some() { dim() } else { fg_text() },
-                            18.0,
+                            LINE_H_BODY,
                         )),
-                    |words, line| words.child(fixed_label(line, FS_SMALL, dim(), 16.0)),
+                    |words, line| words.child(fixed_label(line, FS_SMALL, dim(), LINE_H_SMALL)),
                 ),
             );
         item = item.child(if current {

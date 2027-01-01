@@ -9,26 +9,24 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, format_tokens, text_width_px, text_width_px_weight};
-use crate::view::theme::ICON_2XL;
+use crate::view::theme::ICON_XL;
 use crate::view::theme::ICON_SM;
-use crate::view::theme::{
-    ALPHA_HOVER, FS_3XS, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_SM, STATUS_H, dim, edges,
-    fg_text, muted,
-};
-use crate::view::theme::{ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP, RADIUS_LG};
+use crate::view::theme::{ALPHA_HOVER, FS_CAPTION, LINE_H_SMALL, RADIUS_SM, STATUS_H, dim, edges, fg_text, muted};
+use crate::view::theme::{ALPHA_SOFT, ALPHA_TINT, RADIUS_XS, RADIUS_MD};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{SPACE_LG};
 
 /// Side padding of the bar.
-const BAR_PAD: f32 = 14.0;
+const BAR_PAD: f32 = SPACE_LG;
 /// Gap inside the right strip; the buttons' own padding widens it to 12px.
-const SEG_GAP: f32 = 4.0;
+const SEG_GAP: f32 = SPACE_XS;
 /// Icon-only segment button: 24x24 pointer target centered in the 24px bar.
-const ICON_BTN: f32 = ICON_2XL;
+const ICON_BTN: f32 = ICON_XL;
 const SEG_ICON: f32 = ICON_SM;
 const CHIP_H: f32 = 24.0;
-const CHIP_PAD: f32 = 4.0;
-const CHIP_GAP: f32 = 4.0;
+const CHIP_PAD: f32 = SPACE_XS;
+const CHIP_GAP: f32 = SPACE_XS;
 
 /// Compact usage reading for the status-bar segment: a percentage from the latest provider
 /// rate-limit headers (or a limit notice), else the app's token total.
@@ -140,7 +138,7 @@ pub(in crate::view) fn usage_status_tooltip(state: &State) -> String {
 
 fn segment_w(text: &str, icon: bool, gap: f32) -> f32 {
     let icon_w = if icon { SEG_ICON + gap } else { 0.0 };
-    (2.0 * CHIP_PAD + icon_w + text_width_px(text, FS_TINY, false) + 1.0).ceil()
+    (2.0 * CHIP_PAD + icon_w + text_width_px(text, FS_CAPTION, false) + 1.0).ceil()
 }
 
 /// Icon-only segment button: 24x24 pointer target around a small hover chip.
@@ -227,14 +225,14 @@ fn segment_toggle(
         let label_el = if medium {
             fixed_label_medium(
                 text,
-                FS_TINY,
+                FS_CAPTION,
                 if lit { fg_text() } else { muted() },
                 LINE_H_SMALL,
             )
         } else {
             fixed_label(
                 text,
-                FS_TINY,
+                FS_CAPTION,
                 if lit { fg_text() } else { muted() },
                 LINE_H_SMALL,
             )
@@ -279,7 +277,7 @@ fn attention_pill(state: &State) -> Option<El> {
         tr_args("shell.status.attention", &[("n", Arg::Usize(count))])
     };
     let count_text = count.to_string();
-    let count_w = text_width_px(&count_text, FS_3XS, false) + 1.0;
+    let count_w = text_width_px(&count_text, FS_CAPTION, false) + 1.0;
     let dot = row()
         .key("status.attention.icon")
         .size(Size::Fixed(12.0), Size::Fixed(12.0))
@@ -287,7 +285,7 @@ fn attention_pill(state: &State) -> Option<El> {
         .child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(t().warning)
                 .border(t().surface_frame, 1.0)
                 .absolute(6.0, 0.0),
@@ -302,7 +300,7 @@ fn attention_pill(state: &State) -> Option<El> {
                 Size::Fixed(2.0 * 6.0 + 12.0 + 4.0 + count_w),
                 Size::Fixed(CHIP_H),
             )
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_SM, 0.0))
             .gap(SPACE_XS)
             .align(Align::Center)
@@ -314,8 +312,8 @@ fn attention_pill(state: &State) -> Option<El> {
             .on_press(|s: &mut State| s.toggle_attention_panel())
             .child(dot)
             .child(
-                El::text(count_text, FS_3XS, fg_text())
-                    .size(Size::Fixed(count_w), Size::Fixed(LINE_H_MICRO)),
+                El::text(count_text, FS_CAPTION, fg_text())
+                    .size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
             ),
     )
 }
@@ -357,9 +355,9 @@ fn usage_strip(state: &State, providers: &[(String, String)], width: f32) -> El 
         } else {
             "shell.status.usage_used"
         });
-        let w = (text_width_px(&word, FS_TINY, false) + 1.0).ceil();
+        let w = (text_width_px(&word, FS_CAPTION, false) + 1.0).ceil();
         strip = strip
-            .child(El::text(word, FS_TINY, dim()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)));
+            .child(El::text(word, FS_CAPTION, dim()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)));
     }
     for (provider, text) in providers {
         let label = tr_args(
@@ -526,7 +524,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     {
         // Most of the bar is empty: the message takes what a wide window can spare.
         let room = (width * 0.35).clamp(256.0, 640.0);
-        let shown = fit_text(full, FS_TINY, room, false);
+        let shown = fit_text(full, FS_CAPTION, room, false);
         let hovered = is_hovered(state, "status.blame");
         bar = bar.child(
             row()
@@ -544,7 +542,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                             + CHIP_GAP
                             + text_width_px_weight(
                                 &shown,
-                                FS_TINY,
+                                FS_CAPTION,
                                 lumen_framework::FontWeight::Medium,
                             )
                             + 1.0)
@@ -569,7 +567,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                 ))
                 .child(fixed_label_medium(
                     &shown,
-                    FS_TINY,
+                    FS_CAPTION,
                     if hovered { fg_text() } else { muted() },
                     LINE_H_SMALL,
                 )),

@@ -8,11 +8,11 @@ pub(super) const TITLE_ROW_H: f32 = 26.0;
 pub(super) fn title_row(inner: f32) -> El {
     // The menu item, the sidebar button and the dialog all say "New workspace".
     let title = tr("newws.title");
-    let title_w = text_width_px(&title, FS_XL, true) + 1.0;
+    let title_w = text_width_px(&title, FS_TITLE, true) + 1.0;
     row()
         .size(Size::Fixed(inner), Size::Fixed(TITLE_ROW_H))
         .child(
-            El::text(title, FS_XL, fg_text())
+            El::text(title, FS_TITLE, fg_text())
                 .semibold()
                 .size(Size::Fixed(title_w), Size::Fixed(TITLE_ROW_H)),
         )

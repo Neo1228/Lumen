@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::state::SvgSnapshot;
-use crate::view::theme::{SPACE_LG, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_XS};
 
 /// Largest magnification of an SVG document.
 pub(super) const SVG_MAX_SCALE: f32 = 16.0;
@@ -50,9 +50,9 @@ fn note(key: &'static str, text: String, height: f32) -> El {
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .child(spacer())
-        .child(El::text(text, FS_TINY, muted()).fit_content())
+        .child(El::text(text, FS_CAPTION, muted()).fit_content())
         .child(spacer())
 }
 
@@ -122,7 +122,7 @@ fn picture(
     let tools = row()
         .key("viewer.svg.tools")
         .size(Size::Grow(1.0), Size::Fixed(BAR_H - 1.0))
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
@@ -134,7 +134,7 @@ fn picture(
                         ("height", Arg::Usize(base_h as usize)),
                     ],
                 ),
-                FS_TINY,
+                FS_CAPTION,
                 muted(),
             )
             .key("viewer.svg.dims")
@@ -173,7 +173,7 @@ fn picture(
             }),
         )
         .child(
-            El::text(format!("{percent}%"), FS_TINY, fg_text()) // i18n-ignore
+            El::text(format!("{percent}%"), FS_CAPTION, fg_text()) // i18n-ignore
                 .key("viewer.svg.percent")
                 .size(Size::Fixed(36.0), Size::Fixed(16.0)),
         )

@@ -1,8 +1,9 @@
 //! The skills list and its filters.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::widgets::search_box;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 pub(super) use crate::view::widgets::text_line as line;
 
 /// Why the list is empty: a search that matches nothing, or nothing installed yet.
@@ -177,7 +178,7 @@ pub(super) fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -
             &fit_text(&count, FS_SMALL, (width - select_w - 8.0).max(24.0), false),
             FS_SMALL,
             muted(),
-            17.0,
+            LINE_H_SMALL,
         ))
 }
 
@@ -274,7 +275,7 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
         })
         .border(t().border_raised, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .on_press(move |s: &mut State| {
@@ -287,13 +288,13 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
                 .size(Size::Fixed(kind_w), Size::Fixed(20.0))
                 // A foreground wash stays visible on the plain, hovered and selected row.
                 .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT))
-                .radius(RADIUS_LG)
+                .radius(RADIUS_MD)
                 .center()
                 .child(fixed_label(
                     &kind_label(entry.kind),
-                    FS_TINY,
+                    FS_CAPTION,
                     kind_color,
-                    15.0,
+                    LINE_H_SMALL,
                 )),
         )
         .child(skill_text(entry, &shown_path, text_budget))
@@ -369,7 +370,7 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
     let badges_w: f32 = changed_badge
         .iter()
         .chain(&warning_badge)
-        .map(|text| text_width_px(text, FS_TINY, false) + 6.0)
+        .map(|text| text_width_px(text, FS_CAPTION, false) + 6.0)
         .sum();
     // Names and descriptions come from files: hidden characters are shown.
     let shown_name = lumen_core::visible::reveal_prose(&entry.name);
@@ -395,16 +396,16 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
         scope_badge(entry.scope, &tr("sidebar_home.pins.source_project"))
     };
     let badge = [badge, cost_label(entry)].join(" · ");
-    let badge_w = text_width_px(&badge, FS_TINY, false);
+    let badge_w = text_width_px(&badge, FS_CAPTION, false);
     let detail = if badge_w + 40.0 >= text_budget {
-        fit_text(&badge, FS_TINY, text_budget, false)
+        fit_text(&badge, FS_CAPTION, text_budget, false)
     } else {
         format!(
             "{} · {}",
             badge,
             crate::view::inspector::fit_path::fit_middle(
                 shown_path,
-                FS_TINY,
+                FS_CAPTION,
                 (text_budget - badge_w - 14.0).max(30.0),
                 false
             )
@@ -419,45 +420,45 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
                 .size(Size::Grow(1.0), Size::Fixed(19.0))
                 .align(Align::Center)
                 .gap(SPACE_SM)
-                .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
+                .child(fixed_label_medium(&name, FS_BODY, fg_text(), LINE_H_BODY))
                 .then_if(!entry.enabled, |el| {
-                    el.child(fixed_label(&tr("skills.disabled"), FS_TINY, yellow(), 15.0))
+                    el.child(fixed_label(&tr("skills.disabled"), FS_CAPTION, yellow(), LINE_H_SMALL))
                 })
                 .then_if(changed_badge.is_some(), |el| {
                     let text = changed_badge.as_deref().unwrap_or_default();
-                    el.child(fixed_label(text, FS_TINY, red(), 15.0))
+                    el.child(fixed_label(text, FS_CAPTION, red(), LINE_H_SMALL))
                 })
                 .then_if(warning_badge.is_some(), |el| {
                     let text = warning_badge.as_deref().unwrap_or_default();
-                    el.child(fixed_label(text, FS_TINY, yellow(), 15.0))
+                    el.child(fixed_label(text, FS_CAPTION, yellow(), LINE_H_SMALL))
                 })
                 .then_if(!entry.argument_hint.is_empty(), |el| {
                     el.child(fixed_label(
                         &fit_text(
                             &tr_args("skills.args", &[("hint", Arg::Str(&entry.argument_hint))]),
-                            FS_TINY,
+                            FS_CAPTION,
                             120.0,
                             false,
                         ),
-                        FS_TINY,
+                        FS_CAPTION,
                         dim(),
-                        15.0,
+                        LINE_H_SMALL,
                     ))
                 })
                 .then_if(entry.freshness == SkillFreshness::UpdateAvailable, |el| {
                     el.child(fixed_label(
                         &tr("skills.freshness.update_available"),
-                        FS_TINY,
+                        FS_CAPTION,
                         yellow(),
-                        15.0,
+                        LINE_H_SMALL,
                     ))
                 })
                 .then_if(entry.freshness == SkillFreshness::UpToDate, |el| {
                     el.child(fixed_label(
                         &tr("skills.freshness.up_to_date"),
-                        FS_TINY,
+                        FS_CAPTION,
                         cyan(),
-                        15.0,
+                        LINE_H_SMALL,
                     ))
                 }),
         )
@@ -468,8 +469,8 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
             17.0,
         ))
         .child(fixed_label(
-            &fit_text(&detail, FS_TINY, text_budget, false),
-            FS_TINY,
+            &fit_text(&detail, FS_CAPTION, text_budget, false),
+            FS_CAPTION,
             dim(),
             LINE_H_SMALL,
         ))

@@ -3,7 +3,8 @@
 use super::*;
 use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::ICON_MD;
-use crate::view::theme::{SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
@@ -19,7 +20,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
     let show_summary = panel_w >= 420.0;
     let summary = fit_text(
         &ui.find_summary(),
-        FS_CAPTION,
+        FS_SMALL,
         if show_summary { 84.0 } else { 0.0 },
         false,
     );
@@ -31,7 +32,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
         .key("browser.find.row")
         .size(Size::Grow(1.0), Size::Fixed(FIND_H))
         .fill(canvas())
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
@@ -42,9 +43,9 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
         );
     if !summary.is_empty() {
         row_el = row_el.child(
-            El::text(summary, FS_CAPTION, muted())
+            El::text(summary, FS_SMALL, muted())
                 .key("browser.find.summary")
-                .size(Size::Fixed(84.0), Size::Fixed(16.0)),
+                .size(Size::Fixed(84.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     row_el

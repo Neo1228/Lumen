@@ -1,7 +1,8 @@
 //! The create and edit dialog and the delete confirmation.
 
 use super::*;
-use crate::view::theme::{SPACE_2XL, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Overlay layer for the editor dialog and the delete confirmation.
 pub(in crate::view) fn automations_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -40,10 +41,10 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     };
     let header = row()
         .size(Size::Fixed(dialog_w), Size::Fixed(header_h))
-        .padding(edges(SPACE_3XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_2XL, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(&title, FS_XL, fg_text(), 24.0))
+        .child(fixed_label_semibold(&title, FS_TITLE, fg_text(), 24.0))
         .child(spacer())
         .child(crate::view::widgets::controls::dialog_close(
             state,
@@ -123,7 +124,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
                 &fit_text(error, FS_SMALL, main_inner, false),
                 FS_SMALL,
                 red(),
-                17.0,
+                LINE_H_SMALL,
             ),
             17.0,
         ));
@@ -135,8 +136,8 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     let main_col = col()
         .key("automations.editor.main")
         .size(Size::Fixed(main_w), Size::Fixed(body_h))
-        .padding(edges(SPACE_3XL, SPACE_2XL, SPACE_3XL, SPACE_2XL))
-        .gap(SPACE_LG)
+        .padding(edges(SPACE_2XL, SPACE_XL, SPACE_2XL, SPACE_XL))
+        .gap(SPACE_MD)
         .children(blocks);
     let (main_col, _, offset) = if single {
         scroll_body(state, "automations.editor", main_col, main_w, body_h)
@@ -225,7 +226,7 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
         .fill(t().surface)
         .border(if focused { t().ring } else { t().border_strong }, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .child(prompt_body)
         // The press target lies over the card's first line and takes no room above the text.
         .child(
@@ -273,7 +274,7 @@ fn editor_footer(state: &State, dialog_w: f32, footer_h: f32) -> El {
 
     row()
         .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
-        .padding(edges(SPACE_3XL, 0.0, SPACE_2XL, 0.0))
+        .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(note)
@@ -361,7 +362,7 @@ pub(super) fn field_block(
                         .size(Size::Fixed(width), Size::Fixed(34.0))
                         .border(if focused { t().ring } else { t().border_strong }, 1.0)
                         .radius(RADIUS_MD)
-                        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+                        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)
                         .child(body),
                     |_s: &mut State| {},

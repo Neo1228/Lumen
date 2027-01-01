@@ -11,7 +11,6 @@ use lumen_framework::{Align, Direction, Justify, LayoutKind, LayoutNode, Positio
 use std::collections::{BTreeMap, BTreeSet};
 
 const SIZES: &[(f32, f32)] = &[(600.0, 400.0), (960.0, 640.0), (1512.0, 982.0)];
-const LINE_RATIO: f32 = lumen_framework::TEXT_LINE_HEIGHT_RATIO;
 const SHARDS: usize = 12;
 
 struct Tree {
@@ -90,7 +89,7 @@ fn family(key: &str) -> String {
 }
 
 fn line_height(size: f32) -> f32 {
-    (size * LINE_RATIO).ceil()
+    lumen_framework::scale::line_height(size)
 }
 
 /// Vertical centre of what a node visibly draws. The renderer centres a single

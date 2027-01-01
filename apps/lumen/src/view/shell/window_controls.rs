@@ -3,9 +3,10 @@
 use crate::icons::{self, AppIcon};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::ICON_2XS;
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{TOPBAR_H, fg_text, muted};
 use crate::view::widgets::is_hovered;
+use crate::view::theme::{SPACE_MD};
 
 /// Window command button geometry shared by the three custom window controls.
 const BUTTON_W: f32 = 46.0;
@@ -76,7 +77,7 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
 /// Traffic lights: 12px circles whose
 /// centres sit 18px below the top, the first at x=16; macOS spaces the buttons 8px apart.
 const LIGHT_D: f32 = 12.0;
-const LIGHT_GAP: f32 = 8.0;
+const LIGHT_GAP: f32 = SPACE_MD;
 const LIGHT_X: f32 = 16.0;
 /// Vertical centre of the traffic lights: the menu bar row when it is shown, else the header row.
 fn light_y(state: &State) -> f32 {
@@ -116,7 +117,7 @@ fn traffic_light(
             move |s: &mut State| s.request_window_command(command),
         );
     if group_hovered {
-        light = light.child(El::icon(icons::svg(glyph.0), ICON_2XS, glyph.1));
+        light = light.child(El::icon(icons::svg(glyph.0), ICON_SM, glyph.1));
     }
     light
 }

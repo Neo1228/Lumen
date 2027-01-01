@@ -10,14 +10,13 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::ALPHA_FAINT;
 use crate::view::theme::ALPHA_HOVER_STRONG;
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_body, fg_text, muted, over,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, dim, edges, fg_body, fg_text, muted, over};
 use crate::view::theme::{ICON_LG, ICON_MD};
 use crate::view::widgets::{
     ScrollThumb, is_hovered, loading_spinner, scroll_thumb, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// One suggestion row height.
 const ROW_H: f32 = 34.0;
@@ -38,7 +37,7 @@ const DIR_MIN_W: f32 = 32.0;
 /// Tallest list in px, border and padding included.
 const MAX_H: f32 = 288.0;
 /// Gap between the popover and the composer card.
-const GAP: f32 = 5.0;
+const GAP: f32 = SPACE_XS;
 
 /// The popover element positioned above the composer, or `None` when there is nothing to show.
 pub(in crate::view) fn mention_popup(
@@ -111,7 +110,7 @@ pub(in crate::view) fn mention_popup(
         .size(Size::Fixed(width), Size::Fixed(panel_h))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), BORDER)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(Edges::all(PAD))
         .gap(ROW_GAP);
     if rows.is_empty() {
@@ -130,7 +129,7 @@ pub(in crate::view) fn mention_popup(
         panel = panel.child(
             status.child(
                 El::text(shown_text, FS_SMALL, muted())
-                    .size(Size::Fixed(shown_w.min(text_w)), Size::Fixed(16.0)),
+                    .size(Size::Fixed(shown_w.min(text_w)), Size::Fixed(LINE_H_SMALL)),
             ),
         );
     }
@@ -147,7 +146,7 @@ pub(in crate::view) fn mention_popup(
         let dir = if item.dir.is_empty() || dir_w < DIR_MIN_W {
             String::new()
         } else {
-            fit_text(&item.dir, FS_TINY, dir_w, false)
+            fit_text(&item.dir, FS_CAPTION, dir_w, false)
         };
         let mut line = row()
             .key(key)
@@ -173,9 +172,9 @@ pub(in crate::view) fn mention_popup(
             ))
             .child(name_runs(&name, &query));
         if !dir.is_empty() {
-            let shown_w = text_width_px(&dir, FS_TINY, false) + 1.0;
+            let shown_w = text_width_px(&dir, FS_CAPTION, false) + 1.0;
             line = line
-                .child(El::text(dir, FS_TINY, dim()).size(Size::Fixed(shown_w), Size::Fixed(16.0)));
+                .child(El::text(dir, FS_CAPTION, dim()).size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)));
         }
         panel = panel.child(line.on_press(move |s: &mut State| s.mention_popup_accept(index)));
     }
@@ -281,7 +280,7 @@ fn name_runs(name: &str, query: &str) -> El {
             FS_BODY,
             if *strong { fg_text() } else { fg_body() },
         )
-        .size(Size::Fixed(width), Size::Fixed(20.0));
+        .size(Size::Fixed(width), Size::Fixed(LINE_H_BODY));
         if *strong {
             label = label.semibold();
         }

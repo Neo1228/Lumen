@@ -1,9 +1,10 @@
 //! The template list: header, category chips and rows.
 
 use super::*;
-use crate::theme_tokens::{HAIRLINE, SPACE_2XS_PLUS, SPACE_SM_PLUS};
-use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD};
+use crate::theme_tokens::{HAIRLINE, SPACE_XS, SPACE_MD};
+use crate::view::theme::{SPACE_XL};
 use crate::view::widgets::chip::Chip;
+use crate::view::theme::{FS_BODY, LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
@@ -15,11 +16,11 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
     );
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
-        .padding(edges(PAD, 0.0, SPACE_2XL, 0.0))
+        .padding(edges(PAD, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
-            El::text(title, FS_XL, fg_text())
+            El::text(title, FS_TITLE, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(26.0)),
         )
@@ -122,7 +123,7 @@ pub(super) fn list_pane(
     // Chips that do not fit whole are left out instead of being cut off.
     let mut chips = row()
         .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
-        .gap(SPACE_2XS_PLUS)
+        .gap(SPACE_XS)
         .clip();
     let mut used = 0.0;
     for (width, el) in chip_list {
@@ -144,7 +145,7 @@ pub(super) fn list_pane(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(HEAD_H))
                 .align(Align::Center)
-                .gap(SPACE_SM_PLUS)
+                .gap(SPACE_MD)
                 .child(El::icon(
                     icons::svg(category_icon(Some(category))),
                     ICON_SM,
@@ -154,7 +155,7 @@ pub(super) fn list_pane(
                     &category_label(category),
                     FS_SMALL,
                     muted(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
         content_h += HEAD_H;
@@ -177,7 +178,7 @@ pub(super) fn list_pane(
                     &tr("No templates match."),
                     FS_BODY,
                     muted(),
-                    20.0,
+                    LINE_H_BODY,
                 )),
         );
         content_h = 40.0;
@@ -269,10 +270,10 @@ pub(super) fn template_row(
         .align(Align::Center)
         .gap(SPACE_MD);
     title_row = title_row.child(fixed_label_medium(
-        &fit_text(&title, 13.0, text_w - 90.0, true),
-        13.0,
+        &fit_text(&title, FS_BODY, text_w - 90.0, true),
+        FS_BODY,
         fg_text(),
-        18.0,
+        LINE_H_BODY,
     ));
     if template.needs_setup() {
         let label = tr("Needs setup");
@@ -284,7 +285,7 @@ pub(super) fn template_row(
                 .radius(RADIUS_XS)
                 .center()
                 .child(
-                    El::text(label, FS_TINY, muted()).size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    El::text(label, FS_CAPTION, muted()).size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -300,7 +301,7 @@ pub(super) fn template_row(
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
-                .gap(SPACE_LG)
+                .gap(SPACE_MD)
                 .child(avatar(template.id, &title, 32.0))
                 .child({
                     let lines = row_summary(template, text_w);
@@ -311,7 +312,7 @@ pub(super) fn template_row(
                         .gap(HAIRLINE)
                         .child(title_row);
                     for line in &lines {
-                        text = text.child(fixed_label(line, FS_SMALL, muted(), 17.0));
+                        text = text.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));
                     }
                     text
                 }),
@@ -330,7 +331,7 @@ pub(super) fn template_row(
                         .child(
                             El::text(use_label, FS_SMALL, fg_text())
                                 .medium()
-                                .size(Size::Fixed(use_w), Size::Fixed(16.0)),
+                                .size(Size::Fixed(use_w), Size::Fixed(LINE_H_SMALL)),
                         ),
                     move |s: &mut State| {
                         s.bots_select_template(id);

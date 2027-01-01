@@ -2,7 +2,7 @@
 //! already produced is drawn here; a fence still rendering, or one the tool is missing for or
 //! failed on, keeps its ordinary code block.
 
-use crate::theme_tokens::SPACE_XL;
+use crate::theme_tokens::SPACE_LG;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -17,15 +17,16 @@ use crate::view::chat::metrics::{
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, RADIUS_LG, code_bg, code_border, dim, edges};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, code_bg, code_border, dim, edges};
 use crate::view::widgets::{
     TextButtonTone, blank, fixed_label, spacer, text_button, text_button_metrics,
 };
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Tallest a diagram is drawn.
 const MAX_H: f32 = 440.0;
 /// Padding around the picture.
-const PAD: f32 = SPACE_XL;
+const PAD: f32 = SPACE_LG;
 /// The PNG is rendered at twice its logical size.
 const RENDER_SCALE: f32 = 2.0;
 
@@ -100,7 +101,7 @@ pub(super) fn mermaid_items(
                 &fit_text(&notice, FS_SMALL, room, false),
                 FS_SMALL,
                 dim(),
-                16.0,
+                LINE_H_SMALL,
             ))
             .child(text_button(
                 ctx.state,
@@ -130,7 +131,7 @@ pub(super) fn mermaid_items(
         .size(Size::Fixed(box_w), Size::Fixed(block_h))
         .fill(code_bg())
         .border(code_border(), CODE_BORDER_PX)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .clip()
         .child(header)
         .child(picture);

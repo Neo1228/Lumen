@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
-use crate::theme_tokens::{SPACE_LG_PLUS, SPACE_MD_PLUS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD};
 use crate::view::theme::ICON_SM;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Tone of the attention state: the "Needs you" pill and its orange status dot.
 pub(super) fn attention_ink() -> Color {
@@ -169,7 +170,7 @@ pub(super) fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El
     if let Some(color) = mark_dot(mark.state) {
         let dot = row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-            .radius(RADIUS_CHIP)
+            .radius(RADIUS_XS)
             .fill(color)
             .absolute(10.0, 10.0);
         // A working agent's dot breathes between full and half opacity, six steps a second.
@@ -185,8 +186,8 @@ pub(super) fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El
 /// The elapsed time, right-aligned in its 25px box.
 pub(super) fn time_label(text: &str, color: Color, medium: bool) -> El {
     // The text box is a pixel narrower than the text so the last glyph ends at the box edge.
-    let label = El::text(text.to_owned(), FS_3XS, color).size(
-        Size::Fixed(text_width_px(text, FS_3XS, false) - 1.0),
+    let label = El::text(text.to_owned(), FS_CAPTION, color).size(
+        Size::Fixed(text_width_px(text, FS_CAPTION, false) - 1.0),
         Size::Fixed(TIME_H),
     );
     row()
@@ -198,7 +199,7 @@ pub(super) fn time_label(text: &str, color: Color, medium: bool) -> El {
 
 /// Width of the "Needs you" pill: its text at 10px semibold and 6px either side.
 pub(super) fn pill_width() -> f32 {
-    text_width_px(&tr("shell.workspaces.needs_you"), FS_3XS, true) + 18.0
+    text_width_px(&tr("shell.workspaces.needs_you"), FS_CAPTION, true) + 18.0
 }
 
 /// The "Needs you" pill: orange at 15% with the orange-300 / orange-700 text.
@@ -211,9 +212,9 @@ pub(super) fn needs_you_pill() -> El {
         .fill(attention_fill())
         .center()
         .child(
-            El::text(pill, FS_3XS, attention_ink())
+            El::text(pill, FS_CAPTION, attention_ink())
                 .semibold()
-                .size(Size::Fixed(text_w), Size::Fixed(14.0)),
+                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -310,8 +311,8 @@ pub(super) fn workspace_card(
                 .role("listitem")
                 .selected(row_view.active || state.workspace_selected(&row_view.path))
                 .size(Size::Grow(1.0), Size::Fixed(card_h))
-                .radius(RADIUS_LG)
-                .padding(edges(SPACE_LG_PLUS, pad_y, SPACE_MD_PLUS, pad_y))
+                .radius(RADIUS_MD)
+                .padding(edges(SPACE_LG, pad_y, SPACE_MD, pad_y))
                 .align(Align::Center)
                 .child(body),
             move |s: &mut State| s.press_workspace_row(&path),
@@ -326,7 +327,7 @@ pub(super) fn workspace_card(
             format!("ws.reveal.{serial}"),
             inner,
             card_h,
-            RADIUS_LG,
+            RADIUS_MD,
             lumen_framework::Flash::workspace_reveal(),
         ));
     }
@@ -561,7 +562,7 @@ fn drop_targets(
                     .role("presentation")
                     .size(Size::Fixed(inner), Size::Fixed(card_h))
                     .absolute(0.0, 0.0)
-                    .radius(RADIUS_LG)
+                    .radius(RADIUS_MD)
                     .fill(wash(primary, 32))
                     .border(primary, 1.0),
             ),

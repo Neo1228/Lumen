@@ -15,13 +15,11 @@ use crate::state::{PrEditField, PrEditScope, ReactSpot};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::text_width;
 use crate::view::prelude::*;
-use crate::view::theme::{
-    FS_TINY, RADIUS_LG, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, canvas, divider,
-    fg_text, muted, over,
-};
+use crate::view::theme::{FS_CAPTION, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, canvas, divider, fg_text, muted, over};
 use crate::view::widgets::text_area::text_area;
 use crate::view::widgets::{is_hovered, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Height of a button row.
 const BUTTON_H: f32 = 28.0;
@@ -172,8 +170,8 @@ pub(super) fn description_editor(state: &State, width: f32, key_prefix: &str) ->
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().surface_raised)
         .border(divider(), 1.0)
-        .radius(RADIUS_LG)
-        .padding(Edges::xy(SPACE_XL, SPACE_XL))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_LG, SPACE_LG))
         .gap(SPACE_MD)
         .child(title)
         .child(body)
@@ -270,7 +268,7 @@ pub(super) fn reaction_bar(
         let word = lumen_i18n::tr_source(reaction_word(&reaction.content));
         let word = word.as_str();
         let text = format!("{word} \u{b7} {}", reaction.count);
-        let w = text_width(&text, FS_TINY, false).ceil() + 14.0;
+        let w = text_width(&text, FS_CAPTION, false).ceil() + 14.0;
         let mut chip = if can_react {
             let content = reaction.content.clone();
             let target = spot.clone();
@@ -290,9 +288,9 @@ pub(super) fn reaction_bar(
         chip = chip
             .size(Size::Fixed(w), Size::Fixed(20.0))
             .fill(over(t().wash, canvas()))
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .center()
-            .child(El::text(text, FS_TINY, muted()).size(Size::Fixed(w - 12.0), Size::Fixed(16.0)));
+            .child(El::text(text, FS_CAPTION, muted()).size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)));
         chips = chips.child(chip);
     }
     let picker_open = can_react && state.forge_pr().react_picker.as_ref() == Some(&spot);
@@ -311,11 +309,11 @@ pub(super) fn reaction_bar(
                     row()
                         .checked(picker_open)
                         .size(Size::Fixed(28.0), Size::Fixed(20.0))
-                        .radius(RADIUS_LG)
+                        .radius(RADIUS_MD)
                         .center()
                         .child(
-                            El::text("+", FS_TINY, fg_text())
-                                .size(Size::Fixed(10.0), Size::Fixed(16.0)),
+                            El::text("+", FS_CAPTION, fg_text())
+                                .size(Size::Fixed(10.0), Size::Fixed(LINE_H_SMALL)),
                         ),
                     move |s: &mut State| s.pr_toggle_react_picker(target.clone()),
                 ),
@@ -333,7 +331,7 @@ pub(super) fn reaction_bar(
         for content in REACTIONS {
             let word = lumen_i18n::tr_source(reaction_word(content));
             let word = word.as_str();
-            let w = text_width(word, FS_TINY, false).ceil() + 14.0;
+            let w = text_width(word, FS_CAPTION, false).ceil() + 14.0;
             if used + w > width && used > 0.0 {
                 bar = bar.child(line);
                 height += 4.0 + CHIP_ROW_H;
@@ -361,11 +359,11 @@ pub(super) fn reaction_bar(
                     row()
                         .size(Size::Fixed(w), Size::Fixed(20.0))
                         .border(divider(), 1.0)
-                        .radius(RADIUS_LG)
+                        .radius(RADIUS_MD)
                         .center()
                         .child(
-                            El::text(word, FS_TINY, fg_text())
-                                .size(Size::Fixed(w - 12.0), Size::Fixed(16.0)),
+                            El::text(word, FS_CAPTION, fg_text())
+                                .size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)),
                         ),
                     move |s: &mut State| s.pr_react(target.clone(), content),
                 ),

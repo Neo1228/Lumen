@@ -1,7 +1,8 @@
 //! The branch line with sync counts.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// The HEAD row (branch or detached badge, ahead/behind, refresh) and a quiet status line with the
 /// comparison base.
@@ -23,7 +24,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
         has_branch && snapshot.is_some_and(|s| s.has_commits) && compare_ahead > 0 && !dirty;
     let pr_label = tr("scm.create_pr");
     let pr_w = if has_branch {
-        (text_width(&pr_label, FS_TINY, true) + 17.0).ceil()
+        (text_width(&pr_label, FS_CAPTION, true) + 17.0).ceil()
     } else {
         0.0
     };
@@ -40,14 +41,14 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
             } else {
                 tr_args("scm.detached_with_head", &[("head", Arg::Str(&s.head))])
             };
-            let shown = fit_text(&label, FS_TINY, branch_budget - 16.0, false);
-            let shown_w = text_width(&shown, FS_TINY, true).ceil() + 1.0;
+            let shown = fit_text(&label, FS_CAPTION, branch_budget - 16.0, false);
+            let shown_w = text_width(&shown, FS_CAPTION, true).ceil() + 1.0;
             head = head
                 .child(El::icon(icons::svg(AppIcon::GitCommit), ICON_SM, color))
                 .child(
-                    El::text(shown, FS_TINY, color)
+                    El::text(shown, FS_CAPTION, color)
                         .medium()
-                        .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
                 );
         }
         Some(s) => {
@@ -72,7 +73,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
                             .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_SM, muted()))
                             .child(
                                 El::mono(shown, FS_SMALL, fg_text())
-                                    .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+                                    .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL)),
                             )
                             .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_SM, muted())),
                         |s: &mut State| s.scm_set_view(ScmView::Branches),
@@ -109,20 +110,20 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
             button.child(
                 El::text(
                     &pr_label,
-                    FS_TINY,
+                    FS_CAPTION,
                     if can_create_pr { t().on_accent } else { dim() },
                 )
                 .medium()
                 .size(
-                    Size::Fixed(text_width(&pr_label, FS_TINY, true) + 1.0),
-                    Size::Fixed(16.0),
+                    Size::Fixed(text_width(&pr_label, FS_CAPTION, true) + 1.0),
+                    Size::Fixed(LINE_H_SMALL),
                 ),
             ),
         );
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(BRANCH_H))
-        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, 0.0))
         .child(head)
         .child(status_line(state, inner))
 }

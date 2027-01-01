@@ -3,7 +3,7 @@
 //! scope chip with its description and the chord chips with a per-row menu; clicking a chord
 //! records a new one. Below 700px the filter panel collapses into selects above the list.
 
-use crate::view::theme::{FS_TINY, ICON_MD, ICON_SM, RADIUS_SM};
+use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use std::sync::Arc;
@@ -22,9 +22,7 @@ use crate::view::settings::metrics::{
 use crate::view::settings::rows::{SettingsCols, settings_select_row};
 use crate::view::settings::select::{self, Entry};
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    ALPHA_HOVER, FS_SMALL, RADIUS_MD, control_border, dim, fg_body, fg_text, muted, over, red, wash,
-};
+use crate::view::theme::{ALPHA_HOVER, FS_SMALL, RADIUS_MD, control_border, dim, fg_body, fg_text, muted, over, red, wash};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, is_hovered, small_button};
 
 mod filters;
@@ -38,12 +36,13 @@ use recorder::{
     CAP_H, CONTROL_GAP, HINT_LINE_H, caps, caps_width, conflict_buttons, controls_block, hint_text,
     menu_button, recorder, shortcut_pill,
 };
+use crate::view::theme::{SPACE_3XL};
 
 const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");
 
 /// Page width from which the filter panel sits beside the list.
 const WIDE_MIN_W: f32 = 700.0;
-const COL_GAP: f32 = 24.0;
+const COL_GAP: f32 = SPACE_3XL;
 const CHIP_H: f32 = 21.0;
 
 thread_local! {

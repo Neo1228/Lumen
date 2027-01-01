@@ -15,7 +15,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_group_marker, settings_group_marker_desc,
 };
 use crate::view::text::text_width_px;
-use crate::view::theme::{RADIUS_MD, SPACE_MD, SPACE_XL};
+use crate::view::theme::{RADIUS_MD, SPACE_MD, SPACE_LG};
 use crate::view::theme::{divider, edges, fg_text, muted};
 use crate::view::widgets::{blank, fixed_label_medium, is_hovered, switch_control_with};
 
@@ -117,7 +117,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                         row()
                             .size(Size::Fixed(add_w), Size::Fixed(BUTTON_H))
                             .radius(RADIUS_MD)
-                            .padding(Edges::xy(SPACE_XL, 0.0))
+                            .padding(Edges::xy(SPACE_LG, 0.0))
                             .align(Align::Center)
                             .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0)),
                         |s: &mut State| s.pick_settings_folder(SettingsField::WorktreeRoot),
@@ -176,7 +176,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         + 12.0;
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(0.0, SPACE_XL + HAIRLINE, 0.0, SPACE_XL))
+        .padding(edges(0.0, SPACE_LG + HAIRLINE, 0.0, SPACE_LG))
         .child(fixed_label_medium(
             &tr("Sources"),
             TITLE_FS_PX,

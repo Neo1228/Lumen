@@ -11,14 +11,8 @@ use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::ALPHA_FAINT;
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM,
-    SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM,
-};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, composer_border, dim, divider, edges, fg_body, fg_text,
-    muted, over, red, yellow,
-};
+use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, FS_CAPTION, ICON_LG, ICON_MD, ICON_SM, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::view::theme::{FS_BODY, FS_SMALL, composer_border, dim, divider, edges, fg_body, fg_text, muted, over, red, yellow};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     empty_state, ghost_hover_fill, hairline, is_hovered, keycap, loading_pane, popover_surface,
@@ -36,15 +30,16 @@ use pagination::{failure_row, pagination_bar};
 use row_menu::{row_menu, start_buttons};
 pub(in crate::view) use table::state_label;
 use table::{columns, provider_icon, provider_key, tab_kind_key, task_row};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_3XL, SPACE_LG};
 
-const GUTTER: f32 = 24.0;
+const GUTTER: f32 = SPACE_3XL;
 const HEADER_H: f32 = 51.0;
 const TABS_H: f32 = 41.0;
 const NOTICE_H: f32 = 32.0;
 const THEAD_H: f32 = 32.0;
 const ROW_H: f32 = 60.0;
 const CONTROL_H: f32 = 28.0;
-const GAP: f32 = 12.0;
+const GAP: f32 = SPACE_LG;
 
 const ID_W: f32 = 72.0;
 const REVIEWERS_W: f32 = 132.0;
@@ -272,7 +267,7 @@ fn scope_button(state: &State, key_prefix: &str) -> El {
             .child(
                 El::text(scope_shown, FS_SMALL, fg_text())
                     .medium()
-                    .size(Size::Fixed(scope_text_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(scope_text_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
         |s: &mut State| s.toggle_tasks_scope(),
@@ -361,7 +356,7 @@ fn new_issue_button(state: &State, main_w: f32, key_prefix: &str) -> El {
                     el.child(
                         El::text(new_label, FS_BODY, t().on_accent)
                             .medium()
-                            .size(Size::Fixed(new_w), Size::Fixed(18.0)),
+                            .size(Size::Fixed(new_w), Size::Fixed(LINE_H_BODY)),
                     )
                 }),
             |s: &mut State| s.begin_new_issue(),
@@ -372,12 +367,12 @@ fn new_issue_button(state: &State, main_w: f32, key_prefix: &str) -> El {
 fn table_head(cols: &[table::Col], main_w: f32, title_w: f32) -> El {
     let head_cell = |text: String, w: f32| {
         El::text(
-            fit_text(&text.to_uppercase(), FS_TINY, w, true),
-            FS_TINY,
+            fit_text(&text.to_uppercase(), FS_CAPTION, w, true),
+            FS_CAPTION,
             muted(),
         )
         .semibold()
-        .size(Size::Fixed(w), Size::Fixed(16.0))
+        .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
     };
     let mut head = row()
         .size(Size::Fixed(main_w), Size::Fixed(THEAD_H))
@@ -523,7 +518,7 @@ fn tasks_tab(
                             },
                         )
                         .medium()
-                        .size(Size::Fixed(w), Size::Fixed(18.0)),
+                        .size(Size::Fixed(w), Size::Fixed(LINE_H_BODY)),
                     ),
             )
             .child(
@@ -576,7 +571,7 @@ fn filters_button(state: &State, main_w: f32, key_prefix: &str) -> El {
         filter_btn = filter_btn.child(
             El::text(filters_label, FS_BODY, fg_text())
                 .medium()
-                .size(Size::Fixed(filters_w), Size::Fixed(18.0)),
+                .size(Size::Fixed(filters_w), Size::Fixed(LINE_H_BODY)),
         );
     }
     filter_btn
@@ -597,7 +592,7 @@ fn source_notices(state: &State, main_w: f32) -> Vec<El> {
             row()
                 .size(Size::Fixed(main_w), Size::Fixed(NOTICE_H))
                 .padding(Edges::xy(GUTTER, 0.0))
-                .gap(SPACE_LG)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(El::icon(CIRCLE_ALERT, ICON_MD, muted()))
                 .child(text_line(shown, FS_BODY - 0.5, muted(), 18.0)),

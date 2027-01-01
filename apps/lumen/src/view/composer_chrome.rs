@@ -4,15 +4,13 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PickerKind, UsageLimitKind, UsageLimitPhase, UsageLimitView};
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, red, yellow,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, red, yellow};
 use crate::view::theme::{ICON_LG, ICON_MD};
-use crate::view::theme::{ICON_SM, SPACE_XL_PLUS};
+use crate::view::theme::{ICON_SM};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec,
 };
@@ -24,6 +22,7 @@ use crate::view::widgets::{
     is_hovered, spacer,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Banner row: 33px with its padding, then a 1 px rule.
 pub(super) const BANNER_ROW_H: f32 = 34.0;
@@ -271,7 +270,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 .size(Size::Fixed(model_w), Size::Fixed(PILL_H_PX))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.set_picker(PickerKind::Models))
-                .child(fixed_label_medium(&model, FS_SMALL, fg_body(), 16.0)),
+                .child(fixed_label_medium(&model, FS_SMALL, fg_body(), LINE_H_SMALL)),
         );
     if !effort_shown.is_empty() {
         pill = pill.child(
@@ -293,7 +292,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                     &effort_shown,
                     FS_SMALL,
                     muted_toolbar(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
     }
@@ -424,7 +423,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H))
         .fill(usage_limit_fill())
         .radius_top(BANNER_TOP_RADIUS)
-        .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_LG, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(glyph, ICON_LG, glyph_color))
@@ -437,7 +436,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
     if !status.is_empty() {
         bar = bar.child(El::text(status.clone(), FS_SMALL, dim()).size(
             Size::Fixed(text_width_px(&status, FS_SMALL, false) + 1.0),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ));
     }
     bar = bar.child(spacer());
@@ -458,7 +457,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
                         .border(composer_border(), 1.0)
                         .radius(RADIUS_MD)
                         .center()
-                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0)),
+                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL)),
                     |s: &mut State| {
                         s.continue_after_usage_limit();
                     },
@@ -675,10 +674,10 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             let tail: String = line.chars().skip(layout.label_chars).collect();
             line_row = line_row.child(fixed_label_semibold(&head, FS_SMALL, fg_text(), 16.0));
             if !tail.is_empty() {
-                line_row = line_row.child(fixed_label(&tail, FS_SMALL, muted(), 16.0));
+                line_row = line_row.child(fixed_label(&tail, FS_SMALL, muted(), LINE_H_SMALL));
             }
         } else {
-            line_row = line_row.child(fixed_label(&line, FS_SMALL, muted(), 16.0));
+            line_row = line_row.child(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL));
         }
         text = text.child(line_row);
     }
@@ -687,7 +686,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         .role("status")
         .label(format!("{} {goal}", state.goal_label()))
         .size(Size::Fixed(inner_w), Size::Fixed(layout.row_h))
-        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XS, SPACE_XS))
+        .padding(edges(SPACE_LG, SPACE_XS, SPACE_XS, SPACE_XS))
         .gap(SPACE_MD)
         .align(Align::Start)
         .child(
@@ -705,7 +704,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                 .align(Align::Center)
                 .child(
                     El::text(&checks, FS_SMALL, muted())
-                        .size(Size::Fixed(checks_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(checks_w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -770,7 +769,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
     if layout.panel_h > 0.0 {
         let mut panel = col()
             .size(Size::Fixed(inner_w), Size::Fixed(layout.panel_h))
-            .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_MD))
+            .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_MD))
             .clip()
             .child(fixed_label_semibold(
                 &tr("chat.goal.last_check"),
@@ -780,7 +779,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             ))
             .child(blank(4.0));
         for line in &layout.check_lines {
-            panel = panel.child(fixed_label(line, FS_BODY, fg_text(), 20.0));
+            panel = panel.child(fixed_label(line, FS_BODY, fg_text(), LINE_H_BODY));
         }
         stack = stack.child(panel);
     }

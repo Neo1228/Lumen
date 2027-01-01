@@ -1,9 +1,10 @@
 //! Confirm and rename dialogs.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG};
 use crate::view::dialog_scroll::scroll_body;
 use crate::view::theme::ICON_XL;
+use crate::view::theme::{LINE_H_BODY};
 
 // ---- confirmation ------------------------------------------------------------------
 
@@ -37,7 +38,7 @@ pub(super) fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
                     &tr("overlay.confirm.dont_ask"),
                     FS_BODY,
                     muted(),
-                    18.0,
+                    LINE_H_BODY,
                 )),
             |s: &mut State| {
                 s.confirm_toggle_dont_ask();
@@ -66,7 +67,7 @@ pub(super) fn confirm_warning_row(warning: &str, inner_w: f32) -> (El, f32) {
     let words = lines.into_iter().fold(
         col().size(Size::Fixed(room), Size::Fixed(height)),
         |words, (line, color)| {
-            words.child(El::text(line, FS_BODY, color).size(Size::Fixed(room), Size::Fixed(20.0)))
+            words.child(El::text(line, FS_BODY, color).size(Size::Fixed(room), Size::Fixed(LINE_H_BODY)))
         },
     );
     let block = row()
@@ -196,17 +197,17 @@ pub(super) fn confirm_overlay(
     let title_h = 24.0;
     let desc_line_h = 19.5;
     let (body_el, body_h) = confirm_body(state, confirm, inner_w, desc_line_h, height);
-    let title_fit = fit_text(&confirm.title, FS_XL, inner_w, true);
+    let title_fit = fit_text(&confirm.title, FS_TITLE, inner_w, true);
     let header_h = title_h + 2.0 + body_h;
     let mut content = col()
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(
             col()
                 .size(Size::Fixed(inner_w), Size::Fixed(header_h))
                 .gap(SPACE_2XS)
                 .child(
-                    El::text(title_fit, FS_XL, fg_text())
+                    El::text(title_fit, FS_TITLE, fg_text())
                         .semibold()
                         .size(Size::Fixed(inner_w), Size::Fixed(title_h)),
                 )
@@ -255,12 +256,12 @@ pub(super) fn confirm_overlay(
                 .radius(RADIUS_MD)
                 .fill(t().surface)
                 .border(border, 1.0)
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Input))
                 .child(
                     El::text(text, FS_BODY, color)
-                        .size(Size::Fixed(inner_w - 24.0), Size::Fixed(18.0)),
+                        .size(Size::Fixed(inner_w - 24.0), Size::Fixed(LINE_H_BODY)),
                 ),
         );
         used_h += 12.0 + 36.0;

@@ -1,6 +1,7 @@
 //! The voice dictation pane.
 
 use super::*;
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn dictation_engine_id(engine: DictationEngine) -> &'static str {
     match engine {
@@ -134,10 +135,10 @@ pub(super) fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> V
                         "chat_agents.voice.progress",
                         &[("percent", Arg::Usize(usize::from(percent)))],
                     ),
-                    FS_LABEL,
+                    FS_SMALL,
                     crate::view::theme::muted(),
                 )
-                .size(Size::Fixed(48.0), Size::Fixed(20.0)),
+                .size(Size::Fixed(48.0), Size::Fixed(LINE_H_SMALL)),
             );
             controls.push(action_button(
                 state,
@@ -150,10 +151,10 @@ pub(super) fn voice_model_rows(state: &State, cols: SettingsCols, kp: &str) -> V
             controls.push(
                 El::text(
                     tr("settings_a.voice.in_use"),
-                    FS_LABEL,
+                    FS_SMALL,
                     crate::view::theme::green(),
                 )
-                .size(Size::Fixed(64.0), Size::Fixed(20.0)),
+                .size(Size::Fixed(64.0), Size::Fixed(LINE_H_SMALL)),
             );
             controls.push(remove_model_button(state, kp, index));
         } else if is_downloaded {

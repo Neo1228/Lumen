@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::SPACE_MD;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// The typed reply or comment box: hint line, text, send and cancel. `DRAFT_H` high.
 pub(super) fn draft_box(state: &State, width: f32, key: &str, hint: &str) -> El {
@@ -36,7 +37,7 @@ pub(super) fn draft_box(state: &State, width: f32, key: &str, hint: &str) -> El 
                 .align(Align::Center)
                 .child(
                     El::text(shown, FS_SMALL, color)
-                        .size(Size::Fixed(width - 160.0), Size::Fixed(16.0)),
+                        .size(Size::Fixed(width - 160.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         )
         .child(small_button(

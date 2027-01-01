@@ -1,7 +1,8 @@
 //! The Files tab toolbar and per-file headers.
 
 use super::*;
-use crate::view::theme::{SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn status_kind(status: &str) -> ScmKind {
     match status {
@@ -115,12 +116,12 @@ pub(super) fn file_header(
             .gap(SPACE_XS);
         if file.additions > 0 {
             counts = counts.child(
-                El::text(plus, FS_SMALL, green()).size(Size::Fixed(plus_w), Size::Fixed(16.0)),
+                El::text(plus, FS_SMALL, green()).size(Size::Fixed(plus_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if file.deletions > 0 {
             counts = counts.child(
-                El::text(minus, FS_SMALL, red_text()).size(Size::Fixed(minus_w), Size::Fixed(16.0)),
+                El::text(minus, FS_SMALL, red_text()).size(Size::Fixed(minus_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         right = right.child(counts);
@@ -152,16 +153,16 @@ pub(super) fn file_header(
                             } else {
                                 Color::TRANSPARENT
                             })
-                            .radius(RADIUS_CHIP)
+                            .radius(RADIUS_XS)
                             .center()
                             .child(if viewed {
-                                El::icon(icons::svg(AppIcon::Check), ICON_XS, t().on_accent)
+                                El::icon(icons::svg(AppIcon::Check), ICON_SM, t().on_accent)
                             } else {
                                 row().size(Size::Fixed(10.0), Size::Fixed(10.0))
                             }),
                     )
                     .then_if(wide, |el| {
-                        el.child(fixed_label(&viewed_label, FS_SMALL, muted(), 16.0))
+                        el.child(fixed_label(&viewed_label, FS_SMALL, muted(), LINE_H_SMALL))
                     }),
                 move |s: &mut State| s.pr_toggle_viewed(index),
             ),
@@ -173,7 +174,7 @@ pub(super) fn file_header(
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H))
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(
                     crate::view::widgets::press::Pressable::new(
@@ -240,7 +241,7 @@ fn path_row(name: &str, dir_prefix: &str, dir_w: f32, toggle_w: f32) -> El {
             .align(Align::Center)
             .child(
                 El::text(shown_name, FS_SMALL, fg_text())
-                    .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(name_shown_w), Size::Fixed(LINE_H_SMALL)),
             )
     } else {
         row()
@@ -251,11 +252,11 @@ fn path_row(name: &str, dir_prefix: &str, dir_w: f32, toggle_w: f32) -> El {
             .align(Align::Center)
             .child(
                 El::text(shown_dir, FS_SMALL, muted())
-                    .size(Size::Fixed(dir_shown_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(dir_shown_w), Size::Fixed(LINE_H_SMALL)),
             )
             .child(
                 El::text(shown_name, FS_SMALL, fg_text())
-                    .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
+                    .size(Size::Fixed(name_shown_w), Size::Fixed(LINE_H_SMALL)),
             )
     }
 }
@@ -357,7 +358,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
     };
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H - 1.0))
-        .padding(edges(SPACE_4XL, 0.0, SPACE_4XL, 0.0))
+        .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center);
     if files.tree_collapsed || width < 620.0 {
@@ -387,13 +388,13 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
             row()
                 .size(Size::Fixed(bar_w), Size::Fixed(4.0))
                 .fill(over(t().wash, canvas()))
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .clip_rounded()
                 .child(
                     row()
                         .size(Size::Fixed(fill_w), Size::Fixed(4.0))
                         .fill(green())
-                        .radius(RADIUS_XXS),
+                        .radius(RADIUS_XS),
                 ),
         );
     }
@@ -406,7 +407,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         .max(40.0);
     let label_shown = fit_text(&label, FS_SMALL, label_budget, false);
     bar = bar
-        .child(fixed_label(&label_shown, FS_SMALL, muted(), 16.0))
+        .child(fixed_label(&label_shown, FS_SMALL, muted(), LINE_H_SMALL))
         .child(spacer());
     // Unified / Split toggle group.
     let layout = files.layout;
@@ -468,7 +469,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
                             .medium()
                             .size(
                                 Size::Fixed(text_width(text, FS_SMALL, true) + 1.0),
-                                Size::Fixed(16.0),
+                                Size::Fixed(LINE_H_SMALL),
                             ),
                         ),
                     move |s: &mut State| s.pr_set_file_layout(value),

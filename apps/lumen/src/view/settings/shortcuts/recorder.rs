@@ -4,14 +4,15 @@ use super::*;
 use crate::view::theme::SPACE_XS;
 use crate::view::theme::{FS_SMALL, ICON_SM};
 use crate::view::widgets::chip::{Chip, ChipTone};
+use crate::view::theme::{LINE_H_SMALL, SPACE_SM};
 
 pub(super) const CAP_H: f32 = 20.0;
 
 pub(super) const RECORDER_H: f32 = 28.0;
 
-pub(super) const CONTROL_GAP: f32 = 6.0;
+pub(super) const CONTROL_GAP: f32 = SPACE_SM;
 
-pub(super) const HINT_LINE_H: f32 = 16.0;
+pub(super) const HINT_LINE_H: f32 = LINE_H_SMALL;
 
 // ---- row ---------------------------------------------------------------------------------
 
@@ -58,7 +59,7 @@ pub(super) fn recorder(
         .radius(RADIUS_MD)
         .child(El::text(label.clone(), FS_SMALL, fg_text()).size(
             Size::Fixed(text_width_px(&label, FS_SMALL, false) + 1.0),
-            Size::Fixed(16.0),
+            Size::Fixed(LINE_H_SMALL),
         ));
     }
     let parts = &shortcut.parts[slot];

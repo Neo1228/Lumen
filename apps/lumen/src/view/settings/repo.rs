@@ -2,7 +2,7 @@
 //! mute and checkpoint settings.
 
 use crate::state::{SettingsField, WorkspaceMcpTrust};
-use crate::theme_tokens::{SPACE_6XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_4XL, SPACE_XS};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
@@ -12,14 +12,13 @@ use crate::view::settings::rows::{
     settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::FS_LABEL;
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_BODY, ICON_LG, ICON_MD, RADIUS_SM, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM,
-};
+use crate::view::theme::FS_SMALL;
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, ICON_LG, ICON_MD, RADIUS_SM, SPACE_2XL, SPACE_MD, SPACE_SM};
 use lumen_i18n::Arg;
 
 mod projects;
 use projects::project_rows;
+use crate::view::theme::{LINE_H_SMALL};
 
 fn budget(cols: SettingsCols) -> f32 {
     (cols.content_w - 32.0).max(120.0)
@@ -37,7 +36,7 @@ fn repository_fact_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     let fit_path = |text: &str| {
         crate::view::inspector::fit_path::fit_middle(
             text,
-            FS_LABEL,
+            FS_SMALL,
             (cols.content_w - 160.0).max(120.0),
             false,
         )
@@ -439,9 +438,9 @@ fn config_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                         "300",
                         if cols.stacked { 80.0 } else { 96.0 },
                     ),
-                    El::text("s", FS_LABEL, crate::view::theme::muted()).size(
-                        Size::Fixed(text_width_px("s", FS_LABEL, false) + 1.0),
-                        Size::Fixed(17.0),
+                    El::text("s", FS_SMALL, crate::view::theme::muted()).size(
+                        Size::Fixed(text_width_px("s", FS_SMALL, false) + 1.0),
+                        Size::Fixed(LINE_H_SMALL),
                     ),
                 ],
             ),
@@ -483,7 +482,7 @@ fn config_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 "settings.repository_settings_file",
                 &crate::view::inspector::fit_path::fit_middle(
                     &repo_file,
-                    FS_LABEL,
+                    FS_SMALL,
                     (cols.content_w - 160.0).max(120.0),
                     false,
                 ),
@@ -626,7 +625,7 @@ fn workspace_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             "worktreeinclude",
             settings_info_row(
                 "settings.worktree_include_file",
-                fit_text(&include, FS_LABEL, budget(cols), false),
+                fit_text(&include, FS_SMALL, budget(cols), false),
             ),
         ),
         anchored(
@@ -635,7 +634,7 @@ fn workspace_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             "checkpoint",
             settings_info_row(
                 "settings.checkpoint",
-                fit_text(&checkpoint, FS_LABEL, budget(cols), false),
+                fit_text(&checkpoint, FS_SMALL, budget(cols), false),
             ),
         ),
         settings_group_marker_desc(

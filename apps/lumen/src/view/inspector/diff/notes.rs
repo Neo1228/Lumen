@@ -1,8 +1,9 @@
 //! Line selection, review note cards and the note draft of the diff rows.
 
 use super::*;
-use crate::view::theme::ICON_XS_PLUS;
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{FS_CAPTION};
 
 impl Ctx<'_> {
     /// Whether `line` lies inside the range of a saved note.
@@ -90,7 +91,7 @@ impl Ctx<'_> {
                 line.to_owned()
             };
             block = block.child(
-                El::mono(shown, 11.0, muted()).size(Size::Fixed(budget), Size::Fixed(QUOTE_LINE_H)),
+                El::mono(shown, FS_CAPTION, muted()).size(Size::Fixed(budget), Size::Fixed(QUOTE_LINE_H)),
             );
         }
         Some(
@@ -125,7 +126,7 @@ impl Ctx<'_> {
             place.push_str(&tr("inspector.diff.note_sent"));
         }
         let first = note.body.lines().next().unwrap_or("");
-        let body = fit_text(first, FS_TINY + 0.5, self.width - 16.0 - 16.0 - 8.0, false);
+        let body = fit_text(first, FS_CAPTION + 0.5, self.width - 16.0 - 16.0 - 8.0, false);
         let del_key = format!("scm.diff.note.{id}|note-delete");
         let extra = self.diff.note_extra.get(index).copied().unwrap_or(0.0);
         let quote = self.quote_block(&note.quote, self.width - 16.0 - 16.0);
@@ -134,8 +135,8 @@ impl Ctx<'_> {
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .align(Align::Center)
                 .child(
-                    El::text(place, FS_MICRO, muted())
-                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+                    El::text(place, FS_CAPTION, muted())
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     glyph_button(
@@ -147,7 +148,7 @@ impl Ctx<'_> {
                         } else {
                             "git.review_note.resolve"
                         }),
-                        ICON_XS_PLUS,
+                        ICON_SM,
                         if note.resolved { green() } else { muted() },
                     )
                     .size(Size::Fixed(24.0), Size::Fixed(24.0))
@@ -159,7 +160,7 @@ impl Ctx<'_> {
                         &format!("scm.diff.note.{id}|note-edit"),
                         glyphs::PENCIL,
                         &tr("inspector.diff.edit_note"),
-                        ICON_XS_PLUS,
+                        ICON_SM,
                         muted(),
                     )
                     .size(Size::Fixed(24.0), Size::Fixed(24.0))
@@ -171,7 +172,7 @@ impl Ctx<'_> {
                         &del_key,
                         glyphs::TRASH,
                         &tr("inspector.diff.delete_note"),
-                        ICON_XS_PLUS,
+                        ICON_SM,
                         muted(),
                     )
                     .size(Size::Fixed(24.0), Size::Fixed(24.0))
@@ -184,7 +185,7 @@ impl Ctx<'_> {
                 .child(row().size(Size::Fixed(1.0), Size::Fixed(4.0)));
         }
         card = card.child(
-            El::text(body, FS_TINY + 0.5, fg_text()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+            El::text(body, FS_CAPTION + 0.5, fg_text()).size(Size::Grow(1.0), Size::Fixed(16.0)),
         );
         row()
             .size(Size::Fixed(self.width), Size::Fixed(NOTE_H + extra))
@@ -215,7 +216,7 @@ impl Ctx<'_> {
         let add_hover = is_hovered(self.state, "scm.note.add") && !empty;
         let cancel_hover = is_hovered(self.state, "scm.note.cancel");
         let mut card = self.card_shell(DRAFT_H - 8.0 + extra).gap(SPACE_XS).child(
-            El::text(place, FS_MICRO, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+            El::text(place, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
         if let Some(quote) = quote {
             card = card.child(quote);
@@ -252,7 +253,7 @@ impl Ctx<'_> {
                                 .radius(RADIUS_MD)
                                 .center()
                                 .child(
-                                    El::text(tr("inspector.diff.cancel"), FS_TINY, muted())
+                                    El::text(tr("inspector.diff.cancel"), FS_CAPTION, muted())
                                         .medium()
                                         .fit_content(),
                                 ),
@@ -277,7 +278,7 @@ impl Ctx<'_> {
                                 .radius(RADIUS_MD)
                                 .center()
                                 .child(
-                                    El::text(add_label, FS_TINY, t().on_accent)
+                                    El::text(add_label, FS_CAPTION, t().on_accent)
                                         .medium()
                                         .fit_content(),
                                 ),

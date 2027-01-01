@@ -3,17 +3,18 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{State, Toast, ToastKind};
 use crate::theme_tokens::{Elevation, fg_u8};
-use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{ALPHA_PRESSED, ALPHA_STRONG, green, muted, red, yellow};
-use crate::view::theme::{FS_BODY, RADIUS_LG, edges, fg_text, over};
+use crate::view::theme::{FS_BODY, RADIUS_MD, edges, fg_text, over};
 use crate::view::theme::{ICON_LG, ICON_SM};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
+use crate::view::theme::{FS_DISPLAY, FS_EMPHASIS};
 
 /// `min(26rem, calc(100vw - 2rem))`.
 const TOAST_W: f32 = 416.0;
@@ -21,18 +22,18 @@ const TOAST_RIGHT: f32 = 16.0;
 /// `1rem` of air above the status bar, or above the window edge while the bar is hidden.
 const TOAST_BOTTOM_AIR: f32 = 16.0;
 /// Card border and padding: 1px and 14px above and below, 1px and 16px at the right.
-const PAD_TOP: f32 = 15.0;
-const PAD_LEFT: f32 = 14.0;
-const PAD_RIGHT: f32 = SPACE_2XL;
-const ROW_GAP: f32 = 14.0;
+const PAD_TOP: f32 = SPACE_XL;
+const PAD_LEFT: f32 = SPACE_LG;
+const PAD_RIGHT: f32 = SPACE_XL;
+const ROW_GAP: f32 = SPACE_LG;
 const TITLE_H: f32 = 18.0;
 const DESC_H: f32 = 19.0;
 const CONTENT_GAP: f32 = SPACE_SM;
-const ACTIONS_GAP: f32 = SPACE_XL;
+const ACTIONS_GAP: f32 = SPACE_LG;
 const ACTION_H: f32 = 32.0;
-const ACTION_RADIUS: f32 = 8.0;
-const ACTION_FONT: f32 = 14.0;
-const CLOSE_SIZE: f32 = 24.0;
+const ACTION_RADIUS: f32 = RADIUS_MD;
+const ACTION_FONT: f32 = FS_EMPHASIS;
+const CLOSE_SIZE: f32 = FS_DISPLAY;
 /// Collapsed-stack step between the front card and each toast tucked behind it.
 const SLIVER_STEP: f32 = 8.0;
 /// Close button inset from the card's top and right border: centred on the title line.
@@ -287,8 +288,8 @@ fn toast_card(
     let mut actions = row()
         .size(Size::Fixed(inner_w), Size::Fixed(ACTION_H))
         .align(Align::Center)
-        .gap(SPACE_LG)
-        .padding(edges(SPACE_2XL + ROW_GAP, 0.0, 0.0, 0.0));
+        .gap(SPACE_MD)
+        .padding(edges(SPACE_XL + ROW_GAP, 0.0, 0.0, 0.0));
     let undo = toast.kind == ToastKind::Deleted;
     let open_label = tr(if undo {
         "session.undo.action"
@@ -404,7 +405,7 @@ fn toast_card(
         .size(Size::Fixed(card_w), Size::Fixed(card_h))
         .fill(notice_surface())
         .border(notice_border(), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .padding(edges(PAD_LEFT, PAD_TOP, PAD_RIGHT, PAD_TOP))
         .gap(ACTIONS_GAP);
     // Cards tucked behind the front card only paint a border sliver: their copy and buttons stay

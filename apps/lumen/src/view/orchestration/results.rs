@@ -10,15 +10,14 @@ use crate::state::{
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::text_width_px;
-use crate::view::theme::{
-    FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, SPACE_XL, edges, fg_text, muted, over, red, yellow,
-};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, edges, fg_text, muted, over, red, yellow};
 use crate::view::widgets::{fixed_label, paragraph, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Paths named on one line.
 const NAMED: usize = 5;
-const LINE_H: f32 = 18.0;
+const LINE_H: f32 = LINE_H_SMALL;
 const BUTTON_ROW_H: f32 = 28.0;
 
 fn listed(paths: &[String]) -> String {
@@ -131,14 +130,14 @@ pub(super) fn card(
     width: f32,
     border: Color,
 ) -> (El, f32) {
-    let height = height + 2.0 * SPACE_LG;
+    let height = height + 2.0 * SPACE_MD;
     let card = col()
         .key(key)
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .fill(t().surface_raised)
         .border(over(border, t().surface_raised), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .children(rows);
     (card, height)
 }
@@ -178,7 +177,7 @@ pub(super) fn button_row(inner: f32, buttons: Vec<El>) -> El {
 /// The files and doubts of one task's result, below its card, with its diff. `None` without
 /// a result worth a line.
 pub(super) fn result_card(state: &State, run: &Run, task: &Task, width: f32) -> Option<(El, f32)> {
-    let inner = width - 2.0 * SPACE_XL;
+    let inner = width - 2.0 * SPACE_LG;
     let lines = result_lines(task, orchestration_holds(run, task));
     let range = task_range(task);
     if lines.is_empty() && range.is_none() {
@@ -197,7 +196,7 @@ pub(super) fn result_card(state: &State, run: &Run, task: &Task, width: f32) -> 
 
 /// A passed task whose result keeps others waiting, with the one way to let them start.
 pub(super) fn held_card(state: &State, run: &Run, task: &Task, width: f32) -> (El, f32) {
-    let inner = width - 2.0 * SPACE_XL;
+    let inner = width - 2.0 * SPACE_LG;
     let waiting = run
         .tasks
         .iter()
@@ -270,7 +269,7 @@ fn action_card(
     width: f32,
     press: impl Fn(&mut State) + 'static,
 ) -> (El, f32) {
-    let inner = width - 2.0 * SPACE_XL;
+    let inner = width - 2.0 * SPACE_LG;
     let button_w = button_width(label, 72.0, inner);
     let button = decision_button(state, button_key, label, false, button_w, press);
     if let [(text, color)] = lines
@@ -351,7 +350,7 @@ pub(super) fn apply_card(state: &State, width: f32) -> Option<(El, f32)> {
         None => {}
     }
     if blocked && !applied {
-        let (rows, height) = wrapped(&lines, width - 2.0 * SPACE_XL);
+        let (rows, height) = wrapped(&lines, width - 2.0 * SPACE_LG);
         let key = "orchestration.apply".to_owned();
         return Some(card(key, rows, height, width, t().border));
     }
@@ -362,7 +361,7 @@ pub(super) fn apply_card(state: &State, width: f32) -> Option<(El, f32)> {
     } else {
         "orchestration.apply.apply"
     });
-    let inner = width - 2.0 * SPACE_XL;
+    let inner = width - 2.0 * SPACE_LG;
     let (mut rows, mut height) = wrapped(&lines, inner);
     let mut buttons = vec![spacer()];
     if let Some(range) = state.orchestration_preview_range() {

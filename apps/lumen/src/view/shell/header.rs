@@ -14,10 +14,7 @@ use crate::view::shell::metrics::{
 use crate::view::shell::session_tabs::session_tabs;
 use crate::view::shell::status::{session_usage_text, status_shows_session};
 use crate::view::text::text_width_px;
-use crate::view::theme::{
-    ALPHA_HOVER, FS_SMALL, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, edges, fg_text, header_surface,
-    muted,
-};
+use crate::view::theme::{ALPHA_HOVER, FS_SMALL, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, edges, fg_text, header_surface, muted};
 use crate::view::widgets::{fixed_label, is_hovered};
 use lumen_i18n::Arg;
 

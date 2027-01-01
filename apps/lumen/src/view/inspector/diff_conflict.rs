@@ -18,11 +18,8 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width};
-use crate::view::theme::{FS_3XS, ICON_SM, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
-use crate::view::theme::{
-    FS_MICRO, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, divider_strong,
-    edges, fg_text, inspector_surface, muted, over,
-};
+use crate::view::theme::{FS_CAPTION, ICON_SM, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, divider_strong, edges, fg_text, inspector_surface, muted, over};
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };
@@ -51,7 +48,7 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         .rsplit_once('/')
         .map_or(("", view.path.as_str()), |(d, n)| (d, n));
     let chip = tr("inspector.conflict.chip");
-    let chip_w = text_width(&chip, FS_MICRO, false) + CHIP_PAD_X_PX;
+    let chip_w = text_width(&chip, FS_CAPTION, false) + CHIP_PAD_X_PX;
     let name_budget = (width - 8.0 - 24.0 - 6.0 - chip_w - 12.0 - 8.0).max(40.0);
     let shown = fit_text(name, TITLE_FS_PX, name_budget, true);
     let name_w = text_width(&shown, TITLE_FS_PX, true) + 1.0;
@@ -61,8 +58,8 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H_PX));
     let dir_budget = name_budget - name_w - HEADER_GAP_PX;
     if !dir.is_empty() && dir_budget > 30.0 {
-        let prefix = super::fit_path_tail(&format!("{dir}/"), FS_TINY, dir_budget);
-        title = title.child(fixed_label(&prefix, FS_TINY, muted(), SUBTITLE_LINE_H_PX));
+        let prefix = super::fit_path_tail(&format!("{dir}/"), FS_CAPTION, dir_budget);
+        title = title.child(fixed_label(&prefix, FS_CAPTION, muted(), SUBTITLE_LINE_H_PX));
     }
     title = title.child(
         El::text(shown, TITLE_FS_PX, fg_text())
@@ -92,9 +89,9 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
                 .border(t().danger, 1.0)
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::text(chip.clone(), FS_MICRO, t().danger).size(
-                    Size::Fixed(text_width(&chip, FS_MICRO, false) + 1.0),
-                    Size::Fixed(LINE_H_MICRO),
+                .child(El::text(chip.clone(), FS_CAPTION, t().danger).size(
+                    Size::Fixed(text_width(&chip, FS_CAPTION, false) + 1.0),
+                    Size::Fixed(LINE_H_SMALL),
                 )),
         );
     let count = view.blocks.len();
@@ -110,9 +107,9 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         .gap(HEADER_ROW2_GAP_PX)
         .align(Align::Center)
         .child(
-            El::text(counter.clone(), FS_TINY, muted())
+            El::text(counter.clone(), FS_CAPTION, muted())
                 .size(
-                    Size::Fixed(text_width(&counter, FS_TINY, false) + COUNTER_PAD_X_PX),
+                    Size::Fixed(text_width(&counter, FS_CAPTION, false) + COUNTER_PAD_X_PX),
                     Size::Fixed(LINE_H_SMALL),
                 )
                 .padding(edges(SPACE_MD, 0.0, 0.0, 0.0)),
@@ -143,9 +140,9 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
                 )
                 .on_press(|s: &mut State| s.conflict_step(false)),
             )
-            .child(El::text(position.clone(), FS_TINY, muted()).size(
-                Size::Fixed(text_width(&position, FS_TINY, false) + 1.0),
-                Size::Fixed(16.0),
+            .child(El::text(position.clone(), FS_CAPTION, muted()).size(
+                Size::Fixed(text_width(&position, FS_CAPTION, false) + 1.0),
+                Size::Fixed(LINE_H_SMALL),
             ))
             .child(
                 icon_button(
@@ -216,7 +213,7 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
 /// A small bordered action button of the conflict header's second row.
 fn header_action(state: &State, key: &str, label: &str) -> El {
     let hovered = is_hovered(state, key);
-    let w = text_width(label, FS_TINY, true) + 20.0;
+    let w = text_width(label, FS_CAPTION, true) + 20.0;
     crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
         .frame(row())
         .size(Size::Fixed(w), Size::Fixed(24.0))
@@ -229,11 +226,11 @@ fn header_action(state: &State, key: &str, label: &str) -> El {
         .radius(RADIUS_MD)
         .center()
         .child(
-            El::text(label.to_owned(), FS_TINY, fg_text())
+            El::text(label.to_owned(), FS_CAPTION, fg_text())
                 .medium()
                 .size(
-                    Size::Fixed(text_width(label, FS_TINY, false) + 1.0),
-                    Size::Fixed(16.0),
+                    Size::Fixed(text_width(label, FS_CAPTION, false) + 1.0),
+                    Size::Fixed(LINE_H_SMALL),
                 ),
         )
 }
@@ -338,11 +335,11 @@ impl Ctx<'_> {
         let number = format!("{:>5}", line + 1);
         row()
             .size(Size::Fixed(self.width), Size::Fixed(CONFLICT_LINE_H))
-            .padding(edges(SPACE_MD, 0.0, SPACE_XL, 0.0))
+            .padding(edges(SPACE_MD, 0.0, SPACE_LG, 0.0))
             .gap(SPACE_SM)
             .align(Align::Center)
             .key(format!("scm.conflict.line.{index}"))
-            .child(El::mono(number, FS_MICRO, dim()).size(Size::Fixed(gutter_w), Size::Fixed(16.0)))
+            .child(El::mono(number, FS_CAPTION, dim()).size(Size::Fixed(gutter_w), Size::Fixed(LINE_H_SMALL)))
             .child(
                 code_line_el_sized(&shown, self.lang, 12.0, CONFLICT_LINE_H)
                     .size(Size::Fixed(budget), Size::Fixed(CONFLICT_LINE_H)),
@@ -356,9 +353,9 @@ impl Ctx<'_> {
             row()
                 .size(Size::Fixed(content_w), Size::Fixed(16.0))
                 .align(Align::Center)
-                .child(El::text(head.clone(), FS_3XS, color).semibold().size(
+                .child(El::text(head.clone(), FS_CAPTION, color).semibold().size(
                     Size::Fixed(text_width(&head, 10.0, true) + 2.0),
-                    Size::Fixed(LINE_H_MICRO),
+                    Size::Fixed(LINE_H_SMALL),
                 )),
         );
         for line in lines {
@@ -411,12 +408,12 @@ impl Ctx<'_> {
                 ))
                 .child(
                     El::text(
-                        fit_text(&title, FS_MICRO, content_w - 18.0, false),
-                        FS_MICRO,
+                        fit_text(&title, FS_CAPTION, content_w - 18.0, false),
+                        FS_CAPTION,
                         muted(),
                     )
                     .medium()
-                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
         card = card.child(row().size(Size::Fixed(content_w), Size::Fixed(4.0)));
@@ -467,7 +464,7 @@ impl Ctx<'_> {
             let label = label.as_str();
             let key = format!("scm.conflict.{block_index}|{suffix}");
             let hovered = is_hovered(self.state, &key) && !resolving;
-            let w = text_width(label, FS_TINY, true) + 18.0;
+            let w = text_width(label, FS_CAPTION, true) + 18.0;
             let el = crate::view::widgets::press::Pressable::new(key, label)
                 .rest(if hovered {
                     mix_alpha(t().wash, 50.0, t().wash.a)
@@ -481,11 +478,11 @@ impl Ctx<'_> {
                         .radius(RADIUS_SM)
                         .center()
                         .child(
-                            El::text(label, FS_TINY, if resolving { dim() } else { fg_text() })
+                            El::text(label, FS_CAPTION, if resolving { dim() } else { fg_text() })
                                 .medium()
                                 .size(
-                                    Size::Fixed(text_width(label, FS_TINY, false) + 1.0),
-                                    Size::Fixed(16.0),
+                                    Size::Fixed(text_width(label, FS_CAPTION, false) + 1.0),
+                                    Size::Fixed(LINE_H_SMALL),
                                 ),
                         ),
                     move |s: &mut State| s.conflict_accept(block_index, choice),

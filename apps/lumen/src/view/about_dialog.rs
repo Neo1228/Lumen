@@ -4,15 +4,14 @@ use crate::state::{SettingsPane, UpdateStatus};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, SCRIM_ALPHA, SPACE_LG, SPACE_MD, SPACE_SM, fg_body, fg_text, muted,
-};
+use crate::view::theme::{FS_SMALL, SCRIM_ALPHA, SPACE_MD, SPACE_SM, fg_body, fg_text, muted};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, spacer,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL, SPACE_3XL};
 
-const PANEL_PAD: f32 = 24.0;
+const PANEL_PAD: f32 = SPACE_3XL;
 const PANEL_W: f32 = 488.0;
 const PANEL_H: f32 = 298.0;
 
@@ -63,7 +62,7 @@ fn info_row(label: &str, value: &str, width: f32) -> El {
     for text in &lines {
         column = column.child(
             El::text(text.clone(), FS_SMALL, fg_body())
-                .size(Size::Fixed(value_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(value_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     row()
@@ -71,11 +70,11 @@ fn info_row(label: &str, value: &str, width: f32) -> El {
             Size::Grow(1.0),
             Size::Fixed(6.0 + 16.0 * lines.len().max(1) as f32),
         )
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(label.to_owned(), FS_CAPTION, muted())
-                .size(Size::Fixed(96.0), Size::Fixed(16.0)),
+            El::text(label.to_owned(), FS_SMALL, muted())
+                .size(Size::Fixed(96.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(column)
 }
@@ -123,9 +122,9 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                             ("build", Arg::Str(build)),
                         ],
                     ),
-                    FS_CAPTION,
+                    FS_SMALL,
                     muted(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         )
         .child(spacer())

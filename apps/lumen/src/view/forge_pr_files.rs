@@ -4,8 +4,8 @@
 //! viewed checkbox, 28px thread header, 18px comment meta line.
 
 use crate::view::theme::red;
-use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, ICON_XS, SPACE_XL};
-use crate::view::theme::{RADIUS_CHIP, RADIUS_XXS};
+use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, SPACE_LG};
+use crate::view::theme::{RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::collections::BTreeSet;
 
@@ -19,10 +19,7 @@ use crate::view::inspector::fit_path::{fit_middle, text_width};
 use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, canvas, divider, edges, fg_text,
-    green, muted, over, yellow,
-};
+use crate::view::theme::{FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, canvas, divider, edges, fg_text, green, muted, over, yellow};
 use crate::view::widgets::{ElExt, fixed_label, hairline, inline_empty, is_hovered, spacer};
 use lumen_i18n::Arg;
 
@@ -35,11 +32,12 @@ use draft::draft_box;
 use header::{TOOLBAR_H, file_header, files_toolbar, pr_file_icon, status_kind, status_letter};
 pub(super) use threads::{reaction_word, thread_card, threads_section};
 use tree::pr_tree_sidebar;
+use crate::view::theme::{SPACE_MD};
 
 const FILE_HEAD_H: f32 = 36.0;
 const THREAD_HEAD_H: f32 = 28.0;
 const META_H: f32 = 18.0;
-const BLOCK_GAP: f32 = 8.0;
+const BLOCK_GAP: f32 = SPACE_MD;
 const DRAFT_H: f32 = 64.0;
 const ACTION_H: f32 = 28.0;
 
@@ -53,7 +51,7 @@ fn small_button(
 }
 
 fn small_button_w(label: &str) -> f32 {
-    text_width(label, FS_TINY, true).ceil() + 17.0
+    text_width(label, FS_CAPTION, true).ceil() + 17.0
 }
 
 fn small_button_sized(
@@ -68,7 +66,7 @@ fn small_button_sized(
         .variant(ButtonVariant::Outline)
         .height(ACTION_H - 4.0)
         .width(w)
-        .font(FS_TINY)
+        .font(FS_CAPTION)
         .radius(RADIUS_SM);
     Button::new(spec).on_press(on_press).build(state)
 }
@@ -162,7 +160,7 @@ pub(super) fn files_tab(
                     block = block.child(
                         row()
                             .size(Size::Fixed(right_w), Size::Fixed(32.0))
-                            .padding(Edges::xy(SPACE_XL, 0.0))
+                            .padding(Edges::xy(SPACE_LG, 0.0))
                             .align(Align::Center)
                             .child(line(tr("forge.pr.files.no_patch"), FS_SMALL, muted(), 16.0)),
                     );

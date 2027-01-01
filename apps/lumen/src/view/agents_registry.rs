@@ -2,20 +2,17 @@
 //! since it was allowed.
 
 use crate::state::{RegistryRow, RegistryStatus};
-use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::view::agents_catalog::primary_button;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, fit_text_owned, mono_width, text_width_px};
-use crate::view::theme::{
-    FS_LABEL, FS_MD, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, SPACE_3XL, SPACE_LG, SPACE_MD,
-    SPACE_SM, SPACE_XS, divider, edges, fg_body, fg_text, muted, yellow,
-};
+use crate::view::theme::{FS_SMALL, FS_EMPHASIS, FS_CAPTION, RADIUS_MD, SCRIM_ALPHA, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XS, divider, edges, fg_body, fg_text, muted, yellow};
 use crate::view::widgets::fitted_line as line;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, small_button,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const HEADER_H: f32 = 32.0;
 const NOTE_H: f32 = 28.0;
@@ -45,7 +42,7 @@ pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El
         .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 16.0))
         .child(line(
             &tr("agents.registry.hint"),
-            FS_TINY,
+            FS_CAPTION,
             muted(),
             hint_w,
             15.0,
@@ -59,7 +56,7 @@ pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El
         let text = tr_args("agents.registry.failed", &[("why", Arg::Str(why))]);
         let note = row()
             .size(Size::Fixed(content_w), Size::Fixed(NOTE_H))
-            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .align(Align::Center)
             .child(line(&text, FS_SMALL, yellow(), content_w - 24.0, 16.0));
         blocks.push((note, NOTE_H));
@@ -79,11 +76,11 @@ fn command_lines(command: &str, width: f32) -> Vec<String> {
     let mut lines = vec![String::new()];
     for word in command.split_inclusive(' ') {
         let mut fits = lines.last().is_some_and(|line| {
-            line.is_empty() || mono_width(&format!("{line}{}", word.trim_end()), FS_TINY) <= width
+            line.is_empty() || mono_width(&format!("{line}{}", word.trim_end()), FS_CAPTION) <= width
         });
         for ch in word.chars() {
             if let Some(line) = lines.last_mut() {
-                fits = fits && mono_width(&format!("{line}{ch}"), FS_TINY) <= width;
+                fits = fits && mono_width(&format!("{line}{ch}"), FS_CAPTION) <= width;
             }
             if !fits {
                 lines.push(String::new());
@@ -106,7 +103,7 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
             ("license", Arg::Str(&entry.license)),
         ],
     );
-    let name_w = (text_width_px(&entry.name, FS_LABEL, true) + 2.0).min(text_w * 0.6);
+    let name_w = (text_width_px(&entry.name, FS_SMALL, true) + 2.0).min(text_w * 0.6);
     let last = match &entry.status {
         RegistryStatus::Available | RegistryStatus::Added | RegistryStatus::Update => {
             entry.command.clone()
@@ -132,23 +129,23 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
             let mut block = col().size(Size::Fixed(text_w), Size::Fixed(15.0 + extra));
             for text in lines {
                 block = block.child(
-                    El::mono(text, FS_TINY, fg_body()).size(Size::Fixed(text_w), Size::Fixed(15.0)),
+                    El::mono(text, FS_CAPTION, fg_body()).size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                 );
             }
             (block, extra)
         }
-        _ => (line(&last, FS_TINY, yellow(), text_w, 15.0), 0.0),
+        _ => (line(&last, FS_CAPTION, yellow(), text_w, 15.0), 0.0),
     };
     let mut out = row()
         .key(format!("agents.registry.row.{}", entry.id))
         .size(Size::Fixed(content_w), Size::Fixed(ROW_H + extra))
-        .padding(edges(SPACE_LG, SPACE_SM, SPACE_MD, SPACE_SM))
-        .gap(SPACE_LG)
+        .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             col()
                 .size(Size::Fixed(text_w), Size::Fixed(54.0 + extra))
-                .gap(SPACE_2XS_PLUS)
+                .gap(SPACE_XS)
                 .child(
                     row()
                         .size(Size::Fixed(text_w), Size::Fixed(18.0))
@@ -156,22 +153,22 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
                         .align(Align::Center)
                         .child(
                             El::text(
-                                fit_text(&entry.name, FS_LABEL, name_w, false),
-                                FS_LABEL,
+                                fit_text(&entry.name, FS_SMALL, name_w, false),
+                                FS_SMALL,
                                 fg_text(),
                             )
                             .semibold()
-                            .size(Size::Fixed(name_w), Size::Fixed(18.0)),
+                            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
                         )
                         .child(line(
                             &meta,
-                            FS_TINY,
+                            FS_CAPTION,
                             muted(),
                             (text_w - name_w - 8.0).max(20.0),
                             15.0,
                         )),
                 )
-                .child(line(&entry.description, FS_TINY, muted(), text_w, 15.0))
+                .child(line(&entry.description, FS_CAPTION, muted(), text_w, 15.0))
                 .child(last),
         );
     let id = entry.id.clone();
@@ -259,17 +256,17 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
         .size(Size::Fixed(inner_w), Size::Fixed(why_h + 10.0 + facts_h))
         .gap(0.0);
     for text in &why_lines {
-        body = body.child(fixed_label(text, FS_SMALL, fg_body(), 17.0));
+        body = body.child(fixed_label(text, FS_SMALL, fg_body(), LINE_H_SMALL));
     }
     body = body.child(row().size(Size::Fixed(inner_w), Size::Fixed(10.0)));
     for fact in facts {
         body = body.child(
             El::mono(
-                fit_text_owned(fact, FS_TINY, inner_w, false),
-                FS_TINY,
+                fit_text_owned(fact, FS_CAPTION, inner_w, false),
+                FS_CAPTION,
                 muted(),
             )
-            .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
+            .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let allow = tr("agents.changed.allow");
@@ -282,7 +279,7 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .radius(RADIUS_MD)
         .border(divider(), 1.0)
-        .padding(edges(SPACE_3XL, SPACE_3XL, SPACE_3XL, SPACE_3XL))
+        .padding(edges(SPACE_2XL, SPACE_2XL, SPACE_2XL, SPACE_2XL))
         .absolute(
             ((width - panel_w) / 2.0).round().max(8.0),
             ((height - panel_h) / 2.0).round().max(12.0),
@@ -291,9 +288,9 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
             col()
                 .size(Size::Fixed(inner_w), Size::Fixed(panel_h - 40.0))
                 .child(
-                    El::text(fit_text(&title, FS_MD, inner_w, true), FS_MD, fg_text())
+                    El::text(fit_text(&title, FS_EMPHASIS, inner_w, true), FS_EMPHASIS, fg_text())
                         .semibold()
-                        .size(Size::Fixed(inner_w), Size::Fixed(20.0)),
+                        .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_BODY)),
                 )
                 .child(row().size(Size::Fixed(inner_w), Size::Fixed(10.0)))
                 .child(body)

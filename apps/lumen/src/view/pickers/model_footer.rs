@@ -2,15 +2,16 @@
 //! failed, the effort slider and, for an agent with a speed option, the fast switch.
 
 use crate::state::AgentOptionsLine;
-use crate::theme_tokens::{SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_MD, SPACE_LG};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_XXS, edges, fg_text, wash, yellow};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_XS, edges, fg_text, wash, yellow};
 use crate::view::widgets::{fixed_label, hairline, is_hovered, loading_row, switch_control};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
 use lumen_provider::Effort;
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) const FOOTER_H: f32 = 37.0;
 /// Effort slider: 28px hit area, 16px track, 22px thumb.
@@ -57,13 +58,13 @@ fn options_line(line: &AgentOptionsLine, w: f32, h: f32) -> El {
         }
         AgentOptionsLine::Failed(agent) => named("ui_polish.agent_models_failed", agent),
     };
-    let text = fit_text(&line, FS_SMALL, w - 2.0 * SPACE_XL, false);
+    let text = fit_text(&line, FS_SMALL, w - 2.0 * SPACE_LG, false);
     row()
         .key("agent.options.failed")
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
-        .child(fixed_label(&text, FS_SMALL, yellow(), 16.0))
+        .child(fixed_label(&text, FS_SMALL, yellow(), LINE_H_SMALL))
 }
 
 /// Label column, then the switch.
@@ -75,7 +76,7 @@ fn fast_footer(state: &State, fast: bool, w: f32, h: f32) -> El {
     row()
         .key("fast.footer")
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
@@ -108,7 +109,7 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     row()
         .key("effort.footer")
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
@@ -170,7 +171,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
         slider = slider.child(
             row()
                 .size(Size::Fixed(4.0), Size::Fixed(4.0))
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(dot)
                 .absolute(
                     spacing * index as f32 + THUMB / 2.0 - 2.0,

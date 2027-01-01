@@ -5,9 +5,10 @@ use crate::state::{OrchestrationTask as Task, OrchestrationTaskState as TaskStat
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_SMALL, RADIUS_LG, SPACE_MD, SPACE_XL, cyan, edges, fg_text, over};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, cyan, edges, fg_text, over};
 use crate::view::widgets::{fixed_label, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Height of a task waiting for a review, with its two answers.
 pub(super) const REVIEW_H: f32 = 40.0;
@@ -46,7 +47,7 @@ pub(super) fn gate_row(line: &str, width: f32) -> El {
             &fit_text(line, FS_SMALL, width - 8.0, false),
             FS_SMALL,
             cyan(),
-            18.0,
+            LINE_H_SMALL,
         ))
 }
 
@@ -62,15 +63,15 @@ pub(super) fn review_card(state: &State, task: &str, line: &str, width: f32) -> 
         .size(Size::Fixed(width), Size::Fixed(REVIEW_H))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), 1.0)
-        .radius(RADIUS_LG)
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label(
             &fit_text(line, FS_SMALL, text_w, false),
             FS_SMALL,
             fg_text(),
-            18.0,
+            LINE_H_SMALL,
         ))
         .child(spacer())
         .child(decision_button(

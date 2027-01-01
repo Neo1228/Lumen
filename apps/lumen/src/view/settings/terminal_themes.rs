@@ -2,9 +2,8 @@
 //! A card previews the scheme's background, foreground text and eight ANSI colours; pressing
 //! one makes it the terminal's colour scheme, and the first card returns to the named palette.
 
-use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::view::theme::ALPHA_ROW_HOVER;
-use crate::view::theme::RADIUS_XXS;
+use crate::view::theme::RADIUS_XS;
 use lumen_framework::{Align, Color, Edges, El, Size, col, row};
 use lumen_terminal::terminal::theme_library::BundledScheme;
 
@@ -13,16 +12,14 @@ use crate::state::State;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::text::fit_text;
-use crate::view::theme::{
-    FS_CAPTION, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider, fg_text, muted,
-    over, t,
-};
+use crate::view::theme::{FS_SMALL, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider, fg_text, muted, over, t};
+use crate::view::theme::{FS_CAPTION, SPACE_LG};
 
 const MIN_CARD_W: f32 = 148.0;
 const SWATCH_H: f32 = 44.0;
 const CARD_H: f32 = 70.0;
-const GAP: f32 = 10.0;
-const PAD_Y: f32 = 12.0;
+const GAP: f32 = SPACE_MD;
+const PAD_Y: f32 = SPACE_LG;
 
 fn rgb(color: (u8, u8, u8)) -> Color {
     Color::rgb(color.0, color.1, color.2)
@@ -33,14 +30,14 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
     let id = scheme.id;
     let background = rgb(scheme.background);
     let mut dots = row()
-        .gap(SPACE_2XS_PLUS)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .size(Size::Grow(1.0), Size::Fixed(8.0));
     for index in [1usize, 2, 3, 4, 5, 6, 7] {
         dots = dots.child(
             col()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(rgb(scheme.normal[index])),
         );
     }
@@ -50,11 +47,11 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
         .padding(Edges::xy(SPACE_MD, SPACE_SM))
         .gap(SPACE_XS)
         .child(
-            El::mono("Aa ~/lumen", 11.0, rgb(scheme.foreground)) // i18n-ignore
+            El::mono("Aa ~/lumen", FS_CAPTION, rgb(scheme.foreground)) // i18n-ignore
                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
         )
         .child(dots);
-    let name = fit_text(scheme.label, FS_CAPTION, card_w - 16.0, false);
+    let name = fit_text(scheme.label, FS_SMALL, card_w - 16.0, false);
     crate::view::widgets::press::Pressable::new(
         format!("{key_prefix}terminal.scheme.{id}"),
         tr_args(
@@ -82,7 +79,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
             .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(
-                El::text(name, FS_CAPTION, if selected { fg_text() } else { muted() })
+                El::text(name, FS_SMALL, if selected { fg_text() } else { muted() })
                     .fit_content(),
             ),
     )
@@ -112,7 +109,7 @@ fn palette_card(selected: bool, key_prefix: &str, card_w: f32) -> El {
     .child(
         El::text(
             tr("settings.terminal.scheme_default"),
-            FS_CAPTION,
+            FS_SMALL,
             if selected { fg_text() } else { muted() },
         )
         .fit_content(),
@@ -158,7 +155,7 @@ pub(super) fn terminal_theme_library_row(state: &State, cols: SettingsCols, kp: 
             Size::Fixed(PAD_Y * 2.0 + label_h + 10.0 + grid_h),
         )
         .padding(Edges::xy(0.0, PAD_Y))
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .child(label)
         .child(grid)
 }

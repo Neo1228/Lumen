@@ -3,15 +3,16 @@
 
 use super::*;
 use crate::state::{LinkTab, WorkspaceLink};
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
 use crate::view::shell::dialogs_new::wash;
 use crate::view::theme::control_border;
-use crate::view::theme::{FS_LG, FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG};
-use crate::view::theme::{RADIUS_MD, SPACE_XL_PLUS};
+use crate::view::theme::{FS_EMPHASIS, ICON_LG, ICON_MD, ICON_SM, RADIUS_MD};
+
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::is_hovered;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
 const SMILE: &str = include_str!("../../../../../assets/icons/smile.svg");
@@ -160,8 +161,8 @@ fn name_field(state: &State, confirm: &ConfirmState, inner_w: f32) -> El {
     let open = confirm.details.as_ref().is_some_and(|d| d.emoji_open);
     let text_w = inner_w - 12.0 - 36.0;
     let body = if value.is_empty() && !focused {
-        El::text(tr("overlay.details.name_placeholder"), FS_MD, dim())
-            .size(Size::Fixed(text_w), Size::Fixed(19.0))
+        El::text(tr("overlay.details.name_placeholder"), FS_EMPHASIS, dim())
+            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY))
     } else {
         caret_text(
             &value,
@@ -181,7 +182,7 @@ fn name_field(state: &State, confirm: &ConfirmState, inner_w: f32) -> El {
         .radius(RADIUS_MD)
         .fill(wash())
         .border(box_border(focused), 1.0)
-        .padding(edges(SPACE_XL, 0.0, SPACE_XS, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_XS, 0.0))
         .gap(0.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Input))
@@ -312,8 +313,8 @@ fn search_field(
         .radius(RADIUS_MD)
         .fill(wash())
         .border(box_border(focused), 1.0)
-        .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_XL_PLUS, 0.0))
-        .gap(SPACE_LG)
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Link))
         .child(El::icon(SEARCH, ICON_LG, muted()))
@@ -371,7 +372,7 @@ fn link_row(
         .child(
             El::text(label.clone(), FS_SMALL, fg_text())
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
         );
     if !provider.is_empty() {
         let room = (inner_w - 14.0 - label_w - 24.0 - 16.0).max(8.0);
@@ -383,7 +384,7 @@ fn link_row(
             )
             .size(
                 Size::Fixed(room.min(text_width_px(&provider, FS_SMALL, false) + 2.0)),
-                Size::Fixed(16.0),
+                Size::Fixed(LINE_H_SMALL),
             ),
         );
     }
@@ -437,7 +438,7 @@ fn linked_groups(
             .to_uppercase(),
             members.len()
         );
-        out = out.child(fixed_label_semibold(&title, FS_TINY, muted(), 16.0));
+        out = out.child(fixed_label_semibold(&title, FS_CAPTION, muted(), 16.0));
         total += 16.0;
         for (at, (index, link)) in members.iter().enumerate() {
             out = out.child(link_row(state, *index, link, inner_w, at == 0, focus));
@@ -464,7 +465,7 @@ fn empty_hint(inner_w: f32) -> El {
                 FS_SMALL,
                 muted(),
             )
-            .size(Size::Fixed(inner_w - 24.0), Size::Fixed(16.0)),
+            .size(Size::Fixed(inner_w - 24.0), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -481,7 +482,7 @@ fn query_result(
                 &fit_text(message, FS_SMALL, inner_w, false),
                 FS_SMALL,
                 red(),
-                16.0,
+                LINE_H_SMALL,
             ),
             16.0,
         ),
@@ -496,7 +497,7 @@ fn query_result(
                     .size(Size::Fixed(inner_w), Size::Fixed(32.0))
                     .radius(RADIUS_MD)
                     .fill(fg_u8(ALPHA_HOVER))
-                    .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+                    .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .on_press(|s: &mut State| s.confirm_link_add())
@@ -508,7 +509,7 @@ fn query_result(
                             FS_BODY,
                             fg_text(),
                         )
-                        .size(Size::Fixed(inner_w - 44.0), Size::Fixed(18.0)),
+                        .size(Size::Fixed(inner_w - 44.0), Size::Fixed(LINE_H_BODY)),
                     );
             (row_el, 32.0)
         }
@@ -517,7 +518,7 @@ fn query_result(
                 &fit_text(&message, FS_SMALL, inner_w, false),
                 FS_SMALL,
                 muted(),
-                16.0,
+                LINE_H_SMALL,
             ),
             16.0,
         ),
@@ -579,7 +580,7 @@ fn notes_field(
         .radius(RADIUS_MD)
         .fill(wash())
         .border(box_border(focused), 1.0)
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Notes))
         .child(body);
     if focused {
@@ -626,7 +627,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
                             .radius(RADIUS_MD)
                             .center()
                             .child(
-                                El::text((*glyph).to_owned(), FS_LG, fg_text())
+                                El::text((*glyph).to_owned(), FS_EMPHASIS, fg_text())
                                     .size(Size::Fixed(20.0), Size::Fixed(22.0)),
                             ),
                         move |s: &mut State| s.confirm_insert_emoji(&glyph_owned),
@@ -654,7 +655,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
                     row()
                         .checked(selected)
                         .size(Size::Fixed(20.0), Size::Fixed(20.0))
-                        .radius(RADIUS_LG)
+                        .radius(RADIUS_MD)
                         .center()
                         .border(
                             if selected {
@@ -694,7 +695,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
             &tr("overlay.details.emoji"),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)))
         .child(grid)
@@ -703,7 +704,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
             &tr("overlay.details.color"),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(6.0)))
         .child(swatches)
@@ -729,14 +730,14 @@ pub(super) fn workspace_details_overlay(
             .child(title_line(&confirm.title, inner_w - 28.0).absolute(0.0, -2.5)),
         19.0,
     );
-    flow.gap(SPACE_XL);
+    flow.gap(SPACE_LG);
     let (desc_el, desc_h) = wrapped_lines(&confirm.body, 14.0, muted(), inner_w, 20.0);
     flow.add(desc_el, desc_h);
     // Every later row sits at its offset from the first desc line; a longer description pushes it.
     let shift = desc_h - 20.0;
     flow.at(92.75 + shift);
     flow.add(
-        fixed_label_medium(&tr("overlay.details.display_name"), FS_TINY, muted(), 16.0),
+        fixed_label_medium(&tr("overlay.details.display_name"), FS_CAPTION, muted(), LINE_H_SMALL),
         16.0,
     );
     flow.at(112.0 + shift);
@@ -747,7 +748,7 @@ pub(super) fn workspace_details_overlay(
             &fit_text(&tr("overlay.details.name_helper"), FS_SMALL, inner_w, false),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ),
         16.0,
     );
@@ -764,12 +765,12 @@ pub(super) fn workspace_details_overlay(
             .align(Align::Center)
             .child(fixed_label_medium(
                 &tr("overlay.details.links.title"),
-                14.0,
+                FS_EMPHASIS,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
             ))
             .child(spacer())
-            .child(fixed_label(&count, FS_SMALL, muted(), 16.0)),
+            .child(fixed_label(&count, FS_SMALL, muted(), LINE_H_SMALL)),
         20.0,
     );
     flow.at(212.75 + shift);
@@ -778,7 +779,7 @@ pub(super) fn workspace_details_overlay(
             &tr("overlay.details.links.add_reference"),
             FS_SMALL,
             fg_text(),
-            16.0,
+            LINE_H_SMALL,
         ),
         16.0,
     );
@@ -804,7 +805,7 @@ pub(super) fn workspace_details_overlay(
         flow.add(result, h);
         dynamic = h;
         if !details.links.is_empty() {
-            flow.gap(SPACE_XL);
+            flow.gap(SPACE_LG);
             let (groups, h) = linked_groups(state, &details.links, inner_w, confirm.focus);
             flow.add(groups, h);
             dynamic += 12.0 + h;
@@ -816,7 +817,7 @@ pub(super) fn workspace_details_overlay(
     flow.at(notes_top - 4.0);
     let notes_open = !details.notes.is_empty() || confirm.focus == ConfirmFocus::Notes;
     let note_head = if notes_open {
-        fixed_label_medium(&tr("overlay.details.notes"), 14.0, fg_text(), 20.0)
+        fixed_label_medium(&tr("overlay.details.notes"), FS_EMPHASIS, fg_text(), LINE_H_BODY)
     } else {
         add_notes_button(state)
     };
@@ -830,7 +831,7 @@ pub(super) fn workspace_details_overlay(
                 &tr("overlay.details.notes_optional"),
                 FS_SMALL,
                 muted(),
-                16.0,
+                LINE_H_SMALL,
             )),
         24.0,
     );
@@ -850,13 +851,13 @@ pub(super) fn workspace_details_overlay(
                         "a11y_i18n.josa.notes_help",
                         &[("shortcut", Arg::Str(shortcut))],
                     ),
-                    FS_TINY,
+                    FS_CAPTION,
                     inner_w,
                     false,
                 ),
-                FS_TINY,
+                FS_CAPTION,
                 muted(),
-                16.0,
+                LINE_H_SMALL,
             ),
             16.0,
         );
@@ -885,7 +886,7 @@ pub(super) fn workspace_details_overlay(
                         &tr("overlay.details.footer"),
                         FS_SMALL,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     )),
             )
             .child(dialog_button_sized(

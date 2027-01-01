@@ -10,11 +10,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, format_tokens, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, ICON_3XL, RADIUS_CHIP};
-use crate::view::theme::{
-    FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM,
-    STATUS_H, TOPBAR_H, dim, edges, fg_text, header_surface, muted, over, red,
-};
+use crate::view::theme::{ALPHA_HALF, ALPHA_TINT, ICON_XL, RADIUS_XS};
+use crate::view::theme::{FS_CAPTION, FS_BODY, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, STATUS_H, TOPBAR_H, dim, edges, fg_text, header_surface, muted, over, red};
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec,
@@ -40,6 +37,7 @@ use ssh::ssh_panel;
 pub(in crate::view) use status::quick_commands_button;
 use status::{caffeinate_panel, status_popover, status_text_row};
 use usage::usage_panel;
+use crate::view::theme::{SPACE_MD};
 
 /// The open popover (quick menu or ports panel), if one is.
 pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -60,7 +58,7 @@ pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f3
 }
 
 const ROW_H: f32 = 30.0;
-const PAD: f32 = 7.0;
+const PAD: f32 = SPACE_MD;
 
 /// The height to hand [`fit_panel`] so that a popover ends 8px below the title bar and 8px
 /// above the status bar.

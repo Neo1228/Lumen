@@ -10,15 +10,14 @@ use crate::view::settings::metrics::{
 };
 use crate::view::settings::select::{self, FS_TITLE};
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{
-    ALPHA_SOFT, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text, muted,
-};
+use crate::view::theme::{ALPHA_SOFT, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text, muted};
 use crate::view::theme::{HAIRLINE, ICON_LG};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group_height, segment_group_locked,
     segment_group_natural_width, switch_control, switch_control_disabled,
 };
 use std::cell::Cell;
+use crate::view::theme::{SPACE_XL};
 
 thread_local! {
     static CONTENT_W: Cell<f32> = const { Cell::new(560.0) };
@@ -161,7 +160,7 @@ pub(in crate::view) fn label_block(
 /// control under the label.
 const MIN_LABEL_W_PX: f32 = 128.0;
 /// Gap between the label column and the control.
-const LABEL_CONTROL_GAP_PX: f32 = 16.0;
+const LABEL_CONTROL_GAP_PX: f32 = SPACE_XL;
 
 /// The shared row frame: a wrapping label (title over its description) at the left and a control
 /// of its own natural size at the right. The label takes the width the control leaves; when
@@ -239,7 +238,7 @@ pub(in crate::view) fn list_entry_row(
             .size(Size::Grow(1.0), Size::Fixed(row_h))
             .align(Align::Center)
             .gap(SPACE_SM)
-            .padding(Edges::xy(SPACE_3XL, 0.0))
+            .padding(Edges::xy(SPACE_2XL, 0.0))
             .child(text(side))
             .children(trailing);
     }
@@ -247,7 +246,7 @@ pub(in crate::view) fn list_entry_row(
         .size(Size::Grow(1.0), Size::Fixed(text_h + 6.0 + 28.0 + 16.0))
         .justify(Justify::Center)
         .gap(SPACE_SM)
-        .padding(Edges::xy(SPACE_3XL, 0.0))
+        .padding(Edges::xy(SPACE_2XL, 0.0))
         .child(text(inner))
         .child(
             row()

@@ -5,16 +5,14 @@ use super::{button_width, pill, state_color, state_label};
 use crate::state::{
     OrchestrationSpend, OrchestrationTask as Task, localized_error, orchestration_out_of_budget,
 };
-use crate::theme_tokens::{SPACE_2XS_PLUS, SPACE_XL_PLUS};
+use crate::theme_tokens::{SPACE_XS, SPACE_LG};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, SPACE_LG, SPACE_MD, dim, edges, fg_text, green, muted,
-    over, red,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, dim, edges, fg_text, green, muted, over, red};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El, f32) {
     let state_text = state_label(task.state);
@@ -60,7 +58,7 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
         .or_else(|| task.gate_output.clone())
         .unwrap_or_default();
     let detail = detail.split_whitespace().collect::<Vec<_>>().join(" ");
-    let detail_text = fit_text(&detail, FS_TINY, inner_w, false);
+    let detail_text = fit_text(&detail, FS_CAPTION, inner_w, false);
     let title = fit_text(&task.title, FS_BODY, inner_w, false);
     let meta_text = fit_text(&meta, FS_SMALL, inner_w, false);
     let gates = if task.gates.is_empty() {
@@ -81,16 +79,16 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
             Size::Fixed(width),
             Size::Fixed(if detail.is_empty() { 66.0 } else { 84.0 }),
         )
-        .padding(edges(SPACE_XL_PLUS, SPACE_LG, SPACE_XL_PLUS, SPACE_LG))
-        .gap(SPACE_2XS_PLUS)
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
+        .gap(SPACE_XS)
         .fill(t().surface_raised)
         .border(over(state_color(task.state), t().border), 1.0)
-        .radius(RADIUS_LG);
+        .radius(RADIUS_MD);
     let id_w = (text_width_px(&task.id, FS_BODY, true) + 4.0).min(inner_w * 0.35);
     let gates_w = if gates.is_empty() {
         0.0
     } else {
-        (text_width_px(&gates, FS_TINY, false) + 12.0).min(inner_w * 0.3)
+        (text_width_px(&gates, FS_CAPTION, false) + 12.0).min(inner_w * 0.3)
     };
     let taken = id_w + gates_w;
     let title_w = (inner_w - taken - if gates.is_empty() { 8.0 } else { 16.0 }).max(40.0);
@@ -105,15 +103,15 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
             &fit_text(&title, FS_BODY, title_w, false),
             FS_BODY,
             fg_text(),
-            20.0,
+            LINE_H_BODY,
         ),
     ];
     if !gates.is_empty() {
         header_children.push(fixed_label(
-            &fit_text(&gates, FS_TINY, gates_w, false),
-            FS_TINY,
+            &fit_text(&gates, FS_CAPTION, gates_w, false),
+            FS_CAPTION,
             dim(),
-            18.0,
+            LINE_H_SMALL,
         ));
     }
     col = col.child(
@@ -125,9 +123,9 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
             .child(spacer())
             .child(pill(&state_text, state_color(task.state), pill_w)),
     );
-    col = col.child(fixed_label(&meta_text, FS_SMALL, muted(), 18.0));
+    col = col.child(fixed_label(&meta_text, FS_SMALL, muted(), LINE_H_SMALL));
     if !detail.is_empty() {
-        col = col.child(fixed_label(&detail_text, FS_TINY, muted(), 16.0));
+        col = col.child(fixed_label(&detail_text, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     (col, if detail.is_empty() { 66.0 } else { 84.0 })
 }
@@ -148,7 +146,7 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
                 &fit_text(text, FS_SMALL, inner, false),
                 FS_SMALL,
                 color,
-                18.0,
+                LINE_H_SMALL,
             ))
     };
     let title = tr_args("chat_agents.spec.title", &[("task", Arg::Str(&task.id))]);
@@ -192,7 +190,7 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
             criterion.check.join(" ")
         };
         let pill_w = button_width(&verdict, 64.0, inner * 0.25);
-        let how_w = (text_width_px(&how, FS_TINY, false) + 8.0).min(inner * 0.35);
+        let how_w = (text_width_px(&how, FS_CAPTION, false) + 8.0).min(inner * 0.35);
         let text_w = (inner - pill_w - how_w - 16.0).max(60.0);
         let text = format!("{number}. {}", criterion.text);
         rows.push(
@@ -204,14 +202,14 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
                     &fit_text(&text, FS_SMALL, text_w, false),
                     FS_SMALL,
                     fg_text(),
-                    18.0,
+                    LINE_H_SMALL,
                 ))
                 .child(spacer())
                 .child(fixed_label(
-                    &fit_text(&how, FS_TINY, how_w, false),
-                    FS_TINY,
+                    &fit_text(&how, FS_CAPTION, how_w, false),
+                    FS_CAPTION,
                     muted(),
-                    16.0,
+                    LINE_H_SMALL,
                 ))
                 .child(pill(&verdict, color, pill_w)),
         );
@@ -221,10 +219,10 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
     let card = col()
         .key(format!("orchestration.spec.{}", task.id))
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_XL_PLUS, SPACE_LG, SPACE_XL_PLUS, SPACE_LG))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .fill(t().surface_raised)
         .border(over(t().border, t().surface_raised), 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .children(rows);
     Some((card, height))
 }

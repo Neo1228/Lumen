@@ -3,7 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::SymbolRow;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_2XS_PLUS, SPACE_XS_PLUS};
+use crate::theme_tokens::{SPACE_XS};
 use crate::view::field::{FieldLook, query_line};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer::split_code_body;
@@ -12,14 +12,8 @@ use crate::view::prelude::*;
 use crate::view::text::{shorten, text_width_px};
 use crate::view::theme::ALPHA_HOVER;
 use crate::view::theme::ICON_MD;
-use crate::view::theme::{
-    ALPHA_FADED, ALPHA_PRESSED, ALPHA_SUBDUED, ALPHA_TINT, ALPHA_TRACK, RADIUS_CHIP, SPACE_MD,
-    SPACE_SM, SPACE_XL, SPACE_XS,
-};
-use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_XS, accent, divider, fg_text, muted,
-    sidebar_surface,
-};
+use crate::view::theme::{ALPHA_FADED, ALPHA_PRESSED, ALPHA_SUBDUED, ALPHA_TINT, ALPHA_TRACK, RADIUS_XS, SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_MD, accent, divider, fg_text, muted, sidebar_surface};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, TARGET_MIN, edges};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
@@ -50,7 +44,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         .label(tr("inspector.tabs.open_buffers"))
         .size(Size::Grow(1.0), Size::Fixed(TAB_STRIP_H))
         .fill(sidebar_surface())
-        .padding(Edges::xy(SPACE_SM, SPACE_2XS_PLUS))
+        .padding(Edges::xy(SPACE_SM, SPACE_XS))
         .gap(SPACE_SM)
         .align(Align::Center);
     let budget = (width - 12.0).max(80.0);
@@ -95,7 +89,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
                     text
                 })
                 .size(Size::Fixed(want), Size::Fixed(TAB_PILL_H))
-                .padding(edges(SPACE_MD, 0.0, SPACE_2XS_PLUS, 0.0))
+                .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
                 .gap(SPACE_XS)
                 .radius(RADIUS_MD)
                 .align(Align::Center),
@@ -109,7 +103,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
             cell = cell.fill(fg_u8(ALPHA_HOVER));
         }
         let title_el = El::text(label, FS_SMALL, if is_active { fg_text() } else { muted() })
-            .size(Size::Grow(1.0), Size::Fixed(16.0));
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL));
         // A preview tab shows its title in italic until edited, pinned or moved.
         let title_el = if tab.preview {
             title_el.italic()
@@ -127,7 +121,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
                     .child(
                         row()
                             .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                            .radius(RADIUS_CHIP)
+                            .radius(RADIUS_XS)
                             .fill(accent()),
                     ),
             );
@@ -148,7 +142,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
                 )))
                 .size(Size::Fixed(TARGET_MIN), Size::Fixed(TARGET_MIN))
                 .center()
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(if close_hovered {
                     fg_u8(ALPHA_TRACK)
                 } else {
@@ -224,7 +218,7 @@ pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Optio
         .role("navigation")
         .label(tr("inspector.tabs.breadcrumbs"))
         .size(Size::Grow(1.0), Size::Fixed(BREADCRUMB_H))
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
         .clip();
@@ -237,17 +231,17 @@ pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Optio
             break;
         }
         let budget = (remaining - sep_w - 5.0).max(8.0);
-        let text = fit_middle(segment, FS_CAPTION, budget);
-        let text_w = (text_width_px(&text, FS_CAPTION, false) + 1.0).min(budget);
+        let text = fit_middle(segment, FS_SMALL, budget);
+        let text_w = (text_width_px(&text, FS_SMALL, false) + 1.0).min(budget);
         if index > 0 {
             bar = bar.child(
-                El::text("›", FS_CAPTION, muted()).size(Size::Fixed(9.0), Size::Fixed(16.0)),
+                El::text("›", FS_SMALL, muted()).size(Size::Fixed(9.0), Size::Fixed(LINE_H_SMALL)),
             );
         }
         bar = bar.child(
-            El::text(text, FS_CAPTION, if is_last { fg_text() } else { muted() })
+            El::text(text, FS_SMALL, if is_last { fg_text() } else { muted() })
                 .key(format!("viewer.breadcrumb.{index}"))
-                .size(Size::Fixed(text_w.max(8.0)), Size::Fixed(16.0)),
+                .size(Size::Fixed(text_w.max(8.0)), Size::Fixed(LINE_H_SMALL)),
         );
         remaining -= text_w + sep_w + 5.0;
     }
@@ -343,7 +337,7 @@ fn pane_head(
     )))
     .size(Size::Grow(1.0), Size::Fixed(PANE_HEAD_H))
     .padding(Edges::xy(SPACE_MD, 0.0))
-    .gap(SPACE_XS_PLUS)
+    .gap(SPACE_XS)
     .align(Align::Center)
     .fill(if focused {
         fg_u8(ALPHA_TINT)
@@ -353,13 +347,13 @@ fn pane_head(
     .child(
         row()
             .size(Size::Fixed(5.0), Size::Fixed(5.0))
-            .radius(RADIUS_CHIP)
+            .radius(RADIUS_XS)
             .fill(if focused { accent() } else { divider() }),
     )
     .child(
         El::mono(
             shorten(title, 24),
-            FS_CAPTION,
+            FS_SMALL,
             if focused { fg_text() } else { muted() },
         )
         .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
@@ -401,7 +395,7 @@ fn pane_head(
                     )
                     .child(El::text(
                         tr("inspector.tabs.sync"),
-                        FS_TINY,
+                        FS_CAPTION,
                         if sync_on { accent() } else { muted() },
                     )),
             )
@@ -501,7 +495,7 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
         .size(Size::Fixed(panel_w - 16.0), Size::Fixed(PICKER_ROW_H))
         .padding(Edges::xy(SPACE_SM, 0.0))
         .gap(SPACE_SM)
-        .radius(RADIUS_CHIP)
+        .radius(RADIUS_XS)
         .align(Align::Center);
         let row_key = format!("symbol.row.{index}");
         let hovered = is_hovered(state, &row_key);
@@ -514,8 +508,8 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
         }
         item = item
             .child(
-                El::mono(entry.glyph.clone(), FS_CAPTION, accent())
-                    .size(Size::Fixed(14.0), Size::Fixed(16.0)),
+                El::mono(entry.glyph.clone(), FS_SMALL, accent())
+                    .size(Size::Fixed(14.0), Size::Fixed(LINE_H_SMALL)),
             )
             .child(
                 El::text(
@@ -523,11 +517,11 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
                     FS_SMALL,
                     if selected { fg_text() } else { muted() },
                 )
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
             )
             .child(
-                El::mono(shorten(&entry.detail, 18), FS_TINY, muted())
-                    .size(Size::Fixed(120.0), Size::Fixed(16.0)),
+                El::mono(shorten(&entry.detail, 18), FS_CAPTION, muted())
+                    .size(Size::Fixed(120.0), Size::Fixed(LINE_H_SMALL)),
             );
         let chosen: SymbolRow = entry.clone();
         item = item.on_press(move |s: &mut State| s.jump_to_symbol(&chosen));

@@ -11,17 +11,14 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, wrap_to_width};
-use crate::view::theme::FS_3XS;
-use crate::view::theme::{
-    FS_MICRO, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XL,
-    SPACE_XS, edges, fg_text, inspector_surface, muted,
-};
-use crate::view::theme::{ICON_MD, ICON_SM, ICON_SM_PLUS};
+use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, edges, fg_text, inspector_surface, muted};
+use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{
     fixed_label, icon_button, inline_empty, is_hovered, loading_pane, spacer,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Height of one commit row.
 pub(super) const COMMIT_ROW_H: f32 = 24.0;
@@ -40,7 +37,7 @@ const HEAD_NODE: f32 = 13.0;
 const HEAD_DOT: f32 = 3.0;
 const FILE_ROW_H: f32 = 26.0;
 /// Space between a commit's author line and its actions.
-const PILL_GAP: f32 = 8.0;
+const PILL_GAP: f32 = SPACE_MD;
 
 /// Colour of lane colour index `i`.
 pub(super) fn lane_color(i: usize) -> Color {
@@ -151,8 +148,8 @@ fn ref_colors(kind: RefKind) -> (Color, Color) {
 /// A ref chip (a pill in the smallest type) and its width.
 fn ref_chip(name: &str, kind: RefKind, max_w: f32) -> (El, f32) {
     let (text_color, fill) = ref_colors(kind);
-    let shown = fit_text(name, FS_MICRO, (max_w - 10.0).max(16.0), false);
-    let tw = text_width(&shown, FS_MICRO, false).ceil() + 1.0;
+    let shown = fit_text(name, FS_CAPTION, (max_w - 10.0).max(16.0), false);
+    let tw = text_width(&shown, FS_CAPTION, false).ceil() + 1.0;
     let w = tw + 10.0;
     (
         row()
@@ -160,7 +157,7 @@ fn ref_chip(name: &str, kind: RefKind, max_w: f32) -> (El, f32) {
             .fill(fill)
             .radius(RADIUS_SM)
             .center()
-            .child(El::text(shown, FS_MICRO, text_color).size(Size::Fixed(tw), Size::Fixed(14.0))),
+            .child(El::text(shown, FS_CAPTION, text_color).size(Size::Fixed(tw), Size::Fixed(LINE_H_SMALL))),
         w,
     )
 }
@@ -171,7 +168,7 @@ fn age(state: &State, time: i64) -> String {
 }
 
 fn age_width(state: &State, commit: &CommitRow) -> f32 {
-    text_width(&age(state, commit.time), FS_MICRO, false).ceil() + 1.0
+    text_width(&age(state, commit.time), FS_CAPTION, false).ceil() + 1.0
 }
 
 fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &CommitRow) -> El {
@@ -186,7 +183,7 @@ fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &C
     let graph = graph_cell(&commit.graph, columns, head, surface);
     let graph_w = columns.max(1) as f32 * LANE_W + 12.0;
     let hash = commit.short().to_owned();
-    let hash_w = mono_width(&hash, FS_MICRO).ceil() + 1.0;
+    let hash_w = mono_width(&hash, FS_CAPTION).ceil() + 1.0;
     let when = age(state, commit.time);
     let right_w = hash_w + 8.0 + when_w;
     let inner = (width - graph_w - 12.0 - right_w - 8.0).max(60.0);
@@ -221,7 +218,7 @@ fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &C
         row()
             .checked(selected)
             .size(Size::Fixed(width), Size::Fixed(COMMIT_ROW_H))
-            .padding(edges(SPACE_XS, 0.0, SPACE_XL, 0.0))
+            .padding(edges(SPACE_XS, 0.0, SPACE_LG, 0.0))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(graph),
@@ -242,12 +239,12 @@ fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &C
             .child(chips)
             .child(El::text(subject.clone(), FS_SMALL, fg_text()).size(
                 Size::Fixed(text_width(&subject, FS_SMALL, false) + 1.0),
-                Size::Fixed(16.0),
+                Size::Fixed(LINE_H_SMALL),
             )),
     )
     .child(spacer())
-    .child(El::mono(hash, FS_MICRO, muted()).size(Size::Fixed(hash_w), Size::Fixed(14.0)))
-    .child(El::text(when, FS_MICRO, muted()).size(Size::Fixed(when_w), Size::Fixed(14.0)))
+    .child(El::mono(hash, FS_CAPTION, muted()).size(Size::Fixed(hash_w), Size::Fixed(LINE_H_SMALL)))
+    .child(El::text(when, FS_CAPTION, muted()).size(Size::Fixed(when_w), Size::Fixed(LINE_H_SMALL)))
 }
 
 fn failed_note(
@@ -258,12 +255,12 @@ fn failed_note(
     retry: impl Fn(&mut State) + 'static,
 ) -> El {
     let message = format!("{}: {said}", tr("git.history.failed"));
-    let (banner, _) = Banner::unkeyed(&message, width - 2.0 * SPACE_2XL)
+    let (banner, _) = Banner::unkeyed(&message, width - 2.0 * SPACE_XL)
         .action(retry_key, &tr("scm.retry"), retry)
         .wrapped(state);
     col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(Edges::all(SPACE_2XL))
+        .padding(Edges::all(SPACE_XL))
         .child(banner)
 }
 
@@ -287,7 +284,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
     body = body.child(
         row()
             .size(Size::Fixed(width), Size::Fixed(toolbar_h))
-            .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+            .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
             .align(Align::Center)
             .gap(SPACE_XS)
             .child(
@@ -317,7 +314,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
                                 FS_SMALL,
                                 fg_text(),
                             )
-                            .size(Size::Fixed(scope_w - 30.0), Size::Fixed(16.0)),
+                            .size(Size::Fixed(scope_w - 30.0), Size::Fixed(LINE_H_SMALL)),
                         )
                         .child(El::icon(
                             crate::icons::svg(AppIcon::ChevronDown),
@@ -424,7 +421,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
         )
         .child(El::mono(shown_id.clone(), FS_SMALL, fg_text()).size(
             Size::Fixed(mono_width(&shown_id, FS_SMALL).ceil() + 1.0),
-            Size::Fixed(18.0),
+            Size::Fixed(LINE_H_SMALL),
         ))
         .child(spacer())
         .child(
@@ -433,7 +430,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                 AppIcon::Copy,
                 "scm.commit.copy",
                 &tr("git.commit.copy"),
-                ICON_SM_PLUS,
+                ICON_MD,
                 muted(),
             )
             .on_press({
@@ -468,7 +465,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
     let body_lines: Vec<String> = if body_text.is_empty() {
         Vec::new()
     } else {
-        wrap_to_width(&body_text, FS_TINY, inner, false)
+        wrap_to_width(&body_text, FS_CAPTION, inner, false)
             .into_iter()
             .take(14)
             .collect()
@@ -510,7 +507,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                     Size::Fixed(width),
                     Size::Fixed(heights_first(&subject_lines) + 26.0),
                 )
-                .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
+                .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, 0.0))
                 .gap(0.0);
             for line in &subject_lines {
                 c = c.child(
@@ -526,8 +523,8 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
             return c
                 .child(row().size(Size::Fixed(1.0), Size::Fixed(4.0)))
                 .child(
-                    El::text(fit_text(&by, FS_TINY, inner, false), FS_TINY, muted())
-                        .size(Size::Fixed(inner), Size::Fixed(16.0)),
+                    El::text(fit_text(&by, FS_CAPTION, inner, false), FS_CAPTION, muted())
+                        .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(row().size(Size::Fixed(1.0), Size::Fixed(PILL_GAP)))
                 .child(
@@ -569,11 +566,11 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                         Size::Fixed(width),
                         Size::Fixed(body_lines.len() as f32 * 16.0 + 8.0),
                     )
-                    .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0));
+                    .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0));
                 for line in &body_lines {
                     c = c.child(
-                        El::text(line.clone(), FS_TINY, fg_text())
-                            .size(Size::Fixed(inner), Size::Fixed(16.0)),
+                        El::text(line.clone(), FS_CAPTION, fg_text())
+                            .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
                     );
                 }
                 return c;
@@ -584,12 +581,12 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
             if index == next {
                 let mut row_el = row()
                     .size(Size::Fixed(width), Size::Fixed(24.0))
-                    .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                    .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                     .align(Align::Center)
                     .gap(SPACE_XS)
-                    .child(El::text(tr("git.commit.parents"), FS_TINY, muted()).size(
-                        Size::Fixed(text_width(&tr("git.commit.parents"), FS_TINY, false) + 1.0),
-                        Size::Fixed(16.0),
+                    .child(El::text(tr("git.commit.parents"), FS_CAPTION, muted()).size(
+                        Size::Fixed(text_width(&tr("git.commit.parents"), FS_CAPTION, false) + 1.0),
+                        Size::Fixed(LINE_H_SMALL),
                     ));
                 for (parent_index, parent) in parents.iter().take(4).enumerate() {
                     let short = parent.get(..7).unwrap_or(parent).to_owned();
@@ -610,13 +607,13 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                         .build(
                             row()
                                 .size(
-                                    Size::Fixed(mono_width(&short, FS_TINY).ceil() + 9.0),
+                                    Size::Fixed(mono_width(&short, FS_CAPTION).ceil() + 9.0),
                                     Size::Fixed(24.0),
                                 )
                                 .radius(RADIUS_SM)
                                 .center()
                                 .child(
-                                    El::mono(shown, FS_TINY, git_color(ScmKind::Modified))
+                                    El::mono(shown, FS_CAPTION, git_color(ScmKind::Modified))
                                         .fit_content(),
                                 ),
                             move |s: &mut State| s.scm_select_commit(&target),
@@ -634,11 +631,11 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
         if detail.files.is_empty() {
             return row()
                 .size(Size::Fixed(width), Size::Fixed(26.0))
-                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(
-                    El::text(tr("git.commit.no_files"), FS_TINY, muted())
-                        .size(Size::Fixed(inner), Size::Fixed(16.0)),
+                    El::text(tr("git.commit.no_files"), FS_CAPTION, muted())
+                        .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
                 );
         }
         file_row(
@@ -697,13 +694,13 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
         .align(Align::Center)
         .size(Size::Grow(1.0), Size::Fixed(16.0))
         .clip();
-    label = label.child(fixed_label(&shown, FS_SMALL, fg_text(), 16.0));
+    label = label.child(fixed_label(&shown, FS_SMALL, fg_text(), LINE_H_SMALL));
     if !dir.is_empty() && dir_budget > 24.0 {
         label = label.child(fixed_label(
-            &fit_middle(dir, FS_TINY, dir_budget, false),
-            FS_TINY,
+            &fit_middle(dir, FS_CAPTION, dir_budget, false),
+            FS_CAPTION,
             muted(),
-            15.0,
+            LINE_H_SMALL,
         ));
     }
     let mut el = crate::view::widgets::press::Pressable::new(
@@ -713,7 +710,7 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
     .build(
         row()
             .size(Size::Fixed(width), Size::Fixed(FILE_ROW_H))
-            .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(label),
@@ -733,7 +730,7 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
             let text = format!("{sign}{count}");
             let w = text_width(&text, 10.0, false).ceil() + 1.0;
             el = el.child(
-                El::text(text, FS_3XS, git_color(kind)).size(Size::Fixed(w), Size::Fixed(14.0)),
+                El::text(text, FS_CAPTION, git_color(kind)).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
             );
         }
     }
@@ -742,9 +739,9 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
             .size(Size::Fixed(16.0), Size::Fixed(24.0))
             .center()
             .child(
-                El::text(letter, FS_3XS, color)
+                El::text(letter, FS_CAPTION, color)
                     .bold()
-                    .size(Size::Fixed(10.0), Size::Fixed(14.0)),
+                    .size(Size::Fixed(10.0), Size::Fixed(LINE_H_SMALL)),
             ),
     );
     el

@@ -2,7 +2,7 @@
 //! IME preedit scrolled into the visible width, and reports its text geometry so pointer presses
 //! place the caret with the same text measure.
 
-use crate::view::theme::RADIUS_XXS;
+use crate::view::theme::RADIUS_XS;
 use lumen_core::textfield::{Lines, TextField};
 
 use lumen_framework::{Direction, Position};
@@ -207,7 +207,7 @@ fn caret(key: &str, height: f32, caret_flash: Option<lumen_framework::Flash>) ->
     let base = row()
         .size(Size::Fixed(1.5), Size::Fixed((height - 2.0).max(10.0)))
         .fill(fg_text())
-        .radius(RADIUS_XXS);
+        .radius(RADIUS_XS);
     match caret_flash {
         Some(flash) => base.key(format!("{key}.caret")).flash(flash),
         None => base.blink(),

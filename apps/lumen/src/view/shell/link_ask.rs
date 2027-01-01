@@ -10,6 +10,7 @@ use crate::view::shell::dialog_kit::{
     PAD, button, footer, frame, panel_height, stacked, title_block,
 };
 use crate::view::text::fit_text;
+use crate::view::theme::{FS_SMALL};
 
 const W: f32 = 540.0;
 
@@ -18,7 +19,7 @@ pub(in crate::view) fn overlay(state: &State, ask: &LinkAsk, width: f32, height:
     let w = W.min(width - 16.0).max(300.0);
     let inner = w - 2.0 * PAD - 2.0;
     let title = tr("terminal_browser.link.ask_title");
-    let url = fit_text(&ask.url, 12.0, inner, false);
+    let url = fit_text(&ask.url, FS_SMALL, inner, false);
     let (title_el, title_h) = title_block(&title, &url, inner);
     let remember_label = if ask.remember {
         format!("✓ {}", tr("terminal_browser.link.ask_remember"))

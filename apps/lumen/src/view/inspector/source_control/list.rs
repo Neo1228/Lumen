@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Everything under the activity bar while the Source Control tab shows.
 pub(in crate::view) fn inspector_source_control(state: &State, width: f32, height: f32) -> El {
@@ -170,7 +171,7 @@ pub(super) fn subview_header(state: &State, width: f32) -> El {
                                 .child(
                                     El::text(back, FS_SMALL, fg_text())
                                         .medium()
-                                        .size(Size::Fixed(back_w), Size::Fixed(16.0)),
+                                        .size(Size::Fixed(back_w), Size::Fixed(LINE_H_SMALL)),
                                 ),
                             |s: &mut State| s.scm_set_view(ScmView::Changes),
                         ),

@@ -1,6 +1,7 @@
 //! Terminal grid rows: cell colours, underlines and text runs.
 
 use super::*;
+use crate::view::theme::{SPACE_XS};
 
 /// Terminal grid text size and row height from the preference (default 12.5px / 19px).
 /// Text advances are fractional; drawn carets sit on the half-pixel grid.
@@ -36,9 +37,9 @@ pub(super) fn mono_el(
 }
 
 /// Space left of the grid inside the card, and above/below it.
-pub(super) const GRID_PAD_X: f32 = 4.0;
+pub(super) const GRID_PAD_X: f32 = SPACE_XS;
 
-pub(super) const GRID_PAD_Y: f32 = 4.0;
+pub(super) const GRID_PAD_Y: f32 = SPACE_XS;
 
 /// Scrollbar lane at the right edge of the card (`ScrollThumb::Sleek` is 12px).
 pub(super) const LANE_W: f32 = 12.0;

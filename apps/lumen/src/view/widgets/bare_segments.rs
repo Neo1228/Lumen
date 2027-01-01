@@ -7,9 +7,10 @@ use crate::view::settings::rows::SettingsCols;
 use crate::view::widgets::{
     blank, segment_group, segment_group_height, segment_group_natural_width,
 };
+use crate::view::theme::{SPACE_LG};
 
 /// Padding above and below the control.
-const PAD_Y_PX: f32 = 12.0;
+const PAD_Y_PX: f32 = SPACE_LG;
 
 /// One card row holding only the segmented `options`, headed for screen readers by `label`.
 /// The control takes its natural width and wraps onto more lines only when the card is narrower.

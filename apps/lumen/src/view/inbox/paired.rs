@@ -5,10 +5,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::ICON_MD;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_TINY, edges, fg_text, muted};
-use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, edges, fg_text, muted};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Paired clients section at the end of the Activity page: phones/devices paired through the
 /// companion server, newest seen first, or a short hint when none are paired.
@@ -27,7 +28,7 @@ pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) ->
             .align(Align::Center)
             .gap(SPACE_SM)
             .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 17.0))
-            .child(fixed_label(&count_text, FS_TINY, muted(), 16.0)),
+            .child(fixed_label(&count_text, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     if devices.is_empty() {
         rows.push(
@@ -40,7 +41,7 @@ pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) ->
                     &fit_text(&tr("inbox.paired.empty"), FS_SMALL, content_w - 8.0, false),
                     FS_SMALL,
                     muted(),
-                    17.0,
+                    LINE_H_SMALL,
                 )),
         );
         height += 24.0;
@@ -81,10 +82,10 @@ pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) ->
                         &fit_text(&device.name, FS_BODY, content_w - age_w - 64.0, false),
                         FS_BODY,
                         fg_text(),
-                        18.0,
+                        LINE_H_BODY,
                     ))
                     .child(spacer())
-                    .child(fixed_label(&seen, FS_TINY, muted(), 16.0)),
+                    .child(fixed_label(&seen, FS_CAPTION, muted(), LINE_H_SMALL)),
             );
             height += 28.0;
         }
@@ -95,7 +96,7 @@ pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) ->
         .role("region")
         .label(title)
         .size(Size::Grow(1.0), Size::Fixed(box_h))
-        .padding(edges(0.0, SPACE_XL, 0.0, SPACE_XS))
+        .padding(edges(0.0, SPACE_LG, 0.0, SPACE_XS))
         .gap(0.0)
         .children(rows);
     (section, box_h)

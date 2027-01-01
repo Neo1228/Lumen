@@ -1,7 +1,8 @@
 //! Failed-turn recovery actions, error items and tool decision rows.
 
 use super::*;
-use crate::theme_tokens::SPACE_3XL_PLUS;
+use crate::theme_tokens::SPACE_3XL;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// A text-only button in the Retry button's style, with its width.
 pub(super) fn recovery_button(
@@ -53,7 +54,7 @@ pub(super) fn with_failures(mut toggle: El, label: &str, failed: &str) -> El {
     let at = toggle.children.len().min(2);
     toggle.children.insert(
         at,
-        El::text(text, FS_SMALL, red()).size(Size::Fixed(width), Size::Fixed(16.0)),
+        El::text(text, FS_SMALL, red()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
     );
     toggle.label([label, failed].join(" · "))
 }
@@ -67,7 +68,7 @@ pub(super) fn decision_row(text: &str, chat_w: f32) -> El {
             &fit_text(text, FS_SMALL, chat_w - 8.0, false),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
 }
 
@@ -105,8 +106,8 @@ pub(super) fn error_items(
         items.push(20.0, |_| {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
-                .padding(edges(SPACE_3XL_PLUS, 0.0, 0.0, 0.0))
-                .child(fixed_label(line, FS_BODY, dim(), 20.0))
+                .padding(edges(SPACE_3XL, 0.0, 0.0, 0.0))
+                .child(fixed_label(line, FS_BODY, dim(), LINE_H_BODY))
         });
     }
 }

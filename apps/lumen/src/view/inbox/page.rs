@@ -5,18 +5,14 @@ use super::rows::inbox_row;
 use super::{inbox_bucket, inbox_icon, shown_title};
 use crate::icons::{self, AppIcon};
 use crate::state::{InboxFilter, ScrollRegion, SettingsField};
-use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_body, fg_text,
-    muted, yellow,
-};
-use crate::view::theme::{ICON_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
-use crate::view::theme::{ICON_XL, RADIUS_SM};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, cyan, dim, divider, edges, fg_body, fg_text, muted, yellow};
+use crate::view::theme::{ICON_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{RADIUS_SM};
 use crate::view::widgets::empty_state;
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, hairline, segment_group, segment_group_height,
@@ -25,6 +21,7 @@ use crate::view::widgets::{
 use lumen_core::layout::{INBOX_ROW_SPACER_H, INBOX_SCROLL_STEP};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Room a header action needs for its label in the weight the button paints.
 fn action_width(label: &str) -> f32 {
@@ -41,7 +38,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
         .key(format!("{key_prefix}inbox.actions"))
         .size(Size::Grow(1.0), Size::Fixed(32.0))
         .align(Align::Center)
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .padding(Edges::xy(SPACE_XS, 0.0))
         .child(spacer())
         .children(actions);
@@ -129,7 +126,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
         row()
             .size(Size::Grow(1.0), Size::Fixed(body_h))
             .align(Align::Start)
-            .gap(SPACE_XL)
+            .gap(SPACE_LG)
             .child(left)
             .child(detail)
     };
@@ -271,7 +268,7 @@ fn inbox_list(
                             .height(Size::Fixed(17.0)),
                     )
                     .child(
-                        El::text(count.to_string(), FS_TINY, dim())
+                        El::text(count.to_string(), FS_CAPTION, dim())
                             .medium()
                             .fit_content()
                             .height(Size::Fixed(16.0)),
@@ -322,9 +319,9 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
         .role("region")
         .label(tr("settings_a.inbox.activity_title"))
         .size(Size::Fixed(right_w), Size::Fixed(detail_h))
-        .padding(Edges::all(SPACE_XL_PLUS))
-        .gap(SPACE_LG)
-        .radius(RADIUS_LG)
+        .padding(Edges::all(SPACE_LG))
+        .gap(SPACE_MD)
+        .radius(RADIUS_MD)
         .fill(t().surface_raised)
         .border(t().border, 1.0)
         .clip();
@@ -350,7 +347,7 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
                     fg_text(),
                 )
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
             );
         let status_text = match inbox_bucket(entry) {
             0 => tr("settings_a.inbox.bucket.attention"),
@@ -371,7 +368,7 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
                     .align(Align::Center)
                     .gap(SPACE_MD)
                     .child(
-                        El::text(chip, FS_TINY, cyan())
+                        El::text(chip, FS_CAPTION, cyan())
                             .medium()
                             .fit_content()
                             .height(Size::Fixed(16.0)),
@@ -385,7 +382,7 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
                                     ("value", Arg::Str(&status_text)),
                                 ],
                             ),
-                            FS_LABEL,
+                            FS_SMALL,
                             muted(),
                         )
                         .fit_content()
@@ -404,15 +401,15 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
                         },
                         tr("settings_a.bot_new.host_this")
                     ),
-                    FS_LABEL,
+                    FS_SMALL,
                     muted(),
                 )
-                .size(Size::Fixed(right_w - 28.0), Size::Fixed(18.0)),
+                .size(Size::Fixed(right_w - 28.0), Size::Fixed(LINE_H_SMALL)),
             );
         if !entry.body.trim().is_empty() {
             let lines = wrap_to_width(entry.body.trim(), FS_BODY, right_w - 28.0, false);
             for line in lines.into_iter().take(4) {
-                detail = detail.child(fixed_label(&line, FS_BODY, fg_body(), 20.0));
+                detail = detail.child(fixed_label(&line, FS_BODY, fg_body(), LINE_H_BODY));
             }
         }
         detail = detail.children(reply_rows(state, right_w, key_prefix));
@@ -424,7 +421,7 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
                     .size(Size::Fixed(right_w - 28.0), Size::Fixed(160.0))
                     .center()
                     .gap(SPACE_MD)
-                    .child(El::icon(icons::svg(AppIcon::Inbox), ICON_2XL, muted()))
+                    .child(El::icon(icons::svg(AppIcon::Inbox), ICON_XL, muted()))
                     .children(
                         wrap_to_width(&tr("shell_ux.inbox.pick"), FS_BODY, right_w - 44.0, false)
                             .into_iter()
@@ -446,7 +443,7 @@ fn reply_rows(state: &State, right_w: f32, key_prefix: &str) -> Vec<El> {
     vec![
         row().size(Size::Grow(1.0), Size::Grow(1.0)),
         El::text(tr("settings_a.inbox.quick_replies"), FS_SMALL, muted())
-            .size(Size::Fixed(right_w - 28.0), Size::Fixed(17.0)),
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(LINE_H_SMALL)),
         row()
             .size(Size::Fixed(right_w - 28.0), Size::Fixed(28.0))
             .align(Align::Center)
@@ -536,12 +533,12 @@ fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> E
             .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
             .align(Align::End)
             .gap(SPACE_SM)
-            .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0))
+            .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL))
             .child(fixed_label(
                 &working.len().to_string(),
-                FS_TINY,
+                FS_CAPTION,
                 dim(),
-                16.0,
+                LINE_H_SMALL,
             )),
     );
     for (index, title) in working {
@@ -557,7 +554,7 @@ fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> E
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
-                    .child(fixed_label(&text, FS_SMALL, fg_text(), 17.0)),
+                    .child(fixed_label(&text, FS_SMALL, fg_text(), LINE_H_SMALL)),
                 move |s: &mut State| s.select_session(index),
             ),
         );

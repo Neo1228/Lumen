@@ -1,9 +1,9 @@
 //! The user message bubble, its fold and attachment row.
 
 use super::*;
-use crate::theme_tokens::SPACE_LG_PLUS;
-use crate::theme_tokens::{HAIRLINE, SPACE_XL_PLUS};
+use crate::theme_tokens::{HAIRLINE, SPACE_LG};
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Text of a message without its reply quote header.
 pub(in crate::view) fn message_body(text: &str) -> &str {
@@ -97,8 +97,8 @@ pub(in crate::view) fn user_item(
         .size(Size::Fixed(bubble_w), Size::Fixed(bubble_h))
         .fill(bubble_fill())
         .border(over(t().border, bubble_fill()), 1.0)
-        .radius(RADIUS_XL)
-        .padding(Edges::xy(SPACE_XL_PLUS + HAIRLINE, SPACE_LG_PLUS))
+        .radius(RADIUS_LG)
+        .padding(Edges::xy(SPACE_LG + HAIRLINE, SPACE_LG))
         .gap(0.0);
     // The bubble hugs the right edge; its text starts after the 1px border and the 14px padding.
     let left = chat_w - bubble_w + 15.0;
@@ -128,14 +128,14 @@ pub(in crate::view) fn user_item(
                     .child(El::icon(icons::svg(AppIcon::Reply), ICON_SM, muted()))
                     .child(
                         El::text(label, FS_SMALL, muted())
-                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
-                        El::text("·", FS_SMALL, muted()).size(Size::Fixed(4.0), Size::Fixed(16.0)),
+                        El::text("·", FS_SMALL, muted()).size(Size::Fixed(4.0), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
                         El::text(excerpt_shown, FS_SMALL, muted())
-                            .size(Size::Fixed(excerpt_w), Size::Fixed(16.0)),
+                            .size(Size::Fixed(excerpt_w), Size::Fixed(LINE_H_SMALL)),
                     ),
             )
             .child(blank(6.0));
@@ -209,7 +209,7 @@ pub(in crate::view) fn user_item(
                                         if hovered { fg_text() } else { fg_body() },
                                     )
                                     .medium()
-                                    .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                                    .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL)),
                                 ),
                             move |s: &mut State| s.toggle_details(toggle.clone()),
                         ),
@@ -309,7 +309,7 @@ pub(super) fn attachment_row(msg: &Msg, chat_w: f32) -> El {
             .on_press(move |s: &mut State| s.open_stored_image(set.clone(), index))
             .child(El::icon(icons::svg(AppIcon::FileText), ICON_SM, muted()))
             .child(
-                El::text(shown, FS_SMALL, fg_text()).size(Size::Fixed(name_w), Size::Fixed(16.0)),
+                El::text(shown, FS_SMALL, fg_text()).size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
             ),
         );
     }

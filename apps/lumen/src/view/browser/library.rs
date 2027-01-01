@@ -1,10 +1,11 @@
 //! Bookmarks, history and downloads.
 
 use super::*;
-use crate::view::theme::{ICON_SM, ICON_XS};
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{ICON_SM};
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::widgets::inline_empty;
 use crate::view::widgets::list_row::ListRow;
+use crate::view::theme::{LINE_H_SMALL};
 
 /// Library drawer over the page viewport: history, bookmarks or downloads.
 pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Option<El> {
@@ -37,14 +38,14 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
         .child(
             row()
                 .size(Size::Fixed(w), Size::Fixed(36.0))
-                .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
+                .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::icon(icons::svg(glyph), ICON_SM, muted()))
                 .child(
                     El::text(title, FS_SMALL, fg_text())
                         .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(
                     icon_button(
@@ -63,7 +64,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
         .key("browser.overlay.body")
         .size(Size::Fixed(w), Size::Fixed((h - 37.0).max(0.0)))
         .fill(t().surface_side)
-        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .gap(SPACE_XS)
         .clip();
     match ui.overlay {
@@ -143,7 +144,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                                 AppIcon::Close,
                                 &format!("browser.bookmarks.remove.{index}"),
                                 &tr("browser.bookmark.remove"),
-                                ICON_XS,
+                                ICON_SM,
                                 muted(),
                             )
                             .on_press(move |s: &mut State| s.browser_bookmark_remove(index)),
@@ -199,11 +200,11 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                                     FS_SMALL,
                                     fg_text(),
                                 )
-                                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                             )
                             .child(
-                                El::text(detail, FS_TINY, muted())
-                                    .size(Size::Fixed(text_w), Size::Fixed(15.0)),
+                                El::text(detail, FS_CAPTION, muted())
+                                    .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                             ),
                     );
                 if done {

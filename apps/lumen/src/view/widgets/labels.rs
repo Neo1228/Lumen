@@ -4,6 +4,7 @@ use super::keys;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::ICON_SM;
+use crate::view::theme::{RADIUS_XS};
 
 /// Quick Open footer keycap: an 18px pill in the muted tone with 10px medium text.
 pub(in crate::view) fn keycap(key: &str) -> El {
@@ -139,7 +140,7 @@ pub(in crate::view) fn badge_pill_sized(
         row_el = row_el.child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .radius(3.0)
+                .radius(RADIUS_XS)
                 .fill(dot_color),
         );
     }

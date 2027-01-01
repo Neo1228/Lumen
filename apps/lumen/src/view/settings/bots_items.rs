@@ -15,10 +15,7 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::fit_text;
 use crate::view::theme::ALPHA_ROW_HOVER;
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, dim, edges,
-    fg_text, muted,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, dim, edges, fg_text, muted};
 use crate::view::widgets::spacer;
 use lumen_i18n::Arg;
 
@@ -26,10 +23,10 @@ pub(super) fn status_label(status: ItemStatus) -> String {
     tr(&format!("bots.item_status.{}", status.slug()))
 }
 
-const ITEM_LANE_PAD: f32 = 8.0;
+const ITEM_LANE_PAD: f32 = SPACE_MD;
 const ITEM_HEADER_H: f32 = 22.0;
 const ITEM_CARD_H: f32 = 54.0;
-const ITEM_GAP: f32 = 6.0;
+const ITEM_GAP: f32 = SPACE_SM;
 const ITEM_EMPTY_H: f32 = 28.0;
 
 pub(super) fn items_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
@@ -113,7 +110,7 @@ fn items_board(state: &State, items: &[Item], cols: SettingsCols, kp: &str) -> V
                 },
                 1.0,
             )
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .padding(Edges::all(ITEM_LANE_PAD))
             .gap(ITEM_GAP)
             .child(
@@ -129,7 +126,7 @@ fn items_board(state: &State, items: &[Item], cols: SettingsCols, kp: &str) -> V
                     )
                     .child(spacer())
                     .child(
-                        El::text(in_lane.len().to_string(), FS_TINY, muted())
+                        El::text(in_lane.len().to_string(), FS_CAPTION, muted())
                             .fit_content()
                             .height(Size::Fixed(16.0)),
                     ),
@@ -210,7 +207,7 @@ fn item_card(
     let detail = if detail.is_empty() {
         detail
     } else {
-        fit_text(&detail, FS_TINY, text_w, false)
+        fit_text(&detail, FS_CAPTION, text_w, false)
     };
     row()
         .key(card_key)
@@ -250,7 +247,7 @@ fn item_card(
                     .height(Size::Fixed(18.0)),
                 )
                 .child(
-                    El::text(detail, FS_TINY, muted())
+                    El::text(detail, FS_CAPTION, muted())
                         .fit_content()
                         .height(Size::Fixed(16.0)),
                 ),

@@ -1,16 +1,17 @@
 //! Metrics of the window chrome: app header chips and toggles, tab strip controls and the status
 //! bar.
 
-use crate::view::theme::{ICON_LG, ICON_SM_PLUS};
+use crate::view::theme::{ICON_LG, ICON_MD};
+use crate::view::theme::{SPACE_MD, SPACE_XS};
 
 /// Header breakpoints and paddings (px): compact below 620.
 pub(super) const HEADER_COMPACT_BELOW_PX: f32 = 620.0;
-pub(super) const HEADER_PAD_LEFT_PX: f32 = 7.0;
-pub(super) const HEADER_GAP_PX: f32 = 8.0;
+pub(super) const HEADER_PAD_LEFT_PX: f32 = SPACE_MD;
+pub(super) const HEADER_GAP_PX: f32 = SPACE_MD;
 pub(super) const HEADER_TRAFFIC_INSET_PX: f32 = 44.0;
 pub(super) const HEADER_CONTROLS_INSET_PX: f32 = crate::view::theme::WINDOW_CONTROLS_W;
-pub(super) const HEADER_CHIP_ICON_PX: f32 = ICON_SM_PLUS;
-pub(super) const HEADER_CHIP_GAP_PX: f32 = 4.0;
+pub(super) const HEADER_CHIP_ICON_PX: f32 = ICON_MD;
+pub(super) const HEADER_CHIP_GAP_PX: f32 = SPACE_XS;
 pub(super) const HEADER_CHIP_H_PX: f32 = 24.0;
 /// Foreground wash for an inactive but hovered header chip (`fg/5` ≈ 12/255).
 pub(super) const HEADER_CHIP_HOVER_ALPHA: u8 = 12;

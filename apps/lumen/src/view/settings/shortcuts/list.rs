@@ -2,17 +2,18 @@
 
 use super::*;
 use crate::theme_tokens::HAIRLINE;
-use crate::view::theme::{SPACE_2XL, SPACE_SM, SPACE_XS};
+use crate::view::theme::{SPACE_XL, SPACE_SM, SPACE_XS};
 use crate::view::widgets::paragraph;
+use crate::view::theme::{FS_CAPTION, FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL, SPACE_LG, SPACE_MD};
 
 /// Row geometry of the narrow layout (title, chip line, chords).
-pub(super) const ROW_PAD_TOP: f32 = 14.0;
+pub(super) const ROW_PAD_TOP: f32 = SPACE_LG;
 
-pub(super) const ROW_PAD_BOTTOM: f32 = 17.0;
+pub(super) const ROW_PAD_BOTTOM: f32 = SPACE_XL;
 
-pub(super) const TITLE_CHIP_GAP: f32 = 5.0;
+pub(super) const TITLE_CHIP_GAP: f32 = SPACE_XS;
 
-pub(super) const CHIP_KEYS_GAP: f32 = 8.0;
+pub(super) const CHIP_KEYS_GAP: f32 = SPACE_MD;
 
 /// The sentence about customising, with the file actions beside it.
 pub(super) fn heading_row(state: &State, outer_w: f32, kp: &str) -> El {
@@ -46,7 +47,7 @@ pub(super) fn problem_row(problem: &str, outer_w: f32) -> El {
         .size(Size::Fixed(outer_w), Size::Fixed(height))
         .justify(Justify::Center);
     for line in lines {
-        out = out.child(El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+        out = out.child(El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
     }
     out
 }
@@ -68,13 +69,13 @@ pub(super) fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
     let (cancel_w, confirm_w) = (button_w(&cancel), button_w(&confirm));
     let buttons_w = cancel_w + confirm_w + CONTROL_GAP;
     let text_w = (outer_w - buttons_w - 16.0 - 24.0).max(120.0);
-    let lines = wrap_to_width(&text, 14.0, text_w, false);
+    let lines = wrap_to_width(&text, FS_EMPHASIS, text_w, false);
     let h = (lines.len() as f32 * 20.0).max(BUTTON_H) + 24.0;
     let mut label = col()
         .size(Size::Fixed(text_w), Size::Fixed(lines.len() as f32 * 20.0))
         .justify(Justify::Center);
     for line in &lines {
-        label = label.child(fixed_label(line, 14.0, fg_text(), 20.0));
+        label = label.child(fixed_label(line, FS_EMPHASIS, fg_text(), LINE_H_BODY));
     }
     let buttons = row()
         .size(Size::Fixed(buttons_w), Size::Fixed(BUTTON_H))
@@ -107,7 +108,7 @@ pub(super) fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
                 .label(tr("settings.shortcuts_reset_shortcuts"))
                 .size(Size::Fixed(outer_w), Size::Fixed(h))
                 .padding(edges4(12.0, 12.0, 12.0, 12.0))
-                .gap(SPACE_2XL)
+                .gap(SPACE_XL)
                 .align(Align::Center)
                 .fill(t().surface_raised)
                 .border(red(), 1.0)
@@ -194,7 +195,7 @@ pub(super) fn list_column(
             .center()
             .radius(RADIUS_SM)
             .padding(edges4(8.0, 8.0, 8.0, 8.0))
-            .child(fixed_label(&text, FS_SMALL, muted(), 16.0))
+            .child(fixed_label(&text, FS_SMALL, muted(), LINE_H_SMALL))
             .child(crate::view::widgets::dashed_outline(
                 width, 40.0, 6.0, 1.0, dashed,
             ));
@@ -204,7 +205,7 @@ pub(super) fn list_column(
     (column.size(Size::Fixed(width), Size::Fixed(height)), height)
 }
 
-pub(super) const TITLE_KEYS_GAP: f32 = 12.0;
+pub(super) const TITLE_KEYS_GAP: f32 = SPACE_LG;
 
 /// The narrowest a title may get before the chords move under it.
 pub(super) const MIN_INLINE_TITLE_W: f32 = 180.0;
@@ -268,7 +269,7 @@ pub(in crate::view) fn shortcut_row(
     }
     let desc = fit_text(
         &description(shortcut),
-        11.0,
+        FS_CAPTION,
         (inner_w - used).max(0.0),
         false,
     );
@@ -277,7 +278,7 @@ pub(in crate::view) fn shortcut_row(
         shortcut.scope == ShortcutScope::Global && shortcut.category == ShortcutCategory::Global;
     if inner_w - used > 48.0 && !repeats_scope {
         chips =
-            chips.child(El::text(desc, FS_TINY, dim()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+            chips.child(El::text(desc, FS_CAPTION, dim()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
     }
 
     // Chord controls.
@@ -315,7 +316,7 @@ pub(in crate::view) fn shortcut_row(
                 });
                 let width = text_width_px(&label, FS_SMALL, false) + 1.0;
                 controls.push(
-                    El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(16.0)),
+                    El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)),
                 );
             }
             _ => {}

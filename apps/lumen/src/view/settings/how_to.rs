@@ -6,10 +6,11 @@ use crate::view::settings::i18n::tr;
 use crate::view::theme::RADIUS_PILL;
 use crate::view::theme::{SPACE_2XS, fg_text, muted, over, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold};
+use crate::view::theme::{FS_EMPHASIS, FS_SMALL, SPACE_LG, SPACE_XL};
 
 const BADGE_PX: f32 = 24.0;
-const STEP_GAP_PX: f32 = 12.0;
-const BODY_PAD_PX: f32 = 16.0;
+const STEP_GAP_PX: f32 = SPACE_LG;
+const BODY_PAD_PX: f32 = SPACE_XL;
 const TITLE_H_PX: f32 = 20.0;
 const DESC_H_PX: f32 = 17.0;
 
@@ -21,20 +22,20 @@ fn faded(color: Color, percent: u32, base: Color) -> Color {
 
 fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
     let desc = tr(desc);
-    let title_lines = crate::view::text::wrap_to_width(&tr(title), 14.0, text_w, true);
-    let lines = crate::view::text::wrap_to_width(&desc, 12.5, text_w, false);
+    let title_lines = crate::view::text::wrap_to_width(&tr(title), FS_EMPHASIS, text_w, true);
+    let lines = crate::view::text::wrap_to_width(&desc, FS_SMALL, text_w, false);
     let title_h = TITLE_H_PX * title_lines.len().max(1) as f32;
     let desc_h = DESC_H_PX * lines.len().max(1) as f32;
     let text_h = title_h + 2.0 + desc_h;
     let mut title_col = col().size(Size::Fixed(text_w), Size::Fixed(title_h));
     for line in &title_lines {
-        title_col = title_col.child(fixed_label_medium(line, 14.0, fg_text(), TITLE_H_PX));
+        title_col = title_col.child(fixed_label_medium(line, FS_EMPHASIS, fg_text(), TITLE_H_PX));
     }
     // Wrapped description lines stack at the line height: the 2px gap belongs between the title
     // and the description only, not between lines of the same paragraph.
     let mut desc_col = col().size(Size::Fixed(text_w), Size::Fixed(desc_h));
     for line in &lines {
-        desc_col = desc_col.child(fixed_label(line, 12.5, muted(), DESC_H_PX));
+        desc_col = desc_col.child(fixed_label(line, FS_SMALL, muted(), DESC_H_PX));
     }
     let text = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))

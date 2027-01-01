@@ -1,6 +1,6 @@
 //! The inspector's sessions tab: this workspace's past agent CLI sessions, ready to resume.
 
-use crate::theme_tokens::{HAIRLINE, SPACE_XS_PLUS};
+use crate::theme_tokens::{HAIRLINE, SPACE_XS};
 use crate::view::widgets::{inline_empty, loading_row};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,12 +9,11 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::dialog_kit::FIELD_BLOCK_H;
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_MD, edges, fg_text, muted, wash,
-};
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, edges, fg_text, muted, wash};
 use crate::view::widgets::{ScrollThumb, fixed_label, is_hovered, scroll_thumb, thumb_len};
+use crate::view::theme::{LINE_H_SMALL};
 
-const PAD_X: f32 = 10.0;
+const PAD_X: f32 = SPACE_MD;
 
 pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height: f32) -> El {
     let inner_w = (width - PAD_X * 2.0).max(80.0);
@@ -89,7 +88,7 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
                 .label(format!("{}: {title}", tr("agents.resume")))
                 .focusable(true)
                 .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
-                .padding(Edges::xy(SPACE_MD, SPACE_XS_PLUS))
+                .padding(Edges::xy(SPACE_MD, SPACE_XS))
                 .gap(HAIRLINE)
                 .fill(fill)
                 .radius(RADIUS_MD)
@@ -100,19 +99,19 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
                     &fit_text(title, FS_SMALL, text_w, false),
                     FS_SMALL,
                     fg_text(),
-                    17.0,
+                    LINE_H_SMALL,
                 ))
                 .child(fixed_label(
-                    &fit_text(&entry.preview, FS_TINY, text_w, false),
-                    FS_TINY,
+                    &fit_text(&entry.preview, FS_CAPTION, text_w, false),
+                    FS_CAPTION,
                     muted(),
-                    15.0,
+                    LINE_H_SMALL,
                 ))
                 .child(fixed_label(
-                    &fit_text(&detail, FS_TINY, text_w, false),
-                    FS_TINY,
+                    &fit_text(&detail, FS_CAPTION, text_w, false),
+                    FS_CAPTION,
                     muted(),
-                    15.0,
+                    LINE_H_SMALL,
                 ))
                 .absolute(PAD_X, PAD_Y + index as f32 * ROW_H - scroll),
         );

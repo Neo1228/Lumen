@@ -8,6 +8,7 @@ use crate::view::settings::rows::page_content_w;
 use crate::view::text::text_width_px;
 use crate::view::theme::RADIUS_MD;
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+use crate::view::theme::{FS_EMPHASIS};
 
 /// An outline button like `action_button` that is dimmed and ignores presses while `enabled` is
 /// false. `name` is its accessible name when several rows share one label.
@@ -21,7 +22,7 @@ pub(super) fn gated_button(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let shown = tr(label);
-    let natural = (text_width_px(&shown, 14.0, true) + 32.0).ceil().max(56.0);
+    let natural = (text_width_px(&shown, FS_EMPHASIS, true) + 32.0).ceil().max(56.0);
     let width = natural.min(page_content_w().max(56.0));
     let key = format!("{key_prefix}settings.{id}");
     let spec = ButtonSpec::new(&key, &shown)
@@ -29,7 +30,7 @@ pub(super) fn gated_button(
         .size(ButtonSize::Md32)
         .height(BUTTON_H)
         .width(width)
-        .font(14.0)
+        .font(FS_EMPHASIS)
         .radius(RADIUS_MD)
         .shadow_xs()
         .enabled(enabled);

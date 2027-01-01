@@ -5,7 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab, WorkspaceAgent};
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -15,11 +15,8 @@ use crate::view::shell::dialogs::{
 };
 use crate::view::text::{fit_text, mono_width, monogram, text_width_px, wrap_to_width};
 use crate::view::theme::ALPHA_HALF;
-use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, FS_XL, RADIUS_MD, RADIUS_SM, control_border, dim,
-    edges, fg_text, green, muted, over, red, yellow,
-};
-use crate::view::theme::{FS_3XS, ICON_MD, ICON_SM};
+use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, FS_TITLE, RADIUS_MD, RADIUS_SM, control_border, dim, edges, fg_text, green, muted, over, red, yellow};
+use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     checkbox, dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer,
@@ -35,6 +32,7 @@ pub(super) use dialog::new_workspace_dialog;
 use header::{TITLE_ROW_H, close_button, title_row};
 use options::{also_section, create_button, disclosure, property_row, rule, setup_detail};
 use sources::{field_action, source_tabs};
+use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL};
 
 const FOLDER_PLUS: &str = include_str!("../../../../../assets/icons/folder-plus.svg");
 const SMILE: &str = include_str!("../../../../../assets/icons/smile.svg");
@@ -45,7 +43,7 @@ const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
 /// Input and select.
 const FIELD_H: f32 = 36.0;
 /// Input text.
-const INPUT_FS: f32 = 14.0;
+const INPUT_FS: f32 = FS_EMPHASIS;
 /// Property key column of the Advanced rows.
 const KEY_W: f32 = 107.0;
 /// An Advanced row below its 1px rule.
@@ -111,9 +109,9 @@ fn label_row_with(label: &str, optional: bool, height: f32, trailing: Option<El>
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
         .gap(SPACE_XS)
-        .child(fixed_label_medium(label, FS_SMALL, muted(), 16.0));
+        .child(fixed_label_medium(label, FS_SMALL, muted(), LINE_H_SMALL));
     if optional {
-        line = line.child(fixed_label(&tr("newws.optional"), FS_SMALL, dim(), 16.0));
+        line = line.child(fixed_label(&tr("newws.optional"), FS_SMALL, dim(), LINE_H_SMALL));
     }
     line = line.child(spacer());
     if let Some(trailing) = trailing {
@@ -147,7 +145,7 @@ fn control(key: &str, label: &str, focused: bool, press: impl Fn(&mut State) + '
         .radius(RADIUS_MD)
         .fill(wash())
         .border(if focused { t().ring } else { control_border() }, 1.0)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .on_press(press);
@@ -191,7 +189,7 @@ fn base_chip(state: &State, view: &NewWorkspaceView) -> El {
                 .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_SM, muted()))
                 .child(El::mono(shown.clone(), FS_SMALL, muted()).size(
                     Size::Fixed(mono_width(&shown, FS_SMALL) + 1.0),
-                    Size::Fixed(16.0),
+                    Size::Fixed(LINE_H_SMALL),
                 ))
                 .child(El::icon(
                     icons::svg(AppIcon::ChevronsUpDown),
@@ -217,16 +215,16 @@ fn project_badge(name: &str) -> El {
         Color::rgb(0x22, 0xc5, 0x5e), // token-ignore: project swatch the user picks
     ];
     let tint = tints[(hash as usize) % tints.len()];
-    let text_w = text_width_px(&letter, FS_3XS, true);
+    let text_w = text_width_px(&letter, FS_CAPTION, true);
     row()
         .size(Size::Fixed(16.0), Size::Fixed(16.0))
         .radius(RADIUS_SM)
         .fill(crate::view::theme::wash(tint, 46))
         .center()
         .child(
-            El::text(letter, FS_3XS, tint)
+            El::text(letter, FS_CAPTION, tint)
                 .semibold()
-                .size(Size::Fixed(text_w), Size::Fixed(14.0)),
+                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 

@@ -6,10 +6,7 @@ use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
 use crate::view::settings::fields::control_fill;
 use crate::view::text::fit_text;
-use crate::view::theme::{
-    FOCUS_RING_W, FS_BODY, ICON_MD, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_XL, TextRole,
-    control_border, dim, fg_text, focus_ring, muted,
-};
+use crate::view::theme::{FOCUS_RING_W, FS_BODY, ICON_MD, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_LG, TextRole, control_border, dim, fg_text, focus_ring, muted};
 use lumen_framework::AccessInfo;
 
 /// Wrap a focused text field in a 3px outer ring at half strength (opaque under High Contrast),
@@ -39,7 +36,7 @@ pub(in crate::view) fn search_frame(width: f32) -> El {
         .fill(control_fill())
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))

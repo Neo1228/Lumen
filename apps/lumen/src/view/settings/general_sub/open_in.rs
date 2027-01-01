@@ -14,11 +14,10 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{SettingsCols, anchored, settings_group_marker};
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{
-    ICON_LG, ICON_MD, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
-};
+use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::theme::{control_border, edges, fg_text, muted, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
 
 /// A one-line glyph tile for an app: 28px, rounded, with a faint border.
 fn app_tile(app: &OpenInApp) -> El {
@@ -90,7 +89,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                     1.0,
                 )
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_LG, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0))
@@ -115,7 +114,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             Size::Fixed(head_h.max(BUTTON_H) + PAD_Y * 2.0),
         )
         .padding(Edges::xy(0.0, PAD_Y))
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(head_h))
@@ -316,12 +315,12 @@ fn app_row(
     let top_h = 12.0 + ICON_BUTTON.max(20.0 + 4.0 + 15.0);
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(0.0))
-        .padding(edges(0.0, SPACE_XL, 0.0, SPACE_XL));
+        .padding(edges(0.0, SPACE_LG, 0.0, SPACE_LG));
     let mut height = 24.0 + ICON_BUTTON.max(39.0);
     let line = row()
         .size(Size::Grow(1.0), Size::Fixed(ICON_BUTTON.max(39.0)))
         .align(Align::Start)
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .child(app_tile(app))
         .child(
             col()
@@ -330,11 +329,11 @@ fn app_row(
                 .child(title_row)
                 .child(
                     El::mono(
-                        fit_text(&command, 11.0, (width - 140.0).max(60.0), false),
-                        11.0,
+                        fit_text(&command, FS_CAPTION, (width - 140.0).max(60.0), false),
+                        FS_CAPTION,
                         muted(),
                     )
-                    .size(Size::Fixed((width - 140.0).max(60.0)), Size::Fixed(15.0)),
+                    .size(Size::Fixed((width - 140.0).max(60.0)), Size::Fixed(LINE_H_SMALL)),
                 ),
         )
         .child(
@@ -361,7 +360,7 @@ fn app_row(
                     .size(Size::Fixed(col_w), Size::Fixed(0.0))
                     .gap(SPACE_XS);
                 let mut h = 15.0 + 4.0 + INPUT_H;
-                c = c.child(fixed_label(&tr(name), 11.0, muted(), 15.0));
+                c = c.child(fixed_label(&tr(name), FS_CAPTION, muted(), LINE_H_SMALL));
                 c = c.child(text_field_sized(
                     state,
                     kp,
@@ -372,7 +371,7 @@ fn app_row(
                     14.0,
                 ));
                 if !hint.is_empty() {
-                    c = c.child(fixed_label(&tr(hint), 11.0, muted(), 15.0));
+                    c = c.child(fixed_label(&tr(hint), FS_CAPTION, muted(), LINE_H_SMALL));
                     h += 4.0 + 15.0;
                 }
                 (c.size(Size::Fixed(col_w), Size::Fixed(h)), h)
@@ -467,7 +466,7 @@ fn app_row(
                     Size::Grow(1.0),
                     Size::Fixed(fields_h + 8.0 + ICON_BUTTON + 12.0),
                 )
-                .padding(edges(indent, SPACE_XL, 0.0, 0.0))
+                .padding(edges(indent, SPACE_LG, 0.0, 0.0))
                 .child(panel),
         );
     }

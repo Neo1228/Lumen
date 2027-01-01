@@ -3,10 +3,7 @@
 
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{
-    ICON_SM, RADIUS_SM, ROW_DETAIL_H, ROW_H, SPACE_2XS, SPACE_MD, SPACE_XS, TextRole, edges,
-    fg_text, muted, state_hover, state_selected,
-};
+use crate::view::theme::{ICON_SM, RADIUS_SM, ROW_DETAIL_H, ROW_H, SPACE_2XS, SPACE_MD, SPACE_XS, TextRole, edges, fg_text, muted, state_hover, state_selected};
 use crate::view::widgets::is_hovered;
 use crate::view::widgets::press::Pressable;
 use lumen_framework::AccessInfo;

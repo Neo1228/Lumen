@@ -1,7 +1,8 @@
 //! The keyboard shortcuts sheet.
 
 use super::*;
-use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 // ---- keyboard shortcut sheet -------------------------------------------------------
 
@@ -51,7 +52,7 @@ pub(super) fn shortcuts_overlay(
         .radius(RADIUS_MD)
         .fill(t().surface)
         .border(over(t().border_strong, t().surface), 1.0)
-        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .child(
             El::text(
@@ -63,7 +64,7 @@ pub(super) fn shortcuts_overlay(
                     fg_text()
                 },
             )
-            .size(Size::Fixed(inner_w - 24.0), Size::Fixed(18.0)),
+            .size(Size::Fixed(inner_w - 24.0), Size::Fixed(LINE_H_BODY)),
         )
         .on_press(|_s: &mut State| {});
 
@@ -79,7 +80,7 @@ pub(super) fn shortcuts_overlay(
         .size(Size::Fixed(inner_w), Size::Fixed(footer_h))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label(&hint, FS_TINY, dim(), LINE_H_SMALL))
+        .child(fixed_label(&hint, FS_CAPTION, dim(), LINE_H_SMALL))
         .child(spacer())
         .child(dialog_button(
             state,
@@ -155,7 +156,7 @@ fn category_chips(
                             if active { accent_ink() } else { fg_body() },
                         )
                         .medium()
-                        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+                        .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                     ),
                 move |s: &mut State| s.set_shortcuts_sheet_category(index),
             );
@@ -228,7 +229,7 @@ fn shortcut_list(
         {
             // The chords take what they need at the right edge; the name gets the rest and
             // wraps, so two long names are never cut down to the same text.
-            let chord_w = text_width_px(chords, FS_TINY, false).min(row_w * 0.38) + 1.0;
+            let chord_w = text_width_px(chords, FS_CAPTION, false).min(row_w * 0.38) + 1.0;
             let title_w = (row_w - chord_w - 4.0 - 8.0 - 2.0 * 8.0).max(60.0);
             let names = if *heading {
                 Vec::new()
@@ -246,16 +247,16 @@ fn shortcut_list(
             let idx = start + offset;
             if *heading {
                 let upper = title.to_uppercase();
-                let shown = fit_text(&upper, FS_TINY, row_w - 8.0, true);
+                let shown = fit_text(&upper, FS_CAPTION, row_w - 8.0, true);
                 list = list.child(
                     row()
                         .size(Size::Fixed(row_w), Size::Fixed(heading_h))
                         .padding(edges(SPACE_XS, 0.0, 0.0, 0.0))
                         .align(Align::Center)
-                        .child(fixed_label_semibold(&shown, FS_TINY, muted(), LINE_H_SMALL)),
+                        .child(fixed_label_semibold(&shown, FS_CAPTION, muted(), LINE_H_SMALL)),
                 );
             } else {
-                let shown_chords = fit_text(chords, FS_TINY, row_w * 0.38, false);
+                let shown_chords = fit_text(chords, FS_CAPTION, row_w * 0.38, false);
                 let chords_color = if *chords == tr("overlay.sheet.unassigned") {
                     dim()
                 } else {
@@ -282,14 +283,14 @@ fn shortcut_list(
                             |column, line| {
                                 column.child(
                                     El::text(line, FS_SMALL, fg_body())
-                                        .size(Size::Fixed(title_w), Size::Fixed(16.0)),
+                                        .size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)),
                                 )
                             },
                         ))
                         .child(spacer())
                         .child(
-                            El::text(shown_chords, FS_TINY, chords_color)
-                                .size(Size::Fixed(chord_w), Size::Fixed(16.0)),
+                            El::text(shown_chords, FS_CAPTION, chords_color)
+                                .size(Size::Fixed(chord_w), Size::Fixed(LINE_H_SMALL)),
                         ),
                 );
             }

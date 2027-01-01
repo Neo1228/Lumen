@@ -10,22 +10,16 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::field_key;
 use crate::view::settings::i18n::tr;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, Elevation, SPACE_2XL, SPACE_2XS, SPACE_5XL,
-    SPACE_LG_PLUS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
-};
-use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS,
-};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, divider, edges, fg_text, muted, sidebar_surface, wash,
-};
+use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, Elevation, SPACE_XL, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{ALPHA_HOVER, ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, divider, edges, fg_text, muted, sidebar_surface, wash};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;
 use crate::view::widgets::{
     ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
 
 /// Width of the settings sidebar.
 pub(in crate::view) const SIDEBAR_W: f32 = 255.0;
@@ -94,9 +88,9 @@ fn nav_item(
         .justify(Justify::Center);
     for line in &lines {
         label = label.child(if active {
-            fixed_label_medium(line, FS_BODY, tone, 20.0)
+            fixed_label_medium(line, FS_BODY, tone, LINE_H_BODY)
         } else {
-            fixed_label(line, FS_BODY, tone, 20.0)
+            fixed_label(line, FS_BODY, tone, LINE_H_BODY)
         });
     }
     let item = crate::view::widgets::press::Pressable::new(key, title)
@@ -105,7 +99,7 @@ fn nav_item(
             row()
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_XL, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(El::icon(
@@ -145,16 +139,16 @@ fn bot_nav_item(
             row()
                 .size(Size::Fixed(width), Size::Fixed(ITEM_H))
                 .radius(RADIUS_MD)
-                .padding(edges(SPACE_5XL, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_3XL, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(crate::view::bot_avatar::avatar_for_bot(
                     state, &bot.id, &bot.name, 20.0,
                 ))
                 .child(if active {
-                    fixed_label_medium(&name, FS_BODY, fg_text(), 20.0)
+                    fixed_label_medium(&name, FS_BODY, fg_text(), LINE_H_BODY)
                 } else {
-                    fixed_label(&name, FS_BODY, side_fg(80.0), 20.0)
+                    fixed_label(&name, FS_BODY, side_fg(80.0), LINE_H_BODY)
                 }),
             move |s: &mut State| s.bots_open(Some(&id)),
         )
@@ -181,8 +175,8 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         out.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(16.0))
-                .padding(Edges::xy(SPACE_XL, 0.0))
-                .child(fixed_label_medium(&label, 12.0, side_fg(65.0), 16.0)),
+                .padding(Edges::xy(SPACE_LG, 0.0))
+                .child(fixed_label_medium(&label, FS_SMALL, side_fg(65.0), LINE_H_SMALL)),
         );
         out.push(row().size(Size::Fixed(width), Size::Fixed(4.0)));
         height += 20.0;
@@ -281,7 +275,7 @@ fn highlight_title(title: &str, query: &str, max_w: f32, color: Color, h: f32, f
 }
 
 /// The second line of a result: where a non-title match was found, with its words highlighted.
-const RESULT_TITLE_FS: f32 = 13.0;
+const RESULT_TITLE_FS: f32 = FS_BODY;
 
 /// One match in the results list.
 fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Option<(El, f32)> {
@@ -323,7 +317,7 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
         ));
     }
     if let Some(snippet) = snippet {
-        text_col = text_col.child(fixed_label(&snippet, FS_SMALL, side_fg(65.0), 16.0));
+        text_col = text_col.child(fixed_label(&snippet, FS_SMALL, side_fg(65.0), LINE_H_SMALL));
     }
     Some((
         crate::view::widgets::press::Pressable::new(
@@ -338,7 +332,7 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
             row()
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_XL, SPACE_SM))
+                .padding(Edges::xy(SPACE_LG, SPACE_SM))
                 .align(Align::Start)
                 .gap(SPACE_MD)
                 .child(
@@ -364,7 +358,7 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
                                         .fill(fg_u8(ALPHA_HOVER_STRONG))
                                         .radius(RADIUS_XS)
                                         .center()
-                                        .child(fixed_label("↵", FS_SMALL, muted(), 16.0)),
+                                        .child(fixed_label("↵", FS_SMALL, muted(), LINE_H_SMALL)),
                                 ),
                         )
                 }),
@@ -389,12 +383,12 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         let message_h = lines.len() as f32 * 20.0 + 24.0;
         let mut text = col().size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 20.0));
         for line in &lines {
-            text = text.child(fixed_label(line, FS_BODY, side_fg(75.0), 20.0));
+            text = text.child(fixed_label(line, FS_BODY, side_fg(75.0), LINE_H_BODY));
         }
         out.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(message_h))
-                .padding(Edges::xy(SPACE_XL, SPACE_XL))
+                .padding(Edges::xy(SPACE_LG, SPACE_LG))
                 .child(text),
         );
         out.push(
@@ -411,7 +405,7 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
                         &tr("settings.clear_search"),
                         FS_SMALL,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.settings_clear_query(),
             ),
@@ -439,12 +433,12 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         let note_h = lines.len() as f32 * 16.0 + 12.0;
         let mut note = col().size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 16.0));
         for line in &lines {
-            note = note.child(fixed_label(line, FS_SMALL, side_fg(65.0), 16.0));
+            note = note.child(fixed_label(line, FS_SMALL, side_fg(65.0), LINE_H_SMALL));
         }
         out.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(note_h))
-                .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_XS))
+                .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_XS))
                 .child(note),
         );
         height += note_h;
@@ -515,7 +509,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
         )
         .radius(RADIUS_MD)
         .shadow(Elevation::Card.shadow())
-        .padding(Edges::xy(SPACE_LG_PLUS, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .on_press(|s: &mut State| s.settings_focus_field(SettingsField::Search))
@@ -568,7 +562,7 @@ pub(in crate::view) fn settings_sidebar(
     let back_hover = is_hovered(state, &back_key);
     let back = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H))
-        .padding(Edges::xy(SPACE_XL, SPACE_MD))
+        .padding(Edges::xy(SPACE_LG, SPACE_MD))
         .child(
             crate::view::widgets::press::Pressable::new(back_key, tr("settings.back_to_app"))
                 .rest(if back_hover {
@@ -580,7 +574,7 @@ pub(in crate::view) fn settings_sidebar(
                     row()
                         .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
                         .radius(RADIUS_MD)
-                        .padding(Edges::xy(SPACE_XL, 0.0))
+                        .padding(Edges::xy(SPACE_LG, 0.0))
                         .align(Align::Center)
                         .gap(SPACE_MD)
                         .child(El::icon(
@@ -589,10 +583,10 @@ pub(in crate::view) fn settings_sidebar(
                             if back_hover { fg_text() } else { side_fg(65.0) },
                         ))
                         .child(fixed_label_medium(
-                            &fit_text(&tr("settings.back_to_app"), 14.0, inner_w - 40.0, true),
-                            14.0,
+                            &fit_text(&tr("settings.back_to_app"), FS_EMPHASIS, inner_w - 40.0, true),
+                            FS_EMPHASIS,
                             if back_hover { fg_text() } else { side_fg(65.0) },
-                            20.0,
+                            LINE_H_BODY,
                         )),
                     |s: &mut State| s.settings_back(),
                 ),
@@ -600,7 +594,7 @@ pub(in crate::view) fn settings_sidebar(
     // The search box with 12px sides, 4px above and 12px below.
     let search = row()
         .size(Size::Fixed(width), Size::Fixed(ITEM_H + 16.0))
-        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XL))
+        .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_LG))
         .child(search_field(state, key_prefix, inner_w));
     let searching = !state.settings_ui().query().trim().is_empty();
     let (items, content_h) = if searching {
@@ -619,7 +613,7 @@ pub(in crate::view) fn settings_sidebar(
     let list = col()
         .key(format!("{key_prefix}settings.sidebar"))
         .size(Size::Fixed(inner_w), Size::Fixed(total_h))
-        .padding(edges(0.0, SPACE_XL, 0.0, SPACE_2XL))
+        .padding(edges(0.0, SPACE_LG, 0.0, SPACE_XL))
         .children(items)
         .absolute(12.0, -offset);
     let mut viewport = col()
@@ -682,9 +676,9 @@ pub(in crate::view) fn settings_header(
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))
         .padding(edges(
-            if narrow { SPACE_XL } else { SPACE_2XL },
+            if narrow { SPACE_LG } else { SPACE_XL },
             0.0,
-            (if narrow { SPACE_XL } else { SPACE_2XL }) + chrome_inset(state).1,
+            (if narrow { SPACE_LG } else { SPACE_XL }) + chrome_inset(state).1,
             0.0,
         ))
         .align(Align::Center)
@@ -723,7 +717,7 @@ pub(in crate::view) fn settings_header(
         root_w + sep_w + parent_w + text_width_px(&current, FS_BODY, true) <= crumb_budget;
     if show_root {
         bar = bar
-            .child(fixed_label(&root, FS_BODY, muted(), 20.0))
+            .child(fixed_label(&root, FS_BODY, muted(), LINE_H_BODY))
             .child(El::icon(
                 icons::svg(AppIcon::ChevronRight),
                 ICON_MD,
@@ -756,7 +750,7 @@ pub(in crate::view) fn settings_header(
                                 &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
                                 FS_BODY,
                                 if hovered { fg_text() } else { muted() },
-                                20.0,
+                                LINE_H_BODY,
                             )),
                         |s: &mut State| s.settings_close_sub(),
                     ),
@@ -776,7 +770,7 @@ pub(in crate::view) fn settings_header(
                 fg_text(),
             )
             .medium()
-            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
         )
         .child({
             let key = format!("{key_prefix}settings.close");

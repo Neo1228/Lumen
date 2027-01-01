@@ -7,10 +7,8 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, slug, text_width_px};
-use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_TINY, ICON_MD, PICKER_ROW_H, RADIUS_MD, TextRole, dim, edges, fg_text,
-    muted, sidebar_surface,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, ICON_MD, PICKER_ROW_H, RADIUS_MD, TextRole, dim, edges, fg_text, muted, sidebar_surface};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Sidebar section header: a 32px row with 8px above it (the sidebar's 4px stack gap plus 4px of
 /// top padding); the title is 12px semibold in the muted tone at 80%.
@@ -28,9 +26,9 @@ pub(in crate::view) fn section_header(title: &str, right: &str) -> El {
         .heading(2)
         .label(title)
         .size(Size::Grow(1.0), Size::Fixed(SECTION_HEADER_H))
-        .padding(edges(8.0, 4.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, 0.0))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(fixed_label_semibold(
             title,
             group.size,
@@ -39,7 +37,7 @@ pub(in crate::view) fn section_header(title: &str, right: &str) -> El {
         ))
         .child(spacer())
         .child(
-            El::text(right, FS_TINY, dim())
+            El::text(right, FS_CAPTION, dim())
                 .fit_content()
                 .height(Size::Fixed(15.0)),
         )
@@ -67,14 +65,14 @@ pub(in crate::view) fn meta_toggle(
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(META_TOGGLE_H))
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
         .child(El::icon(icons::svg(icon), ICON_MD, dim()))
         .child(
             El::text(label, FS_BODY, if hovered { fg_text() } else { dim() }).size(
                 Size::Fixed(text_width_px(label, FS_BODY, false) + 1.0),
-                Size::Fixed(21.0),
+                Size::Fixed(LINE_H_BODY),
             ),
         );
     if chevron && (hovered || expanded) {
@@ -107,12 +105,12 @@ pub(in crate::view) fn choice_row<F: Fn(&mut State) + 'static>(
     let note = if note_budget < 24.0 {
         String::new()
     } else {
-        fit_text(note, FS_CAPTION, note_budget, false)
+        fit_text(note, FS_SMALL, note_budget, false)
     };
     let note_w = if note.is_empty() {
         0.0
     } else {
-        text_width_px(&note, FS_CAPTION, false) + 1.0
+        text_width_px(&note, FS_SMALL, false) + 1.0
     };
     let label_budget = (row_w - 64.0 - note_w).max(32.0);
     let label = fit_text(label, FS_BODY, label_budget, false);
@@ -126,19 +124,19 @@ pub(in crate::view) fn choice_row<F: Fn(&mut State) + 'static>(
         .focusable(hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 4.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_MD, SPACE_XS))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(if selected {
             El::icon(icons::svg(AppIcon::Check), ICON_MD, t().text)
         } else {
             row().size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
         })
-        .child(El::text(label, FS_BODY, fg_text()).size(Size::Fixed(label_w), Size::Fixed(18.0)))
+        .child(El::text(label, FS_BODY, fg_text()).size(Size::Fixed(label_w), Size::Fixed(LINE_H_BODY)))
         .child(spacer())
         .child(
-            El::text(note, FS_CAPTION, if selected { t().text } else { dim() })
-                .size(Size::Fixed(note_w.max(1.0)), Size::Fixed(17.0)),
+            El::text(note, FS_SMALL, if selected { t().text } else { dim() })
+                .size(Size::Fixed(note_w.max(1.0)), Size::Fixed(LINE_H_SMALL)),
         )
         .on_press(action);
     // Menu row focus fill: black/8 in light mode, white/14 in dark mode.

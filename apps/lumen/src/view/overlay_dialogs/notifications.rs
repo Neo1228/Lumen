@@ -1,7 +1,8 @@
 //! The notification setup card.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_LG};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 // ---- notification setup ------------------------------------------------------------
 
@@ -49,8 +50,8 @@ pub(super) fn notifications_overlay(
     let result_el = card.result.as_ref().map_or_else(
         || row().size(Size::Fixed(0.0), Size::Fixed(0.0)),
         |result| {
-            let shown = fit_text(result, FS_TINY, inner_w, false);
-            fixed_label(&shown, FS_TINY, fg_body(), 18.0)
+            let shown = fit_text(result, FS_CAPTION, inner_w, false);
+            fixed_label(&shown, FS_CAPTION, fg_body(), LINE_H_SMALL)
         },
     );
     let panel_h = 2.0 * PANEL_PAD
@@ -72,7 +73,7 @@ pub(super) fn notifications_overlay(
         )
         .radius(RADIUS_MD)
         .border(over(t().border_raised, t().surface_raised), 1.0)
-        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .align(Align::Start)
         .gap(SPACE_MD)
         .child(
@@ -85,9 +86,9 @@ pub(super) fn notifications_overlay(
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(22.0 + detail_h))
-                .padding(edges(SPACE_2XL, 0.0, 0.0, 0.0))
+                .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
                 .gap(SPACE_2XS)
-                .child(fixed_label_medium(&head, FS_BODY, fg_text(), 20.0))
+                .child(fixed_label_medium(&head, FS_BODY, fg_text(), LINE_H_BODY))
                 .child(detail_el),
         );
     let toggle_label = if enabled {

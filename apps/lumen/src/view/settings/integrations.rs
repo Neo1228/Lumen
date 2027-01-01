@@ -5,9 +5,7 @@
 
 use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::ICON_LG;
-use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, SPACE_MD, SPACE_XL,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_EMPHASIS, ICON_XL, RADIUS_MD, SPACE_MD, SPACE_LG};
 use lumen_integrations::accounts::{FieldKind, Provider, SignIn};
 
 use crate::state::{IntegrationAccountRow, IntegrationChip as Chip, SettingsField};
@@ -21,6 +19,7 @@ use crate::view::settings::rows::{
 use crate::view::text::fit_text;
 use crate::view::theme::{control_border, dim, fg_text, green, red};
 use crate::view::widgets::chip::{Chip as StatusChip, ChipTone};
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Height of a provider row, the divider included.
 const ROW_H: f32 = 57.0;
@@ -88,7 +87,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     let chip_w = connection_column_width(state);
     let text_w = (w - ICON_XL - 16.0 - chip_w - 4.0 * 12.0 - 8.0).max(140.0);
     // Two lines at most: the second is cut with an ellipsis, never the first.
-    let mut desc_lines = crate::view::text::wrap_to_width(&description, 12.5, text_w, false);
+    let mut desc_lines = crate::view::text::wrap_to_width(&description, FS_SMALL, text_w, false);
     let cut = desc_lines.len() > 2;
     if cut {
         let rest = desc_lines.split_off(1).join(" ");
@@ -110,7 +109,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
             Size::Fixed(ROW_H.max(37.0 + 17.0 * desc_lines.len() as f32)),
         )
         .align(Align::Center)
-        .gap(SPACE_XL)
+        .gap(SPACE_LG)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
         .child(provider_icon(provider))
         .child(
@@ -123,14 +122,14 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
                     .justify(Justify::Center)
                     .gap(HAIRLINE)
                     .child(
-                        El::text(name.to_owned(), FS_MD, fg_text())
+                        El::text(name.to_owned(), FS_EMPHASIS, fg_text())
                             .medium()
-                            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
                     ),
                 |text_col, line| {
                     text_col.child(
-                        El::text(line.clone(), FS_LABEL, dim())
-                            .size(Size::Fixed(text_w), Size::Fixed(17.0)),
+                        El::text(line.clone(), FS_SMALL, dim())
+                            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
                     )
                 },
             ),
@@ -185,10 +184,10 @@ fn secret_field(
         .fill(control_fill())
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
         .on_press(move |s: &mut State| s.settings_focus_field(field))
-        .child(El::text(dots, FS_MD, fg_text()))
+        .child(El::text(dots, FS_EMPHASIS, fg_text()))
 }
 
 fn account_row(
@@ -207,7 +206,7 @@ fn account_row(
     let title = format!("{}{detail}", account.label);
     let text_w = (cols.content_w - 140.0).max(120.0);
     let control = if account.selected {
-        El::text(tr("Selected"), FS_BODY, green()).size(Size::Fixed(72.0), Size::Fixed(20.0))
+        El::text(tr("Selected"), FS_BODY, green()).size(Size::Fixed(72.0), Size::Fixed(LINE_H_BODY))
     } else {
         action_button(
             state,
@@ -226,8 +225,8 @@ fn account_row(
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(
-            El::text(fit_text(&title, 14.0, text_w, false), FS_MD, fg_text())
-                .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+            El::text(fit_text(&title, FS_EMPHASIS, text_w, false), FS_EMPHASIS, fg_text())
+                .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY)),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(control)

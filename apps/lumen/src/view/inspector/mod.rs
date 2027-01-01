@@ -43,10 +43,11 @@ use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::inspector_viewer_header;
 use crate::view::panes::inspector_view;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_TINY, SPACE_MD, SPACE_XS, edges, muted};
+use crate::view::theme::{FS_CAPTION, SPACE_MD, SPACE_XS, edges, muted};
 use crate::view::theme::{divider_strong, inspector_surface, over};
 use crate::view::widgets::fixed_label;
 use crate::view::widgets::hairline;
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
     let Some(chat) = state.active_remote_chat() else {
@@ -57,7 +58,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
         "terminal_browser.remote.local_here",
         &[("host", lumen_i18n::Arg::Str(&chat.label))],
     );
-    let lines = crate::view::text::wrap_to_width(&text, FS_TINY, width - 16.0, false);
+    let lines = crate::view::text::wrap_to_width(&text, FS_CAPTION, width - 16.0, false);
     let banner_h = lines.len() as f32 * 16.0 + 8.0;
     let mut banner = col()
         .key("inspector.remote_banner")
@@ -65,7 +66,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
         .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
         .fill(inspector_surface());
     for line in lines {
-        banner = banner.child(fixed_label(&line, FS_TINY, muted(), 16.0));
+        banner = banner.child(fixed_label(&line, FS_CAPTION, muted(), LINE_H_SMALL));
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(height))

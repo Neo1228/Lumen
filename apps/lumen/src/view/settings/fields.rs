@@ -13,6 +13,7 @@ use crate::view::theme::ICON_XL;
 use crate::view::theme::{Elevation, FS_SMALL, ICON_MD, RADIUS_MD};
 use crate::view::theme::{control_border, dim, fg_text, muted, wash};
 use unicode_segmentation::UnicodeSegmentation;
+use crate::view::theme::{FS_EMPHASIS, SPACE_LG};
 
 /// Fill of a settings control: a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
@@ -27,9 +28,9 @@ pub(in crate::view) fn control_fill() -> Color {
 /// Height of a field in a settings row.
 pub(in crate::view) const FIELD_H: f32 = 36.0;
 /// Text size of a field.
-pub(in crate::view) const FIELD_FS: f32 = 14.0;
+pub(in crate::view) const FIELD_FS: f32 = FS_EMPHASIS;
 /// Horizontal padding of a field, inside its 1px border.
-pub(in crate::view) const FIELD_PAD_X: f32 = 12.0;
+pub(in crate::view) const FIELD_PAD_X: f32 = SPACE_LG;
 
 /// Key of `field`; `State::settings_focus_key_changed` matches on its `settings.field.<slug>` tail.
 pub(in crate::view) fn field_key(key_prefix: &str, field: SettingsField) -> String {
@@ -277,7 +278,7 @@ pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, wid
         .size(ButtonSize::Md32)
         .height(BUTTON_H)
         .width(width)
-        .font(14.0)
+        .font(FS_EMPHASIS)
         .radius(RADIUS_MD)
         .shadow_xs();
     Button::new(spec).build(state)
@@ -299,7 +300,7 @@ pub(in crate::view) fn primary_action_button(
         .size(ButtonSize::Md32)
         .height(BUTTON_H)
         .width(action_button_width(label))
-        .font(14.0)
+        .font(FS_EMPHASIS)
         .radius(RADIUS_MD);
     Button::new(spec).on_press(on_press).build(state)
 }
@@ -309,7 +310,7 @@ pub(in crate::view) fn primary_action_button(
 /// Width [`action_button`] gives a translated label at the current pane width.
 pub(in crate::view) fn action_button_width(label: &str) -> f32 {
     let shown = tr(label);
-    let natural = (text_width_px(&shown, 14.0, true) + 32.0).ceil().max(56.0);
+    let natural = (text_width_px(&shown, FS_EMPHASIS, true) + 32.0).ceil().max(56.0);
     natural.min(page_content_w().max(56.0))
 }
 
@@ -321,7 +322,7 @@ pub(in crate::view) fn action_button(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let shown = tr(label);
-    let natural = (text_width_px(&shown, 14.0, true) + 32.0).ceil().max(56.0);
+    let natural = (text_width_px(&shown, FS_EMPHASIS, true) + 32.0).ceil().max(56.0);
     // A pane narrower than the button caps it; `outline_button` ellipsizes the label to fit.
     let width = natural.min(page_content_w().max(56.0));
     outline_button(state, &shown, &format!("{key_prefix}settings.{id}"), width).on_press(on_press)

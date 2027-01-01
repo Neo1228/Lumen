@@ -1,8 +1,9 @@
 //! The quick commands manager.
 
 use super::*;
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::widgets::inline_empty;
+use crate::view::theme::{LINE_H_SMALL};
 
 // ---- quick commands --------------------------------------------------------------------------
 
@@ -76,7 +77,7 @@ pub(super) fn quick_manage_dialog(
                 &label,
                 FS_SMALL,
                 if on { t().text } else { fg_body() },
-                16.0,
+                LINE_H_SMALL,
             ))
     };
     use crate::state::QuickAction;
@@ -121,7 +122,7 @@ pub(super) fn quick_manage_dialog(
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .gap(SPACE_XL)
+            .gap(SPACE_LG)
             .align(Align::Center)
             .radius(RADIUS_SM)
             .border(
@@ -144,7 +145,7 @@ pub(super) fn quick_manage_dialog(
                 &tr("quick.enter"),
                 FS_SMALL,
                 fg_body(),
-                16.0,
+                LINE_H_SMALL,
             )),
         24.0,
     ));
@@ -325,12 +326,12 @@ pub(super) fn quick_row(
     let command = if saved.command.contains('\n') {
         fit_text(
             &saved.command.replace('\n', " ↵ "),
-            FS_CAPTION,
+            FS_SMALL,
             inner * 0.5,
             false,
         )
     } else {
-        fit_text(&saved.command, FS_CAPTION, inner * 0.5, false)
+        fit_text(&saved.command, FS_SMALL, inner * 0.5, false)
     };
     row()
         .role("listitem")
@@ -338,7 +339,7 @@ pub(super) fn quick_row(
         .size(Size::Grow(1.0), Size::Fixed(QUICK_ROW_H))
         .radius(RADIUS_MD)
         .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .fill(if selected {
             fg_u8(ALPHA_TINT)
@@ -347,10 +348,10 @@ pub(super) fn quick_row(
         })
         .child(El::icon(nav_icons::ZAP, ICON_MD, muted()))
         .child(fixed_label_semibold(&label, FS_BODY, fg_text(), 18.0))
-        .child(fixed_label(&command, FS_CAPTION, muted(), 16.0))
+        .child(fixed_label(&command, FS_SMALL, muted(), LINE_H_SMALL))
         .child(spacer())
         .then_if(saved.enter, |r| {
-            r.child(fixed_label("↵", FS_CAPTION, dim(), 16.0))
+            r.child(fixed_label("↵", FS_SMALL, dim(), LINE_H_SMALL))
         })
         .child(ghost_svg_button(
             state,

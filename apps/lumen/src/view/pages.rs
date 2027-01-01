@@ -3,15 +3,13 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PageKind, State};
-use crate::theme_tokens::{SPACE_4XL, SPACE_SM, SPACE_XL};
+use crate::theme_tokens::{SPACE_3XL, SPACE_SM, SPACE_LG};
 use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::rail::{HistoryDir, history_button};
 use crate::view::theme::ICON_MD;
-use crate::view::theme::RADIUS_XXS;
-use crate::view::theme::{
-    FS_SMALL, RADIUS_MD, canvas, divider, edges, fg_text, frame_divider, muted,
-};
+use crate::view::theme::RADIUS_XS;
+use crate::view::theme::{FS_SMALL, RADIUS_MD, canvas, divider, edges, fg_text, frame_divider, muted};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -19,6 +17,7 @@ use crate::view::widgets::{
     scroll_thumb, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL, SPACE_MD};
 
 const PAGE_HEADER_H: f32 = 51.0;
 /// Gap between the page header's hairline and the first control of the page.
@@ -168,8 +167,8 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     row()
         .key(format!("page.header.{}", kind.key()))
         .size(Size::Fixed(page_w), Size::Fixed(PAGE_HEADER_H))
-        .padding(edges(SPACE_4XL, 0.0, SPACE_4XL, 0.0))
-        .gap(SPACE_XL)
+        .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, 0.0))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(history_pair(state))
         .child(
@@ -230,7 +229,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                             .center()
                             .gap(SPACE_SM)
                             .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, t().on_accent))
-                            .child(fixed_label_medium(&new, FS_SMALL, t().on_accent, 17.0)),
+                            .child(fixed_label_medium(&new, FS_SMALL, t().on_accent, LINE_H_SMALL)),
                         |s: &mut State| s.open_row_menu("page.skills.new"),
                     )
                     .access(lumen_framework::AccessInfo::default().with_menu_popup())
@@ -313,7 +312,7 @@ pub(super) fn bar(fill_w: f32, height: f32, color: Color) -> El {
     row()
         .size(Size::Fixed(fill_w.max(0.0)), Size::Fixed(height))
         .fill(color)
-        .radius(RADIUS_XXS)
+        .radius(RADIUS_XS)
 }
 
 /// One pill of a page toolbar.
@@ -354,7 +353,7 @@ impl ToolPill {
 
 /// Narrowest a toolbar pill shrinks to (its label then ends in an ellipsis).
 const TOOL_PILL_FLOOR: f32 = 40.0;
-const TOOLBAR_GAP: f32 = 8.0;
+const TOOLBAR_GAP: f32 = SPACE_MD;
 /// Least width worth giving the trailing note.
 const TOOLBAR_NOTE_MIN: f32 = 48.0;
 

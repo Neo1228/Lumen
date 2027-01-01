@@ -3,7 +3,7 @@
 //! the composer and take no text from it.
 
 use crate::theme_tokens::HAIRLINE;
-use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG};
 use crate::view::approval::shield_icon;
 use crate::view::approval_context::context_block;
 use crate::view::approval_reply::{Look, answer};
@@ -16,10 +16,11 @@ use crate::view::widgets::{fixed_label, fixed_label_semibold};
 use lumen_core::visible::reveal_prose;
 use lumen_i18n::Arg;
 use lumen_state::secret_field_key;
+use crate::view::theme::{LINE_H_BODY};
 
 /// Lines of the agent's reason or instructions shown.
 const TEXT_LINES: usize = 8;
-const LINE_H: f32 = 20.0;
+const LINE_H: f32 = LINE_H_BODY;
 const NOTE_H: f32 = 16.0;
 const FIELD_H: f32 = 32.0;
 const BUTTON_H: f32 = 32.0;
@@ -114,7 +115,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
     );
     let mut body = col()
         .size(Size::Grow(1.0), Size::Grow(1.0))
-        .padding(edges(SPACE_2XL, SPACE_XL, SPACE_2XL, SPACE_XL))
+        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
         .gap(0.0)
         .child(
             row()
@@ -145,7 +146,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
             .fill(fill)
             .border(over(if focused { t().ring } else { t().border }, fill), 1.0)
             .radius(RADIUS_MD)
-            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .on_input(move |s: &mut State, text: &str| s.secret_field_edit(id, text))
             .on_submit(move |s: &mut State, _: &str| s.secret_submit(id))
             .size(Size::Fixed(inner), Size::Fixed(FIELD_H));

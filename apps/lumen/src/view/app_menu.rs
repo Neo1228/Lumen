@@ -6,7 +6,7 @@
 //! same state action as its chord or palette row.
 
 use crate::view::theme::{ALPHA_EDGE, ALPHA_HOVER, RADIUS_SM};
-use crate::view::theme::{Elevation, RADIUS_CARD};
+use crate::view::theme::{Elevation, RADIUS_LG};
 use crate::view::widgets::menu::{MenuItem, menu_separator};
 
 use crate::state::{AppMenuId, AppMenuItem};
@@ -16,11 +16,10 @@ use crate::view::prelude::*;
 use crate::view::text::{text_width_px, text_width_px_weight};
 use lumen_i18n::Arg;
 
-use crate::view::theme::{
-    FS_SMALL, MENU_SCRIM_ALPHA, edges, fg_body, fg_text, frame_divider, sidebar_surface,
-};
+use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA, edges, fg_body, fg_text, frame_divider, sidebar_surface};
 use crate::view::widgets::{elevate, fixed_label, is_hovered, overlay_root, popover_surface};
 use lumen_framework::AccessInfo;
+use crate::view::theme::{HAIRLINE, LINE_H_SMALL, SPACE_MD};
 
 /// Height of the menu bar band above the 36px header.
 pub(in crate::view) const MENU_BAR_H: f32 = lumen_core::layout::MENU_BAR_H;
@@ -31,11 +30,11 @@ fn title_of(id: AppMenuId) -> String {
 
 const BAR_H: f32 = 25.0;
 const TITLE_H: f32 = 24.0;
-const TITLE_PAD_X: f32 = 8.0;
-const BAR_GAP: f32 = 1.0;
+const TITLE_PAD_X: f32 = SPACE_MD;
+const BAR_GAP: f32 = HAIRLINE;
 const ROW_H: f32 = 26.0;
 const SEP_H: f32 = 13.0;
-const PANEL_PAD: f32 = 8.0;
+const PANEL_PAD: f32 = SPACE_MD;
 const MENU_W: f32 = 248.0;
 const SUB_W: f32 = 300.0;
 
@@ -118,10 +117,10 @@ pub(in crate::view) fn menu_bar(state: &State, width: f32) -> El {
             item = item.child(
                 El::text(title_of(id), FS_SMALL, fg_text())
                     .medium()
-                    .size(Size::Fixed(w - TITLE_PAD_X * 2.0), Size::Fixed(16.0)),
+                    .size(Size::Fixed(w - TITLE_PAD_X * 2.0), Size::Fixed(LINE_H_SMALL)),
             );
         } else {
-            item = item.child(fixed_label(&title_of(id), FS_SMALL, fg_body(), 16.0));
+            item = item.child(fixed_label(&title_of(id), FS_SMALL, fg_body(), LINE_H_SMALL));
         }
         bar = bar.child(item);
     }
@@ -190,7 +189,7 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
         top,
         panel_w,
         panel_height(&items),
-        RADIUS_CARD,
+        RADIUS_LG,
     ) {
         wrapper = wrapper.child(layer);
     }
@@ -226,7 +225,7 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
             sub_top,
             sub_w,
             sub_h,
-            RADIUS_CARD,
+            RADIUS_LG,
         ) {
             wrapper = wrapper.child(layer);
         }

@@ -1,7 +1,8 @@
 //! Sizing the card: heights, footer layout and the preview budget.
 
 use super::*;
-use crate::theme_tokens::{SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
+use crate::view::theme::{FS_SMALL};
 
 /// Height of everything that waits above the composer of a chat pane `pane_h` tall; `0` when
 /// nothing does.
@@ -15,7 +16,7 @@ pub(in super::super) fn approval_card_height(state: &State, chat_w: f32, pane_h:
 /// between the two.
 fn below(state: &State) -> f32 {
     if super::super::composer::composer_replaced(state) {
-        SPACE_LG
+        SPACE_MD
     } else {
         SPACE_XS
     }
@@ -378,7 +379,7 @@ pub(in super::super) fn footer_spec(
             .always_label
             .filter(|_| !has_preview && quiet)
         {
-            let label = fit_text(&always_text(&label), 12.0, 340.0, false);
+            let label = fit_text(&always_text(&label), FS_SMALL, 340.0, false);
             answers.push(
                 answer(
                     state,

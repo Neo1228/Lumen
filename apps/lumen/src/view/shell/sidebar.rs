@@ -4,9 +4,9 @@ use crate::icons::{self, AppIcon};
 use crate::state::{
     RemoteEntry, RemoteSidebarRow, RemoteStatus, RemoteTab, SidebarPlan, SidebarSection,
 };
-use crate::theme_tokens::SPACE_5XL;
+use crate::theme_tokens::SPACE_3XL;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::bots::bots_section;
@@ -14,10 +14,7 @@ use crate::view::shell::nav_icons;
 use crate::view::shell::rail::{clear_search_button, session_row, sidebar_search_row};
 use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
 use crate::view::text::{fit_text, fit_text_weight, text_width_px};
-use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, edges,
-    fg_text, muted, sidebar_surface, wash,
-};
+use crate::view::theme::{ALPHA_HOVER, FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, edges, fg_text, muted, sidebar_surface, wash};
 use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -25,14 +22,15 @@ use crate::view::widgets::{
     section_header, spacer,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{HAIRLINE, LINE_H_BODY, LINE_H_SMALL};
 
 /// Gap between the sidebar's edge and its rows: every block pads itself by this, so the one
 /// full-bleed rule (under the agents block) can run edge to edge.
-pub(in crate::view) const SIDEBAR_INSET: f32 = 8.0;
+pub(in crate::view) const SIDEBAR_INSET: f32 = SPACE_MD;
 /// Height of the search field and of the checklist row under it.
 const NAV_ROW_H: f32 = 32.0;
 /// Gap between the search field and the checklist row.
-const NAV_ROW_GAP: f32 = 1.0;
+const NAV_ROW_GAP: f32 = HAIRLINE;
 /// Height of a section header row.
 pub(in crate::view) const SECTION_HEAD_H: f32 = 32.0;
 
@@ -90,12 +88,12 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
             ICON_MD,
             muted(),
         ))
-        .child(fixed_label_medium(&title, FS_BODY, t().text, 18.0))
+        .child(fixed_label_medium(&title, FS_BODY, t().text, LINE_H_BODY))
         .child(fixed_label(
             &fit_text(&hint, FS_SMALL, (inner_w - 16.0).max(0.0), false),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
         .child(crate::view::widgets::dashed_outline(
             inner_w,
@@ -176,7 +174,7 @@ fn checklist_row(state: &State, width: f32) -> El {
             |s: &mut State| s.open_checklist(),
         );
     if !shown.is_empty() {
-        open = open.child(fixed_label_medium(&shown, FS_BODY, tone, 18.0));
+        open = open.child(fixed_label_medium(&shown, FS_BODY, tone, LINE_H_BODY));
     }
     let hide_button = if compact_hide {
         crate::view::widgets::press::Pressable::new("sidebar.checklist.hide", hide).build(
@@ -203,7 +201,7 @@ fn checklist_row(state: &State, width: f32) -> El {
                     &hide,
                     FS_SMALL,
                     if hide_hovered { fg_text() } else { tone },
-                    18.0,
+                    LINE_H_SMALL,
                 )),
             |s: &mut State| s.hide_checklist(),
         )
@@ -296,13 +294,13 @@ pub(in crate::view) fn section_head(
     }
     let toggle = toggle.children(right.map(|text| {
         let shown = if right_budget > 4.0 {
-            fit_text(text, FS_TINY, right_budget, false)
+            fit_text(text, FS_CAPTION, right_budget, false)
         } else {
             String::new()
         };
-        let shown_w = text_width_px(&shown, FS_TINY, false) + 1.0;
-        El::text(shown, FS_TINY, crate::view::theme::dim())
-            .size(Size::Fixed(shown_w), Size::Fixed(15.0))
+        let shown_w = text_width_px(&shown, FS_CAPTION, false) + 1.0;
+        El::text(shown, FS_CAPTION, crate::view::theme::dim())
+            .size(Size::Fixed(shown_w), Size::Fixed(LINE_H_SMALL))
     }));
     row()
         .key(format!("section.{slug}"))
@@ -384,7 +382,7 @@ fn task_section(state: &State, width: f32) -> Vec<El> {
         } else {
             tr("task.section.incomplete")
         };
-        let detail_w = (text_width_px(&detail, FS_TINY, false) + 1.0).ceil();
+        let detail_w = (text_width_px(&detail, FS_CAPTION, false) + 1.0).ceil();
         let name_w = (width - 2.0 * SIDEBAR_INSET - 16.0 - 8.0 - detail_w).max(20.0);
         let name = task.name.clone();
         let fill = if task.current {
@@ -409,18 +407,18 @@ fn task_section(state: &State, width: f32) -> Vec<El> {
                             &fit_text(&task.name, FS_SMALL, name_w, false),
                             FS_SMALL,
                             t().text,
-                            16.0,
+                            LINE_H_SMALL,
                         ))
                         .child(spacer())
                         .child(fixed_label(
                             &detail,
-                            FS_TINY,
+                            FS_CAPTION,
                             if task.complete {
                                 muted()
                             } else {
                                 crate::view::theme::yellow()
                             },
-                            15.0,
+                            LINE_H_SMALL,
                         )),
                     move |s: &mut State| s.open_task_group(&name),
                 ),
@@ -485,8 +483,8 @@ fn remote_section(state: &State, width: f32) -> Vec<El> {
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(height))
                         .align(Align::Center)
-                        .padding(edges(SPACE_5XL, 0.0, SPACE_MD, 0.0))
-                        .child(fixed_label(&text, FS_TINY, muted(), 16.0)),
+                        .padding(edges(SPACE_3XL, 0.0, SPACE_MD, 0.0))
+                        .child(fixed_label(&text, FS_CAPTION, muted(), LINE_H_SMALL)),
                     move |s: &mut State| s.remote_show_more_files(index),
                 )
             }
@@ -594,17 +592,17 @@ fn remote_host_row(
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 8.0))
         .child(fixed_label_medium(
-            &fit_text(&head, FS_LABEL, text_w, false),
-            FS_LABEL,
+            &fit_text(&head, FS_SMALL, text_w, false),
+            FS_SMALL,
             fg_text(),
-            17.0,
+            LINE_H_SMALL,
         ));
     if let Some(folder) = folder {
         text = text.child(fixed_label(
-            &fit_text(folder, FS_TINY, text_w, false),
-            FS_TINY,
+            &fit_text(folder, FS_CAPTION, text_w, false),
+            FS_CAPTION,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ));
     }
     row()
@@ -612,7 +610,7 @@ fn remote_host_row(
         .role("listitem")
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
-        .padding(edges(SPACE_XL, 0.0, SPACE_XS, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_XS, 0.0))
         .child(text)
         .children(actions)
 }
@@ -646,7 +644,7 @@ fn remote_file_row(state: &State, width: f32, index: usize, entry: &RemoteEntry)
             &fit_text(&entry.name, FS_SMALL, name_w.max(40.0), false),
             FS_SMALL,
             color,
-            16.0,
+            LINE_H_SMALL,
         )))
         .radius(RADIUS_MD)
         .fill(if hovered {
@@ -704,7 +702,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
         let budget = (width - 2.0 * SIDEBAR_INSET - 16.0 - 2.0).max(24.0);
         let lines = crate::view::text::wrap_to_width(
             &tr("shell.sidebar.no_sessions"),
-            FS_LABEL,
+            FS_SMALL,
             budget,
             false,
         );
@@ -716,7 +714,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             .justify(Justify::Center);
         for line in lines {
             empty = empty.child(
-                El::text(line, FS_LABEL, muted()).size(Size::Fixed(budget), Size::Fixed(18.0)),
+                El::text(line, FS_SMALL, muted()).size(Size::Fixed(budget), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if has_clear {
@@ -750,7 +748,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
                 &[("above", Arg::Usize(above)), ("below", Arg::Usize(below))],
             ),
         };
-        let label = fit_text(&label, FS_CAPTION, (width - 32.0).max(60.0), false);
+        let label = fit_text(&label, FS_SMALL, (width - 32.0).max(60.0), false);
         out.push(inset(
             crate::view::widgets::press::Pressable::new("sessions.more", label.clone()).build(
                 row()
@@ -758,7 +756,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
-                    .child(fixed_label_medium(&label, FS_CAPTION, muted(), 16.0)),
+                    .child(fixed_label_medium(&label, FS_SMALL, muted(), LINE_H_SMALL)),
                 move |s: &mut State| {
                     s.page_sessions(session_slots, max_offset);
                 },

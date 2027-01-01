@@ -1,0 +1,143 @@
+//! The one size scale of the interface: type, spacing, radius, icons, control heights and
+//! line length, in logical px. Rules and sources: `docs/design/scale.md`.
+
+// ---- Type: six sizes, one line box each, on the 4 px grid ----------------------------------
+
+/// Short metadata, badges and keycaps. Hangul is drawn at [`FS_SMALL`] or more.
+pub const FS_CAPTION: f32 = 11.0;
+/// Help text, labels and secondary rows.
+pub const FS_SMALL: f32 = 12.0;
+/// Interface and reading text.
+pub const FS_BODY: f32 = 13.0;
+/// Emphasis and small titles.
+pub const FS_EMPHASIS: f32 = 14.0;
+/// Page and dialog titles.
+pub const FS_TITLE: f32 = 18.0;
+/// Display figures and empty-state headlines.
+pub const FS_DISPLAY: f32 = 24.0;
+
+/// Line box of [`FS_CAPTION`] and [`FS_SMALL`].
+pub const LINE_H_SMALL: f32 = 16.0;
+/// Line box of [`FS_BODY`] and [`FS_EMPHASIS`].
+pub const LINE_H_BODY: f32 = 20.0;
+/// Line box of [`FS_TITLE`].
+pub const LINE_H_TITLE: f32 = 24.0;
+/// Line box of [`FS_DISPLAY`].
+pub const LINE_H_DISPLAY: f32 = 32.0;
+
+/// The size `content` is drawn at: Hangul is not set below [`FS_SMALL`], since its syllable
+/// blocks stop being legible at 11 px (Windows type ramp: 12 px regular at least).
+#[must_use]
+pub fn drawn_size(content: &str, size: f32) -> f32 {
+    let hangul = |c: char| matches!(c, '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7af}');
+    if size < FS_SMALL && content.chars().any(hangul) {
+        FS_SMALL
+    } else {
+        size
+    }
+}
+
+/// Code text: its size and the row it is set on.
+pub const FS_CODE: f32 = 12.0;
+/// Row of a code line.
+pub const LINE_H_CODE: f32 = 16.0;
+
+/// Line box of text drawn at `size`. Sizes outside the scale (terminal, editor font, zoomed
+/// previews) keep a proportional box.
+#[must_use]
+pub fn line_height(size: f32) -> f32 {
+    const STEPS: [(f32, f32); 6] = [
+        (FS_CAPTION, LINE_H_SMALL),
+        (FS_SMALL, LINE_H_SMALL),
+        (FS_BODY, LINE_H_BODY),
+        (FS_EMPHASIS, LINE_H_BODY),
+        (FS_TITLE, LINE_H_TITLE),
+        (FS_DISPLAY, LINE_H_DISPLAY),
+    ];
+    STEPS
+        .iter()
+        .find(|(step, _)| (step - size).abs() < f32::EPSILON)
+        .map_or_else(
+            || (size * crate::style::TEXT_LINE_HEIGHT_RATIO).ceil().max(1.0),
+            |(_, line)| *line,
+        )
+}
+
+// ---- Spacing: a 4 px base, with 2 px for gaps inside a group -------------------------------
+
+/// Hairline gap inside a group.
+pub const SPACE_2XS: f32 = 2.0;
+/// Tight gap.
+pub const SPACE_XS: f32 = 4.0;
+/// Gap between an icon and its label.
+pub const SPACE_SM: f32 = 6.0;
+/// Default gap and control side padding.
+pub const SPACE_MD: f32 = 8.0;
+/// Card padding and gap between controls and their labels.
+pub const SPACE_LG: f32 = 12.0;
+/// Surface edge padding.
+pub const SPACE_XL: f32 = 16.0;
+/// Dialog and section padding.
+pub const SPACE_2XL: f32 = 20.0;
+/// Gap between groups.
+pub const SPACE_3XL: f32 = 24.0;
+/// Gap between page sections.
+pub const SPACE_4XL: f32 = 32.0;
+/// A border's own width, as an inset.
+pub const HAIRLINE: f32 = 1.0;
+
+// ---- Radius: four steps; a nested corner is its parent minus the gap -----------------------
+
+/// Chips, keycaps and corners nested in a control or a menu.
+pub const RADIUS_XS: f32 = 4.0;
+/// Controls.
+pub const RADIUS_SM: f32 = 6.0;
+/// Cards, rows and menus.
+pub const RADIUS_MD: f32 = 8.0;
+/// Popovers, dialogs and sheets.
+pub const RADIUS_LG: f32 = 12.0;
+/// Fully round ends.
+pub const RADIUS_PILL: f32 = 999.0;
+/// Square corners.
+pub const RADIUS_NONE: f32 = 0.0;
+
+/// Radius of a corner nested `gap` inside a corner of radius `outer`.
+#[must_use]
+pub fn nested_radius(outer: f32, gap: f32) -> f32 {
+    (outer - gap).max(RADIUS_XS)
+}
+
+// ---- Icons: four sizes, each beside its own text size --------------------------------------
+
+/// Beside [`FS_CAPTION`] text.
+pub const ICON_SM: f32 = 12.0;
+/// Beside [`FS_SMALL`] and [`FS_BODY`] text.
+pub const ICON_MD: f32 = 14.0;
+/// Beside [`FS_BODY`] and [`FS_EMPHASIS`] text, and alone in an icon button.
+pub const ICON_LG: f32 = 16.0;
+/// Beside [`FS_TITLE`] text and in empty states.
+pub const ICON_XL: f32 = 20.0;
+
+// ---- Heights -------------------------------------------------------------------------------
+
+/// A control drawn inside another control; its target is the outer control.
+pub const CONTROL_INNER: f32 = 20.0;
+/// Compact control; also the smallest pointer target (WCAG 2.2 SC 2.5.8).
+pub const CONTROL_COMPACT: f32 = 24.0;
+/// Regular control.
+pub const CONTROL: f32 = 28.0;
+/// Large control and toolbar rows.
+pub const CONTROL_LARGE: f32 = 32.0;
+/// Smallest pointer target.
+pub const TARGET_MIN: f32 = CONTROL_COMPACT;
+/// One-line row of a dense list.
+pub const ROW_H: f32 = CONTROL;
+/// Two-line row.
+pub const ROW_DETAIL_H: f32 = 44.0;
+
+// ---- Line length ---------------------------------------------------------------------------
+
+/// Widest help text: about 90 Latin or 45 Hangul characters at [`FS_SMALL`].
+pub const HELP_MAX_W: f32 = 520.0;
+/// Widest reading paragraph: about 90 Latin characters at [`FS_BODY`].
+pub const PROSE_MAX_W: f32 = 600.0;

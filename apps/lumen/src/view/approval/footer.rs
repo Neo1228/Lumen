@@ -1,7 +1,7 @@
 //! The answer buttons and the rows of other sessions.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::ICON_MD;
 use crate::view::widgets::enter::{self, Side};
 
@@ -27,8 +27,8 @@ pub(super) fn foreign_row(state: &State, chat_w: f32, session: String, title: &s
         .size(Size::Fixed(chat_w), Size::Fixed(FOREIGN_ROW_H - 6.0))
         .fill(t().surface_raised)
         .border(t().border, 1.0)
-        .radius(RADIUS_LG)
-        .padding(Edges::xy(SPACE_LG, 0.0))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(shield_icon(muted(), ICON_MD))
@@ -170,10 +170,10 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
     // What the header's padding, glyph, badge, button and gaps leave the title. The full card has
     // 16 px sides, a 16 px glyph and 8 px gaps; the quiet one 10, 14 and 6.
     let title_room = if full {
-        chat_w - 2.0 - 2.0 * SPACE_2XL - 16.0 - 3.0 * SPACE_MD - stop_run_width()
+        chat_w - 2.0 - 2.0 * SPACE_XL - 16.0 - 3.0 * SPACE_MD - stop_run_width()
     } else {
         let badge_w = badge.map_or(0.0, |undo| badge_width(&undo_words(undo)));
-        chat_w - 2.0 - 2.0 * SPACE_LG - 14.0 - 4.0 * SPACE_SM - stop_run_width() - badge_w
+        chat_w - 2.0 - 2.0 * SPACE_MD - 14.0 - 4.0 * SPACE_SM - stop_run_width() - badge_w
     };
     let title_text = fit_text(&title, FS_BODY, title_room.max(24.0), true);
     let spec = footer_spec(state, id, kind, item.diff());
@@ -217,7 +217,7 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
         .size(Size::Fixed(chat_w), Size::Fixed(metrics.card_h))
         .fill(dark_surface)
         .border(t().border, 1.0)
-        .radius(RADIUS_LG)
+        .radius(RADIUS_MD)
         .gap(0.0);
     let card = if let Some(agent_kind) = agent_card_kind(state, id) {
         match agent_kind {

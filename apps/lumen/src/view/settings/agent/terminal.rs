@@ -1,10 +1,11 @@
 //! The terminal pane.
 
 use super::*;
-use crate::view::theme::{Elevation, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::{Elevation, SPACE_MD, SPACE_SM, SPACE_LG};
 
 mod look;
 use look::{look_rows, scrollback_rows};
+use crate::view::theme::{FS_CAPTION, FS_SMALL, LINE_H_SMALL};
 
 pub(super) fn speed_label(x100: u16) -> String {
     if x100.is_multiple_of(100) {
@@ -33,14 +34,14 @@ pub(super) fn scroll_mini_card(
     let hovered = crate::view::widgets::is_hovered(state, &key);
     let inner_w = (width - 24.0).max(40.0);
     let desc_lines =
-        crate::view::text::wrap_to_width(&tr(desc), 11.0, (inner_w - 62.0).max(8.0), false);
+        crate::view::text::wrap_to_width(&tr(desc), FS_CAPTION, (inner_w - 62.0).max(8.0), false);
     let desc_h = desc_lines.len().max(1) as f32 * 16.0;
     let header_h = 20.0 + desc_h;
     let mut desc_col = col().size(Size::Grow(1.0), Size::Fixed(desc_h)).gap(0.0);
     for line in desc_lines {
         desc_col = desc_col.child(
-            El::text(line, FS_TINY, crate::view::theme::muted())
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            El::text(line, FS_CAPTION, crate::view::theme::muted())
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
     }
     let value_pill = row()
@@ -50,8 +51,8 @@ pub(super) fn scroll_mini_card(
         .border(t().border, 1.0)
         .center()
         .child(
-            El::mono(speed_label(value), 11.0, fg_text())
-                .size(Size::Fixed(44.0), Size::Fixed(16.0)),
+            El::mono(speed_label(value), FS_CAPTION, fg_text())
+                .size(Size::Fixed(44.0), Size::Fixed(LINE_H_SMALL)),
         );
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(header_h))
@@ -65,7 +66,7 @@ pub(super) fn scroll_mini_card(
                     El::text(
                         crate::view::text::fit_text(
                             &tr(title),
-                            12.0,
+                            FS_SMALL,
                             (inner_w - 62.0).max(8.0),
                             true,
                         ),
@@ -73,7 +74,7 @@ pub(super) fn scroll_mini_card(
                         fg_text(),
                     )
                     .medium()
-                    .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(desc_col),
         )
@@ -145,17 +146,17 @@ pub(super) fn scroll_mini_card(
     let range = row()
         .size(Size::Grow(1.0), Size::Fixed(14.0))
         .child(
-            El::mono(min_label, 10.0, crate::view::theme::muted())
-                .size(Size::Grow(1.0), Size::Fixed(14.0)),
+            El::mono(min_label, FS_CAPTION, crate::view::theme::muted())
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
-            El::mono(max_label, 10.0, crate::view::theme::muted())
-                .size(Size::Auto, Size::Fixed(14.0)),
+            El::mono(max_label, FS_CAPTION, crate::view::theme::muted())
+                .size(Size::Auto, Size::Fixed(LINE_H_SMALL)),
         );
     let height = 24.0 + header_h + 12.0 + 16.0 + 4.0 + 14.0;
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(Edges::all(SPACE_XL))
+        .padding(Edges::all(SPACE_LG))
         .gap(0.0)
         .radius(RADIUS_SM)
         .fill(crate::view::theme::over(

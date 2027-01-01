@@ -37,7 +37,7 @@ use crate::view::chat::metrics::{
 };
 use crate::view::chat::table::{CELL_PAD_X, CELL_PAD_Y, CELL_SLACK, LINE_H as TABLE_ROW_LINE_H};
 use crate::view::text::{distribute_table_widths, text_width, wrap_code_line_count};
-use crate::view::theme::{FS_BODY as BODY, FS_LABEL as LABEL, FS_SMALL as SMALL};
+use crate::view::theme::{FS_BODY as BODY, FS_SMALL as LABEL, FS_SMALL as SMALL};
 use crate::view::widgets::META_TOGGLE_H;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,6 +58,7 @@ pub(super) use calibration::Calibration;
 use text_measure::{ASCII_13, Ink, ink, ink_words, lines_in, mono_px, plain_ink, wrap_words};
 #[cfg(test)]
 use text_measure::{glyph, without_link_targets};
+use crate::view::theme::{LINE_H_BODY};
 
 /// Monospace advance at 12 px (and of a CJK glyph in a code row): Menlo on macOS,
 /// embedded JetBrains Mono elsewhere.
@@ -69,7 +70,7 @@ const MONO_WIDE_12: f32 = 12.0;
 /// Inline `code` chip padding (`span_width`).
 const CHIP_PAD: f32 = INLINE_CODE_EXTRA_W_PX;
 
-const LINE_H: f32 = 20.0;
+const LINE_H: f32 = LINE_H_BODY;
 const CODE_ROW_H: f32 = CODE_ROW_H_PX;
 const TABLE_LINE_H: f32 = TABLE_ROW_LINE_H;
 const TABLE_PAD_Y: f32 = CELL_PAD_Y;

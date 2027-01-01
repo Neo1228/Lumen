@@ -1,8 +1,8 @@
 //! The quick-commands menu (search, two-line rows with copy/edit/delete, "Add command…") and its
 //! add/edit and delete dialogs.
 
-use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_XS};
-use crate::theme_tokens::{SPACE_MD_PLUS, SPACE_SM_PLUS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XS};
+
 use crate::view::theme::RADIUS_MD;
 use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_XS};
 use lumen_state::{QuickEditor, QuickEditorError, QuickEditorField, quick_matches};
@@ -18,11 +18,12 @@ use crate::view::shell::dialog_kit::{
     footer, frame, menu_frame, panel_height, stacked, title_block,
 };
 use crate::view::text::{fit_mono_text, fit_text, mono_width};
-use crate::view::theme::{FS_SMALL, FS_TINY, RADIUS_SM, edges, fg_text, muted, over, red, wash};
+use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_SM, edges, fg_text, muted, over, red, wash};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, is_hovered, popover_surface, switch_control,
 };
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 const W: f32 = 480.0;
 const ROW_H: f32 = 52.0;
@@ -95,7 +96,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
     let divider = || {
         col()
             .size(Size::Fixed(inner), Size::Fixed(1.0))
-            .padding(edges(SPACE_SM_PLUS, 0.0, SPACE_SM_PLUS, 0.0))
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(1.0))
@@ -104,7 +105,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
     };
     let search = col()
         .size(Size::Fixed(inner), Size::Fixed(SEARCH_H - 1.0))
-        .padding(edges(SPACE_SM_PLUS, SPACE_MD_PLUS, SPACE_SM_PLUS, 0.0))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0))
         .child(
             row()
                 .size(Size::Fixed(content), Size::Fixed(44.0))
@@ -124,7 +125,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         );
     let mut list = col()
         .size(Size::Fixed(inner), Size::Fixed(list_h + 8.0))
-        .padding(edges(SPACE_SM_PLUS, SPACE_XS, SPACE_SM_PLUS, SPACE_XS));
+        .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS));
     if window.is_empty() {
         list = list.child(
             row()
@@ -132,9 +133,9 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                 .center()
                 .child(fixed_label(
                     &tr("terminal_browser.quick.none"),
-                    FS_TINY,
+                    FS_CAPTION,
                     muted(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
     }
@@ -157,7 +158,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         let row_w = content - 8.0;
         let text_w = (row_w - 16.0 - 12.0 - 16.0 - 3.0 * 24.0 - 4.0).max(40.0);
         let label = fit_text(&command.label, FS_SMALL, text_w, true);
-        let body = fit_mono_text(&preset_summary(state, command), FS_TINY, text_w);
+        let body = fit_mono_text(&preset_summary(state, command), FS_CAPTION, text_w);
         let mut actions = row()
             .gap(SPACE_2XS)
             .align(Align::Center)
@@ -234,11 +235,11 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                                             &label,
                                             FS_SMALL,
                                             fg_text(),
-                                            20.0,
+                                            LINE_H_SMALL,
                                         ))
-                                        .child(El::mono(body.clone(), FS_TINY, muted()).size(
-                                            Size::Fixed(mono_width(&body, FS_TINY) + 1.0),
-                                            Size::Fixed(18.0),
+                                        .child(El::mono(body.clone(), FS_CAPTION, muted()).size(
+                                            Size::Fixed(mono_width(&body, FS_CAPTION) + 1.0),
+                                            Size::Fixed(LINE_H_SMALL),
                                         )),
                                 ),
                         )
@@ -273,7 +274,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         })
                         .on_press(|s: &mut State| s.quick_editor_new())
                         .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, muted()))
-                        .child(fixed_label(&add, FS_SMALL, muted(), 16.0)),
+                        .child(fixed_label(&add, FS_SMALL, muted(), LINE_H_SMALL)),
                 ),
         );
     let panel = popover_surface("quick.menu")
@@ -317,10 +318,10 @@ fn switch_line(
     let shown = fit_text(label, FS_SMALL, inner - 44.0, false);
     row()
         .size(Size::Fixed(inner), Size::Fixed(24.0))
-        .gap(SPACE_LG)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(switch_control(state, key, label, on, toggle))
-        .child(fixed_label(&shown, FS_SMALL, fg_text(), 16.0))
+        .child(fixed_label(&shown, FS_SMALL, fg_text(), LINE_H_SMALL))
 }
 
 fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -> El {

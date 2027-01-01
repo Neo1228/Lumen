@@ -6,16 +6,17 @@ use crate::icons::{self, AppIcon};
 use crate::state::PetMood;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::theme::{ICON_MD, RADIUS_CHIP, RADIUS_LG, RADIUS_SM, RADIUS_XXS};
+use crate::view::theme::{ICON_MD, RADIUS_XS, RADIUS_MD, RADIUS_SM};
 use crate::view::theme::{cyan, dim, green, muted, yellow};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
+use crate::view::theme::{SPACE_XL};
 
 /// Size of the square pet hit area.
 const PET_SIZE: f32 = 56.0;
 /// Pet overlay inset from the right (64px) and bottom (16px) edges.
 const RIGHT_INSET: f32 = 64.0;
-const BOTTOM_INSET: f32 = 16.0;
+const BOTTOM_INSET: f32 = SPACE_XL;
 
 fn mood_color(mood: PetMood) -> Color {
     match mood {
@@ -92,7 +93,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         row()
             .size(Size::Fixed(32.0), Size::Fixed(4.0))
             .absolute(12.0, 48.0)
-            .radius(RADIUS_XXS)
+            .radius(RADIUS_XS)
             .fill(crate::view::brand::black(30)),
     );
     // Ears.
@@ -101,14 +102,14 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
                 .absolute(10.0, 12.0 + lift)
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(accent),
         )
         .child(
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
                 .absolute(38.0, 12.0 + lift)
-                .radius(RADIUS_CHIP)
+                .radius(RADIUS_XS)
                 .fill(accent),
         );
     // Body.
@@ -116,7 +117,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         row()
             .size(Size::Fixed(32.0), Size::Fixed(26.0))
             .absolute(12.0, 16.0 + lift)
-            .radius(RADIUS_LG)
+            .radius(RADIUS_MD)
             .fill(body),
     );
     // Visor.
@@ -140,14 +141,14 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
             row()
                 .size(Size::Fixed(eye_w), Size::Fixed(eye_h))
                 .absolute(left_x, eye_y)
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(accent),
         )
         .child(
             row()
                 .size(Size::Fixed(eye_w), Size::Fixed(eye_h))
                 .absolute(right_x, eye_y)
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(accent),
         );
     // Mouth: a small mouth line, wider when happy (review or hover).
@@ -160,7 +161,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         row()
             .size(Size::Fixed(mouth_w), Size::Fixed(2.0))
             .absolute(28.0 - mouth_w / 2.0, 35.0 + lift)
-            .radius(RADIUS_XXS)
+            .radius(RADIUS_XS)
             .fill(accent),
     );
     // Feet: running lifts one foot at a time.
@@ -171,14 +172,14 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(4.0))
                 .absolute(15.0, 40.0 + lift - left_foot)
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(body),
         )
         .child(
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(4.0))
                 .absolute(33.0, 40.0 + lift - right_foot)
-                .radius(RADIUS_XXS)
+                .radius(RADIUS_XS)
                 .fill(body),
         );
     // State glyph above the right ear.

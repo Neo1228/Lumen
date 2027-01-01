@@ -1,7 +1,6 @@
 //! Audio and video viewer: a card with the container metadata and a play button that hands the
 //! file to the OS default player.
 
-use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::theme::ALPHA_GHOST;
 use lumen_editor::media_info::{MediaInfo, MediaKind};
 
@@ -9,12 +8,10 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes};
-use crate::view::theme::{
-    FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_XS, SPACE_MD, SPACE_SM, SPACE_XL, accent, divider,
-    fg_text, muted, sidebar_surface,
-};
+use crate::view::theme::{FS_SMALL, RADIUS_XS, SPACE_MD, SPACE_SM, SPACE_LG, accent, divider, fg_text, muted, sidebar_surface};
 use crate::view::widgets::small_button;
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_SMALL};
 
 fn clock(ms: u64) -> String {
     let total = ms / 1000;
@@ -33,14 +30,14 @@ fn fact(label: String, value: String, width: f32, key: String) -> El {
         .size(Size::Grow(1.0), Size::Fixed(18.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(El::text(label, FS_CAPTION, muted()).size(Size::Fixed(84.0), Size::Fixed(16.0)))
+        .child(El::text(label, FS_SMALL, muted()).size(Size::Fixed(84.0), Size::Fixed(LINE_H_SMALL)))
         .child(
             El::text(
                 fit_text(&value, FS_SMALL, (width - 84.0 - 8.0).max(40.0), false),
                 FS_SMALL,
                 fg_text(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -139,28 +136,28 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
+        .padding(Edges::xy(SPACE_LG, SPACE_LG))
         .gap(SPACE_SM)
         .child(
             El::text(
-                fit_text(&media.name, FS_LABEL, inner_w, false),
-                FS_LABEL,
+                fit_text(&media.name, FS_SMALL, inner_w, false),
+                FS_SMALL,
                 fg_text(),
             )
             .medium()
-            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             El::text(kind, FS_SMALL, accent())
                 .key("viewer.media.kind")
-                .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
     let mut rows = 0.0_f32;
     match &media.info {
         None => {
             card = card.child(
-                El::text(tr("inspector.media.reading"), FS_CAPTION, muted())
-                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                El::text(tr("inspector.media.reading"), FS_SMALL, muted())
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
             );
             rows = 1.0;
         }
@@ -173,14 +170,14 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
             ));
             let lines = crate::view::text::wrap_to_width(
                 &tr("inspector.media.unreadable"),
-                FS_CAPTION,
+                FS_SMALL,
                 inner_w,
                 false,
             );
             rows = 1.0 + lines.len() as f32 * 16.0 / 24.0;
             for line in lines {
                 card = card.child(
-                    El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+                    El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 );
             }
         }

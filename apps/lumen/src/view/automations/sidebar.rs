@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::view::theme::ICON_SM;
-use crate::view::theme::{SPACE_2XL, SPACE_MD, SPACE_XS};
+use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_XS};
+use crate::view::theme::{LINE_H_SMALL};
 
 pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     let Some(draft) = state.automation_editor() else {
@@ -22,12 +23,12 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     // Live schedule preview.
     let schedule_text = schedule_summary(&draft.schedule_text());
     rows.push(hairline(divider(), 1.0));
-    rows.push(wrapped_text(&schedule_text, FS_TINY, dim(), inner, 16.0).0);
+    rows.push(wrapped_text(&schedule_text, FS_CAPTION, dim(), inner, 16.0).0);
 
     col()
         .key("automations.editor.sidebar")
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_2XL, SPACE_2XL, SPACE_2XL, SPACE_2XL))
+        .padding(edges(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_XL))
         .gap(SPACE_MD)
         .children(rows)
 }
@@ -76,7 +77,7 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
     rows.push(
         wrapped_text(
             &tr("automations.editor.fresh_worktree_hint"),
-            FS_TINY,
+            FS_CAPTION,
             muted(),
             inner,
             16.0,
@@ -272,7 +273,7 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
                     .border(t().border_raised, 1.0)
                     .radius(RADIUS_MD)
                     .center()
-                    .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
+                    .child(fixed_label_medium(&label, FS_SMALL, fg_text(), LINE_H_SMALL)),
             )
             .child(
                 icon_button(
@@ -386,7 +387,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
         crate::state::CatchUp::Once => tr("automations.editor.catchup.once_hint"),
         crate::state::CatchUp::All => tr("automations.editor.catchup.all_hint"),
     };
-    rows.push(wrapped_text(&catchup_hint, FS_TINY, muted(), inner, 16.0).0);
+    rows.push(wrapped_text(&catchup_hint, FS_CAPTION, muted(), inner, 16.0).0);
 
     rows
 }

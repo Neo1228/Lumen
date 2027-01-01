@@ -1,7 +1,7 @@
 //! Sign-in, confirm and file prompts of a page.
 
 use super::*;
-use crate::theme_tokens::SPACE_XL_PLUS;
+use crate::theme_tokens::SPACE_LG;
 use crate::view::theme::SPACE_MD;
 
 pub(super) fn action_button_width(label: &str) -> f32 {
@@ -105,7 +105,7 @@ pub(super) fn browser_prompt_layer(
         .fill(card_fill)
         .border(over(t().border, card_fill), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(SPACE_XL_PLUS, pad_y, SPACE_XL_PLUS, pad_y))
+        .padding(edges(SPACE_LG, pad_y, SPACE_LG, pad_y))
         .gap(gap)
         .child(
             El::text(title, FS_BODY, fg_text())
@@ -135,7 +135,7 @@ pub(super) fn browser_prompt_layer(
         && !prompt.message.is_empty()
     {
         card = card.child(
-            El::text(prompt.message.clone(), FS_CAPTION, muted())
+            El::text(prompt.message.clone(), FS_SMALL, muted())
                 .wrap()
                 .max_lines(2)
                 .size(Size::Fixed(inner_w), Size::Auto),

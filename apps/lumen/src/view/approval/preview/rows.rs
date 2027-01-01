@@ -1,6 +1,7 @@
 //! The header and rows of the change preview.
 
 use super::*;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 /// Glyph, title, badge, "Choose parts" and Stop. The layout switch and the answers of each file
 /// and hunk come with the choosing: the card asks one question until then.
@@ -67,7 +68,7 @@ pub(super) fn preview_header(
         .gap(SPACE_SM)
         .child(shield_icon(dim(), ICON_MD))
         .child(
-            sized_label(header_title, FS_BODY, fg_body(), 20.0, FontWeight::Medium)
+            sized_label(header_title, FS_BODY, fg_body(), LINE_H_BODY, FontWeight::Medium)
                 .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
         .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))
@@ -123,17 +124,17 @@ pub(super) fn file_row(
                 fg_text(),
             )
             .medium()
-            .size(Size::Fixed(path_w), Size::Fixed(18.0)),
+            .size(Size::Fixed(path_w), Size::Fixed(LINE_H_SMALL)),
         );
     if !compact_file {
         file_row = file_row
             .child(
-                El::text(lumen_i18n::tr_source(kind_label), FS_MICRO, muted())
-                    .size(Size::Fixed(48.0), Size::Fixed(16.0)),
+                El::text(lumen_i18n::tr_source(kind_label), FS_CAPTION, muted())
+                    .size(Size::Fixed(48.0), Size::Fixed(LINE_H_SMALL)),
             )
-            .child(El::text(counts, FS_MICRO, muted()).size(
+            .child(El::text(counts, FS_CAPTION, muted()).size(
                 Size::Fixed(diff_preview::PREVIEW_COUNTS_W),
-                Size::Fixed(16.0),
+                Size::Fixed(LINE_H_SMALL),
             ));
     }
     if has_file_buttons {
@@ -246,8 +247,8 @@ pub(super) fn hunk_row(
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, action, action_w)
     } else if denied {
         let word = tr("permission.card.skipped");
-        let width = text_width_px(&word, FS_TINY, true).ceil() + 1.0;
-        let tag = El::text(word, FS_TINY, muted()).size(Size::Fixed(width), Size::Fixed(16.0));
+        let width = text_width_px(&word, FS_CAPTION, true).ceil() + 1.0;
+        let tag = El::text(word, FS_CAPTION, muted()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL));
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, tag, width)
     } else {
         diff_preview::hunk_header(inner_w, &hunk.header, added, removed, row(), 0.0)

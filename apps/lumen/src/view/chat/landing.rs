@@ -6,20 +6,19 @@
 
 use crate::icons::AppIcon;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{ALPHA_FAINT, FS_DISPLAY};
-use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, divider, fg_text, muted, wash, yellow};
 use crate::view::theme::{ICON_LG, ICON_SM};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::fixed_label;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
+use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
 
 macro_rules! lucide {
     ($body:expr) => {
@@ -43,7 +42,7 @@ const EXTERNAL_LINK: &str = lucide!(
 const LOGO: f32 = 80.0;
 /// Below this window height the full landing does not fit above the composer.
 const SHORT_VIEWPORT_H: f32 = 700.0;
-const GAP: f32 = SPACE_2XL;
+const GAP: f32 = SPACE_XL;
 const BUTTON_H: f32 = 36.0;
 const KEYCAP_H: f32 = 22.0;
 const SHEET_W: f32 = 320.0;
@@ -87,8 +86,8 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
     }
     items.push(buttons_row(state, content_w));
     let chat_hint = tr("sidebar_home.landing.chat_hint");
-    for line in wrap_to_width(&chat_hint, FS_CAPTION, content_w, false) {
-        items.push((16.0, centered(&line, FS_CAPTION, muted(), 16.0, content_w)));
+    for line in wrap_to_width(&chat_hint, FS_SMALL, content_w, false) {
+        items.push((16.0, centered(&line, FS_SMALL, muted(), 16.0, content_w)));
     }
     let sheet = if short {
         None
@@ -136,7 +135,7 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
 /// The wordmark: bold 28 px, the largest step of the type scale, on a 40 px line.
 fn wordmark() -> El {
     let label = tr("sidebar_home.landing.wordmark");
-    let width = text_width_px_weight(&label, 28.0, FontWeight::Bold) + 1.0;
+    let width = text_width_px_weight(&label, FS_DISPLAY, FontWeight::Bold) + 1.0;
     El::text(label, FS_DISPLAY, fg_text())
         .bold()
         .key("home.landing.wordmark")
@@ -172,7 +171,7 @@ fn git_banner(width: f32) -> (f32, El) {
     let title = tr("sidebar_home.landing.git_missing");
     let desc_lines = wrap_to_width(
         &tr("sidebar_home.landing.git_missing_desc"),
-        FS_CAPTION + 0.0,
+        FS_SMALL + 0.0,
         inner,
         false,
     );
@@ -184,12 +183,12 @@ fn git_banner(width: f32) -> (f32, El) {
         .child(
             El::text(fit_text(&title, FS_SMALL, inner, true), FS_SMALL, fg_text())
                 .medium()
-                .size(Size::Fixed(inner), Size::Fixed(18.0)),
+                .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)),
         );
     for line in &desc_lines {
-        text = text.child(fixed_label(line, FS_CAPTION, muted(), 16.0));
+        text = text.child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL));
     }
-    let link_w = text_width_px_weight(&link, FS_CAPTION, FontWeight::Medium);
+    let link_w = text_width_px_weight(&link, FS_SMALL, FontWeight::Medium);
     text = text
         .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)))
         .child(
@@ -200,9 +199,9 @@ fn git_banner(width: f32) -> (f32, El) {
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.open_git_download_page())
                 .child(
-                    El::text(link, FS_CAPTION, t().accent)
+                    El::text(link, FS_SMALL, t().accent)
                         .medium()
-                        .size(Size::Fixed(link_w + 1.0), Size::Fixed(16.0)),
+                        .size(Size::Fixed(link_w + 1.0), Size::Fixed(LINE_H_SMALL)),
                 )
                 .child(El::icon(EXTERNAL_LINK, ICON_SM, t().accent)),
         );
@@ -214,8 +213,8 @@ fn git_banner(width: f32) -> (f32, El) {
             .fill(fg_u8(ALPHA_FAINT))
             .border(divider(), 1.0)
             .radius(RADIUS_MD)
-            .padding(Edges::all(SPACE_XL))
-            .gap(SPACE_XL)
+            .padding(Edges::all(SPACE_LG))
+            .gap(SPACE_LG)
             .child(
                 col()
                     .size(Size::Fixed(16.0), Size::Fixed(18.0))
@@ -304,7 +303,7 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
             BUTTON_H,
             row()
                 .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-                .gap(SPACE_LG)
+                .gap(SPACE_MD)
                 .justify(Justify::Center)
                 .children(buttons),
         );
@@ -314,7 +313,7 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
         height,
         col()
             .size(Size::Fixed(width), Size::Fixed(height))
-            .gap(SPACE_LG)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .children(buttons),
     )
@@ -387,16 +386,16 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
                     .size(Size::Fixed(width), Size::Fixed(row_h))
                     .gap(SPACE_XS)
                     .align(Align::Start)
-                    .child(fixed_label(&label, FS_BODY, muted(), 20.0))
+                    .child(fixed_label(&label, FS_BODY, muted(), LINE_H_BODY))
                     .child(caps),
             );
         } else {
             rows.push(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(row_h))
-                    .gap(SPACE_XL)
+                    .gap(SPACE_LG)
                     .align(Align::Center)
-                    .child(fixed_label(&label, FS_BODY, muted(), 20.0))
+                    .child(fixed_label(&label, FS_BODY, muted(), LINE_H_BODY))
                     .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                     .child(caps),
             );

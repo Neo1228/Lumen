@@ -1,9 +1,8 @@
 //! The console and network drawer and the footer.
 
 use super::*;
-use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::view::theme::ICON_SM;
-use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_LG, SPACE_XS};
 
 pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
     let ui = state.browser();
@@ -13,7 +12,7 @@ pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
         .key("browser.logs.header")
         .size(Size::Fixed(width), Size::Fixed(30.0))
         .fill(t().surface_side)
-        .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(
@@ -86,7 +85,7 @@ pub(super) fn log_tab_button(
     width: f32,
 ) -> El {
     let hovered = is_hovered(state, key);
-    let shown = fit_text(label, FS_CAPTION, (width - 16.0).max(24.0), active);
+    let shown = fit_text(label, FS_SMALL, (width - 16.0).max(24.0), active);
     crate::view::widgets::press::Pressable::new(key, label)
         .frame(row())
         .size(Size::Fixed(width), Size::Fixed(24.0))
@@ -100,7 +99,7 @@ pub(super) fn log_tab_button(
         .radius(RADIUS_SM)
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
-        .child(El::text(shown, FS_CAPTION, if active { fg_text() } else { muted() }).medium())
+        .child(El::text(shown, FS_SMALL, if active { fg_text() } else { muted() }).medium())
 }
 
 /// How many log rows fit in a log panel `height` tall.
@@ -112,19 +111,19 @@ pub(super) fn log_body(lines: Vec<(String, Color)>, width: f32, height: f32, emp
     if lines.is_empty() {
         return row()
             .size(Size::Fixed(width), Size::Fixed(height))
-            .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
-            .child(El::text(empty, FS_CAPTION, dim()));
+            .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, 0.0))
+            .child(El::text(empty, FS_SMALL, dim()));
     }
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_LG, SPACE_XS_PLUS, SPACE_LG, 0.0))
+        .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, 0.0))
         .gap(0.0)
         .clip();
     for (line, color) in &lines {
         body = body.child(
             El::mono(
-                crate::view::text::fit_mono_text(line, FS_TINY, (width - 32.0).max(24.0)),
-                FS_TINY,
+                crate::view::text::fit_mono_text(line, FS_CAPTION, (width - 32.0).max(24.0)),
+                FS_CAPTION,
                 *color,
             )
             .size(Size::Grow(1.0), Size::Fixed(LOG_ROW_H)),
@@ -209,7 +208,7 @@ pub(super) fn browser_footer(state: &State, panel_w: f32) -> El {
     let entries: Vec<(&str, String, f32, bool)> = presets_iter
         .map(|(id, name)| {
             let label = lumen_i18n::tr_source(name);
-            let width = (text_width_px(&label, FS_CAPTION, false) + 20.0)
+            let width = (text_width_px(&label, FS_SMALL, false) + 20.0)
                 .clamp(56.0, 160.0)
                 .ceil();
             let active = if id == "off" {
@@ -255,7 +254,7 @@ pub(super) fn browser_footer(state: &State, panel_w: f32) -> El {
                     .radius(RADIUS_SM)
                     .center()
                     .child(
-                        El::text(label, FS_CAPTION, if active { fg_text() } else { muted() })
+                        El::text(label, FS_SMALL, if active { fg_text() } else { muted() })
                             .fit_content(),
                     ),
                 move |s: &mut State| {
@@ -272,7 +271,7 @@ pub(super) fn browser_footer(state: &State, panel_w: f32) -> El {
         .key("browser.footer")
         .size(Size::Grow(1.0), Size::Fixed(36.0))
         .fill(canvas())
-        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XS))
+        .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_XS))
         .gap(SPACE_XS)
         .child(presets)
 }
