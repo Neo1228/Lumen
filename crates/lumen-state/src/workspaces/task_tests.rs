@@ -180,7 +180,12 @@ fn removing_a_task_asks_before_deleting_uncommitted_work() {
     );
 
     state.task_confirm_remove();
-    wait_for(&mut state, |s| s.task_groups().is_empty());
+    // The view closes when all is removed, and stays with the reason when not.
+    wait_for(&mut state, |s| {
+        s.task_group_view().is_none_or(|view| view.busy.is_none())
+    });
+    let left = state.task_group_view();
+    assert!(state.task_groups().is_empty(), "{left:?}");
     assert!(!first.exists() && !second.exists());
     // The open workspace was in the task: the app moved to the project first.
     assert_eq!(state.ws.cwd, a);

@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::{BranchCompare, LIST_CAP, ScmArea, ScmEntry, ScmKind, ScmSnapshot, SubmoduleState};
 use crate::GitError;
 use crate::notes::ReviewNote;
-use lumen_common::proc::shell_word;
+use lumen_common::proc::{git_read_exports, guarded_args, shell_word};
 
 /// What one read of the repository found.
 #[derive(Debug)]
@@ -35,8 +35,10 @@ pub struct ScmReadRequest {
     pub base_pick: Option<String>,
     /// Without a pick, compare against the branch upstream when it has one.
     pub compare_upstream: bool,
-    /// Where review notes are saved, when they still have to be read.
-    pub load_notes: Option<PathBuf>,
+    /// Lumen's data folder: where it keeps which operations it started, and the review notes.
+    pub data_dir: PathBuf,
+    /// The review notes still have to be read.
+    pub load_notes: bool,
     pub timeout: Duration,
 }
 
@@ -45,25 +47,18 @@ fn is_not_repository(said: &str) -> bool {
     said.contains("not a git repository") || said.contains("must be run in a work tree")
 }
 
-/// Command line of `git <args>` for a shell: no credential prompt (a prompt would hang a worker
-/// that has no terminal), no optional index lock (a read must not block the user's own commands),
-/// and literal paths (a file named `*.rs` is a file, not a pattern).
-pub fn git_line(args: &[&str]) -> String {
-    let mut line = lumen_core::git::location_env_unset();
-    line.push_str("; ");
-    line.push_str(lumen_core::git::READ_ENV);
-    line.push_str(" git ");
-    line.push_str(lumen_core::git::SAFE_FLAGS);
-    for arg in args {
-        line.push(' ');
-        line.push_str(&shell_word(arg));
-    }
-    line
+/// Command line of `git <args>` in `cwd` for a shell, guarded as
+/// [`git_in`](lumen_common::proc::git_in) says, with literal paths (a file named `*.rs` is a
+/// file, not a pattern).
+pub fn git_line(cwd: &Path, args: &[&str]) -> String {
+    let mut all = lumen_core::git::SAFE_FLAGS.to_vec();
+    all.extend(args);
+    crate::error::guarded_line(cwd, &all)
 }
 
 /// Run `git <args>` in `cwd` and return its standard output; a failure is what git said.
 pub fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitError> {
-    let ran = lumen_common::proc::run_posix_bounded(cwd, &git_line(args), timeout)
+    let ran = lumen_common::proc::run_posix_bounded(cwd, &git_line(cwd, args), timeout)
         .map_err(GitError::Shell)?;
     git_said(args, ran)
 }
@@ -95,7 +90,7 @@ pub fn git_text_cancellable(
     args: &[&str],
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<String, GitError> {
-    let ran = lumen_common::proc::run_posix_cancellable(cwd, &git_line(args), cancel)
+    let ran = lumen_common::proc::run_posix_cancellable(cwd, &git_line(cwd, args), cancel)
         .map_err(GitError::Shell)?;
     git_said(args, ran)
 }
@@ -119,8 +114,20 @@ fn git_said(
             code.map_or_else(|| "a timeout".to_owned(), |c| c.to_string())
         )
     } else {
-        said.to_owned()
+        crate::error::said(said)
     }))
+}
+
+/// Why the repository at `root` could not be read, naming what git waited on if it did.
+fn failed(root: &Path, err: &GitError) -> ScmReadError {
+    let said = err.to_string();
+    let waited = || lumen_common::proc::blocked_by(root);
+    let said = if said.contains("timeout") || said.contains("timed out") {
+        waited().unwrap_or(said)
+    } else {
+        said
+    };
+    ScmReadError::Failed(lumen_i18n::error_text::localize(&said))
 }
 
 /// Read the repository containing `request.cwd`.
@@ -139,13 +146,13 @@ pub fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmReadError
         return Err(ScmReadError::NotRepo);
     }
     let root = PathBuf::from(top);
-    let sections = run_batch(
+    let (sections, left_out) = run_batch(
         &root,
         request.base_pick.as_deref(),
         request.compare_upstream,
         timeout,
     )
-    .map_err(|err| ScmReadError::Failed(lumen_i18n::error_text::localize(&err.to_string())))?;
+    .map_err(|err| failed(&root, &err))?;
     let part = |index: usize| {
         sections
             .get(index)
@@ -169,15 +176,12 @@ pub fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmReadError
         ) {
             Ok(status) => Cow::Owned(status),
             Err(err) if is_not_repository(&err.to_string()) => return Err(ScmReadError::NotRepo),
-            Err(err) => {
-                return Err(ScmReadError::Failed(lumen_i18n::error_text::localize(
-                    &err.to_string(),
-                )));
-            }
+            Err(err) => return Err(failed(&root, &err)),
         },
     };
     let mut snapshot = parse_status(&status);
     snapshot.root = root.clone();
+    super::nested::add(&root, &mut snapshot, timeout);
     // Counts are a nicety: a failed numstat leaves the rows without them.
     let staged = part(1).map(|text| parse_numstat(text)).unwrap_or_default();
     let unstaged = part(2).map(|text| parse_numstat(text)).unwrap_or_default();
@@ -201,7 +205,19 @@ pub fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmReadError
             .or_else(|| names.first())
             .map(|name| (*name).to_owned())
     });
-    snapshot.operation = part(4).and_then(|dir| operation_in(Path::new(dir.trim())));
+    snapshot.operation = part(4).and_then(|dir| {
+        let git_dir = Path::new(dir.trim_end_matches(['\n', '\r']));
+        super::operation::forget_finished(git_dir, &request.data_dir);
+        super::operation::operation_in(git_dir, head_commit(&status), &request.data_dir)
+    });
+    let changed: Vec<&str> = snapshot
+        .entries
+        .iter()
+        .filter(|entry| entry.area != ScmArea::Staged)
+        .map(|entry| entry.path.as_str())
+        .collect();
+    snapshot.unfiltered = lumen_common::proc::with_filter(&root, &left_out, &changed);
+    hold_by_filter(&root, &mut snapshot, &request.data_dir);
     let base = part(5)
         .map(|text| text.trim().to_owned())
         .filter(|name| !name.is_empty());
@@ -211,8 +227,7 @@ pub fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmReadError
     };
     let notes = request
         .load_notes
-        .as_deref()
-        .map(|data| crate::notes::load_notes(data, &root));
+        .then(|| crate::notes::load_notes(&request.data_dir, &root));
     Ok(ScmRead {
         snapshot,
         compare,
@@ -221,18 +236,32 @@ pub fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmReadError
     })
 }
 
-/// The unfinished operation a repository's git directory records.
-fn operation_in(git_dir: &Path) -> Option<&'static str> {
-    [
-        ("MERGE_HEAD", "Merge in progress"),
-        ("rebase-merge", "Rebase in progress"),
-        ("rebase-apply", "Rebase in progress"),
-        ("CHERRY_PICK_HEAD", "Cherry-pick in progress"),
-        ("REVERT_HEAD", "Revert in progress"),
-    ]
-    .into_iter()
-    .find(|(marker, _)| git_dir.join(marker).exists())
-    .map(|(_, label)| label)
+/// Take the files off the list that are not changed once their filter ran, in the sandbox.
+fn hold_by_filter(root: &Path, snapshot: &mut ScmSnapshot, data_dir: &Path) {
+    let listed = |entry: &&ScmEntry| {
+        entry.area == ScmArea::Changes && snapshot.unfiltered.contains(&entry.path)
+    };
+    let paths: Vec<&str> = snapshot
+        .entries
+        .iter()
+        .filter(listed)
+        .map(|entry| entry.path.as_str())
+        .collect();
+    let held = lumen_common::sandbox::unchanged_when_filtered(root, data_dir, &paths);
+    snapshot
+        .entries
+        .retain(|entry| entry.area != ScmArea::Changes || !held.contains(&entry.path));
+    snapshot.unfiltered.retain(|path| !held.contains(path));
+    snapshot.held_by_filter = held;
+}
+
+/// The full name of the commit `HEAD` is on, from the headers of a status.
+fn head_commit(status: &str) -> &str {
+    status
+        .split('\0')
+        .find_map(|token| token.strip_prefix("# branch.oid "))
+        .filter(|oid| *oid != "(initial)")
+        .unwrap_or_default()
 }
 
 /// Parse `git status --porcelain=v2 --branch -z`.
@@ -473,6 +502,10 @@ pub fn parse_name_status(out: &str, counts: &HashMap<String, (u32, u32)>) -> Vec
 /// Marker line between the outputs of one batched shell run (followed by the exit code).
 const SPLIT: &str = "@@lumen-split@@";
 
+/// The exit code and output of each command of a batch, and the filters of the repository that did
+/// not run for it.
+type Batch = (Vec<(i32, String)>, Vec<String>);
+
 /// Everything the panel reads about a repository, in one shell: a login shell costs more than the
 /// git commands it runs, and the panel reads every few seconds. Sections, in order: status,
 /// staged numstat, unstaged numstat, remotes, git dir, the comparison base, then the branch compare
@@ -482,7 +515,7 @@ fn run_batch(
     base_pick: Option<&str>,
     compare_upstream: bool,
     timeout: Duration,
-) -> Result<Vec<(i32, String)>, GitError> {
+) -> Result<Batch, GitError> {
     let mark = format!("printf '\\n%s %s\\n' '{SPLIT}' \"$?\"");
     let pick = shell_word(base_pick.unwrap_or(""));
     // A failed lookup (no upstream) leaves `base` empty, so the default below applies.
@@ -491,14 +524,17 @@ fn run_batch(
     } else {
         ""
     };
-    let unset = lumen_core::git::location_env_unset();
-    let read_env = lumen_core::git::READ_ENV;
-    let safe_flags = lumen_core::git::SAFE_FLAGS;
+    let (exports, left_out) = git_read_exports(root);
+    let safe_flags = lumen_core::git::SAFE_FLAGS.join(" ");
+    let (status, diff) = (
+        guarded_args(&["status"]).join(" "),
+        guarded_args(&["diff"]).join(" "),
+    );
     let script = format!(
-        r#"{unset}; g() {{ {read_env} git {safe_flags} "$@"; }}
-g status --porcelain=v2 --branch -z --untracked-files=all 2>/dev/null; {mark}
-g diff --cached --numstat -z 2>/dev/null; {mark}
-g diff --numstat -z 2>/dev/null; {mark}
+        r#"{exports}g() {{ git {safe_flags} "$@"; }}
+g {status} --porcelain=v2 --branch -z --untracked-files=all 2>/dev/null; {mark}
+g {diff} --cached --numstat -z 2>/dev/null; {mark}
+g {diff} --numstat -z 2>/dev/null; {mark}
 g remote 2>/dev/null; {mark}
 g rev-parse --absolute-git-dir 2>/dev/null; {mark}
 base={pick}
@@ -515,8 +551,8 @@ if ! g rev-parse --verify --quiet HEAD >/dev/null 2>&1; then base=''; fi
 printf '%s' "$base"; {mark}
 if [ -n "$base" ]; then
   g rev-list --left-right --count "$base...HEAD" 2>&1; {mark}
-  g diff --numstat -z "$base...HEAD" 2>/dev/null; {mark}
-  g diff --name-status -z -M "$base...HEAD" 2>&1; {mark}
+  g {diff} --numstat -z "$base...HEAD" 2>/dev/null; {mark}
+  g {diff} --name-status -z -M "$base...HEAD" 2>&1; {mark}
 fi
 "#
     );
@@ -526,10 +562,10 @@ fi
         return Err(GitError::Command(if stderr.trim().is_empty() {
             lumen_i18n::tr("korean.msg.git_could_not_be_run")
         } else {
-            stderr.trim().to_owned()
+            crate::error::said(stderr.trim())
         }));
     }
-    Ok(split_sections(&stdout))
+    Ok((split_sections(&stdout), left_out))
 }
 
 /// Cut a batched output at its marker lines: `(exit code, text)` per command.

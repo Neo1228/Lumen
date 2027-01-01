@@ -83,6 +83,11 @@ pub(crate) struct ChatExtras {
     pub(crate) link_opener: fn(&str) -> bool,
     /// Clock a scene pinned (Unix seconds, UTC) so message times render the same every run.
     pub(crate) clock_pin: Option<i64>,
+    /// The command sandbox a scene shows, whatever this machine has.
+    pub(crate) sandbox_pin: Option<(
+        lumen_common::sandbox::Options,
+        lumen_common::sandbox::Support,
+    )>,
     /// Line diffs of rollup files, built once (`turn id`, `path`).
     pub(crate) rollup_diffs: RefCell<RollupDiffs>,
 }
@@ -103,6 +108,7 @@ impl Default for ChatExtras {
             provider_filter: None,
             link_opener: crate::os::open_in_browser,
             clock_pin: None,
+            sandbox_pin: None,
             rollup_diffs: RefCell::new(RollupDiffs::new()),
         }
     }

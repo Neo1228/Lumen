@@ -287,6 +287,18 @@ fn a_branch_with_unmerged_commits_survives_removal() {
     assert!(fs::write(group.members[0].path.join("new.txt"), "n\n").is_ok());
     assert_eq!(commit_all(&group.members[0], "add"), Ok(true));
     assert_eq!(commit_all(&group.members[1], "add"), Ok(false));
+    // Only what a filter of the repository takes out was added: there is nothing to commit.
+    let member = &group.members[1].path;
+    sh(member, &["config", "filter.strip.clean", "sed '/LOCAL/d'"]);
+    let tracked = sh(member, &["ls-files"]);
+    let tracked = tracked.lines().next().unwrap_or_default();
+    let text = fs::read_to_string(member.join(tracked)).unwrap_or_default();
+    let attributes = b.join(".git/info/attributes");
+    assert!(fs::write(attributes, format!("{tracked} filter=strip\n")).is_ok());
+    assert!(fs::write(member.join(tracked), format!("{text}LOCAL\n")).is_ok());
+    assert_eq!(commit_all(&group.members[1], "add"), Ok(false));
+    assert!(fs::write(member.join(tracked), text).is_ok());
+    sh(member, &["add", "-A"]);
     let status = inspect(&group.members[0]);
     assert_eq!(status.commits, 1);
     assert!(status.files.is_empty());
@@ -362,5 +374,45 @@ fn remote_specs_are_told_apart_from_local_paths() {
     }
     for local in ["/srv/app", "./app", "C:\\work\\app", "file:///srv/app"] {
         assert!(!is_remote_spec(local), "{local}");
+    }
+}
+
+/// Windows deletes no folder a process works in, and Lumen's own reads of a worktree may still run,
+/// or just start, when the person removes it.
+#[test]
+fn a_worktree_is_removed_once_a_running_read_of_it_ended() {
+    use std::io::{BufRead as _, Write as _};
+
+    let root = TestDir::with_prefix("lumen-task-group", "held").canonical();
+    let repo = repo(&root, "a");
+    for name in ["running", "starting"] {
+        let path = root.join(name);
+        let text = path.to_string_lossy();
+        sh(&repo, &["worktree", "add", "-q", "-b", name, &text]);
+        // Answers names until its input closes.
+        let mut reader = lumen_common::proc::git_in(&path, &["cat-file", "--batch-check"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("git starts");
+        let mut input = reader.stdin.take().expect("its input");
+        if name == "running" {
+            writeln!(input, "HEAD").expect("a question");
+            let mut answer = String::new();
+            let output = reader.stdout.take().expect("its output");
+            let read = std::io::BufReader::new(output).read_line(&mut answer);
+            assert!(read.is_ok() && answer.contains("commit"), "{answer}");
+        }
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            drop(input);
+            reader.wait()
+        });
+        let removed = worktree_scan::remove(&repo, &path, None, false);
+        assert!(ends.join().is_ok_and(|ended| ended.is_ok()));
+        assert!(removed.is_ok(), "{name}: {removed:?}");
+        assert!(!path.exists(), "{name}");
+        let listed = sh(&repo, &["worktree", "list"]);
+        assert!(!listed.contains(name), "{listed}");
     }
 }

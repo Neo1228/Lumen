@@ -3,10 +3,10 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use crate::types::Reach;
-use lumen_common::sandbox::{self, Level, Options, Policy, Proxy};
+use lumen_common::sandbox::{self, Hold, Level, Options, Policy, Proxy, Standing};
 use serde_json::{Value, json};
 
 /// The `run_command` argument that asks for the network at [`Level::Offline`].
@@ -48,6 +48,18 @@ pub(super) fn level_for(args: &Value) -> Level {
         Level::Off
     } else {
         level()
+    }
+}
+
+/// What holds for this call, for the card that asks about it: [`Standing`] of this system.
+pub(super) fn standing(args: &Value) -> Standing {
+    let mut options = options();
+    options.level = level_for(args);
+    let standing = Standing::of(&options, sandbox::support());
+    if asks_for_network(args) {
+        standing.with_network()
+    } else {
+        standing
     }
 }
 
@@ -110,6 +122,14 @@ pub(super) fn advertise_network(definitions: &mut [Value]) {
     }
 }
 
+/// What an agent does with a command that cannot work in the sandbox.
+macro_rules! way_out {
+    () => {
+        "For a command that must write those (git init, git config, git worktree add, git \
+         submodule add) or needs Unix sockets or containers, ask the user to run it in a terminal."
+    };
+}
+
 /// What a failed command is told about the sandbox it ran in, so a refusal is not mistaken for
 /// a fault of the machine.
 pub(super) fn failure_note(level: Level, network_granted: bool) -> Option<&'static str> {
@@ -124,15 +144,21 @@ pub(super) fn failure_note(level: Level, network_granted: bool) -> Option<&'stat
     }
     match level {
         Level::Off => None,
-        Level::Offline if !network_granted => Some(
+        Level::Offline if !network_granted => Some(concat!(
             "[command sandbox: network is off, writes are limited to the workspace and temporary \
-             folders, and credentials are hidden. If the command needs the network, call \
-             run_command again with \"network\": true; the user is asked first.]",
-        ),
-        Level::Workspace | Level::Offline => Some(
-            "[command sandbox: writes are limited to the workspace and temporary folders, and \
-             credentials are hidden]",
-        ),
+             folders, settings that other programs run (.git/config, .git/rebase-merge, .cargo, \
+             .vscode and the like) are read-only, and credentials are hidden. If the command needs \
+             the network, call run_command again with \"network\": true; the user is asked first. ",
+            way_out!(),
+            "]"
+        )),
+        Level::Workspace | Level::Offline => Some(concat!(
+            "[command sandbox: writes are limited to the workspace and temporary folders, \
+             settings that other programs run (.git/config, .git/rebase-merge, .cargo, .vscode \
+             and the like) are read-only, and credentials are hidden. ",
+            way_out!(),
+            "]"
+        )),
     }
 }
 
@@ -146,56 +172,66 @@ pub(crate) enum Network<'a> {
     Hosts(&'a Proxy),
 }
 
-/// `program args` confined to the workspace `root` at `level`, with the temporary folder the
-/// command must be given as `TMPDIR`. `shared` are folders of Lumen's the command works with.
-/// Of the secret files of this process it reads only those in `secrets`, its own.
-///
-/// The level must not be [`Level::Off`].
+/// A command behind the sandbox helper, and what its caller has to do for it.
+pub(crate) struct Confinement {
+    pub command: Command,
+    /// The folder it must be given as `TMPDIR`.
+    pub tmpdir: PathBuf,
+    /// The input it must be started with, in place of none.
+    pub input: Option<Stdio>,
+    /// Keep it until the command has ended.
+    pub hold: Hold,
+}
+
+/// Where a confined command works, and with what of Lumen's.
+#[derive(Clone, Copy)]
+pub(crate) struct Place<'a> {
+    /// The workspace.
+    pub root: &'a Path,
+    /// The folder in it that the command starts in.
+    pub cwd: &'a Path,
+    /// Folders of Lumen's it may write.
+    pub shared: &'a [PathBuf],
+    /// Of the secret files of this process it reads only those in here, its own.
+    pub secrets: Option<&'a Path>,
+}
+
+/// `program args` confined to the workspace of `place` at `level`, which must not be
+/// [`Level::Off`].
 ///
 /// # Errors
 ///
 /// The level cannot be enforced; the command must not run.
 pub(crate) fn confined(
-    root: &Path,
+    place: Place<'_>,
     program: &OsStr,
     args: &[OsString],
     level: Level,
     network: Network<'_>,
-    shared: &[PathBuf],
-    secrets: Option<&Path>,
-) -> Result<(Command, PathBuf), String> {
-    let (granted, proxy) = match network {
-        Network::Closed => (false, None),
-        Network::Granted => (true, None),
-        Network::Hosts(proxy) => (false, Some(proxy)),
-    };
+) -> Result<Confinement, String> {
     let home = lumen_common::host::home_dir()
         .ok_or_else(|| sandbox::refusal("the home folder is unknown"))?;
-    let network = level != Level::Offline || granted;
     let mut policy = Policy::new(
-        root,
+        place.root,
         &home,
         &crate::config::lumen_data_dir(),
-        shared,
-        network,
+        place.shared,
+        level != Level::Offline || matches!(network, Network::Granted),
     )?;
-    policy.seal(&sandbox::secret_root()?, secrets);
-    policy.proxy = proxy.map(Proxy::port);
-    policy.guard_later_run = asks_only_to_leave();
-    let confined = match proxy {
-        // Set inside the sandbox, after whatever environment the caller gives the command.
-        Some(proxy) => {
-            let mut through: Vec<OsString> =
-                proxy.variables().into_iter().map(OsString::from).collect();
-            through.push(program.to_owned());
-            through.extend_from_slice(args);
-            sandbox::confine("/usr/bin/env".as_ref(), &through, &policy)?
-        }
-        None => sandbox::confine(program, args, &policy)?,
+    policy.seal(&sandbox::secret_root()?, place.secrets);
+    policy.start_in(place.cwd)?;
+    let (confined, input) = match network {
+        Network::Hosts(proxy) => sandbox::confine_through(proxy, program, args, &mut policy)?,
+        Network::Closed | Network::Granted => (sandbox::confine(program, args, &policy)?, None),
     };
     let mut command = lumen_common::proc::confined_command(confined.program)?;
     command.args(confined.args);
-    Ok((command, policy.tmpdir))
+    Ok(Confinement {
+        command,
+        tmpdir: policy.tmpdir,
+        input,
+        hold: confined.hold,
+    })
 }
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
@@ -205,20 +241,17 @@ mod tests {
     use crate::native::fs_tools::ToolOutcome;
     use crate::native::shell::tool_run_command;
     use crate::types::{ApprovalDecision, ApprovalHook, HarnessMode};
-    #[cfg(target_os = "macos")]
-    use lumen_common::sandbox::scoped_options;
-    use lumen_common::sandbox::{Support, scoped_level};
+    use lumen_common::sandbox::{Reach, Support, scoped_level, scoped_options};
     use lumen_common::testutil::TestDir;
     use std::sync::{Arc, Mutex};
 
     fn available() -> bool {
         match sandbox::support() {
-            Support::Unavailable(reason) => {
-                assert_ne!(
-                    std::env::consts::OS,
-                    "macos",
-                    "macOS must enforce: {reason}"
-                );
+            Support::Unavailable(missing) => {
+                let required = cfg!(target_os = "macos")
+                    || lumen_common::proc::login_env::var_os("LUMEN_REQUIRE_SANDBOX")
+                        .is_some_and(|value| value == "1");
+                assert!(!required, "a sandbox is required here: {missing}");
                 false
             }
             _ => true,
@@ -228,6 +261,21 @@ mod tests {
     fn run(root: &Path, command: &str) -> String {
         match tool_run_command(root, &json!({"command": command})) {
             ToolOutcome::Done(text) | ToolOutcome::Error(text) | ToolOutcome::Denied(text) => text,
+        }
+    }
+
+    /// An agent must not try the same command again and again: the note names the way out.
+    #[test]
+    fn the_note_after_a_failure_names_the_way_out() {
+        assert_eq!(failure_note(Level::Off, false), None);
+        for (level, network) in [
+            (Level::Workspace, false),
+            (Level::Offline, false),
+            (Level::Offline, true),
+        ] {
+            let note = failure_note(level, network).expect("a note");
+            let named = ["git worktree add", "Unix sockets", "in a terminal"];
+            assert!(named.iter().all(|what| note.contains(what)), "{note}");
         }
     }
 
@@ -287,7 +335,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn asking_only_to_leave_runs_inside_unasked_and_asks_to_get_out() {
         if !available() {
@@ -332,6 +379,26 @@ mod tests {
             *seen.lock().expect("lock"),
             [(true, false), (false, true), (false, true)]
         );
+        // Whatever else there is to say on the card, it says that the command leaves.
+        for second in [None, Some("a gate hook asks".to_owned())] {
+            let asked: Arc<Mutex<Vec<crate::ApprovalContext>>> = Arc::default();
+            let record = Arc::clone(&asked);
+            let hook: ApprovalHook = Arc::new(move |request| {
+                record.lock().expect("lock").push(request.context);
+                ApprovalDecision::Deny
+            });
+            let asks = |args: &Value| {
+                let (mode, second) = (HarnessMode::Full, second.clone());
+                let name = "run_command";
+                request_approval(mode, name, args, String::new(), None, Some(&hook), second)
+            };
+            assert!(asks(&leaving).is_err());
+            assert_eq!(asks(&inside).is_err(), second.is_some());
+            let asked = asked.lock().expect("lock");
+            assert!(asked[0].leaves && asked[0].sandbox.is_none());
+            assert_eq!(asked[0].reason, second);
+            assert!(asked.iter().skip(1).all(|other| !other.leaves));
+        }
         let run = |args: &Value| tool_run_command(&dir, args);
         assert!(matches!(run(&inside), ToolOutcome::Error(_)));
         assert!(!outside.exists(), "a contained command wrote outside");
@@ -348,6 +415,86 @@ mod tests {
         // Without the choice the argument means nothing.
         let _plain = scoped_level(Level::Offline);
         assert!(!asks_to_leave(&leaving) && !is_contained(&inside));
+    }
+
+    /// Stands in for Lumen's launcher, which only a program of Lumen has.
+    #[cfg(target_os = "linux")]
+    const LAUNCHER: &str = r#"#!/usr/bin/python3
+import os, socket, sys
+flag, args = sys.argv[1], sys.argv[2:]
+if flag == "__lumen-proxied":
+    line, port = socket.socket(fileno=0), socket.create_server(("127.0.0.1", 0))
+    socket.send_fds(line, [b"+"], [port.fileno()])
+    line.recv(1)
+    os.dup2(os.open("/dev/null", os.O_RDONLY), 0)
+    os.environ["http_proxy"] = "http://127.0.0.1:%d" % port.getsockname()[1]
+    port.close()
+else:
+    args = args[1:]
+os.execvp(args[0], args)
+"#;
+
+    #[test]
+    fn a_command_reaches_the_hosts_the_user_listed_and_no_other() {
+        use std::io::{Read as _, Write as _};
+
+        if !available() {
+            return;
+        }
+        let dir = TestDir::with_prefix("lumen-command-sandbox", "hosts");
+        // The command sees of the temporary folder only its workspace.
+        #[cfg(target_os = "linux")]
+        let launcher = dir.join("launcher");
+        #[cfg(target_os = "linux")]
+        lumen_common::testutil::write_script(&launcher, LAUNCHER);
+        #[cfg(target_os = "linux")]
+        lumen_common::proc::use_launcher_for_tests(Some(&launcher));
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+        let port = server.local_addr().expect("address").port();
+        std::thread::spawn(move || {
+            for mut stream in server.incoming().flatten() {
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nserved");
+            }
+        });
+        let _hosts = scoped_options(Options {
+            level: Level::Offline,
+            allowed_hosts: vec![format!("localhost:{port}")],
+            ..Options::default()
+        });
+        let listed = run(&dir, &format!("curl -sS -m 5 http://localhost:{port}/"));
+        let other = run(&dir, &format!("curl -sSf -m 5 http://127.0.0.1:{port}/"));
+        #[cfg(target_os = "linux")]
+        lumen_common::proc::use_launcher_for_tests(None);
+        assert!(listed.contains("served"), "{listed}");
+        assert!(other.contains("403"), "{other}");
+    }
+
+    #[test]
+    fn the_card_says_what_holds_for_the_command_it_asks_about() {
+        let (plain, network) = (json!({"command": "true"}), json!({"network": true}));
+        let _off = scoped_level(Level::Off);
+        assert!(matches!(standing(&plain), Standing::Open(_)));
+        let _closed = scoped_level(Level::Offline);
+        let reach = |args| match standing(args) {
+            Standing::Confined { reach, .. } => Some(reach),
+            _ => None,
+        };
+        if available() {
+            assert_eq!(reach(&plain), Some(Reach::Nothing));
+            assert_eq!(reach(&network), Some(Reach::Everything));
+        } else {
+            assert!(matches!(standing(&plain), Standing::Refused(_)));
+        }
+        let _leaving = scoped_options(Options {
+            level: Level::Offline,
+            ask_only_to_leave: true,
+            ..Options::default()
+        });
+        if available() {
+            let args = json!({"command": "true", "outside_sandbox": true});
+            assert_eq!(standing(&args), Standing::Open(None));
+        }
     }
 
     #[test]

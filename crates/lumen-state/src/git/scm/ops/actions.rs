@@ -1,4 +1,5 @@
 use super::*;
+use lumen_git::scm::history::DepthConfirm;
 
 pub(super) fn count_label(n: usize) -> String {
     if n == 1 {
@@ -97,16 +98,76 @@ impl State {
     pub fn scm_request_discard(&mut self, area: ScmArea, path: &str) {
         self.scm.menu = None;
         let paths = vec![path.to_owned()];
+        self.scm.confirm_seen.left_out = false;
         self.scm.confirm_seen.files = self.scm_file_marks(&paths);
         self.scm.confirm = Some(ScmConfirm::Discard { area, paths });
     }
 
+    /// `paths` without the files whose filter was not applied: discarding those loses content
+    /// git has no copy of, so each needs a question of its own. `None` when nothing is left.
+    pub(super) fn scm_without_filtered(
+        &mut self,
+        area: ScmArea,
+        mut paths: Vec<String>,
+    ) -> Option<Vec<String>> {
+        let found = paths.len();
+        if area == ScmArea::Changes
+            && let Some(snapshot) = self.scm.snapshot.as_ref()
+        {
+            paths.retain(|path| !snapshot.unfiltered.contains(path));
+        }
+        self.scm.confirm_seen.left_out = paths.len() < found;
+        if !paths.is_empty() {
+            return Some(paths);
+        }
+        if found > 0 {
+            self.depth_notice(NoticeKind::Info, lumen_i18n::tr("git.filter.kept"));
+        }
+        None
+    }
+
+    /// What the question on screen must add about files whose filter was not applied.
+    #[must_use]
+    pub fn scm_discard_note(&self) -> Option<String> {
+        if self.scm_discard_opens().is_some() {
+            return Some(lumen_i18n::tr("git.filter.discard_one"));
+        }
+        let about_files = matches!(self.scm.confirm, Some(ScmConfirm::Discard { .. }))
+            || matches!(self.scm.depth.confirm, Some(DepthConfirm::DiscardSelection));
+        let left_out = about_files && self.scm.confirm_seen.left_out;
+        left_out.then(|| lumen_i18n::tr("git.filter.kept"))
+    }
+
+    /// The one file that is asked about, when discarding it loses what its filter removes.
+    #[must_use]
+    pub fn scm_discard_opens(&self) -> Option<&str> {
+        let Some(ScmConfirm::Discard { area, paths }) = &self.scm.confirm else {
+            return None;
+        };
+        let [path] = paths.as_slice() else {
+            return None;
+        };
+        let unfiltered = &self.scm.snapshot.as_ref()?.unfiltered;
+        (*area == ScmArea::Changes && unfiltered.contains(path)).then_some(path)
+    }
+
+    /// Open that file instead.
+    pub fn scm_discard_open(&mut self) {
+        if let Some(path) = self.scm_discard_opens().map(str::to_owned) {
+            self.scm_cancel_confirm();
+            self.open_file(&path);
+        }
+    }
+
     /// Ask before discarding a whole section.
     pub fn scm_request_discard_area(&mut self, area: ScmArea) {
-        let paths = self.scm_paths_of(area);
-        if paths.is_empty() || !matches!(area, ScmArea::Changes | ScmArea::Untracked) {
+        if !matches!(area, ScmArea::Changes | ScmArea::Untracked) {
             return;
         }
+        let paths = self.scm_paths_of(area);
+        let Some(paths) = self.scm_without_filtered(area, paths) else {
+            return;
+        };
         self.scm.menu = None;
         self.scm.confirm_seen.files = self.scm_file_marks(&paths);
         self.scm.confirm = Some(ScmConfirm::Discard { area, paths });

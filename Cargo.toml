@@ -68,7 +68,7 @@ fn_params_excessive_bools = "warn"
 unused_dependencies = "deny"
 
 [workspace.dependencies]
-rustix = { version = "1.1", default-features = false, features = ["std", "process", "fs", "thread"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "process", "fs", "net", "thread"] }
 lumen-framework = { path = "crates/framework" }
 lumen-common = { path = "crates/common" }
 dunce = "1.0"

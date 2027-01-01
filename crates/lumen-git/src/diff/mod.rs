@@ -222,6 +222,10 @@ pub struct DiffView {
     pub hunks: Vec<DiffHunk>,
     /// The diff was cut at `MAX_DIFF_BYTES`.
     pub truncated: bool,
+    /// The working tree side is the file as it lies on the disk: the repository has a filter for
+    /// it, which does not run for a reading. A patch of such a diff would bring what the filter
+    /// removes into the index, so nothing is staged or discarded by hunk.
+    pub unfiltered: bool,
     /// Show the whole file with unchanged regions folded instead of hunks with three lines of context.
     pub full_file: bool,
     /// Wrap long code lines to the column width; unwrapped, the code scrolls sideways.
@@ -301,6 +305,7 @@ impl DiffView {
             lines: Vec::new(),
             hunks: Vec::new(),
             truncated: false,
+            unfiltered: false,
             full_file: false,
             wrap: false,
             ignore_ws: false,
@@ -434,6 +439,7 @@ impl DiffView {
 
     pub fn hunk_actions_allowed(&self) -> bool {
         !self.truncated
+            && !self.unfiltered
             && !self.full_file
             && !self.ignore_ws
             && matches!(self.source, DiffSource::Staged | DiffSource::Unstaged)

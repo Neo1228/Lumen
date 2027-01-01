@@ -7,7 +7,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use super::scan::{Leak, scan_patch, scan_text};
-use crate::proc::{CaptureLimits, WaitOutcome, git_command, run_git_bounded};
+use crate::proc::{CaptureLimits, WaitOutcome, git_in, run_git_bounded};
 
 /// Most patch bytes one scan reads.
 const MAX_PATCH_BYTES: usize = 16 * 1024 * 1024;
@@ -54,9 +54,7 @@ pub struct Scan {
 }
 
 /// Options that keep the user's git config from changing what the scan reads.
-const CONFIG: [&str; 14] = [
-    "-c",
-    "core.quotepath=false",
+const CONFIG: [&str; 12] = [
     "-c",
     "log.showRoot=true",
     "-c",
@@ -301,12 +299,8 @@ fn git(cwd: &Path, args: &[&str]) -> Result<(String, bool), String> {
 }
 
 fn git_bytes(cwd: &Path, args: &[&str]) -> Result<(Vec<u8>, bool), String> {
-    let mut command = git_command();
-    command
-        .args(CONFIG)
-        .args(args)
-        .current_dir(cwd)
-        .env("GIT_OPTIONAL_LOCKS", "0");
+    let all: Vec<&str> = CONFIG.iter().chain(args).copied().collect();
+    let mut command = git_in(cwd, &all);
     let limits = CaptureLimits {
         timeout: TIMEOUT,
         max_bytes: MAX_PATCH_BYTES,

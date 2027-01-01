@@ -26,6 +26,7 @@ mod states;
 pub(in crate::view) mod surfaces;
 pub(in crate::view) mod text_area;
 pub(in crate::view) mod tooltip;
+pub(in crate::view) mod warning_strip;
 
 pub(super) use buttons::{
     TextButtonTone, column_width, ghost_hover_fill, ghost_svg_button, hit_target, icon_button,

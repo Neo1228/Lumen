@@ -2,13 +2,9 @@
 
 pub use lumen_common::proc::{LOCATION_ENV, clear_location_env};
 
-/// Shell environment prefix for read-only git commands: no optional index lock (a read must not
-/// block the user's own commands) and no credential prompt (a prompt would hang a worker).
-pub const READ_ENV: &str = "GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0";
-
-/// Git flags for literal pathspecs (a file named `*.rs` is a file), unquoted UTF-8 paths, and no
-/// file-system monitor, which a repository's configuration can point at any program.
-pub const SAFE_FLAGS: &str = "--literal-pathspecs -c core.quotepath=false -c core.fsmonitor=false";
+/// Git flags for literal pathspecs (a file named `*.rs` is a file) and unquoted UTF-8 paths. What
+/// a repository could make git run is closed by `lumen_common::proc::git_in`.
+pub const SAFE_FLAGS: &[&str] = &["--literal-pathspecs", "-c", "core.quotepath=false"];
 
 /// `git rev-parse --show-toplevel`: the repository root of the working directory.
 pub const REV_PARSE_TOPLEVEL: &[&str] = &["rev-parse", "--show-toplevel"];
@@ -25,11 +21,6 @@ pub const STATUS_PORCELAIN: &[&str] = &["status", "--porcelain"];
 /// `git diff --no-color`: unstaged diff without terminal escape sequences.
 pub const DIFF_NO_COLOR: &[&str] = &["diff", "--no-color"];
 
-/// Shell fragment that unsets [`LOCATION_ENV`] (`unset A B ...`) for POSIX shells.
-pub fn location_env_unset() -> String {
-    format!("unset {}", LOCATION_ENV.join(" "))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,14 +32,11 @@ mod tests {
         names.dedup();
         assert_eq!(names.len(), LOCATION_ENV.len());
         assert!(LOCATION_ENV.iter().all(|name| name.starts_with("GIT_")));
-        assert!(READ_ENV.contains("GIT_TERMINAL_PROMPT=0"));
-        assert!(READ_ENV.contains("GIT_OPTIONAL_LOCKS=0"));
-        assert!(SAFE_FLAGS.contains("--literal-pathspecs"));
+        assert!(SAFE_FLAGS.contains(&"--literal-pathspecs"));
         assert_eq!(REV_PARSE_TOPLEVEL.first(), Some(&"rev-parse"));
         assert_eq!(REV_PARSE_HEAD, &["rev-parse", "HEAD"]);
         assert_eq!(WORKTREE_LIST_PORCELAIN.first(), Some(&"worktree"));
         assert_eq!(STATUS_PORCELAIN, &["status", "--porcelain"]);
         assert_eq!(DIFF_NO_COLOR, &["diff", "--no-color"]);
-        assert!(location_env_unset().starts_with("unset GIT_DIR "));
     }
 }

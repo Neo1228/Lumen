@@ -64,13 +64,9 @@ pub(super) fn create_worktree(
     base: &str,
     data_dir: &Path,
 ) -> Result<(String, Vec<String>), WorktreeError> {
-    let root_text = run_shell_in(
-        cwd,
-        &git_command(lumen_core::git::REV_PARSE_TOPLEVEL),
-        timeout,
-    )
-    // The message is the contract; git's own stderr adds nothing the user can act on here.
-    .map_err(|_not_a_repo| WorktreeError::NotRepo)?;
+    let root_text = run_git_in(cwd, lumen_core::git::REV_PARSE_TOPLEVEL, timeout)
+        // The message is the contract; git's own stderr adds nothing the user can act on here.
+        .map_err(|_not_a_repo| WorktreeError::NotRepo)?;
     let root = PathBuf::from(root_text.trim());
     if root.file_name().and_then(|name| name.to_str()).is_none() {
         return Err(WorktreeError::NoRepoName);

@@ -9,7 +9,7 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
         .size(Size::Fixed(inner), Size::Fixed(20.0))
         .align(Align::Center)
         .gap(SPACE_SM);
-    if let Some(operation) = snapshot.and_then(|s| s.operation) {
+    if let Some(operation) = snapshot.and_then(|s| s.operation.as_ref()) {
         return line
             .child(El::icon(
                 glyphs::WARNING,
@@ -18,7 +18,7 @@ pub(super) fn status_line(state: &State, inner: f32) -> El {
             ))
             .child(
                 El::text(
-                    lumen_i18n::tr_source(operation),
+                    lumen_i18n::tr_source(operation.label),
                     FS_TINY,
                     git_color(ScmKind::Modified),
                 )

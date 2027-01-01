@@ -13,6 +13,7 @@ use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 #[cfg(test)]
 mod deadline_tests;
 mod exclude;
+mod held;
 mod run;
 use exclude::exclude_folder;
 pub use run::cancellable;
@@ -393,10 +394,7 @@ fn never_committed(path: &Path) -> bool {
 /// Stdout of `git -C path args` fed `input` on stdin; `None` when git fails.
 fn git_with_input(path: &Path, args: &[&str], input: &str) -> Option<String> {
     use std::io::Write;
-    let mut child = proc::git_command()
-        .arg("-C")
-        .arg(path)
-        .args(args)
+    let mut child = proc::git_in(path, args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -628,6 +626,15 @@ fn fetch_base_with(root: &Path, base: &str, run: GitOk) -> Result<String, Worksp
     }
 }
 
+/// Whether every entry of `status` is a file that was read without its filter: then it may not
+/// be changed at all.
+fn only_unfiltered(dir: &Path, status: &str) -> bool {
+    status.split_terminator('\0').all(|entry| {
+        let on_disk = entry.strip_prefix(" M ");
+        on_disk.is_some_and(|path| proc::is_read_unfiltered(dir, path))
+    })
+}
+
 /// Fetch `base` and fast-forward the local branch of the same name. A branch with local-only
 /// commits, or checked out with uncommitted changes, is left alone.
 ///
@@ -659,11 +666,13 @@ pub fn update_local_base(root: &Path, base: &str) -> Result<(), WorkspaceError> 
         .find(|entry| entry.branch.as_deref() == Some(local.as_str()));
     match checkout {
         Some(entry) => {
-            if git_ok(&entry.path, &["status", "--porcelain"])?
-                .trim()
-                .is_empty()
-            {
-                git_ok(&entry.path, &["merge", "--ff-only", "--quiet", &fetched])?;
+            let status = git_ok(&entry.path, &["status", "--porcelain", "-z"])?;
+            let forward = ["merge", "--ff-only", "--quiet", &fetched];
+            if status.is_empty() {
+                git_ok(&entry.path, &forward)?;
+            } else if only_unfiltered(&entry.path, &status) {
+                // Git refuses this when it would have to write one of the files.
+                let _ = git_ok(&entry.path, &forward);
             }
         }
         None => {
@@ -817,7 +826,12 @@ fn remove_in(
         args.push("--force");
     }
     args.push(&path_text);
-    run(root, &args).map_err(|reason| format!("git worktree remove failed: {reason}"))?;
+    held::wait_until_free(path);
+    if let Err(reason) = run(root, &args)
+        && !held::removed_when_free(path)
+    {
+        return Err(format!("git worktree remove failed: {reason}").into());
+    }
     if delete_branch && let Some(branch) = branch {
         // `-d` refuses an unmerged branch, which is exactly the safety wanted here.
         let _ = run(root, &["branch", "-d", branch]);
@@ -855,12 +869,8 @@ pub fn blame_line(root: &Path, file: &Path, line: usize) -> Option<Blame> {
 /// Bytes of `file` (workspace-relative) at `HEAD`; `None` for an untracked file or a failure.
 #[must_use]
 pub fn head_file_bytes(root: &Path, file: &str) -> Option<Vec<u8>> {
-    let mut command = proc::git_command();
+    let mut command = proc::git_in(root, &["show", &format!("HEAD:{file}")]);
     command
-        .arg("-C")
-        .arg(root)
-        .arg("show")
-        .arg(format!("HEAD:{file}"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -986,6 +996,22 @@ mod tests {
         assert_eq!(behind_counts(&origin).get("main"), None);
         assert!(has_remote(&root));
         assert!(!has_remote(&origin));
+
+        // A file the repository has a filter for, where only what that takes out was added, is
+        // no change that holds the update back, and what was added stays.
+        run_git(&root, &["checkout", "-q", "--", "a.txt"]);
+        run_git(&root, &["config", "filter.strip.clean", "sed '/LOCAL/d'"]);
+        let attributes = root.join(".git/info/attributes");
+        assert!(fs::write(attributes, "a.txt filter=strip\n").is_ok());
+        assert!(fs::write(root.join("a.txt"), "a\nLOCAL\n").is_ok());
+        assert!(update_local_base(&root, "main").is_ok());
+        assert!(root.join("b.txt").exists());
+        let kept = fs::read_to_string(root.join("a.txt")).unwrap_or_default();
+        assert!(kept.contains("LOCAL"));
+        commit_file(&origin, "a.txt", "a\nmore\n", "change a");
+        assert!(update_local_base(&root, "main").is_ok());
+        let kept = fs::read_to_string(root.join("a.txt")).unwrap_or_default();
+        assert!(kept.contains("LOCAL"), "git would have to write it");
     }
 
     #[test]

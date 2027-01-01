@@ -686,6 +686,9 @@ impl State {
                         if let Some(why) = self.approval_default_why(item.id) {
                             card["why"] = why.into();
                         }
+                        if extra.context.leaves {
+                            card["leaves_sandbox"] = true.into();
+                        }
                         if extra.context.network {
                             card["needs_network"] = true.into();
                         }

@@ -159,6 +159,8 @@ struct Terminal {
     exit: Option<ExitInfo>,
     /// Until the child is reaped, its turn can end it.
     listed: Option<lumen_common::proc::turn_env::Listed>,
+    /// What the sandbox of the command relies on.
+    _hold: lumen_common::sandbox::Hold,
 }
 
 impl Terminal {
@@ -215,6 +217,20 @@ fn pump_output(
     });
 }
 
+/// The variables the agent asks for.
+fn requested_env(params: &Value) -> Vec<(String, String)> {
+    let pairs = params.get("env").and_then(Value::as_array);
+    pairs
+        .into_iter()
+        .flatten()
+        .filter_map(|pair| {
+            let name = pair.get("name")?.as_str()?;
+            let value = pair.get("value")?.as_str()?;
+            (!name.is_empty() && !name.contains('=')).then(|| (name.to_owned(), value.to_owned()))
+        })
+        .collect()
+}
+
 /// The terminals one ACP session created.
 #[derive(Default)]
 pub(crate) struct Terminals {
@@ -252,40 +268,39 @@ impl Terminals {
                     .collect()
             })
             .unwrap_or_default();
+        let cwd = match params.get("cwd").and_then(Value::as_str) {
+            Some(cwd) => resolve_in_root(root, cwd)?,
+            None => root.to_path_buf(),
+        };
+        let env = requested_env(params);
         let level = command_sandbox::level();
+        let mut hold = lumen_common::sandbox::Hold::default();
         // An ACP terminal has no way to ask for the network, so it stays closed when offline.
         let mut cmd = if level == Level::Off {
             let mut cmd = lumen_common::proc::agent_command(program);
-            cmd.args(args);
+            cmd.args(args).envs(env);
             cmd
         } else {
-            let (mut cmd, tmpdir) = command_sandbox::confined(
+            let place = command_sandbox::Place {
                 root,
+                cwd: &cwd,
+                shared: &[],
+                secrets: None,
+            };
+            let confined = command_sandbox::confined(
+                place,
                 program.as_os_str(),
                 &args,
                 level,
                 command_sandbox::Network::Closed,
-                &[],
-                None,
             )?;
-            cmd.env("TMPDIR", tmpdir);
+            hold = confined.hold;
+            let mut cmd = confined.command;
+            // Set inside the sandbox by `Hold::complete`. Lumen's own are not for the agent to set.
+            let ours = |name: &str| name.to_ascii_uppercase().starts_with("LUMEN_");
+            cmd.envs(env.into_iter().filter(|(name, _)| !ours(name)));
+            cmd.env("TMPDIR", confined.tmpdir);
             cmd
-        };
-        if let Some(env) = params.get("env").and_then(Value::as_array) {
-            for pair in env {
-                if let (Some(name), Some(value)) = (
-                    pair.get("name").and_then(Value::as_str),
-                    pair.get("value").and_then(Value::as_str),
-                ) && !name.is_empty()
-                    && !name.contains('=')
-                {
-                    cmd.env(name, value);
-                }
-            }
-        }
-        let cwd = match params.get("cwd").and_then(Value::as_str) {
-            Some(cwd) => resolve_in_root(root, cwd)?,
-            None => root.to_path_buf(),
         };
         // A command the agent asked for is part of the agent.
         lumen_common::proc::withhold_lumen_secrets(&mut cmd);
@@ -308,6 +323,7 @@ impl Terminals {
                     .unwrap_or(DEFAULT_OUTPUT_LIMIT)
                     .clamp(1, 16 * DEFAULT_OUTPUT_LIMIT)
             });
+        hold.complete(&mut cmd);
         let (mut child, listed) = lumen_common::proc::turn_env::spawn(&mut cmd)
             .map_err(|err| format!("cannot start {command}: {err}"))?;
         let buf = Arc::new(Mutex::new(Vec::new()));
@@ -328,6 +344,7 @@ impl Terminals {
                 truncated,
                 exit: None,
                 listed: Some(listed),
+                _hold: hold,
             },
         );
         Ok(id)
@@ -497,5 +514,44 @@ mod tests {
         assert_eq!(out["exitStatus"]["exitCode"], 0);
         terminals.release(&id).unwrap();
         assert!(terminals.output(&id).is_err());
+    }
+
+    /// A variable on the sandbox helper would act outside the sandbox.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_confined_terminal_gets_its_variables_and_folder_inside_the_sandbox() {
+        use lumen_common::sandbox::{Support, scoped_level, support};
+
+        let _level = scoped_level(Level::Workspace);
+        let root = temp_root("confined");
+        std::fs::create_dir(root.join("sub")).unwrap();
+        if matches!(support(), Support::Unavailable(_)) {
+            return;
+        }
+        let mut terminals = Terminals::default();
+        let cwd = root.join("sub");
+        let id = terminals
+            .create(
+                &root,
+                &json!({
+                    "command": "sh",
+                    "args": ["-c", "echo \"$GREETING in ${PWD##*/}, task ${LUMEN_TASK_ID-none}\""],
+                    "env": [
+                        {"name": "GREETING", "value": "hello"},
+                        {"name": "LUMEN_TASK_ID", "value": "other"},
+                        {"name": "-u", "value": "y"},
+                    ],
+                    "cwd": cwd.to_str().unwrap(),
+                }),
+            )
+            .unwrap();
+        lumen_common::testutil::wait_for("the command and its words", || {
+            terminals.exit_of(&id).unwrap().is_some()
+                && terminals.output(&id).unwrap()["output"] != ""
+        });
+        assert_eq!(
+            terminals.output(&id).unwrap()["output"],
+            "hello in sub, task none\n"
+        );
     }
 }

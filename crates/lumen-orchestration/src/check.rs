@@ -53,7 +53,7 @@ fn prepare(
     cwd: &Path,
     program: &str,
     args: &[String],
-) -> Result<(Command, Option<String>), CheckResult> {
+) -> Result<(Command, Option<Inside>), CheckResult> {
     // A check that starts an agent CLI obeys the policy for agents too.
     let flags = lumen_common::admin_policy::current()
         .check_agent_command(program, args)
@@ -62,7 +62,7 @@ fn prepare(
     let named = program;
     let program = lumen_common::host::program(lumen_common::proc::resolve_program(program));
     let level = sandbox::load_level(data_dir);
-    let (mut command, confined) = if level == Level::Off {
+    let (mut command, mut confined) = if level == Level::Off {
         let mut command = lumen_common::proc::agent_command(program);
         command.args(args);
         (command, None)
@@ -79,11 +79,26 @@ fn prepare(
         command
             .args(confined.helper.args)
             .env("TMPDIR", confined.tmpdir);
-        (command, confined.token)
+        let inside = Inside {
+            token: confined.token,
+            hold: confined.helper.hold,
+        };
+        (command, Some(inside))
     };
     command.current_dir(cwd);
     lumen_common::proc::withhold_lumen_secrets(&mut command);
+    if let Some(inside) = &mut confined {
+        inside.hold.complete(&mut command);
+    }
     Ok((command, confined))
+}
+
+/// What belongs to a command that runs in the sandbox.
+struct Inside {
+    /// The token of the launch inside it.
+    token: Option<String>,
+    /// Kept until the command has ended.
+    hold: sandbox::Hold,
 }
 
 /// The sandbox helper's command line, the temporary folder of the policy and the token of the
@@ -184,8 +199,8 @@ impl CheckResult {
 /// Prepared on the thread that asks, started and awaited on any.
 pub(crate) struct Check {
     command: Command,
-    /// With the sandbox on, the token of the launch inside it.
-    confined: Option<String>,
+    /// With the sandbox on.
+    confined: Option<Inside>,
     program: String,
     line: String,
     cwd: PathBuf,
@@ -248,7 +263,7 @@ impl Check {
 /// A started check command.
 pub(crate) struct RunningCheck {
     launched: Launched,
-    confined: Option<String>,
+    confined: Option<Inside>,
     line: String,
     cwd: PathBuf,
     pipeline: Pipeline,
@@ -273,7 +288,11 @@ impl RunningCheck {
                 if stop() { Watch::Stop } else { Watch::Go }
             },
         );
-        let failed = match self.confined.as_deref() {
+        let token = self
+            .confined
+            .as_ref()
+            .and_then(|inside| inside.token.as_deref());
+        let failed = match token {
             Some(token) => lumen_common::proc::exec_failure(output.code, &output.stderr, token),
             None => lumen_common::proc::launch_failure(output.code, &output.stderr),
         };

@@ -2,6 +2,7 @@
 //! (`Reason:`) and the path it needs (`Needs access to:`), each a wrapped paragraph (6px apart on a
 //! quiet card, 8px on a full one, 14px/20px prose, the path in the mono face).
 
+use crate::state::{SandboxStanding, sandbox_says_more, sandbox_sentence};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px_weight, wrap_to_width};
@@ -196,8 +197,18 @@ pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> 
     if request_has_hidden(state, id, &context) {
         paragraphs.push(plain(tr("chat.approval.hidden_characters"), true));
     }
+    if context.leaves {
+        paragraphs.push(plain(tr("chat_agents.sandbox.leave_ask"), true));
+    }
     if context.network {
         paragraphs.push(plain(tr("chat_agents.sandbox.network_ask"), true));
+    }
+    // The card's line about where a command runs says the rest.
+    let said = context.reach.is_some();
+    let standing = context.sandbox;
+    if let Some(standing) = standing.filter(|now| !said || sandbox_says_more(*now)) {
+        let refused = matches!(standing, SandboxStanding::Refused(_));
+        paragraphs.push(plain(sandbox_sentence(standing), refused));
     }
     if !context.secrets.is_empty() {
         let names = context.secrets.join(", ");

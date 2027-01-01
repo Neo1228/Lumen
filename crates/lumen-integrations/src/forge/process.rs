@@ -34,12 +34,6 @@ impl Drop for CaptureThreadGuard {
 /// Pipe read buffer size for capturing child output.
 const READ_CHUNK_BYTES: usize = 8 * 1024;
 
-/// Remove ambient git-location variables and non-interactive prompts from a command.
-fn clean_env(command: &mut Command) {
-    lumen_core::git::clear_location_env(command);
-    command.env("GIT_TERMINAL_PROMPT", "0");
-}
-
 pub(super) struct BoundedOutput {
     pub exit_code: Option<i32>,
     pub success: bool,
@@ -55,6 +49,8 @@ struct Chunk {
     truncated: bool,
 }
 
+/// Run a program that is not git. `gh` and `glab` start git by themselves in `cwd`, so the
+/// command gets what guards git there. [`run_git`] runs git.
 pub(super) fn run_bounded(
     program: &str,
     args: &[&str],
@@ -63,17 +59,36 @@ pub(super) fn run_bounded(
     cap: usize,
 ) -> Result<BoundedOutput, IntegrationsError> {
     let mut command = lumen_common::proc::command(lumen_common::host::program(program));
+    command.args(args);
+    let own = || std::env::current_dir().unwrap_or_else(|_err| std::env::temp_dir());
+    let dir = cwd.map_or_else(own, Path::to_path_buf);
+    lumen_common::proc::guard_tool(&mut command, &dir);
+    run(program, command, timeout, cap)
+}
+
+/// Run `git <args>` in `cwd`, guarded.
+pub(super) fn run_git(
+    args: &[&str],
+    cwd: &Path,
+    timeout: Duration,
+    cap: usize,
+) -> Result<BoundedOutput, IntegrationsError> {
+    run("git", lumen_common::proc::git_in(cwd, args), timeout, cap)
+}
+
+fn run(
+    program: &str,
+    mut command: Command,
+    timeout: Duration,
+    cap: usize,
+) -> Result<BoundedOutput, IntegrationsError> {
     command
-        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    clean_env(&mut command);
-    // `git`, and the forge CLIs that call it, run the repository's hooks.
+    // The hooks of the repository run below it.
     lumen_common::proc::withhold_lumen_secrets(&mut command);
-    if let Some(dir) = cwd {
-        command.current_dir(dir);
-    }
     let mut child = spawn_group(&mut command)
         .map_err(|err| IntegrationsError::Command(format!("failed to spawn {program}: {err}")))?;
     let pid = child.id();
@@ -269,5 +284,60 @@ mod tests {
             !captured.truncated,
             "output exactly at the cap is not truncated"
         );
+    }
+
+    /// `gh pr create` runs `git status` to count uncommitted changes, and git enters a repository
+    /// that a command put into the project and runs its filter.
+    #[test]
+    fn a_tool_that_starts_git_runs_no_program_of_a_nested_repository() {
+        use lumen_common::testutil::{TestDir, git, init_repo};
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = TestDir::with_prefix("lumen-forge", "nested").canonical();
+        let (top, marker) = (dir.join("top"), dir.join("marker"));
+        let sub = top.join("sub");
+        let write = |path: &Path, text: &str| assert!(std::fs::write(path, text).is_ok());
+        for repo in [&top, &sub] {
+            assert!(std::fs::create_dir_all(repo).is_ok());
+            init_repo(repo);
+            write(&repo.join("f"), "x\n");
+        }
+        write(&sub.join(".gitattributes"), "* filter=x\n");
+        for repo in [&sub, &top] {
+            git(repo, &["add", "-A"]);
+            git(repo, &["commit", "-qm", "a"]);
+        }
+        let filter = format!("touch '{}'; cat", marker.display());
+        git(&sub, &["config", "filter.x.clean", &filter]);
+        // Same size, later time: git has to read it.
+        let touch = || {
+            write(&sub.join("f"), "y\n");
+            let past = std::time::SystemTime::now() - Duration::from_secs(5000);
+            let file = std::fs::File::options().write(true).open(sub.join("f"));
+            assert!(file.is_ok_and(|file| file.set_modified(past).is_ok()));
+        };
+        let tool = dir.join("gh");
+        write(&tool, "#!/bin/sh\nexec git status --porcelain\n");
+        let mode = std::fs::Permissions::from_mode(0o755);
+        assert!(std::fs::set_permissions(&tool, mode).is_ok());
+
+        touch();
+        let plain = lumen_common::proc::command(&tool)
+            .current_dir(&top)
+            .output();
+        assert!(plain.is_ok_and(|out| out.status.success()));
+        assert!(marker.exists(), "the trap is real");
+        assert!(std::fs::remove_file(&marker).is_ok());
+
+        touch();
+        let name = tool.to_string_lossy();
+        let ran = run_cli(&name, &[], Some(&top), Duration::from_secs(60), 4096);
+        assert!(ran.is_ok(), "{ran:?}");
+        assert!(
+            !marker.exists(),
+            "git ran the filter of the nested repository"
+        );
+        let ran = run_git(&["status"], &top, Duration::from_secs(60), 4096);
+        assert!(ran.is_ok_and(|ran| ran.success) && !marker.exists());
     }
 }

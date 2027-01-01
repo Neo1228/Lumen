@@ -68,8 +68,19 @@ fn worker_hook(task: &ProviderTask) -> ApprovalHook {
         // The run log keeps what was asked: without keys or home folder paths.
         let action =
             crate::session::shareable_text(&format!("{}: {}", request.tool, request.detail));
-        let reason =
-            crate::session::shareable_text(request.context.reason.as_deref().unwrap_or_default());
+        // What a card says in lines of their own stands before the reason here.
+        let context = &request.context;
+        let said = [
+            (context.leaves, "chat_agents.sandbox.leave_ask"),
+            (context.network, "chat_agents.sandbox.network_ask"),
+        ];
+        let reason: Vec<String> = said
+            .iter()
+            .filter(|(holds, _)| *holds)
+            .map(|(_, id)| lumen_i18n::tr(id))
+            .chain(context.reason.clone())
+            .collect();
+        let reason = crate::session::shareable_text(&reason.join(" "));
         let verdict = approve(&action, &reason);
         lumen_provider::record::answered_by(verdict.by);
         if verdict.allowed {

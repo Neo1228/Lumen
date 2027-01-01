@@ -90,7 +90,14 @@ fn an_idle_window_with_a_language_server_open_schedules_no_short_poll() {
     let server = dir.join("silent-server");
     lumen_common::testutil::write_script(&server, "#!/bin/sh\nexec sleep 600\n");
     state.code.tools.lsp = Some(
-        lumen_editor::lsp::Session::spawn(&server, &[], dir.path()).expect("the stand-in server"),
+        lumen_editor::lsp::Session::spawn_with(
+            &server,
+            &[],
+            dir.path(),
+            false,
+            &lumen_common::sandbox::Tools::unconfined(dir.path()),
+        )
+        .expect("the stand-in server"),
     );
     let wait = state.idle_poll_interval().expect("an idle interval");
     assert!(wait >= Duration::from_millis(500), "{wait:?}");

@@ -21,12 +21,20 @@ impl State {
         self.scm.ops.running = true;
         self.scm.busy = Some(op.busy);
         let root = self.scm_root();
+        let data_dir = self.host.data_dir.clone();
         let cancel = std::sync::Arc::<std::sync::atomic::AtomicBool>::default();
         self.scm.ops.cancel = op.can_cancel().then(|| std::sync::Arc::clone(&cancel));
         self.spawn_task(
             op.label.clone(),
             move || {
-                let result = run_steps(&root, &op.steps, op.timeout, &op.accepted, &cancel);
+                let result = run_steps(
+                    &root,
+                    &op.steps,
+                    op.timeout,
+                    &op.accepted,
+                    &cancel,
+                    &data_dir,
+                );
                 (op, result)
             },
             |s, (op, result)| s.scm_op_finished(op, result),

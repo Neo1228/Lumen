@@ -87,17 +87,19 @@ pub fn read_git_status(cwd: &Path, timeout: Duration) -> GitRead {
     if !under_git(cwd) {
         return GitRead::default();
     }
-    let top = git_text(cwd, "git rev-parse --show-toplevel", timeout);
+    let top = git_text(cwd, lumen_core::git::REV_PARSE_TOPLEVEL, timeout);
     let Ok(top) = top else {
         return GitRead::default();
     };
     let top = PathBuf::from(top.trim());
-    let status_cmd = format!(
-        "{} git {} status --porcelain=v1 -z --ignored=matching --untracked-files=all",
-        lumen_core::git::READ_ENV,
-        lumen_core::git::SAFE_FLAGS
-    );
-    let Ok(status) = git_text(cwd, &status_cmd, timeout) else {
+    let args = [
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--ignored=matching",
+        "--untracked-files=all",
+    ];
+    let Ok(status) = git_text(cwd, &args, timeout) else {
         return GitRead::default();
     };
     parse_porcelain_v1_z(&status, relative_prefix(cwd, &top).as_deref())
@@ -147,8 +149,9 @@ impl std::fmt::Display for GitStatusError {
 
 impl std::error::Error for GitStatusError {}
 
-fn git_text(cwd: &Path, command: &str, timeout: Duration) -> Result<String, GitStatusError> {
-    let (code, stdout, stderr) = lumen_common::proc::run_posix_bounded(cwd, command, timeout)
+fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitStatusError> {
+    let line = crate::scm::git_line(cwd, args);
+    let (code, stdout, stderr) = lumen_common::proc::run_posix_bounded(cwd, &line, timeout)
         .map_err(GitStatusError::Shell)?;
     if code == Some(0) {
         return Ok(stdout);

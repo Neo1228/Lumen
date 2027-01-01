@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use super::{Confined, Support, macos, sbpl_quote, support};
+use super::{Confined, Hold, Support, macos, sbpl_quote, support};
 
 /// `program args` in that sandbox; `None` where the system offers none. The limits the helper
 /// puts on itself also keep it from opening files and sockets, so it may run without.
@@ -21,12 +21,15 @@ pub fn confine_worker(program: &Path, args: &[OsString]) -> Option<Confined> {
             ],
         ),
         Support::Bubblewrap(bwrap) => (bwrap, bubblewrap(&program, Path::exists)),
-        Support::Unavailable(_) => return None,
+        // What `wxc-exec.exe` needs to start a program is more than this one gets.
+        Support::ProcessContainer | Support::Unavailable(_) => return None,
     };
     wrapped.extend_from_slice(args);
     Some(Confined {
         program: sandbox.into(),
         args: wrapped,
+        // Its environment is Lumen's alone, and nothing is missing that would have to be closed.
+        hold: Hold::default(),
     })
 }
 

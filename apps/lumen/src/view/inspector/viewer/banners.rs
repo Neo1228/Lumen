@@ -1,7 +1,9 @@
 //! The unsaved-change and on-disk conflict banners above the editor.
 
 use super::*;
-use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::state::ToolNotice;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::widgets::warning_strip::{StripAction, warning_strip};
 
 /// Height of the unsaved/conflict banner above the editor.
 pub(super) const PROMPT_H: f32 = 68.0;
@@ -9,8 +11,28 @@ pub(super) const PROMPT_H: f32 = 68.0;
 /// Height of the line saying what is off for a large file.
 const LIMIT_NOTICE_H: f32 = 22.0;
 
-/// What is off for the open file (when anything is), then the editor/viewer body.
+/// The question about a program of the project, then the rest of the viewer.
 pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
+    if let Some(question) = state.tool_question() {
+        let (banner_h, banner) = tool_question_banner(state, &question, width);
+        let inner_h = (body_h - banner_h).max(40.0);
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(banner)
+            .child(limits_and_body(state, width, inner_h));
+    }
+    if let Some(notice) = state.tool_notice() {
+        let (banner_h, banner) = tool_notice_banner(state, &notice, width);
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(banner)
+            .child(limits_and_body(state, width, (body_h - banner_h).max(40.0)));
+    }
+    limits_and_body(state, width, body_h)
+}
+
+/// What is off for the open file (when anything is), then the editor/viewer body.
+fn limits_and_body(state: &State, width: f32, body_h: f32) -> El {
     let Some(notice) = state.editor_limit_notice() else {
         return prompt_and_body(state, width, body_h);
     };
@@ -71,136 +93,85 @@ fn prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
     viewer_body_inner(state, width, body_h)
 }
 
+/// That dependencies are being downloaded, or what kept a program from working.
+fn tool_notice_banner(state: &State, notice: &ToolNotice, width: f32) -> (f32, El) {
+    let label = if notice.running {
+        tr("git.forge.pr.edit.cancel")
+    } else {
+        tr("surfaces.attention.dismiss")
+    };
+    warning_strip(
+        state,
+        width,
+        &notice.text,
+        ("editor.tool_notice", notice.text.clone()),
+        vec![StripAction {
+            label,
+            key: "tool.notice_close",
+            ghost: true,
+            press: |s| s.tool_notice_close(),
+        }],
+    )
+}
+
+/// Why a program of the project was not started, and the answers. Returns its height and the
+/// element.
+fn tool_question_banner(state: &State, question: &str, width: f32) -> (f32, El) {
+    warning_strip(
+        state,
+        width,
+        question,
+        ("editor.tool", tr("editor_files.tool.allow")),
+        vec![
+            StripAction {
+                label: tr("editor_files.tool.allow"),
+                key: "tool.allow",
+                ghost: false,
+                press: |s| s.tool_allow(),
+            },
+            StripAction {
+                label: tr("editor_files.tool.not_now"),
+                key: "tool.not_now",
+                ghost: true,
+                press: |s| s.tool_not_now(),
+            },
+        ],
+    )
+}
+
 /// The external-change conflict banner: one row with the warning on the left (wrapping when
 /// narrow) and the outline/ghost actions on the right, on an amber-tinted strip. Returns its
 /// total height (row plus its bottom border) and the element.
 pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
     let message = tr("inspector.viewer.conflict_message");
-    let actions: Vec<(String, &str, PromptChoice)> = vec![
-        (
-            tr("inspector.viewer.compare"),
-            "prompt.compare",
-            PromptChoice::Compare,
-        ),
-        (
-            tr("inspector.viewer.reload_from_disk"),
-            "prompt.reload",
-            PromptChoice::Reload,
-        ),
-        (
-            tr("inspector.viewer.overwrite"),
-            "prompt.overwrite",
-            PromptChoice::Overwrite,
-        ),
-        (
-            tr("inspector.viewer.keep_my_edits"),
-            "prompt.cancel",
-            PromptChoice::Cancel,
-        ),
+    let actions = vec![
+        StripAction {
+            label: tr("inspector.viewer.compare"),
+            key: "prompt.compare",
+            ghost: false,
+            press: |s| s.resolve_edit_prompt(PromptChoice::Compare),
+        },
+        StripAction {
+            label: tr("inspector.viewer.reload_from_disk"),
+            key: "prompt.reload",
+            ghost: false,
+            press: |s| s.resolve_edit_prompt(PromptChoice::Reload),
+        },
+        StripAction {
+            label: tr("inspector.viewer.overwrite"),
+            key: "prompt.overwrite",
+            ghost: false,
+            press: |s| s.resolve_edit_prompt(PromptChoice::Overwrite),
+        },
+        StripAction {
+            label: tr("inspector.viewer.keep_my_edits"),
+            key: "prompt.cancel",
+            ghost: true,
+            press: |s| s.resolve_edit_prompt(PromptChoice::Cancel),
+        },
     ];
-    // Small button: 12px medium label, 8px side padding, 1px border, 24px tall.
-    let widths: Vec<f32> = actions
-        .iter()
-        .map(|(label, _, _)| (text_width_px(label, FS_SMALL, true) + 18.0).ceil())
-        .collect();
-    let actions_w: f32 = widths.iter().sum::<f32>() + 4.0 * 3.0;
-    let inner_w = (width - 32.0).max(80.0);
-    let text_budget = (inner_w - 14.0 - 8.0 - 12.0 - actions_w).max(60.0);
-    let lines = wrap_to_width(&message, FS_SMALL, text_budget, true);
-    let line_count = lines.len().max(1) as f32;
-    let text_h = (line_count * 16.0).max(24.0);
-    let row_h = (text_h + 16.0).max(40.0);
-    let total_h = row_h + 1.0;
-    let amber = crate::view::brand::SEARCH_AMBER;
-    let bg = over(amber.alpha(26), t().surface);
-    let border = over(amber.alpha(51), bg);
-    let icon_color = crate::view::brand::FIND_ICON_AMBER.get();
-    let (outline_fill, outline_border) = if t().dark {
-        (
-            crate::view::brand::FIND_OUTLINE_FILL_DARK,
-            crate::view::brand::FIND_OUTLINE_BORDER_DARK,
-        )
-    } else {
-        (t().surface, t().border_raised)
-    };
-    let mut text_col = col()
-        .size(Size::Fixed(text_budget), Size::Fixed(text_h))
-        .gap(0.0)
-        .justify(Justify::Center);
-    for line in lines {
-        text_col = text_col.child(
-            El::text(line, FS_SMALL, fg_text())
-                .medium()
-                .size(Size::Fixed(text_budget), Size::Fixed(16.0)),
-        );
-    }
-    let mut actions_row = row()
-        .size(Size::Fixed(actions_w), Size::Fixed(24.0))
-        .gap(SPACE_XS)
-        .align(Align::Center);
-    for ((label, key, choice), w) in actions.into_iter().zip(widths) {
-        let hovered = is_hovered(state, key);
-        let ghost = choice == PromptChoice::Cancel;
-        let mut btn = crate::view::widgets::press::Pressable::new(key, &label)
-            .frame(row())
-            .size(Size::Fixed(w), Size::Fixed(24.0))
-            .radius(RADIUS_SM)
-            .center();
-        if ghost {
-            btn = btn.fill(if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            });
-        } else {
-            btn = btn
-                .fill(if hovered {
-                    over(t().text.alpha(12), outline_fill)
-                } else {
-                    outline_fill
-                })
-                .border(outline_border, 1.0);
-        }
-        actions_row = actions_row.child(
-            btn.on_press(move |s: &mut State| s.resolve_edit_prompt(choice))
-                .child(
-                    El::text(label, FS_SMALL, fg_text())
-                        .medium()
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                ),
-        );
-    }
-    let left = row()
-        .size(
-            Size::Fixed((14.0 + 8.0 + text_budget).min(inner_w)),
-            Size::Fixed(row_h - 16.0),
-        )
-        .gap(SPACE_MD)
-        .align(Align::Center)
-        .child(
-            El::icon(icons::svg(AppIcon::TriangleAlert), ICON_MD, icon_color)
-                .size(Size::Fixed(14.0), Size::Fixed(14.0)),
-        )
-        .child(text_col);
-    let banner = col()
-        .key("editor.prompt")
-        .role("group")
-        .label(tr("inspector.viewer.unsaved_changes"))
-        .size(Size::Grow(1.0), Size::Fixed(total_h))
-        .gap(0.0)
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(row_h))
-                .fill(bg)
-                .padding(Edges::xy(SPACE_2XL, SPACE_MD))
-                .gap(SPACE_XL)
-                .align(Align::Center)
-                .child(left)
-                .child(actions_row),
-        )
-        .child(hairline(border, 1.0));
-    (total_h, banner)
+    let name = ("editor.prompt", tr("inspector.viewer.unsaved_changes"));
+    warning_strip(state, width, &message, name, actions)
 }
 
 /// The pending action named in the unsaved-changes banner, in the interface language.

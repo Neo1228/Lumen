@@ -1,12 +1,15 @@
 //! Repository state as `git status` and the branch compare describe it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 pub mod graph;
 pub mod history;
+mod nested;
+pub mod operation;
 mod read;
 
+pub use operation::Operation;
 pub use read::*;
 
 /// Files listed per area before the panel says there are too many changes to list.
@@ -103,12 +106,18 @@ pub struct ScmSnapshot {
     /// The remote a new branch is published to.
     pub remote: Option<String>,
     /// A merge, rebase, cherry-pick or revert stopped in the middle.
-    pub operation: Option<&'static str>,
+    pub operation: Option<Operation>,
     pub entries: Vec<ScmEntry>,
     /// More changes exist than the panel lists.
     pub truncated: bool,
     /// What differs inside each changed submodule, by path.
     pub submodules: BTreeMap<String, SubmoduleState>,
+    /// Changed files the repository has a filter for that did not run for this reading: what is
+    /// shown of them is the file as it lies on the disk, not what git would store.
+    pub unfiltered: BTreeSet<String>,
+    /// Files that are not listed because only content their filter removes was added. An action
+    /// on everything must leave them alone: git has no copy of that content.
+    pub held_by_filter: BTreeSet<String>,
 }
 
 /// The `S<c><m><u>` field of a porcelain status line.

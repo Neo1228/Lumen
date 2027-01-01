@@ -47,6 +47,11 @@ impl State {
         at.elapsed() >= gap
     }
 
+    /// Longer than all deadlines within one read together.
+    fn longest_read(&self) -> Duration {
+        self.ws.shell_timeout.saturating_mul(5) + Duration::from_secs(120)
+    }
+
     /// Read the repository now unless a read is fresh enough: the panel was just shown.
     pub fn scm_refresh(&mut self) {
         let stale = self.scm.stale
@@ -79,12 +84,14 @@ impl State {
             cwd: self.ws.cwd.clone(),
             base_pick: self.scm.base_pick.clone(),
             compare_upstream: self.settings_ui().workflow().compare_against_upstream,
-            load_notes: (!self.scm.notes.is_loaded()).then(|| self.host.data_dir.clone()),
+            data_dir: self.host.data_dir.clone(),
+            load_notes: !self.scm.notes.is_loaded(),
             timeout: self.ws.shell_timeout,
         };
         let cwd = request.cwd.clone();
         self.scm.refresh = Some(RefreshJob {
             cwd,
+            since: Instant::now(),
             job: Job::spawn(lumen_i18n::inherit(move || {
                 let started = Instant::now();
                 let read = read_repository(&request);
@@ -142,7 +149,15 @@ impl State {
         }
         if let Some(running) = self.scm.refresh.take() {
             match running.job.poll() {
-                JobPoll::Pending => self.scm.refresh = Some(running),
+                JobPoll::Pending if running.since.elapsed() < self.longest_read() => {
+                    self.scm.refresh = Some(running);
+                }
+                // Each step of a read has a deadline. Should one still not end, the next read
+                // does not wait for it.
+                JobPoll::Pending => {
+                    self.scm.load = ScmLoad::Failed(lumen_i18n::tr("git.read.stuck"));
+                    changed = true;
+                }
                 JobPoll::Lost => {
                     self.scm.load = ScmLoad::Failed(lumen_i18n::tr(
                         "korean.msg.the_git_read_stopped_unexpectedly",

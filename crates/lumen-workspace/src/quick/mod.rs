@@ -137,12 +137,8 @@ struct GitOutput {
 }
 
 fn run_git_bounded(root: &Path, args: &[&str], max_bytes: usize) -> Option<GitOutput> {
-    let mut command = proc::git_command();
+    let mut command = proc::git_in(root, args);
     command
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

@@ -8,6 +8,7 @@ use lumen_provider::{ApprovalKind, ApprovalPreview, ChangeKind, HarnessMode, Pre
 use crate::State;
 use crate::approvals::Owner;
 use crate::checkpoints::MAX_OBJECT_BYTES;
+use lumen_common::sandbox::Standing;
 use lumen_i18n::{Arg, tr, tr_args};
 use lumen_provider::approval_risk::{ApprovalRisk, is_irrevocable, is_routine, runs_command};
 
@@ -331,10 +332,18 @@ impl State {
         let place = self
             .approval_location(id)
             .unwrap_or_else(|| crate::attention::folder_name(&self.approval_cwd(item)));
+        let only_listed = matches!(
+            context.sandbox,
+            Some(Standing::Confined {
+                reach: lumen_common::sandbox::Reach::Listed,
+                ..
+            })
+        );
         let text = match context.reach {
             // The reason already says it leaves the sandbox.
             Some(Reach::Open) if context.reason.is_none() => "permission.reach.open",
             Some(Reach::Workspace) => "permission.reach.workspace",
+            Some(Reach::Offline) if only_listed => "permission.reach.listed",
             Some(Reach::Offline) => "permission.reach.offline",
             Some(Reach::Open) | None => "chat_agents.runs_in",
         };
@@ -375,6 +384,7 @@ impl State {
         if extra.kind != ApprovalKind::Tool
             || context.reason.is_some()
             || context.network
+            || context.leaves
             || !context.secrets.is_empty()
             || self.approval_risk(id).is_some()
             || (!context.explicit && self.models.mode == HarnessMode::Build)

@@ -1,5 +1,6 @@
 use super::*;
 use crate::git::secrets::{Accepted, Warnings, git_gate};
+use lumen_git::scm::operation::{self, Operation};
 use lumen_git::scm::{git_text_cancellable, rewrites_work};
 use std::sync::atomic::AtomicBool;
 
@@ -22,11 +23,19 @@ pub(crate) enum StepKind {
         paths: Vec<String>,
     },
     /// `git apply <args> <patch file>` with the patch written for it.
-    Apply { args: Vec<String>, patch: String },
+    Apply {
+        args: Vec<String>,
+        patch: String,
+        /// The file, when one side of the patch is the working tree: it is refused if the
+        /// repository has a filter for it that did not run.
+        on_disk: Option<String>,
+    },
     /// Fail unless `rev` still names the commit `id` that a confirmation was asked about.
     Expect { rev: String, id: String },
     /// Drop the stash whose commit is `id`, wherever it sits in the list now.
     DropStash { id: String },
+    /// The person says that they started this unfinished operation.
+    OwnOperation(Box<Operation>),
     /// `git <args>` whose success output is the result of the operation.
     Read(Vec<String>),
     /// `git <args>`; when git says the first revision does not exist, `git <fallback>` instead.
@@ -147,13 +156,15 @@ pub(super) fn scratch_path(ext: &str) -> PathBuf {
 }
 
 /// Run `steps` in `root`; the output of the last one, or the first failure. A commit or push
-/// step passes the secret gate first.
+/// step passes the secret gate first, and one that goes on with an unfinished operation the check
+/// of who started it.
 pub(crate) fn run_steps(
     root: &Path,
     steps: &[Step],
     timeout: Duration,
     accepted: &Accepted,
     cancel: &AtomicBool,
+    data_dir: &Path,
 ) -> Result<(String, Warnings), GitError> {
     let stash_before = steps
         .iter()
@@ -171,9 +182,19 @@ pub(crate) fn run_steps(
             })?;
         }
         let ran = match &step.kind {
-            StepKind::Git(args) if rewrites(&step.kind) => {
+            StepKind::Git(args) => {
                 let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                git_text_cancellable(root, &args, cancel)
+                let started = operation::before(root, &args, data_dir)?;
+                let ran = if rewrites(&step.kind) {
+                    git_text_cancellable(root, &args, cancel)
+                } else {
+                    git_text(root, &args, timeout)
+                };
+                operation::after(root, &args, data_dir, &started);
+                ran
+            }
+            StepKind::OwnOperation(shown) => {
+                operation::confirm(root, shown, data_dir).map(|()| String::new())
             }
             _ => run_step(root, step, timeout),
         };
@@ -250,8 +271,21 @@ pub(super) fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<St
             }
         }
         StepKind::ForkSync => history::fork_sync(root, timeout),
+        // Needs the data folder: [`run_steps`] does it.
+        StepKind::OwnOperation(_) => Ok(String::new()),
         StepKind::Paths { args, paths } => run_with_paths(root, args, paths, timeout),
-        StepKind::Apply { args, patch } => {
+        StepKind::Apply {
+            args,
+            patch,
+            on_disk,
+        } => {
+            // The attributes may have changed since the diff was read.
+            if on_disk
+                .as_deref()
+                .is_some_and(|path| lumen_common::proc::is_read_unfiltered(root, path))
+            {
+                return Err(GitError::Local(lumen_i18n::tr("git.filter.whole_file")));
+            }
             let file = scratch_path("patch");
             std::fs::write(&file, patch).map_err(|e| {
                 GitError::Local(lumen_i18n::tr_with(
@@ -375,6 +409,7 @@ mod tests {
             Duration::from_secs(1),
             &Accepted::default(),
             &cancel,
+            &repo.join("data"),
         );
         assert!(ran.is_ok(), "{:?}", ran.err().map(|e| e.to_string()));
     }
@@ -405,6 +440,7 @@ mod tests {
             Duration::from_secs(30),
             &Accepted::default(),
             &cancel,
+            &repo.join("data"),
         )
         .err()
         .map(|err| err.to_string())

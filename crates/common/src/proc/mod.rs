@@ -6,6 +6,7 @@ mod env_policy;
 mod git;
 #[cfg(all(test, unix))]
 mod git_env_tests;
+mod git_guard;
 mod identity;
 #[cfg(windows)]
 mod job;
@@ -15,6 +16,8 @@ mod shell_env;
 mod tree;
 pub mod turn_env;
 
+#[cfg(target_os = "linux")]
+pub(crate) use detach::proxy_launcher;
 #[cfg(any(test, feature = "test-support"))]
 pub use detach::stage_launcher_problem;
 #[cfg(all(unix, any(test, feature = "test-support")))]
@@ -29,6 +32,11 @@ pub use env_policy::{
     withhold_lumen_secrets,
 };
 pub use git::{LOCATION_ENV, clear_location_env, run_git_bounded};
+pub(crate) use git_guard::{FileMark, marks_of_git, named_files};
+pub use git_guard::{
+    GitUse, REFUSAL, blocked_by, engine_git, git_guard_env, git_guard_exports, git_in,
+    git_read_exports, guard_tool, guarded_args, is_read_unfiltered, with_filter,
+};
 pub use identity::{
     GroupState, ProcessStart, TERM_GRACE, Unreaped, ancestry, ask_unreaped_group, end_child,
     end_child_asking, end_group, group_state, leave_by, live_groups, machine_id, out_of_time,
@@ -48,7 +56,7 @@ pub use shell_env::{
 pub use tree::kill_groups;
 pub use tree::kill_process_tree;
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
@@ -186,7 +194,8 @@ pub fn resolve_program(program: &str) -> PathBuf {
 }
 
 /// `git` without Lumen's own secrets: the hooks, filters and helpers it runs are repository code.
-/// Every git child Lumen starts directly begins here.
+/// Only for a folder that holds no repository yet (`clone`, `init`) and for [`git_in`], which
+/// every other git command of Lumen is made by.
 #[must_use]
 pub fn git_command() -> Command {
     let mut command = command(resolve_program("git"));
@@ -198,24 +207,16 @@ pub fn git_command() -> Command {
     command
 }
 
-/// Where git looks for hooks in an [`engine_git`] command: a path that cannot hold any, so
-/// nothing can be planted there.
-const NO_HOOKS: &str = if cfg!(windows) {
-    "core.hooksPath=NUL"
-} else {
-    "core.hooksPath=/dev/null"
-};
-
-/// [`git_command`] for what Lumen's engine does by itself: no hook and no file-system monitor
-/// of the repository or the user runs, and line endings never stop it. The settings pass on to
-/// the git processes it starts. Filters and merge drivers from the git configuration still run.
+/// The program and arguments of [`script_command`]. On Windows the arguments are written as
+/// `cmd` must read them.
 #[must_use]
-pub fn engine_git() -> Command {
-    let mut command = git_command();
-    for setting in [NO_HOOKS, "core.fsmonitor=false", "core.safecrlf=false"] {
-        command.args(["-c", setting]);
+pub fn script_parts(unix_flag: &str, script: &str) -> (OsString, Vec<OsString>) {
+    if cfg!(windows) {
+        // `/S` strips exactly the outer quote pair and keeps the rest.
+        ("cmd".into(), vec![format!("/D /S /C \"{script}\"").into()])
+    } else {
+        ("/bin/sh".into(), vec![unix_flag.into(), script.into()])
     }
-    command
 }
 
 /// `/bin/sh <unix_flag> script`, or `cmd /D /S /C "script"` on Windows. The
@@ -223,21 +224,17 @@ pub fn engine_git() -> Command {
 /// escaping `Command::arg` applies to quotes.
 #[must_use]
 pub fn script_command(unix_flag: &str, script: &str) -> Command {
+    let (shell, args) = script_parts(unix_flag, script);
+    let mut command = command(shell);
     #[cfg(windows)]
-    let mut command = {
+    {
         use std::os::windows::process::CommandExt;
-        let _ = unix_flag;
-        let mut command = command("cmd");
-        // `/S` strips exactly the outer quote pair and keeps the rest.
-        command.raw_arg(format!("/D /S /C \"{script}\""));
-        command
-    };
+        for arg in args {
+            command.raw_arg(arg);
+        }
+    }
     #[cfg(not(windows))]
-    let mut command = {
-        let mut command = command("/bin/sh");
-        command.arg(unix_flag).arg(script);
-        command
-    };
+    command.args(args);
     // A login shell reads the startup files in the home folder.
     crate::host::isolate(&mut command);
     command

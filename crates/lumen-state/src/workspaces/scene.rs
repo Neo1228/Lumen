@@ -33,6 +33,7 @@ impl State {
         self.models.model = crate::connections::FIXTURE_MODEL.into();
         self.isolate_nav_for_scene();
         self.seed_scene_host();
+        self.pin_sandbox_for_scene();
         self.leave_launch_folder();
     }
 

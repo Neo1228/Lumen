@@ -422,6 +422,18 @@ impl State {
         self.code.tools.prompt = Some(crate::EditPrompt::Conflict);
     }
 
+    /// The line that asks about a language server of the project.
+    pub(crate) fn scene_editor_tool_question(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.scene_tool_question();
+    }
+
+    /// The line that says that dependencies are missing.
+    pub(crate) fn scene_editor_tool_notice(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.scene_tool_notice();
+    }
+
     /// Recent pasted images as chips above the terminal grid.
     pub(crate) fn scene_terminal_chips(&mut self) {
         self.scene_terminal_empty();

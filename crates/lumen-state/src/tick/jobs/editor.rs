@@ -35,12 +35,14 @@ pub(super) const LSP_JOB: JobSlot = slot(
         "EditorToolsState.lsp_job",
         "ApplyJob.job",
         "LspExtras.apply",
+        "Running.rx",
     ],
     &[
         "poll_lsp_job",
         "poll_lsp_sessions",
         "poll_agent_lsp",
         "poll_lsp_apply",
+        "poll_tool_fetch",
         "poll_parked_servers",
         "poll_lsp_format_deadline",
         "poll_lsp_decor",
@@ -150,7 +152,10 @@ fn format_pending(state: &State) -> bool {
 
 fn lsp_pending(state: &State) -> bool {
     let tools = &state.code.tools;
-    tools.lsp_job.is_some() || tools.lsp_x.apply.is_some() || tools.agent_lsp.has_work()
+    tools.lsp_job.is_some()
+        || tools.lsp_x.apply.is_some()
+        || tools.agent_lsp.has_work()
+        || tools.fetch.is_running()
 }
 
 fn ranking_pending(state: &State) -> bool {

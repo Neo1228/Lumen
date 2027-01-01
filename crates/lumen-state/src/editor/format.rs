@@ -11,6 +11,7 @@ use crate::State;
 use crate::files::path_label;
 use crate::notify::ToastKind;
 use crate::status::StatusMessage;
+use crate::tool_trust::ToolThen;
 
 /// Two save requests become one; a forced one stays forced.
 fn either(a: Option<bool>, b: Option<bool>) -> Option<bool> {
@@ -182,15 +183,30 @@ impl State {
         let snapshot = text.clone();
         let configured = self.configured_formatter(&path);
         let cwd = self.ws.cwd.clone();
+        let tools = self.tools();
+        let program = configured
+            .as_deref()
+            .and_then(lumen_editor::editor_tools::formatter_program);
+        if let Some(program) = program
+            && !self.tool_may_start(Path::new(&program), ToolThen::Again)
+        {
+            // The buffer is saved as it is: an untrusted formatter must not lose the edit.
+            if let Some(force) = save_after
+                && let Some(target) = self.editor_abs_path()
+            {
+                self.save_unformatted(&target, force);
+            }
+            return;
+        }
         self.status = StatusMessage::info(lumen_i18n::tr("state.msg.formatting"));
         let job = if let Some(command) = configured {
             Job::spawn(move || {
                 lumen_editor::editor_tools::format_with_command(
-                    &command, &full, &cwd, &snapshot, timeout,
+                    &tools, &command, &full, &cwd, &snapshot, timeout,
                 )
             })
         } else {
-            Job::spawn(move || runner(&full, &snapshot, timeout))
+            Job::spawn(move || runner(&tools, &full, &snapshot, timeout))
         };
         let Some(target) = self.editor_abs_path() else {
             return;

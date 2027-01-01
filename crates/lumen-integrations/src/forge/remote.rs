@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::process::run_bounded;
+use super::process::{run_bounded, run_git};
 
 /// Forge host family a repository remote points at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -369,10 +369,9 @@ pub fn detect_remote(cwd: &Path) -> Option<ForgeRemote> {
     if !cwd.is_dir() {
         return None;
     }
-    let out = run_bounded(
-        "git",
+    let out = run_git(
         &["remote", "get-url", "origin"],
-        Some(cwd),
+        cwd,
         Duration::from_secs(5),
         4096,
     )
