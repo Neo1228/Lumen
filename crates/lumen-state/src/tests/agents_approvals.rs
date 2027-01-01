@@ -333,6 +333,47 @@ fn a_spawned_agent_follows_the_saved_command_rules() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// A path of the project named in full is no write outside it: "always" is offered, and the
+/// saved rule answers the next time.
+#[cfg(unix)]
+#[test]
+fn a_rule_for_a_path_in_the_project_is_offered_and_kept() {
+    let (mut state, _dir) = fresh_state("rule-in-project");
+    let workspace = TestDir::with_prefix("lumen-rule", "ws");
+    let cwd = std::path::PathBuf::from("/work/app");
+    state.ws.cwd = lumen_common::paths::canonicalize(&workspace).unwrap();
+    let ask = |state: &mut State, command: &str| {
+        let hook = state.approval_hook(MAIN_TURN_OWNER);
+        let hook = state
+            .with_saved_rules(hook, "lumen-native", &cwd)
+            .expect("hook");
+        let detail = format!("run_command {command}");
+        let turn = std::thread::spawn(move || {
+            let mut request = ApprovalRequest::tool("run_command", &detail);
+            request.always_label = Some("Always".into());
+            hook(request)
+        });
+        let gate = Arc::clone(&state.chat.approval.gate);
+        wait_until(|| turn.is_finished() || gate.pending_count() == 1);
+        let offered = gate.pending().first().map(|card| {
+            let offered = gate.extra(card.id).always_label.is_some();
+            state.decide_approval(card.id, ApprovalDecision::ApproveAlways);
+            offered
+        });
+        turn.join().expect("the answer");
+        offered
+    };
+    assert_eq!(ask(&mut state, "cp a /work/app/b"), Some(true));
+    assert_eq!(
+        ask(&mut state, "cp a /work/app/b"),
+        None,
+        "the rule answers"
+    );
+    for _ in 0..2 {
+        assert_eq!(ask(&mut state, "cp a /work/other/b"), Some(false));
+    }
+}
+
 /// A card asked with `cargo build`, with its thread.
 fn ask_build(state: &State) -> (u64, std::thread::JoinHandle<ApprovalDecision>) {
     let gate = Arc::clone(&state.chat.approval.gate);

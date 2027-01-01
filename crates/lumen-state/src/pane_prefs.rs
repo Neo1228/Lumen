@@ -213,7 +213,8 @@ mod tests {
     #[test]
     fn proxy_url_is_validated_and_saved_trimmed() {
         let dir = lumen_common::testutil::TestDir::new("prefs-proxy");
-        let mut state = State::headless_with_data_dir(dir.to_path_buf());
+        let mut state =
+            State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
         assert!(!state.set_http_proxy_url("ftp://proxy:21"));
         assert!(!state.set_http_proxy_url("proxy-without-scheme"));
         assert_eq!(state.pane_prefs().http_proxy_url, "");
@@ -229,7 +230,8 @@ mod tests {
     #[test]
     fn scrollback_custom_follows_the_stored_rows() {
         let dir = lumen_common::testutil::TestDir::new("prefs-scrollback");
-        let mut state = State::headless_with_data_dir(dir.to_path_buf());
+        let mut state =
+            State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
         state.set_terminal_scrollback(10_000);
         assert!(!state.terminal_scrollback_is_custom());
         state.set_terminal_scrollback(7_777);
@@ -247,7 +249,8 @@ mod tests {
     fn predictive_echo_settings_reach_remote_sessions_only() {
         use lumen_terminal::terminal::{PredictMode, PredictStyle};
         let dir = lumen_common::testutil::TestDir::new("prefs-predict");
-        let mut state = State::headless_with_data_dir(dir.to_path_buf());
+        let mut state =
+            State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
         assert_eq!(
             state.terminal_prediction(),
             (PredictMode::Off, PredictStyle::Underline)

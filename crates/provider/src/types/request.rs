@@ -137,6 +137,8 @@ pub struct ApprovalContext {
     pub explicit: bool,
     /// The command asks for the network, which the command sandbox closes.
     pub network: bool,
+    /// The project folder the call runs in, when that is on this computer.
+    pub folder: Option<PathBuf>,
     /// The MCP server itself marks the tool as one that destroys.
     pub destructive: bool,
     /// How far the command reaches once it runs; `None` when Lumen does not know.

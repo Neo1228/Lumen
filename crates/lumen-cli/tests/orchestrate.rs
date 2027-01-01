@@ -107,7 +107,8 @@ fn orchestrate_verbs_drive_the_running_app_over_ipc() {
     std::fs::create_dir_all(&data).expect("data");
     no_agents(&data);
     let server = lumen_platform::ipc::Server::start(&data, "9.9.9").expect("ipc server");
-    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let mut state =
+        lumen_state::State::headless_with_data_dir(data.clone(), lumen_state::HeadlessRun::STORED);
     let plan = dir.join("plan.json");
     std::fs::write(
         &plan,
@@ -457,7 +458,8 @@ fn a_forged_sender_and_a_dropped_key_are_refused_on_the_command_line_and_the_app
         "approvals granted without a terminal"
     );
 
-    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let mut state =
+        lumen_state::State::headless_with_data_dir(data.clone(), lumen_state::HeadlessRun::STORED);
     let params = |from: &str, proof: Option<&str>| {
         serde_json::json!({
             "run": id, "from": from, "to": "t1", "subject": "s", "body": "x", "proof": proof,
@@ -1179,7 +1181,8 @@ fn over_the_running_app_a_change_of_what_runs_waits_for_the_window() {
     std::fs::create_dir_all(&data).expect("data");
     no_agents(&data);
     let server = lumen_platform::ipc::Server::start(&data, "9.9.9").expect("ipc server");
-    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let mut state =
+        lumen_state::State::headless_with_data_dir(data.clone(), lumen_state::HeadlessRun::STORED);
     let asked = run_live(
         &mut state,
         &server,

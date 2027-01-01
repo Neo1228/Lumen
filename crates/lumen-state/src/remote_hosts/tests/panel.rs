@@ -142,6 +142,43 @@ fn a_remote_chat_picks_a_model_of_its_host() {
     assert!(log.contains("\"effort\":\"High\""), "{log}");
 }
 
+/// The host is sent the word main sent for the pair, and nothing wider for one that shares a
+/// value with a stricter pair.
+#[test]
+fn a_host_is_sent_the_mode_of_every_old_pair() {
+    use crate::{ApprovalMode, Permission};
+    use lumen_provider::HarnessMode;
+    let (fake, mut state) = connected("modes");
+    state.remote_new_chat(0);
+    for (mode, approval, word) in [
+        (HarnessMode::Plan, ApprovalMode::Auto, "plan"),
+        (HarnessMode::Plan, ApprovalMode::Ask, "plan"),
+        (HarnessMode::Plan, ApprovalMode::Deny, "plan"),
+        (HarnessMode::Build, ApprovalMode::Auto, "build"),
+        (HarnessMode::Build, ApprovalMode::Ask, "build"),
+        (HarnessMode::Build, ApprovalMode::Deny, "build"),
+        (HarnessMode::AcceptEdits, ApprovalMode::Auto, "build"),
+        (HarnessMode::AcceptEdits, ApprovalMode::Ask, "accept-edits"),
+        (HarnessMode::AcceptEdits, ApprovalMode::Deny, "build"),
+        (HarnessMode::Full, ApprovalMode::Auto, "full"),
+        (HarnessMode::Full, ApprovalMode::Ask, "full"),
+        (HarnessMode::Full, ApprovalMode::Deny, "build"),
+    ] {
+        state.select_permission(Permission::from_old(mode, approval));
+        assert!(state.send_prompt_text("say hello"));
+        finish_turn(&mut state);
+        let log = sent(&fake);
+        let last = log
+            .lines()
+            .rfind(|line| line.contains(r#""op":"prompt""#))
+            .expect("a prompt");
+        assert!(
+            last.contains(&format!(r#""mode":"{word}""#)),
+            "{mode:?} {approval:?}: {last}"
+        );
+    }
+}
+
 #[test]
 fn a_host_question_shows_a_card_and_the_typed_answer_is_sent() {
     let (fake, mut state) = connected("question");

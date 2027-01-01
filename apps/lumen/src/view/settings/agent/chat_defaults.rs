@@ -76,7 +76,7 @@ fn sandbox_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
 /// Element key of a permission in the settings row.
 const fn permission_key(permission: Permission) -> &'static str {
     match permission {
-        Permission::Refuse => "settings.permission.refuse",
+        Permission::Refuse | Permission::Block => "settings.permission.refuse",
         Permission::Plan => "settings.permission.plan",
         Permission::Ask => "settings.permission.ask",
         Permission::Edit => "settings.permission.edit",

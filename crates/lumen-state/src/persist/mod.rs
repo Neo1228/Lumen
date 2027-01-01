@@ -618,6 +618,8 @@ pub(crate) struct PersistState {
     /// The permission the store held when it was read. A session-only writer that has to write
     /// the settings writes this one, never what its own run was started with.
     pub(crate) stored_permission: lumen_provider::Permission,
+    /// The permission in force belongs to this run alone; the store keeps the one it holds.
+    pub(crate) permission_of_run: bool,
     pub(crate) last_log_append: Cell<Option<Instant>>,
     /// When the cold-transcript eviction pass last ran.
     pub(crate) last_cold_check: Cell<Option<Instant>>,
@@ -672,6 +674,7 @@ impl PersistState {
             session_sync: SessionSync::default(),
             session_only_writer: false,
             stored_permission: lumen_provider::Permission::default(),
+            permission_of_run: false,
             last_log_append: Cell::new(None),
             last_cold_check: Cell::new(None),
             spill_job: None,

@@ -18,6 +18,8 @@ pub(crate) struct ChatRuntime {
     /// Nobody can answer a card in this process (`lumen ask`, a remote turn whose client shows
     /// none): what would ask is refused at once.
     pub(crate) unattended: bool,
+    /// False in a process that was opened to start no agent.
+    pub(crate) starts_agents: bool,
     /// The evidence ledger: what each chat ran, changed and spent.
     pub(crate) evidence: evidence::EvidenceState,
     pub(crate) held_wait: Option<agent_detach::HeldWait>,
@@ -37,6 +39,7 @@ impl ChatRuntime {
     pub(crate) fn new(data_dir: &Path) -> Self {
         Self {
             unattended: false,
+            starts_agents: true,
             evidence: evidence::EvidenceState::new(data_dir),
             held_wait: None,
             spend: spend_limit::SpendPause::default(),

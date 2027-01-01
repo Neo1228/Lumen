@@ -138,7 +138,8 @@ pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32,
         }
         Err(err) => return Err(CliError::coded("io", err)),
     };
-    let mut state = State::headless_with_data_dir(data_dir.clone());
+    let mut state =
+        State::headless_with_data_dir(data_dir.clone(), lumen_state::HeadlessRun::STORED);
     state.start_headless_control_endpoint();
     // SIGINT, SIGTERM and SIGHUP stop the loop like a line on stdin, so launchd and systemd
     // stops unwind normally: the state flushes and the endpoint files are removed.
@@ -215,8 +216,9 @@ pub(super) fn serve(
 ) -> Result<(), CliError> {
     state.set_external_polling(true);
     let permission = options.permission.apply(state.permission());
-    if permission != state.permission() {
-        state.set_run_permission(permission, false);
+    state.set_run_permission(permission, false);
+    if options.permission.is_named() {
+        state.keep_run_permission();
     }
     state.serve_workspace(options.workspace.clone());
     // Asked first: the server starts with the account check, and nothing starts when a step

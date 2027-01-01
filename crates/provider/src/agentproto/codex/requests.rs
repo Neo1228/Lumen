@@ -111,7 +111,8 @@ impl Turn<'_> {
         };
         let always_label = params
             .get("proposedExecpolicyAmendment")
-            .filter(|v| !v.is_null())
+            // Where the chat screens each call, "always" is granted once only: not offered.
+            .filter(|v| !v.is_null() && !self.screens)
             .map(|_| lumen_i18n::tr("chat_agents.approval.always_command_session"));
         let hook = match decide(
             self.request.mode,

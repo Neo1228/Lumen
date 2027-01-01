@@ -338,11 +338,13 @@ impl State {
             provider: Cow::Borrowed(&self.models.provider),
             model: Cow::Borrowed(&self.models.model),
             effort: Cow::Borrowed(self.models.effort.as_str()),
-            permission: StoredPermission(if self.store.session_only_writer {
-                self.store.stored_permission
-            } else {
-                self.models.permission
-            }),
+            permission: StoredPermission(
+                if self.store.session_only_writer || self.store.permission_of_run {
+                    self.store.stored_permission
+                } else {
+                    self.models.permission
+                },
+            ),
             new_install: self.host.new_install,
             total_tokens: self.chats.total_tokens,
             total_cost: self.chats.total_cost,

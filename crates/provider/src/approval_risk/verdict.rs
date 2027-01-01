@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::{ApprovalRisk, destructive, script_risk, shell_script};
+use super::{ApprovalRisk, destructive, routine, script_risk, shell_script};
 
 /// Words in the name of an MCP tool that say it takes something away.
 const TAKES_AWAY: &[&str] = &[
@@ -120,5 +120,5 @@ pub fn is_irrevocable(
 /// Lumen cannot tell.
 #[must_use]
 pub fn is_routine(tool: &str, detail: &str) -> bool {
-    script_of(tool, detail).is_some_and(|script| destructive::is_routine(&script))
+    script_of(tool, detail).is_some_and(|script| routine::is_routine(&script))
 }

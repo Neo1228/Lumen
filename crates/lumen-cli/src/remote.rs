@@ -436,7 +436,7 @@ struct Repl {
 
 impl Repl {
     fn new(channel: RemoteChannel, data_dir: PathBuf, workspace: &Path) -> Self {
-        let mut state = State::headless_with_data_dir(data_dir);
+        let mut state = State::headless_with_data_dir(data_dir, lumen_state::HeadlessRun::STORED);
         // Each SSH connection owns its sessions only: it must not consume the desktop's CLI
         // queue or automations, and must not overwrite desktop settings when it saves.
         state.set_external_polling(false);

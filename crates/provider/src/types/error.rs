@@ -221,9 +221,6 @@ pub enum ProviderError {
     /// A malformed or over-limit payload.
     #[error("parse error: {0}")]
     Parse(String),
-    /// An external agent cannot be held to planning (its name).
-    #[error("{}", lumen_i18n::tr_args("permission.no_plan_mode", &[("agent", lumen_i18n::Arg::Str(.0))]))]
-    NoPlanMode(String),
     #[error("cancelled")]
     Cancelled,
     #[error("{0}")]

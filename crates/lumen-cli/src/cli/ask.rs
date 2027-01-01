@@ -57,10 +57,10 @@ pub(super) fn ask_once(
     new_session: bool,
 ) -> Result<AskAnswer, CliError> {
     lumen_core::scratch::sweep_in_background();
-    let mut state = state_with_data_dir(data_dir);
+    let rights = |stored| permission.unattended(stored);
+    let mut state = state_with_data_dir(data_dir, lumen_state::HeadlessRun::Agents(&rights));
     state.set_external_polling(false);
     state.set_session_only_writer(true);
-    permission.apply_unattended(&mut state);
     if let Some(workspace) = workspace {
         if !workspace.is_dir() {
             return Err(format!("workspace is not a directory: {}", workspace.display()).into());
@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn a_refused_prompt_names_the_reason_and_the_way_to_connect() {
         let dir = lumen_common::testutil::temp_dir("ask-refused");
-        let mut state = state_with_data_dir(Some(&dir));
+        let mut state = state_with_data_dir(Some(&dir), lumen_state::HeadlessRun::STORED);
         state.new_session();
         let message = not_sent(&state, 0);
         assert!(message.starts_with("prompt was not sent: "), "{message}");

@@ -141,7 +141,8 @@ fn scripted(request: &lumen_provider::ChatRequest, emit: &mut dyn FnMut(ChatEven
 }
 
 fn headless(workspace: &Path, data_dir: &Path) -> State {
-    let mut state = State::headless_with_data_dir(data_dir.to_path_buf());
+    let mut state =
+        State::headless_with_data_dir(data_dir.to_path_buf(), lumen_state::HeadlessRun::STORED);
     state.set_external_polling(false);
     state.set_session_only_writer(true);
     state.set_headless_workspace(workspace.to_path_buf());
@@ -684,7 +685,7 @@ fn a_remote_choice_holds_for_the_next_turn_and_only_narrows() {
     assert_eq!(turn(&mut pair.link, named("full")), "build");
     pair.finish();
     // The session's choice is its own: the machine keeps what it stored.
-    let next = State::headless_with_data_dir(data_dir);
+    let next = State::headless_with_data_dir(data_dir, lumen_state::HeadlessRun::STORED);
     assert_eq!(next.permission(), Permission::Full);
 }
 

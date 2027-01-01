@@ -1,6 +1,5 @@
 //! What a command destroys besides files it deletes by name: databases, clusters, disks, what lies
-//! outside the project. And the opposite question: whether it is one of the everyday commands
-//! that read, build or test, so that a card need not say that Lumen does not know it.
+//! outside the project.
 
 use std::path::Path;
 
@@ -341,84 +340,4 @@ fn plain_parts(path: &str) -> Option<Vec<&str>> {
         }
     }
     Some(parts)
-}
-
-/// Whether every call only reads, builds or tests with a program Lumen knows.
-pub(super) fn is_routine(script: &str) -> bool {
-    let calls = calls(script);
-    !calls.is_empty()
-        && !script.contains(['`', '\n'])
-        && !script.contains("$(")
-        && calls.iter().all(|call| {
-            !call.remote
-                && call
-                    .writes
-                    .iter()
-                    .all(|to| to == "/dev/null" || to.chars().all(|c| c.is_ascii_digit()))
-                && is_known(&call.name, &call.args)
-        })
-}
-
-fn is_known(name: &str, args: &[String]) -> bool {
-    let has = |words: &[&str]| args.iter().any(|arg| words.contains(&arg.as_str()));
-    let verb = args
-        .iter()
-        .find(|arg| !arg.starts_with(['-', '+']))
-        .map_or("", String::as_str);
-    let after = |word: &str| {
-        args.iter()
-            .skip_while(|arg| *arg != word)
-            .nth(1)
-            .map_or("", String::as_str)
-    };
-    let everyday = |target: &str| {
-        let stem = target.split([':', '-']).next().unwrap_or_default();
-        matches!(stem, "test" | "build" | "lint" | "check" | "typecheck")
-    };
-    if matches!(args, [only] if only == "--version" || only == "--help") {
-        return true;
-    }
-    match name {
-        "ls" | "pwd" | "cat" | "head" | "tail" | "grep" | "egrep" | "fgrep" | "rg" | "wc"
-        | "cut" | "tr" | "file" | "stat" | "du" | "df" | "which" | "whoami" | "id" | "uname"
-        | "echo" | "printf" | "true" | "false" | "test" | "[" | "diff" | "cmp" | "basename"
-        | "dirname" | "realpath" | "readlink" | "jq" | "ps" | "sleep" | "cd" => true,
-        "sort" | "tree" => !args
-            .iter()
-            .any(|arg| arg.starts_with("-o") || arg.starts_with("--o")),
-        "find" => !args.iter().any(|arg| {
-            ["-delete", "-exec", "-ok", "-fprint", "-fls"]
-                .iter()
-                .any(|flag| arg.starts_with(flag))
-        }),
-        "sed" => matches!(args, [quiet, script, ..]
-            if quiet == "-n" && script.chars().all(|c| c.is_ascii_digit() || "$,;p ".contains(c))),
-        "git" => {
-            let args = skip_options(args, &["-C", "-c"]);
-            let bare = |rest: &[String]| rest.iter().all(|arg| arg.starts_with('-'));
-            !args.iter().any(|arg| arg.starts_with("--output"))
-                && match args.split_first() {
-                    Some((verb, rest)) => match verb.as_str() {
-                        "status" | "diff" | "log" | "show" | "blame" | "rev-parse" | "ls-files"
-                        | "grep" | "describe" | "shortlog" | "cat-file" | "merge-base" => true,
-                        "branch" | "remote" | "tag" => bare(rest),
-                        _ => false,
-                    },
-                    None => true,
-                }
-        }
-        "cargo" => matches!(
-            verb,
-            "check" | "build" | "test" | "clippy" | "fmt" | "nextest" | "doc" | "tree" | "metadata"
-        ),
-        "go" => matches!(verb, "build" | "test" | "vet" | "list" | "version"),
-        "npm" | "pnpm" | "yarn" | "bun" => {
-            everyday(verb) || (verb == "run" && everyday(after("run")))
-        }
-        "swift" | "dotnet" | "gradle" | "gradlew" | "mvn" | "make" | "just" => everyday(verb),
-        "pytest" | "tsc" | "eslint" | "jest" | "vitest" | "ruff" | "mypy" | "pyright" => {
-            !has(&["--clear-cache", "--clearCache"])
-        }
-        _ => false,
-    }
 }

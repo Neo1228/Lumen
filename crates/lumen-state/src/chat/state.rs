@@ -250,10 +250,7 @@ impl State {
         if self.refuse_retired(&provider, &model) {
             return false;
         }
-        let (effort, mode) = (
-            self.models.effort,
-            self.models.permission.mode_on(&provider),
-        );
+        let (effort, mode) = (self.models.effort, self.models.mode());
         let bot_binding = self.automation.bots.chat_binding_for(&id);
         let cwd = match &bot_binding {
             Some((bot_cwd, _)) => bot_cwd.clone(),

@@ -31,8 +31,9 @@ pub(super) fn widens(trimmed: &str, stored: Permission, current: Permission) -> 
     if waves_through {
         return true;
     }
-    requested(trimmed, current)
-        .is_some_and(|wanted| wanted > stored || (wanted > Permission::Ask && wanted > current))
+    requested(trimmed, current).is_some_and(|wanted| {
+        wanted.within(stored) != wanted || (wanted > Permission::Ask && wanted > current)
+    })
 }
 
 /// Whether `trimmed` chooses a permission.
@@ -52,7 +53,7 @@ pub(super) fn of_turn(chosen: Permission, mode: Option<&str>, answers: bool) -> 
     } else {
         Permission::Ask
     };
-    match chosen.min(wanted).min(widest) {
+    match wanted.within(chosen).min(widest) {
         // A remote turn is never waved through: what Auto would run, its client is asked about.
         Permission::Auto => Permission::Ask,
         permission => permission,

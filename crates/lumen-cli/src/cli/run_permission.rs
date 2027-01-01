@@ -1,6 +1,6 @@
 //! `--permission` of `ask` and `serve`, and the `--approvals` of earlier releases.
 
-use lumen_state::{ApprovalMode, Permission, State};
+use lumen_state::{ApprovalMode, Permission, RunRights};
 
 use super::{invalid_argument, spec};
 use crate::error::CliError;
@@ -33,9 +33,17 @@ impl RunPermission {
 
     /// Nobody is there to answer a card of `lumen ask`, so what would ask is refused at once.
     /// Only under Auto may a paired phone still answer what a rule reserves for a person.
-    pub(super) fn apply_unattended(self, state: &mut State) {
-        let permission = self.apply(state.permission());
-        state.set_run_permission(permission, permission != Permission::Auto);
+    pub(super) fn unattended(self, stored: Permission) -> RunRights {
+        let permission = self.apply(stored);
+        RunRights {
+            permission,
+            unattended: permission != Permission::Auto,
+        }
+    }
+
+    /// Whether the person named a permission, and not only started a run.
+    pub(super) const fn is_named(self) -> bool {
+        !matches!(self, Self::Stored)
     }
 }
 

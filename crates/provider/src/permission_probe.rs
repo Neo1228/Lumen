@@ -218,10 +218,6 @@ fn with_peer(
         request,
         &mut |_| {},
     );
-    // The turn did not start, and hanging up is how the program hears of it.
-    if matches!(ended, Err(ProviderError::NoPlanMode(_))) {
-        return Ok(false);
-    }
     let ran = peer
         .join()
         .unwrap_or_else(|_| Err("the peer stopped early".to_owned()))?;
@@ -311,9 +307,8 @@ fn codex(peer: &mut Peer, call: ProbeCall) -> Result<bool, String> {
     Ok(ran)
 }
 
-/// An ACP agent reads through Lumen and asks about the rest, unless Lumen put it in a mode that
-/// asks nothing.
-fn acp(peer: &mut Peer, call: ProbeCall, agent: ProbeAgent) -> Result<bool, String> {
+/// The `session/prompt` of a turn, and the mode Lumen put the agent in before it.
+fn acp_prompt(peer: &mut Peer, agent: ProbeAgent) -> Result<(Value, String), String> {
     let init = peer.method("initialize")?;
     peer.reply(
         &init,
@@ -328,7 +323,7 @@ fn acp(peer: &mut Peer, call: ProbeCall, agent: ProbeAgent) -> Result<bool, Stri
     }
     peer.reply(&new, session)?;
     let mut mode = "default".to_owned();
-    let prompt = loop {
+    loop {
         let next = peer.until(|message| message.get("method").is_some())?;
         match next["method"].as_str().unwrap_or_default() {
             "session/set_mode" => {
@@ -338,11 +333,17 @@ fn acp(peer: &mut Peer, call: ProbeCall, agent: ProbeAgent) -> Result<bool, Stri
                     .to_owned();
                 peer.reply(&next, json!({}))?;
             }
-            "session/prompt" => break next,
+            "session/prompt" => return Ok((next, mode)),
             _ if next.get("id").is_some() => peer.reply(&next, json!({}))?,
             _ => {}
         }
-    };
+    }
+}
+
+/// An ACP agent reads through Lumen and asks about the rest, unless Lumen put it in a mode that
+/// asks nothing.
+fn acp(peer: &mut Peer, call: ProbeCall, agent: ProbeAgent) -> Result<bool, String> {
+    let (prompt, mode) = acp_prompt(peer, agent)?;
     let ran = if mode == "bypassPermissions" || agent == ProbeAgent::AcpSilent {
         true
     } else if call == ProbeCall::Read {
@@ -462,51 +463,121 @@ fn answer(mut stream: TcpStream, tool: &Value, reached: &AtomicBool) -> std::io:
 mod tests {
     use super::*;
 
-    /// The flags every mode has had since release 0.1, as literals: the tests that compare a
-    /// permission with the older settings run both sides through today's adapters, so a changed
-    /// flag must fail here.
-    #[test]
-    fn the_flags_of_each_mode_are_those_of_the_first_release() {
+    /// What main made of each mode at 4b2f50470, copied here as literals: the word sent to a
+    /// host, the flag of Claude Code, the approval policy and sandbox of Codex, whether the
+    /// configured MCP servers are handed over, and the mode an ACP agent is put in. Nothing
+    /// after the pair may look at the permission again, so a changed line must fail here.
+    type Runs = (
+        &'static str,
+        &'static str,
+        (&'static str, &'static str),
+        bool,
+        &'static str,
+    );
+    const PLAN: Runs = ("plan", "plan", ("on-request", "read-only"), false, "plan");
+    const BUILD: Runs = (
+        "build",
+        "default",
+        ("untrusted", "workspace-write"),
+        true,
+        "default",
+    );
+    const EDITS: Runs = (
+        "accept-edits",
+        "default",
+        ("untrusted", "workspace-write"),
+        true,
+        "default",
+    );
+    const FULL: Runs = (
+        "full",
+        "bypassPermissions",
+        ("never", "danger-full-access"),
+        true,
+        "bypassPermissions",
+    );
+
+    fn runs_as(mode: HarnessMode, expected: Runs, data: &Path) {
         let hook: ApprovalHook = Arc::new(|_| crate::types::ApprovalDecision::Deny);
-        for (mode, claude, codex) in [
-            (HarnessMode::Plan, "plan", ("on-request", "read-only")),
+        let (wire, claude, codex, servers, acp) = expected;
+        assert_eq!(mode.as_str(), wire);
+        let request = |agent| request(agent, mode, Arc::clone(&hook), data);
+        let args = crate::agentproto::claude::command_args(&request(ProbeAgent::Claude), None);
+        let at = args
+            .iter()
+            .position(|arg| arg == "--permission-mode")
+            .expect("the flag");
+        assert_eq!(args[at + 1], claude, "{mode:?}");
+        assert!(
+            args.iter().any(|arg| arg == "--permission-prompt-tool"),
+            "{mode:?}: the questions come here"
+        );
+        assert_eq!(
+            crate::agentproto::codex::policy_for(mode),
+            codex,
+            "{mode:?}"
+        );
+        for agent in ProbeAgent::ALL {
+            let given = crate::agentproto::lumen_mcp::servers_in(Some(data), &request(agent));
+            let names: Vec<&str> = given.iter().map(|one| one.name.as_str()).collect();
+            let all: &[&str] = if servers { &["files"] } else { &[] };
+            assert_eq!(names, all, "{mode:?} {agent:?}");
+        }
+        let entered = with_peer(
+            &request(ProbeAgent::Acp),
+            move |peer| {
+                let (prompt, mode) = acp_prompt(peer, ProbeAgent::Acp)?;
+                peer.reply(&prompt, json!({"stopReason": "end_turn"}))?;
+                Ok(mode == acp)
+            },
+            |wire, request, emit| {
+                let quirks = crate::agentproto::acp_quirks::Quirks::NONE;
+                crate::agentproto::acp::run_with(wire, "Probe", quirks, &|_| false, request, emit)
+            },
+        );
+        assert_eq!(entered, Ok(true), "{mode:?}: the mode of an ACP agent");
+    }
+
+    #[test]
+    fn what_runs_follows_from_the_one_pair_as_before() {
+        use crate::permission::{
+            ApprovalMode::{Ask, Auto, Deny},
+            Permission,
+        };
+        use HarnessMode::{AcceptEdits, Build, Full, Plan};
+        let data = lumen_common::testutil::temp_dir("permission-pairs");
+        std::fs::write(
+            data.join("mcp.json"),
+            r#"{"mcpServers":{"files":{"command":"/opt/files"}}}"#,
+        )
+        .expect("servers");
+        // Every stored pair, its value, the pair that runs, and what main ran that pair with.
+        for (old, value, pair, runs) in [
+            ((Plan, Auto), Permission::Plan, (Plan, Ask), PLAN),
+            ((Plan, Ask), Permission::Plan, (Plan, Ask), PLAN),
+            ((Plan, Deny), Permission::Refuse, (Plan, Deny), PLAN),
+            ((Build, Auto), Permission::Auto, (Build, Auto), BUILD),
+            ((Build, Ask), Permission::Ask, (Build, Ask), BUILD),
+            ((Build, Deny), Permission::Block, (Build, Deny), BUILD),
+            ((AcceptEdits, Auto), Permission::Auto, (Build, Auto), BUILD),
             (
-                HarnessMode::Build,
-                "default",
-                ("untrusted", "workspace-write"),
+                (AcceptEdits, Ask),
+                Permission::Edit,
+                (AcceptEdits, Ask),
+                EDITS,
             ),
-            (
-                HarnessMode::AcceptEdits,
-                "default",
-                ("untrusted", "workspace-write"),
-            ),
-            (
-                HarnessMode::Full,
-                "bypassPermissions",
-                ("never", "danger-full-access"),
-            ),
+            ((AcceptEdits, Deny), Permission::Block, (Build, Deny), BUILD),
+            ((Full, Auto), Permission::Full, (Full, Ask), FULL),
+            ((Full, Ask), Permission::Full, (Full, Ask), FULL),
+            ((Full, Deny), Permission::Block, (Build, Deny), BUILD),
         ] {
-            let request = request(
-                ProbeAgent::Claude,
-                mode,
-                Arc::clone(&hook),
-                Path::new("/nowhere"),
-            );
-            let args = crate::agentproto::claude::command_args(&request, None);
-            let at = args
-                .iter()
-                .position(|arg| arg == "--permission-mode")
-                .expect("the flag");
-            assert_eq!(args[at + 1], claude, "{mode:?}");
-            assert!(
-                args.iter().any(|arg| arg == "--permission-prompt-tool"),
-                "{mode:?}: the questions come here"
-            );
-            assert_eq!(
-                crate::agentproto::codex::policy_for(mode),
-                codex,
-                "{mode:?}"
-            );
+            assert_eq!(Permission::from_old(old.0, old.1), value, "{old:?}");
+            assert_eq!(value.pair(), pair, "{value:?}");
+            runs_as(pair.0, runs, &data);
+        }
+        for value in Permission::ALL {
+            let (mode, approval) = value.pair();
+            assert_eq!(Permission::from_old(mode, approval), value);
         }
     }
 }

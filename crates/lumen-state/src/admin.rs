@@ -89,7 +89,7 @@ impl State {
             let moved = current.with_mode(mode);
             self.models.permission = match (moved.mode() == mode, current) {
                 // Refusing stays: a turn in a mode the policy forbids does not start at all.
-                (true, _) | (false, Permission::Refuse) => moved,
+                (true, _) | (false, Permission::Refuse | Permission::Block) => moved,
                 // Only `accept-edits` is allowed, and the value would run in `build`.
                 _ => Permission::from_old(mode, ApprovalMode::Ask),
             };
@@ -221,7 +221,7 @@ mod tests {
     }
 
     fn state(dir: &TestDir) -> State {
-        State::headless_with_data_dir(dir.join("data"))
+        State::headless_with_data_dir(dir.join("data"), crate::HeadlessRun::STORED)
     }
 
     #[test]

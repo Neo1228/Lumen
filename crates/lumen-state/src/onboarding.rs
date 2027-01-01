@@ -559,7 +559,8 @@ mod tests {
         for session_only in [true, false] {
             let data = dir.join(format!("data-{session_only}"));
             for _ in 0..2 {
-                let mut cli = State::headless_with_data_dir(data.clone());
+                let mut cli =
+                    State::headless_with_data_dir(data.clone(), crate::HeadlessRun::STORED);
                 cli.set_session_only_writer(session_only);
                 cli.new_session();
                 cli.save();
@@ -567,6 +568,13 @@ mod tests {
             }
             assert!(data.join(lumen_core::paths::SESSIONS_FILE).exists());
             assert!(!has_choice(&data), "the command line settles nothing");
+            // The marker itself: where the sandbox cannot be had the default says nothing.
+            let marked = |data: &Path| {
+                State::headless_with_data_dir(data.to_path_buf(), crate::HeadlessRun::NoAgent)
+                    .host
+                    .new_install
+            };
+            assert!(marked(&data), "{session_only}: the store says it is new");
             let mut desktop = State::new_with_data_dir(data.clone());
             desktop.arm_first_run_onboarding();
             let confined = desktop.command_sandbox_level() == Level::Workspace;
@@ -575,6 +583,10 @@ mod tests {
             desktop.save();
             desktop.flush_saves();
             drop(desktop);
+            assert!(
+                !marked(&data),
+                "{session_only}: the first start took it out"
+            );
             // The marker is gone with the first start, and with it the default.
             fs::remove_file(data.join("command-sandbox.json")).expect("the stored choice");
             let mut again = State::new_with_data_dir(data);

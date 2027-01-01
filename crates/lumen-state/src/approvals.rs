@@ -6,7 +6,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use lumen_provider::{
-    ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalPreview, ApprovalRequest,
+    ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalPreview, ApprovalRequest, HarnessMode,
 };
 
 use crate::State;

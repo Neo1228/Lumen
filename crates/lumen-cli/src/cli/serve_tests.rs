@@ -115,7 +115,8 @@ fn the_served_folder_is_the_current_workspace_the_phone_sees() -> Result<(), Str
         "--bind",
         "127.0.0.1:0",
     ]))?;
-    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let mut state =
+        lumen_state::State::headless_with_data_dir(data.clone(), lumen_state::HeadlessRun::STORED);
     let (ready, _bound) = std::sync::mpsc::channel();
     // Already stopped: everything a phone reads is published before the loop starts.
     let stop = std::sync::atomic::AtomicBool::new(true);
@@ -135,5 +136,51 @@ fn the_served_folder_is_the_current_workspace_the_phone_sees() -> Result<(), Str
     let folder = options.workspace.to_string_lossy();
     assert_eq!(published["workspace"], folder.as_ref());
     assert_eq!(published["workspaces"][0]["path"], folder.as_ref());
+    Ok(())
+}
+
+/// A run of the daemon changes what the next desktop start finds only when the person named a
+/// permission.
+#[test]
+fn serving_keeps_the_stored_permission_unless_one_is_named() -> Result<(), String> {
+    for stored in Permission::ALL {
+        for named in [None, Some(Permission::Plan), Some(Permission::Auto)] {
+            let dir = scratch("stored-permission")?;
+            let data = dir.join("data");
+            let folder = dir.join("workspace").display().to_string();
+            let mut list = vec!["--workspace", folder.as_str(), "--bind", "127.0.0.1:0"];
+            if let Some(named) = named {
+                list.extend(["--permission", named.as_str()]);
+            }
+            let options = parse(&args(&list))?;
+            let mut before = lumen_state::State::new_with_data_dir(data.clone());
+            before.select_permission(stored);
+            drop(before);
+
+            let mut state = lumen_state::State::headless_with_data_dir(
+                data.clone(),
+                lumen_state::HeadlessRun::STORED,
+            );
+            let (ready, _bound) = std::sync::mpsc::channel();
+            let stop = std::sync::atomic::AtomicBool::new(true);
+            serve(
+                &mut state,
+                &options,
+                &data,
+                &mut Vec::new(),
+                &stop,
+                false,
+                &ready,
+            )?;
+            let ran = named.unwrap_or(stored.min(Permission::Ask));
+            assert_eq!(state.permission(), ran, "{stored:?} {named:?}: the run");
+            state.new_session();
+            drop(state);
+
+            let desktop = lumen_state::State::new_with_data_dir(data);
+            let kept = named.unwrap_or(stored);
+            assert_eq!(desktop.permission(), kept, "{stored:?} {named:?}: after it");
+        }
+    }
     Ok(())
 }

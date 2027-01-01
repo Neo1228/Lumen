@@ -15,7 +15,7 @@ const SHIELD_ALERT: &str = lucide!(
 /// The glyph of a permission, from a hand (plans only) to an alert shield (full access).
 pub(in crate::view) fn permission_glyph(permission: Permission) -> &'static str {
     match permission {
-        Permission::Refuse | Permission::Plan => HAND,
+        Permission::Refuse | Permission::Block | Permission::Plan => HAND,
         Permission::Ask => icons::svg(AppIcon::Pencil),
         Permission::Edit => icons::svg(AppIcon::FilePen),
         Permission::Auto => icons::svg(AppIcon::Play),

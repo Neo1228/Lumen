@@ -46,6 +46,7 @@ pub use crate::bots_ui::{AgentChoice, BotChatRow, BotPage, BotPrefs, BotRow, Tem
 pub use crate::browser::suggest::{AddressSuggestion, MAX_SUGGESTIONS, suggest};
 pub use crate::errors::{ErrorAction, split_error_detail};
 pub use crate::goal_check::GoalStatus;
+pub use crate::headless_run::{HeadlessRun, RunRights};
 pub use crate::plugin_catalog::{
     Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
 };

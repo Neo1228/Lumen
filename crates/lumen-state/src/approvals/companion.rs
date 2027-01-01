@@ -86,11 +86,12 @@ impl State {
     pub(crate) fn approval_hook_as(&self, owner: Owner, permission: Permission) -> ApprovalHook {
         let gate = Arc::clone(&self.chat.approval.gate);
         gate.data_dir.get_or_init(|| self.host.data_dir.clone());
+        let (mode, approval) = permission.pair();
         let asking = Arc::clone(&gate);
         let ask: ApprovalHook = if self.chat.unattended {
             // A question or a plan review would wait for nobody as well.
             Arc::new(|_| ApprovalDecision::Deny)
-        } else if permission == Permission::Refuse {
+        } else if approval == ApprovalMode::Deny {
             Arc::new(move |request| match request.kind {
                 ApprovalKind::Tool => ApprovalDecision::Deny,
                 _ => asking.request(owner, request),
@@ -98,17 +99,19 @@ impl State {
         } else {
             Arc::new(move |request| asking.request_unless_contained(owner, request))
         };
-        match permission {
+        match approval {
             // A gate hook or a change to a protected file is for a person, whatever is chosen.
-            Permission::Auto => Arc::new(move |request| match request.kind {
+            ApprovalMode::Auto => Arc::new(move |request| match request.kind {
                 ApprovalKind::Tool if !request.context.explicit => {
                     gate.note_auto(Some(owner), None, &request, "auto_mode");
                     ApprovalDecision::Approve
                 }
                 _ => ask(request),
             }),
-            Permission::Edit => accept_edits_hook(gate, owner, ask),
-            Permission::Refuse | Permission::Plan | Permission::Ask | Permission::Full => ask,
+            ApprovalMode::Ask if mode == HarnessMode::AcceptEdits => {
+                accept_edits_hook(gate, owner, ask)
+            }
+            ApprovalMode::Ask | ApprovalMode::Deny => ask,
         }
     }
 

@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 # Crates whose tests walk through the sources of other crates.
-READS_EVERY_CRATE = {"lumen", "lumen-cli", "lumen-i18n", "lumen-state"}
+READS_EVERY_CRATE = {"lumen", "lumen-i18n", "lumen-state"}
 
 # Documents that Rust tests read. scripts/ci/changed-paths.sh and the `paths` of extended.yml list
 # them too; test_plan_test.py compares the three.

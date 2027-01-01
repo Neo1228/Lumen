@@ -404,7 +404,7 @@ fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
 fn state_loopback_server_accepts_fake_hook_payloads() {
     use std::io::{Read, Write};
     let dir = temp_dir("loopback");
-    let mut state = State::headless_with_data_dir(dir.to_path_buf());
+    let mut state = State::headless_with_data_dir(dir.to_path_buf(), crate::HeadlessRun::STORED);
     state.agent_status_start_server().expect("server");
     let server = state
         .fleet

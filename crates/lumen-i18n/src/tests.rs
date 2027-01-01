@@ -599,24 +599,45 @@ fn permission_modes_read_the_same_in_the_composer_the_picker_and_settings() {
     }
 }
 
-/// The sentence of each permission stands alone in Settings and in `/permission`: it has to name
-/// what runs unasked, and what still asks.
+/// The sentence of each permission stands alone in Settings and in `/permission`: in every
+/// language it names what runs unasked, what still asks, and how far Full access reaches.
 #[test]
 fn the_wide_permissions_say_that_things_run_without_asking() {
-    for id in ["permission.value.auto_desc", "permission.value.full_desc"] {
-        let said = text(Language::En, id);
-        for part in [
-            "Edits and commands run without asking",
-            "Rules, secrets and leaving the sandbox still ask",
-        ] {
-            assert!(said.contains(part), "{id}: {said}");
+    let words = |code: &str| match code {
+        "en" => ("without asking", "still ask", "outside the project"),
+        "ko" => ("묻지 않고", "계속 묻", "프로젝트 밖"),
+        "zh" => ("无需询问", "仍会询问", "项目之外"),
+        "zh-Hant" => ("免詢問", "仍會詢問", "專案以外"),
+        "ja" => ("確認せずに", "確認し", "プロジェクトの外"),
+        "es" => ("sin preguntar", "siguen preguntando", "fuera del proyecto"),
+        "fr" => ("sans demander", "demandent encore", "hors du projet"),
+        "pt" => ("sem perguntar", "ainda perguntam", "fora do projeto"),
+        "ru" => ("без вопросов", "по-прежнему спрашивает", "вне проекта"),
+        "tr" => ("sormadan", "yine sorul", "proje dışında"),
+        "de" => (
+            "ohne Rückfrage",
+            "fragen weiterhin",
+            "außerhalb des Projekts",
+        ),
+        other => panic!("say what the sentences of {other} have to name"),
+    };
+    for language in Language::ALL {
+        let (unasked, asks, outside) = words(language.code());
+        let auto = text(language, "permission.value.auto_desc");
+        let full = text(language, "permission.value.full_desc");
+        for said in [&auto, &full] {
+            assert!(
+                said.contains(unasked) && said.contains(asks),
+                "{}: {said}",
+                language.code()
+            );
         }
-        for language in Language::ALL {
-            assert!(text(language, id).len() > 30, "{id} {}", language.code());
-        }
+        assert!(full.contains(outside), "{}: {full}", language.code());
+        assert!(!auto.contains(outside), "{}: {auto}", language.code());
+        // Plan names the agents it does not hold.
+        let plan = text(language, "permission.value.plan_desc");
+        assert!(plan.contains("ACP"), "{}: {plan}", language.code());
     }
-    let full = text(Language::En, "permission.value.full_desc");
-    assert!(full.contains("outside the project"), "{full}");
 }
 
 #[test]

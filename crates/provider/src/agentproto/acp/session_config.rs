@@ -118,28 +118,42 @@ pub(super) fn mcp_servers(request: &ChatRequest) -> Vec<Value> {
 
 impl Turn<'_> {
     pub(super) fn apply_mode_and_model(&mut self, session_id: &str) -> Result<(), ProviderError> {
-        if self.request.mode == HarnessMode::Plan && !self.request.side {
-            self.enter_plan_mode(session_id)?;
-        }
+        let wanted_mode = match self.request.mode {
+            HarnessMode::Plan => Some(&["plan"][..]),
+            HarnessMode::Full if !self.screens => Some(&["bypass", "yolo", "full"][..]),
+            HarnessMode::Full | HarnessMode::Build | HarnessMode::AcceptEdits => None,
+        };
         if self.screens {
             self.keep_asking_mode(session_id)?;
         }
-        let wanted = match self.request.mode {
-            // A side request has no tools; the mode is only a hint then.
-            HarnessMode::Plan if self.request.side => self.mode_named(&["plan"]),
-            HarnessMode::Full if !self.screens => self.mode_named(&["bypass", "yolo", "full"]),
-            _ => None,
-        };
-        if let Some(mode) = wanted
-            && self.current_mode() != Some(mode.as_str())
-        {
-            self.soft_call(
-                "session/set_mode",
-                json!({"sessionId": session_id, "modeId": mode}),
-            )?;
-        }
-        if self.request.mode != HarnessMode::Plan {
-            self.leave_plan_option(session_id)?;
+        let current_mode = self
+            .session_info
+            .pointer("/modes/currentModeId")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if let Some(needles) = wanted_mode {
+            let picked = self
+                .session_info
+                .pointer("/modes/availableModes")
+                .and_then(Value::as_array)
+                .and_then(|modes| {
+                    modes.iter().find_map(|mode| {
+                        let id = mode.get("id").and_then(Value::as_str)?;
+                        let lower = id.to_ascii_lowercase();
+                        needles
+                            .iter()
+                            .any(|needle| lower.contains(needle))
+                            .then(|| id.to_string())
+                    })
+                });
+            if let Some(mode) = picked
+                && current_mode.as_deref() != Some(mode.as_str())
+            {
+                self.soft_call(
+                    "session/set_mode",
+                    json!({"sessionId": session_id, "modeId": mode}),
+                )?;
+            }
         }
         self.apply_permission_config(session_id)?;
         let model = self.request.model.trim();
@@ -166,99 +180,6 @@ impl Turn<'_> {
         }
         self.apply_speed_option(session_id)?;
         Ok(())
-    }
-
-    fn current_mode(&self) -> Option<&str> {
-        self.session_info
-            .pointer("/modes/currentModeId")
-            .and_then(Value::as_str)
-    }
-
-    /// The first session mode of the agent whose id holds one of `needles`.
-    fn mode_named(&self, needles: &[&str]) -> Option<String> {
-        self.session_info
-            .pointer("/modes/availableModes")?
-            .as_array()?
-            .iter()
-            .filter_map(|mode| mode.get("id")?.as_str())
-            .find(|id| {
-                let lower = id.to_ascii_lowercase();
-                needles.iter().any(|needle| lower.contains(needle))
-            })
-            .map(str::to_owned)
-    }
-
-    /// Put the agent into its plan mode, a session mode or a session option. An agent without
-    /// one decides by itself what it asks about, so nothing would keep it from changing files:
-    /// the turn does not start, and neither does one whose agent refuses the mode.
-    fn enter_plan_mode(&mut self, session_id: &str) -> Result<(), ProviderError> {
-        let option = self
-            .session_info
-            .get("configOptions")
-            .and_then(acp_quirks::mode_option)
-            .and_then(|(id, values, current)| {
-                let plan = values
-                    .into_iter()
-                    .find(|value| value.to_ascii_lowercase().contains("plan"))?;
-                Some((id, plan, current))
-            });
-        let entered = if let Some(mode) = self.mode_named(&["plan"]) {
-            self.current_mode() == Some(mode.as_str())
-                || self.took(
-                    "session/set_mode",
-                    json!({"sessionId": session_id, "modeId": mode}),
-                )?
-        } else if let Some((id, plan, current)) = option {
-            current.as_deref() == Some(plan.as_str())
-                || self.took(
-                    "session/set_config_option",
-                    json!({"sessionId": session_id, "configId": id, "value": plan}),
-                )?
-        } else {
-            false
-        };
-        if entered {
-            Ok(())
-        } else {
-            Err(ProviderError::NoPlanMode(self.label.clone()))
-        }
-    }
-
-    /// Take an agent whose plan mode is a session option out of it again, to the first value that
-    /// neither plans nor stops asking.
-    fn leave_plan_option(&mut self, session_id: &str) -> Result<(), ProviderError> {
-        let Some((id, values, Some(current))) = self
-            .session_info
-            .get("configOptions")
-            .and_then(acp_quirks::mode_option)
-        else {
-            return Ok(());
-        };
-        let holds = |value: &str, words: &[&str]| {
-            let lower = value.to_ascii_lowercase();
-            words.iter().any(|word| lower.contains(word))
-        };
-        if !holds(&current, &["plan"]) {
-            return Ok(());
-        }
-        let free = ["plan", "bypass", "yolo", "full", "auto", "high"];
-        let Some(value) = values.into_iter().find(|value| !holds(value, &free)) else {
-            return Ok(());
-        };
-        self.took(
-            "session/set_config_option",
-            json!({"sessionId": session_id, "configId": id, "value": value}),
-        )
-        .map(drop)
-    }
-
-    /// Whether the agent accepted `method`.
-    fn took(&mut self, method: &str, params: Value) -> Result<bool, ProviderError> {
-        match self.call(method, params) {
-            Ok(_) => Ok(true),
-            Err(CallErr::Rpc(_)) => Ok(false),
-            Err(CallErr::Fatal(err)) => Err(err),
-        }
     }
 
     /// The agent changed its own mode: take it back to one that asks.

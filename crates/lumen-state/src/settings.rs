@@ -311,12 +311,12 @@ impl State {
         self.save();
     }
 
-    /// What the permission controls offer: the values to choose from, and before them the strict
-    /// one an older release left in force.
+    /// What the permission controls offer: the values to choose from, and before them the
+    /// refusing one an older release left in force.
     #[must_use]
     pub fn permission_choices(&self) -> Vec<Permission> {
-        (self.models.permission == Permission::Refuse)
-            .then_some(Permission::Refuse)
+        Some(self.models.permission)
+            .filter(|now| !Permission::OFFERED.contains(now))
             .into_iter()
             .chain(Permission::OFFERED)
             .collect()
@@ -330,8 +330,8 @@ impl State {
             return;
         }
         self.models.permission = permission;
+        self.keep_run_permission();
         self.report_permission();
-        self.save();
     }
 
     fn report_permission(&mut self) {
@@ -345,11 +345,18 @@ impl State {
 
     /// The permission a command line or a remote client names for this process. `unattended`:
     /// nobody can answer a card, so what would ask is refused at once. A permission the policy
-    /// does not allow is taken as it is; its turns do not start.
+    /// does not allow is taken as it is; its turns do not start. The store keeps the choice it
+    /// holds, unless [`Self::keep_run_permission`] follows.
     pub fn set_run_permission(&mut self, permission: Permission, unattended: bool) {
         self.models.permission = permission;
         self.chat.unattended = unattended;
+        self.store.permission_of_run = true;
         self.report_permission();
+    }
+
+    /// The person chose the permission in force: it is the one to store.
+    pub fn keep_run_permission(&mut self) {
+        self.store.permission_of_run = false;
         self.save();
     }
 

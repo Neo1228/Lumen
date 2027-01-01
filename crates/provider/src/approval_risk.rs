@@ -6,6 +6,7 @@
 mod destructive;
 mod lexer;
 mod plain;
+mod routine;
 mod verdict;
 
 use lexer::{Command, lex};

@@ -8,7 +8,10 @@ pub(crate) fn skills(
     dir: &Path,
     json_out: bool,
 ) -> Result<i32, CliError> {
-    let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+    let mut state = lumen_state::State::headless_with_data_dir(
+        dir.to_path_buf(),
+        lumen_state::HeadlessRun::NoAgent,
+    );
     let entries = skill_entries(&mut state);
     match sub {
         "list" | "installed" => {
@@ -125,7 +128,10 @@ fn install_skills(
         ));
     }
     let mut installed = Vec::new();
-    let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+    let mut state = lumen_state::State::headless_with_data_dir(
+        dir.to_path_buf(),
+        lumen_state::HeadlessRun::NoAgent,
+    );
     for source in &sources {
         let fetched = source.contains("://") || source.starts_with("git@");
         if !fetched && !Path::new(source).exists() {
@@ -258,7 +264,10 @@ fn share_skill(
         .find(|entry| entry.name == requested || entry.path.display().to_string() == requested)
         .map(|entry| entry.path.display().to_string())
         .unwrap_or(requested);
-    let mut state = lumen_state::State::headless_with_data_dir(dir.to_path_buf());
+    let mut state = lumen_state::State::headless_with_data_dir(
+        dir.to_path_buf(),
+        lumen_state::HeadlessRun::NoAgent,
+    );
     if !state.pane_prefs().share_allow_publish {
         return Err(CliError::coded(
             "permission",

@@ -37,6 +37,8 @@ pub(crate) enum Blocked {
     Folder(String),
     /// [`MAX_CONCURRENT_TURNS`] turns are running.
     Full,
+    /// This process was opened to start no agent.
+    NoAgent,
 }
 
 /// The per-chat turn machines and the queue.

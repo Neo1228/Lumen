@@ -30,12 +30,14 @@ impl ApprovalMode {
 /// What an agent may do without asking, from the strictest to the widest.
 ///
 /// The order is the order of the variants: a value runs nothing unasked that a later one asks
-/// about or refuses.
+/// about or refuses. The two refusing values are the exception, see [`Permission::within`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Permission {
-    /// Whatever would ask is refused. Not among the offered values: it stands for the old
-    /// "Block" policy, which nothing else is as strict as.
+    /// Plan, and whatever would ask is refused. Not among the offered values, like
+    /// [`Self::Block`]: the two stand for the old "Block" policy.
     Refuse,
+    /// Whatever would ask is refused, outside the plan mode of the agent.
+    Block,
     Plan,
     #[default]
     Ask,
@@ -51,9 +53,10 @@ impl Permission {
     /// The values a person chooses from.
     pub const OFFERED: [Self; 5] = [Self::Plan, Self::Ask, Self::Edit, Self::Auto, Self::Full];
 
-    /// The offered values and, first, the strict one that is not.
-    pub const ALL: [Self; 6] = [
+    /// The offered values and, first, the two refusing ones that are not.
+    pub const ALL: [Self; 7] = [
         Self::Refuse,
+        Self::Block,
         Self::Plan,
         Self::Ask,
         Self::Edit,
@@ -81,7 +84,7 @@ impl Permission {
             if unread { pair.min(Self::Ask) } else { pair }
         });
         match (known, old) {
-            (Some(known), Some(old)) => known.min(old),
+            (Some(known), Some(old)) => known.within(old),
             (one, other) => one.or(other).unwrap_or_default(),
         }
     }
@@ -91,6 +94,7 @@ impl Permission {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Refuse => "refuse",
+            Self::Block => "block",
             Self::Plan => "plan",
             Self::Ask => "ask",
             Self::Edit => "edit",
@@ -111,7 +115,7 @@ impl Permission {
     #[must_use]
     pub const fn label_id(self) -> &'static str {
         match self {
-            Self::Refuse => "permission.value.refuse",
+            Self::Refuse | Self::Block => "permission.value.refuse",
             Self::Plan => "permission.value.plan",
             Self::Ask => "permission.value.ask",
             Self::Edit => "permission.value.edit",
@@ -124,7 +128,7 @@ impl Permission {
     #[must_use]
     pub const fn desc_id(self) -> &'static str {
         match self {
-            Self::Refuse => "permission.value.refuse_desc",
+            Self::Refuse | Self::Block => "permission.value.refuse_desc",
             Self::Plan => "permission.value.plan_desc",
             Self::Ask => "permission.value.ask_desc",
             Self::Edit => "permission.value.edit_desc",
@@ -133,12 +137,13 @@ impl Permission {
         }
     }
 
-    /// The value of an older release's mode and approval policy. Two pairs that share a value
-    /// take the stricter reading: nothing runs unasked that the pair would not have run.
+    /// The value of an older release's mode and approval policy. A pair without a value of its
+    /// own takes the one whose [`Self::pair`] does nothing unasked that the pair would not have.
     #[must_use]
     pub const fn from_old(mode: HarnessMode, approval: ApprovalMode) -> Self {
         match (mode, approval) {
-            (_, ApprovalMode::Deny) => Self::Refuse,
+            (HarnessMode::Plan, ApprovalMode::Deny) => Self::Refuse,
+            (_, ApprovalMode::Deny) => Self::Block,
             (HarnessMode::Plan, _) => Self::Plan,
             (HarnessMode::Full, _) => Self::Full,
             (_, ApprovalMode::Auto) => Self::Auto,
@@ -147,36 +152,46 @@ impl Permission {
         }
     }
 
-    /// The mode a turn under this value runs in. [`Self::Refuse`] runs in Plan: an agent in a
-    /// wider mode does some things without asking, and there is nothing to refuse then.
+    /// The mode and the approval policy a turn under this value runs with. The one way from the
+    /// choice to what runs: command line flags, the mode a host is sent, the MCP servers handed
+    /// over and the hook all follow from the pair, as they did when the pair was the setting.
+    ///
+    /// [`Self::Full`] carries `Ask`. Older releases stored it with `ask` or `auto`, and only
+    /// with `ask` does an agent that still asks in that mode get its question shown.
+    #[must_use]
+    pub const fn pair(self) -> (HarnessMode, ApprovalMode) {
+        match self {
+            Self::Refuse => (HarnessMode::Plan, ApprovalMode::Deny),
+            Self::Block => (HarnessMode::Build, ApprovalMode::Deny),
+            Self::Plan => (HarnessMode::Plan, ApprovalMode::Ask),
+            Self::Ask => (HarnessMode::Build, ApprovalMode::Ask),
+            Self::Edit => (HarnessMode::AcceptEdits, ApprovalMode::Ask),
+            Self::Auto => (HarnessMode::Build, ApprovalMode::Auto),
+            Self::Full => (HarnessMode::Full, ApprovalMode::Ask),
+        }
+    }
+
+    /// The mode of [`Self::pair`].
     #[must_use]
     pub const fn mode(self) -> HarnessMode {
-        match self {
-            Self::Refuse | Self::Plan => HarnessMode::Plan,
-            Self::Ask | Self::Auto => HarnessMode::Build,
-            Self::Edit => HarnessMode::AcceptEdits,
-            Self::Full => HarnessMode::Full,
-        }
+        self.pair().0
     }
 
-    /// [`Self::mode`] for the agent of `provider`. Codex runs commands in its read-only sandbox
-    /// without asking in Plan; only its Build mode brings each of them to the hook that refuses.
-    #[must_use]
-    pub fn mode_on(self, provider: &str) -> HarnessMode {
-        if self == Self::Refuse && provider == crate::codex::PROVIDER_ID {
-            HarnessMode::Build
-        } else {
-            self.mode()
-        }
-    }
-
-    /// The approval policy this value carries, for flags and files that name only the mode.
+    /// The approval policy of [`Self::pair`].
     #[must_use]
     pub const fn approval(self) -> ApprovalMode {
-        match self {
-            Self::Refuse => ApprovalMode::Deny,
-            Self::Auto => ApprovalMode::Auto,
-            Self::Plan | Self::Ask | Self::Edit | Self::Full => ApprovalMode::Ask,
+        self.pair().1
+    }
+
+    /// This value, held to what `limit` allows. Neither of the two refusing values is the
+    /// stricter one for every agent: Codex runs commands in its read-only sandbox unasked in
+    /// Plan, and starts MCP servers in Build. There the limit decides.
+    #[must_use]
+    pub fn within(self, limit: Self) -> Self {
+        match (self, limit) {
+            (Self::Refuse, Self::Block) => Self::Block,
+            (Self::Block, Self::Plan) => Self::Refuse,
+            _ => self.min(limit),
         }
     }
 
@@ -190,15 +205,6 @@ impl Permission {
     #[must_use]
     pub const fn with_approval(self, approval: ApprovalMode) -> Self {
         Self::from_old(self.mode(), approval)
-    }
-
-    /// The value for an agent that only reads, started by a chat under this one.
-    #[must_use]
-    pub const fn for_reader(self) -> Self {
-        match self {
-            Self::Refuse => Self::Refuse,
-            _ => Self::Plan,
-        }
     }
 }
 
@@ -225,7 +231,7 @@ mod tests {
     /// Whatever a store holds: the old pair, the value, both, neither, words nobody knows.
     #[test]
     fn a_store_is_read_as_the_strictest_of_what_it_says() {
-        use Permission::{Ask, Auto, Edit, Full, Plan, Refuse};
+        use Permission::{Ask, Auto, Block, Edit, Full, Plan, Refuse};
         for (permission, mode, approval, expected) in [
             ("", "", "", Ask),
             ("", "plan", "auto", Plan),
@@ -233,23 +239,28 @@ mod tests {
             ("", "plan", "deny", Refuse),
             ("", "build", "auto", Auto),
             ("", "build", "ask", Ask),
-            ("", "build", "deny", Refuse),
+            ("", "build", "deny", Block),
             ("", "accept-edits", "auto", Auto),
             ("", "accept-edits", "ask", Edit),
-            ("", "accept-edits", "deny", Refuse),
+            ("", "accept-edits", "deny", Block),
             ("", "full", "auto", Full),
             ("", "full", "ask", Full),
-            ("", "full", "deny", Refuse),
+            ("", "full", "deny", Block),
             ("", "full", "", Full),
             ("", "", "auto", Auto),
-            ("", "", "deny", Refuse),
+            ("", "", "deny", Block),
             // An older release wrote after a newer one, or before it.
             ("auto", "plan", "ask", Plan),
-            ("auto", "build", "deny", Refuse),
+            ("auto", "build", "deny", Block),
             ("full", "build", "ask", Ask),
             ("ask", "full", "auto", Ask),
             ("refuse", "full", "auto", Refuse),
             ("edit", "build", "auto", Edit),
+            ("plan", "build", "deny", Block),
+            ("refuse", "build", "deny", Block),
+            ("block", "plan", "deny", Refuse),
+            ("block", "plan", "ask", Refuse),
+            ("block", "full", "auto", Block),
             // Words of a later release, or a broken file.
             ("everything", "", "", Ask),
             ("everything", "full", "auto", Ask),
@@ -257,7 +268,7 @@ mod tests {
             ("full", "anything", "auto", Ask),
             ("", "anything", "auto", Ask),
             ("", "full", "sometimes", Ask),
-            ("", "anything", "deny", Refuse),
+            ("", "anything", "deny", Block),
             ("auto", "", "", Auto),
             (" Auto ", "", "", Auto),
         ] {
@@ -267,13 +278,5 @@ mod tests {
                 "{permission:?} {mode:?} {approval:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_refusing_codex_is_asked_about_every_command() {
-        let codex = crate::codex::PROVIDER_ID;
-        assert_eq!(Permission::Refuse.mode_on(codex), HarnessMode::Build);
-        assert_eq!(Permission::Plan.mode_on(codex), HarnessMode::Plan);
-        assert_eq!(Permission::Refuse.mode_on("claude-cli"), HarnessMode::Plan);
     }
 }

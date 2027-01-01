@@ -135,7 +135,8 @@ fn serve(
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
     let workspace = lumen_core::paths::canonicalize(&workspace).unwrap_or(workspace);
-    let mut state = State::headless_with_data_dir(data_dir.to_path_buf());
+    let mut state =
+        State::headless_with_data_dir(data_dir.to_path_buf(), lumen_state::HeadlessRun::STORED);
     state.set_external_polling(false);
     state.set_session_only_writer(true);
     state.set_headless_workspace(workspace);
@@ -479,7 +480,7 @@ impl Server<'_> {
                 );
                 self.state.handle_command(trimmed);
                 if choice {
-                    self.chosen = self.state.permission().min(self.stored);
+                    self.chosen = self.state.permission().within(self.stored);
                 }
                 self.state.tick();
                 return Handled::Reply(Ok(json!({

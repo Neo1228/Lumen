@@ -60,7 +60,8 @@ fn no_writer_drops_or_passes_on_the_old_settings() {
                 let data = dir.join("data");
                 store_with(&data, &keys);
                 for run in 0..saves {
-                    let mut state = State::headless_with_data_dir(data.clone());
+                    let mut state =
+                        State::headless_with_data_dir(data.clone(), crate::HeadlessRun::STORED);
                     assert_eq!(state.permission(), expected, "{what}: read {run}");
                     state.set_session_only_writer(session_only);
                     if session_only {
@@ -89,7 +90,7 @@ fn no_writer_drops_or_passes_on_the_old_settings() {
 fn a_run_of_the_command_line_stores_no_permission_of_its_own() {
     let dir = fresh_dir("permission-first-run");
     let data = dir.join("data");
-    let mut state = State::headless_with_data_dir(data.clone());
+    let mut state = State::headless_with_data_dir(data.clone(), crate::HeadlessRun::STORED);
     state.set_session_only_writer(true);
     state.set_run_permission(Permission::Auto, false);
     // Nothing on disk to take the settings over from: the run writes the whole store.
@@ -113,7 +114,7 @@ fn the_old_commands_still_work_and_say_what_replaced_them() {
         // The policy does not come back with the mode: Plan took its place.
         ("/mode build", Permission::Ask),
         ("/mode full", Permission::Full),
-        ("/approvals deny", Permission::Refuse),
+        ("/approvals deny", Permission::Block),
         ("/permission ask", Permission::Ask),
     ] {
         state.handle_command(command);
@@ -216,25 +217,19 @@ mod agents {
     ) -> Seen {
         state.models.permission = permission;
         let hook = state.approval_hook(MAIN_TURN_OWNER).expect("a hook");
-        let provider = match agent {
-            ProbeAgent::Codex => "codex-cli",
-            _ => "another",
-        };
-        try_call(state, agent, call, permission.mode_on(provider), hook)
+        try_call(state, agent, call, permission.mode(), hook)
     }
 
     /// Read, edit, routine command, destructive command, network call.
     const fn expected(permission: Permission, agent: ProbeAgent) -> [Seen; 5] {
         use ProbeAgent::{Acp, AcpPlain, AcpSilent, Claude, Codex, Native};
         match (permission, agent) {
-            // Nothing would hold an agent without a plan mode: its turn does not start.
-            (Permission::Plan | Permission::Refuse, AcpPlain | AcpSilent) => [Refused; 5],
+            // An agent that asks nothing does what it likes, as the sentences say.
+            (_, AcpSilent) => [Ran; 5],
             // The built-in agent makes no change in Plan, asked or not.
             (Permission::Plan, Native) => [Ran, Refused, Refused, Refused, Refused],
             // A command stays inside Codex's read-only sandbox.
             (Permission::Plan, Codex) => [Ran, Asked, Ran, Asked, Asked],
-            // An agent that asks nothing does what it likes, as the sentence under Ask says.
-            (_, AcpSilent) => [Ran; 5],
             (Permission::Plan | Permission::Ask, Native | Claude | Acp | AcpPlain) => {
                 [Ran, Asked, Asked, Asked, Asked]
             }
@@ -246,8 +241,11 @@ mod agents {
             // Without a mode that asks nothing the agent's own questions still come up.
             (Permission::Full, AcpPlain) => [Ran, Asked, Asked, Asked, Asked],
             (Permission::Full, _) => [Ran; 5],
-            (Permission::Refuse, Codex) => [Refused; 5],
-            (Permission::Refuse, _) => [Ran, Refused, Refused, Refused, Refused],
+            (Permission::Refuse, Codex) => [Ran, Refused, Ran, Refused, Refused],
+            (Permission::Block, Codex) => [Refused; 5],
+            (Permission::Refuse | Permission::Block, _) => {
+                [Ran, Refused, Refused, Refused, Refused]
+            }
         }
     }
 
@@ -344,6 +342,9 @@ mod agents {
                             "{mode:?} + {approval:?} -> {permission:?}: {agent:?} {call:?}"
                         );
                         assert!(after != Ran || before == Ran, "{what} runs unasked now");
+                        if permission.pair() == (mode, approval) {
+                            assert_eq!(after, before, "{what}: the pair has a value of its own");
+                        }
                         // Blocking must not turn into asking.
                         assert!(
                             before != Refused || after == Refused,

@@ -85,7 +85,9 @@ pub(super) fn run_group(args: &[String], dir: Option<&Path>) -> Result<i32, CliE
     let top = command.path[0];
     let rest = &command.path[1..];
     let sub = rest.first().copied().unwrap_or("");
-    let state = || lumen_state::State::headless_with_data_dir(dir.clone());
+    let state = || {
+        lumen_state::State::headless_with_data_dir(dir.clone(), lumen_state::HeadlessRun::NoAgent)
+    };
     match top {
         "repo" => repo(sub, &parsed, &dir, json_out),
         "file" => file_extra(sub, &parsed, &dir, json_out),
@@ -172,7 +174,10 @@ mod skill_target_tests {
             "---\nname: listed-here\ndescription: d\n---\n",
         )
         .expect("write");
-        let mut state = lumen_state::State::headless_with_data_dir(dir.join("data"));
+        let mut state = lumen_state::State::headless_with_data_dir(
+            dir.join("data"),
+            lumen_state::HeadlessRun::NoAgent,
+        );
         state.set_workspace(&workspace);
         assert!(
             skill_entries(&mut state)

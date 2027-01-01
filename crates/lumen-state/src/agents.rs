@@ -284,7 +284,7 @@ impl State {
     )]
     pub(super) fn spawn_agent(&mut self, role: AgentRole, prompt: &str) -> Option<u32> {
         let prompt = prompt.trim();
-        if prompt.is_empty() {
+        if prompt.is_empty() || !self.chat.starts_agents {
             self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_spawn_role_prompt"));
             return None;
         }
@@ -300,15 +300,14 @@ impl State {
         }
         let (provider, model) = self.agent_model(role)?;
         let effort = self.models.effort;
-        let permission = if role.read_only() {
-            self.models.permission.for_reader()
+        let mode = if role.read_only() {
+            HarnessMode::Plan
         } else {
-            self.models.permission
+            self.models.mode()
         };
-        let mode = permission.mode_on(&provider);
         let cwd = self.ws.cwd.clone();
         let chat = self.active_session_id();
-        let writes_in = (permission.mode() != HarnessMode::Plan)
+        let writes_in = (mode != HarnessMode::Plan)
             .then(|| lumen_common::paths::canonicalize(&cwd).unwrap_or_else(|_| cwd.clone()));
         if let Some(other) = writes_in
             .as_deref()
@@ -345,8 +344,7 @@ impl State {
         let id = self.fleet.next_run_id();
         let cancel = Arc::new(AtomicBool::new(false));
         let providers = Arc::clone(&self.models.providers);
-        let owner = crate::approvals::Owner::Agent(id);
-        let approval = Some(self.approval_hook_as(owner, permission));
+        let approval = self.approval_hook(crate::approvals::Owner::Agent(id));
         let approval = self.with_saved_rules(approval, &provider, &cwd);
         let request = ChatRequest {
             provider,

@@ -213,7 +213,7 @@ fn drive<T: Send + 'static>(
 #[test]
 fn headless_daemon_can_start_the_control_endpoint() {
     let dir = lumen_common::testutil::short_temp_dir();
-    let mut state = State::headless_with_data_dir(dir.join("d"));
+    let mut state = State::headless_with_data_dir(dir.join("d"), crate::HeadlessRun::STORED);
     state.start_headless_control_endpoint();
     let reply = drive(&mut state, |data| {
         let mut client = Client::connect(data).expect("connect");
@@ -232,7 +232,7 @@ fn headless_daemon_can_start_the_control_endpoint() {
 #[test]
 fn terminal_send_without_a_terminal_is_an_error() {
     let dir = lumen_common::testutil::short_temp_dir();
-    let mut state = State::headless_with_data_dir(dir.join("d"));
+    let mut state = State::headless_with_data_dir(dir.join("d"), crate::HeadlessRun::STORED);
     state.start_headless_control_endpoint();
     let err = drive(&mut state, |data| {
         let mut client = Client::connect(data).expect("connect");

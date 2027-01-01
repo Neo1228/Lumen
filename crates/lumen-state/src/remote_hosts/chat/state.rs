@@ -1,15 +1,4 @@
 use super::*;
-use lumen_provider::Permission;
-
-/// The mode asked of a host, which may run another release: the three names every one knows.
-/// The cards come back here, so the ordinary edits of Edit freely are allowed on this side.
-const fn wire_mode(permission: Permission) -> &'static str {
-    match permission {
-        Permission::Plan => "plan",
-        Permission::Full => "full",
-        Permission::Refuse | Permission::Ask | Permission::Edit | Permission::Auto => "build",
-    }
-}
 
 impl State {
     /// The host link of chat `session`, when its turns run remotely.
@@ -172,7 +161,7 @@ impl State {
             answers,
             text,
             images,
-            mode: wire_mode(self.models.permission),
+            mode: self.models.mode().as_str(),
             model: chat.model,
             remote_session: chat.remote_session,
             approve,
