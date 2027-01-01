@@ -184,6 +184,8 @@ mod row_tests {
     fn hidden_rows_are_decided_per_system() {
         assert!(!row_shown("notify-sound", false, DesktopOs::Linux));
         assert!(!row_shown("notify-dock-unread", true, DesktopOs::Windows));
+        assert!(!row_shown("window-translucency", true, DesktopOs::Linux));
+        assert!(row_shown("window-translucency", true, DesktopOs::Windows));
         for os in [DesktopOs::Mac, DesktopOs::Linux, DesktopOs::Windows] {
             assert_eq!(
                 row_shown("permissions", true, os),

@@ -12,7 +12,7 @@ Lumen native GPU-rendered Rust UI framework with a retained element runtime and 
 
 ## Dependencies
 
-`lumen-ui`, `lumen-render`, `lumen-input`, `wgpu`, `winit`, `accesskit`, `accesskit_winit`, `arboard`, `pollster`, `serde_json`, `thiserror`, `unicode-segmentation`; macOS: `muda`, `objc2`, `objc2-app-kit`, `objc2-foundation`, `fmv-macos-events`; Linux and BSD: `x11rb`, `wayland-client`.
+`lumen-ui`, `lumen-render`, `lumen-input`, `wgpu`, `winit`, `accesskit`, `accesskit_winit`, `arboard`, `pollster`, `serde_json`, `thiserror`, `unicode-segmentation`; macOS: `muda`, `objc2`, `objc2-app-kit`, `objc2-foundation`, `fmv-macos-events`.
 
 ## Test
 

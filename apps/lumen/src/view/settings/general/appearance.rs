@@ -306,7 +306,7 @@ fn display_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         ..cols
     };
     let pane_prefs = state.pane_prefs();
-    vec![
+    let mut rows = vec![
         anchored(
             state,
             kp,
@@ -397,24 +397,37 @@ fn display_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 State::set_reduce_motion,
             ),
         ),
-        anchored(
+    ];
+    // The row is not there where the system has no translucency (Linux).
+    if crate::state::settings_row_shown("window-translucency") {
+        rows.push(translucency_row(state, cols, kp));
+    }
+    rows.push(anchored(
+        state,
+        kp,
+        "appearance-advanced",
+        advanced_row(state, kp),
+    ));
+    rows
+}
+
+fn translucency_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    anchored(
+        state,
+        kp,
+        "window-translucency",
+        settings_switch_row(
             state,
-            kp,
-            "window-translucency",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.window_translucency",
-                // Honest status from the window host: how it blurs here, that it needs a restart,
-                // or why it cannot (see `State::window_glass_status`).
-                &state.window_translucency_description_id(),
-                state.window_translucency(),
-                &format!("{kp}settings.window-translucency"),
-                State::set_window_translucency,
-            ),
+            cols,
+            "settings.window_translucency",
+            // Honest status from the window host: how it blurs here, that it needs a restart,
+            // or why it cannot (see `State::window_glass_status`).
+            &state.window_translucency_description_id(),
+            state.window_translucency(),
+            &format!("{kp}settings.window-translucency"),
+            State::set_window_translucency,
         ),
-        anchored(state, kp, "appearance-advanced", advanced_row(state, kp)),
-    ]
+    )
 }
 
 /// The terminal palette and the configs it can be imported from.

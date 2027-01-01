@@ -45,7 +45,6 @@ mod schedule;
 mod state;
 mod vibrancy;
 mod vibrancy_gpu;
-mod vibrancy_linux;
 #[cfg(test)]
 mod vibrancy_tests;
 mod vibrancy_windows;
@@ -419,7 +418,6 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             .window_translucent_at_launch
             .is_some_and(|read| read());
         let vibrancy = vibrancy::Vibrancy::begin(
-            event_loop,
             self.proxy.clone(),
             shape_wanted(&self.spec),
             launch_wants,

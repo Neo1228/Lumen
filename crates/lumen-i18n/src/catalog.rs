@@ -13175,28 +13175,12 @@ pub(super) static BASE: &[Message] = &[
         source: "Window translucency",
     },
     Message {
-        id: "settings.window_translucency_blocked_apply_failed",
-        source: "The system refused the blur request, so the window stays opaque.",
-    },
-    Message {
         id: "settings.window_translucency_blocked_no_alpha_surface",
         source: "The graphics driver offers no transparent surface for this window, so it stays opaque.",
     },
     Message {
-        id: "settings.window_translucency_blocked_no_session",
-        source: "No Wayland or X11 session could be reached, so the window stays opaque.",
-    },
-    Message {
         id: "settings.window_translucency_blocked_opaque_window",
         source: "This window has no transparent surface, so it stays opaque.",
-    },
-    Message {
-        id: "settings.window_translucency_blocked_wayland_ext_only",
-        source: "This compositor offers only the standard ext-background-effect blur protocol, which this build cannot use yet.",
-    },
-    Message {
-        id: "settings.window_translucency_blocked_wayland_no_blur",
-        source: "This compositor offers no background blur protocol, so the window stays opaque.",
     },
     Message {
         id: "settings.window_translucency_blocked_windows_too_old",
@@ -13205,10 +13189,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "settings.window_translucency_blocked_windows_unknown",
         source: "The Windows build number could not be read, so the window stays opaque.",
-    },
-    Message {
-        id: "settings.window_translucency_blocked_x11_no_blur_hint",
-        source: "This window manager does not offer the KDE blur hint (KWin does), so the window stays opaque.",
     },
     Message {
         id: "settings.window_translucency_description",
@@ -13221,14 +13201,6 @@ pub(super) static BASE: &[Message] = &[
     Message {
         id: "settings.window_translucency_unavailable",
         source: "Blurred translucency is not available on this system, so this setting has no effect.",
-    },
-    Message {
-        id: "settings.window_translucency_via_kde_wayland",
-        source: "Blur the desktop behind the sidebar and window frame through the KDE blur protocol. Chat, editor and terminal stay opaque.",
-    },
-    Message {
-        id: "settings.window_translucency_via_kde_x11",
-        source: "Blur the desktop behind the sidebar and window frame through the KWin blur hint. Chat, editor and terminal stay opaque.",
     },
     Message {
         id: "settings.window_translucency_via_windows_mica",
