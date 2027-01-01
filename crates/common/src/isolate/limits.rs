@@ -33,6 +33,14 @@ pub fn run_limited(limits: Limits, work: impl FnOnce() + Send + 'static) -> i32 
     std::panic::set_hook(Box::new(|_| {}));
     let (start, limited) = sync_channel::<()>(1);
     let (finish, finished) = sync_channel(1);
+    // While there is only this thread: to find the size the limit is lowered as far as it goes,
+    // and another thread could not allocate then.
+    #[cfg(unix)]
+    let Ok(mapped) = mapped() else {
+        return EXIT_FAILED;
+    };
+    #[cfg(not(unix))]
+    let mapped = 0;
     // Before the limits: afterwards no thread can be started.
     let worker = std::thread::Builder::new()
         .name("lumen-helper".into())
@@ -43,7 +51,10 @@ pub fn run_limited(limits: Limits, work: impl FnOnce() + Send + 'static) -> i32 
                 let _ = finish.send(());
             }
         });
-    if worker.is_err() || apply(limits).is_err() || start.send(()).is_err() {
+    if worker.is_err()
+        || apply(limits, mapped + STACK_BYTES as u64).is_err()
+        || start.send(()).is_err()
+    {
         return EXIT_FAILED;
     }
     loop {
@@ -61,8 +72,9 @@ pub fn run_limited(limits: Limits, work: impl FnOnce() + Send + 'static) -> i32 
     }
 }
 
+/// `mapped` is the address space in use, the stack of the worker included.
 #[cfg(unix)]
-fn apply(limits: Limits) -> std::io::Result<()> {
+fn apply(limits: Limits, mapped: u64) -> std::io::Result<()> {
     use rustix::process::{Resource, Rlimit, setrlimit};
     let set = |resource, value: u64| {
         setrlimit(
@@ -84,7 +96,7 @@ fn apply(limits: Limits) -> std::io::Result<()> {
     set(Resource::Core, 0)?;
     set(Resource::Fsize, 0)?;
     set(Resource::Cpu, (limits.time + TIME_GRACE).as_secs().max(1))?;
-    set(Resource::As, mapped()?.saturating_add(limits.memory))?;
+    set(Resource::As, mapped.saturating_add(limits.memory))?;
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         rustix::thread::set_no_new_privs(true)?;
@@ -103,7 +115,7 @@ fn apply(limits: Limits) -> std::io::Result<()> {
 
 #[cfg(not(unix))]
 #[expect(clippy::unnecessary_wraps, reason = "Unix can refuse a limit")]
-fn apply(_: Limits) -> std::io::Result<()> {
+fn apply(_: Limits, _: u64) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -147,7 +159,11 @@ fn mapped() -> std::io::Result<u64> {
             refused = middle;
         }
     }
-    Ok(accepted)
+    if taken(maximum.unwrap_or(1 << 47).min(1 << 47)) {
+        Ok(accepted)
+    } else {
+        Err(std::io::Error::other("the address space cannot be limited"))
+    }
 }
 
 /// The most memory this process has held, where the kernel's limit does not cover all of it.
