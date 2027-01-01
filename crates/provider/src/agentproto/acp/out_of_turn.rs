@@ -20,7 +20,7 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Start `agent` in `cwd` and initialize it.
 fn connect(agent: &AcpAgent, cwd: &Path, call: &RunningCall) -> Option<(Wire, AgentCaps)> {
-    let mut cmd = lumen_common::proc::command(lumen_common::host::program(&agent.command));
+    let mut cmd = lumen_common::proc::agent_command(lumen_common::host::program(&agent.command));
     cmd.args(&agent.args).current_dir(cwd);
     for (key, value) in agent.quirks.env {
         cmd.env(key, value);

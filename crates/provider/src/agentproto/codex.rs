@@ -81,7 +81,7 @@ pub(crate) fn send_codex_app_server(
     if let Err(why) = super::pinned::verify("Codex", executable, request) {
         return fail(emit, ProviderError::Other(why));
     }
-    let mut cmd = lumen_common::proc::command(executable);
+    let mut cmd = lumen_common::proc::agent_command(executable);
     cmd.arg("app-server").current_dir(&request.cwd);
     let wire = match Wire::spawn(cmd) {
         Ok(wire) => wire,
