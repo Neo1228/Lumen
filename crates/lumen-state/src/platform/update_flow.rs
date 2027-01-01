@@ -25,6 +25,16 @@ pub enum UpdateStage {
     Failed(String),
 }
 
+/// The one thing the update dialog can do next: the furthest step that is verified to work for
+/// this install. `None` when Lumen cannot do any, and the release notes are the way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateAction {
+    Download,
+    Retry,
+    Cancel,
+    Install,
+}
+
 /// The sidebar-footer pill.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdatePill {
@@ -38,6 +48,8 @@ type PrepareJob = Job<Result<Prepared, lumen_platform::PlatformError>>;
 pub(crate) struct UpdateFlow {
     pub(crate) release: Option<Release>,
     pub(crate) stage: UpdateStage,
+    /// Why Lumen cannot install the offered release here, found when it was offered.
+    pub(crate) blocker: Option<String>,
     progress: Arc<Mutex<Progress>>,
     cancel: Arc<AtomicBool>,
     job: Option<PrepareJob>,
@@ -60,6 +72,7 @@ impl Default for UpdateFlow {
         Self {
             release: None,
             stage: UpdateStage::None,
+            blocker: None,
             progress: Arc::default(),
             cancel: Arc::default(),
             job: None,
@@ -87,6 +100,7 @@ impl UpdateFlow {
             self.prepared = None;
             self.stage = UpdateStage::None;
         }
+        self.blocker = None;
         self.release = Some(release);
     }
 }
@@ -230,6 +244,78 @@ impl State {
     pub fn set_update_allow_unsigned(&mut self, allow: bool) {
         self.app.updates.settings.allow_unsigned = allow;
         self.persist_updates();
+        self.refresh_update_blocker();
+    }
+
+    /// Why this release must not be downloaded here, before anything is fetched.
+    fn download_block(&self, release: &Release) -> Option<String> {
+        let target = Target::current();
+        if let Some(artifact) = release.artifact_for(target)
+            && !artifact.kind.installable()
+        {
+            return Some(lumen_i18n::tr("platform.update.no_download"));
+        }
+        let allow_unsigned = self.app.updates.settings.allow_unsigned;
+        if lumen_platform::updater::require_trusted(release, allow_unsigned).is_err() {
+            return Some(lumen_i18n::tr("platform_cli.update.unsigned_blocked"));
+        }
+        if self.app.updates.settings.is_replayed(release) {
+            return Some(lumen_i18n::tr("platform_cli.update.older_than_seen"));
+        }
+        let os_version = install::current_os_version(target);
+        install::check_os(release, target, os_version.as_deref())
+            .err()
+            .map(|block| block_text(&block))
+    }
+
+    /// Find out once, when a release is offered or the trust setting changes, whether Lumen can
+    /// install it here at all: a download that could never be installed is not offered.
+    pub(crate) fn refresh_update_blocker(&mut self) {
+        let blocker = self.app.platform.flow.release.as_ref().and_then(|release| {
+            let target = Target::current();
+            let Some(artifact) = release.artifact_for(target) else {
+                return Some(lumen_i18n::tr("platform.update.no_download"));
+            };
+            self.download_block(release).or_else(|| {
+                // The same decision the install takes after the download; it only reads paths.
+                install::plan(
+                    &self.host.data_dir,
+                    artifact.kind,
+                    std::path::Path::new(""),
+                    &release.version,
+                    &running(env!("CARGO_PKG_VERSION")),
+                    target,
+                )
+                .err()
+                .map(|block| block_text(&block))
+            })
+        });
+        self.app.platform.flow.blocker = blocker;
+    }
+
+    /// Why Lumen cannot install the offered release here, if it cannot.
+    #[must_use]
+    pub fn update_blocker(&self) -> Option<&str> {
+        self.app.platform.flow.blocker.as_deref()
+    }
+
+    /// The main action of the update dialog.
+    #[must_use]
+    pub fn update_main_action(&self) -> Option<UpdateAction> {
+        let can_download = || {
+            matches!(self.app.updates.status, UpdateStatus::Available { .. })
+                && self
+                    .update_assurance()
+                    .is_some_and(|how| how != lumen_platform::updater::Assurance::None)
+                && self.update_blocker().is_none()
+        };
+        match self.update_stage() {
+            UpdateStage::Ready => Some(UpdateAction::Install),
+            UpdateStage::Downloading => Some(UpdateAction::Cancel),
+            UpdateStage::Installing | UpdateStage::Blocked(_) => None,
+            UpdateStage::None => can_download().then_some(UpdateAction::Download),
+            UpdateStage::Failed(_) => can_download().then_some(UpdateAction::Retry),
+        }
     }
 
     /// Start downloading and verifying the offered release. Never installs.
@@ -244,27 +330,9 @@ impl State {
             return;
         }
         let target = Target::current();
-        if let Some(artifact) = release.artifact_for(target)
-            && !artifact.kind.installable()
-        {
-            self.app.platform.flow.stage =
-                UpdateStage::Blocked(lumen_i18n::tr("platform.update.no_download"));
-            return;
-        }
         let allow_unsigned = self.app.updates.settings.allow_unsigned;
-        if lumen_platform::updater::require_trusted(&release, allow_unsigned).is_err() {
-            self.app.platform.flow.stage =
-                UpdateStage::Blocked(lumen_i18n::tr("platform_cli.update.unsigned_blocked"));
-            return;
-        }
-        if self.app.updates.settings.is_replayed(&release) {
-            self.app.platform.flow.stage =
-                UpdateStage::Blocked(lumen_i18n::tr("platform_cli.update.older_than_seen"));
-            return;
-        }
-        let os_version = install::current_os_version(target);
-        if let Err(block) = install::check_os(&release, target, os_version.as_deref()) {
-            self.app.platform.flow.stage = UpdateStage::Blocked(block_text(&block));
+        if let Some(reason) = self.download_block(&release) {
+            self.app.platform.flow.stage = UpdateStage::Blocked(reason);
             return;
         }
         self.app.platform.flow.cancel = Arc::new(AtomicBool::new(false));

@@ -134,7 +134,8 @@ impl State {
     /// Shared outline symbols of the open buffer (scanner fallback), cached per path and text
     /// revision. Per-frame callers borrow the `Arc` instead of cloning the full symbol list.
     fn outline_symbols_arc(&self) -> Arc<[OutlineSymbol]> {
-        let Some(viewer) = self.preview.viewer.as_ref() else {
+        // The outline reads every line after an edit.
+        let Some(viewer) = self.preview.viewer.as_ref().filter(|_| !self.large_file()) else {
             return Arc::default();
         };
         let path = viewer.path.clone();

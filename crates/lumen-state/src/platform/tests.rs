@@ -8,7 +8,7 @@ use lumen_platform::testing::{Entry, FakeServer, Route, tar_gz, zip};
 use lumen_platform::updater::{ArtifactKind, install::Plan};
 use serde_json::json;
 
-use crate::{State, UpdateStage, UpdateStatus};
+use crate::{State, UpdateAction, UpdateStage, UpdateStatus};
 
 fn data(label: &str) -> lumen_common::testutil::TestDir {
     lumen_common::testutil::temp_dir(label)
@@ -89,6 +89,9 @@ fn update_download_is_verified_staged_and_never_installed_without_a_click() {
     assert_eq!(state.update_notes(), Some("fixes"));
     assert_eq!(state.update_stage(), &UpdateStage::None);
     assert!(state.update_pill().is_some());
+    // Nothing to offer: the release is unsigned, and once that is accepted this development
+    // build still cannot be replaced.
+    assert_eq!(state.update_main_action(), None);
     // Checksums without a signature are refused until the user opts in.
     state.download_update();
     assert!(
@@ -97,6 +100,9 @@ fn update_download_is_verified_staged_and_never_installed_without_a_click() {
         state.update_stage()
     );
     state.set_update_allow_unsigned(true);
+    let blocker = state.update_blocker().expect("a development build");
+    assert!(blocker.contains("install"), "{blocker}");
+    assert_eq!(state.update_main_action(), None);
     state.download_update();
     assert_eq!(state.update_stage(), &UpdateStage::Downloading);
     wait_until(&mut state, "download", |s| {
@@ -351,4 +357,28 @@ fn read_only_ipc_tokens_cannot_drive_orchestration() {
     });
     assert!(listed);
     assert!(denied.contains("forbidden"), "{denied}");
+}
+
+#[test]
+fn the_main_action_is_the_furthest_step_that_works() {
+    let dir = data("platform-update-action");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.scene_update_pill();
+    assert_eq!(state.update_main_action(), Some(UpdateAction::Download));
+    state.app.platform.flow.blocker = Some("cannot".to_owned());
+    assert_eq!(state.update_main_action(), None);
+    state.app.platform.flow.blocker = None;
+    for (stage, action) in [
+        (UpdateStage::Downloading, Some(UpdateAction::Cancel)),
+        (UpdateStage::Ready, Some(UpdateAction::Install)),
+        (UpdateStage::Installing, None),
+        (
+            UpdateStage::Failed("no".to_owned()),
+            Some(UpdateAction::Retry),
+        ),
+        (UpdateStage::Blocked("no".to_owned()), None),
+    ] {
+        state.app.platform.flow.stage = stage.clone();
+        assert_eq!(state.update_main_action(), action, "{stage:?}");
+    }
 }

@@ -74,7 +74,6 @@ mod context_info;
 mod continue_in;
 mod cost;
 mod crash;
-mod dap;
 mod dashboard;
 pub mod data_removal;
 mod deep_links;

@@ -92,6 +92,15 @@ fn decoded_screenshot(png: &[u8]) -> Option<Arc<Image>> {
     Some(image)
 }
 
+/// A moving page sends JPEG, a resting one PNG.
+fn decode_frame(bytes: &[u8]) -> Option<Arc<Image>> {
+    if !bytes.starts_with(&[0xff, 0xd8]) {
+        return lumen_framework::render::decode_png(bytes).ok();
+    }
+    let frame = lumen_editor::image_decode::decode_jpeg(bytes).ok()?;
+    Image::new(frame.width, frame.height, frame.rgba)
+}
+
 /// Decode the latest pending live frame, keeping one decoded image in memory.
 fn decoded_live_frame(ui: &crate::state::BrowserUi) -> Option<Arc<Image>> {
     let (seq, bytes) = ui.live_frame()?;
@@ -105,7 +114,7 @@ fn decoded_live_frame(ui: &crate::state::BrowserUi) -> Option<Arc<Image>> {
     if let Some(image) = cached {
         return image;
     }
-    let image = lumen_framework::render::decode_png(&bytes).ok();
+    let image = decode_frame(&bytes);
     FRAME_CACHE.with(|cache| {
         *cache.borrow_mut() = Some(FrameCacheEntry {
             seq,

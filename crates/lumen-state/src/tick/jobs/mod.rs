@@ -118,7 +118,6 @@ pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
         agents::AGENT_LAUNCH,
         platform::ASYNC_IO,
         git::NOTES,
-        editor::DAP,
         git::TASKS,
         chat::HELD_TURNS,
         git::WORKSPACE_INFO,

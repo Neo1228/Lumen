@@ -1,6 +1,6 @@
 # Debugging
 
-Lumen includes Debug Adapter Protocol (DAP) sessions. `/debug` is the full debug panel with breakpoints, stack frames, variables, and evaluation. `/dap` starts an adapter with a handshake and event log.
+Lumen includes Debug Adapter Protocol (DAP) sessions. `/debug` is the full debug panel with breakpoints, stack frames, variables, and evaluation.
 
 ## Debug adapters
 
@@ -89,18 +89,6 @@ Function keys work while an editor is open or a debug session or panel is visibl
 | `F10` | Step over |
 | `F11` | Step in |
 | `Shift+F11` | Step out |
-
-## Lightweight `/dap` session
-
-```text
-/dap                                  available adapters and recent events
-/dap <adapter> <program> [args]       initialize/launch/configurationDone handshake
-/dap stop                             terminate the adapter
-```
-
-`/dap` reports `stopped`, `output`, and `terminated` events with a recent log. Use `/debug` when you need breakpoints and variables.
-
-Breakpoints and watch expressions persist in `debug-state.json` in the data directory.
 
 ## Related pages
 

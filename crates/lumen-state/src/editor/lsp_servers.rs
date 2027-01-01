@@ -267,6 +267,9 @@ impl State {
             {
                 Ok(mut session) => {
                     for (path, language, text) in reopen {
+                        if text.len() > lumen_editor::limits::LARGE_FILE_BYTES {
+                            continue;
+                        }
                         session.did_open(&path, &language, &text);
                     }
                     parked.session = Some(session);

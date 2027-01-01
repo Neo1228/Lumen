@@ -232,7 +232,7 @@ impl State {
     /// Footer data for the open editor.
     pub fn editor_footer(&self) -> Option<EditorFooter> {
         let editor = self.code.editor.as_ref().filter(|_| self.code.edit_mode)?;
-        let (line, column) = line_col(&editor.text, editor.cursor);
+        let (line, column) = self.indexed_line_col(&editor.text, editor.cursor);
         let (errors, warnings) = self.editor_problem_counts();
         let command = if self.code.vim_mode {
             match self.code.tools.vim.command_line() {
@@ -254,7 +254,8 @@ impl State {
             command,
             line: line + 1,
             column: column + 1,
-            lines: editor.text.matches('\n').count() + usize::from(!editor.text.ends_with('\n')),
+            lines: self.indexed_line_col(&editor.text, editor.text.len()).0
+                + usize::from(!editor.text.ends_with('\n')),
             eol: editor.eol.label(),
             encoding: editor.encoding.label(),
             indent: status::indent_label(self.code.tools.indent),
@@ -275,8 +276,10 @@ impl State {
         {
             return found;
         }
-        let found = brackets::matching_pair(&editor.text, editor.cursor)
-            .map(|(a, b)| (line_col(&editor.text, a), line_col(&editor.text, b)));
+        let found = brackets::matching_pair(&editor.text, editor.cursor).map(|(a, b)| {
+            let at = |offset| self.indexed_line_col(&editor.text, offset);
+            (at(a), at(b))
+        });
         self.code.tools.bracket_cache.set(Some((key, found)));
         found
     }

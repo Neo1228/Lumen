@@ -38,7 +38,10 @@ use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{
     ScrollThumb, hairline, is_hovered, scroll_thumb, small_button, spacer, thumb_len,
 };
-use lumen_core::textfield::code::{max_chars_for, wrap_code_line, wrap_code_line_count_with};
+use lumen_core::textfield::code::{
+    is_long_line, long_line_rows, max_chars_for, wrap_code_line, wrap_code_line_count,
+    wrap_code_line_count_with,
+};
 use lumen_i18n::Arg;
 
 mod access;
@@ -156,6 +159,14 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
     }
     if state.viewer_media_active() && !state.inspector().edit_mode {
         return super::viewer_media::viewer_media_body(state, width, body_h);
+    }
+    // A rendered preview lays out the whole file: off for a large one.
+    if state.large_file() {
+        return if state.inspector().edit_mode && state.inspector().editor.is_some() {
+            editor_body(state, width, body_h)
+        } else {
+            viewer_code_body(state, width, body_h)
+        };
     }
     if lower_path.ends_with(".svg")
         && !viewer.is_binary
