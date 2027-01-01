@@ -38,8 +38,6 @@
   "inspector_open": false,
   "inspector_width": 333.25,
   "inspector_wide": true,
-  "split_terminal": true,
-  "split_ratio": 0.375,
   "dock": {
     "layout": {
       "kind": "split",

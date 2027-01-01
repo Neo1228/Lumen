@@ -75,14 +75,19 @@ fn find_hook(inner: &Inner, bot_id: &str, hook_id: &str) -> Option<HookConfig> {
     })
 }
 
-/// The signing secret of `hook_id` of `bot_id` from `bots/secrets.json`.
+/// The signing secret of `hook_id` of `bot_id`, from the credential store the app keeps it in.
 fn find_secret(inner: &Inner, bot_id: &str, hook_id: &str) -> Option<String> {
-    let text = std::fs::read_to_string(bots_dir(inner).join("secrets.json")).ok()?;
-    let map: std::collections::BTreeMap<String, String> = serde_json::from_str(&text).ok()?;
-    let key = format!("{SECRET_SERVICE}\u{1f}{bot_id}:webhook:{hook_id}");
-    map.get(&key)
+    inner
+        .secrets()
+        .get(&secret_account(bot_id, hook_id))
+        .ok()?
         .map(|secret| secret.trim().to_owned())
         .filter(|secret| !secret.is_empty())
+}
+
+/// The account a webhook secret is stored under (matches `lumen-bots`).
+fn secret_account(bot_id: &str, hook_id: &str) -> String {
+    format!("{SECRET_SERVICE}:{bot_id}:webhook:{hook_id}")
 }
 
 fn json_type(body: &[u8]) -> Option<Value> {
@@ -296,11 +301,18 @@ mod tests {
             r#"[{"id":"bot_1","name":"Ada","folder":"ada","webhooks":[{"id":"hook_1","provider":"github","enabled":true,"events":[]},{"id":"hook_2","provider":"linear","enabled":true,"events":["Issue"]},{"id":"hook_off","provider":"github","enabled":false,"events":[]},{"id":"hook_any","provider":"generic","enabled":true,"events":[]}]}]"#,
         )
         .map_err(|e| e.to_string())?;
-        std::fs::write(
-            bots.join("secrets.json"),
-            "{\"lumen.bots\\u001fbot_1:webhook:hook_any\":\"any-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_1\":\"gh-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_2\":\"lin-secret\",\"lumen.bots\\u001fbot_1:webhook:hook_off\":\"gh-secret\"}",
-        )
-        .map_err(|e| e.to_string())?;
+        let store = lumen_common::secrets::SecretStore::file_only(&dir);
+        for (hook, secret) in [
+            ("hook_any", "any-secret"),
+            ("hook_1", "gh-secret"),
+            ("hook_2", "lin-secret"),
+            ("hook_off", "gh-secret"),
+        ] {
+            store
+                // The name `lumen-bots` writes, spelled out: its own tests hold it to the same.
+                .put(&format!("lumen.bots:bot_1:webhook:{hook}"), secret)
+                .map_err(|e| e.to_string())?;
+        }
         let inner = Inner::new(
             super::super::CompanionConfig {
                 bind: "127.0.0.1:7341".into(),

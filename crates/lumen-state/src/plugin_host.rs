@@ -130,6 +130,7 @@ fn chord_matches(key: &str, pressed: lumen_input::Chord) -> bool {
 mod manage;
 mod model;
 mod net;
+mod notices;
 mod programs;
 mod state;
 mod text;
@@ -141,9 +142,9 @@ pub use model::{
     Surface, SurfaceView,
 };
 pub(crate) use model::{Editing, PALETTE_PREFIX, PluginHost};
-pub use net::UreqNet;
+pub use net::{UreqNet, install_plugin_net};
 pub(crate) use text::{cap_desc, cap_title, profile_line};
-use text::{contribution_labels, localized_warnings};
+use text::{contribution_labels, gate_detail, gate_row, localized_warnings};
 use themes::sync_theme_files;
 
 #[cfg(test)]

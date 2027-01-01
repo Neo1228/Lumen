@@ -3,10 +3,12 @@
 //! golden test fails until the files are regenerated (`LUMEN_UPDATE_GOLDEN=1 cargo test ...`).
 
 use super::caps::ALL_KINDS;
-use super::contrib::{HOOK_EVENTS, ICONS, LIMITS, MENU_TARGETS, PUSH_EVENTS};
+use super::contrib::{ICONS, LIMITS, MENU_TARGETS, PUSH_EVENTS};
+use super::hooks::{HOOK_EVENTS, OnError};
 use super::host::method_table;
 use super::profile::{ALL_PROFILES, POINT_PROFILES, RESERVED_POINTS};
 use super::ui_tree;
+use crate::hook_gate::PRE_TOOL_EVENT;
 use serde_json::{Value, json};
 
 const ID_PATTERN: &str = "^[a-z][a-z0-9_-]{0,63}$";
@@ -47,6 +49,17 @@ fn capability() -> Value {
         object(&["kind", "hosts"], json!({"kind": {"const": "net:fetch"}, "hosts": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "description": "api.acme.dev or *.acme.dev"}}})),
         object(&["kind", "programs"], json!({"kind": {"const": "process:spawn"}, "programs": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "description": "A bare program name or ./path inside the plugin"}}})),
     ]})
+}
+
+fn hook() -> Value {
+    let mut hook = object(
+        &["event"],
+        json!({"event": {"enum": HOOK_EVENTS}, "onError": {"enum": OnError::NAMES, "description": "What happens to the tool call when the plugin answers something else; pass when absent. Without any answer the call is refused"}}),
+    );
+    // The other events tell of something that already happened: there is nothing to refuse.
+    hook["if"] = json!({"required": ["onError"], "properties": {"onError": {"const": OnError::Deny.name()}}});
+    hook["then"] = json!({"properties": {"event": {"const": PRE_TOOL_EVENT}}});
+    hook
 }
 
 fn contributes() -> Value {
@@ -99,16 +112,7 @@ fn contributes() -> Value {
     props.insert("skills".into(), array_of(object(&["id", "title", "path"], json!({"id": ident(), "title": {"type": "string"}, "description": {"type": "string"}, "path": {"type": "string", "pattern": "\\.md$"}})), "skills"));
     props.insert("contextMenus".into(), array_of(object(&["id", "title", "target", "command"], json!({"id": ident(), "title": {"type": "string", "maxLength": 64}, "target": {"enum": MENU_TARGETS}, "command": ident()})), "contextMenus"));
     props.insert("languagePacks".into(), array_of(object(&["locale", "path"], json!({"locale": {"type": "string"}, "path": path(), "displayName": {"type": "string"}})), "languagePacks"));
-    props.insert(
-        "hooks".into(),
-        array_of(
-            object(
-                &["event"],
-                json!({"event": {"enum": HOOK_EVENTS}, "onError": {"enum": ["pass", "deny"]}}),
-            ),
-            "hooks",
-        ),
-    );
+    props.insert("hooks".into(), array_of(hook(), "hooks"));
     props.insert(
         "events".into(),
         array_of(

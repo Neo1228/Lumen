@@ -65,6 +65,31 @@ pub fn agent_from_argv(argv: &[String]) -> Option<&'static str> {
     Some(agent.id)
 }
 
+/// Whether one of the processes `pids` is an agent CLI, one-shot invocations included. Where the
+/// system does not tell, no process is.
+#[must_use]
+pub fn agent_among(pids: &[u32]) -> bool {
+    #[cfg(unix)]
+    {
+        let list: Vec<String> = pids.iter().map(u32::to_string).collect();
+        ps_output(&["-o", "args=", "-p", &list.join(",")])
+            .is_some_and(|table| table.lines().any(names_agent))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pids;
+        false
+    }
+}
+
+/// Whether a command line starts an agent CLI, by itself or through a launcher.
+#[cfg(unix)]
+fn names_agent(line: &str) -> bool {
+    line.split_whitespace()
+        .take(3)
+        .any(|word| match_name(basename(word)).is_some())
+}
+
 /// Read the foreground process of a terminal's shell process group.
 #[cfg(target_os = "linux")]
 pub fn foreground_process(shell_pid: u32) -> Option<ForegroundProcess> {
@@ -113,7 +138,7 @@ pub fn foreground_process(shell_pid: u32) -> Option<ForegroundProcess> {
     Some(ForegroundProcess { pid, argv })
 }
 
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(unix)]
 fn ps_output(args: &[&str]) -> Option<String> {
     let output = lumen_common::proc::command("ps")
         .args(args)
@@ -136,6 +161,22 @@ pub fn foreground_process(_shell_pid: u32) -> Option<ForegroundProcess> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_line_names_its_agent() {
+        for line in [
+            "claude -p hi",
+            "node /opt/bin/codex exec",
+            "/bin/sh -c claude",
+        ] {
+            assert!(names_agent(line), "{line}");
+        }
+        for line in ["-zsh", "/usr/bin/vim src/main.rs", "cargo test", ""] {
+            assert!(!names_agent(line), "{line}");
+        }
+        assert!(!agent_among(&[1]));
+    }
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| (*item).to_owned()).collect()

@@ -203,9 +203,9 @@ impl SharedSettings for Prefs {
     }
 
     fn parse(text: &str) -> Option<Self> {
-        let mut prefs = serde_json::from_str::<Self>(text)
-            .unwrap_or_else(|_| Self::from_json_keeping_valid_fields(text));
-        super::super::window_chrome::apply_legacy_menu_bar(text, &mut prefs);
-        Some(prefs)
+        Some(
+            serde_json::from_str::<Self>(text)
+                .unwrap_or_else(|_| Self::from_json_keeping_valid_fields(text)),
+        )
     }
 }

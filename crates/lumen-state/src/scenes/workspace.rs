@@ -231,14 +231,14 @@ impl State {
                 {
                     "id": "phone-1",
                     "name": "Ada's iPhone",
-                    "token_hash": "00",
+                    "token_hash": "00".repeat(32),
                     "created_unix": now.saturating_sub(86_400),
                     "last_seen_unix": now.saturating_sub(240)
                 },
                 {
                     "id": "tablet-1",
                     "name": "Desk iPad",
-                    "token_hash": "00",
+                    "token_hash": "00".repeat(32),
                     "created_unix": now.saturating_sub(3 * 86_400),
                     "last_seen_unix": now.saturating_sub(7_200)
                 }

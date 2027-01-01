@@ -156,3 +156,69 @@ fn catalogs_sign_add_search_and_refuse_a_wrong_key() {
     assert!(run(&["plugin", "catalog", "add", "Bad", "relative.json"], &data).is_err());
     assert!(run(&["plugin", "catalog"], &data).is_err());
 }
+
+/// This test runs without a terminal, as the commands of an agent do.
+#[test]
+fn a_judging_plugin_loses_its_say_only_through_a_person() {
+    use lumen_workspace::plugins::{discover, v2::consent};
+    let root = TestDir::new("judge-approval").canonical();
+    let data = root.join("data");
+    let source = root.join("judge");
+    assert!(std::fs::create_dir_all(&source).is_ok());
+    let mut manifest = serde_json::json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"}, "main": {"program": "sh"},
+        "contributes": {"hooks": [{"event": "on_turn_complete"}]}
+    });
+    let write = |manifest: &serde_json::Value| {
+        let file = source.join("lumen-plugin.json");
+        assert!(std::fs::write(file, manifest.to_string()).is_ok());
+    };
+    write(&manifest);
+    let from = source.display().to_string();
+    // A plugin without that power is the command line's as before.
+    assert_eq!(run(&["plugin", "install", &from], &data), Ok(0));
+    for args in [
+        &["trust", "judge", "--yes"][..],
+        &["disable", "judge"],
+        &["enable", "judge"],
+    ] {
+        assert_eq!(run(&[&["plugin"], args].concat(), &data), Ok(0), "{args:?}");
+    }
+    manifest["contributes"]["hooks"] = serde_json::json!([{"event": "on_pre_tool_use"}]);
+    write(&manifest);
+    assert_eq!(run(&["plugin", "install", &from], &data), Ok(0));
+    assert_eq!(run(&["plugin", "trust", "judge", "--yes"], &data), Ok(0));
+    let read = |name: &str| std::fs::read(data.join(name)).ok();
+    let files = || {
+        let names = [consent::FILE, consent::BACKUP, "plugin-state.json"];
+        (names.map(read), read("plugins/judge/lumen-plugin.json"))
+    };
+    let before = files();
+    for args in [
+        &["disable", "judge"][..],
+        &["disable", "local:judge"],
+        &["untrust", "judge"],
+        &["untrust", "all"],
+        &["uninstall", "judge"],
+        &["trust", "judge", "--yes"],
+        &["install", &from],
+        &["update", "judge"],
+    ] {
+        let full: Vec<String> = ["plugin"]
+            .iter()
+            .chain(args)
+            .map(|a| (*a).to_owned())
+            .collect();
+        let refused = run_with_data_dir(&full, Some(&data)).expect_err("a person decides");
+        assert_eq!(refused.exit_code(), 3, "{args:?}: {refused}");
+        assert_eq!(files(), before, "{args:?}");
+    }
+    assert!(
+        discover(&root, &data)
+            .iter()
+            .all(|plugin| plugin.trusted && plugin.enabled)
+    );
+    // Turning it on takes nothing away.
+    assert_eq!(run(&["plugin", "enable", "judge"], &data), Ok(0));
+}

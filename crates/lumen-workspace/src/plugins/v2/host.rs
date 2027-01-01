@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -216,6 +217,8 @@ pub struct HostContext {
     pub plugin_id: String,
     pub manifest: Arc<ManifestV2>,
     pub plugin_dir: PathBuf,
+    /// The checked copy the process runs from, instead of `plugin_dir`.
+    pub(super) copy_dir: Mutex<Option<PathBuf>>,
     pub workspace: Option<PathBuf>,
     pub store: PluginStore,
     pub granted: Vec<Capability>,
@@ -225,6 +228,8 @@ pub struct HostContext {
     pub live: Arc<LiveUi>,
     pub(super) subscriptions: Mutex<BTreeSet<String>>,
     limiter: Mutex<Limiter>,
+    /// Host calls that were refused or failed.
+    failed: AtomicU64,
 }
 
 /// Everything a [`HostContext`] is built from.
@@ -258,6 +263,7 @@ impl HostContext {
             audit: Audit::new(&data_dir.join("plugins")),
             manifest,
             plugin_dir,
+            copy_dir: Mutex::default(),
             workspace,
             granted,
             bridge,
@@ -265,7 +271,16 @@ impl HostContext {
             live,
             subscriptions: Mutex::new(BTreeSet::new()),
             limiter: Mutex::new(Limiter::default()),
+            failed: AtomicU64::new(0),
         }
+    }
+
+    /// The plugin's folder as its process and the host methods see it.
+    pub(super) fn dir(&self) -> PathBuf {
+        let copy = self.copy_dir.lock();
+        copy.unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .unwrap_or_else(|| self.plugin_dir.clone())
     }
 
     pub(super) fn granted_cap(&self, kind: CapabilityKind) -> Option<&Capability> {
@@ -300,6 +315,23 @@ impl HostContext {
 
     /// Check scope and run one host API call.
     pub fn dispatch(&self, method: &str, params: &Value) -> HostResult {
+        let result = self.checked(method, params);
+        if result.is_err() {
+            self.note_failed();
+        }
+        result
+    }
+
+    /// Count a host call that failed, before the plugin hears of it.
+    pub(super) fn note_failed(&self) {
+        self.failed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub(super) fn failed_calls(&self) -> u64 {
+        self.failed.load(Ordering::SeqCst)
+    }
+
+    fn checked(&self, method: &str, params: &Value) -> HostResult {
         if method == "plugin.request" {
             return self.gated(method, None, (1, 10), params);
         }

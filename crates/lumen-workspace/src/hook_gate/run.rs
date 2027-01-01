@@ -15,6 +15,18 @@ use crate::hooks::{self, HookOutcome, Script};
 
 const RESULT_CHARS: usize = 8_000;
 
+/// What a pre-tool gate is told about `call`, which runs in `dir`.
+pub(super) fn pre_tool_payload(call: GateCall<'_>, dir: &Path) -> Value {
+    json!({
+        "event": PRE_TOOL_EVENT,
+        "tool": call.tool,
+        "arguments": call.arguments,
+        "cwd": dir,
+        "agent": call.agent,
+        "subagent": call.subagent,
+    })
+}
+
 impl HookGate {
     fn run(
         &self,
@@ -88,14 +100,7 @@ impl HookGate {
         if let Some(reason) = &self.broken {
             return Verdict::Deny(reason.clone());
         }
-        let payload = json!({
-            "event": PRE_TOOL_EVENT,
-            "tool": call.tool,
-            "arguments": call.arguments,
-            "cwd": dir,
-            "agent": call.agent,
-            "subagent": call.subagent,
-        });
+        let payload = pre_tool_payload(call, dir);
         let mut ask = None;
         for gate in self.matching(PRE_TOOL_EVENT, call.tool) {
             if let Some(script) = gate

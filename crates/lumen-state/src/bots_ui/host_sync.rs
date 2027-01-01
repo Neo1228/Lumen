@@ -6,15 +6,15 @@ use super::*;
 pub(super) const POLL: Duration = Duration::from_millis(700);
 
 #[cfg(not(any(test, feature = "test-support")))]
-pub(super) fn bot_secrets(data_dir: &std::path::Path, legacy: PathBuf) -> KeychainSecretStore {
-    KeychainSecretStore::new(data_dir.to_path_buf(), legacy)
+pub(super) fn bot_secrets(data_dir: &std::path::Path) -> KeychainSecretStore {
+    KeychainSecretStore::new(data_dir.to_path_buf())
 }
 
 /// Tests must never read or write the developer's real credential store.
 #[cfg(any(test, feature = "test-support"))]
-pub(super) fn bot_secrets(data_dir: &std::path::Path, legacy: PathBuf) -> KeychainSecretStore {
-    let store = Arc::new(lumen_common::secrets::SecretStore::file_only(data_dir));
-    KeychainSecretStore::with_store(data_dir.to_path_buf(), legacy, store)
+pub(super) fn bot_secrets(data_dir: &std::path::Path) -> KeychainSecretStore {
+    let store = lumen_common::secrets::SecretStore::file_only(data_dir);
+    KeychainSecretStore::with_store(data_dir.to_path_buf(), store)
 }
 
 /// Safe mode starts no connectors and no schedules.
@@ -26,8 +26,7 @@ impl BotsUi {
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let root = data_dir.join("bots");
         let store = BotStore::new(root.clone());
-        // Tokens live in the OS credential store; the older plaintext file moves in on first use.
-        let secrets = Arc::new(bot_secrets(data_dir, root.join("secrets.json")));
+        let secrets = Arc::new(bot_secrets(data_dir));
         let hub = Arc::new(Hub::default());
         let deps = HostDeps {
             store: store.clone(),

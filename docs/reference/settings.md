@@ -36,8 +36,6 @@ Settings search matches titles and keywords across all panes and shows up to 12 
 | `muted_workspaces` | array of strings | empty | Repository → Mute this workspace; `/notify mute\|unmute [path]` |
 | `vim_mode` | bool | false | Editor → Editor keybindings; `/vim` |
 | `format_on_save` | bool | false | Editor → Format on save; `/format-on-save` |
-| `split_terminal` | bool | false | Terminal split; `/split` |
-| `split_ratio` | number | 0.5 | Legacy root split ratio; the dock tree in `dock` stores each split seam's ratio independently |
 | `tabs`, `open_tabs`, `dock` | object, array, object | runtime layout | Tab and dock restoration |
 | `cwd` | string | process directory | General → Working directory; `/workspace`, `/cwd` |
 | `draft`, `cursor` | string, number | empty, 0 | Composer draft sidecar and caret |
@@ -150,7 +148,7 @@ A pause holds the next turn until you send again; a notice comes first at four f
 | `mcp.json` | `mcpServers`, `disabledMcpServers` | MCP servers; `/mcp` |
 | `workspace-trust.json` | `hooks:<canonical workspace>`, `mcp:<canonical workspace>` grants with file hashes | Repository trust rows; `/hooks`, `/mcp` |
 | `repo-trust.json` | canonical repository root → SHA-256 of `.lumen/repo.json` | Repository settings trust row; `lumen worktree trust` |
-| `plugin-state.json` | per-id `trusted`, `enabled`, `manifest_hash` | Plugins; `/plugins` |
+| `plugin-state.json` | per plugin (`source`, `repo`, `id`): `trusted`, `enabled`, `manifest_hash` | Plugins; `/plugins` |
 | `automations.json` | automation definitions | Automations; `/automate` |
 | `projects.json` | project list and active project | Projects; `/projects` |
 | `onboarding.json` | `seen` bool | Shown on first run; command palette **Show onboarding** |

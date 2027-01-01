@@ -18,7 +18,7 @@ mod create;
 mod list;
 mod settings;
 mod trust;
-pub(crate) use self::create::{run_setup_in, validate_worktree_name};
+pub(crate) use self::create::{run_setup_in, tell_plugins, validate_worktree_name};
 use self::create::{validate_timeout, worktree_create};
 pub(crate) use self::list::parse_worktree_porcelain;
 use self::list::{subcommand, worktree_list};
@@ -188,8 +188,7 @@ fn find_target(
 
 /// Which worktree `remove`/`sleep`/`archive` was asked for.
 enum Wanted {
-    /// `--name`: the app's sibling location, or the `.worktrees/<name>` and `.local/wt/<name>`
-    /// directories older versions of `worktree create` used.
+    /// `--name`: the app's sibling location.
     Name(String, PathBuf),
     /// `--path`: a canonical directory.
     Path(PathBuf),
@@ -205,9 +204,6 @@ impl Wanted {
                 let sibling = lumen_workspace::worktree::sibling_destination(repo, name)
                     .and_then(|path| lumen_core::paths::canonicalize(path).ok());
                 sibling.as_ref() == Some(&listed)
-                    || [".worktrees", ".local/wt"]
-                        .iter()
-                        .any(|legacy| listed == repo.join(legacy).join(name))
             }
         }
     }

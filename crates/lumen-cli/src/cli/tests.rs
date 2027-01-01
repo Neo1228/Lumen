@@ -693,3 +693,29 @@ fn policy_command_reports_the_injected_policy() {
     let _broken = scoped(AdminPolicy::parse(path, "{"));
     assert_eq!(run(&["policy"]), Ok(1));
 }
+
+/// A hook file that is gone keeps refusing calls, and the command its message names ends that.
+#[test]
+fn a_removed_hook_file_can_be_cleared_from_the_command_line() {
+    use lumen_workspace::hook_gate::HookGate;
+    let dir = TestDir::new("hooks-removed").canonical();
+    let (data, repo) = (dir.join("data"), dir.join("repo"));
+    std::fs::create_dir_all(repo.join(".lumen")).expect("repo");
+    lumen_common::testutil::init_repo(&repo);
+    let file = repo.join(".lumen/hooks.json");
+    std::fs::write(&file, r#"{"on_pre_tool_use":["exit 2"]}"#).expect("hooks");
+    let pending = lumen_workspace::hooks::pending_trust(&data, &repo).expect("pending");
+    lumen_workspace::hooks::trust(&data, &pending).expect("trust");
+    std::fs::remove_file(&file).expect("remove");
+    let gate = HookGate::load(&data, &repo);
+    let said = format!("{gate:?}");
+    let command = format!(
+        "lumen worktree trust --repo {} --hooks --untrust",
+        repo.display()
+    );
+    // The debug form escapes the separators of a Windows path.
+    assert!(said.contains(&command.replace('\\', "\\\\")), "{said}");
+    let args: Vec<String> = command.split(' ').skip(1).map(str::to_owned).collect();
+    assert_eq!(run_with_data_dir(&args, Some(&data)).expect("untrust"), 0);
+    assert!(!HookGate::load(&data, &repo).is_active());
+}

@@ -52,7 +52,7 @@ pub use crate::plugin_catalog::{
 pub use crate::plugin_host::{
     DetailCapability, DetailSetting, DetailSettingKind, DockPanel as PluginDockPanel, PluginDetail,
     PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView,
-    UreqNet as PluginNet,
+    UreqNet as PluginNet, install_plugin_net,
 };
 pub use crate::remote_hosts::ssh_dialog::{SshField, SshForm, SshFormError, parse_ssh_port};
 pub use crate::sidebar_plan::{
@@ -71,8 +71,8 @@ pub use lumen_agent_status::{
     AgentStatusStore, ConfigStyle, DotState, GATE_EVERYWHERE, GATED_AGENTS, GateProtocol,
     GateReply, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, InstallState,
     InstallStatus, InstallerSpec, MANAGED_AGENTS, ProgramStatusFacet, StatusOrigin, StatusPayload,
-    StatusTransition, SubagentRow, agent_hooks_dir, gate_protocol, install_all, remove_all,
-    status_all, user_home,
+    StatusTransition, SubagentRow, agent_among, agent_hooks_dir, gate_protocol, install_all,
+    remove_all, status_all, user_home,
 };
 pub use lumen_agents::cli_status::AgentCliStatus;
 pub use lumen_agents::maintain::CommandKind as AgentCommandKind;

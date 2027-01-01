@@ -1,8 +1,7 @@
-//! Serde wire format (with the legacy two-group migration) and repair of
-//! untrusted layouts.
+//! Serde wire format and repair of untrusted layouts.
 
 use super::split_dock::SplitDock;
-use super::tree::{DockLayout, clamp_ratio, dedupe_split_ids, prune_layout};
+use super::tree::{DockLayout, dedupe_split_ids, prune_layout};
 use super::{DEFAULT_RATIO, PRIMARY_GROUP, SplitAxis};
 use crate::tabs::{TabKind, TabModel};
 use serde::{Deserialize, Serialize};
@@ -23,13 +22,6 @@ struct SplitDockDe {
     groups: BTreeMap<u32, TabModel>,
     #[serde(default)]
     next_id: u32,
-    // Legacy two-group format.
-    #[serde(default)]
-    secondary: Option<TabModel>,
-    #[serde(default)]
-    axis: Option<SplitAxis>,
-    #[serde(default)]
-    ratio: Option<f32>,
 }
 
 impl Serialize for SplitDock {
@@ -51,20 +43,6 @@ impl<'de> Deserialize<'de> for SplitDock {
                 layout,
                 groups: wire.groups,
                 next_id: wire.next_id.max(1),
-            }
-        } else if let Some(secondary) = wire.secondary.filter(|group| !group.tabs.is_empty()) {
-            let mut groups = BTreeMap::new();
-            groups.insert(1, secondary);
-            Self {
-                layout: DockLayout::Split {
-                    id: 2,
-                    axis: wire.axis.unwrap_or_default(),
-                    ratio: clamp_ratio(wire.ratio.unwrap_or(DEFAULT_RATIO)),
-                    first: Box::new(DockLayout::Leaf { group: 0 }),
-                    second: Box::new(DockLayout::Leaf { group: 1 }),
-                },
-                groups,
-                next_id: 3,
             }
         } else {
             Self::default()

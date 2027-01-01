@@ -62,5 +62,5 @@ pub use runner::{
     AgentRunner, InstructionComposer, ProviderRunner, RunRequest, recording,
     set_instruction_composer,
 };
-pub use secrets::{FileSecretStore, MemorySecretStore, SecretStore};
+pub use secrets::{MemorySecretStore, SecretStore};
 pub use store::BotStore;

@@ -180,6 +180,13 @@ impl State {
         )?;
         let mut run = run;
         if run.status == RunStatus::Dispatching {
+            if let Some((path, branch)) =
+                lumen_workspace::automations::fresh_worktree_of(automation, &run.detail)
+            {
+                let root = lumen_workspace::hook_gate::main_checkout(&path)
+                    .unwrap_or_else(|| PathBuf::from(automation.workspace.trim()));
+                self.worktree_notice().created(&root, &path, &branch);
+            }
             let mut process = None;
             let (status, detail) = match self.dispatch_automation_run(automation, &run) {
                 Ok(launched) => {

@@ -195,6 +195,7 @@ pub(super) fn install_from_catalog(
         if !catalog.entries.iter().any(|entry| entry.id == *id) {
             continue;
         }
+        approval::before(data, &PluginKey::data(id), "install")?;
         let done = cat::install_entry(
             data,
             &lumen_state::PluginNet,

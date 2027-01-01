@@ -11,7 +11,7 @@ A *policy decision point* (PDP) evaluates policy and renders the decision; a *po
 | Decider | Decides | Asked from |
 | --- | --- | --- |
 | `AdminPolicy::check_tool` (`common/src/admin_policy/mod.rs`, matcher `command.rs`) | administrator deny of a tool or shell command | `Pipeline::forbidden`; `native/gate.rs` (`screening`); `native/approval.rs`; `native/agent_tools.rs`; `mcp/manager.rs`; `agentproto/acp.rs`; `lumen-orchestration/src/check.rs` |
-| `Pipeline::admit` (`lumen-workspace/src/tool_pipeline.rs`) | administrator deny, then gate hooks: allow, ask or deny | `native/agent_loop.rs` (every built-in provider); `agentproto/claude.rs`; `codex.rs`; `acp.rs`; `mcp/proxy.rs`; `native/gate.rs` (`screening`); `lumen-cli/src/cli/hook.rs` |
+| `Pipeline::admit` (`lumen-workspace/src/tool_pipeline.rs`) | administrator deny, then gate hooks: allow, ask or deny; then plugins (`hook_gate/plugins.rs`), which can only deny | `native/agent_loop.rs` (every built-in provider); `agentproto/claude.rs`; `codex.rs`; `acp.rs`; `mcp/proxy.rs`; `native/gate.rs` (`screening`); `lumen-cli/src/cli/hook.rs` |
 | `ProviderRegistry::check_policy` (`provider/src/registry/mod.rs`) | whether a turn may start: provider, mode, endpoint | every turn |
 | `AdminPolicy::check_agent_command` (`mod.rs`), `claude_flags` (`mod.rs`) | whether a configured agent CLI may run unattended, and the deny flags Claude Code enforces itself | `lumen-orchestration/src/agent.rs`, `check.rs`; `claude.rs`; `agentproto/claude.rs` |
 | `lumen_agents` `admin::allowed` (`lumen-agents/src/admin.rs`) | launch preset and arguments of a terminal agent | agent launch |
@@ -63,7 +63,7 @@ A read-only command such as `ls` gets a card from Codex as it does from the buil
 
 A general policy engine (Cedar, OPA) was not adopted: Lumen needs a third answer, "ask a person", and its rules are a few lists and a mode.
 
-Order: deny wins, and a gate hook's allow does not skip the approval step.
+Order: deny wins, and a gate hook's allow does not skip the approval step. A plugin has no allow at all: it refuses or passes.
 
 ## Tests
 

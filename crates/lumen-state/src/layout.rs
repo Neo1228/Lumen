@@ -8,7 +8,7 @@ use lumen_core::dock::{PRIMARY_GROUP, SplitAxis};
 
 use crate::State;
 use crate::drag::{Drag, TabDrag};
-use crate::persist::{default_inspector_width, default_sidebar_width, default_split_ratio};
+use crate::persist::{default_inspector_width, default_sidebar_width};
 use crate::status::StatusMessage;
 use crate::tabs::parse_dock_tab_key;
 use crate::types::{CenterTab, FocusArea, FocusedSeam, LayoutWidths, PickerKind};
@@ -566,7 +566,7 @@ impl State {
     pub(super) fn reset_layout(&mut self) {
         self.layout.sidebar_width = default_sidebar_width();
         self.layout.inspector_width = default_inspector_width();
-        self.layout.bench.set_root_ratio(default_split_ratio());
+        self.layout.bench.set_root_ratio(0.5);
         self.save();
     }
 }

@@ -187,6 +187,9 @@ impl State {
                 {
                     return;
                 }
+                if result.is_ok() {
+                    s.ext.plugin_host.told.clear();
+                }
                 // A read of the extensions that started earlier may hold the old state.
                 s.host.external.extensions_epoch = s.host.external.extensions_epoch.wrapping_add(1);
                 match result {
@@ -235,14 +238,16 @@ impl State {
         }
         let next = !plugin.trusted;
         let hash = self.plugin_manifest_hash(id);
-        let (work_id, shown) = (id.to_owned(), id.to_owned());
+        let (plugin, shown) = (plugin.clone(), id.to_owned());
         let verb = if next { "trusted" } else { "untrusted" };
         self.change_plugins(
             format!(
                 "Plugin {id}: {}",
                 if next { "trusting" } else { "untrusting" }
             ),
-            move |data_dir| lumen_workspace::plugins::set_trusted(data_dir, &work_id, next, &hash),
+            move |data_dir| {
+                lumen_workspace::plugins::set_trusted(data_dir, &plugin.key(), next, &hash)
+            },
             move |_| format!("Plugin {shown} {verb}"),
         );
     }
@@ -252,14 +257,14 @@ impl State {
             return;
         };
         let next = !plugin.enabled;
-        let (work_id, shown) = (id.to_owned(), id.to_owned());
+        let (plugin, shown) = (plugin.clone(), id.to_owned());
         let verb = if next { "enabled" } else { "disabled" };
         self.change_plugins(
             format!(
                 "Plugin {id}: {}",
                 if next { "enabling" } else { "disabling" }
             ),
-            move |data_dir| lumen_workspace::plugins::set_enabled(data_dir, &work_id, next),
+            move |data_dir| lumen_workspace::plugins::set_enabled(data_dir, &plugin.key(), next),
             move |_| format!("Plugin {shown} {verb}"),
         );
     }
@@ -331,7 +336,7 @@ impl State {
             _ => {}
         }
         let known = self.ext.plugins.iter().any(|plugin| plugin.id == id);
-        if matches!(sub.as_str(), "trust" | "enable" | "on") && !known {
+        if sub == "trust" && !known {
             self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.plugin_error_no_plugin_id_run_plugins_list",
                 &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
@@ -348,20 +353,24 @@ impl State {
             return self.request_plugin_consent(&id);
         }
         let hash = self.plugin_manifest_hash(&id);
-        let work_id = id.clone();
         let work_sub = sub.clone();
+        let (cwd, found, name) = (self.ws.cwd.clone(), self.ext.plugins.clone(), id.clone());
+        let named = move |dir: &Path| lumen_workspace::plugins::named(dir, &cwd, &found, &name);
         let change: PluginChange = match sub.as_str() {
             "trust" => Box::new(move |dir| {
-                lumen_workspace::plugins::set_trusted(dir, &work_id, true, &hash)
+                lumen_workspace::plugins::set_trusted(dir, &named(dir)?, true, &hash)
             }),
-            "untrust" => {
-                Box::new(move |dir| lumen_workspace::plugins::set_trusted(dir, &work_id, false, ""))
-            }
+            "untrust" if id == "all" => Box::new(lumen_workspace::plugins::v2::consent::revoke_all),
+            "untrust" => Box::new(move |dir| {
+                let key = named(dir)?;
+                lumen_workspace::plugins::set_trusted(dir, &key, false, "")?;
+                lumen_workspace::plugins::v2::consent::revoke(dir, &key)
+            }),
             "enable" | "on" => {
-                Box::new(move |dir| lumen_workspace::plugins::set_enabled(dir, &work_id, true))
+                Box::new(move |dir| lumen_workspace::plugins::set_enabled(dir, &named(dir)?, true))
             }
             "disable" | "off" => {
-                Box::new(move |dir| lumen_workspace::plugins::set_enabled(dir, &work_id, false))
+                Box::new(move |dir| lumen_workspace::plugins::set_enabled(dir, &named(dir)?, false))
             }
             "reload" => Box::new(|_| Ok(())),
             other => {

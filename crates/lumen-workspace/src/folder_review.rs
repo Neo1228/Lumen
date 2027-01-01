@@ -10,7 +10,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use lumen_core::paths::{LEGACY_LUMEN_DIR, LUMEN_DIR};
+use lumen_core::paths::LUMEN_DIR;
 use sha2::{Digest, Sha256};
 
 const STORE_FILE: &str = "folder-review.json";
@@ -458,10 +458,8 @@ fn scan(root: &Path) -> Vec<Entry> {
         root,
         entries: Vec::new(),
     };
-    for dir in [LUMEN_DIR, LEGACY_LUMEN_DIR] {
-        scan.file(Source::Hooks, &format!("{dir}/hooks.json"));
-        scan.file(Source::Mcp, &format!("{dir}/mcp.json"));
-    }
+    scan.file(Source::Hooks, &format!("{LUMEN_DIR}/hooks.json"));
+    scan.file(Source::Mcp, &format!("{LUMEN_DIR}/mcp.json"));
     scan.file(Source::Mcp, "mcp.json");
     scan.file(Source::RepoSettings, &format!("{LUMEN_DIR}/repo.json"));
     scan.plugins();
