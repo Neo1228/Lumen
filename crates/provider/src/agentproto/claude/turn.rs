@@ -28,7 +28,7 @@ pub(crate) fn send_claude_stream(
         None => None,
     };
     loop {
-        let mut cmd = lumen_common::proc::command(executable);
+        let mut cmd = lumen_common::proc::agent_command(executable);
         cmd.args(command_args(request, resume.as_deref()))
             .current_dir(&request.cwd);
         request.keep_limits_reported(&mut cmd);

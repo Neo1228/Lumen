@@ -351,7 +351,7 @@ pub(crate) fn send_codex(
         return fail(emit, unapprovable("Codex"));
     }
     let prompt = build_prompt(&request.system, &request.messages, PROMPT_HISTORY);
-    let mut cmd = lumen_common::proc::command(executable);
+    let mut cmd = lumen_common::proc::agent_command(executable);
     cmd.args(command_args(request));
     let child = match StreamingChild::spawn(cmd, Some(&prompt)) {
         Ok(child) => child,

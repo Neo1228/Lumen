@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use lumen_common::proc::{GroupState, group_state, login_env, turn_env};
-use lumen_common::testutil::{TestDir, is_pid_alive, sh_wait_until, wait_for};
+use lumen_common::testutil::{TestDir, is_pid_alive, rerun_with_env, sh_wait_until, wait_for};
 use lumen_orchestration::agent::AgentOutput;
 use lumen_orchestration::model::{
     AcceptanceSpec, AgentConfig, AgentKind, Criterion, Dispatch, DispatchStatus, GateSpec,
@@ -147,6 +147,11 @@ impl Fixture {
     /// without a used attempt.
     fn resume(&self) {
         quit::reopen(&self.data);
+        // A thread that waited for an agent lets go of the run just after it reports; in the
+        // app the process is gone by then.
+        wait_for("the run to be let go", || {
+            !self.store().driver_held(&self.run)
+        });
         let waits = self.store().person_waits();
         assert_eq!(waits.len(), 1, "{waits:?}");
         assert_eq!(waits[0].resume, ["a"], "{waits:?}");
@@ -411,6 +416,117 @@ fn a_gate_that_died_before_the_quit_could_ask_it_is_not_judged() {
     assert_eq!(work, "done\n", "finished work is not repeated");
 }
 
+/// A service manager stops everything at once, and what traps the signal may still exit 0.
+#[test]
+fn a_worker_that_left_cleanly_without_a_status_during_a_quit_is_not_done() {
+    let worker = format!(
+        "trap 'exit 0' TERM\necho $$ >> pids\n{}",
+        sh_wait_until("[ -f release ]")
+    );
+    let fixture = Fixture::new("quit-trap", &worker, vec![spec("a", Vec::new())]);
+    let mut orch = fixture.engine();
+    orch.tick(&fixture.run).expect("tick");
+    wait_for("the agent", || fixture.pids().len() == 1);
+    stopped_from_outside(&fixture.pids());
+    wait_until_gone(&fixture.pids());
+
+    quit::begin(&fixture.data).wait();
+    orch.tick(&fixture.run).expect("tick");
+    let task = fixture.load().tasks[0].clone();
+    assert_eq!(task.state, TaskState::Running, "{:?}", task.error);
+    assert_eq!(task.dispatches[0].status, DispatchStatus::Running);
+    drop(orch);
+    fixture.resume();
+}
+
+#[test]
+fn a_gate_command_that_left_cleanly_during_a_quit_runs_again() {
+    let gate = GateSpec::Tests {
+        command: [
+            "sh",
+            "-c",
+            "trap 'exit 0' TERM; [ -f release ] && { echo again >> again; exit 0; }; \
+             echo $$ >> pids; while :; do sleep 0.05; done",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    };
+    let fixture = Fixture::new("quit-gate-trap", "exit 0", vec![spec("a", vec![gate])]);
+    let mut orch = fixture.engine();
+    wait_for("the gate", || {
+        orch.tick(&fixture.run).expect("tick");
+        fixture.pids().len() == 1
+    });
+    stopped_from_outside(&fixture.pids());
+    wait_until_gone(&fixture.pids());
+
+    quit::begin(&fixture.data).wait();
+    orch.tick(&fixture.run).expect("tick");
+    let task = fixture.load().tasks[0].clone();
+    assert_eq!(task.state, TaskState::Verifying, "{:?}", task.gate_output);
+    drop(orch);
+
+    quit::reopen(&fixture.data);
+    fixture.engine().recover(&fixture.run).expect("recover");
+    fixture.release();
+    let run = fixture
+        .engine()
+        .drive(&fixture.run, 120, 20, false)
+        .expect("drive");
+    assert_eq!(run.tasks[0].state, TaskState::Passed);
+    assert!(fixture.work.join("again").exists(), "the gate ran again");
+}
+
+/// The added tests are tried on the old code too. A run of them that a quit cut off says
+/// nothing about whether they fail there.
+#[test]
+fn a_baseline_run_cut_off_by_a_quit_does_not_judge_the_task() {
+    let seen = TestDir::new("quit-baseline-seen");
+    let pids = seen.join("pids");
+    let release = seen.join("release");
+    let gate = GateSpec::Tests {
+        command: vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            format!(
+                "grep -q changed a.txt && exit 0; [ -f '{}' ] && exit 1; echo $$ >> '{}'; \
+                 exec sleep 600",
+                release.display(),
+                pids.display()
+            ),
+        ],
+    };
+    let worker = "mkdir -p tests; echo 'fn t() {}' > tests/new.rs; echo changed >> a.txt";
+    let fixture = Fixture::start(
+        "quit-baseline",
+        settings(worker),
+        vec![spec("a", vec![gate])],
+        true,
+    );
+    let mut orch = fixture.engine();
+    wait_for("the run on the old code", || {
+        orch.tick(&fixture.run).expect("tick");
+        pids_in(&pids).len() == 1
+    });
+    stopped_from_outside(&pids_in(&pids));
+    wait_until_gone(&pids_in(&pids));
+
+    quit::begin(&fixture.data).wait();
+    orch.tick(&fixture.run).expect("tick");
+    let task = fixture.load().tasks[0].clone();
+    assert_eq!(task.state, TaskState::Verifying, "{:?}", task.gate_output);
+    drop(orch);
+
+    quit::reopen(&fixture.data);
+    fixture.engine().recover(&fixture.run).expect("recover");
+    std::fs::write(&release, "").expect("release");
+    let run = fixture
+        .engine()
+        .drive(&fixture.run, 120, 20, false)
+        .expect("drive");
+    assert_eq!(run.tasks[0].state, TaskState::Passed);
+}
+
 #[test]
 fn a_run_that_also_waits_for_a_person_still_says_what_the_quit_cut_off() {
     let judged = spec(
@@ -572,26 +688,39 @@ fn a_quit_ends_a_reviewer_and_a_resume_asks_again_without_new_work() {
     }
 }
 
-#[test]
-fn an_agent_that_ignores_the_request_is_killed_after_the_grace() {
-    let worker = format!(
-        "trap '' TERM\nsleep 600 & echo \"$$ $!\" >> pids\n{}",
-        sh_wait_until("[ -f release ]")
-    );
-    let fixture = Fixture::new("quit-deaf", &worker, vec![spec("a", Vec::new())]);
-    let mut orch = fixture.engine();
-    orch.tick(&fixture.run).expect("tick");
-    wait_for("the agent", || fixture.pids().len() == 2);
+mod alone {
+    use super::*;
 
-    let before = Instant::now();
-    let late = quit::begin(&fixture.data).late();
-    assert!(before.elapsed() >= QUIT_GRACE, "asked before it is killed");
-    // The thread that waits for the agent kills it when the grace is over. Had it gone on
-    // waiting for the agent to leave, the quit would have had to do it, a second later.
-    assert_eq!(late, 0, "nothing ended the agent in time");
-    // Past the documented bound: a loaded machine is slow, a missing kill takes minutes.
-    assert!(before.elapsed() < QUIT_LIMIT * 4, "{:?}", before.elapsed());
-    wait_until_gone(&fixture.pids());
+    #[test]
+    fn an_agent_that_ignores_the_request_is_killed_after_the_grace() {
+        // A process of its own: a quit or a reopen of another test moves the time every child
+        // of the process has to leave by.
+        if rerun_with_env(
+            module_path!(),
+            "an_agent_that_ignores_the_request_is_killed_after_the_grace",
+            &[],
+        ) {
+            return;
+        }
+        let worker = format!(
+            "trap '' TERM\nsleep 600 & echo \"$$ $!\" >> pids\n{}",
+            sh_wait_until("[ -f release ]")
+        );
+        let fixture = Fixture::new("quit-deaf", &worker, vec![spec("a", Vec::new())]);
+        let mut orch = fixture.engine();
+        orch.tick(&fixture.run).expect("tick");
+        wait_for("the agent", || fixture.pids().len() == 2);
+
+        let before = Instant::now();
+        let late = quit::begin(&fixture.data).late();
+        assert!(before.elapsed() >= QUIT_GRACE, "asked before it is killed");
+        // The thread that waits for the agent kills it when the grace is over. Had it gone on
+        // waiting for the agent to leave, the quit would have had to do it, a second later.
+        assert_eq!(late, 0, "nothing ended the agent in time");
+        // Past the documented bound: a loaded machine is slow, a missing kill takes minutes.
+        assert!(before.elapsed() < QUIT_LIMIT * 4, "{:?}", before.elapsed());
+        wait_until_gone(&fixture.pids());
+    }
 }
 
 #[test]
