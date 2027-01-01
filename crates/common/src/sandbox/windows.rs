@@ -31,6 +31,9 @@ pub(super) fn probe() -> Support {
     }
 }
 
+/// Where `--config-env` has the helper read the request. The command does not get it.
+const REQUEST: &str = "MXC_CONFIG_BASE64";
+
 /// Variables of the system without which programs, or the helper, do not start.
 const SYSTEM: [&str; 9] = [
     "SystemRoot",
@@ -77,9 +80,10 @@ pub(super) fn complete(mut request: serde_json::Value, command: &mut Command) {
             command.env(name, value);
         }
     }
-    command
-        .arg("--config-base64")
-        .arg(crate::base64::encode(request.to_string().as_bytes()));
+    // Not on the command line, which other programs and the system's logs see: it may hold a
+    // secret the user typed for the command.
+    let request = crate::base64::encode(request.to_string().as_bytes());
+    command.arg("--config-env").env(REQUEST, request);
 }
 
 /// The request for `program args` under `policy`. `closed` are the paths that are there and
@@ -530,9 +534,12 @@ mod tests {
             .env("path", "y")
             .env_remove("TEMP2");
         complete(asked, &mut command);
-        let args: Vec<_> = command.get_args().map(OsStr::to_os_string).collect();
-        assert_eq!(args[0], "--config-base64");
-        let sent = crate::base64::decode(args[1].to_str().expect("text")).expect("base64");
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["--config-env"]);
+        let given: BTreeMap<_, _> = command.get_envs().collect();
+        assert!(!given.contains_key(OsStr::new("HOME")), "{given:?}");
+        let sent = given[OsStr::new(REQUEST)].and_then(OsStr::to_str);
+        let sent = crate::base64::decode(sent.expect("text")).expect("base64");
         let sent: serde_json::Value = serde_json::from_slice(&sent).expect("request");
         let env = sent["process"]["env"].to_string();
         assert!(env.contains("\"HOME=x\"") && env.contains("=y\""), "{env}");
