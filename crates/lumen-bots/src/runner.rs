@@ -286,6 +286,16 @@ pub fn load_system(store: &BotStore, bot: &Bot, channel: &str) -> String {
     system_prompt(bot, &soul, &memory, channel)
 }
 
+/// Tell the plugins about the worktree `path` of `repo`. The bot does not wait for them, and what
+/// they report goes to their own log.
+fn tell_plugins(store: &BotStore, repo: PathBuf, path: PathBuf, branch: String) {
+    use lumen_workspace::plugins::v2::standalone;
+    let Some(data) = store.root().parent().map(Path::to_path_buf) else {
+        return;
+    };
+    std::thread::spawn(move || standalone::worktree_created(&data, &repo, &path, &branch));
+}
+
 /// The folder a bot's agent runs in. A worktree scope creates its worktree on first use.
 ///
 /// # Errors
@@ -318,7 +328,10 @@ pub fn resolve_cwd(store: &BotStore, bot: &Bot) -> Result<PathBuf, String> {
             if dest.is_dir() {
                 return Ok(dest);
             }
-            lumen_workspace::worktree_scan::create(&root, &spec).map_err(|err| err.to_string())
+            let made = lumen_workspace::worktree_scan::create(&root, &spec)
+                .map_err(|err| err.to_string())?;
+            tell_plugins(store, root, made.clone(), spec.branch);
+            Ok(made)
         }
     }
 }
@@ -441,6 +454,45 @@ mod tests {
                 && text.contains("- likes tabs")
                 && text.contains("Telegram")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_worktree_of_a_bot_is_told_to_the_plugins() {
+        use lumen_common::testutil::{git, init_repo};
+        let dir = TestDir::new("runner-notice").canonical();
+        let (data, repo, told) = (dir.join("data"), dir.join("repo"), dir.join("told"));
+        let plugin = data.join("plugins/told");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join("a.txt"), "a").unwrap();
+        init_repo(&repo);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        let command = format!("cat > '{0}.new' && mv '{0}.new' '{0}'", told.display());
+        let manifest = serde_json::json!({"name": "Told", "version": "1",
+            "permissions": ["hooks"], "hooks": {"on_worktree_created": [command]}});
+        std::fs::write(plugin.join("lumen-plugin.json"), manifest.to_string()).unwrap();
+        let found = lumen_workspace::plugins::discover(&repo, &data);
+        let hash = &found[0].manifest_hash;
+        lumen_workspace::plugins::set_trusted(&data, &found[0].key(), true, hash).unwrap();
+        let bot = Bot {
+            folder: "ada".into(),
+            scope: BotScope::Worktree {
+                repo: repo.to_string_lossy().into_owned(),
+                base: String::new(),
+            },
+            ..Bot::default()
+        };
+        let made = resolve_cwd(&BotStore::new(data.join("bots")), &bot).unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !told.is_file() && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let text = std::fs::read_to_string(&told).unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(payload["branch"], "bot/ada");
+        assert_eq!(payload["workspace"], *made.to_string_lossy());
     }
 
     #[test]

@@ -29,7 +29,7 @@ pub use model::{
     SubagentRow,
 };
 pub use normalize::normalize_hook;
-pub use presence::{ForegroundProcess, agent_from_argv, foreground_process};
+pub use presence::{ForegroundProcess, agent_among, agent_from_argv, foreground_process};
 pub use screen::screen_awaits_answer;
 pub use scripts::{
     AGENT_HOOKS_DIR, ENDPOINT_FILE, GATE_EVERYWHERE, HookIngress, SCRIPTS_DIR, SPOOL_DIR,

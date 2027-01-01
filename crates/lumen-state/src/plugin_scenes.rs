@@ -36,6 +36,8 @@ fn scene_plugin(manifest: &Value, consented: bool, installed: bool) -> Plugin {
         manifest: Arc::new(manifest),
         dir: PathBuf::from("/plugins").join(&id),
         format: Format::Json,
+        programs: String::new(),
+        sandbox: None,
         consent,
         provenance,
     };

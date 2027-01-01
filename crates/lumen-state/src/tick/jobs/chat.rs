@@ -68,7 +68,7 @@ pub(super) const TURN_EVENTS: JobSlot = slot(
 pub(super) const HOOK_FAILURES: JobSlot = slot(
     "hook_failures",
     &["ApprovalState.hook_rx"],
-    &["poll_hook_failures"],
+    &["poll_hook_failures", "poll_gate_notices"],
     Some(hooks_pending),
     State::poll_hook_failures,
     false,

@@ -28,18 +28,11 @@ pub(crate) fn slash_command(messages: &[ChatMessage]) -> Option<&str> {
         .then_some(text)
 }
 
-/// How a compaction summary starts (`lumen_core::session::COMPACT_MARKER`, and the marker of
-/// earlier builds).
-const SUMMARY_MARKERS: [&str; 2] = [
-    "[Compacted earlier session context]",
-    "[Compacted earlier conversation]",
-];
+/// How a compaction summary starts (`lumen_core::session::COMPACT_MARKER`).
+const SUMMARY_MARKER: &str = "[Compacted earlier session context]";
 
 fn is_summary(msg: &ChatMessage) -> bool {
-    msg.role == Role::System
-        && SUMMARY_MARKERS
-            .iter()
-            .any(|marker| msg.content.starts_with(marker))
+    msg.role == Role::System && msg.content.starts_with(SUMMARY_MARKER)
 }
 
 /// The prompt of a fresh agent session: instructions, every compaction summary, and the newest
@@ -103,7 +96,7 @@ mod tests {
     #[test]
     fn a_fresh_prompt_keeps_the_compaction_summary_past_the_history_window() {
         let marker = lumen_core::session::COMPACT_MARKER;
-        assert!(SUMMARY_MARKERS.contains(&marker));
+        assert!(SUMMARY_MARKER == marker);
         let mut messages = vec![message(Role::System, format!("{marker}\nwe chose sqlite"))];
         for n in 0..30 {
             messages.push(message(Role::User, format!("question {n}")));

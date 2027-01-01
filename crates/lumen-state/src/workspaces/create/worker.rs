@@ -1,6 +1,7 @@
 //! The worker thread that creates worktrees.
 
 use super::*;
+use crate::inbox::WorktreeNotice;
 use lumen_workspace::WorkspaceError;
 
 /// The status line naming a new worktree and its branch.
@@ -249,6 +250,7 @@ pub(crate) fn task_result(data_dir: &Path, report: task_group::Report) -> Result
 pub(crate) fn resume_task(
     data_dir: &Path,
     name: &str,
+    notice: &WorktreeNotice,
 ) -> Result<(TaskGroup, Vec<(String, String)>), String> {
     let cancel = Arc::new(AtomicBool::new(false));
     let progress = Mutex::new(String::new());
@@ -260,9 +262,12 @@ pub(crate) fn resume_task(
         &cancel,
         &mut |member, spec| {
             create_worker(&member.repo, spec, true, data_dir, &progress, &log, &cancel).map(
-                |created| Made {
-                    path: created.path,
-                    warnings: created.warnings,
+                |created| {
+                    notice.created(&member.repo, &created.path, &spec.branch);
+                    Made {
+                        path: created.path,
+                        warnings: created.warnings,
+                    }
                 },
             )
         },

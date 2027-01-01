@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 
+use lumen_workspace::plugins::v2::standalone;
 use lumen_workspace::worktree_scan;
 
 use super::Orchestrator;
@@ -107,7 +108,7 @@ impl Orchestrator {
                 let _lock = lock;
                 let (run_id, task_id) = (run.meta.id.clone(), task.id.clone());
                 let watched = store.clone();
-                let _adding = one_at_a_time.lock().unwrap_or_else(PoisonError::into_inner);
+                let adding = one_at_a_time.lock().unwrap_or_else(PoisonError::into_inner);
                 // Quitting while it waited for its turn: nothing was made, nothing is said.
                 if ticket.stops() {
                     return;
@@ -117,15 +118,31 @@ impl Orchestrator {
                     move || asked.stops() || watched.cancel_requested(&run_id, &task_id),
                     || new_worktree(Path::new(&repo), &run, &task),
                 );
+                drop(adding);
                 // Cut off by the quit: what git had made is taken back, and that is no failure
                 // of the task.
                 if made.is_err() && ticket.ended() {
                     return;
                 }
                 let problem = match made {
-                    Ok(start) => record(&store, &run.meta.id, &task.id, &start)
-                        .err()
-                        .map(|error| StartProblem::Other(error.to_string())),
+                    Ok(start) => {
+                        let recorded = record(&store, &run.meta.id, &task.id, &start);
+                        // Nothing is left that a quit has to wait for or end.
+                        let quits = ticket.stops();
+                        drop(ticket);
+                        if !quits {
+                            // The task starts once they know; what they report is in their log.
+                            let _ = standalone::worktree_created(
+                                store.data_dir(),
+                                Path::new(&repo),
+                                &start.dir,
+                                &start.branch,
+                            );
+                        }
+                        recorded
+                            .err()
+                            .map(|error| StartProblem::Other(error.to_string()))
+                    }
                     Err(problem) => Some(problem),
                 };
                 if let Some(problem) = problem {

@@ -75,7 +75,6 @@ pub struct Prefs {
     /// Active custom theme file id; empty uses the built-in dark/light theme.
     pub theme_id: String,
     /// Where the File, Edit, View, Go, Window and Help menus live (system bar, window or none).
-    /// Files written before this setting stored `menu_bar: false` to hide the bar.
     pub menu_bar_mode: MenuBarMode,
     /// Blur the desktop behind the window chrome (macOS); chat, editor and terminal stay opaque.
     pub window_translucency: bool,

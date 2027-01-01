@@ -241,6 +241,9 @@ fn gate_within(
         root: &workspace,
     };
     let verdict = pipeline.admit(&call);
+    for unanswered in lumen_workspace::hook_gate::take_unanswered() {
+        eprintln!("lumen: {unanswered}");
+    }
     if late.load(Ordering::SeqCst) {
         return reply(
             agent,

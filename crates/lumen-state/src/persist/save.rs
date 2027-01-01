@@ -373,8 +373,6 @@ impl State {
             inspector_wide: self.layout.inspector_wide,
             inspector_tab: Cow::Borrowed(self.scm.tab.key()),
             ui_zoom: self.app.keys.zoom,
-            split_terminal: self.dock().is_split(),
-            split_ratio: self.dock().root_ratio(),
             dock: Cow::Borrowed(self.dock()),
             split_diff: self.split_diff_record(),
             split_editor: self.split_editor_record(),

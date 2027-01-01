@@ -73,19 +73,6 @@ impl MenuBarMode {
     }
 }
 
-/// Preference files written before the three-way setting stored `"menu_bar": false` to hide the
-/// bar. Keep that choice when the file has no `menu_bar_mode` yet.
-pub(super) fn apply_legacy_menu_bar(text: &str, prefs: &mut Prefs) {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
-        return;
-    };
-    if value.get("menu_bar_mode").is_none()
-        && value.get("menu_bar") == Some(&serde_json::Value::Bool(false))
-    {
-        prefs.menu_bar_mode = MenuBarMode::Hidden;
-    }
-}
-
 impl State {
     /// The chosen menu bar placement.
     #[must_use]
@@ -172,28 +159,5 @@ impl State {
     #[must_use]
     pub fn window_glass_active(&self) -> bool {
         self.frame.menu.app_menu.glass_active
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_legacy_hidden_bar_stays_hidden_and_a_new_choice_wins() {
-        let mut prefs = Prefs::default();
-        apply_legacy_menu_bar(r#"{"menu_bar": false}"#, &mut prefs);
-        assert_eq!(prefs.menu_bar_mode, MenuBarMode::Hidden);
-
-        let mut prefs = Prefs::default();
-        apply_legacy_menu_bar(r#"{"menu_bar": true}"#, &mut prefs);
-        assert_eq!(prefs.menu_bar_mode, MenuBarMode::default());
-
-        let mut prefs = Prefs::default();
-        apply_legacy_menu_bar(
-            r#"{"menu_bar": false, "menu_bar_mode": "in-window"}"#,
-            &mut prefs,
-        );
-        assert_eq!(prefs.menu_bar_mode, MenuBarMode::default());
     }
 }

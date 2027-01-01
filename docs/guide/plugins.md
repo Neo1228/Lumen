@@ -24,13 +24,45 @@ A `command` plugin talks to Lumen over stdio and reaches the network, other prog
 | System | Mechanism | What is enforced |
 | --- | --- | --- |
 | macOS | `sandbox-exec` with a generated `deny default` profile | No sockets at all. Files: system folders, the plugin folder and the granted `fs:read` / `fs:write` roots are readable; only the plugin's data folder and granted `fs:write` roots are writable. Execution only of the plugin program and system programs. |
-| Linux with `bwrap` (bubblewrap) | Mount namespace, no network, own PID/IPC/UTS namespaces | The same file rules through read-only and read-write binds; `/tmp` is private. |
+| Linux with `bwrap` (bubblewrap) in `/usr/bin`, `/bin`, `/usr/local/bin` or the NixOS system profile | Mount namespace, no network, own PID/IPC/UTS namespaces | The same file rules through read-only and read-write binds; `/tmp` is private. |
 | Linux without `bwrap`, with `unshare` | `unshare --user --net` | No network only. Files are not limited; the consent dialog says "partly sandboxed". |
 | Windows and other systems | none | The program runs with your permissions. The consent dialog says "not sandboxed on this system". Job objects and restricted tokens would need `unsafe` or a helper executable and are not part of this build. |
 
-Network hosts are not filtered inside the sandbox: the child gets no socket, and `net.fetch` (https, granted hosts, private addresses refused) is the only way out. `process.run` likewise runs from Lumen, not from the sandbox. The consent dialog names the real mechanism for your system; if the mechanism exists but cannot start the plugin, the start fails instead of running unconfined. A plugin whose interpreter lives outside the system folders (such as a version manager under your home folder) must be started through a program the sandbox can read; its own folder is always readable and executable.
+Network hosts are not filtered inside the sandbox: the child gets no socket, and `net.fetch` (https, granted hosts, private addresses refused) is the only way out. `process.run` likewise runs from Lumen, not from the sandbox. The consent dialog names the real mechanism for your system; if the mechanism exists but cannot start the plugin, the start fails instead of running unconfined. When the system later offers less than it did when you allowed a plugin, the status line and the inbox say so; consents from before this was kept cannot tell. A plugin whose interpreter lives outside the system folders (such as a version manager under your home folder) must be started through a program the sandbox can read; its own folder is always readable and executable. So when the first `python3` on `PATH` is the shim of a version manager, start the system's from a file of the plugin: `#!/bin/sh` and `exec /usr/bin/python3 plugin.py`.
 
 Terminal profiles and agent entries are different: when you pick one, Lumen starts that program as you, in a normal terminal. The consent dialog warns about them.
+
+### Hooks
+
+A `command` plugin names the events it wants under `contributes.hooks`:
+
+```json
+{ "hooks": [{ "event": "on_pre_tool_use", "onError": "deny" }, { "event": "on_turn_complete" }] }
+```
+
+`on_turn_complete`, `on_agent_complete`, `on_git_output`, `on_worktree_checkpoint` and `on_worktree_created` are notices: the plugin gets a `hook` notification with `{event, payload}` after the fact and answers nothing.
+
+`on_pre_tool_use` lets the plugin stop tool calls. Before an agent's call runs, the plugin gets a `hook` request with the same `payload` as a [gate hook](extensions.md#gate-hooks) (`tool`, `arguments`, `cwd`, `agent`, `subagent`) and answers one of:
+
+```json
+{ "decision": "pass" }
+{ "decision": "refuse", "reason": "No deploys on Friday" }
+```
+
+- It is asked last, after the administrator policy and the gates in `.lumen/hooks.json`, and only when those did not refuse. `pass` allows nothing by itself: approval, sandbox and every other rule still apply. A plugin cannot change a call.
+- The agent and you see a refusal where a gate hook's refusal shows, with the plugin and its reason. The [same agents](extensions.md#which-agents-the-gates-reach) are reached.
+- A plugin that is not there to answer refuses the call, whatever the reason and whatever `onError` says: its files or its consent changed, are gone, cannot be read or are too large, its program is missing, its process ended with any exit code, a question is not answered in 30 seconds, a call or an answer is larger than 1 MiB, a message is not valid JSON. When it did not get as far as `initialize`, the refusal names the program, the last line it wrote to stderr and its log. With `"pass"` the status line tells you, and the inbox names the plugin and the reason once per cause.
+- `onError` decides about one failure only: the plugin, unchanged, answers in time with something else, an error included. When a host call of the plugin failed during that question, for a limit or any other reason, the call is refused all the same. `"deny"` refuses the call then, too. `"pass"`, the default, lets it go on with a notice. The notices have nothing to refuse, so a manifest with `"deny"` on one of them is not accepted, nor is any other value.
+- For authors: an agent chooses the arguments your plugin reads, so a call can be made to trip it. Catch every error, those of host calls too, and answer `refuse`. Use `"deny"` for anything you want enforced; `"pass"` is for advice that may be missed. Keep reasons short, and do not repeat the whole call in them. Cut text between whole characters: half of an emoji is not valid JSON.
+- The limit: a plugin holds against what an agent does through its tool calls. A program that runs as you and is not confined can change Lumen's own files and processes, and so get around it. That is an agent in a terminal, any command while the [command sandbox](agent-chat.md#command-sandbox) is off, and every command on Windows, which has no such sandbox.
+- Every such refusal ends with the two ways to take the plugin's say away: `/plugins untrust <id>` in Lumen, and `lumen plugin untrust '<id>'` at a terminal.
+- The 30 seconds count once per call, the start of the plugin included, however many files the call touches. A plugin that lets them pass on a single question is not asked again until the next turn, and the calls stay refused. When it answers but the call has too many files for the time, that call is refused with the advice to split it, and the plugin goes on judging.
+- The consent dialog lists **Stop tool calls** and says that the plugin sees every call with its arguments. A plugin you allowed before it declared the hook asks again.
+- Once allowed, a plugin that changed, was deleted or cannot be read refuses every call it would judge. Allow it again, turn it off, or end its say with `/plugins untrust <id>`. A plugin of yours and one of a repository may share an id; each has its own consent and its own on and off. A message then names the one it means as `local:<id>`, `dev:<id>` or `repo:<path>:<id>`, which the same commands take. Safe mode turns plugins off, this ability included.
+- Agents cannot take the say away. The plugin's files, `plugins/dev-paths.json` and the consent record are [protected files](extensions.md#protected-files). `lumen plugin disable`, `untrust`, `uninstall`, `trust`, `install` and `update` ask a person before they touch a plugin that judges calls: do it in the app, or at a terminal while no Lumen window is open (`lumen serve` has none). From an agent or without a terminal they are refused.
+- The consent record has two copies. When neither can be read, every tool call is refused until `/plugins untrust all` clears it; then every plugin asks again.
+- Before every start Lumen checks the plugin's files and runs it from a private copy of exactly what it checked, in `plugin-copies` of the data folder. The command sandbox closes that folder to every command. With the sandbox off a command could write there, so the copy is checked again around every question. Its folders are read-only, and Python is told to write no cache: a plugin keeps files of its own in the folder that `LUMEN_PLUGIN_DATA` names, because a new file in the copy counts as a change. The data folder must allow programs to run. Lumen makes the folder `LUMEN_PLUGIN_DATA` names before the start, for you alone; without it the plugin does not start. Links that leave the plugin's folder, pipes and other special files keep it from starting.
+- The plugin that judges is a process of its own, in the same sandbox and with the same permissions, from the first call of a turn to its end. Host methods that need the app (panels, terminals, notifications) fail there; storage, files and `net.fetch` work. A plugin of a repository judges the work in every folder of the turn that is that repository or a linked worktree of it. Check commands of an orchestration are judged like the calls of an agent.
 
 ## Install, update, remove
 

@@ -371,5 +371,8 @@ pub(super) fn create_worktree(
     let path =
         lumen_workspace::worktree_scan::create(&root, &spec).map_err(|err| err.to_string())?;
     let path = canonical(&path);
+    let (data, dest, on) = (data_dir.to_path_buf(), path.clone(), branch.to_owned());
+    // The phone or desktop at the other end does not wait for the plugins of this host.
+    std::thread::spawn(move || crate::cli::tell_plugins(&data, &root, &dest, &on));
     Ok(json!({"path": path.display().to_string(), "branch": branch}))
 }

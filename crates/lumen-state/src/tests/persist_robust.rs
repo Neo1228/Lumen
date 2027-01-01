@@ -1,5 +1,4 @@
-//! The session store survives what real machines do to it: older builds, damaged or oversized
-//! files, a process killed mid-write and several Lumen processes sharing one data dir.
+//! The session store survives what real machines do to it: damaged or oversized files, a process killed mid-write and several Lumen processes sharing one data dir.
 
 use std::fs;
 #[cfg(unix)]
@@ -10,8 +9,6 @@ use std::time::{Duration, Instant};
 
 use super::support::*;
 use crate::*;
-
-const V3_FIXTURE: &str = include_str!("golden/store_v3.json");
 
 fn data_dir(dir: &Path) -> PathBuf {
     let data = dir.join("data");
@@ -40,50 +37,17 @@ fn has_note(state: &State, needle: &str) -> bool {
 }
 
 #[test]
-fn a_v3_store_loads_every_field_and_keeps_an_explicit_approval_choice() {
-    let dir = fresh_dir("migrate-v3");
+fn a_chosen_approval_mode_survives_a_restart() {
+    let dir = fresh_dir("approval-choice");
     let data = data_dir(&dir);
-    fs::write(data.join("sessions.json"), V3_FIXTURE).unwrap();
-    let state = State::new_with_data_dir(data);
-    assert_eq!(state.chats.sessions.len(), 2);
-    assert_eq!(state.chats.sessions[1].title, "Second");
-    assert_eq!(
-        state.chat.approval_mode,
-        ApprovalMode::Deny,
-        "a deliberate non-default choice stays"
-    );
-    assert!(
-        !has_note(&state, "reset"),
-        "nothing was changed, so nothing is announced"
-    );
-    assert!(!state.app.theme_dark && state.code.vim_mode && state.code.format_on_save);
-}
-
-#[test]
-fn a_stored_auto_approval_is_reset_to_ask_once_and_the_user_is_told() {
-    let dir = fresh_dir("migrate-auto");
-    let data = data_dir(&dir);
-    let old = V3_FIXTURE.replace("\"approval\": \"deny\"", "\"approval\": \"auto\"");
-    assert_ne!(old, V3_FIXTURE, "the fixture stores an approval mode");
-    fs::write(data.join("sessions.json"), old).unwrap();
-    let mut state = State::new_with_data_dir(data.clone());
-    assert_eq!(state.chat.approval_mode, ApprovalMode::Ask);
-    assert!(has_note(&state, "Tool approvals were reset"));
-    // The user's later choice sticks: it is written as a v4 store and never migrated again.
-    state.set_approval_mode(ApprovalMode::Auto);
-    state.flush_saves();
-    let on_disk = fs::read_to_string(data.join("sessions.json")).unwrap();
-    assert!(on_disk.contains("\"version\": 4"), "{}", &on_disk[..60]);
-    let again = State::new_with_data_dir(data);
-    assert_eq!(again.chat.approval_mode, ApprovalMode::Auto);
-    let notes = again
-        .chats
-        .sessions
-        .iter()
-        .flat_map(|session| &session.messages)
-        .filter(|msg| msg.text.contains("Tool approvals were reset"))
-        .count();
-    assert_eq!(notes, 1, "the note was written once and not repeated");
+    for mode in [ApprovalMode::Auto, ApprovalMode::Deny] {
+        let mut state = State::new_with_data_dir(data.clone());
+        state.set_approval_mode(mode);
+        state.flush_saves();
+        drop(state);
+        let again = State::new_with_data_dir(data.clone());
+        assert_eq!(again.chat.approval_mode, mode);
+    }
 }
 
 #[test]

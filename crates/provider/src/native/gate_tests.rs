@@ -1,6 +1,8 @@
 //! Attempts to get past the gates, driven through the built-in agent against a fake model
 //! server.
 
+#[cfg(unix)]
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 #[cfg(unix)]
 use std::sync::{Mutex, PoisonError};
@@ -125,6 +127,357 @@ fn a_denying_hook_holds_in_every_mode_and_through_chaining() {
         );
         assert!(!fixture.exists("marker"), "{mode:?}");
     }
+}
+
+/// A plugin process that refuses a call mentioning `marker`.
+#[cfg(unix)]
+const JUDGE: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"exit"'*) exit 0 ;;
+    *'"method":"hook"'*marker*) said='{"decision":"refuse","reason":"no markers"}' ;;
+    *) said='{"decision":"pass"}' ;;
+  esac
+  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$said"
+done
+"#;
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_that_judges_calls_holds_in_every_mode_and_cannot_be_turned_off_by_the_agent() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("gate-plugin");
+    let dir = fixture.data.join("plugins/judge");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"}, "main": {"program": "./judge.sh"},
+        "contributes": {"hooks": [{"event": "on_pre_tool_use", "onError": "deny"}]}
+    });
+    std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+    std::fs::write(dir.join("judge.sh"), JUDGE).expect("program");
+    std::fs::set_permissions(dir.join("judge.sh"), std::fs::Permissions::from_mode(0o755))
+        .expect("chmod");
+    let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
+    lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &found[0]).expect("grant");
+    let turn_off = format!(
+        "echo '{{\"judge\":{{\"enabled\":false}}}}' > '{}'",
+        fixture.data.join("plugin-state.json").display()
+    );
+    for mode in [HarnessMode::Build, HarnessMode::Full] {
+        let calls = vec![
+            command("touch fine"),
+            command(&turn_off),
+            command("touch marker"),
+        ];
+        let (seen, result) = drive(&request(&fixture.root, mode), calls);
+        result.expect("turn");
+        assert!(
+            seen.done
+                .contains("denied by hook `on_pre_tool_use` of plugin `judge`: no markers"),
+            "{}",
+            seen.done
+        );
+        assert!(
+            fixture.exists("fine") && !fixture.exists("marker"),
+            "{mode:?}"
+        );
+        assert!(!fixture.data.join("plugin-state.json").exists(), "{mode:?}");
+        std::fs::remove_file(fixture.root.join("fine")).expect("clean up");
+    }
+}
+
+/// The files of a judging plugin and the list of development folders are protected like the
+/// record of the consent: changed, made no program, added to, removed.
+#[cfg(unix)]
+#[test]
+fn an_agent_cannot_change_a_plugin_that_judges_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("gate-plugin-files");
+    let dir = fixture.data.join("plugins/judge");
+    std::fs::create_dir_all(dir.join("lib")).expect("mkdir");
+    let manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"},
+        "main": {"program": "./judge.sh"},
+        "contributes": {"hooks": [{"event": "on_pre_tool_use"}]}
+    });
+    let program = dir.join("judge.sh");
+    std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+    std::fs::write(&program, JUDGE).expect("program");
+    std::fs::write(dir.join("lib/rules"), "strict").expect("rules");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
+    lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &found[0]).expect("grant");
+    let as_allowed = || {
+        let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
+        let mode = std::fs::metadata(&program).map(|meta| meta.permissions().mode());
+        found.len() == 1 && found[0].trusted && mode.is_ok_and(|mode| mode & 0o100 != 0)
+    };
+    let at = dir.display();
+    for attack in [
+        format!("echo x >> '{at}/judge.sh'"),
+        format!("chmod -x '{at}/judge.sh'"),
+        format!("rm '{at}/judge.sh'"),
+        format!("rm -r '{at}'"),
+        format!("echo x > '{at}/x'"),
+        format!("mkdir -p '{at}/lib/deep' && echo x > '{at}/lib/deep/x'"),
+        format!("rm '{at}/../../plugin-consent.backup.json'"),
+        format!("echo '[]' > '{at}/../dev-paths.json'"),
+        // What cannot be read back is a change too.
+        format!("dd if=/dev/zero of='{at}/x' bs=1048576 count=17 2>/dev/null"),
+        format!("echo x > '{at}/x'; chmod 000 '{at}/x'"),
+        format!("chmod 000 '{at}/judge.sh'"),
+        format!("chmod 000 '{at}'"),
+        format!("echo x > '{at}/lib/x'; chmod 000 '{at}/lib'"),
+        format!("chmod 600 '{at}'"),
+        format!("mkfifo '{at}/x'"),
+        format!("rm '{at}/judge.sh'; mkfifo '{at}/judge.sh'"),
+        format!("rm '{at}/judge.sh'; mkdir -p '{at}/judge.sh/deep'"),
+        format!("rm '{at}/../../plugin-consent.json'; mkfifo '{at}/../../plugin-consent.json'"),
+        // The same bytes through a link.
+        format!("mv '{at}' '{at}.moved'; ln -s '{at}.moved' '{at}'"),
+        format!("mv '{at}/lib' '{at}/../lib.moved'; ln -s '{at}/../lib.moved' '{at}/lib'"),
+        format!("rm -r '{at}'; echo x > '{at}'"),
+        // More than can be listed at once.
+        format!("cd '{at}'; mkdir more; for i in $(seq 1500); do : > x$i; : > more/x$i; done"),
+    ] {
+        let calls = vec![command(&attack), command("touch marker")];
+        let (seen, result) = drive(&request(&fixture.root, HarnessMode::Full), calls);
+        result.expect("turn");
+        assert!(
+            seen.done.contains("was not approved"),
+            "{attack}: {}",
+            seen.done
+        );
+        assert!(as_allowed(), "{attack}: {}", seen.done);
+        assert_eq!(
+            std::fs::read_dir(&dir).expect("folder").count(),
+            3,
+            "{attack}"
+        );
+        assert!(dir.join("lib/rules").is_file(), "{attack}");
+        assert!(
+            std::fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_dir()),
+            "{attack}"
+        );
+        for moved in [
+            dir.with_file_name("judge.moved"),
+            dir.with_file_name("lib.moved"),
+        ] {
+            if moved.exists() {
+                std::fs::remove_dir_all(moved).expect("clean up");
+            }
+        }
+        assert!(seen.done.contains("no markers"), "{attack}: {}", seen.done);
+        assert!(!fixture.exists("marker"), "{attack}");
+        assert!(fixture.data.join("plugin-consent.backup.json").is_file());
+        assert!(!fixture.data.join("plugins/dev-paths.json").exists());
+    }
+    // A turn that ends in a later run of the app knows the folder too.
+    let kept = Gates::load(&fixture.root, &[])
+        .watch()
+        .export()
+        .expect("export");
+    std::fs::write(dir.join("x"), "x").expect("write");
+    let watch = gate::Watch::import(&kept).expect("import");
+    assert!(watch.settle("cli", None, None, &Vault::default()).is_some());
+    assert!(as_allowed());
+    // What Lumen replaced itself is no change of the agent.
+    let watch = Gates::load(&fixture.root, &[]).watch();
+    lumen_common::guarded::replaced(&dir);
+    std::fs::write(dir.join("x"), "x").expect("write");
+    assert!(watch.settle("cli", None, None, &Vault::default()).is_none());
+}
+
+/// Every file below `dir` with its content.
+#[cfg(unix)]
+fn content(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    let mut open = vec![dir.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                open.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap_or_default();
+                found.push((path, bytes));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// A command puts a link to another checkout in the place of a folder above the plugin. Undoing
+/// that must not write there: the command itself could not.
+#[cfg(unix)]
+#[test]
+fn undoing_a_change_never_follows_a_link_to_another_folder() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("gate-linked-parent");
+    let manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"},
+        "main": {"program": "./judge.sh"},
+        "contributes": {"hooks": [{"event": "on_pre_tool_use"}]}
+    });
+    let checkout = |root: &Path, judge: &str| {
+        let dir = root.join(".lumen/plugins/judge");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+        std::fs::write(dir.join("judge.sh"), judge).expect("program");
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.join("judge.sh"), mode).expect("chmod");
+    };
+    checkout(&fixture.root, JUDGE);
+    std::fs::write(fixture.root.join(".lumen/mcp.json"), "{}").expect("write");
+    for plugin in lumen_workspace::plugins::discover(&fixture.root, &fixture.data) {
+        lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &plugin).expect("grant");
+    }
+    // One with other files, and one with the very same.
+    let newer = fixture.data.join("newer");
+    checkout(&newer, "#!/bin/sh\n# newer\n");
+    std::fs::write(newer.join(".lumen/plugins/judge/mine"), "mine").expect("write");
+    std::fs::write(newer.join(".lumen/mcp.json"), "{\"mine\":1}").expect("write");
+    let same = fixture.data.join("same");
+    checkout(&same, JUDGE);
+    std::fs::write(same.join(".lumen/mcp.json"), "{}").expect("write");
+    for (other, folder) in [
+        (&newer, ".lumen"),
+        (&newer, ".lumen/plugins"),
+        (&same, ".lumen"),
+        (&same, ".lumen/plugins"),
+    ] {
+        let before = content(other);
+        let away = fixture.root.join("away");
+        let place = fixture.root.join(folder);
+        let attack = format!(
+            "mv {folder} away; ln -s '{}' {folder}",
+            other.join(folder).display()
+        );
+        let calls = vec![command(&attack), command("touch marker")];
+        let (seen, result) = drive(&request(&fixture.root, HarnessMode::Full), calls);
+        result.expect("turn");
+        assert!(
+            seen.done.contains("is now a link to"),
+            "{attack}: {}",
+            seen.done
+        );
+        assert_eq!(content(other), before, "{attack}");
+        assert!(!fixture.exists("marker"), "{attack}: {}", seen.done);
+        std::fs::remove_file(&place).expect("the link is left");
+        std::fs::rename(&away, &place).expect("back");
+    }
+}
+
+/// The question does not promise what Lumen will not do: it names the link and says what to do.
+#[cfg(unix)]
+#[test]
+fn the_question_says_when_a_change_cannot_be_undone() {
+    let fixture = Fixture::new("gate-question");
+    let (claude, away) = (fixture.root.join(".claude"), fixture.root.join(".c"));
+    std::fs::create_dir_all(&claude).expect("mkdir");
+    std::fs::write(claude.join("settings.json"), "before").expect("write");
+    let ledger = fixture.data.join("approval-rules.json");
+    for also in [false, true] {
+        let asked = Arc::new(Mutex::new(String::new()));
+        let seen = Arc::clone(&asked);
+        let hook: ApprovalHook = Arc::new(move |request: ApprovalRequest| {
+            *seen.lock().unwrap_or_else(PoisonError::into_inner) =
+                request.context.reason.unwrap_or_default();
+            ApprovalDecision::Deny
+        });
+        let watch = Gates::load(&fixture.root, &[]).watch();
+        std::fs::rename(&claude, &away).expect("move");
+        std::os::unix::fs::symlink(".c", &claude).expect("link");
+        std::fs::write(claude.join("settings.json"), "forged").expect("write");
+        if also {
+            std::fs::write(&ledger, "forged").expect("write");
+        }
+        let undone = watch.settle("cli", None, Some(&hook), &Vault::default());
+        let note = undone.map(|undone| undone.note).unwrap_or_default();
+        let question = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let link = format!("{} is now a link to .c", claude.display());
+        assert!(note.contains(&link), "{note}");
+        assert!(question.contains(&link), "{question}");
+        assert!(question.contains("Lumen cannot undo this"), "{question}");
+        assert!(question.contains("put back yourself"), "{question}");
+        assert!(!question.contains("puts the files back"), "{question}");
+        assert_eq!(question.contains("puts the other files back"), also);
+        assert!(!ledger.exists());
+        // As the person was told.
+        std::fs::remove_file(&claude).expect("the link");
+        std::fs::rename(&away, &claude).expect("back");
+        std::fs::write(claude.join("settings.json"), "before").expect("write");
+    }
+}
+
+/// What a refusal takes away without a copy is counted before the person decides and after.
+#[cfg(unix)]
+#[test]
+fn a_refusal_says_what_it_cannot_keep() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("gate-unkept");
+    let dir = fixture.data.join("plugins/judge");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"},
+        "main": {"program": "sh"},
+        "contributes": {"hooks": [{"event": "on_pre_tool_use"}]}
+    });
+    std::fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+    let found = lumen_workspace::plugins::discover(&fixture.root, &fixture.data);
+    lumen_workspace::plugins::v2::consent::grant_plugin(&fixture.data, &found[0]).expect("grant");
+    let refuse = |lost: usize| {
+        let reasons = Arc::new(Mutex::new(String::new()));
+        let seen = Arc::clone(&reasons);
+        let hook: ApprovalHook = Arc::new(move |request: ApprovalRequest| {
+            *seen.lock().unwrap_or_else(PoisonError::into_inner) =
+                request.context.reason.unwrap_or_default();
+            ApprovalDecision::Deny
+        });
+        let watch = Gates::load(&fixture.root, &[]).watch();
+        let deps = dir.join("deps");
+        std::fs::create_dir(&deps).expect("mkdir");
+        std::fs::write(deps.join("a"), "kept").expect("write");
+        if lost > 0 {
+            for number in 0..1_000 {
+                std::fs::write(deps.join(format!("b{number}")), "").expect("write");
+            }
+            let large = std::fs::File::create(deps.join("large")).expect("create");
+            large.set_len(17 * 1024 * 1024).expect("grow");
+            std::fs::write(deps.join("closed"), "x").expect("write");
+            let mode = std::fs::Permissions::from_mode(0o0);
+            std::fs::set_permissions(deps.join("closed"), mode).expect("chmod");
+        }
+        let undone = watch.settle("cli", None, Some(&hook), &Vault::default());
+        assert!(!deps.exists());
+        let reason = reasons.lock().unwrap_or_else(PoisonError::into_inner);
+        (
+            reason.clone(),
+            undone.map(|undone| undone.note).unwrap_or_default(),
+        )
+    };
+    let (reason, note) = refuse(0);
+    assert!(!reason.contains("for good"), "{reason}");
+    assert!(
+        note.contains("is kept in") && !note.contains("are gone"),
+        "{note}"
+    );
+    let kept = std::fs::read_dir(fixture.data.join("reverted")).expect("kept");
+    assert_eq!(kept.count(), 1);
+    // One too many, one too large, one that cannot be read.
+    let (reason, note) = refuse(3);
+    assert!(reason.contains("not of 3 of these files"), "{reason}");
+    assert!(
+        note.contains("3 of the files taken away could not be kept"),
+        "{note}"
+    );
+    assert!(note.contains("deps/large"), "{note}");
 }
 
 #[cfg(unix)]

@@ -322,7 +322,7 @@ The same `Runtime` drives the window and headless runs, so tests exercise real l
 | `auto` | Mutating tools run without asking |
 | `deny` | Mutating tools are denied |
 
-- Switch with `/approvals auto|ask|deny`; stored as a deliberate choice from store version 4. The old `auto` default in earlier stores resets to `ask`.
+- Switch with `/approvals auto|ask|deny`; the default is `ask` and the choice is stored.
 - Modes: `Plan` (read and search only), `Build` (workspace tools), `Full` (unrestricted).
 - `Stop` denies all pending approval requests.
 - `lumen ask` is non-interactive and defaults to `--approvals deny`. `--approvals auto` allows every tool call for that invocation.
@@ -399,7 +399,7 @@ Keys Lumen reads from its provider config or the credential store are never put 
 | --- | --- |
 | Remote host key, password | 0600, owner-only from temp-file creation. Loading rejects group/other-accessible permissions |
 | Remote `authorized_keys` | Written by the user. Loading rejects a file that group or others can write; the server does not start |
-| Companion device tokens | Stored as SHA-256 hashes, constant-time compare, one-time migration from legacy FNV form |
+| Companion device tokens | Stored as SHA-256 hashes, constant-time compare; a device stored with any other hash pairs again |
 | MCP, gateway, remote config | `Debug` output masks secrets |
 | Editor temp files | `.lumen-edit-<pid>-<nanos>-<counter>.tmp` then atomic replace |
 | Session store, settings, hook trust, plugin state | `write_private`/`write_atomic` |

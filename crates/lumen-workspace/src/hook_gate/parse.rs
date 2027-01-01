@@ -8,7 +8,8 @@ use super::pinned::Pinned;
 use super::{GATE_EVENTS, STOP_EVENT};
 use crate::hooks;
 
-const TOOL_HOOK_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a gate around a tool call may take unless its entry says otherwise.
+pub(super) const TOOL_HOOK_TIMEOUT: Duration = Duration::from_secs(30);
 
 const STOP_HOOK_TIMEOUT: Duration = Duration::from_secs(300);
 

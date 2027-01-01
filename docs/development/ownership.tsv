@@ -371,6 +371,7 @@ Workspace	crates/lumen-workspace/src/search/*
 Workspace	crates/lumen-workspace/src/task_group/*
 Workspace	crates/lumen-workspace/src/testing/*
 Workspace	crates/lumen-workspace/src/tool_pipeline.rs
+Workspace	crates/lumen-workspace/src/tool_pipeline/*
 Workspace	crates/lumen-workspace/src/watch/*
 Workspace	crates/lumen-state/src/tests/ranking.rs
 Workspace	crates/lumen-workspace/src/build_cache.rs

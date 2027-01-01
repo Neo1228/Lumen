@@ -22,6 +22,9 @@ Lumen keeps application state under the data directory and project-local configu
 | `folder-review.json` | JSON, mode 0600 | File hashes from the last accepted folder review, per folder |
 | `plugin-state.json` | JSON | Plugin trust and enable state |
 | `plugin-state.lock` | Lock file | Plugin state lock |
+| `plugin-consent.json`, `plugin-consent.backup.json` | JSON, mode 0600 | What you allowed your format-2 plugins, in two copies |
+| `plugin-copies/` | Directory, mode 0700 | The checked copies that running plugins judge from; closed to agent commands |
+| `plugin-notices.jsonl` | JSON Lines, mode 0600 | Plugins that were passed over in a process without a window, until the app shows them |
 | `automations.json` | JSON | Automation definitions |
 | `automations.runs.jsonl` | JSON Lines | Automation run history |
 | `automations.cursor.json` | JSON | Per-automation dispatch cursors |
@@ -94,7 +97,7 @@ The store is declared once in `crates/lumen-state/src/persist/store.rs` with `PE
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `version` | number | Schema version; migrated on load when older |
+| `version` | number | Schema version |
 | `sessions` | array | Session objects with transcript, title, ids, parent id, usage, timestamps |
 | `active` | number | Active session index |
 | `provider`, `model`, `effort`, `mode` | strings | Active agent selection and harness mode |
@@ -110,7 +113,6 @@ The store is declared once in `crates/lumen-state/src/persist/store.rs` with `PE
 | `sidebar_open`, `sidebar_width` | bool, number | Sidebar state; default width 280 px |
 | `inspector_open`, `inspector_width`, `inspector_wide`, `inspector_tab` | bool, number, bool, string | Inspector state; default width 350 px, default tab `files` |
 | `ui_zoom` | number | Default 1.0; omitted while default |
-| `split_terminal`, `split_ratio` | bool, number | Split terminal state; default ratio 0.5 |
 | `dock` | object | `SplitDock` tree |
 | `approval` | string | `ask`, `auto`, or `deny` |
 | `focus` | string | Focus area |
@@ -124,9 +126,9 @@ The store is declared once in `crates/lumen-state/src/persist/store.rs` with `PE
 | `diag_completed` | bool | Diagnostics run marker |
 | `vim_mode`, `format_on_save` | bool | Editor toggles |
 
-Migration from versions below 4 changes a stored `approval: "auto"` default to `ask` and shows a notice. Newer stores are kept and backed up before overwrite.
+Newer stores are kept and backed up before overwrite.
 
-Sessions are written incrementally once the snapshot exceeds 512 KiB. Each delta line has `version`, `ts`, and `delta` with `upsert` (whole sessions), `patches` (`id`, unchanged message `prefix`, `meta`, `tail` messages), `order` and `rest` (the settings part of the store). The journal starts with `{"journal":1,"base":<snapshot digest>}` followed by a full checkpoint line; large stores compact after 4 MiB of deltas and keep the previous journal as `sessions.log.jsonl.1`. Small stores compact per save. A legacy store with only `sessions.json` reads unchanged.
+Sessions are written incrementally once the snapshot exceeds 512 KiB. Each delta line has `version`, `ts`, and `delta` with `upsert` (whole sessions), `patches` (`id`, unchanged message `prefix`, `meta`, `tail` messages), `order` and `rest` (the settings part of the store). The journal starts with `{"journal":1,"base":<snapshot digest>}` followed by a full checkpoint line; large stores compact after 4 MiB of deltas and keep the previous journal as `sessions.log.jsonl.1`. Small stores compact per save. A store with only `sessions.json` reads unchanged.
 
 The store also includes an internal starter-data seed marker. Recovery files may appear beside the store: `sessions.json.corrupt.<timestamp>` for damaged input, `sessions.log.jsonl.1` for the previous journal, and a torn last journal line is ignored while earlier records remain usable.
 
@@ -491,7 +493,9 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 - Limits: manifest 128 KiB, 32 commands, 16 hook events, 16 MCP servers.
 - Unknown fields fail validation.
 
-`workspace-trust.json` stores grants keyed by `<kind>:<canonical workspace path>` with file hashes. `plugin-state.json` stores per-plugin `{ "trusted", "enabled", "manifest_hash" }`.
+`workspace-trust.json` stores grants keyed by `<kind>:<canonical workspace path>` with file hashes. `plugin-state.json` is `{ "version": 2, "plugins": [...] }` with one entry per plugin: `source` (`local`, `dev` or `repo`), `repo` (the canonical path, for a repository plugin), `id`, `trusted`, `enabled` and `manifest_hash`. A file without `version` is an object keyed by id alone; it is read, and its entries count for every plugin of that id until the plugin has an entry of its own.
+
+This is format 1. Format 2 (`"manifestVersion": 2`) is described by `docs/schemas/plugins/lumen-plugin.v2.schema.json`. Its `contributes.hooks` holds up to 8 entries `{ "event", "onError" }`; `onError` is `"pass"` (the default) or `"deny"`, and `"deny"` is accepted only on `on_pre_tool_use` ([meaning](../guide/plugins.md#hooks)). `plugin-consent.json` (mode `0600`) has the same outer form, and stores what you allowed per format-2 plugin: `content_hash`, `fingerprint` of the capabilities, `programs` (a hash of which files are programs), `sandbox` (how far the system confined plugins then: `full`, `partial` or `none`), `granted`, `at`, and for a plugin that may stop tool calls `stops_tool_calls` with its `on_error`. `plugin-consent.backup.json` is a second copy, read when the first cannot be; when neither can, tool calls are refused.
 
 ## `agent_sessions.json` and `acp_agents.json`
 

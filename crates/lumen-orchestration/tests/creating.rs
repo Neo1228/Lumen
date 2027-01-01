@@ -65,6 +65,34 @@ fn started(dir: &TestDir, repo: &Path) -> (Orchestrator, String) {
 }
 
 #[test]
+fn the_plugins_are_told_about_the_worktree_of_a_task() {
+    let dir = TestDir::new("told-checkout").canonical();
+    let (data, repo, told) = (dir.join("data"), dir.join("repo"), dir.join("told"));
+    std::fs::create_dir_all(&repo).expect("repo");
+    std::fs::write(repo.join("a.txt"), "a\n").expect("file");
+    init_repo(&repo);
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
+    let plugin = data.join("plugins/told");
+    std::fs::create_dir_all(&plugin).expect("plugin");
+    let manifest = serde_json::json!({"name": "Told", "version": "1", "permissions": ["hooks"],
+        "hooks": {"on_worktree_created": [format!("cat > '{}'", told.display())]}});
+    std::fs::write(plugin.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+    let found = lumen_workspace::plugins::discover(&repo, &data);
+    let hash = &found[0].manifest_hash;
+    lumen_workspace::plugins::set_trusted(&data, &found[0].key(), true, hash).expect("trust");
+    let (mut orch, id) = started(&dir, &repo);
+    orch.tick(&id).expect("tick");
+    orch.await_worktrees(&id);
+    let run = orch.store().load_run(&id).expect("run");
+    let task = run.task("a").expect("task");
+    let text = std::fs::read_to_string(&told).expect("the notice");
+    let payload: serde_json::Value = serde_json::from_str(&text).expect("payload");
+    assert_eq!(payload["workspace"], task.worktree);
+    assert_eq!(payload["branch"], task.branch);
+}
+
+#[test]
 fn a_tick_does_not_wait_for_a_checkout() {
     let dir = TestDir::new("slow-checkout");
     let repo = slow_repo(&dir);

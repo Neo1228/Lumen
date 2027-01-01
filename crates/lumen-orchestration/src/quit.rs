@@ -45,7 +45,7 @@ enum Phase {
 #[derive(Default)]
 struct Flags {
     /// Time to ask the process to leave.
-    end: AtomicBool,
+    end: Arc<AtomicBool>,
     /// It was ended because this process quits: what it came to says nothing about the work.
     ended: AtomicBool,
 }
@@ -279,8 +279,8 @@ impl Ticket {
     }
 
     /// Set once the process is to be ended, for what runs beside it.
-    pub(crate) fn end_flag(&self) -> &AtomicBool {
-        &self.flags.end
+    pub(crate) fn end_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.flags.end)
     }
 
     /// Whether [`Ticket::stops`] or [`Ticket::too_late`] ended it.

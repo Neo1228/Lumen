@@ -3,9 +3,10 @@
 use super::consent;
 #[cfg(unix)]
 use super::fakeplugin::spec;
+use super::runtime::PluginRuntime;
 #[cfg(unix)]
-use super::runtime::{PluginRuntime, RunState, TEST_SPEC};
-use crate::plugins::{Plugin, discover, resolve_alias, set_enabled};
+use super::runtime::{RunState, TEST_SPEC};
+use crate::plugins::{Plugin, PluginKey, discover, resolve_alias, set_enabled};
 use lumen_common::testutil::TestDir;
 use serde_json::json;
 use std::fs;
@@ -37,16 +38,10 @@ fn command_manifest(id: &str) -> serde_json::Value {
 }
 
 fn grant_all(data: &Path, plugins: &[Plugin], id: &str) {
-    let plugin = plugins.iter().find(|p| p.id == id);
-    let Some(Plugin {
-        v2: Some(v2),
-        manifest_hash,
-        ..
-    }) = plugin
-    else {
+    let Some(plugin) = plugins.iter().find(|p| p.id == id) else {
         panic!("plugin {id} not found: {plugins:?}");
     };
-    assert!(consent::grant(data, &v2.manifest, manifest_hash, None).is_ok());
+    assert_eq!(consent::grant_plugin(data, plugin), Ok(()));
 }
 
 #[test]
@@ -70,7 +65,7 @@ fn v2_plugins_need_consent_before_anything_is_contributed() {
     let plugins = discover(&cwd, &data);
     assert!(plugins[0].trusted && !plugins[0].changed);
     assert_eq!(resolve_alias(&plugins, "/hello"), Some("/help".to_owned()));
-    assert!(set_enabled(&data, "fake-one", false).is_ok());
+    assert!(set_enabled(&data, &PluginKey::data("fake-one"), false).is_ok());
     assert_eq!(resolve_alias(&discover(&cwd, &data), "/hello"), None);
 }
 
@@ -172,4 +167,19 @@ mod running {
         assert!(runtime.run_command("fake-one", "store", &json!(1)).is_ok());
         runtime.stop_all();
     }
+}
+
+#[test]
+fn a_plugin_that_is_not_registered_counts_as_changed() {
+    let data = TestDir::new("no-slot");
+    let runtime = PluginRuntime::detached(&data);
+    let asked = runtime.ask_hook(
+        "judge",
+        "on_pre_tool_use",
+        &serde_json::Value::Null,
+        (std::time::Duration::from_secs(1), true),
+        &std::sync::atomic::AtomicBool::new(false),
+    );
+    let fault = asked.err().map(|none| none.fault);
+    assert_eq!(fault, Some(super::fault::Fault::Changed));
 }

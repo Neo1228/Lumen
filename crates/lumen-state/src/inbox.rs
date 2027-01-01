@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::PageKind;
 use lumen_core::dock::PRIMARY_GROUP;
@@ -18,6 +18,52 @@ use crate::util::shorten;
 
 /// Notification inbox entries kept (newest first).
 pub(crate) const INBOX_MAX: usize = 50;
+
+/// Tells the plugins about new worktrees (`on_worktree_created`) without holding up the worker.
+#[derive(Clone)]
+pub(crate) struct WorktreeNotice {
+    runtime: Arc<lumen_workspace::plugins::v2::runtime::PluginRuntime>,
+    commands: Vec<String>,
+    failures: std::sync::mpsc::Sender<String>,
+    running: Arc<AtomicUsize>,
+}
+
+impl WorktreeNotice {
+    /// The worktree `path` of the repository `root` was made on `branch`.
+    pub(crate) fn created(&self, root: &Path, path: &Path, branch: &str) {
+        let event = lumen_workspace::hooks::SETUP_EVENT;
+        let payload = serde_json::json!({
+            "event": event,
+            "workspace": path.to_string_lossy(),
+            "repository": root.to_string_lossy(),
+            "branch": branch,
+        });
+        let (told, path) = (self.clone(), path.to_path_buf());
+        self.running.fetch_add(1, Ordering::SeqCst);
+        std::thread::spawn(lumen_i18n::inherit(move || {
+            let text = payload.to_string();
+            for failure in run_plugin_commands(&path, event, &text, &told.commands) {
+                let _ = told.failures.send(failure);
+            }
+            told.runtime.fire_hook(event, &payload);
+            told.running.fetch_sub(1, Ordering::SeqCst);
+        }));
+    }
+}
+
+/// Run the hook commands of format-1 plugins; one status line per failed command.
+fn run_plugin_commands(cwd: &Path, event: &str, payload: &str, commands: &[String]) -> Vec<String> {
+    lumen_workspace::hooks::run_commands(cwd, event, payload, commands)
+        .iter()
+        .filter(|outcome| !outcome.ok)
+        .map(|outcome| {
+            lumen_i18n::tr_with(
+                "korean.msg.plugin_hook_failed",
+                &[("a1", &(shorten(&outcome.command, 36)))],
+            )
+        })
+        .collect()
+}
 
 /// Completion side effects (user hooks, plugin hooks, desktop notification).
 struct AttentionJob {
@@ -58,19 +104,12 @@ impl AttentionJob {
                 ));
             }
         }
-        for outcome in lumen_workspace::hooks::run_commands(
+        failures.extend(run_plugin_commands(
             &self.cwd,
             self.event,
             &self.payload,
             &self.plugin_commands,
-        ) {
-            if !outcome.ok {
-                failures.push(lumen_i18n::tr_with(
-                    "korean.msg.plugin_hook_failed",
-                    &[("a1", &(shorten(&outcome.command, 36)))],
-                ));
-            }
-        }
+        ));
         if self.notify_command
             && let Some(outcome) =
                 lumen_workspace::hooks::run_notify_command(&self.cwd, &self.payload)
@@ -309,6 +348,19 @@ impl State {
             body: String::new(),
             plugin_commands: lumen_workspace::plugins::hook_commands(&self.ext.plugins, event),
         });
+    }
+
+    /// What tells the plugins that a worktree was made; for the worker that makes it.
+    pub(crate) fn worktree_notice(&self) -> WorktreeNotice {
+        WorktreeNotice {
+            runtime: Arc::clone(&self.ext.plugin_host.runtime),
+            commands: lumen_workspace::plugins::hook_commands(
+                &self.ext.plugins,
+                lumen_workspace::hooks::SETUP_EVENT,
+            ),
+            failures: self.chat.approval.hook_tx.clone(),
+            running: Arc::clone(&self.chat.approval.hooks_running),
+        }
     }
 
     fn spawn_attention_job(&self, job: AttentionJob) {

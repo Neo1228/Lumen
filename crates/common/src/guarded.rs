@@ -202,6 +202,12 @@ pub fn accept(path: &Path, content: &Content) {
     }
 }
 
+/// Record that Lumen is about to replace or remove the folder `path`, or has put it back. Only
+/// [`generation`] tells: what is in a folder is not known here.
+pub fn replaced(path: &Path) {
+    registry().count(&key(path), None);
+}
+
 /// How many times Lumen replaced `path` in this process, or took its content as known.
 #[must_use]
 pub fn generation(path: &Path) -> u64 {

@@ -265,5 +265,3 @@ fn debug_output_hides_credentials_in_env_headers_args_and_url() {
     );
     assert!(shown.contains("https://mcp.invalid/path?x=1"), "{shown}");
 }
-
-mod legacy_workspace_tests {}

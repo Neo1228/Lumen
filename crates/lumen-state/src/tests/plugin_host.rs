@@ -8,7 +8,7 @@
 )]
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::support::*;
@@ -256,4 +256,236 @@ fn catalog_text_matches_the_engine_copy() {
             "{id}"
         );
     }
+}
+
+/// Answers every request and appends each `hook` line to `heard` in its data folder.
+#[cfg(unix)]
+const HOOKS_TO_FILE: &str = r#"#!/bin/sh
+mkdir -p "$LUMEN_PLUGIN_DATA"
+while IFS= read -r line; do
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+case "$line" in
+*'"method":"hook"'*) printf '%s\n' "$line" >> "$LUMEN_PLUGIN_DATA/heard" ;;
+*'"method":"exit"'*) exit 0 ;;
+*) printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
+esac
+done
+"#;
+
+#[cfg(unix)]
+#[test]
+fn a_new_worktree_is_told_to_the_plugins_that_declared_it() {
+    let (mut state, dir) = fresh_state("plugin-worktree");
+    let repo = dir.join("repo");
+    assert!(fs::create_dir_all(&repo).is_ok());
+    assert!(fs::write(repo.join("a.txt"), "a").is_ok());
+    lumen_common::testutil::init_repo(&repo);
+    lumen_common::testutil::git(&repo, &["add", "-A"]);
+    lumen_common::testutil::git(&repo, &["commit", "-q", "-m", "init"]);
+    let told = dir.join("told");
+    let manifest = json!({
+        "name": "Told", "version": "1", "permissions": ["hooks"],
+        "hooks": {"on_worktree_created": [format!("cat > '{}'", told.display())]}
+    });
+    write_plugin(&state, "told", &manifest);
+    // A plugin with a process of its own hears about it through the app's runtime.
+    let manifest = json!({
+        "manifestVersion": 2, "id": "process", "name": "Process", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"}, "main": {"program": "./run.sh"},
+        "contributes": {"hooks": [{"event": "on_worktree_created"}]}
+    });
+    let program = write_plugin(&state, "process", &manifest).join("run.sh");
+    assert!(fs::write(&program, HOOKS_TO_FILE).is_ok());
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert!(fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).is_ok());
+    }
+    let store =
+        lumen_workspace::plugins::v2::store::PluginStore::new(&state.host.data_dir, "process");
+    let heard = store.dir().join("heard");
+    // The sandbox lets a plugin write into its data folder, not make it.
+    assert!(fs::create_dir_all(store.dir()).is_ok());
+    state.set_workspace(&repo);
+    state.refresh_plugins();
+    state.toggle_plugin_trusted("told");
+    settle(&mut state);
+    state.toggle_plugin_trusted("process");
+    state.confirm_accept();
+    settle(&mut state);
+    wait_for(&mut state, |state| {
+        state.plugin_runtime_status("process").is_some()
+    });
+    assert!(
+        state.ext.plugins.iter().all(|plugin| plugin.trusted),
+        "{}",
+        state.status
+    );
+    state.handle_command("/worktree new login login");
+    settle(&mut state);
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&told).is_ok_and(|text| text.ends_with('}'))
+    });
+    let text = fs::read_to_string(&told).unwrap_or_default();
+    let payload: serde_json::Value = serde_json::from_str(&text).expect("payload");
+    assert_eq!(payload["event"], "on_worktree_created");
+    assert_eq!(payload["branch"], "login");
+    let made = PathBuf::from(payload["workspace"].as_str().unwrap_or_default());
+    assert!(made.join("a.txt").is_file(), "{text}");
+    let lines = |heard: &Path| {
+        let text = fs::read_to_string(heard).unwrap_or_default();
+        text.lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    wait_for(&mut state, |_| lines(&heard).len() == 1);
+    assert!(lines(&heard)[0].contains(r#""branch":"login""#));
+    // The worktree of an automation run is told in the same way.
+    let added = lumen_workspace::automations::add_with_options(
+        &mut state.automation.automations,
+        "Fresh",
+        "@daily",
+        &repo.to_string_lossy(),
+        "ship it",
+        "",
+        true,
+    );
+    // Whether an agent can start here does not matter: the worktree was made.
+    let _ = state.run_automation(&added.expect("automation").id);
+    wait_for(&mut state, |_| lines(&heard).len() == 2);
+    assert!(
+        lines(&heard)[1].contains(r#""branch":"automation/fresh"#),
+        "{:?}",
+        lines(&heard)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_consent_dialog_says_that_a_plugin_can_stop_tool_calls() {
+    let (mut state, _dir) = fresh_state("plugin-judge");
+    let mut manifest = json!({
+        "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+        "execution": "command", "engines": {"lumen": ">=0.1.0"}, "main": {"program": "./gone"},
+        "contributes": {"hooks": [{"event": "on_turn_complete"}]}
+    });
+    write_plugin(&state, "judge", &manifest);
+    let allow = |state: &mut State| {
+        state.refresh_plugins();
+        state.handle_command("/plugins trust judge");
+        let body = state
+            .app
+            .overlay_dialogs
+            .confirm
+            .as_ref()
+            .map(|confirm| confirm.body.clone())
+            .unwrap_or_default();
+        state.confirm_accept();
+        settle(state);
+        body
+    };
+    let judged = |state: &State| {
+        let set =
+            lumen_workspace::tool_pipeline::GateSet::load(&state.host.data_dir, &state.ws.cwd, &[]);
+        let pipeline =
+            lumen_workspace::tool_pipeline::Pipeline::new(Arc::new(set), "lumen", Arc::default());
+        pipeline.admit(&lumen_workspace::tool_pipeline::ToolCall {
+            agent: "lumen",
+            subagent: false,
+            name: "run_command",
+            args: &json!({"command": "ls"}),
+            paths: &[],
+            root: &state.ws.cwd,
+        })
+    };
+    use lumen_workspace::hook_gate::Verdict;
+    assert!(!allow(&mut state).contains("Stop tool calls"));
+    // An update that starts to judge calls asks again, in plain words.
+    manifest["contributes"]["hooks"] = json!([{"event": "on_pre_tool_use", "onError": "deny"}]);
+    write_plugin(&state, "judge", &manifest);
+    state.refresh_plugins();
+    assert!(state.ext.plugins[0].changed);
+    let body = allow(&mut state);
+    assert!(
+        body.contains("! Stop tool calls: Sees every tool call")
+            && body.contains("Without an answer from it, the call is refused.")
+            && !body.contains("Permissions: none"),
+        "{body}"
+    );
+    let detail = state.plugin_detail("judge").expect("detail");
+    assert!(
+        detail
+            .capabilities
+            .iter()
+            .any(|row| row.title == "Stop tool calls" && row.granted)
+    );
+    assert!(matches!(judged(&state), Verdict::Deny(_)));
+    // With `pass` the call goes on when the plugin answers something else, and the status line
+    // says so.
+    let (program, script, text) = if cfg!(windows) {
+        let text = "import json, sys\nfor line in sys.stdin:\n    asked = json.loads(line)\n    \
+                    if 'id' in asked:\n        print(json.dumps({'jsonrpc': '2.0', 'id': \
+                    asked['id'], 'result': {}}), flush=True)\n";
+        ("python", "judge.py", text)
+    } else {
+        let text = r#"while read -r line; do
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+[ -z "$id" ] || printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
+done
+"#;
+        ("sh", "judge.sh", text)
+    };
+    manifest["main"] = json!({"program": program, "args": [script]});
+    let dir = write_plugin(&state, "judge", &manifest);
+    assert!(fs::write(dir.join(script), text).is_ok());
+    manifest["contributes"]["hooks"] = json!([{"event": "on_pre_tool_use"}]);
+    write_plugin(&state, "judge", &manifest);
+    assert!(!allow(&mut state).contains("the call is refused"));
+    assert_eq!(judged(&state), Verdict::Allow);
+    state.tick();
+    assert!(
+        state.status.contains("Plugin judge gave no answer"),
+        "{}",
+        state.status
+    );
+    // The inbox names it once, however many calls go on and also after it was read.
+    let entries = |state: &State| {
+        let named = |entry: &&InboxEntry| entry.title.contains("Plugin judge");
+        state.attention.inbox.iter().filter(named).count()
+    };
+    assert_eq!(entries(&state), 1);
+    let body = &state.attention.inbox[0].body;
+    assert!(body.contains("neither"), "{body}");
+    state.mark_all_inbox_read();
+    assert_eq!(judged(&state), Verdict::Allow);
+    state.tick();
+    assert_eq!(entries(&state), 1);
+    // What another process passed over is found in the data folder.
+    let left = r#"{"plugin":"other","cause":"late","reason":"took\u001b[2J too long"}"#;
+    assert!(fs::write(state.host.data_dir.join("plugin-notices.jsonl"), left).is_ok());
+    assert!(state.poll_left_gate_notices());
+    let entry = &state.attention.inbox[0];
+    assert!(entry.title.contains("Plugin other") && entry.body.ends_with("took [2J too long"));
+    // A weaker sandbox is another matter than a call that was not judged.
+    let left = r#"{"plugin":"other","cause":"weaker_sandbox","reason":"not limited"}"#;
+    assert!(fs::write(state.host.data_dir.join("plugin-notices.jsonl"), left).is_ok());
+    assert!(state.poll_left_gate_notices());
+    let entry = &state.attention.inbox[0];
+    assert!(entry.title.contains("weaker sandbox") && entry.body.ends_with("not limited"));
+    // A record nobody can read refuses calls and says so.
+    let record = ["plugin-consent.json", "plugin-consent.backup.json"]
+        .map(|name| state.host.data_dir.join(name));
+    let kept = record
+        .each_ref()
+        .map(|path| fs::read(path).expect("record"));
+    assert!(record.iter().all(|path| fs::write(path, "{").is_ok()));
+    assert!(matches!(judged(&state), Verdict::Deny(_)));
+    state.tick();
+    assert!(state.attention.inbox[0].title.contains("damaged"));
+    for (path, bytes) in record.iter().zip(kept) {
+        assert!(fs::write(path, bytes).is_ok());
+    }
+    // Withdrawing the consent by command ends its say.
+    state.handle_command("/plugins untrust judge");
+    settle(&mut state);
+    assert!(!state.ext.plugins[0].trusted);
+    assert_eq!(judged(&state), Verdict::Allow);
+    assert_eq!(lumen_workspace::hook_gate::take_unanswered(), []);
 }

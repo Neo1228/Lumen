@@ -22,5 +22,7 @@ pub(super) fn trust_current(cwd: &Path, data: &Path, id: &str) -> bool {
     super::discover(cwd, data)
         .iter()
         .find(|plugin| plugin.id == id)
-        .is_some_and(|plugin| super::set_trusted(data, id, true, &plugin.manifest_hash).is_ok())
+        .is_some_and(|plugin| {
+            super::set_trusted(data, &plugin.key(), true, &plugin.manifest_hash).is_ok()
+        })
 }

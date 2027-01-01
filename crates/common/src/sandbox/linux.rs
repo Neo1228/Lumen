@@ -15,6 +15,12 @@ const BWRAP: [&str; 4] = [
     "/run/current-system/sw/bin/bwrap",
 ];
 
+/// The installed `bwrap`.
+#[must_use]
+pub fn bwrap() -> Option<&'static str> {
+    BWRAP.into_iter().find(|path| Path::new(path).is_file())
+}
+
 /// Why the sandbox probe refuses where Ubuntu 23.10 and later keep unprivileged programs
 /// without an AppArmor profile from using user namespaces. The fix loads the profile AppArmor
 /// provides for `bwrap`, which leaves the restriction in force for everything else, unlike
@@ -51,7 +57,7 @@ const RESOLVERS: [&str; 3] = [
 ];
 
 pub(super) fn probe() -> Support {
-    let Some(bwrap) = BWRAP.into_iter().find(|path| Path::new(path).is_file()) else {
+    let Some(bwrap) = bwrap() else {
         return Support::Unavailable("bubblewrap (bwrap) is not installed");
     };
     let probe = crate::proc::command(bwrap)

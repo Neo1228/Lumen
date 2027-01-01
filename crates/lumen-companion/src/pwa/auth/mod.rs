@@ -7,7 +7,7 @@ pub(crate) use pairing::{PairFailures, handle_pair, handle_pair_page};
 
 use super::http::{Header, Headers};
 use super::inner::Inner;
-use token::TokenHashes;
+use token::TokenHash;
 
 pub(crate) const DEVICE_COOKIE: &str = "lumen_device";
 const MAX_TOKEN_BYTES: usize = 256;
@@ -102,7 +102,7 @@ pub(crate) fn authenticate(inner: &Inner, headers: &Headers) -> Option<String> {
         if token.is_empty() || token.len() > MAX_TOKEN_BYTES {
             return None;
         }
-        return inner.devices.authenticate(&TokenHashes::of(token), now);
+        return inner.devices.authenticate(&TokenHash::of(token), now);
     }
     // Basic carries a reusable secret, so it is never accepted on a network-reachable plain-HTTP
     // listener: only loopback or the explicit --insecure-http opt-in.
@@ -115,7 +115,7 @@ pub(crate) fn authenticate(inner: &Inner, headers: &Headers) -> Option<String> {
     }
     inner
         .devices
-        .authenticate_basic(&id, &TokenHashes::of(&token), now)
+        .authenticate_basic(&id, &TokenHash::of(&token), now)
 }
 
 #[cfg(test)]

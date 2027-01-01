@@ -55,7 +55,8 @@ impl State {
         let (name, branch) = (spec.name.clone(), spec.branch.clone());
         let log = Arc::clone(&create.log);
         let cancel = Arc::clone(&create.cancel);
-        create.run = Some(CreateRun {
+        let notice = self.worktree_notice();
+        self.ws.nav.create.run = Some(CreateRun {
             job: Job::spawn(lumen_i18n::inherit(move || {
                 // Best effort: the workspace is still created when the base cannot be refreshed.
                 let stale = update_base
@@ -71,6 +72,7 @@ impl State {
                     &cancel,
                 )
                 .map(|mut created| {
+                    notice.created(&root, &created.path, &spec.branch);
                     created.warnings.extend(stale.map(|err| err.to_string()));
                     created
                 })
@@ -139,7 +141,8 @@ impl State {
         let log = Arc::clone(&create.log);
         let cancel = Arc::clone(&create.cancel);
         let task_name = name.clone();
-        create.run = Some(CreateRun {
+        let notice = self.worktree_notice();
+        self.ws.nav.create.run = Some(CreateRun {
             job: Job::spawn(lumen_i18n::inherit(move || {
                 let group = task_group::plan(
                     &data_dir,
@@ -181,6 +184,7 @@ impl State {
                             &cancel,
                         )
                         .map(|mut created| {
+                            notice.created(&member.repo, &created.path, &spec.branch);
                             created.warnings.extend(stale.map(|err| err.to_string()));
                             Made {
                                 path: created.path,

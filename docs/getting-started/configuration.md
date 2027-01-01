@@ -12,8 +12,6 @@ Lumen uses one data directory and one `.lumen/` directory per workspace. The des
 | 4 | Windows (`APPDATA`) | `%APPDATA%\lumen\lumen` |
 | 5 | Other (Linux) | `~/.local/share/lumen/lumen` |
 
-When the directory from this table does not exist but one left by an earlier release does, Lumen keeps using the earlier one in place (see `LUMEN_HOME` in [Environment variables](../reference/environment.md)).
-
 For isolated runs, set `LUMEN_HOME` to a temporary directory. Add `LUMEN_SEED_DATA=1` to seed the starter conversation on a fresh data directory.
 
 ## Data directory contents

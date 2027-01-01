@@ -19,8 +19,6 @@
 
 /// Environment variable overriding Lumen's data directory.
 pub(crate) const LUMEN_HOME_ENV: &str = "LUMEN_HOME";
-/// Legacy environment variable honoured when `LUMEN_HOME` is unset.
-pub(crate) const HEARTH_LUMEN_HOME_ENV: &str = "HEARTH_LUMEN_HOME";
 
 mod gateway;
 mod models_yml;

@@ -15,6 +15,29 @@ pub(crate) fn cap_desc(kind: &str) -> String {
     tr(&format!("plugins.cap.{}.desc", cap_key(kind)))
 }
 
+/// What a plugin that judges tool calls may do, as a permission row: title and description.
+pub(super) fn gate_row(
+    manifest: &lumen_workspace::plugins::v2::manifest::ManifestV2,
+) -> Option<(String, String)> {
+    let on_error = manifest.judges_calls()?;
+    let mut desc = tr("plugins.gate.desc");
+    if on_error == lumen_workspace::plugins::v2::contrib::OnError::Deny {
+        desc = format!("{desc} {}", tr("plugins.gate.deny"));
+    }
+    Some((tr("plugins.gate.title"), desc))
+}
+
+/// [`gate_row`] for the plugin's page.
+pub(super) fn gate_detail(v2: &PluginV2) -> Option<DetailCapability> {
+    gate_row(&v2.manifest).map(|(title, description)| DetailCapability {
+        title,
+        description,
+        scope: String::new(),
+        sensitive: true,
+        granted: v2.consent.is_active(),
+    })
+}
+
 pub(crate) fn profile_line(profile: lumen_workspace::plugins::v2::profile::Profile) -> String {
     tr(&format!("plugins.profile.{}", profile.name()))
 }

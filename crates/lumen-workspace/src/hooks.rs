@@ -800,9 +800,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod legacy_workspace_tests {}
-
 #[cfg(all(test, unix))]
 #[expect(clippy::expect_used, reason = "a failed expect is a failed test")]
 mod env_secret_tests {
