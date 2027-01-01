@@ -155,7 +155,7 @@ pub(crate) fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Resul
         .unwrap_or_default();
     let dest_canon = lumen_core::paths::canonicalize(&dest).unwrap_or_else(|_| dest.clone());
     let data = resolved_data_dir(data_dir);
-    let warnings = if run_setup {
+    let mut warnings = if run_setup {
         let explicit_script = parsed
             .value("--setup-script")
             .map(str::trim)
@@ -171,6 +171,7 @@ pub(crate) fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Resul
     } else {
         Vec::new()
     };
+    warnings.extend(tell_plugins(&data, &repo_canon, &dest_canon, &branch));
     for warning in &warnings {
         eprintln!("lumen: setup warning: {warning}");
     }
@@ -321,6 +322,20 @@ fn sparse_paths(
     Ok(sparse)
 }
 
+fn created_payload(repo: &Path, dest: &Path, branch: &str) -> Value {
+    json!({
+        "event": SETUP_EVENT,
+        "workspace": dest.to_string_lossy(),
+        "repository": repo.to_string_lossy(),
+        "branch": branch,
+    })
+}
+
+/// Tell the plugins of `repo` about its new worktree `dest`; returns what went wrong.
+pub(crate) fn tell_plugins(data: &Path, repo: &Path, dest: &Path, branch: &str) -> Vec<String> {
+    lumen_workspace::plugins::v2::standalone::worktree_created(data, repo, dest, branch)
+}
+
 /// Run the trusted setup hooks and setup script of `repo` inside its new worktree `dest`,
 /// printing their output to stderr; returns what went wrong. `explicit_script` replaces the
 /// repository's script.
@@ -334,13 +349,7 @@ pub(crate) fn run_setup_in(
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     let settings = lumen_workspace::repo_config::load(repo);
-    let payload = json!({
-        "event": SETUP_EVENT,
-        "workspace": dest.to_string_lossy(),
-        "repository": repo.to_string_lossy(),
-        "branch": branch,
-    })
-    .to_string();
+    let payload = created_payload(repo, dest, branch).to_string();
     let cancel = AtomicBool::new(false);
     let env = lumen_workspace::worktree_env::env_for(data, dest);
     let hooks = lumen_workspace::hooks::event_hooks(data, repo, SETUP_EVENT);

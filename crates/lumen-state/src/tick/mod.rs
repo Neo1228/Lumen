@@ -172,6 +172,7 @@ impl State {
             changed |= self.poll_cli_queue();
             changed |= self.windows_tick();
             changed |= self.poll_shared_settings();
+            changed |= self.poll_left_gate_notices();
         }
         if !self.chat.context.compacting
             && !self.chat.turn.queue.is_empty()
@@ -200,6 +201,7 @@ impl State {
             self.status = StatusMessage::from(failure);
             changed = true;
         }
+        changed |= self.poll_gate_notices();
         changed
     }
 

@@ -1,4 +1,4 @@
-//! Security headers, generic 500s and the legacy device-hash migration, over real sockets.
+//! Security headers, generic 500s and stored device hashes, over real sockets.
 
 use super::harness::*;
 use crate::pwa::store::lock;
@@ -134,76 +134,46 @@ fn storage_failures_return_a_generic_500_without_paths() -> Result<(), String> {
 }
 
 #[test]
-fn legacy_fnv_devices_migrate_to_sha256_on_first_use_and_can_be_revoked() -> Result<(), String> {
+fn a_device_stored_with_a_weak_hash_is_signed_out_and_can_pair_again() -> Result<(), String> {
     let _serial = lock(&TEST_GUARD);
-    let dir = TempDir::new("migrate")?;
-    let token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    let legacy = format!("{:016x}", lumen_core::textutil::fnv1a64(token.as_bytes()));
+    let dir = TempDir::new("weak-hash")?;
+    let token = "0123456789abcdef".repeat(4);
+    let weak = format!("{:016x}", lumen_core::textutil::fnv1a64(token.as_bytes()));
     let seeded = serde_json::json!({"devices": [{
-        "id": "legacy-device", "name": "Old phone", "token_hash": legacy,
+        "id": "old-phone", "name": "Old phone", "token_hash": weak,
         "created_unix": 1, "last_seen_unix": 1
     }]});
     std::fs::write(dir.join("companion.json"), seeded.to_string()).map_err(|e| e.to_string())?;
-    let stored = |dir: &TempDir| -> Result<String, String> {
-        let text =
-            std::fs::read_to_string(dir.join("companion.json")).map_err(|e| e.to_string())?;
-        let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        Ok(value["devices"][0]["token_hash"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned())
-    };
-    let bearer = format!("Authorization: Bearer {token}\r\n");
-    {
-        let server = new_server(&dir)?;
-        assert_eq!(
-            send(
-                server.addr(),
-                "GET",
-                "/api/state",
-                "Authorization: Bearer wrong\r\n",
-                None
-            )?
-            .status,
-            401
-        );
-        assert_eq!(
-            stored(&dir)?,
-            legacy,
-            "a failed login must not migrate anything"
-        );
-        assert_eq!(
-            send(server.addr(), "GET", "/api/state", &bearer, None)?.status,
-            200
-        );
-        let migrated = stored(&dir)?;
-        assert_eq!(migrated.len(), 64, "rewritten as SHA-256: {migrated}");
-        assert_ne!(migrated, legacy);
-        assert_eq!(
-            send(server.addr(), "GET", "/api/state", &bearer, None)?.status,
-            200
-        );
-    }
-    // The phone stays paired across a restart, now on the SHA-256 entry.
     let server = new_server(&dir)?;
-    assert_eq!(
-        send(server.addr(), "GET", "/api/state", &bearer, None)?.status,
-        200
-    );
-    let migrated = stored(&dir)?;
+    let status = |token: &str| -> Result<u16, String> {
+        let bearer = format!("Authorization: Bearer {token}\r\n");
+        Ok(send(server.addr(), "GET", "/api/state", &bearer, None)?.status)
+    };
+    assert_eq!(status(&token)?, 401);
+    let again = server.pair_device_for_tests("Old phone")?;
+    assert_eq!(status(&again)?, 200);
+    assert_eq!(status(&token)?, 401);
+    let stored = std::fs::read_to_string(dir.join("companion.json")).map_err(|e| e.to_string())?;
+    assert!(!stored.contains(&weak), "{stored}");
     // The stored hash itself is not a credential.
-    let as_token = format!("Authorization: Bearer {migrated}\r\n");
-    assert_eq!(
-        send(server.addr(), "GET", "/api/state", &as_token, None)?.status,
-        401
-    );
-    let revoked = send(
-        server.addr(),
-        "DELETE",
-        "/api/devices/legacy-device",
-        &bearer,
-        None,
-    )?;
+    let hash = crate::pwa::auth::token::hash_token(&again);
+    assert!(stored.contains(&hash));
+    assert_eq!(status(&hash)?, 401);
+    Ok(())
+}
+
+#[test]
+fn a_revoked_device_is_signed_out() -> Result<(), String> {
+    let _serial = lock(&TEST_GUARD);
+    let dir = TempDir::new("revoke-self")?;
+    let server = new_server(&dir)?;
+    let token = server.pair_device_for_tests("Phone")?;
+    let stored = std::fs::read_to_string(dir.join("companion.json")).map_err(|e| e.to_string())?;
+    let stored: serde_json::Value = serde_json::from_str(&stored).map_err(|e| e.to_string())?;
+    let id = stored["devices"][0]["id"].as_str().unwrap_or_default();
+    let bearer = format!("Authorization: Bearer {token}\r\n");
+    let path = format!("/api/devices/{id}");
+    let revoked = send(server.addr(), "DELETE", &path, &bearer, None)?;
     assert_eq!(revoked.status, 200);
     assert_eq!(
         send(server.addr(), "GET", "/api/state", &bearer, None)?.status,

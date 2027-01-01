@@ -8,30 +8,6 @@ fn session(id: &str) -> TabKind {
 }
 
 #[test]
-fn open_secondary_moves_existing_tab_and_dedups() {
-    let mut primary = TabModel::new("a".to_string());
-    primary.open_special(TabKind::Settings);
-    primary.open_session("b");
-    let mut dock = SplitDock::default();
-
-    dock.open_secondary(TabKind::Settings, &mut primary);
-    assert!(dock.is_split());
-    assert!(!primary.tabs.contains(&TabKind::Settings));
-    assert_eq!(primary.active, session("b"));
-    assert_eq!(dock.secondary().unwrap().tabs, vec![TabKind::Settings]);
-    assert_eq!(dock.secondary().unwrap().active, TabKind::Settings);
-
-    dock.open_secondary(TabKind::Settings, &mut primary);
-    assert_eq!(dock.secondary().unwrap().tabs, vec![TabKind::Settings]);
-
-    primary.open_special(TabKind::Inbox);
-    dock.open_secondary(session("a"), &mut primary);
-    let secondary = dock.secondary().unwrap();
-    assert_eq!(secondary.tabs, vec![TabKind::Settings, session("a")]);
-    assert_eq!(secondary.active, session("a"));
-}
-
-#[test]
 fn nested_three_group_split_and_geometry() {
     let mut primary = TabModel::new("a".to_string());
     primary.open_session("b");
@@ -140,7 +116,7 @@ fn sync_sessions_prunes_and_drops_empty() {
 }
 
 #[test]
-fn sanitize_dedupes_leaves_drops_orphans_and_legacy_groups() {
+fn sanitize_dedupes_leaves_and_drops_orphan_groups() {
     let mut primary = TabModel::new("a".to_string());
     let mut live = TabModel::default();
     live.set_active(TabKind::Terminal);
@@ -174,7 +150,7 @@ fn sanitize_dedupes_leaves_drops_orphans_and_legacy_groups() {
 }
 
 #[test]
-fn serde_roundtrip_and_legacy_migration() {
+fn serde_roundtrip() {
     let mut primary = TabModel::new("a".to_string());
     let mut dock = SplitDock::default();
     let g1 = dock
@@ -185,18 +161,4 @@ fn serde_roundtrip_and_legacy_migration() {
     let restored: SplitDock = serde_json::from_value(value).unwrap();
     assert_eq!(dock, restored);
     assert_eq!(restored.leaf_groups().len(), 3);
-
-    // Legacy two-group payload migrates to a two-leaf tree.
-    let mut secondary = TabModel::default();
-    secondary.set_active(TabKind::Terminal);
-    let legacy = json!({
-        "secondary": secondary,
-        "axis": "vertical",
-        "ratio": 0.4
-    });
-    let migrated: SplitDock = serde_json::from_value(legacy).unwrap();
-    assert!(migrated.is_split());
-    assert_eq!(migrated.leaf_groups(), vec![0, 1]);
-    assert_eq!(migrated.root_axis(), SplitAxis::Vertical);
-    assert!((migrated.root_ratio() - 0.4).abs() < 0.001);
 }

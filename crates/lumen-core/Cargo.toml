@@ -26,7 +26,7 @@ unicode-segmentation.workspace = true
 lumen-common = { workspace = true, features = ["test-support"] }
 
 [features]
-# Exposes inspection helpers (`SplitDock::layout/groups/secondary/root_axis`)
+# Exposes inspection helpers (`SplitDock::layout/groups/root_axis`)
 # to other crates' tests. Additive; never enable in release builds.
 test-support = ["lumen-common/test-support"]
 

@@ -1,10 +1,12 @@
 //! State shared by the accept loop, connection threads and every [`super::CompanionServer`] handle.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime};
+
+use lumen_common::secrets::SecretStore;
 
 use super::auth::PairFailures;
 use super::store::{ActionLog, Devices};
@@ -39,6 +41,8 @@ pub(crate) struct Inner {
     /// Per-link request counters for unlisted shares `(/s/<id>/<token>)`.
     pub share_hits: Mutex<HashMap<String, (Instant, u32)>>,
     pub join: Mutex<Option<JoinHandle<()>>>,
+    /// The app's credential store, opened on first use: opening probes the OS tool.
+    secrets: OnceLock<SecretStore>,
 }
 
 impl Inner {
@@ -64,7 +68,13 @@ impl Inner {
             renewal: Mutex::new(None),
             share_hits: Mutex::new(HashMap::new()),
             join: Mutex::new(None),
+            secrets: OnceLock::new(),
         })
+    }
+
+    pub(crate) fn secrets(&self) -> &SecretStore {
+        self.secrets
+            .get_or_init(|| SecretStore::open(&self.config.data_dir))
     }
 
     /// Should the device cookie answering this request be `Secure`? Yes behind a declared

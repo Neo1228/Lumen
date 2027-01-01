@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 #[cfg(unix)]
-pub(super) fn spec(mode: &str, data_dir: &std::path::Path, cwd: &std::path::Path) -> SpawnSpec {
+pub(crate) fn spec(mode: &str, data_dir: &std::path::Path, cwd: &std::path::Path) -> SpawnSpec {
     SpawnSpec {
         program: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("lumen-workspace-tests")),
         args: [
@@ -122,6 +122,27 @@ fn fake_plugin_main() {
                 }
                 "shutdown" => {
                     send(&rpc::response_ok(&id, &Value::Null));
+                }
+                "hook" if mode == "gate-error" => send(&rpc::response_err(
+                    &id,
+                    -32000,
+                    &format!("\u{1b}[2Jred\nline\u{202e} {}", "x".repeat(5_000)),
+                    None,
+                )),
+                "hook" if mode.starts_with("gate-") => {
+                    let call = &params["payload"];
+                    let refuse = |reason: &str| json!({"decision": "refuse", "reason": reason});
+                    let answer = match mode.as_str() {
+                        "gate-exit" => std::process::exit(5),
+                        "gate-silent" => continue,
+                        "gate-no-rm" if call["arguments"]["command"] == "rm -r build" => {
+                            refuse(&format!("{} may not remove", call["agent"]))
+                        }
+                        "gate-no-rm" => json!({"decision": "pass"}),
+                        "gate-allow" => json!({"decision": "allow", "arguments": {}}),
+                        _ => json!("fine"),
+                    };
+                    send(&rpc::response_ok(&id, &answer));
                 }
                 other => send(&rpc::response_err(
                     &id,

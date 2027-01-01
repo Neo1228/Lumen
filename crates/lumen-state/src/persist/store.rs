@@ -17,34 +17,9 @@ use serde::{Deserialize, Serialize};
 use crate::types::{InboxEntry, WorkspaceMeta};
 use lumen_store::stream::{Blob, JsonText};
 
-/// Schema version written to `sessions.json` and the append-only log.
-///
-/// History: 0 had no ids (assigned on load); 1-2 predate the dock tree; 3 is the layout this
-/// module's golden fixture pins; 4 changed the default tool-approval mode from `auto` to `ask`.
+/// Schema version written to `sessions.json` and the append-only log. A store of a newer version is
+/// copied aside before it is replaced.
 pub(super) const PERSIST_VERSION: u32 = 4;
-
-/// The version that first stored the approval mode as a deliberate choice rather than a default.
-const APPROVAL_DEFAULT_CHANGED_IN: u32 = 4;
-
-/// Bring a store written by an older build up to [`PERSIST_VERSION`]. Returns what the user
-/// should be told, if anything. Stores from a newer build are left as they are (the caller keeps
-/// a backup before overwriting them).
-pub(super) fn migrate(persisted: &mut Persisted) -> Option<String> {
-    if persisted.version >= PERSIST_VERSION {
-        return None;
-    }
-    let mut note = None;
-    if persisted.version < APPROVAL_DEFAULT_CHANGED_IN && persisted.approval == "auto" {
-        // Every earlier build saved `auto` unless the user changed it, so a stored `auto` is
-        // the old default far more often than a choice. Ask again; `/approvals auto` restores it.
-        persisted.approval = Cow::Borrowed("ask");
-        note = Some(lumen_i18n::tr(
-            "korean.msg.tool_approvals_were_reset_to_ask_lumen_n",
-        ));
-    }
-    persisted.version = PERSIST_VERSION;
-    note
-}
 
 fn default_true() -> bool {
     true
@@ -80,10 +55,6 @@ fn default_ui_zoom() -> f32 {
 )]
 fn zoom_is_default(zoom: &f32) -> bool {
     (*zoom - 1.0).abs() < f32::EPSILON
-}
-
-pub(crate) fn default_split_ratio() -> f32 {
-    0.5
 }
 
 /// The whole store, declared once for both directions.
@@ -148,10 +119,6 @@ pub(crate) struct Store<'a, S> {
     /// Written only when changed, so a default install keeps the same file bytes.
     #[serde(default = "default_ui_zoom", skip_serializing_if = "zoom_is_default")]
     pub(crate) ui_zoom: f32,
-    #[serde(default)]
-    pub(crate) split_terminal: bool,
-    #[serde(default = "default_split_ratio")]
-    pub(crate) split_ratio: f32,
     #[serde(default, deserialize_with = "lumen_core::lenient::or_default")]
     pub(crate) dock: Cow<'a, SplitDock>,
     /// The diff a split pane shows, so the pane comes back with it.

@@ -96,9 +96,8 @@ The **Artifacts** page (`/artifacts` or palette `Open artifacts`) collects files
 | `checkpoints/` | Per-turn content-addressed file snapshots and changed-file index |
 
 - Desktop saves debounce bursts for 400 ms and flush on `Drop`. Large stores append only changed sessions (message-prefix patches when possible), order and settings to `sessions.log.jsonl`; `sessions.json` is compacted periodically. Small stores compact per save. Writes run on a background worker and coalesce.
-- Legacy `sessions.json` files without a journal load unchanged and migrate on the first save. A journal header names the snapshot digest it extends, so a crash between snapshot and journal writes recovers the newer state from the journal checkpoint.
+- A `sessions.json` without a journal loads unchanged; the first save writes one. A journal header names the snapshot digest it extends, so a crash between snapshot and journal writes recovers the newer state from the journal checkpoint.
 - If `sessions.json` is missing or corrupt, Lumen recovers from the last valid journal record and keeps the damaged file as `sessions.json.corrupt.<timestamp>`. A torn last journal line is skipped, keeping the last complete state.
-- The store schema is v4. An older build's stored `approval: "auto"` default resets to `ask` with a notice.
 - When another Lumen process changes the store, fingerprint comparison merges the external sessions.
 
 ## Inbox and notifications

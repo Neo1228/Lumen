@@ -70,7 +70,7 @@ fn base_dir(ctx: &HostContext, root: FsRoot, write: bool) -> Result<PathBuf, Hos
             }
             ctx.store.dir().to_path_buf()
         }
-        FsRoot::PluginDir => ctx.plugin_dir.clone(),
+        FsRoot::PluginDir => ctx.dir(),
     };
     lumen_common::paths::canonicalize(&dir)
         .map_err(|err| HostError::failed(format!("{} is not available: {err}", root.name())))

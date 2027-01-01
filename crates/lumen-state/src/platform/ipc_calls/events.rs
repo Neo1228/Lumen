@@ -175,6 +175,7 @@ impl State {
             "status" => {
                 let mut status = self.status_json();
                 status["version"] = json!(env!("CARGO_PKG_VERSION"));
+                status["window"] = json!(!self.host.headless);
                 status["pending_approvals"] = json!(self.pending_approvals().len());
                 status["update"] = json!(format!("{:?}", self.update_stage()));
                 Ok(status)

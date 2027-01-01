@@ -17,7 +17,9 @@ pub mod catalog;
 pub mod consent;
 pub mod contrib;
 pub mod devtools;
+pub(crate) mod fault;
 mod fields;
+mod hooks;
 pub mod host;
 mod hostfs;
 mod hostnet;
@@ -34,6 +36,7 @@ pub mod runtime;
 pub mod sandbox;
 pub mod schema;
 pub mod semver;
+pub mod standalone;
 pub mod store;
 mod toml_json;
 pub mod ui_tree;
@@ -42,7 +45,7 @@ pub mod zip;
 #[cfg(test)]
 mod catalog_tests;
 #[cfg(test)]
-mod fakeplugin;
+pub(crate) mod fakeplugin;
 #[cfg(test)]
 mod host_tests;
 #[cfg(test)]

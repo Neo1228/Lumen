@@ -117,7 +117,7 @@ pub(super) struct Call {
 }
 
 pub(crate) struct PluginHost {
-    pub(super) runtime: Arc<PluginRuntime>,
+    pub(crate) runtime: Arc<PluginRuntime>,
     pub(super) bridge: Arc<SharedBridge>,
     pub(super) sync_key: String,
     pub(super) last_sync: Option<Instant>,
@@ -140,6 +140,9 @@ pub(crate) struct PluginHost {
     pub(crate) form_values: BTreeMap<String, Value>,
     /// Hidden by the user until the next load: results of a background action to show once.
     pub(super) notes: Arc<Mutex<Vec<String>>>,
+    /// What the inbox already says about plugins that were passed over, until the user changes
+    /// something about the plugins.
+    pub(crate) told: HashSet<(String, lumen_workspace::hook_gate::Cause)>,
     /// Last update check per plugin id.
     pub(crate) update_status: BTreeMap<String, String>,
     /// Shell the next terminal tab starts instead of the configured one (set around one spawn).
@@ -161,6 +164,7 @@ impl PluginHost {
         reason = "the clone coerces to a trait object"
     )]
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
+        install_plugin_net();
         let bridge = Arc::new(SharedBridge::new());
         let runtime = Arc::new(PluginRuntime::new(
             data_dir,
@@ -184,6 +188,7 @@ impl PluginHost {
             edit_field: TextField::new(Lines::Single).with_limit(4096),
             form_values: BTreeMap::new(),
             notes: Arc::default(),
+            told: HashSet::new(),
             update_status: BTreeMap::new(),
             terminal_override: Mutex::new(None),
             catalog: crate::plugin_catalog::CatalogUi::default(),

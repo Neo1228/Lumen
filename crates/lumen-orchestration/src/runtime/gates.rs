@@ -176,7 +176,7 @@ impl Note {
 
     fn finish(&self, running: Result<RunningCheck, CheckResult>, timeout_secs: u64) -> CheckResult {
         match running {
-            Ok(running) => running.wait(timeout_secs, self.ticket.end_flag(), || self.stop()),
+            Ok(running) => running.wait(timeout_secs, || self.stop()),
             Err(refused) => refused,
         }
     }
@@ -230,8 +230,9 @@ impl Orchestrator {
         };
         // Policy, hooks and the sandbox are asked on this thread, before anything starts.
         let end = note.ticket.end_flag();
-        let prepare =
-            |command: &[String]| Check::prepare(self.store.data_dir(), command, &gated.cwd, end);
+        let prepare = |command: &[String]| {
+            Check::prepare(self.store.data_dir(), command, &gated.cwd, Arc::clone(&end))
+        };
         let mut plan = match task.gates.get(index) {
             Some(GateSpec::Tests { command }) => Plan::Tests {
                 command: command.clone(),

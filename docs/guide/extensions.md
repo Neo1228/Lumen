@@ -28,9 +28,9 @@ Declared features require their permission. An unknown field fails validation so
 ### Trust and state
 
 - Trust is bound to a manifest hash that includes the manifest, every other file in the plugin directory, and the canonical repository path for repository plugins. Editing any file revokes trust until re-trusted.
-- State lives in `plugin-state.json` in the data directory (`trusted`, `enabled`, `manifest_hash`).
+- State lives in `plugin-state.json` in the data directory (`trusted`, `enabled`, `manifest_hash`), kept apart for each plugin by where it comes from, its repository and its id.
 - Only trusted and enabled plugins contribute commands, hooks, and MCP servers.
-- Active plugin commands resolve aliases to shell commands. Active plugin hooks run through the same bounded hook runner. Active plugin MCP servers join the MCP tool set with `LUMEN_PLUGIN_DIR` set to the plugin directory.
+- Active plugin commands resolve aliases to shell commands. Active plugin hooks run through the same bounded hook runner. They are told about a new worktree also when **Run setup** is off, from the app, `lumen worktree`, an automation, a bot or an orchestration alike. Active plugin MCP servers join the MCP tool set with `LUMEN_PLUGIN_DIR` set to the plugin directory.
 
 ```text
 /plugins list
@@ -87,7 +87,7 @@ Create `.lumen/hooks.json` in the workspace. Both forms are accepted:
 
 ## Gate hooks
 
-The last three events are policy, not notifications. They run under the same trust as every other hook, and they fail closed.
+The last three events are policy, not notifications. They run under the same trust as every other hook, and they fail closed. Of these, a format-2 plugin can take `on_pre_tool_use`, and only to refuse a call: see [Plugins](plugins.md#hooks).
 
 ```json
 {
@@ -119,7 +119,7 @@ A command may print `{"decision": "allow" | "ask" | "deny", "reason": "…"}` (C
 
 A turn that still fails its `on_stop` check after `retries` attempts ends with an error. `on_stop` is skipped in Plan mode.
 
-Once gates were trusted, a hook file that changes, is removed or becomes invalid refuses every tool call until you review it (`/hooks trust`) or withdraw trust (`/hooks untrust`). The turn keeps the gates it started with, and a pre-tool script that is rewritten during the turn refuses its calls. The command-line trust review lists `on_*` keys that no event answers to, such as a misspelt one.
+Once gates were trusted, a hook file that changes, is removed or becomes invalid refuses every tool call until you review it (`/hooks trust`) or withdraw trust (`/hooks untrust`, or `lumen worktree trust --repo <path> --hooks --untrust`). The refusal names the folder. The turn keeps the gates it started with, and a pre-tool script that is rewritten during the turn refuses its calls. The command-line trust review lists `on_*` keys that no event answers to, such as a misspelt one.
 
 While the [command sandbox](agent-chat.md#command-sandbox) is on, gate hooks run confined like agent commands: they write only to the workspace and temporary folders, cannot read credential folders, and at **No network** have no network. A hook that cannot be confined does not run and counts as failed, so on a system without a sandbox the gates refuse. A check that needs more, such as one that writes to a build cache in your home folder, opts out on its own entry:
 
@@ -131,9 +131,11 @@ The opt-out is part of the file you trust, and the trust review lists every comm
 
 A linked worktree without trust of its own takes over the main checkout's `on_pre_tool_use` gates, run in the main checkout; trust the worktree to run its `on_post_tool_use` and `on_stop` checks there.
 
+[Plugins that judge tool calls](plugins.md#hooks) are asked after the gates. A plugin that is not there to answer, for whatever reason, refuses the call whatever its `onError` says. `"onError": "pass"` covers one case only: an unchanged plugin that answered in time with something that is no answer.
+
 ### Protected files
 
-A tool call may not change these on its own: the hook and MCP files (`.lumen/hooks.json`, `.lumen/mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`), the workspace scripts the gate commands run, and the data directory's `approval-rules.json`, `workspace-trust.json`, `content-pins.json`, `tool-oauth-hosts.json`, `hook-gates.json` and its copy `hook-gates.backup.json`. When both gate memory files are damaged, every folder stays refused until you delete them and trust your hook files again. An "always allow" that Claude Code saves in the project settings at your request is not asked about a second time. When a call changes one, Lumen asks you whether to keep the change, in every mode. Without your approval the file is put back and the replaced content is kept in `<data dir>/reverted/`, with a secret you typed for the turn masked. A process a command leaves running outside its process group is not watched.
+A tool call may not change these on its own: the hook and MCP files (`.lumen/hooks.json`, `.lumen/mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`), the workspace scripts the gate commands run, and the data directory's `approval-rules.json`, `workspace-trust.json`, `content-pins.json`, `tool-oauth-hosts.json`, `plugin-consent.json` and its copy `plugin-consent.backup.json`, `plugin-state.json`, `plugins/dev-paths.json`, `hook-gates.json` and its copy `hook-gates.backup.json`. So are all files of a plugin that [judges tool calls](plugins.md#hooks), new ones in its folder and the folder itself; what cannot be read back counts as changed. When both gate memory files are damaged, every folder stays refused until you delete them and trust your hook files again. An "always allow" that Claude Code saves in the project settings at your request is not asked about a second time. When a call changes one, Lumen asks you whether to keep the change, in every mode. Without your approval the file is put back and the replaced content is kept in `<data dir>/reverted/`, with a secret you typed for the turn masked. A process a command leaves running outside its process group is not watched. When a folder on the way to a protected file was replaced by a link, Lumen writes nothing there: the question names the link and says that denying cannot undo it, and you have to put the folder back yourself. It keeps up to 1,000 files and 256 MiB of what a refusal takes away; the question and the note say how many files it cannot keep.
 
 For a file edit, only the files the edit names are looked at. A command, a tool server or an agent CLI turn can write anything, so every protected file that changed while it ran is put to you, including one you changed yourself in another program meanwhile: allow it then. What you change in Lumen itself (a save in the editor, an approval) is not counted, and is what the file goes back to. An approval you give after the call already changed the file goes with that change: give it again. A file that another program changes again while the question is open is left as it is.
 

@@ -61,6 +61,7 @@ pub(super) const EXTERNAL_QUEUES: JobSlot = slot(
         "poll_external_queues",
         "poll_external_sessions",
         "poll_shared_settings",
+        "poll_left_gate_notices",
         "poll_cli_queue",
         "poll_companion_approvals",
         "poll_secret_cards",

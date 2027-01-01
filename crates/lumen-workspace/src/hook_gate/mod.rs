@@ -19,14 +19,26 @@ mod checkout;
 mod decision;
 mod load;
 mod matcher;
+mod notices;
 mod parse;
 mod pinned;
+#[cfg(test)]
+mod plugin_python_tests;
+#[cfg(all(test, unix))]
+mod plugin_sandbox_tests;
+#[cfg(all(test, unix))]
+mod plugin_tests;
+#[cfg(all(test, unix))]
+mod plugin_trust_tests;
+pub(crate) mod plugins;
 mod run;
 mod store;
 #[cfg(all(test, unix))]
 mod tests;
 
 pub use checkout::main_checkout;
+pub(crate) use notices::note;
+pub use notices::{Cause, Unanswered, show_notices_here, take_left, take_unanswered};
 use parse::Gate;
 pub(crate) use parse::declares_gates;
 pub use parse::unsandboxed;

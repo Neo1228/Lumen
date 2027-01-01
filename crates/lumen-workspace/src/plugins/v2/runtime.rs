@@ -4,16 +4,19 @@
 
 use super::bridge::SharedBridge;
 use super::caps::{Capability, fingerprint};
+use super::fault::{Answered, Fault, Silence};
 use super::host::{AppBridge, HostContext, HostParts, NetClient, NoNet};
 use super::live::LiveUi;
-use super::process::{PluginProcess, REQUEST_TIMEOUT, SpawnSpec};
+use super::process::{NotStarted, PluginProcess, REQUEST_TIMEOUT, SpawnSpec};
 
 use super::profile::Profile;
 use super::registry::{PluginV2, active};
 use crate::plugins::Plugin;
+use crate::plugins::content::{Allowed, Copy};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,7 +26,7 @@ type SpecHook = Box<dyn Fn(SpawnSpec) -> SpawnSpec>;
 #[cfg(test)]
 thread_local! {
     /// Lets a test replace the program a plugin starts (the test binary acting as a fake plugin).
-    pub(super) static TEST_SPEC: std::cell::RefCell<Option<SpecHook>> = std::cell::RefCell::new(None);
+    pub(crate) static TEST_SPEC: std::cell::RefCell<Option<SpecHook>> = std::cell::RefCell::new(None);
 }
 
 const MAX_RESTARTS: usize = 3;
@@ -51,11 +54,24 @@ struct Slot {
     data_dir: PathBuf,
     plugin: PluginV2,
     ctx: Arc<HostContext>,
-    process: Option<PluginProcess>,
+    process: Option<Arc<PluginProcess>>,
+    /// A plugin that judges tool calls runs from a checked copy of what the user allowed.
+    judged: Option<Allowed>,
+    /// Dropped after the process that runs from it.
+    copy: Option<Copy>,
+    /// Why there is no process.
+    fault: Fault,
     starts: VecDeque<Instant>,
     state: RunState,
     last_error: Option<String>,
     total_restarts: usize,
+}
+
+/// Why a question got no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NoAnswer {
+    pub(crate) why: String,
+    pub(crate) fault: Fault,
 }
 
 pub struct PluginRuntime {
@@ -120,6 +136,17 @@ impl PluginRuntime {
     /// Reconcile with the current plugin list. Stops plugins that were removed, disabled, lost
     /// consent or changed; registers new ones; starts those that keep live UI.
     pub fn sync(&self, plugins: &[Plugin], workspace: Option<&Path>) {
+        let live: Vec<String> = self.register(plugins, workspace);
+        let mut slots = self.slots();
+        for id in live {
+            if let Some(slot) = slots.get_mut(&id) {
+                Self::ensure_running(slot);
+            }
+        }
+    }
+
+    /// [`Self::sync`] without starting anything; the new plugins that keep live UI.
+    pub(crate) fn register(&self, plugins: &[Plugin], workspace: Option<&Path>) -> Vec<String> {
         let wanted: BTreeMap<String, (&Plugin, &PluginV2)> = plugins
             .iter()
             .filter(|plugin| plugin.enabled)
@@ -177,6 +204,9 @@ impl PluginRuntime {
                     plugin: v2.clone(),
                     ctx,
                     process: None,
+                    judged: v2.manifest.judges_calls().map(|_| Allowed::of(plugin)),
+                    copy: None,
+                    fault: Fault::Unknown,
                     starts: VecDeque::new(),
                     state: RunState::Idle,
                     last_error: None,
@@ -184,20 +214,17 @@ impl PluginRuntime {
                 },
             );
         }
-        for id in eager {
-            if let Some(slot) = slots.get_mut(&id) {
-                Self::ensure_running(slot);
-            }
-        }
+        eager
     }
 
-    fn spawn_spec(plugin: &PluginV2, data_dir: &Path) -> Result<SpawnSpec, String> {
+    /// `folder` is where the plugin runs from: its own folder or a copy of it.
+    fn spawn_spec(plugin: &PluginV2, folder: &Path, data_dir: &Path) -> Result<SpawnSpec, String> {
         let main = plugin
             .manifest
             .main
             .as_ref()
             .ok_or("the plugin has no main")?;
-        let dir = lumen_common::paths::canonicalize(&plugin.dir)
+        let dir = lumen_common::paths::canonicalize(folder)
             .map_err(|err| format!("plugin folder: {err}"))?;
         let program = if main.program.starts_with("./") {
             let path = lumen_common::paths::canonicalize(dir.join(&main.program))
@@ -226,7 +253,12 @@ impl PluginRuntime {
     }
 
     fn ensure_running(slot: &mut Slot) -> bool {
-        if slot.process.as_ref().is_some_and(PluginProcess::is_alive) {
+        Self::ensure_running_unless(slot, super::process::INIT_TIMEOUT, &AtomicBool::new(false))
+    }
+
+    /// [`Self::ensure_running`] for a caller that waits at most `limit`, less when `cancel` is set.
+    fn ensure_running_unless(slot: &mut Slot, limit: Duration, cancel: &AtomicBool) -> bool {
+        if slot.process.as_ref().is_some_and(|p| p.is_alive()) {
             return true;
         }
         if slot.state == RunState::Failed {
@@ -242,6 +274,9 @@ impl PluginRuntime {
         }
         if slot.starts.len() >= MAX_RESTARTS {
             slot.state = RunState::Failed;
+            if let Some(gone) = slot.process.as_ref().filter(|_| slot.judged.is_some()) {
+                slot.fault = gone.fault(Silence::Gone);
+            }
             slot.last_error = Some(format!(
                 "stopped after {MAX_RESTARTS} starts in a minute; reload the plugin to try again"
             ));
@@ -250,8 +285,15 @@ impl PluginRuntime {
         if slot.process.take().is_some() {
             slot.total_restarts += 1;
         }
+        if let Err(err) = Self::take_copy(slot) {
+            slot.fault = Fault::Changed;
+            slot.last_error = Some(err);
+            return false;
+        }
         slot.starts.push_back(now);
-        let started = Self::spawn_spec(&slot.plugin, &slot.data_dir).and_then(|spec| {
+        let folder = slot.ctx.dir();
+        let spec = Self::spawn_spec(&slot.plugin, &folder, &slot.data_dir);
+        let started = spec.map_err(NotStarted::no_program).and_then(|spec| {
             #[cfg(test)]
             let spec = match TEST_SPEC
                 .with(|hook| hook.borrow().as_ref().map(|apply| apply(spec.clone())))
@@ -259,16 +301,22 @@ impl PluginRuntime {
                 Some(changed) => changed,
                 None => spec,
             };
-            PluginProcess::start(&spec, Arc::clone(&slot.ctx))
+            let spec = SpawnSpec {
+                init_timeout: spec.init_timeout.min(limit),
+                ..spec
+            };
+
+            PluginProcess::start_unless(&spec, Arc::clone(&slot.ctx), cancel)
         });
         match started {
             Ok(process) => {
-                slot.process = Some(process);
+                slot.process = Some(Arc::new(process));
                 slot.state = RunState::Running;
                 slot.last_error = None;
                 true
             }
-            Err(err) => {
+            Err(NotStarted { why: err, fault }) => {
+                slot.fault = fault;
                 if slot.starts.len() >= MAX_RESTARTS {
                     slot.state = RunState::Failed;
                     slot.last_error = Some(format!(
@@ -280,6 +328,26 @@ impl PluginRuntime {
                 false
             }
         }
+    }
+
+    /// Before every start of a plugin that judges tool calls: a new copy of the files the user
+    /// allowed. Fails when they are not what is there now.
+    fn take_copy(slot: &mut Slot) -> Result<(), String> {
+        let Some(judged) = &slot.judged else {
+            return Ok(());
+        };
+        // The old copy goes first: its process has ended.
+        slot.copy = None;
+        let copy = judged.copy(&slot.data_dir)?;
+        let mut dir = slot
+            .ctx
+            .copy_dir
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *dir = Some(copy.dir().to_path_buf());
+        drop(dir);
+        slot.copy = Some(copy);
+        Ok(())
     }
 
     /// Run a contributed command that has no declarative action.
@@ -332,6 +400,77 @@ impl PluginRuntime {
         }
     }
 
+    /// Check that the files a judging plugin runs from are still those the user allowed. When they
+    /// are not, the process is ended: what it read of them is unknown.
+    fn check_copy(slot: &mut Slot) -> Result<(), NoAnswer> {
+        let (Some(judged), Some(copy)) = (&slot.judged, &slot.copy) else {
+            return Ok(());
+        };
+        let Err(why) = judged.check(copy) else {
+            return Ok(());
+        };
+        if let Some(process) = slot.process.take() {
+            process.kill();
+        }
+        let fault = Fault::Copy;
+        slot.fault = fault;
+        Err(NoAnswer { why, fault })
+    }
+
+    /// Ask plugin `id` about `event` and wait for its answer; the outer error says why there is none.
+    /// Starting the plugin counts towards `limit`. With `whole` the limit is all a question gets:
+    /// a plugin that lets it pass is ended, as a hook command is.
+    pub(crate) fn ask_hook(
+        &self,
+        id: &str,
+        event: &str,
+        payload: &Value,
+        (limit, whole): (Duration, bool),
+        cancel: &AtomicBool,
+    ) -> Result<Answered, NoAnswer> {
+        let until = Instant::now() + limit;
+        let left = || until.saturating_duration_since(Instant::now());
+        let process = {
+            let mut slots = self.slots();
+            let slot = slots.get_mut(id).ok_or_else(|| NoAnswer {
+                why: "it is not the plugin you allowed to judge tool calls".to_owned(),
+                fault: Fault::Changed,
+            })?;
+            if slot.process.as_ref().is_some_and(|p| p.is_alive()) {
+                Self::check_copy(slot)?;
+            }
+            let runs = Self::ensure_running_unless(slot, left(), cancel);
+            match slot.process.clone() {
+                Some(process) if runs => process,
+                _ => {
+                    let why = slot.last_error.clone();
+                    return Err(NoAnswer {
+                        why: why.unwrap_or_else(|| "it could not be started".into()),
+                        fault: slot.fault,
+                    });
+                }
+            }
+        };
+        let params = json!({"event": event, "payload": payload});
+        let answer = process.request_unless("hook", &params, left(), cancel);
+        // It may have read its files only now.
+        if let Some(slot) = self.slots().get_mut(id) {
+            Self::check_copy(slot)?;
+        }
+        match answer {
+            Ok(value) => Ok(Ok(value)),
+            Err((Silence::Answered, err)) => Ok(Err(err.message)),
+            Err((silence, err)) => {
+                let fault = process.fault(silence);
+                if whole && left().is_zero() {
+                    process.kill();
+                }
+                let why = err.message;
+                Err(NoAnswer { why, fault })
+            }
+        }
+    }
+
     /// Bring a failed plugin back (the "reload" action).
     pub fn reset(&self, id: &str) {
         if let Some(slot) = self.slots().get_mut(id) {
@@ -346,7 +485,7 @@ impl PluginRuntime {
             .iter()
             .map(|(id, slot)| RuntimeStatus {
                 id: id.clone(),
-                state: if slot.process.as_ref().is_some_and(PluginProcess::is_alive) {
+                state: if slot.process.as_ref().is_some_and(|p| p.is_alive()) {
                     RunState::Running
                 } else if slot.state == RunState::Failed {
                     RunState::Failed
@@ -363,15 +502,20 @@ impl PluginRuntime {
     pub fn logs(&self, id: &str) -> Vec<String> {
         self.slots()
             .get(id)
-            .and_then(|slot| slot.process.as_ref().map(PluginProcess::logs))
+            .and_then(|slot| slot.process.as_ref().map(|p| p.logs()))
             .unwrap_or_default()
     }
 
     pub fn stop_all(&self) {
+        self.stop_within(super::process::STOP_TIMEOUT);
+    }
+
+    /// Stop every plugin; each may take `limit` to finish what it was told.
+    pub(crate) fn stop_within(&self, limit: Duration) {
         let mut slots = self.slots();
         for slot in slots.values() {
             if let Some(process) = &slot.process {
-                process.stop();
+                process.stop_within(limit);
             }
         }
         slots.clear();

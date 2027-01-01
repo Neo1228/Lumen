@@ -164,8 +164,12 @@ mod scratch {
     }
 
     pub(super) fn isolate(command: &mut Command) {
-        // Python otherwise writes its bytecode cache under the home folder.
-        command.env("PYTHONDONTWRITEBYTECODE", "1");
+        // Python otherwise writes its bytecode cache under the home folder. A caller that sets
+        // this itself is left alone, so that a test can see what a product build does.
+        const NO_CACHE: &str = "PYTHONDONTWRITEBYTECODE";
+        if !command.get_envs().any(|(key, _)| key == NO_CACHE) {
+            command.env(NO_CACHE, "1");
+        }
         if !command.get_envs().any(|(key, _)| key == "HOME")
             && let Some(home) = child_home()
         {

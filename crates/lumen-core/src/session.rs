@@ -451,11 +451,8 @@ fn default_session_title() -> String {
 /// First line of the system message that replaces compacted history.
 pub const COMPACT_MARKER: &str = "[Compacted earlier session context]";
 
-/// Marker written by earlier builds; still recognised when loading old sessions.
-const LEGACY_COMPACT_MARKER: &str = "[Compacted earlier conversation]";
-
 pub fn is_compact_summary(text: &str) -> bool {
-    text.starts_with(COMPACT_MARKER) || text.starts_with(LEGACY_COMPACT_MARKER)
+    text.starts_with(COMPACT_MARKER)
 }
 
 fn fp_mix(hash: &mut u64, value: u64) {

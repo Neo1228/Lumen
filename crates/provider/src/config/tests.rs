@@ -1,34 +1,25 @@
 use crate::config::gateway::{merge_key_sources, parse_key_list};
 use crate::config::paths::{DataDirEnv, lumen_data_dir_for};
 use crate::config::provider_config::{ProviderConfig, parse_provider_config};
-use std::fs;
 
 fn fresh_home(tag: &str) -> lumen_common::testutil::TestDir {
     lumen_common::testutil::TestDir::with_prefix("lumen-home", tag).canonical()
 }
 
 #[test]
-fn legacy_hearth_data_dir_is_used_only_when_lumen_dir_is_absent() {
-    let home = fresh_home("legacy");
-    let legacy = home.join(".hearth").join("lumen");
-    assert!(fs::create_dir_all(&legacy).is_ok());
+fn the_data_dir_is_the_platform_default_unless_named() {
+    let home = fresh_home("data-dir");
     let env = DataDirEnv {
         home: Some(home.to_path_buf()),
         macos: true,
         ..DataDirEnv::default()
     };
-    // Default ~/.lumen does not exist yet: the legacy store stays in use in place.
-    assert_eq!(lumen_data_dir_for(&env), legacy);
-    // An explicit override always wins, even while the legacy directory exists.
+    assert_eq!(lumen_data_dir_for(&env), home.join(".lumen"));
     let pinned = DataDirEnv {
         lumen_home: Some(home.join("pinned")),
-        ..env.clone()
+        ..env
     };
     assert_eq!(lumen_data_dir_for(&pinned), home.join("pinned"));
-    // Once ~/.lumen exists it wins over the legacy directory.
-    assert!(fs::create_dir_all(home.join(".lumen")).is_ok());
-    assert_eq!(lumen_data_dir_for(&env), home.join(".lumen"));
-    assert!(legacy.is_dir(), "legacy directory is left untouched");
 }
 
 #[test]

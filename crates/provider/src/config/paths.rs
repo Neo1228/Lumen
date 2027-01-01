@@ -14,18 +14,15 @@ pub struct DataDirEnv {
     pub macos: bool,
 }
 
-/// Lumen's data directory, in precedence order: `LUMEN_HOME` (then `HEARTH_LUMEN_HOME`),
-/// `$XDG_DATA_HOME/lumen/lumen`, `~/.lumen` on macOS, `%APPDATA%\lumen\lumen` on Windows,
-/// `~/.local/share/lumen/lumen` elsewhere. When the default directory does not exist and the
-/// legacy `~/.hearth/lumen` does, the legacy directory is used in place (no copy, no deletion).
+/// Lumen's data directory, in precedence order: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`,
+/// `~/.lumen` on macOS, `%APPDATA%\lumen\lumen` on Windows, `~/.local/share/lumen/lumen` elsewhere.
 /// The desktop app, the CLI and MCP discovery all use this one rule.
 pub fn lumen_data_dir_for(env: &DataDirEnv) -> PathBuf {
     if let Some(path) = env.lumen_home.as_ref() {
         return path.clone();
     }
-    let home_path = env.home.clone();
-    let home = home_path.clone().unwrap_or_else(|| PathBuf::from("."));
-    let default = if let Some(path) = env.xdg_data_home.as_ref() {
+    let home = env.home.clone().unwrap_or_else(|| PathBuf::from("."));
+    if let Some(path) = env.xdg_data_home.as_ref() {
         path.join("lumen").join("lumen")
     } else if env.macos {
         home.join(".lumen")
@@ -36,16 +33,7 @@ pub fn lumen_data_dir_for(env: &DataDirEnv) -> PathBuf {
             .join("share")
             .join("lumen")
             .join("lumen")
-    };
-    if !default.exists()
-        && let Some(home) = home_path
-    {
-        let legacy = home.join(".hearth").join("lumen");
-        if legacy.exists() {
-            return legacy;
-        }
     }
-    default
 }
 
 /// Make `dir` the data folder of this test process. A host's test names its own folder, so
@@ -66,10 +54,8 @@ pub fn lumen_data_dir() -> PathBuf {
         return dir;
     }
     let var = lumen_common::host::dir_var;
-    let lumen_home =
-        var(crate::config::LUMEN_HOME_ENV).or_else(|| var(crate::config::HEARTH_LUMEN_HOME_ENV));
     lumen_data_dir_for(&DataDirEnv {
-        lumen_home,
+        lumen_home: var(crate::config::LUMEN_HOME_ENV),
         xdg_data_home: var("XDG_DATA_HOME"),
         appdata: var("APPDATA"),
         home: home_dir(),

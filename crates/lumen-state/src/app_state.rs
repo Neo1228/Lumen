@@ -334,6 +334,7 @@ impl State {
         lumen_i18n::set_current(self.lang());
         self.relocalize_status();
         if !self.host.headless {
+            lumen_workspace::hook_gate::show_notices_here();
             self.load_crash_report();
         }
         // Replies an agent in the daemon is still writing are not interrupted ones.

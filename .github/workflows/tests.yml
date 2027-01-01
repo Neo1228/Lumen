@@ -44,6 +44,9 @@ env:
   LUMEN_FONTS: bundled
   # Python reads files and Git output as UTF-8 on Windows too.
   PYTHONUTF8: "1"
+  # The Ubuntu runners come with a bubblewrap that works. Without this a test that needs the
+  # sandbox would be skipped in silence on the day they do not.
+  LUMEN_REQUIRE_SANDBOX: ${{ inputs.system == 'linux' && '1' || '0' }}
   # What the Linux test binaries need beyond the runner image. Without EGL there is no graphics
   # adapter, and the tests of lumen-render that need one return early and pass.
   RUNTIME_PACKAGES: libpipewire-0.3-0t64 libegl1 libegl-mesa0

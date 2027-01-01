@@ -348,3 +348,35 @@ fn a_wiped_file_is_overwritten_and_a_link_in_its_place_is_not_followed() {
         assert_eq!(fs::read(&same).expect("read"), b"kept");
     }
 }
+
+#[test]
+fn a_copy_folder_goes_with_its_owner_and_an_abandoned_one_with_the_next() {
+    let data = TestDir::with_prefix("lumen-scratch", "copies");
+    let root = data.join(PLUGIN_COPIES);
+    let live = CopyFolder::make(&data).expect("folder");
+    assert!(live.path().starts_with(&root));
+    let mut dead = CopyFolder::make(&data).expect("folder");
+    let Some(Kept { dir, lock, .. }) = dead.0.take() else {
+        panic!("a folder is held");
+    };
+    fs::write(dir.join("left"), "x").expect("content");
+    drop(lock);
+    let next = CopyFolder::make(&data).expect("folder");
+    assert!(!dir.exists(), "abandoned by a crash");
+    assert!(live.path().is_dir() && next.path().is_dir());
+    drop((live, next));
+    assert!(names(&root).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_regular_file_is_opened_and_a_pipe_is_not_waited_for() {
+    let dir = TestDir::with_prefix("lumen-scratch", "regular");
+    fs::write(dir.join("file"), "x").expect("file");
+    assert!(open_regular(&dir.join("file")).is_ok());
+    let pipe = dir.join("pipe");
+    let made = crate::proc::command("/usr/bin/mkfifo").arg(&pipe).status();
+    assert!(made.expect("mkfifo").success());
+    assert!(open_regular(&pipe).is_err());
+    assert!(open_regular(&dir).is_err());
+}

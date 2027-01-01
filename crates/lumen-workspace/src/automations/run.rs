@@ -205,6 +205,19 @@ pub fn workspace_for_run(automation: &Automation, detail: &str) -> String {
     automation.workspace.clone()
 }
 
+/// The worktree a recorded run was given and its branch, when it was given one.
+#[must_use]
+pub fn fresh_worktree_of(
+    automation: &Automation,
+    detail: &str,
+) -> Option<(std::path::PathBuf, String)> {
+    let (_, branch) = detail
+        .rsplit_once(" worktree=")
+        .filter(|_| automation.fresh_worktree)?;
+    let path = workspace_for_run(automation, detail).into();
+    Some((path, branch.trim().to_owned()))
+}
+
 /// Create a new git worktree next to the automation's repository, on a fresh branch, so every run
 /// starts from a clean checkout. Returns the worktree path and branch.
 pub(crate) fn create_fresh_worktree(

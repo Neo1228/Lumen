@@ -8,8 +8,6 @@ use std::path::{Path, PathBuf};
 
 /// Workspace-local directory holding a project's Lumen configuration.
 const LUMEN_DIR: &str = ".lumen";
-/// Legacy workspace directory read only when `.lumen` has no matching file.
-const LEGACY_LUMEN_DIR: &str = ".hearth";
 /// MCP configuration file name.
 const MCP_FILE: &str = "mcp.json";
 
@@ -119,7 +117,6 @@ pub(crate) fn discover_mcp_config_paths_with(
 ) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     push_unique_path(&mut paths, cwd.join(LUMEN_DIR).join(MCP_FILE));
-    push_unique_path(&mut paths, workspace_mcp_file(cwd));
     push_unique_path(&mut paths, cwd.join(MCP_FILE));
     if let Some(home) = lumen_home {
         push_unique_path(&mut paths, home.join(MCP_FILE));
@@ -433,17 +430,8 @@ pub fn load_mcp_config_from_paths(paths: &[PathBuf]) -> McpConfig {
 
 /// The two config files a repository can carry. They name programs Lumen would start, so they are
 /// used only after the user trusted them (see [`pending_workspace_mcp`]).
-fn workspace_mcp_file(cwd: &Path) -> PathBuf {
-    let current = cwd.join(LUMEN_DIR).join(MCP_FILE);
-    if current.exists() {
-        return current;
-    }
-    let legacy = cwd.join(LEGACY_LUMEN_DIR).join(MCP_FILE);
-    if legacy.exists() { legacy } else { current }
-}
-
 fn workspace_files(cwd: &Path) -> Vec<PathBuf> {
-    vec![workspace_mcp_file(cwd), cwd.join("mcp.json")]
+    vec![cwd.join(LUMEN_DIR).join(MCP_FILE), cwd.join(MCP_FILE)]
 }
 
 /// The workspace MCP config waiting for a decision: new, or changed since it was trusted.

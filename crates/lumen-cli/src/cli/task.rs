@@ -116,6 +116,12 @@ fn fill(data: &Path, name: &str, setup: bool, json_out: bool) -> Result<i32, Cli
                     None,
                 ));
             }
+            warnings.extend(super::worktree::tell_plugins(
+                data,
+                &member.repo,
+                &path,
+                &spec.branch,
+            ));
             Ok(Made { path, warnings })
         },
     )

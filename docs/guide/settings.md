@@ -79,7 +79,7 @@ The localized surfaces include the shell (rail, header, sidebar, tabs, status ba
 - **In window** (default on Windows and Linux) draws the bar at the top of the window. macOS still shows its minimal application menu (About, Settings, Hide, Quit).
 - **Hidden** shows no bar; the command palette and chords keep every command.
 
-Preference files from earlier builds that hid the bar (`"menu_bar": false`) keep it hidden. Every menu row displays its effective shortcut from the keymap table and runs the same action as its chord or command-palette row. Help → About Lumen opens the About dialog; File → Open Recent lists the persisted recent workspaces and files with a clear action. File and Window → New Window (Cmd/Ctrl+Shift+N) opens another window, Window → Move Workspace to New Window hands the current workspace over and closes this window, and Window → Open Windows lists every live window and focuses the chosen one.
+Every menu row displays its effective shortcut from the keymap table and runs the same action as its chord or command-palette row. Help → About Lumen opens the About dialog; File → Open Recent lists the persisted recent workspaces and files with a clear action. File and Window → New Window (Cmd/Ctrl+Shift+N) opens another window, Window → Move Workspace to New Window hands the current workspace over and closes this window, and Window → Open Windows lists every live window and focuses the chosen one.
 
 ## Window translucency
 

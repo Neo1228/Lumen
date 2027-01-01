@@ -111,7 +111,10 @@ fn pair_revoke_removes_the_stored_device_and_only_a_known_one() {
     let data = TestDir::with_prefix("lumen-cli", "pair-revoke");
     std::fs::write(
         data.join("companion.json"),
-        r#"{"devices":[{"id":"dev-1","name":"Phone","token_hash":"00","created_unix":1,"last_seen_unix":1}]}"#,
+        format!(
+            r#"{{"devices":[{{"id":"dev-1","name":"Phone","token_hash":"{}","created_unix":1,"last_seen_unix":1}}]}}"#,
+            "00".repeat(32)
+        ),
     )
     .expect("seed device");
     assert!(run(&data, &["pair", "revoke", "dev-123"]).is_err());

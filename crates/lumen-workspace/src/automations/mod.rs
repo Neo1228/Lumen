@@ -24,7 +24,9 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub use history::{history, record_outcome};
-pub use run::{begin_run, finish_run, finish_run_skipped, run_precheck, workspace_for_run};
+pub use run::{
+    begin_run, finish_run, finish_run_skipped, fresh_worktree_of, run_precheck, workspace_for_run,
+};
 pub use schedule::{CatchUp, catch_up_of, due_automations_since, next_run_after};
 pub use store::{add, add_with_options, load, remove, save, set_agent, set_enabled, update};
 pub use zone::{LocalZone, local_zone_name};

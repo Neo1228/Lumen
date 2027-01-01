@@ -99,6 +99,9 @@ impl Proxy {
             paths: &[],
             root: &self.root,
         });
+        for unanswered in lumen_workspace::hook_gate::take_unanswered() {
+            eprintln!("lumen mcp proxy: {unanswered}");
+        }
         match verdict {
             Verdict::Allow => Ok(()),
             Verdict::Deny(reason) => Err(reason),

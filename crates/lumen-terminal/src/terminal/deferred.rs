@@ -33,8 +33,6 @@ pub struct DeferredOpen {
     pub replace: bool,
     /// Join a detached session of the pane before starting a new one.
     pub join: bool,
-    /// Key of a session from before keys carried the workspace, when it belongs here.
-    pub legacy: Option<String>,
     /// Keys other tabs of this process already show.
     pub held: Vec<String>,
     /// The shell to start; `None` only joins.
@@ -201,25 +199,14 @@ fn live(sessions: &[SessionInfo], key: &str) -> bool {
 
 /// Detached sessions of the pane, the base key first.
 fn joinable(open: &DeferredOpen, sessions: &[SessionInfo]) -> Vec<String> {
-    let free =
-        |info: &&SessionInfo| !info.attached && !info.exited && !open.held.contains(&info.key);
-    let keys: Vec<String> = sessions
+    sessions
         .iter()
-        .filter(free)
+        .filter(|info| !info.attached && !info.exited && !open.held.contains(&info.key))
         .filter(|info| {
             info.key
                 .strip_prefix(&open.base)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
         })
-        .map(|info| info.key.clone())
-        .collect();
-    if !keys.is_empty() {
-        return keys;
-    }
-    sessions
-        .iter()
-        .filter(free)
-        .filter(|info| open.legacy.as_deref() == Some(info.key.as_str()))
         .map(|info| info.key.clone())
         .collect()
 }
@@ -507,7 +494,6 @@ mod tests {
             unique: "1".into(),
             replace: false,
             join: run.is_none(),
-            legacy: None,
             held: Vec::new(),
             run,
             launch: None,

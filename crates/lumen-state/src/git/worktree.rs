@@ -419,6 +419,7 @@ impl State {
         let name = name.to_owned();
         let work_name = name.clone();
         let work_branch = branch.clone();
+        let notice = self.worktree_notice();
         self.spawn_task(
             format!("git worktree add {name}"),
             move || {
@@ -437,6 +438,8 @@ impl State {
                     &data_dir,
                 )
                 .map(|(dest, mut log)| {
+                    let root = worktree_scan::main_checkout(&cwd).unwrap_or(cwd);
+                    notice.created(&root, Path::new(&dest), &work_branch);
                     log.extend(stale.map(|err| err.to_string()));
                     (dest, log)
                 })

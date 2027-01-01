@@ -390,13 +390,14 @@ impl State {
         });
         let data_dir = self.host.data_dir.clone();
         let setup = action == TaskAction::Resume;
+        let notice = self.worktree_notice();
         self.ws.nav.tasks.job = Some((
             label,
             Job::spawn(lumen_i18n::inherit(move || {
                 let mut outcome = Outcome::default();
                 let mut group = group;
                 if setup {
-                    match super::create::resume_task(&data_dir, &group.name) {
+                    match super::create::resume_task(&data_dir, &group.name, &notice) {
                         Ok((resumed, warnings)) => {
                             group = resumed;
                             for (label, text) in warnings {

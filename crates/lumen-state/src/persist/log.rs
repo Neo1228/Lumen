@@ -1,7 +1,7 @@
 //! Append-only recovery log: periodic full checkpoints plus per-save session deltas.
 //!
-//! A checkpoint line is `{"version","ts","snapshot": <store>}` (the original format, so
-//! older builds still read it). A delta line carries only the sessions that changed since
+//! A checkpoint line is `{"version","ts","snapshot": <store>}` (a line of its own
+//! recovers the whole store). A delta line carries only the sessions that changed since
 //! the writer's previous line, the new session order, and the settings part of the store:
 //! `{"version","ts","delta":{"upsert":[..],"order":[ids],"rest":<store without sessions>}}`.
 //! Recovery replays the deltas that follow the newest usable checkpoint.
@@ -134,8 +134,6 @@ pub(super) fn apply_delta(base: &mut Persisted, delta: Delta) -> bool {
     base.inspector_wide = rest.inspector_wide;
     base.inspector_tab = rest.inspector_tab;
     base.ui_zoom = rest.ui_zoom;
-    base.split_terminal = rest.split_terminal;
-    base.split_ratio = rest.split_ratio;
     base.dock = rest.dock;
     base.split_diff = rest.split_diff;
     base.split_editor = rest.split_editor;
@@ -321,20 +319,20 @@ mod tests {
     }
 
     fn store(sessions: Vec<Session>, counter: u64) -> Persisted {
-        let text = format!(r#"{{"version":3,"counter":{counter}}}"#);
+        let text = format!(r#"{{"version":4,"counter":{counter}}}"#);
         let mut store: Persisted = serde_json::from_str(&text).unwrap();
         store.sessions = sessions;
         store
     }
 
     fn line_checkpoint(store: &Persisted) -> String {
-        serde_json::json!({"version": 3, "ts": 1, "snapshot": store}).to_string()
+        serde_json::json!({"version": 4, "ts": 1, "snapshot": store}).to_string()
     }
 
     fn line_delta(upsert: &[Session], order: &[&str], counter: u64) -> String {
         let rest = store(vec![], counter);
         serde_json::json!({
-            "version": 3, "ts": 2,
+            "version": 4, "ts": 2,
             "delta": {"upsert": upsert, "order": order, "rest": rest}
         })
         .to_string()
@@ -372,7 +370,7 @@ mod tests {
             line_delta(&[session("z", "orphan", 9)], &["z"], 9),
             line_checkpoint(&base),
             line_delta(&[session("a", "newer", 2)], &["a"], 2),
-            r#"{"version":3,"ts":3,"delta":{"upsert":[{"id":"#.to_owned(),
+            r#"{"version":4,"ts":3,"delta":{"upsert":[{"id":"#.to_owned(),
         ]
         .join("\n");
         let mut got = None;
@@ -396,14 +394,6 @@ mod tests {
             !store.sessions.is_empty()
         }));
         assert_eq!(offers, 2);
-    }
-
-    #[test]
-    fn old_format_checkpoints_still_load() {
-        // A line exactly as the previous build wrote it: no delta key at all.
-        let base = store(vec![session("a", "legacy", 1)], 1);
-        let legacy = serde_json::json!({"version": 3, "ts": 5, "snapshot": base}).to_string();
-        assert!(recover(&legacy, |store| store.sessions.len() == 1));
     }
 
     fn reverse(text: &[u8], max_line: usize, chunk: u64) -> Vec<Result<String, ()>> {

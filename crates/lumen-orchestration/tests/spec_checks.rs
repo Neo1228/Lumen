@@ -117,3 +117,71 @@ fn a_check_does_not_run_when_the_chosen_sandbox_cannot_be_enforced() {
         "{result:?}"
     );
 }
+
+/// A plugin that refuses every call whose command removes something.
+#[cfg(unix)]
+const NO_REMOVAL: &str = r#"#!/bin/sh
+while IFS= read -r line; do
+id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+case "$line" in
+*'"method":"exit"'*) exit 0 ;;
+*'"method":"hook"'*'rm -r build'*) said='{"decision":"refuse","reason":"no removal"}' ;;
+*) said='{"decision":"pass"}' ;;
+esac
+printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$said"
+done
+"#;
+
+#[cfg(unix)]
+#[test]
+fn a_plugin_that_judges_calls_judges_check_commands() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let shell = |line: &str| ["sh", "-c", line].map(str::to_owned).to_vec();
+    for (line, passes) in [("true", true), ("rm -r build", false)] {
+        let dir = TestDir::new("checks-plugin");
+        let (data, workspace) = (dir.join("data"), dir.join("work"));
+        std::fs::create_dir_all(workspace.join("build")).expect("workspace");
+        let plugin = data.join("plugins/judge");
+        std::fs::create_dir_all(&plugin).expect("plugin");
+        let manifest = serde_json::json!({
+            "manifestVersion": 2, "id": "judge", "name": "Judge", "version": "1.0.0",
+            "execution": "command", "engines": {"lumen": ">=0.1.0"},
+            "main": {"program": "./judge.sh"},
+            "contributes": {"hooks": [{"event": "on_pre_tool_use", "onError": "deny"}]}
+        });
+        std::fs::write(plugin.join("lumen-plugin.json"), manifest.to_string()).expect("manifest");
+        let program = plugin.join("judge.sh");
+        std::fs::write(&program, NO_REMOVAL).expect("program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let found = lumen_workspace::plugins::discover(&workspace, &data);
+        lumen_workspace::plugins::v2::consent::grant_plugin(&data, &found[0]).expect("grant");
+        let spec = TaskSpec {
+            id: "a".to_owned(),
+            title: "Task a".to_owned(),
+            prompt: "do it".to_owned(),
+            deps: Vec::new(),
+            agent: String::new(),
+            gates: vec![GateSpec::Spec(AcceptanceSpec {
+                criteria: vec![Criterion {
+                    text: "the command ends well".to_owned(),
+                    check: shell(line),
+                }],
+                ..AcceptanceSpec::default()
+            })],
+            max_retries: Some(0),
+            timeout_secs: None,
+        };
+        let mut orch = Orchestrator::open(&data);
+        let run = orch.start_with_specs("goal", None, None, vec![spec], workspace.clone());
+        let id = run.expect("run").meta.id;
+        let run = orch.mark_done(&id, "a", true, None).expect("done");
+        let task = run.task("a").expect("task");
+        assert_eq!(task.state == TaskState::Passed, passes, "{task:?}");
+        assert!(workspace.join("build").is_dir(), "nothing was removed");
+        assert_eq!(
+            format!("{task:?}").contains("no removal"),
+            !passes,
+            "{task:?}"
+        );
+    }
+}

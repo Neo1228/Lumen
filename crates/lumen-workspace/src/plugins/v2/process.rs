@@ -8,27 +8,37 @@
 //! child is also confined by an operating-system sandbox built from the granted capabilities
 //! (see `sandbox`); the consent dialog states which case applies.
 
+use super::fault::{End, Fault, Silence};
 use super::host::HostContext;
 use super::rpc::{self, Incoming, MAX_LINE_BYTES, RpcError};
 use lumen_core::proc::{kill_tree, spawn_group};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{BufRead, BufReader, Write as _};
 use std::path::PathBuf;
-use std::process::{Child, Stdio};
+use std::process::{Child, Command, Stdio};
+#[cfg(target_os = "linux")]
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_WORKERS: usize = 8;
 const LOG_LINES: usize = 200;
+/// How much of its stderr is kept, and of one line of it.
+const MAX_STDERR: usize = 8 * 1024 * 1024;
+const MAX_STDERR_LINE: usize = 64 * 1024;
 const LOG_LINE_CHARS: usize = 1000;
 pub const INIT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a plugin may take to answer `shutdown`.
+pub(super) const STOP_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long a plugin may leave its input pipe full before it is closed.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How often a waiting request looks whether it was cancelled.
+const CANCEL_POLL: Duration = Duration::from_millis(50);
 /// Variables a plugin process inherits.
 const PASS_ENV: [&str; 6] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot"];
 
@@ -46,7 +56,8 @@ pub struct SpawnSpec {
     pub sandbox: super::sandbox::SandboxMode,
 }
 
-type Pending = Arc<Mutex<BTreeMap<u64, Sender<Result<Value, RpcError>>>>>;
+/// Who waits for which answer. What the host says in place of one has its reason with it.
+type Pending = Arc<Mutex<BTreeMap<u64, Sender<Result<Value, (Silence, RpcError)>>>>>;
 
 /// The plugin's stdin, owned by one thread: a pipe write has no deadline of its own, so callers
 /// wait for that thread with one.
@@ -76,6 +87,25 @@ impl Writer {
     }
 }
 
+/// Why a plugin did not start.
+#[derive(Debug)]
+pub(super) struct NotStarted {
+    pub(super) why: String,
+    pub(super) fault: Fault,
+}
+
+impl NotStarted {
+    pub(super) fn no_program(why: String) -> Self {
+        let fault = Fault::NoProgram;
+        Self { why, fault }
+    }
+
+    fn unknown(why: String) -> Self {
+        let fault = Fault::Unknown;
+        Self { why, fault }
+    }
+}
+
 #[derive(Debug)]
 pub struct PluginProcess {
     child: Mutex<Child>,
@@ -84,6 +114,8 @@ pub struct PluginProcess {
     next_id: AtomicU64,
     logs: Arc<Mutex<VecDeque<String>>>,
     alive: Arc<AtomicBool>,
+    /// Lumen ended the process while it ran.
+    ended_here: AtomicBool,
 }
 
 fn push_log(logs: &Mutex<VecDeque<String>>, file: Option<&PathBuf>, line: &str) {
@@ -136,13 +168,24 @@ pub fn log_path(data_dir: &std::path::Path, id: &str) -> PathBuf {
 impl PluginProcess {
     /// Start the child, wait for its `initialize` answer (at most [`INIT_TIMEOUT`]).
     pub fn start(spec: &SpawnSpec, ctx: Arc<HostContext>) -> Result<Self, String> {
+        Self::start_unless(spec, ctx, &AtomicBool::new(false)).map_err(|failed| failed.why)
+    }
+
+    /// [`Self::start`], given up at once when `cancel` is set.
+    pub(super) fn start_unless(
+        spec: &SpawnSpec,
+        ctx: Arc<HostContext>,
+        cancel: &AtomicBool,
+    ) -> Result<Self, NotStarted> {
+        ctx.store.prepare().map_err(NotStarted::unknown)?;
         let plan = super::sandbox::plan_for(
             &ctx.granted,
-            &ctx.plugin_dir,
+            &ctx.dir(),
             ctx.store.dir(),
             ctx.workspace.as_deref(),
         );
-        let (program, args) = super::sandbox::wrap(spec.sandbox, &plan, &spec.program, &spec.args)?;
+        let (program, args) = super::sandbox::wrap(spec.sandbox, &plan, &spec.program, &spec.args)
+            .map_err(NotStarted::unknown)?;
         let mut command = lumen_common::proc::command(program);
         command
             .args(args)
@@ -159,9 +202,14 @@ impl PluginProcess {
         for (key, value) in &spec.env {
             command.env(key, value);
         }
+        if ctx.dir() != ctx.plugin_dir {
+            // A cache beside the source would change the checked copy. Node.js and Ruby keep none
+            // there by themselves.
+            command.env("PYTHONDONTWRITEBYTECODE", "1");
+        }
         command
             .env("LUMEN_PLUGIN_ID", &ctx.plugin_id)
-            .env("LUMEN_PLUGIN_DIR", &ctx.plugin_dir)
+            .env("LUMEN_PLUGIN_DIR", ctx.dir())
             .env("LUMEN_PLUGIN_DATA", ctx.store.dir())
             .env(
                 "LUMEN_HOST_API",
@@ -171,13 +219,16 @@ impl PluginProcess {
                     super::manifest::HOST_API.1
                 ),
             );
-        let mut child = spawn_group(&mut command)
-            .map_err(|err| format!("could not start {}: {err}", spec.program.display()))?;
+        let mut child = spawn_kept(command)
+            .map_err(|err| format!("could not start {}: {err}", spec.program.display()))
+            .map_err(NotStarted::no_program)?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             kill_tree(&mut child);
-            return Err("could not attach to the plugin's pipes".into());
+            return Err(NotStarted::unknown(
+                "could not attach to the plugin's pipes".into(),
+            ));
         };
         let logs = Arc::new(Mutex::new(VecDeque::new()));
         let log_file = log_path(&spec.data_dir, &ctx.plugin_id);
@@ -189,11 +240,20 @@ impl PluginProcess {
             let logs = Arc::clone(&logs);
             let file = log_file.clone();
             std::thread::spawn(move || {
-                for line in BufReader::new(stderr.take(8 * 1024 * 1024))
-                    .lines()
-                    .map_while(Result::ok)
-                {
-                    push_log(&logs, Some(&file), &format!("stderr: {line}"));
+                // Read to the end, also what is not kept: a plugin that logs into a closed pipe
+                // dies of it.
+                let (mut stderr, mut line) = (BufReader::new(stderr), Vec::new());
+                let mut kept = 0;
+                while let Ok(Some(_)) = read_line(&mut stderr, MAX_STDERR_LINE, &mut line) {
+                    if kept >= MAX_STDERR {
+                        continue;
+                    }
+                    kept += line.len();
+                    let text = String::from_utf8_lossy(&line);
+                    push_log(&logs, Some(&file), &format!("stderr: {}", text.trim_end()));
+                    if kept >= MAX_STDERR {
+                        push_log(&logs, Some(&file), "host: no more of stderr is kept");
+                    }
                 }
             });
         }
@@ -216,6 +276,7 @@ impl PluginProcess {
             next_id: AtomicU64::new(1),
             logs,
             alive,
+            ended_here: AtomicBool::new(false),
         };
         let init = json!({
             "hostApi": format!("{}.{}", super::manifest::HOST_API.0, super::manifest::HOST_API.1),
@@ -223,11 +284,15 @@ impl PluginProcess {
             "granted": ctx.granted.iter().map(|c| c.kind.name()).collect::<Vec<_>>(),
             "hasWorkspace": ctx.workspace.is_some(),
         });
-        match process.request("initialize", &init, spec.init_timeout) {
+        match process.request_unless("initialize", &init, spec.init_timeout, cancel) {
             Ok(_) => Ok(process),
-            Err(err) => {
+            Err((silence, err)) => {
+                let fault = process.fault(silence);
                 process.kill();
-                Err(format!("the plugin did not initialize: {}", err.message))
+                Err(NotStarted {
+                    why: format!("the plugin did not initialize: {}", err.message),
+                    fault,
+                })
             }
         }
     }
@@ -256,13 +321,28 @@ impl PluginProcess {
         params: &Value,
         timeout: Duration,
     ) -> Result<Value, RpcError> {
-        let fail = |message: String| RpcError {
-            code: -32000,
-            message,
-            data: None,
+        self.request_unless(method, params, timeout, &AtomicBool::new(false))
+            .map_err(|(_, err)| err)
+    }
+
+    /// [`Self::request`], given up at once when `cancel` is set.
+    pub(super) fn request_unless(
+        &self,
+        method: &str,
+        params: &Value,
+        timeout: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<Value, (Silence, RpcError)> {
+        let fail = |silence, message: String| {
+            let error = RpcError {
+                code: -32000,
+                message,
+                data: None,
+            };
+            Err((silence, error))
         };
         if !self.is_alive() {
-            return Err(fail("the plugin process has exited".into()));
+            return fail(Silence::Gone, "the plugin process has exited".into());
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
@@ -275,22 +355,40 @@ impl PluginProcess {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&id);
-            return Err(fail(err));
+            return fail(Silence::Gone, err);
         }
-        let answer = rx.recv_timeout(timeout);
+        let until = Instant::now() + timeout;
+        let answer = loop {
+            let left = until.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left.min(CANCEL_POLL)) {
+                // It ended between the look above and the question: nobody will answer.
+                Err(mpsc::RecvTimeoutError::Timeout) if !self.is_alive() => {
+                    break rx
+                        .try_recv()
+                        .map_err(|_ended| mpsc::RecvTimeoutError::Disconnected);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if left > CANCEL_POLL && !cancel.load(Ordering::SeqCst) => {}
+                answer => break answer,
+            }
+        };
         self.pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&id);
         match answer {
             Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(fail(format!(
-                "the plugin did not answer {method} in {} s",
-                timeout.as_secs()
-            ))),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(fail("the plugin process exited before answering".into()))
-            }
+            Err(mpsc::RecvTimeoutError::Timeout) => fail(
+                Silence::Timeout,
+                format!(
+                    "the plugin did not answer {method} in {} s",
+                    timeout.as_secs()
+                ),
+            ),
+            Err(mpsc::RecvTimeoutError::Disconnected) => fail(
+                Silence::Gone,
+                "the plugin process exited before answering".into(),
+            ),
         }
     }
 
@@ -307,20 +405,62 @@ impl PluginProcess {
             .collect()
     }
 
-    fn kill(&self) {
-        self.alive.store(false, Ordering::SeqCst);
+    /// Why a request that ended in `silence` got no result.
+    pub(super) fn fault(&self, silence: Silence) -> Fault {
+        let end = match silence {
+            Silence::Gone => self.end(),
+            Silence::Answered | Silence::Timeout | Silence::TooLarge => End::Unknown,
+        };
+        Fault::of(silence, end)
+    }
+
+    /// How the process ended.
+    fn end(&self) -> End {
+        // Its output closed, so its end is a matter of moments.
+        let until = Instant::now() + Duration::from_millis(500);
+        loop {
+            if self.ended_here.load(Ordering::SeqCst) {
+                return End::Host;
+            }
+            let status = {
+                let mut child = self
+                    .child
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                child.try_wait()
+            };
+            match status {
+                Ok(Some(status)) => return End::of(status),
+                Ok(None) if !self.is_alive() && Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => return End::Unknown,
+            }
+        }
+    }
+
+    pub(super) fn kill(&self) {
         let mut child = self
             .child
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if matches!(child.try_wait(), Ok(None)) {
+            self.ended_here.store(true, Ordering::SeqCst);
+        }
+        self.alive.store(false, Ordering::SeqCst);
         kill_tree(&mut child);
         let _ = child.wait();
     }
 
     /// Ask the plugin to shut down, then make sure it is gone.
     pub fn stop(&self) {
+        self.stop_within(STOP_TIMEOUT);
+    }
+
+    /// [`Self::stop`], waiting up to `limit` for the plugin to finish.
+    pub(super) fn stop_within(&self, limit: Duration) {
         if self.is_alive() {
-            let _ = self.request("shutdown", &Value::Null, Duration::from_millis(500));
+            let _ = self.request("shutdown", &Value::Null, limit);
             self.notify("exit", &Value::Null);
         }
         self.kill();
@@ -330,6 +470,66 @@ impl PluginProcess {
 impl Drop for PluginProcess {
     fn drop(&mut self) {
         self.kill();
+    }
+}
+
+/// Start `command` from a thread that never ends. `bwrap --die-with-parent` dies with the thread
+/// that started it, and a plugin outlives the call or the job that needed it first.
+#[cfg(target_os = "linux")]
+fn spawn_kept(command: Command) -> std::io::Result<Child> {
+    type Job = (Command, Sender<std::io::Result<Child>>);
+    static STARTER: LazyLock<Mutex<Sender<Job>>> = LazyLock::new(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::spawn(move || {
+            for (mut command, done) in rx {
+                // Nobody waits any more: do not leave it running.
+                if let Err(mpsc::SendError(Ok(mut child))) = done.send(spawn_group(&mut command)) {
+                    kill_tree(&mut child);
+                }
+            }
+        });
+        Mutex::new(tx)
+    });
+    let gone = || std::io::Error::other("the thread that starts plugins has ended");
+    let (done, started) = mpsc::channel();
+    STARTER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .send((command, done))
+        .map_err(|_unsent| gone())?;
+    started.recv().map_err(|_ended| gone())?
+}
+
+#[cfg(not(target_os = "linux"))]
+fn spawn_kept(mut command: Command) -> std::io::Result<Child> {
+    spawn_group(&mut command)
+}
+
+/// Read one line of at most `cap` bytes into `line`; the rest of a longer one is read and dropped.
+/// Says whether the line was complete; `None` at the end.
+fn read_line(
+    from: &mut impl BufRead,
+    cap: usize,
+    line: &mut Vec<u8>,
+) -> std::io::Result<Option<bool>> {
+    line.clear();
+    let mut whole = true;
+    let mut any = false;
+    loop {
+        let found = from.fill_buf()?;
+        if found.is_empty() {
+            return Ok(any.then_some(whole));
+        }
+        any = true;
+        let end = found.iter().position(|byte| *byte == b'\n');
+        let length = end.map_or(found.len(), |end| end + 1);
+        let fits = length.min(cap - line.len());
+        line.extend_from_slice(&found[..fits]);
+        whole &= fits == length;
+        from.consume(length);
+        if end.is_some() {
+            return Ok(Some(whole));
+        }
     }
 }
 
@@ -344,27 +544,29 @@ fn reader(
 ) {
     let workers = Arc::new(AtomicUsize::new(0));
     let mut reader = BufReader::new(stdout);
-    let mut line = String::new();
-    loop {
-        line.clear();
-        // `take` bounds one line; a longer one ends the session rather than growing memory.
-        let read = reader
-            .by_ref()
-            .take(MAX_LINE_BYTES as u64 + 1)
-            .read_line(&mut line);
-        match read {
-            Ok(0) | Err(_) => break,
-            Ok(_) if line.len() > MAX_LINE_BYTES => {
-                push_log(
-                    logs,
-                    Some(log_file),
-                    "host: a message exceeded 1 MiB; closing the plugin",
-                );
-                break;
+    let mut line = Vec::new();
+    while let Ok(Some(whole)) = read_line(&mut reader, MAX_LINE_BYTES, &mut line) {
+        if !whole {
+            let message = "the plugin sent a message larger than 1 MiB";
+            push_log(logs, Some(log_file), &format!("host: {message}"));
+            // Which question it was for cannot be told without reading it.
+            let waiting = std::mem::take(
+                &mut *pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            for (_, tx) in waiting {
+                let error = RpcError {
+                    code: -32000,
+                    message: message.to_owned(),
+                    data: None,
+                };
+                let _ = tx.send(Err((Silence::TooLarge, error)));
             }
-            Ok(_) => {}
+            continue;
         }
-        let text = line.trim_end();
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim_end();
         if text.is_empty() {
             continue;
         }
@@ -381,7 +583,7 @@ fn reader(
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .remove(&id)
                 }) {
-                    let _ = tx.send(result);
+                    let _ = tx.send(result.map_err(|error| (Silence::Answered, error)));
                 }
             }
             Ok(Incoming::Notification { method, params }) => {

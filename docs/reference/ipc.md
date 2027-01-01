@@ -29,7 +29,7 @@ Error codes: `parse_error`, `unauthorized`, `forbidden`, `unknown_method`, `inva
 | Method | Capability | Params |
 | --- | --- | --- |
 | `hello`, `ping` | any valid token | none |
-| `status`, `workspaces.list`, `sessions.list`, `runs.list`, `approvals.list`, `notes.list` | read | none |
+| `status`, `workspaces.list`, `sessions.list`, `runs.list`, `approvals.list`, `notes.list` | read | none; `status` says in `window` whether this Lumen has a window (`lumen serve` has none) |
 | `sessions.read` | read | `id`, `limit` (1 to 200) |
 | `open.file` | open | `path`, `line` |
 | `open.workspace` | open | `path` |
