@@ -328,7 +328,7 @@ fn same_file_id(_meta: &std::fs::Metadata) -> Option<(u64, u64)> {
     None
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::testutil::TestDir;
@@ -356,7 +356,7 @@ mod tests {
         assert!(!folder.join(".vscode").exists());
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_stand_in_lasts_as_long_as_the_last_command_that_relies_on_it() {
         let dir = TestDir::with_prefix("lumen-holds", "shared");
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(left, [".lock"]);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn stand_ins_of_a_process_that_died_are_removed_by_the_next_command() {
         let dir = TestDir::with_prefix("lumen-holds", "crash");

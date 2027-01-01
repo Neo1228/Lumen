@@ -386,6 +386,40 @@ mod check {
             assert!(writable_by_us(&path));
         }
 
+        /// On a Windows as it comes, runners included: the setting confines nothing, so the
+        /// command does not run, and every text says so.
+        #[test]
+        fn without_the_helper_a_level_refuses_the_command_and_says_what_to_install() {
+            use crate::sandbox::{
+                Level, Options, Standing, Support, WINDOWS_HELPER, confine, support,
+            };
+
+            if Path::new(WINDOWS_HELPER).exists() {
+                return;
+            }
+            assert_eq!(support(), Support::Unavailable(Missing::NoHelper));
+            let dir = TestDir::with_prefix("lumen-sandbox", "absent");
+            let (workspace, home, data) = (dir.join("ws"), dir.join("home"), dir.join("data"));
+            for folder in [&workspace, &home, &data] {
+                std::fs::create_dir_all(folder).expect("mkdir");
+            }
+            let policy = Policy::new(&workspace, &home, &data, &[], false).expect("policy");
+            let refused = confine(CMD.as_ref(), &[], &policy).expect_err("no sandbox");
+            assert!(refused.contains("did not run") && refused.contains(WINDOWS_HELPER));
+            for level in Level::ALL {
+                let options = Options {
+                    level,
+                    ask_only_to_leave: true,
+                    ..Options::default()
+                };
+                let expected = match level {
+                    Level::Off => Standing::Open(Some(Missing::NoHelper)),
+                    _ => Standing::Refused(Missing::NoHelper),
+                };
+                assert_eq!(Standing::of(&options, support()), expected);
+            }
+        }
+
         #[test]
         fn only_a_program_signed_by_microsoft_passes_for_the_helper() {
             assert!(signed_by_microsoft(Path::new(POWERSHELL)));
