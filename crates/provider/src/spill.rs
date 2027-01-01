@@ -47,6 +47,17 @@ fn root() -> Option<PathBuf> {
     return None;
 }
 
+/// `work`, to run on another thread with the folder this thread keeps stored texts in.
+pub fn carrying<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let dir = root();
+    move || {
+        if let Some(dir) = dir {
+            set_root(&dir);
+        }
+        work()
+    }
+}
+
 /// The content address of `text`.
 #[must_use]
 pub fn id_of(text: &str) -> String {

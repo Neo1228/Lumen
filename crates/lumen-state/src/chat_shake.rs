@@ -511,13 +511,8 @@ impl State {
         session_id: String,
         work: impl FnOnce() -> Vec<Detached> + Send + 'static,
     ) {
-        let root = self.host.data_dir.join(SPILL_DIR);
-        lumen_provider::spill::set_root(&root);
-        // The worker writes where this chat reads, whatever folder another state has named.
-        let job = Job::spawn(move || {
-            lumen_provider::spill::set_root(&root);
-            work()
-        });
+        lumen_provider::spill::set_root(&self.host.data_dir.join(SPILL_DIR));
+        let job = Job::spawn(lumen_provider::spill::carrying(work));
         self.chat
             .context
             .detaching
