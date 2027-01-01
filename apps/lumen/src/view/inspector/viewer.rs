@@ -31,13 +31,11 @@ use crate::view::text::{
     file_lang, fit_text, format_bytes, mono_width, shorten, text_width_px, wrap_to_width,
 };
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_SM,
-    RADIUS_XS, accent, dim, divider, edges, fg_text, muted, over, red, sidebar_surface, yellow,
+    ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_XS, accent, dim,
+    divider, edges, fg_text, muted, red, sidebar_surface, yellow,
 };
 use crate::view::widgets::ElExt as _;
-use crate::view::widgets::{
-    ScrollThumb, hairline, is_hovered, scroll_thumb, small_button, spacer, thumb_len,
-};
+use crate::view::widgets::{ScrollThumb, hairline, scroll_thumb, small_button, spacer, thumb_len};
 use lumen_core::textfield::code::{
     is_long_line, long_line_rows, max_chars_for, wrap_code_line, wrap_code_line_count,
     wrap_code_line_count_with,

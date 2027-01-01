@@ -3,6 +3,7 @@
 //! of the command ran outside the sandbox.
 
 use lumen_common::sandbox::{self, Level, Support};
+use lumen_common::scratch::ProcessFolders;
 
 use super::*;
 use crate::git::{OperationKind, OperationStep};
@@ -63,6 +64,8 @@ touch -t 202001010101 sub/f
 
 #[test]
 fn no_program_of_a_nested_repository_runs_for_the_panel_the_tree_or_a_commit() {
+    // Removes the sandbox's own folders at the end, as the app does.
+    let _folders = ProcessFolders::hold();
     let (repo, data, mut state) = seeded();
     let data_dir = data.0.join("state");
     let marker = data_dir.join("escaped");
@@ -104,6 +107,7 @@ fn no_program_of_a_nested_repository_runs_for_the_panel_the_tree_or_a_commit() {
 /// sandbox was on, or on Linux, where a missing list cannot be kept closed.
 #[test]
 fn a_rebase_with_commands_lumen_did_not_write_is_not_continued() {
+    let _folders = ProcessFolders::hold();
     let (repo, data, mut state) = seeded();
     let data_dir = data.0.join("state");
     let marker = data_dir.join("escaped");

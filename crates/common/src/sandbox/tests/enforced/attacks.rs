@@ -275,10 +275,6 @@ fn common_builds_work_inside() {
         ("rust/build.rs", "fn main() {}\n"),
         ("rust/src/main.rs", "fn main() {}\n"),
         (
-            "node/package.json",
-            "{\"name\":\"a\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"node b.js\"}}\n",
-        ),
-        (
             "node/b.js",
             "require('child_process').execFileSync('true')\n",
         ),
@@ -311,8 +307,9 @@ fn common_builds_work_inside() {
             ),
         ),
         (
-            "npm",
-            "cd node && npm install --offline --no-audit && npm run build".to_owned(),
+            "node",
+            // Not npm: a test must not start the one of the person who runs it.
+            "cd node && node b.js".to_owned(),
         ),
         (
             "go",

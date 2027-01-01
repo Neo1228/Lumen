@@ -371,7 +371,12 @@ fn git_named(
     roots: &[&Path],
     git_dirs: &[PathBuf],
 ) -> Result<Vec<GitNamed>, String> {
-    let named = crate::proc::named_files(workspace, home);
+    let named = crate::proc::named_files(workspace, home).ok_or_else(|| {
+        super::refusal(
+            "git cannot read the configuration of this repository, so the hooks and files it \
+             names cannot be kept closed; see what `git config --list` says",
+        )
+    })?;
     let all = named
         .hooks
         .into_iter()

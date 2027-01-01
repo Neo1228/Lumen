@@ -30,8 +30,9 @@ use super::git_command;
 
 /// Nested repositories looked at before an action. Past this the action is refused.
 const MAX_NESTED: usize = 300;
-/// A value of `GIT_CONFIG_COUNT` git stops at, naming it in its message.
-const TOO_MANY_NESTED: &str = "too-many-nested-repositories";
+/// A setting git stops at, naming it in its message: for a repository whose settings, or those of
+/// one nested in it, cannot be read or are too many.
+const CANNOT_CHECK: &str = "the-settings-of-this-repository-cannot-be-checked";
 /// A hooks folder that cannot hold any hook.
 pub(super) const NO_HOOKS_DIR: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
@@ -106,6 +107,22 @@ impl GitUse {
     }
 }
 
+/// Whether the command only looks up names and commits. It reads no file through a filter or
+/// converter, runs no hook and needs no object that a partial clone lacks, so the fixed settings
+/// are enough and what the configuration names need not be listed first: a process saved for
+/// each of the many lookups.
+fn looks_up_only(args: &[&str]) -> bool {
+    let Some((at, name)) = subcommand(args) else {
+        return true;
+    };
+    match name {
+        "rev-parse" | "rev-list" | "merge-base" | "for-each-ref" | "show-ref" | "check-ignore"
+        | "check-ref-format" | "version" => true,
+        "worktree" | "stash" => args.get(at + 1) == Some(&"list"),
+        _ => false,
+    }
+}
+
 /// Whether the action may look into the working tree, and so into nested repositories.
 fn enters_nested(args: &[&str]) -> bool {
     let name = subcommand(args).map_or("", |(_, name)| name);
@@ -122,6 +139,9 @@ fn enters_nested(args: &[&str]) -> bool {
             | "symbolic-ref"
             | "tag"
             | "update-ref"
+            // A new one has no nested repository checked out, and git refuses to remove one that
+            // has before it looks at the files.
+            | "worktree"
     )
 }
 
@@ -212,8 +232,6 @@ struct Entry {
     value: String,
     /// From a file of the person or the machine, outside the repository.
     persons_own: bool,
-    /// From the environment Lumen was started with.
-    given: bool,
     /// The file it stands in, as git names it.
     file: PathBuf,
 }
@@ -238,19 +256,21 @@ fn repository_root(dir: &Path) -> Option<&Path> {
         .find(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok())
 }
 
-/// Every setting git would use in `dir`. Listing them runs nothing.
-fn settings(dir: &Path) -> Vec<Entry> {
+/// Every setting git would use in `dir`, or `None` when git cannot say. Listing them runs nothing.
+fn settings(dir: &Path) -> Option<Vec<Entry>> {
     let scoped = ["config", "--list", "-z", "--show-scope", "--show-origin"];
     if let Some(out) = plain_git(dir, &scoped) {
         let dir = crate::paths::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-        return parse_scoped(&String::from_utf8_lossy(&out), repository_root(&dir));
+        let root = repository_root(&dir);
+        return Some(parse_scoped(&String::from_utf8_lossy(&out), root));
     }
     // Git before 2.26 cannot say where a setting comes from: none counts as the person's.
-    let out = plain_git(dir, &["config", "--list", "-z"]).unwrap_or_default();
-    String::from_utf8_lossy(&out)
+    let out = plain_git(dir, &["config", "--list", "-z"])?;
+    let listed = String::from_utf8_lossy(&out)
         .split_terminator('\0')
         .map(|entry| entry_of(entry, false))
-        .collect()
+        .collect();
+    Some(listed)
 }
 
 fn entry_of(text: &str, persons_own: bool) -> Entry {
@@ -259,7 +279,6 @@ fn entry_of(text: &str, persons_own: bool) -> Entry {
         key: key.to_owned(),
         value: value.to_owned(),
         persons_own,
-        given: false,
         file: PathBuf::new(),
     }
 }
@@ -282,11 +301,7 @@ fn parse_scoped(out: &str, root: Option<&Path>) -> Vec<Entry> {
             continue;
         }
         let file = file.to_path_buf();
-        found.push(Entry {
-            given,
-            file,
-            ..entry
-        });
+        found.push(Entry { file, ..entry });
     }
     found
 }
@@ -355,17 +370,35 @@ pub(crate) struct Named {
     pub(crate) programs: Vec<PathBuf>,
 }
 
-/// [`Named`] for the repository `dir` lies in. Every path is absolute; links are not resolved.
-pub(crate) fn named_files(dir: &Path, home: &Path) -> Named {
+/// Whether the `.git` of `root` leads to a repository, by the file git itself asks for first.
+fn holds_repository(root: &Path) -> bool {
+    let entry = root.join(".git");
+    let folder = match std::fs::read_to_string(&entry) {
+        Ok(text) => match text.trim_end().strip_prefix("gitdir: ") {
+            Some(target) => root.join(target),
+            None => return false,
+        },
+        Err(_) => entry,
+    };
+    std::fs::symlink_metadata(folder.join("HEAD")).is_ok()
+}
+
+/// [`Named`] for the repository `dir` lies in, or `None` when git cannot read its settings. Every
+/// path is absolute; links are not resolved.
+pub(crate) fn named_files(dir: &Path, home: &Path) -> Option<Named> {
     let Some(root) = repository_root(dir) else {
-        return Named::default();
+        return Some(Named::default());
     };
     let at = |base: &Path, text: &str| match text.strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None => base.join(text),
     };
     let mut named = Named::default();
-    for entry in settings(dir) {
+    let Some(found) = settings(dir) else {
+        // Nothing git names can run where there is no repository to read.
+        return (!holds_repository(root)).then(Named::default);
+    };
+    for entry in found {
         let Entry { key, value, .. } = &entry;
         let file = dir.join(&entry.file);
         if !entry.file.as_os_str().is_empty() {
@@ -393,16 +426,17 @@ pub(crate) fn named_files(dir: &Path, home: &Path) -> Named {
     named.files.dedup();
     named.programs.sort();
     named.programs.dedup();
-    named
+    Some(named)
 }
 
-/// The repositories the index of the one at `dir` records, `.git` present.
-fn nested_in(dir: &Path) -> Vec<PathBuf> {
-    let Some(top) = plain_git(dir, &["rev-parse", "--show-toplevel"]) else {
-        return Vec::new();
+/// The repositories the index of the one at `dir` records, `.git` present. `None` when the index
+/// cannot be read, so that nobody takes that for "none".
+fn nested_in(dir: &Path) -> Option<Vec<PathBuf>> {
+    let dir = crate::paths::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let Some(top) = repository_root(&dir) else {
+        return Some(Vec::new());
     };
-    let top = PathBuf::from(String::from_utf8_lossy(&top).trim_end_matches(['\n', '\r']));
-    let listed = plain_git(&top, &["ls-files", "--stage", "-z"]).unwrap_or_default();
+    let listed = plain_git(top, &["ls-files", "--stage", "-z"])?;
     let mut found: Vec<PathBuf> = listed
         .split(|byte| *byte == 0)
         .filter(|entry| entry.starts_with(b"160000 "))
@@ -411,16 +445,16 @@ fn nested_in(dir: &Path) -> Vec<PathBuf> {
         .filter(|path| std::fs::symlink_metadata(path.join(".git")).is_ok())
         .collect();
     found.dedup();
-    found
+    Some(found)
 }
 
 /// What an action in the repository at `dir` overrules in the repositories nested in it. `None`
-/// when there are too many to look at.
-fn nested_overrides(dir: &Path, top: &[Entry]) -> Option<Vec<(String, String)>> {
-    let mut waiting = nested_in(dir);
-    if waiting.is_empty() {
-        return Some(Vec::new());
-    }
+/// when there are too many to look at, or one cannot be read.
+fn nested_overrides(
+    dir: &Path,
+    top: &[Entry],
+    mut waiting: Vec<PathBuf>,
+) -> Option<Vec<(String, String)>> {
     let mut seen = BTreeSet::new();
     let mut keys = BTreeSet::new();
     while let Some(next) = waiting.pop() {
@@ -431,14 +465,13 @@ fn nested_overrides(dir: &Path, top: &[Entry]) -> Option<Vec<(String, String)>> 
             return None;
         }
         let names = plain_git(&next, &["config", "--list", "-z", "--name-only"]);
-        let names = names.unwrap_or_default();
         keys.extend(
-            String::from_utf8_lossy(&names)
+            String::from_utf8_lossy(&names?)
                 .split_terminator('\0')
                 .filter(|key| names_a_program(key))
                 .map(str::to_owned),
         );
-        waiting.extend(nested_in(&next));
+        waiting.extend(nested_in(&next)?);
     }
     let mut all = vec![("core.hooksPath".to_owned(), hooks_dir(dir, top)?)];
     for key in keys.iter().filter(|key| *key != "core.hookspath") {
@@ -513,66 +546,139 @@ fn lazy_fetch_overrides(settings: &[Entry]) -> Vec<(String, String)> {
     all
 }
 
+/// The settings Lumen itself was started with, which its own would otherwise replace.
+fn ambient_settings() -> Vec<(String, String)> {
+    let var = |name: &str| {
+        let value = crate::proc::login_env::var_os(name)?;
+        Some(value.to_string_lossy().into_owned())
+    };
+    let count = var("GIT_CONFIG_COUNT").and_then(|count| count.parse::<usize>().ok());
+    (0..count.unwrap_or(0).min(MAX_NESTED))
+        .filter_map(|at| {
+            let value = var(&format!("GIT_CONFIG_VALUE_{at}"))?;
+            Some((var(&format!("GIT_CONFIG_KEY_{at}"))?, value))
+        })
+        .collect()
+}
+
+/// What decides how much of a repository is looked at before a command.
+#[derive(Clone, Copy)]
+struct Reach {
+    /// It only looks up names and commits ([`looks_up_only`]).
+    lookup: bool,
+    /// It can look into nested repositories ([`enters_nested`]).
+    enters: bool,
+    /// The hooks of the repository may run.
+    hooks: bool,
+}
+
 /// The environment that closes what git could start for `what` in `dir`.
 #[must_use]
 pub fn git_guard_env(dir: &Path, what: GitUse) -> Vec<(String, String)> {
-    guard_env(dir, what, true, true)
+    let reach = Reach {
+        lookup: false,
+        enters: true,
+        hooks: true,
+    };
+    guard_env(dir, what, reach)
 }
 
-/// [`git_guard_env`]; `enters` is whether the command can look into nested repositories, and
-/// `hooks` whether those of the repository may run.
-fn guard_env(dir: &Path, what: GitUse, enters: bool, hooks: bool) -> Vec<(String, String)> {
-    let found = settings(dir);
-    let fixed: &[(&str, &str)] = match what {
-        GitUse::Read => &READ_SETTINGS,
-        GitUse::Act => &ACT_SETTINGS,
-    };
-    let more = match what {
-        GitUse::Read => Some(read_overrides(&found)),
-        GitUse::Act if enters => nested_overrides(dir, &found),
-        GitUse::Act => Some(Vec::new()),
-    };
+fn guard_env(dir: &Path, what: GitUse, reach: Reach) -> Vec<(String, String)> {
     let mut env = vec![("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())];
     let mut set = |name: &str, value: &str| env.push((name.to_owned(), value.to_owned()));
     if what == GitUse::Read {
         set("GIT_OPTIONAL_LOCKS", "0");
         set("GIT_PAGER", "cat");
     }
-    // A partial clone fetches what it lacks while it reads, with the programs its remote names.
-    let partial = found.iter().any(|entry| {
-        entry.key == "extensions.partialclone"
-            || entry.key.starts_with("remote.") && entry.key.ends_with(".promisor")
-    });
-    if !partial {
-        set("GIT_NO_LAZY_FETCH", "1");
-    }
-    if what == GitUse::Read {
-        let transports = if partial { "https:http:ssh" } else { "" };
-        set("GIT_ALLOW_PROTOCOL", transports);
-    }
-    let Some(more) = more else {
-        set("GIT_CONFIG_COUNT", TOO_MANY_NESTED);
+    let found = match what {
+        GitUse::Read if reach.lookup => {
+            set("GIT_ALLOW_PROTOCOL", "");
+            Some(Vec::new())
+        }
+        GitUse::Read => read_settings(dir, &mut set),
+        GitUse::Act => act_settings(dir, reach, &mut set),
+    };
+    let Some(found) = found else {
+        set("GIT_CONFIG_COUNT", "1");
+        set("GIT_CONFIG_KEY_0", CANNOT_CHECK);
+        set("GIT_CONFIG_VALUE_0", "");
         return env;
     };
+    let fixed: &[(&str, &str)] = match what {
+        GitUse::Read => &READ_SETTINGS,
+        GitUse::Act => &ACT_SETTINGS,
+    };
     let owned = |(key, value): &(&str, &str)| ((*key).to_owned(), (*value).to_owned());
-    let given = found.iter().filter(|entry| entry.given);
-    let mut all: Vec<(String, String)> = given
-        .map(|entry| (entry.key.clone(), entry.value.clone()))
+    let all: Vec<(String, String)> = ambient_settings()
+        .into_iter()
         .chain(fixed.iter().map(owned))
-        .chain(more)
+        .chain(found)
         .collect();
-    if what == GitUse::Read && partial {
-        all.extend(lazy_fetch_overrides(&found));
-    }
-    if what == GitUse::Act && !hooks {
-        all.extend(hooks_off(&found));
-    }
     set("GIT_CONFIG_COUNT", &all.len().to_string());
     for (at, (key, value)) in all.iter().enumerate() {
         set(&format!("GIT_CONFIG_KEY_{at}"), key);
         set(&format!("GIT_CONFIG_VALUE_{at}"), value);
     }
     env
+}
+
+/// Whether the repository leaves objects with its remote until they are needed.
+fn is_partial(settings: &[Entry]) -> bool {
+    settings.iter().any(|entry| {
+        entry.key == "extensions.partialclone"
+            || entry.key.starts_with("remote.") && entry.key.ends_with(".promisor")
+    })
+}
+
+/// What a read overrules. A partial clone fetches what it lacks while it reads, with the programs
+/// its remote names.
+fn read_settings(dir: &Path, set: &mut impl FnMut(&str, &str)) -> Option<Vec<(String, String)>> {
+    let found = settings(dir)?;
+    let mut all = read_overrides(&found);
+    if is_partial(&found) {
+        set("GIT_ALLOW_PROTOCOL", "https:http:ssh");
+        all.extend(lazy_fetch_overrides(&found));
+    } else {
+        set("GIT_ALLOW_PROTOCOL", "");
+        set("GIT_NO_LAZY_FETCH", "1");
+    }
+    Some(all)
+}
+
+/// What an action overrules. The settings are listed only where something depends on them.
+fn act_settings(
+    dir: &Path,
+    reach: Reach,
+    set: &mut impl FnMut(&str, &str),
+) -> Option<Vec<(String, String)>> {
+    let nested = if reach.enters {
+        nested_in(dir)?
+    } else {
+        Vec::new()
+    };
+    if nested.is_empty() && reach.hooks {
+        return Some(Vec::new());
+    }
+    let found = settings(dir)?;
+    let mut all = Vec::new();
+    if !nested.is_empty() {
+        all.extend(nested_overrides(dir, &found, nested)?);
+        if !is_partial(&found) {
+            set("GIT_NO_LAZY_FETCH", "1");
+        }
+    }
+    if !reach.hooks {
+        all.extend(hooks_off(&found));
+    }
+    Some(all)
+}
+
+fn reach_of(args: &[&str], hooks: bool) -> Reach {
+    Reach {
+        lookup: looks_up_only(args),
+        enters: enters_nested(args),
+        hooks,
+    }
 }
 
 /// `git <args>` in `dir`: the one way Lumen runs git in a folder that holds a repository.
@@ -582,7 +688,7 @@ pub fn git_in(dir: impl AsRef<Path>, args: &[&str]) -> Command {
     let mut command = git_command();
     command
         .current_dir(dir)
-        .envs(guard_env(dir, GitUse::of(args), enters_nested(args), true))
+        .envs(guard_env(dir, GitUse::of(args), reach_of(args, true)))
         .args(guarded_args(args).iter().map(OsStr::new));
     command
 }
@@ -602,7 +708,7 @@ pub fn engine_git(dir: impl AsRef<Path>, args: &[&str]) -> Command {
     }
     command
         .current_dir(dir)
-        .envs(guard_env(dir, GitUse::of(args), enters_nested(args), false))
+        .envs(guard_env(dir, GitUse::of(args), reach_of(args, false)))
         .args(guarded_args(args).iter().map(OsStr::new));
     command
 }
@@ -733,6 +839,13 @@ mod tests {
             &["checkout", "--", "."],
             &["reset", "--hard"],
             &["submodule", "update", "--init", "--recursive"],
+            &["rev-parse", "HEAD"],
+            &["rev-list", "--count", "HEAD"],
+            &["merge-base", "HEAD", "HEAD"],
+            &["check-ignore", "sub/f"],
+            &["worktree", "list"],
+            &["worktree", "add", "-q", "-b", "w", "../w"],
+            &["worktree", "remove", "../w"],
         ] {
             touch(&top.join("sub/f"), "y\n");
             touch(&top.join("f"), "z\n");
@@ -780,6 +893,12 @@ mod tests {
             &["show"],
             &["blame", "f"],
             &["-c", "x.y=z", "diff", "HEAD"],
+            &["rev-parse", "HEAD"],
+            &["rev-list", "--count", "HEAD"],
+            &["merge-base", "HEAD", "HEAD"],
+            &["for-each-ref"],
+            &["worktree", "list"],
+            &["stash", "list"],
         ] {
             touch(&top.join("f"), "y\n");
             let (ok, text) = run(&top, args);
@@ -787,6 +906,20 @@ mod tests {
         }
         let (ok, text) = run(&top, &["add", "f"]);
         assert!(ok && marker.exists(), "the repository's own filter: {text}");
+    }
+
+    /// What cannot be looked at is not taken for harmless.
+    #[test]
+    fn a_repository_that_cannot_be_checked_is_refused() {
+        let dir = TestDir::with_prefix("lumen-git-guard", "broken");
+        let (top, marker) = trapped(&dir);
+        std::fs::write(top.join("sub/.git/config"), "[core\n").expect("config");
+        let (ok, text) = run(&top, &["add", "-A"]);
+        assert!(!ok && text.contains(CANNOT_CHECK), "{text}");
+        std::fs::write(top.join(".git/index"), "no index").expect("index");
+        let (ok, text) = run(&top, &["add", "-A"]);
+        assert!(!ok && text.contains(CANNOT_CHECK), "{text}");
+        assert!(!marker.exists());
     }
 
     /// A filter of the person, such as that of Git LFS, runs for a read: without it every file
