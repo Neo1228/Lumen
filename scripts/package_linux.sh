@@ -40,9 +40,9 @@ if [ ! -x "$BINARY" ]; then
   exit 1
 fi
 
-ICON_SRC="$ROOT/assets/lumen-app-icon-512.png"
-if [ ! -f "$ICON_SRC" ]; then
-  echo "package_linux: missing app icon: $ICON_SRC" >&2
+ICON_SRC="$ROOT/assets/app-icon"
+if [ ! -f "$ICON_SRC/lumen.svg" ]; then
+  echo "package_linux: missing app icons: $ICON_SRC" >&2
   exit 1
 fi
 
@@ -51,30 +51,21 @@ APPDIR="$BUNDLE_DIR/Lumen.AppDir"
 ARCH="${ARCH:-$(uname -m)}"
 ICON_SIZES="16 24 32 48 64 128 256 512"
 
-make_icon() {
-  local size="$1" out="$2"
-  if command -v sips >/dev/null 2>&1; then
-    sips -z "$size" "$size" "$ICON_SRC" --out "$out" >/dev/null 2>&1
-  elif command -v magick >/dev/null 2>&1; then
-    magick "$ICON_SRC" -resize "${size}x${size}" "$out"
-  elif command -v convert >/dev/null 2>&1; then
-    convert "$ICON_SRC" -resize "${size}x${size}" "$out"
-  else
-    cp "$ICON_SRC" "$out"
-  fi
-}
-
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" \
   "$APPDIR/usr/share/metainfo" "$APPDIR/usr/share/lumen" \
   "$APPDIR/usr/share/doc/lumen/licenses/fonts"
+ICON_THEME="$APPDIR/usr/share/icons/hicolor"
 for size in $ICON_SIZES; do
-  icon_dir="$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps"
-  mkdir -p "$icon_dir"
-  make_icon "$size" "$icon_dir/lumen.png"
+  mkdir -p "$ICON_THEME/${size}x${size}/apps"
+  install -m 644 "$ICON_SRC/png/$size.png" "$ICON_THEME/${size}x${size}/apps/lumen.png"
 done
+mkdir -p "$ICON_THEME/scalable/apps" "$ICON_THEME/symbolic/apps"
+install -m 644 "$ICON_SRC/lumen.svg" "$ICON_THEME/scalable/apps/lumen.svg"
+install -m 644 "$ICON_SRC/lumen-symbolic.svg" "$ICON_THEME/symbolic/apps/lumen-symbolic.svg"
 install -m 755 "$BINARY" "$APPDIR/usr/bin/lumen"
-install -m 644 "$APPDIR/usr/share/icons/hicolor/512x512/apps/lumen.png" "$APPDIR/lumen.png"
+install -m 644 "$ICON_THEME/512x512/apps/lumen.png" "$APPDIR/lumen.png"
+install -m 644 "$ICON_THEME/256x256/apps/lumen.png" "$APPDIR/.DirIcon"
 printf '%s\n' "$VERSION" > "$APPDIR/usr/share/lumen/version.txt"
 "$ROOT/scripts/install_notices.sh" "$APPDIR/usr/share/doc/lumen/licenses"
 
@@ -141,11 +132,8 @@ if [ "${SKIP_DEB:-0}" != 1 ]; then
     mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" \
       "$DEB_ROOT/usr/share/applications" "$DEB_ROOT/usr/share/metainfo" \
       "$DEB_ROOT/usr/share/lumen" "$DEB_ROOT/usr/share/doc/lumen/licenses/fonts"
-    for size in $ICON_SIZES; do
-      icon_dir="$DEB_ROOT/usr/share/icons/hicolor/${size}x${size}/apps"
-      mkdir -p "$icon_dir"
-      install -m 644 "$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps/lumen.png" "$icon_dir/lumen.png"
-    done
+    mkdir -p "$DEB_ROOT/usr/share/icons"
+    cp -R "$ICON_THEME" "$DEB_ROOT/usr/share/icons/hicolor"
     install -m 755 "$BINARY" "$DEB_ROOT/usr/bin/lumen"
     install -m 644 "$APPDIR/lumen.desktop" "$DEB_ROOT/usr/share/applications/lumen.desktop"
     install -m 644 "$APPDIR/usr/share/metainfo/lumen.metainfo.xml" "$DEB_ROOT/usr/share/metainfo/lumen.metainfo.xml"
