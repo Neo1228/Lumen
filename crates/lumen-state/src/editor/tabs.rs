@@ -14,7 +14,7 @@ use self::model::{ClosedTab, PendingRestore, file_title, parse_tab_key};
 pub(crate) use self::model::{EditorTabs, OpenBufferRecord, StashedBuffer};
 pub use self::split::SplitView;
 pub(crate) use self::split::{SplitPane, SplitRecord};
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use budget::TAB_TEXT_LIMIT;
 
 use std::collections::HashMap;
