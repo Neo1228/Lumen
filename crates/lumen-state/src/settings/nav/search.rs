@@ -103,11 +103,13 @@ fn both(text: &str) -> [String; 2] {
 }
 
 /// Whether the pane draws the row of `anchor`: sound rows need a sound player, the unread badge
-/// does not exist on Windows, and the permission row needs a system page to open.
+/// does not exist on Windows, translucency does not exist on Linux, and the permission row needs a
+/// system page to open.
 pub(super) fn row_shown(anchor: &str, sound_ok: bool, os: lumen_i18n::DesktopOs) -> bool {
     match anchor {
         "notify-sound" | "notify-agent-sound" | "notify-custom-file" => sound_ok,
         "notify-dock-unread" => os != lumen_i18n::DesktopOs::Windows,
+        "window-translucency" => os != lumen_i18n::DesktopOs::Linux,
         "permissions" => crate::settings_page(os, "notifications").is_some(),
         _ => true,
     }

@@ -7,7 +7,7 @@ Code-editing backend with no UI or `State` coupling: text buffer, Vim modal stat
 - `editor`: buffer, encoding, cursors and edits
 - `vim`: modal editing state machine
 - `lsp` and `editor_tools`: client, URIs, framing, formatter and diagnostics mapping
-- `dap` and `debug`: debug adapter framing and session state
+- `dap` and `debug`: debug adapter message framing and the client
 - `brackets`, `indent`, `search`, `diagnostics`
 
 ## Dependencies

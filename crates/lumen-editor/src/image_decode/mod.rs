@@ -7,6 +7,9 @@ mod bmp_tests;
 #[cfg(test)]
 mod fixtures;
 mod icc;
+pub mod info;
+#[cfg(test)]
+mod info_tests;
 
 pub use anim::{AnimFrame, Animation, LoopCount};
 
@@ -94,9 +97,9 @@ fn limits() -> Limits {
     limits
 }
 
-/// The frame size of a JPEG is read here, so that a hostile one is refused as out of range even
-/// when the rest of its header is cut off.
-fn check_jpeg_frame(bytes: &[u8]) -> Result<(), DecodeError> {
+/// The first frame header of a JPEG as `(marker, width, height)`; `None` when the scan or the
+/// file ends before one.
+fn jpeg_frame(bytes: &[u8]) -> Option<(u8, u32, u32)> {
     let mut at = 2usize;
     while let Some(&[0xFF, marker]) = bytes.get(at..at + 2) {
         match marker {
@@ -107,19 +110,28 @@ fn check_jpeg_frame(bytes: &[u8]) -> Result<(), DecodeError> {
             // Start of scan or end of image: no frame header came first.
             0xD9 | 0xDA => break,
             0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
-                if let Some(&[h1, h0, w1, w0]) = bytes.get(at + 5..at + 9) {
-                    let side = |high, low| u32::from(u16::from_be_bytes([high, low]));
-                    checked_dimensions(side(w1, w0), side(h1, h0))?;
-                }
-                break;
+                let &[h1, h0, w1, w0] = bytes.get(at + 5..at + 9)? else {
+                    break;
+                };
+                let side = |high, low| u32::from(u16::from_be_bytes([high, low]));
+                return Some((marker, side(w1, w0), side(h1, h0)));
             }
             _ => {
-                let Some(&[high, low]) = bytes.get(at + 2..at + 4) else {
+                let &[high, low] = bytes.get(at + 2..at + 4)? else {
                     break;
                 };
                 at += 2 + usize::from(u16::from_be_bytes([high, low]));
             }
         }
+    }
+    None
+}
+
+/// The frame size of a JPEG is read here, so that a hostile one is refused as out of range even
+/// when the rest of its header is cut off.
+fn check_jpeg_frame(bytes: &[u8]) -> Result<(), DecodeError> {
+    if let Some((_, width, height)) = jpeg_frame(bytes) {
+        checked_dimensions(width, height)?;
     }
     Ok(())
 }
@@ -130,17 +142,25 @@ fn check_webp_header(bytes: &[u8]) -> Result<(), DecodeError> {
     if !is_webp(bytes) {
         return Ok(());
     }
-    match (bytes.get(12..16), bytes.get(20..30)) {
-        (Some(b"VP8X"), Some(&[_, _, _, _, w0, w1, w2, h0, h1, h2])) => {
-            let side = |a, b, c| u32::from_le_bytes([a, b, c, 0]) + 1;
-            checked_dimensions(side(w0, w1, w2), side(h0, h1, h2))?;
-        }
-        (Some(b"VP8 "), Some(&[tag, ..])) if tag & 1 != 0 => {
-            return Err(DecodeError::Unsupported("WebP inter frame"));
-        }
-        _ => {}
+    if let Some((width, height)) = webp_canvas(bytes) {
+        checked_dimensions(width, height)?;
+    }
+    if let (Some(b"VP8 "), Some(&[tag, ..])) = (bytes.get(12..16), bytes.get(20..30))
+        && tag & 1 != 0
+    {
+        return Err(DecodeError::Unsupported("WebP inter frame"));
     }
     Ok(())
+}
+
+/// The canvas size an extended WebP states in its first chunk.
+fn webp_canvas(bytes: &[u8]) -> Option<(u32, u32)> {
+    let (b"VP8X", &[_, _, _, _, w0, w1, w2, h0, h1, h2]) = (bytes.get(12..16)?, bytes.get(20..30)?)
+    else {
+        return None;
+    };
+    let side = |a, b, c| u32::from_le_bytes([a, b, c, 0]) + 1;
+    Some((side(w0, w1, w2), side(h0, h1, h2)))
 }
 
 /// Decode one still image; the header is checked against the caps before pixels are allocated.

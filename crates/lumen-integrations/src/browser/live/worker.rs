@@ -2,6 +2,69 @@
 
 use super::*;
 
+/// Turns a still page into one sharp picture. Taking a screenshot makes the browser send screencast
+/// frames of the same page, so frames around a screenshot are not motion: the page is looked at
+/// again instead, until two screenshots agree.
+#[derive(Default)]
+pub(super) struct Resting {
+    /// The last JPEG frame shown, so that the same picture sent again is not taken for motion.
+    jpeg: Vec<u8>,
+    /// The last lossless picture.
+    png: Vec<u8>,
+    /// When the page will have rested long enough.
+    due: Option<Instant>,
+    asked: bool,
+    /// Frames until then answer the screenshot.
+    echo_until: Option<Instant>,
+    /// Such a frame arrived and may have been a real change.
+    unsure: bool,
+    /// The last screenshot differed from the one before.
+    changed: bool,
+    /// The picture on screen is the last screenshot.
+    sharp: bool,
+}
+
+impl Resting {
+    /// Take note of a JPEG frame; `true` when it is to be shown.
+    pub(super) fn moved(&mut self, jpeg: &[u8], now: Instant) -> bool {
+        if self.asked || self.echo_until.is_some_and(|until| now < until) {
+            self.unsure = true;
+            return false;
+        }
+        if self.jpeg == jpeg {
+            return false;
+        }
+        jpeg.clone_into(&mut self.jpeg);
+        self.sharp = false;
+        self.due = Some(now + REST_AFTER);
+        true
+    }
+
+    /// Whether a screenshot is to be taken now.
+    pub(super) fn wants_screenshot(&mut self, now: Instant) -> bool {
+        if self.asked {
+            return false;
+        }
+        let echo_over = self.echo_until.take_if(|until| now >= *until).is_some();
+        let again = echo_over && std::mem::take(&mut self.unsure) && self.changed;
+        let rested = self.due.take_if(|at| now >= *at).is_some();
+        self.asked = again || rested;
+        self.asked
+    }
+
+    /// Take note of the screenshot (`None` when it failed); returns the picture to show.
+    pub(super) fn answered(&mut self, png: Option<Vec<u8>>, now: Instant) -> Option<Vec<u8>> {
+        self.asked = false;
+        self.echo_until = Some(now + ECHO);
+        let png = png?;
+        self.changed = png != self.png;
+        let show = self.changed || !self.sharp;
+        self.png.clone_from(&png);
+        self.sharp = true;
+        show.then_some(png)
+    }
+}
+
 /// Paces screencast acknowledgements and remembers when something last happened.
 #[derive(Default)]
 pub(super) struct FramePacer {
@@ -9,6 +72,8 @@ pub(super) struct FramePacer {
     pub(super) pending: Option<i64>,
     pub(super) acked: Option<Instant>,
     pub(super) active: Option<Instant>,
+    /// When the page is still, its lossless picture is taken (see [`Resting`]).
+    pub(super) resting: Resting,
 }
 
 impl FramePacer {

@@ -7,6 +7,7 @@ use std::sync::mpsc::{self};
 use std::time::Duration;
 
 use lumen_editor::diagnostics::{Diagnostic, cargo_diagnostics};
+use lumen_editor::limits::LARGE_FILE_BYTES;
 use lumen_editor::lsp::{Detection, Event, Session};
 
 use crate::State;
@@ -61,7 +62,8 @@ impl State {
 
     /// `explicit`: the user asked for a language feature, so a missing server is worth saying.
     pub(crate) fn lsp_open_editor_as(&mut self, explicit: bool) {
-        let Some(path) = self.editor_abs_path() else {
+        // A server would be sent the whole text after every keystroke.
+        let Some(path) = self.editor_abs_path().filter(|_| !self.large_file()) else {
             return;
         };
         let language = lumen_editor::lsp::language_id(&path);
@@ -207,6 +209,12 @@ impl State {
         let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
+        if editor.text.len() > LARGE_FILE_BYTES {
+            // It grew past the limit: the server's copy would only go stale.
+            session.did_close(&full);
+            self.lsp_clear_decor();
+            return;
+        }
         session.did_change(&full, &editor.text);
         self.lsp_schedule_decor(false);
     }
@@ -366,6 +374,9 @@ impl State {
         self.lsp_start(plan, &first);
         if let Some(session) = self.code.tools.lsp.as_mut() {
             for (path, language, text) in reopen {
+                if text.len() > LARGE_FILE_BYTES {
+                    continue;
+                }
                 if Some(&path) != self.code.editor.as_ref().map(|_| &first) {
                     session.did_open(&path, &language, &text);
                 }

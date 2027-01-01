@@ -33,11 +33,14 @@ fn the_translucency_switch_is_an_appearance_row_and_changes_only_the_preference(
     state.show_settings_anchor(SettingsPane::Appearance, "window-translucency");
     state.handle_resize(1512.0, 948.0);
     let mut runtime = runtime_for(state, (1512.0, 948.0));
-    assert!(
-        runtime
-            .tree_text()
-            .contains("key=settings.window-translucency")
-    );
+    let shown = runtime
+        .tree_text()
+        .contains("key=settings.window-translucency");
+    // Linux has no window translucency, so it has no switch.
+    assert_eq!(shown, !cfg!(target_os = "linux"));
+    if !shown {
+        return;
+    }
     assert!(!runtime.state().window_translucency());
     click(&mut runtime, "settings.window-translucency");
     assert!(runtime.state().window_translucency());

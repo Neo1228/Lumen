@@ -165,7 +165,6 @@ impl State {
             || self.is_active()
             || self.code.tools.lsp.is_some()
             || self.code.tools.debug.live()
-            || self.code.dap.rx.is_some()
     }
 }
 

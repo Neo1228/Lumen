@@ -8,7 +8,7 @@ Open items that the documentation already names, collected in one place. This is
 - Release arm64 builds for Linux and Windows ([arm64 coverage](docs/development/packaging.md#arm64-coverage)).
 - Publish the Homebrew tap and winget package by hand after a release; submission is not automated ([package managers](docs/development/packaging.md#package-managers)).
 - Build a Windows installer (MSI or NSIS) and integrate the Linux archive and AppImage with the desktop ([not implemented](docs/development/packaging.md#not-implemented)).
-- Run Mica, KDE Wayland and X11 window translucency on real desktops, and speak the standard Wayland blur protocol ([window translucency](docs/development/platforms.md#window-translucency-on-windows-and-linux)).
+- Run Mica window translucency on a real desktop, and bring blur back to Linux with winit 0.31 ([window translucency](docs/development/platforms.md#window-translucency-on-windows)).
 
 ## Accessibility and languages
 

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 pub use self::crash_dialog::CrashDialog;
 pub use self::telemetry_glue::TelemetryPane;
 pub(crate) use self::update_flow::UpdateFlow;
-pub use self::update_flow::{UpdatePill, UpdateStage};
+pub use self::update_flow::{UpdateAction, UpdatePill, UpdateStage};
 
 use lumen_platform::crash;
 use lumen_platform::ipc::Server;
@@ -356,7 +356,7 @@ impl State {
         self.scene_update_release("0.2.0", UpdateStage::None);
     }
 
-    fn scene_update_release(&mut self, version: &str, stage: UpdateStage) {
+    pub(crate) fn scene_update_release(&mut self, version: &str, stage: UpdateStage) {
         use lumen_platform::updater::{Assurance, Release};
         self.app.updates.status = crate::UpdateStatus::Available {
             current: env!("CARGO_PKG_VERSION").to_owned(),

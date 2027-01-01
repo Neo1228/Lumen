@@ -2,7 +2,6 @@
 
 use lumen_editor::diagnostics::Diagnostic;
 
-use crate::dap::DapState;
 use crate::editor::EditorToolsState;
 use crate::lsp::DiagState;
 
@@ -16,7 +15,6 @@ pub(crate) struct CodeTools {
     pub(crate) editor: Option<lumen_editor::editor::EditorState>,
     pub(crate) edit_mode: bool,
     pub(crate) diagnostics: Vec<Diagnostic>,
-    pub(crate) dap: DapState,
     pub(crate) diag: DiagState,
     pub(crate) tools: EditorToolsState,
     pub(crate) testing: crate::test_explorer::TestPanel,
@@ -32,7 +30,6 @@ impl CodeTools {
             editor: None,
             edit_mode: false,
             diagnostics: Vec::new(),
-            dap: DapState::default(),
             diag: DiagState::default(),
             tools: EditorToolsState::new(),
             testing: Default::default(),

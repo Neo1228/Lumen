@@ -312,3 +312,19 @@ fn indentation_folds_render_a_placeholder_and_scroll_markers_land_in_the_lane() 
         "search hit marker in the scrollbar lane"
     );
 }
+
+#[test]
+fn a_very_long_line_costs_the_same_rows_however_long_it_is() {
+    // What is built must follow the pane, not the line: ten times the text, the same nodes.
+    let built = |name: &str, repeats: usize| {
+        let line = "abcdefg,".repeat(repeats);
+        let (_dir, state) = viewer_state(name, "one.json", vec![line], false);
+        let body = inspector_viewer_body(&state, 420.0, 760.0);
+        let mut texts = Vec::new();
+        texts_of(&body, &mut texts);
+        (count_nodes(&body), texts.concat().len())
+    };
+    let short = built("viewer-long-line", 5_000);
+    let long = built("viewer-longer-line", 50_000);
+    assert_eq!(short, long, "(nodes, characters of text)");
+}
