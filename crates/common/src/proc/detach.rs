@@ -92,8 +92,26 @@ pub fn launcher_main(refusal: fn() -> String) -> Option<i32> {
     #[cfg(not(unix))]
     {
         let _ = refusal;
+        if let Ok(program) = std::env::current_exe() {
+            let _ = PROGRAM.set(program);
+        }
         None
     }
+}
+
+/// The running program, where [`launcher_main`] was called first.
+#[cfg(not(unix))]
+static PROGRAM: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// This program, to be started again as a helper of its own: on Unix the private copy, which no
+/// confined command can write. Windows has no command sandbox, so a copy would protect nothing
+/// there. `None` when [`launcher_main`] was not called or no copy can be made.
+#[must_use]
+pub fn own_program() -> Option<std::path::PathBuf> {
+    #[cfg(unix)]
+    return launcher::path().ok().flatten();
+    #[cfg(not(unix))]
+    PROGRAM.get().cloned()
 }
 
 /// A command for an agent, or for what runs for one: it has no terminal to ask on. Arguments,

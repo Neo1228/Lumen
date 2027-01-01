@@ -78,7 +78,7 @@ pub(crate) use save_queue::SaveWait;
 pub use semantic_tokens::{SemanticClass, SemanticSpan};
 pub use status::EditorStatusPicker;
 pub use tabs::{EditorTabInfo, SplitView};
-pub(crate) use tabs::{OpenBufferRecord, SplitRecord};
+pub(crate) use tabs::{OpenBufferRecord, SplitRecord, StashedBuffer};
 
 /// Largest file the in-app editor opens or reloads; bigger ones stay read-only in the viewer.
 const EDITOR_MAX_BYTES: usize = lumen_editor::limits::EDIT_MAX_BYTES;

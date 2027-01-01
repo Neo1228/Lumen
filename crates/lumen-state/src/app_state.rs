@@ -370,12 +370,12 @@ impl State {
                 self.files.tree.viewer_restore_path.clear();
                 self.ws.restore_scroll = None;
                 if let Some(path) = self.take_restore_next() {
-                    self.open_file(&path);
+                    self.reopen_file(&path);
                 }
             } else if !self.files.tree.viewer_restore_path.is_empty() {
                 let path = std::mem::take(&mut self.files.tree.viewer_restore_path);
                 let scroll = self.ws.restore_scroll.take();
-                self.open_file(&path);
+                self.reopen_file(&path);
                 self.ws.restore_scroll = scroll;
             }
             self.refresh_files();

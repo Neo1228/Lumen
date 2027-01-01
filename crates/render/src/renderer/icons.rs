@@ -2,6 +2,7 @@ use crate::instances::{ICON_VERTEX_FLOATS, round_clip_params, upload_instances};
 use crate::pipeline::texture_bind_group;
 use crate::renderer::Renderer;
 use lumen_ui::{Color, Rect, Scene};
+use std::borrow::Cow;
 use std::hash::{Hash, Hasher};
 use wgpu::{
     BindGroup, Device, Extent3d, Origin3d, Queue, TexelCopyBufferLayout, TexelCopyTextureInfo,
@@ -190,11 +191,28 @@ pub(crate) struct IconTexture {
     pub(super) generation: u64,
     /// GPU memory of the texture, for the byte budget.
     pub(super) bytes: u64,
+    /// Dropped with the first frame that does not show it, see [`lumen_ui::Image::shared`].
+    pub(super) passing: bool,
 }
 
 /// Texture memory the icon/image cache may hold before textures the current
 /// frame does not use are dropped.
 pub(crate) const TEXTURE_BYTE_BUDGET: u64 = 192 * 1024 * 1024;
+
+/// The pixels of `image` as a texture has them, copied only when they have to be changed.
+fn premultiplied(image: &lumen_ui::Image) -> Cow<'_, [u8]> {
+    if image.is_passing() {
+        return Cow::Borrowed(image.rgba());
+    }
+    let mut data = image.rgba().to_vec();
+    for pixel in data.as_chunks_mut::<4>().0 {
+        let alpha = u32::from(pixel[3]);
+        for channel in &mut pixel[..3] {
+            *channel = ((u32::from(*channel) * alpha + 127) / 255) as u8;
+        }
+    }
+    Cow::Owned(data)
+}
 
 /// Counters of the texture cache (see [`Renderer::stats`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,7 +223,8 @@ pub struct TextureStats {
     pub bytes: u64,
     /// Textures created since the renderer started.
     pub uploads: u64,
-    /// Textures dropped because the cache was over its count or byte budget.
+    /// Textures dropped: of a document that left the screen, or because the cache was over its
+    /// count or byte budget.
     pub evictions: u64,
 }
 
@@ -308,6 +327,7 @@ impl Renderer {
                 _texture: texture,
                 bind_group,
                 generation,
+                passing: false,
                 bytes: u64::from(key.width) * u64::from(key.height) * 4,
             },
         );
@@ -335,14 +355,13 @@ impl Renderer {
             texture.generation = generation;
             return key;
         }
-        let mut data = image.rgba().to_vec();
-        for pixel in data.as_chunks_mut::<4>().0 {
-            let alpha = u32::from(pixel[3]);
-            for channel in &mut pixel[..3] {
-                *channel = ((u32::from(*channel) * alpha + 127) / 255) as u8;
-            }
-        }
+        let data = premultiplied(image);
         self.upload_texture(device, queue, key, &data, generation);
+        if image.is_passing()
+            && let Some(texture) = self.icon_cache.get_mut(&key)
+        {
+            texture.passing = true;
+        }
         key
     }
 
@@ -358,6 +377,10 @@ impl Renderer {
     }
 
     fn evict_unused_textures(&mut self, generation: u64) {
+        let before = self.icon_cache.len();
+        self.icon_cache
+            .retain(|_, texture| !texture.passing || texture.generation == generation);
+        self.texture_evictions += (before - self.icon_cache.len()) as u64;
         let over_count = self.icon_cache.len() > ICON_CACHE_LIMIT;
         let bytes: u64 = self.icon_cache.values().map(|texture| texture.bytes).sum();
         if !over_count && bytes <= TEXTURE_BYTE_BUDGET {
@@ -451,5 +474,22 @@ impl Renderer {
             &self.icon_vertices,
             "lumen icon vertices",
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    /// A page can have 64 MB.
+    #[test]
+    fn the_pixels_of_a_document_are_handed_over_without_a_copy() {
+        let pixels = Arc::new([0x80, 0, 0, 0x80].repeat(4));
+        let image = lumen_ui::Image::shared(2, 2, Arc::<Vec<u8>>::clone(&pixels));
+        let image = image.expect("image");
+        assert!(std::ptr::eq(
+            &*super::premultiplied(&image),
+            pixels.as_slice()
+        ));
     }
 }

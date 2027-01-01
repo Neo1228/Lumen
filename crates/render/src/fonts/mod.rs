@@ -398,6 +398,13 @@ pub(crate) fn font_system() -> MutexGuard<'static, FontSystem> {
     guard
 }
 
+/// A copy of the shared font database, faces and their data shared, for libraries that draw text
+/// inside documents (`lumen_documents`).
+#[must_use]
+pub fn document_fonts() -> Database {
+    font_system().db().clone()
+}
+
 /// Start building the font system on a background thread. Hosts call this first
 /// thing so the scan overlaps window and GPU setup; the first `font_system()`
 /// caller then waits only for what is left. Repeat calls do not spawn more threads.
