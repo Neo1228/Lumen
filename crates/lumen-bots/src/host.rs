@@ -131,7 +131,7 @@ impl BotHost {
             deps: deps.clone(),
             gate: Mutex::new(Gate::default()),
             runs: Mutex::new(HashMap::new()),
-            approvals: Arc::new(PendingApprovals::default()),
+            approvals: Arc::new(PendingApprovals::in_data_dir(deps.store.data_dir())),
             posters,
             outboxes,
             configs: Mutex::new(configs),

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use lumen_common::testutil::TestDir;
 use serde_json::json;
 
-use super::{Verdict, take_unanswered};
+use super::{Verdict, take_unanswered_in};
 use crate::plugins::{discover, v2::consent};
 use crate::tool_pipeline::{GateSet, Pipeline, ToolCall};
 
@@ -93,5 +93,5 @@ fn a_python_plugin_with_a_module_of_its_own_judges_every_call() {
             assert!(closed, "{verdict:?}");
         }
     }
-    assert_eq!(take_unanswered(), []);
+    assert_eq!(take_unanswered_in(&data), []);
 }

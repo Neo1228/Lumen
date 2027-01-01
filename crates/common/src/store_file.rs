@@ -26,6 +26,33 @@ const CORRUPT_COPIES: usize = 3;
 /// Unreadable stores not yet told to the person.
 static UNREADABLE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// The data folders a state of this process was opened over.
+static CLAIMED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Say that a state answers for the stores under `folder`.
+pub fn claim_data_folder(folder: &Path) {
+    let mut claimed = CLAIMED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !claimed.iter().any(|known| known == folder) {
+        claimed.push(folder.to_path_buf());
+    }
+}
+
+/// [`take_unreadable`] for the state over `data_dir`: a store under the data folder of another
+/// state stays for that one.
+#[must_use]
+pub fn take_unreadable_in(data_dir: &Path) -> Vec<PathBuf> {
+    let claimed = CLAIMED.lock().unwrap_or_else(PoisonError::into_inner);
+    let theirs = |path: &Path| {
+        !path.starts_with(data_dir) && claimed.iter().any(|folder| path.starts_with(folder))
+    };
+    let mut found = UNREADABLE.lock().unwrap_or_else(PoisonError::into_inner);
+    let (kept, taken) = std::mem::take(&mut *found)
+        .into_iter()
+        .partition(|path| theirs(path));
+    *found = kept;
+    taken
+}
+
 /// The unreadable stores found since the last call.
 #[must_use]
 pub fn take_unreadable() -> Vec<PathBuf> {

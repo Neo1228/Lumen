@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::plugin_tests::{admit, manifest, refusal};
 use super::plugin_trust_tests::scripted;
-use super::{Cause, take_unanswered};
+use super::{Cause, take_unanswered_in};
 use crate::plugins::v2::process::SpawnSpec;
 use crate::plugins::v2::runtime::TEST_SPEC;
 use crate::plugins::v2::sandbox::{Mechanism, SandboxMode, detect};
@@ -111,7 +111,10 @@ fn without_its_data_folder_a_plugin_refuses_in_the_real_sandbox() {
         assert!(std::os::unix::fs::symlink(&elsewhere, data.join("judge")).is_ok());
         let reason = refusal(fixture.admit("ls"));
         assert!(reason.contains("is not a folder"), "{reason}");
-        assert_eq!(take_unanswered().is_empty(), on_error == "deny");
+        assert_eq!(
+            take_unanswered_in(&fixture.data).is_empty(),
+            on_error == "deny"
+        );
     }
 }
 
@@ -129,7 +132,7 @@ fn a_program_that_is_nowhere_refuses_in_the_real_sandbox() {
         let fixture = fixture.trust();
         let reason = refusal(fixture.admit("ls"));
         assert!(reason.contains("did not initialize"), "{reason}");
-        let notes = take_unanswered();
+        let notes = take_unanswered_in(&fixture.data);
         assert_eq!(notes.is_empty(), on_error == "deny");
         assert!(notes.iter().all(|note| note.cause != Cause::BadAnswer));
     }

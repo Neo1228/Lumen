@@ -6,7 +6,7 @@
 //! running app finds them.
 
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -95,7 +95,8 @@ impl std::fmt::Display for Unanswered {
     }
 }
 
-static NOTES: Mutex<VecDeque<Unanswered>> = Mutex::new(VecDeque::new());
+/// Each with the data folder whose turn it was: one process can hold several (tests do).
+static NOTES: Mutex<VecDeque<(PathBuf, Unanswered)>> = Mutex::new(VecDeque::new());
 static SHOWN_HERE: AtomicBool = AtomicBool::new(false);
 
 /// This process shows the notices to the person itself.
@@ -107,7 +108,18 @@ pub fn show_notices_here() {
 #[must_use]
 pub fn take_unanswered() -> Vec<Unanswered> {
     let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
-    notes.drain(..).collect()
+    notes.drain(..).map(|(_, note)| note).collect()
+}
+
+/// [`take_unanswered`] for the turns of `data_dir`; those of another data folder stay.
+#[must_use]
+pub fn take_unanswered_in(data_dir: &Path) -> Vec<Unanswered> {
+    let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
+    let (taken, kept): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut *notes)
+        .into_iter()
+        .partition(|(folder, _)| folder == data_dir);
+    *notes = kept;
+    taken.into_iter().map(|(_, note)| note).collect()
 }
 
 /// Text of a plugin as it may be shown: one line without control characters or marks that reorder
@@ -128,13 +140,18 @@ pub(crate) fn note(data_dir: &Path, unanswered: Unanswered) {
     }
     {
         let mut notes = NOTES.lock().unwrap_or_else(PoisonError::into_inner);
-        if notes.back() == Some(&unanswered) {
+        let entry = (data_dir.to_path_buf(), unanswered);
+        // The last one of this folder: what other folders noted in between is not between its turns.
+        if notes.iter().rfind(|(folder, _)| folder == data_dir) == Some(&entry) {
             return;
         }
-        if notes.len() >= MAX_NOTES {
-            notes.pop_front();
+        let of_folder = |(folder, _): &(PathBuf, Unanswered)| folder == data_dir;
+        if notes.iter().filter(|note| of_folder(note)).count() >= MAX_NOTES
+            && let Some(oldest) = notes.iter().position(of_folder)
+        {
+            notes.remove(oldest);
         }
-        notes.push_back(unanswered);
+        notes.push_back(entry);
     }
     lumen_core::jobs::notify_completion();
 }
@@ -211,4 +228,19 @@ pub fn take_left(data_dir: &Path) -> Vec<Unanswered> {
             reason: clean(&note.reason),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_notice_stays_for_the_data_folder_whose_turn_it_was() {
+        let dir = lumen_common::testutil::TestDir::new("notices");
+        let (mine, other) = (dir.join("a"), dir.join("b"));
+        note_weaker_sandbox(&mine, "judge", "weaker".to_owned());
+        assert_eq!(take_unanswered_in(&other), []);
+        assert_eq!(take_unanswered_in(&mine).len(), 1);
+        assert_eq!(take_unanswered_in(&mine), []);
+    }
 }
