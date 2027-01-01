@@ -138,7 +138,12 @@ fn write_registry(data_dir: &Path, registry: &Registry) -> Result<(), String> {
         .map_err(|err| format!("io: could not create {}: {err}", data_dir.display()))?;
     let payload = serde_json::to_vec_pretty(registry)
         .map_err(|err| format!("serialize: could not encode windows: {err}"))?;
-    write_private(&registry_path(data_dir), &payload)
+    let path = registry_path(data_dir);
+    // The other windows read the file again whenever it is written.
+    if std::fs::read(&path).is_ok_and(|known| known == payload) {
+        return Ok(());
+    }
+    write_private(&path, &payload)
         .map_err(|err| format!("io: could not replace windows.json: {err}"))
 }
 
@@ -330,9 +335,21 @@ impl WindowHandle {
         let title = self.title.clone();
         let _ = update_registry(&self.data_dir, |registry| {
             prune_dead(&self.data_dir, registry);
-            if let Some(entry) = registry.windows.iter_mut().find(|entry| entry.id == id) {
+            // A window with no folder is between two of them or about to close: it is not
+            // listed, so closing it after a move writes nothing more.
+            if key.is_empty() {
+                registry.windows.retain(|entry| entry.id != id);
+            } else if let Some(entry) = registry.windows.iter_mut().find(|entry| entry.id == id) {
                 entry.workspace = key;
                 entry.title = title;
+            } else {
+                registry.windows.push(WindowEntry {
+                    id,
+                    pid: std::process::id(),
+                    title,
+                    workspace: key,
+                    started: now_secs(),
+                });
             }
             refresh_restore(registry);
             Ok(())
@@ -612,5 +629,33 @@ impl WindowsState {
 
     pub fn launcher(&self) -> WindowLauncher {
         self.launcher
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumen_common::fs_atomic::files_written_for_tests;
+
+    #[test]
+    fn the_list_is_written_once_for_a_change_and_not_at_all_without_one() {
+        // In a process of its own, where the count is that of this test alone.
+        if lumen_common::testutil::rerun_with_env(
+            module_path!(),
+            "the_list_is_written_once_for_a_change_and_not_at_all_without_one",
+            &[],
+        ) {
+            return;
+        }
+        let dir = lumen_common::testutil::TestDir::new("window-writes");
+        let mut handle = WindowHandle::register(&dir, Some(&dir)).expect("registered");
+        let before = files_written_for_tests();
+        assert!(update_registry(&dir, |_| Ok(())).is_ok());
+        assert_eq!(files_written_for_tests() - before, 0, "nothing changed");
+        // A window hands its folder to a new one and closes.
+        handle.set_workspace(None);
+        drop(handle);
+        assert_eq!(files_written_for_tests() - before, 1, "handed over");
+        assert!(read_registry(&dir).windows.is_empty());
     }
 }
