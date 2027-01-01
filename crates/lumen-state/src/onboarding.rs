@@ -247,7 +247,7 @@ impl State {
         self.connections_check_again();
     }
 
-    pub(crate) fn new_install_marker(&self) -> std::path::PathBuf {
+    pub(crate) fn new_install_marker(&self) -> PathBuf {
         self.host.data_dir.join(NEW_INSTALL_FILE)
     }
 
@@ -256,8 +256,8 @@ impl State {
         let marker = self.new_install_marker();
         if self.host.headless && self.host.new_install && !marker.exists() {
             // Without it the sandbox default of a new installation is not set: as before.
-            let _ = std::fs::create_dir_all(&self.host.data_dir);
-            let _ = std::fs::write(marker, "");
+            let _ = fs::create_dir_all(&self.host.data_dir);
+            let _ = fs::write(marker, "");
         }
     }
 
@@ -270,7 +270,7 @@ impl State {
             return;
         }
         let new_install = std::mem::take(&mut self.host.new_install);
-        let _ = std::fs::remove_file(self.new_install_marker());
+        let _ = fs::remove_file(self.new_install_marker());
         if self.app.onboarding.seen
             || self.host.sample_data
             || self.app.onboarding.dir != self.host.data_dir

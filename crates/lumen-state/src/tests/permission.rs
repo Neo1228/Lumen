@@ -196,7 +196,7 @@ fn a_question_nobody_can_answer_is_refused_at_once() {
         assert!(wait_until(
             || asked.is_finished() || !state.pending_approvals().is_empty()
         ));
-        let cards = state.pending_approvals().to_vec();
+        let cards = state.pending_approvals().clone();
         assert_eq!(cards.is_empty(), unattended);
         for card in cards {
             state.decide_approval(card.id, ApprovalDecision::Approve);

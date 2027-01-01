@@ -219,6 +219,7 @@ Agents	crates/lumen-state/src/orchestration*
 Agents	crates/lumen-state/src/agents.rs
 Agents	crates/lumen-state/src/command_sandbox.rs
 Agents	crates/lumen-state/src/headless_run.rs
+Agents	crates/lumen-state/src/permission_row.rs
 Agents	crates/lumen-state/src/cost.rs
 Agents	crates/lumen-state/src/hooks_trust.rs
 Agents	crates/lumen-state/src/mcp_slash.rs

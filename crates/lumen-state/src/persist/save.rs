@@ -48,7 +48,6 @@ impl State {
     /// [`SAVE_DEBOUNCE`] and any further requests in the window ride along; without one
     /// (headless commands, tests) it happens now.
     pub(crate) fn save(&mut self) {
-        self.mark_new_install();
         self.store
             .save_stats
             .requests
@@ -57,6 +56,7 @@ impl State {
         if self.store.unsaved() {
             return;
         }
+        self.mark_new_install();
         if self.store.save_debounce.is_zero() {
             self.save_now();
         } else if self.store.save_requested.is_none() {
