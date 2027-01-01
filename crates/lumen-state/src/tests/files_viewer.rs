@@ -107,8 +107,8 @@ fn read_file_job_blocks_dotenv_secret() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// The viewer's byte cap (`files/open.rs`): 8 MiB.
-const VIEW_CAP: usize = 8 * 1024 * 1024;
+/// The viewer's byte cap (`files/open.rs`): the largest file the editor takes.
+const VIEW_CAP: usize = lumen_editor::limits::EDIT_MAX_BYTES;
 
 #[test]
 fn build_history_keeps_compaction_summary_and_read_file_handles_utf8_truncation() {
@@ -236,13 +236,15 @@ fn a_twenty_thousand_line_file_opens_whole_and_a_binary_file_says_it_is_cut() {
 
     let huge = dir.join("huge.txt");
     let line = "x".repeat(99);
-    let body: String = (0..90_000).map(|_| format!("{line}\n")).collect();
+    let total = VIEW_CAP / 100 + VIEW_CAP / 800;
+    let body = format!("{line}\n").repeat(total);
     assert!(body.len() > VIEW_CAP);
+    let size = body.len() as u64;
     let _ = fs::write(&huge, body);
     let result = read_file_job(root.clone(), huge, "huge.txt".into(), 2);
     assert!(result.truncated, "past the byte cap the footer must say so");
-    assert!(result.lines.len() < 90_000 && result.lines.len() > 80_000);
-    assert_eq!(result.size, 9_000_000);
+    assert!(result.lines.len() < total && result.lines.len() >= VIEW_CAP / 100);
+    assert_eq!(result.size, size);
 
     let small_bin = dir.join("small.bin");
     let _ = fs::write(&small_bin, [0u8; 100]);

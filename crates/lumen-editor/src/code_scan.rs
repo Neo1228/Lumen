@@ -76,6 +76,10 @@ impl Syntax {
     /// The state after `line`, given the state it started in.
     #[must_use]
     pub fn advance(self, mut carry: Carry, line: &str) -> Carry {
+        // A very long line is shown without colours, so it is not read for them either.
+        if lumen_core::textfield::code::is_long_line(line) {
+            return carry;
+        }
         let mut rest = line;
         loop {
             if let Some((closer, _)) = carry.closer() {

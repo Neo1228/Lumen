@@ -536,7 +536,7 @@ impl Drop for State {
         self.models.agent_options.calls.stop();
         self.orchestration_quit();
         self.interrupt_turn_for_exit();
-        self.stop_dap_and_wait();
+        self.debug_quit();
         self.flush_saves();
         // A termination signal cannot ask: say what did not reach the disk.
         if let SaveStatus::Failed(reason) = self.save_status() {

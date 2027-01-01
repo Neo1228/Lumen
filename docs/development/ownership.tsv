@@ -401,7 +401,6 @@ Editor	apps/lumen/src/view/tests/editor_*
 Editor	apps/lumen/src/view/tests/viewer_large.rs
 Editor	crates/lumen-editor/*
 Editor	crates/lumen-i18n/src/parts/editor.rs
-Editor	crates/lumen-state/src/dap.rs
 Editor	crates/lumen-state/src/editor/*
 Editor	crates/lumen-state/src/lsp.rs
 Editor	crates/lumen-state/src/viewer_ext/*
@@ -412,7 +411,6 @@ Editor	crates/lumen-state/src/scenes/editor.rs
 Editor	crates/lumen-state/src/scenes/viewers.rs
 Editor	crates/lumen-state/src/tests/editor*
 Editor	crates/lumen-state/src/tests/lsp_*
-Editor	crates/lumen-state/src/tests/dap_shutdown.rs
 Editor	crates/lumen-state/src/tests/debug_editor.rs
 Editor	crates/lumen-state/src/tests/viewer_ext.rs
 Editor	crates/lumen-state/src/tests/recovery.rs

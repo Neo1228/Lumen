@@ -1,6 +1,7 @@
 //! What's New and the update dialog and popover.
 
 use super::*;
+use crate::state::UpdateAction;
 use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
 use crate::view::theme::ICON_MD;
 
@@ -140,37 +141,30 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
         }
         UpdateStage::None => El::icon(icons::svg(AppIcon::ArrowDown), ICON_MD, tone_ink),
     };
-    let (action_label, action_key) = match &stage {
-        UpdateStage::None | UpdateStage::Blocked(_) | UpdateStage::Failed(_) => {
-            (tr("agents.update"), "download")
-        }
-        UpdateStage::Ready => (tr("settings.restart"), "install"),
-        UpdateStage::Downloading | UpdateStage::Installing => (tr("agents.update"), "busy"),
-    };
-    let action_enabled = !matches!(stage, UpdateStage::Downloading | UpdateStage::Installing);
-    let mut action = dialog_button(
-        state,
-        &format!("update.popover.action.{action_key}"),
-        &action_label,
-        if failed {
-            ButtonTone::Danger
-        } else {
-            ButtonTone::Outline
-        },
-        false,
-        move |s: &mut State| {
-            if !action_enabled {
-                return;
-            }
-            match &s.update_stage().clone() {
-                UpdateStage::Ready => s.install_update(),
-                _ => s.download_update(),
-            }
-        },
-    );
-    if !action_enabled {
-        action = action.access(lumen_framework::AccessInfo::default().with_disabled(true));
-    }
+    let action = state.update_main_action().map(|step| {
+        let (label, key) = match step {
+            UpdateAction::Download => (tr("agents.update"), "download"),
+            UpdateAction::Retry => (tr("agents.update"), "download"),
+            UpdateAction::Install => (tr("settings.restart"), "install"),
+            UpdateAction::Cancel => (tr("platform.update.cancel"), "cancel"),
+        };
+        dialog_button(
+            state,
+            &format!("update.popover.action.{key}"),
+            &label,
+            if failed {
+                ButtonTone::Danger
+            } else {
+                ButtonTone::Outline
+            },
+            false,
+            move |s: &mut State| match step {
+                UpdateAction::Download | UpdateAction::Retry => s.download_update(),
+                UpdateAction::Install => s.install_update(),
+                UpdateAction::Cancel => s.cancel_update_download(),
+            },
+        )
+    });
     let header = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(36.0))
         .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
@@ -202,12 +196,13 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
             muted(),
             16.0,
         ))
-        .child(action);
+        .children(action);
     let footer = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(34.0))
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-        .justify(Justify::End)
         .align(Align::Center)
+        .child(notes_link("update.popover.notes"))
+        .child(spacer())
         .child(
             crate::view::widgets::press::Pressable::new(
                 "update.popover.later",
@@ -266,13 +261,8 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
     let status = state.update_status().clone();
     let (label, heading, body, url, outcome_color) = status_texts(&status);
     let (body_el, body_h) = wrapped_lines(&body, FS_BODY, muted(), inner_w, LINE_H_BODY);
-    let url_h = if url.is_some() {
-        LINE_H_SMALL + 8.0
-    } else {
-        0.0
-    };
+    let url_h = if url.is_some() { LINK_H + 8.0 } else { 0.0 };
     // Platform extras: how the release is vouched for, the download stage and the release notes.
-    let stage = state.update_stage().clone();
     let available = matches!(status, UpdateStatus::Available { .. });
     let assurance_line = assurance_line(state, available);
     let stage_line = stage_line(state);
@@ -318,10 +308,8 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         .child(title_line(&label, inner_w))
         .child(fixed_label_medium(&heading, FS_BODY, outcome_color, 22.0))
         .child(body_el);
-    // Plain text: a bordered box read as a field to type into.
-    if let Some(url) = url {
-        let shown = crate::view::inspector::fit_path::fit_middle(&url, FS_TINY, inner_w, false);
-        content = content.child(fixed_label(&shown, FS_TINY, muted(), LINE_H_SMALL));
+    if url.is_some_and(|url| !url.is_empty()) {
+        content = content.child(notes_link("update.notes"));
     }
     if let Some((text, color)) = assurance_line {
         content = content.child(fixed_label(
@@ -362,7 +350,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
             .child(notes_col);
     }
     content = content.child(spacer());
-    let buttons = update_buttons(state, &stage, available, &body);
+    let buttons = update_buttons(state, available, &body);
     content = content.child(footer_row(inner_w, buttons));
     let panel = dialog_surface("update.dialog")
         .padding(Edges::all(PANEL_PAD))
@@ -460,7 +448,9 @@ fn assurance_line(state: &State, available: bool) -> Option<(String, Color)> {
 fn stage_line(state: &State) -> Option<(String, Color)> {
     let stage = state.update_stage().clone();
     match &stage {
-        UpdateStage::None => None,
+        UpdateStage::None => state
+            .update_blocker()
+            .map(|reason| (reason.to_owned(), yellow())),
         UpdateStage::Downloading => Some((
             tr_args(
                 "platform.update.stage_downloading",
@@ -478,10 +468,27 @@ fn stage_line(state: &State) -> Option<(String, Color)> {
     }
 }
 
-fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &str) -> Vec<El> {
-    let notes_label = tr("overlay.update.release_notes");
+const LINK_H: f32 = 24.0;
+
+/// The link to the notes of the offered version.
+fn notes_link(key: &str) -> El {
+    let label = tr("overlay.update.release_notes");
+    crate::view::widgets::press::Pressable::new(key, label.clone())
+        .frame(row())
+        .size(
+            Size::Fixed((text_width_px(&label, FS_SMALL, false) + 4.0).ceil()),
+            Size::Fixed(LINK_H),
+        )
+        .align(Align::Center)
+        .child(fixed_label(&label, FS_SMALL, t().info, LINE_H_SMALL))
+        .on_press(|s: &mut State| s.update_open_release_notes())
+        .role("link")
+}
+
+fn update_buttons(state: &State, available: bool, body: &str) -> Vec<El> {
+    let action = state.update_main_action();
     let busy = matches!(
-        stage,
+        state.update_stage(),
         UpdateStage::Downloading | UpdateStage::Ready | UpdateStage::Installing
     );
     let mut buttons = Vec::new();
@@ -493,23 +500,6 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
             ButtonTone::Outline,
             false,
             |s: &mut State| s.check_for_updates(),
-        ));
-    }
-    let can_download = available
-        && state
-            .update_assurance()
-            .is_some_and(|a| a != crate::state::Assurance::None);
-    let in_app = can_download && matches!(stage, UpdateStage::None | UpdateStage::Failed(_));
-    // Without a verified in-app download the main button opens the release page.
-    let page_only = available && !in_app && !busy;
-    if available {
-        buttons.push(dialog_button(
-            state,
-            "update.notes",
-            &notes_label,
-            ButtonTone::Outline,
-            false,
-            |s: &mut State| s.update_open_release_notes(),
         ));
     }
     if let Some(pane) = crate::state::i18n::referenced_pane(body) {
@@ -525,19 +515,11 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
             },
         ));
     }
-    match stage {
-        _ if page_only => buttons.push(dialog_button(
+    match action {
+        Some(UpdateAction::Download | UpdateAction::Retry) => buttons.push(dialog_button(
             state,
             "update.download",
-            &tr("platform.update.download"),
-            ButtonTone::Primary,
-            false,
-            |s: &mut State| s.update_open_release_notes(),
-        )),
-        UpdateStage::None | UpdateStage::Failed(_) if can_download => buttons.push(dialog_button(
-            state,
-            "update.download",
-            &tr(if matches!(stage, UpdateStage::Failed(_)) {
+            &tr(if action == Some(UpdateAction::Retry) {
                 "platform.update.retry"
             } else {
                 "platform.update.download"
@@ -546,7 +528,7 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
             false,
             |s: &mut State| s.download_update(),
         )),
-        UpdateStage::Downloading => buttons.push(dialog_button(
+        Some(UpdateAction::Cancel) => buttons.push(dialog_button(
             state,
             "update.cancel",
             &tr("platform.update.cancel"),
@@ -554,7 +536,7 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
             false,
             |s: &mut State| s.cancel_update_download(),
         )),
-        UpdateStage::Ready => buttons.push(dialog_button(
+        Some(UpdateAction::Install) => buttons.push(dialog_button(
             state,
             "update.install",
             &tr("platform.update.install"),
@@ -562,7 +544,7 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
             false,
             |s: &mut State| s.install_update(),
         )),
-        _ => {}
+        None => {}
     }
     if let Some(version) = state.update_rollback_version().filter(|_| !busy) {
         buttons.push(dialog_button(
@@ -582,7 +564,7 @@ fn update_buttons(state: &State, stage: &UpdateStage, available: bool, body: &st
         state,
         "update.close",
         &tr("overlay.action.close"),
-        if available {
+        if available && action.is_some() {
             ButtonTone::Outline
         } else {
             ButtonTone::Primary

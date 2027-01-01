@@ -176,11 +176,10 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         "/debug [adapter program args|continue|next|step|out|pause|eval|panel|stop]",
         State::handle_debug_command,
     ),
-    acts(
-        &["/dap"],
-        "/dap [adapter program args|stop]",
-        State::handle_dap_command,
-    ),
+    // Removed in favour of `/debug`; kept for one release to say so.
+    acts(&["/dap"], "/dap", |s, _| {
+        s.status = StatusMessage::info(lumen_i18n::tr("state.msg.dap_moved_to_debug"));
+    }),
     acts(
         &["/worktree", "/wt"],
         "/worktree new|list|remove|open|board",

@@ -96,7 +96,7 @@ pub(in crate::view) fn viewer_read_only_label(state: &State) -> Option<String> {
     if generated {
         return Some(tr("inspector.viewer.read_only_generated"));
     }
-    if viewer.size > 2 * 1024 * 1024 {
+    if viewer.size > lumen_editor::limits::EDIT_MAX_BYTES as u64 {
         return Some(tr("inspector.viewer.read_only_large"));
     }
     None

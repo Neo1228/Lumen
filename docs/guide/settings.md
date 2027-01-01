@@ -83,16 +83,14 @@ Every menu row displays its effective shortcut from the keymap table and runs th
 
 ## Window translucency
 
-**Settings → Appearance → Window translucency** (off by default, stored as `window_translucency`) blurs the desktop behind the window frame, rail, sidebar and status bar. Chat, editor, terminal and pages stay opaque, and text colours do not change, so contrast does not depend on the wallpaper (the frame keeps at least the same legibility as the opaque theme against a white or black desktop). The row's description tells you the truth about your system:
+**Settings → Appearance → Window translucency** (macOS and Windows; off by default, stored as `window_translucency`) blurs the desktop behind the window frame, rail, sidebar and status bar. Chat, editor, terminal and pages stay opaque, and text colours do not change, so contrast does not depend on the wallpaper (the frame keeps at least the same legibility as the opaque theme against a white or black desktop). The row's description tells you the truth about your system:
 
 | System | What the row says |
 |---|---|
 | macOS | Blurs behind the window; switches on and off at once. |
 | Windows 11 22H2 or newer | Shows the Mica backdrop. Windows older than 22H2 (build 22621) report that they need it. |
-| KDE Plasma, Wayland | Blurs through the KDE blur protocol. Compositors that only offer the newer standard protocol (KWin 6.7 and newer, GNOME 51, niri) report that this build cannot use it yet. |
-| KDE Plasma (KWin), X11 | Blurs through the KWin blur hint. Other X11 window managers report that they do not offer it. |
 
-Anywhere the blur cannot work, the window stays opaque and the row explains why (no transparent surface from the graphics driver, no blur protocol, build too old). On Windows and Linux the window is created with a transparent surface only when the setting is on at launch, so turning it on later shows "Takes effect after you restart Lumen"; turning it off is immediate. Switching it off restores the opaque window.
+Anywhere the blur cannot work, the window stays opaque and the row explains why (no transparent surface from the graphics driver, build too old). On Windows the window is created with a transparent surface only when the setting is on at launch, so turning it on later shows "Takes effect after you restart Lumen"; turning it off is immediate. Switching it off restores the opaque window. Linux has no window translucency, so the row is not shown there.
 
 ## Search settings
 

@@ -132,6 +132,61 @@ fn no_temporary_folder_or_link_opens_the_launcher() {
     );
 }
 
+/// A command can make `.git` in a plain folder a link; nothing goes through it.
+#[cfg(unix)]
+#[test]
+fn a_linked_git_directory_or_entry_is_refused_and_never_bound_writable() {
+    let fx = fixture();
+    let before = fx.policy(false);
+    let git = fx.workspace.join(".git");
+    for target in ["..", "../home", "nowhere"] {
+        std::os::unix::fs::symlink(target, &git).expect("link");
+        let refused =
+            Policy::new(&fx.workspace, &fx.home, &fx.data, &[], false).expect_err("a linked .git");
+        assert!(
+            refused.contains(&git.display().to_string()) && refused.contains("symbolic link"),
+            "{target}: {refused}"
+        );
+        // Made between the policy and the start.
+        let args = bwrap_args(&before, Path::is_dir);
+        assert!(
+            !args
+                .windows(2)
+                .any(|pair| pair[0] == "--bind" && pair[1] == git.as_os_str()),
+            "{target}: {args:?}"
+        );
+        std::fs::remove_file(&git).expect("unlink");
+    }
+    assert!(!fx.root.join("hooks").exists() && !fx.home.join("hooks").exists());
+    std::fs::create_dir_all(&git).expect("git");
+    for name in ["config", "config.worktree", "hooks", "modules"] {
+        std::os::unix::fs::symlink("../..", git.join(name)).expect("link");
+        let refused = Policy::new(&fx.workspace, &fx.home, &fx.data, &[], false);
+        assert!(refused.is_err(), "{name}");
+        std::fs::remove_file(git.join(name)).expect("unlink");
+    }
+}
+
+/// A `.git` file and the git directory it names, both written in the workspace, would name a
+/// folder above it as the shared git directory.
+#[test]
+fn a_git_directory_inside_the_workspace_opens_nothing() {
+    let fx = fixture();
+    let workspace = fx.root.join("repo/worktrees/x");
+    std::fs::create_dir_all(&workspace).expect("mkdir");
+    std::fs::write(fx.root.join("repo/HEAD"), "ref: refs/heads/main").expect("head");
+    std::fs::write(workspace.join(".git"), "gitdir: .").expect("file");
+    std::fs::write(workspace.join("commondir"), "../..").expect("commondir");
+    std::fs::write(
+        workspace.join("gitdir"),
+        workspace.join(".git").display().to_string(),
+    )
+    .expect("back link");
+    let policy = Policy::new(&workspace, &fx.home, &fx.data, &[], false).expect("policy");
+    let repo = fx.root.join("repo");
+    assert!(!policy.writable.contains(&repo), "{:?}", policy.writable);
+}
+
 #[test]
 fn a_forged_git_file_opens_nothing() {
     let fx = fixture();
@@ -277,6 +332,36 @@ mod enforced {
                 let now = std::fs::read_to_string(&rules).expect("still there");
                 assert_eq!(now, "strict", "{script}: {text}");
             }
+        }
+    }
+
+    /// The way out a linked `.git` was: the next command got its target writable.
+    #[test]
+    fn a_git_link_a_command_made_opens_nothing_outside_the_workspace() {
+        if !available() {
+            return;
+        }
+        // The parent of the workspace, and the home folder.
+        for target in ["..", "../home"] {
+            let fx = fixture();
+            let (made, text) = run(&fx.policy(false), &format!("ln -s {target} .git"));
+            if !made {
+                // Seatbelt denies making it; a link can still be there from elsewhere.
+                assert_eq!(std::env::consts::OS, "macos", "{text}");
+                std::os::unix::fs::symlink(target, fx.workspace.join(".git")).expect("link");
+            }
+            let next = Policy::new(&fx.workspace, &fx.home, &fx.data, &[], false);
+            if let Ok(policy) = &next {
+                run(policy, "echo x > .git/planted; echo x > .git/hooks/planted");
+            }
+            for outside in [&fx.root, &fx.home] {
+                assert!(
+                    !outside.join("planted").exists(),
+                    "{target}: written outside"
+                );
+                assert!(!outside.join("hooks").exists(), "{target}: made outside");
+            }
+            assert!(next.is_err(), "{target}: {next:?}");
         }
     }
 

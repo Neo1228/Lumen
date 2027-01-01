@@ -2,7 +2,8 @@
 //!
 //! One worker thread owns the websocket and alternates between reading events
 //! and draining input/navigation commands. Page frames (`Page.startScreencast`,
-//! PNG only) go into a single pending slot; a new frame replaces an unconsumed
+//! JPEG while the page moves, one PNG once it rests) go into a single pending
+//! slot; a new frame replaces an unconsumed
 //! one and is counted as dropped. Console/network logs reuse [`EventLog`] so
 //! memory stays bounded. When the socket drops the worker retries with bounded
 //! backoff, relaunching the browser through [`super::launch`] when the
@@ -55,10 +56,15 @@ use super::ws;
 use crate::codec::base64_decode;
 use crate::error::IntegrationsError;
 
-/// Format requested from `Page.startScreencast`. There is no JPEG decoder in
-/// the tree, so JPEG frames are rejected rather than displayed.
-pub const SCREENCAST_FORMAT: &str = "png";
-/// JPEG quality sent with the PNG request (ignored for PNG by CDP).
+/// Format requested from `Page.startScreencast`: a moving page sends JPEG, which is smaller and
+/// decodes several times faster than PNG.
+pub const SCREENCAST_FORMAT: &str = "jpeg";
+/// How long the page has to be still before one lossless PNG replaces the last JPEG frame, so
+/// that resting text is sharp.
+const REST_AFTER: Duration = Duration::from_millis(250);
+/// For this long after a screenshot, a screencast frame is taken to be its echo.
+const ECHO: Duration = Duration::from_millis(200);
+const JPEG_MAGIC: [u8; 3] = [0xff, 0xd8, 0xff];
 const SCREENCAST_QUALITY: u8 = 80;
 /// Largest single frame accepted from the browser (decoded bytes).
 pub const MAX_LIVE_FRAME_BYTES: usize = 8 * 1024 * 1024;
@@ -216,6 +222,9 @@ impl Drop for BrowserLive {
 
 #[cfg(test)]
 use self::session::origin_of;
+
+#[cfg(test)]
+mod frame_tests;
 
 #[cfg(test)]
 mod tests {

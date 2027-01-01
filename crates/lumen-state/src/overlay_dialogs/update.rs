@@ -1,6 +1,7 @@
 //! The update dialog and popover.
 
 use super::*;
+use crate::platform::UpdateAction;
 
 /// Update available / release notes dialog.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -77,26 +78,17 @@ impl State {
         match key {
             KeyInput::Escape if self.update_dialog_popover() => self.close_update_popover(),
             KeyInput::Escape => self.close_update_dialog(),
-            KeyInput::Enter => {
-                if matches!(self.update_status(), crate::UpdateStatus::Available { .. }) {
-                    // What the main button does.
-                    let verified = self
-                        .update_assurance()
-                        .is_some_and(|a| a != crate::Assurance::None);
-                    if verified
-                        && matches!(
-                            self.update_stage(),
-                            crate::UpdateStage::None | crate::UpdateStage::Failed(_)
-                        )
-                    {
-                        self.download_update();
-                    } else {
-                        self.update_open_release_notes();
-                    }
-                } else {
-                    self.check_for_updates();
+            KeyInput::Enter => match self.update_main_action() {
+                Some(UpdateAction::Download | UpdateAction::Retry) => self.download_update(),
+                Some(UpdateAction::Install) => self.install_update(),
+                // Enter must not stop a running download.
+                Some(UpdateAction::Cancel) => {}
+                // Nothing to do in the app: the notes are the way on, or the check runs again.
+                None if matches!(self.update_status(), crate::UpdateStatus::Available { .. }) => {
+                    self.update_open_release_notes();
                 }
-            }
+                None => self.check_for_updates(),
+            },
             _ => {}
         }
         true
