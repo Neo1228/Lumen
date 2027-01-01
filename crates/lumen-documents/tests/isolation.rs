@@ -393,8 +393,10 @@ fn a_helper_is_looked_at_every_few_milliseconds() {
     cancel.cancel();
     assert_eq!(decode.join().expect("joined"), Err(Error::Cancelled));
     eprintln!("one look every {each:?}");
-    // The system's clock on Windows, which a wait with a time limit follows, is at 15.6 ms.
-    assert!(each < Duration::from_millis(10), "one look every {each:?}");
+    // On hosted Windows a sleep of 1 ms took 1.5 ms, and a wait with a limit of 1 ms, which
+    // follows the system's clock, 11 ms.
+    let most = Duration::from_millis(if cfg!(windows) { 5 } else { 10 });
+    assert!(each < most, "one look every {each:?}");
 }
 
 /// The crash reports of helpers in the home folder of the account. `HOME` may name another

@@ -167,8 +167,8 @@ fn attend(
 
 /// Wait for what comes until the helper is to be looked at again.
 ///
-/// On Windows a wait with a time limit ends with the system's clock, about every 15 ms. A sleep
-/// of the standard library has a timer of high resolution there and lasts about 1 ms.
+/// On Windows a wait with a time limit ends with the system's clock: 1 ms took 11 ms there. A
+/// sleep of the standard library has a timer of high resolution and took 1.5 ms.
 fn next<T>(said: &Receiver<T>) -> Result<T, RecvTimeoutError> {
     if cfg!(windows) {
         std::thread::sleep(WATCH_EVERY);
