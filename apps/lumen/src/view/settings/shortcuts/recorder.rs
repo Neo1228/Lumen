@@ -5,10 +5,11 @@ use crate::view::theme::SPACE_XS;
 use crate::view::theme::{FS_SMALL, ICON_SM};
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::theme::{LINE_H_SMALL, SPACE_SM};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER};
 
-pub(super) const CAP_H: f32 = 20.0;
+pub(super) const CAP_H: f32 = CONTROL_INNER;
 
-pub(super) const RECORDER_H: f32 = 28.0;
+pub(super) const RECORDER_H: f32 = CONTROL;
 
 pub(super) const CONTROL_GAP: f32 = SPACE_SM;
 
@@ -371,7 +372,7 @@ pub(super) fn conflict_buttons(
         Arc::new(|s: &mut State| s.cancel_shortcut_recording()),
     );
     row()
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .gap(CONTROL_GAP)
         .align(Align::Center)
         .children(buttons)

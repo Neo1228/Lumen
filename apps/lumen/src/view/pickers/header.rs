@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 use crate::view::field::{FieldLook, query_line};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 pub(super) fn picker_title(kind: PickerKind) -> String {
     match kind {
@@ -145,7 +146,7 @@ pub(super) fn picker_query_row(
 ) -> El {
     let mut header = row()
         .key("picker.query")
-        .size(Size::Grow(1.0), Size::Fixed(22.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_MD);
     if layout.show_title {
@@ -210,7 +211,7 @@ pub(super) fn picker_query_row(
             })
             .build(
                 row()
-                    .size(Size::Fixed(150.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(150.0), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_SM, 0.0))
                     .align(Align::Center)

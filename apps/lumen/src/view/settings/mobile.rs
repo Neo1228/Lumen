@@ -29,6 +29,7 @@ use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_XL, SPACE_2XL, SPACE_MD, SPA
 use crate::view::widgets::controls::ConfirmButton;
 use lumen_core::qr;
 use lumen_i18n::Arg;
+use crate::view::theme::{ROW_DETAIL_H};
 
 const QR_SIZE: f32 = 192.0;
 const QR_QUIET: usize = 4;
@@ -167,7 +168,7 @@ fn device_row(
         tr_args("settings.last_seen_ago_ago", &[("ago", Arg::Str(&ago))])
     };
     row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
         .align(Align::Center)
         .gap(SPACE_SM)
         .padding(Edges::xy(SPACE_2XL, 0.0))

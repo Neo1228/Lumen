@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER};
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
 pub(in crate::view) fn worked_fold(msg: &Msg, streaming: bool) -> Option<u32> {
@@ -177,7 +178,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
         .child(
             row()
-                .size(Size::Fixed(14.0), Size::Fixed(20.0))
+                .size(Size::Fixed(14.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .child(El::icon(icons::svg(icon), ICON_MD, color)),
         )

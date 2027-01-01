@@ -13,9 +13,10 @@ use crate::view::widgets::{
     thumb_len,
 };
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
-const ROW_H: f32 = 26.0;
-const TOOLBAR_H: f32 = 34.0;
+const ROW_H: f32 = CONTROL_COMPACT;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
 /// Width of the run button beside a row.
 const RUN_W: f32 = 24.0;
 const NOTE_LINE_H: f32 = LINE_H_SMALL;

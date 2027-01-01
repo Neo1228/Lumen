@@ -10,6 +10,9 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL, SPACE_3XL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::FS_TITLE;
+use crate::view::theme::LINE_H_TITLE;
 
 const PANEL_PAD: f32 = SPACE_3XL;
 const PANEL_W: f32 = 488.0;
@@ -105,13 +108,13 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
-                .child(fixed_label_semibold(&title, 18.0, fg_text(), 26.0)),
+                .child(fixed_label_semibold(&title, FS_TITLE, fg_text(), LINE_H_TITLE)),
         )
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(fixed_label(
                     &tr_args(
@@ -138,7 +141,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .child(spacer())
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(crate::view::widgets::controls::dialog_button(

@@ -1,8 +1,10 @@
 //! The install, import and share dialogs.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::view::theme::SPACE_MD;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_LARGE, SPACE_XS};
+use crate::view::theme::LINE_H_BODY;
 
 /// Title and one-line description at the top of the install and share dialogs.
 pub(super) const INSTALL_HEAD_H: f32 = DIALOG_TITLE_LINE + 6.0 + 18.0;
@@ -32,7 +34,7 @@ pub(super) fn dialog_title(title: &str, width: f32) -> El {
 pub(super) fn dialog_block(width: f32, height: f32) -> El {
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
 }
 
 pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
@@ -71,7 +73,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
                 fg_text()
             },
             placeholder_color: dim(),
-            height: 18.0,
+            height: LINE_H_BODY,
         },
         // Border and padding, then the heading block, the block gap and the field inset.
         Some((
@@ -82,7 +84,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
     let field = crate::view::widgets::press::Pressable::new(field_key, placeholder)
         .frame(row())
         .role("text")
-        .size(Size::Fixed(inner), Size::Fixed(34.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
         .fill(t().surface)
         .border(t().ring, 1.0)
         .radius(RADIUS_MD)
@@ -115,7 +117,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
         .children(error.map(|(line, _)| line))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_MD)
                 .justify(Justify::End)
                 .align(Align::Center)
@@ -209,7 +211,7 @@ pub(super) fn import_preview_dialog(
     };
     let mut files = col()
         .size(Size::Grow(1.0), Size::Fixed(150.0))
-        .gap(SPACE_2XS);
+        .gap(SPACE_XS);
     for file in preview.files.iter().take(6) {
         let flag = if file.executable {
             tr("skills.import_flag_executable")
@@ -329,7 +331,7 @@ pub(super) fn import_preview_dialog(
         .child(files);
     let panel = panel.child(content).child(
         row()
-            .size(Size::Fixed(inner), Size::Fixed(32.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
             .gap(SPACE_MD)
             .justify(Justify::End)
             .align(Align::Center)
@@ -397,7 +399,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
         .child(
             row()
                 .key("skills.share.path")
-                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .fill(t().surface)
                 .border(t().border_raised, 1.0)
                 .radius(RADIUS_MD)
@@ -412,7 +414,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
         )
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .justify(Justify::End)
                 .align(Align::Center)
                 .child(footer_button(

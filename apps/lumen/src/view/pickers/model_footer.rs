@@ -6,17 +6,19 @@ use crate::theme_tokens::{SPACE_MD, SPACE_LG};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_XS, edges, fg_text, wash, yellow};
+use crate::view::theme::{FS_SMALL, RADIUS_XS, edges, fg_text, wash, yellow};
 use crate::view::widgets::{fixed_label, hairline, is_hovered, loading_row, switch_control};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
 use lumen_provider::Effort;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::FS_EMPHASIS;
 
-pub(super) const FOOTER_H: f32 = 37.0;
+pub(super) const FOOTER_H: f32 = CONTROL_LARGE;
 /// Effort slider: 28px hit area, 16px track, 22px thumb.
-const SLIDER_H: f32 = 28.0;
-const TRACK_H: f32 = 16.0;
+const SLIDER_H: f32 = CONTROL;
+const TRACK_H: f32 = LINE_H_SMALL;
 const THUMB: f32 = 22.0;
 const STOP_GAP: f32 = 48.0;
 const LINE_H: f32 = 28.0;
@@ -80,9 +82,9 @@ fn fast_footer(state: &State, fast: bool, w: f32, h: f32) -> El {
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(label, FS_BODY + 1.0, fg_text())
+            El::text(label, FS_EMPHASIS, fg_text())
                 .medium()
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)),
         )
         .child(switch)
 }
@@ -99,7 +101,7 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     };
     let label_w = stops
         .iter()
-        .map(|&e| text_width_px(&named(e), FS_BODY + 1.0, true))
+        .map(|&e| text_width_px(&named(e), FS_EMPHASIS, true))
         .fold(0.0_f32, f32::max)
         .ceil()
         + 1.0;
@@ -113,9 +115,9 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
-            El::text(named(current), FS_BODY + 1.0, fg_text())
+            El::text(named(current), FS_EMPHASIS, fg_text())
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(CONTROL_INNER)),
         )
         .child(slider(state, stops, current, track_w, spacing))
 }

@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 pub(in super::super) fn terminal_body(
     state: &State,
@@ -171,7 +172,7 @@ pub(super) fn terminal_content(
                 FS_BODY,
                 red(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(32.0)),
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE)),
         );
     }
     let fg = crate::theme_tokens::terminal_fg();
@@ -347,7 +348,7 @@ fn not_started(state: &State, card_w: f32, key_prefix: &str) -> El {
         .padding(Edges::xy(SPACE_XL, 0.0))
         .child(
             row()
-                .size(Size::Fixed(36.0), Size::Fixed(36.0))
+                .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
                 .fill(over(divider(), crate::theme_tokens::terminal_bg()))
                 .border(divider(), 1.0)
                 .radius(RADIUS_MD)
@@ -414,14 +415,14 @@ pub(super) fn paste_prompt_el(
         .child(
             mono_el(body, FS_CAPTION, muted(), terminal_family(state))
                 .wrap()
-                .size(Size::Grow(1.0), Size::Fixed(54.0)),
+                .size(Size::Grow(1.0), Size::Fixed(56.0)),
         );
     if paste.truncated {
         panel = panel.child(El::text(tr("terminal.paste.truncated"), FS_CAPTION, muted()));
     }
     panel = panel.child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(28.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL))
             .gap(SPACE_MD)
             .align(Align::Center)
             .child(spacer())
@@ -511,7 +512,7 @@ pub(super) fn jump_to_bottom(
         })
         .build(
             row()
-                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                 .absolute(x, y)
                 .layer(2)
                 .border(over(t().border, crate::theme_tokens::terminal_bg()), 1.0)

@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_LARGE, ROW_DETAIL_H};
 
 /// One `PROPERTY_ROW`: 107px key, then the value, below a 1px rule.
 pub(super) fn property_row(key: &str, value: El) -> El {
@@ -11,7 +12,7 @@ pub(super) fn property_row(key: &str, value: El) -> El {
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Fixed(KEY_W), Size::Fixed(18.0))
+                .size(Size::Fixed(KEY_W), Size::Fixed(LINE_H_BODY))
                 .align(Align::Center)
                 .child(fixed_label(key, FS_BODY, muted(), LINE_H_BODY)),
         )
@@ -125,7 +126,7 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
     let label = fit_text(&label, FS_BODY, inner - 40.0, false);
     stack.push(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(40.0))
+            .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
             .align(Align::Center)
             .child(disclosure(
                 state,
@@ -145,7 +146,7 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
         for line in wrap_to_width(text, FS_CAPTION, inner, false) {
             stack.push(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0))
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                     .child(fixed_label(&line, FS_CAPTION, muted(), LINE_H_SMALL)),
                 16.0,
             );
@@ -167,7 +168,7 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
             .child(checkbox(project.selected, !project.git))
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(34.0))
+                    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
                     .child(fixed_label(
                         &name,
                         FS_BODY,
@@ -234,7 +235,7 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
     let hint_color = fade(crate::view::theme::wash(fore, 150));
     let hint = if mac {
         row()
-            .size(Size::Fixed(hint_w), Size::Fixed(16.0))
+            .size(Size::Fixed(hint_w), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_XS)
             .justify(Justify::Center)
             .align(Align::Center)
@@ -246,7 +247,7 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
             ))
     } else {
         row()
-            .size(Size::Fixed(hint_w), Size::Fixed(16.0))
+            .size(Size::Fixed(hint_w), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(El::text("Ctrl", FS_CAPTION, hint_color).size(Size::Fixed(22.0), Size::Fixed(LINE_H_SMALL)))

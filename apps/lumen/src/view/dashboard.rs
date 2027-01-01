@@ -15,9 +15,10 @@ use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
 
 const LANE_GAP: f32 = SPACE_MD;
-const LANE_HEADER_H: f32 = 32.0;
+const LANE_HEADER_H: f32 = CONTROL_LARGE;
 const CARD_H: f32 = 108.0;
 const CARD_GAP: f32 = SPACE_MD;
 
@@ -40,7 +41,7 @@ fn lane_label(lane: DashboardLane) -> String {
 }
 
 /// Height of the search field and the filter pills beside it.
-const TOOLBAR_H: f32 = 34.0;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
 /// Air between the page header hairline and the toolbar.
 const TOOLBAR_TOP: f32 = 12.0;
 
@@ -206,7 +207,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     &tr("dashboard.empty_title"),
                     FS_BODY,
                     fg_text(),
-                    20.0,
+                    LINE_H_BODY,
                 ))
                 .child(fixed_label(
                     &tr("dashboard.empty_detail"),
@@ -267,7 +268,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                         &lane_label(*lane),
                         FS_SMALL,
                         fg_text(),
-                        17.0,
+                        LINE_H_SMALL,
                     ))
                     .child(fixed_label(
                         &lane_cards.len().to_string(),
@@ -302,7 +303,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 if lane_cards.is_empty() {
                     lane_col = lane_col.child(
                         row()
-                            .size(Size::Fixed(inner - 16.0), Size::Fixed(44.0))
+                            .size(Size::Fixed(inner - 16.0), Size::Fixed(ROW_DETAIL_H))
                             .center()
                             .child(fixed_label(
                                 &fit_text(
@@ -382,7 +383,7 @@ fn command_height(card: &DashboardCard, width: f32) -> f32 {
 }
 
 /// The Approve / Review line.
-const FOOTER_H: f32 = 28.0;
+const FOOTER_H: f32 = CONTROL;
 
 /// Cards of one board share a height whether or not one waits, so the columns line up.
 fn card_height(card: &DashboardCard, width: f32) -> f32 {
@@ -494,7 +495,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         .radius(RADIUS_MD)
         .clip()
         .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .role("listitem")
         .label(card_label)
         .child(
@@ -510,10 +511,10 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                     .child(
                         col()
                             .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 44.0))
-                            .gap(SPACE_2XS)
+                            .gap(SPACE_XS)
                             .child(
                                 row()
-                                    .size(Size::Fixed(width - 16.0), Size::Fixed(20.0))
+                                    .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL_INNER))
                                     .align(Align::Center)
                                     .gap(SPACE_SM)
                                     .child(
@@ -538,7 +539,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                             )
                             .child(
                                 row()
-                                    .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
+                                    .size(Size::Fixed(width - 16.0), Size::Fixed(LINE_H_SMALL))
                                     .align(Align::Center)
                                     .gap(SPACE_XS)
                                     // The column already names the lane; only a state it does not
@@ -618,7 +619,7 @@ fn footer_button(
         .variant(ButtonVariant::Ghost)
         .ink(fg_text())
         .border(t().border)
-        .height(24.0)
+        .height(CONTROL_COMPACT)
         .width(width)
         .font(FS_CAPTION);
     Button::new(spec).on_press(on_press).build(state)

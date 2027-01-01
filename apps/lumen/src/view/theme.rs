@@ -273,7 +273,7 @@ pub(super) use crate::theme_tokens::{
 pub(super) use lumen_framework::scale::{
     CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, FS_BODY, FS_CAPTION,
     FS_DISPLAY, FS_EMPHASIS, FS_SMALL, FS_TITLE, HAIRLINE, ICON_LG, ICON_MD, ICON_SM,
-    ICON_XL, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE,
+    ICON_XL, LINE_H_BODY, LINE_H_DISPLAY, LINE_H_SMALL, LINE_H_TITLE,
     RADIUS_LG, RADIUS_MD, RADIUS_NONE, RADIUS_PILL, RADIUS_SM, RADIUS_XS, ROW_DETAIL_H, ROW_H,
     SPACE_2XL, SPACE_2XS, SPACE_3XL, SPACE_4XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
     TARGET_MIN,
@@ -328,7 +328,7 @@ pub(super) fn readable_ink(fill: Color, candidates: &[Color]) -> Color {
 
 /// Text box height of a code line in a row `row_h` tall: the body line box at the default size.
 pub(super) fn code_line_h(font_size: f32, row_h: f32) -> f32 {
-    (font_size * 1.4).round().min(row_h)
+    lumen_framework::scale::line_height(font_size).min(row_h)
 }
 
 /// Scrim opacities of the overlay materials.

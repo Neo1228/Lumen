@@ -3,14 +3,16 @@
 use super::*;
 use crate::view::theme::SPACE_MD;
 use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
+use crate::view::theme::FS_BODY;
 
 /// Width of the filter panel, and the gap to the list.
 pub(super) const RAIL_W: f32 = 256.0;
 
 /// Height of a status item and its gap; category and scope items are denser.
-pub(super) const STATUS_ITEM_H: f32 = 28.0;
+pub(super) const STATUS_ITEM_H: f32 = CONTROL;
 
-pub(super) const FACET_ITEM_H: f32 = 24.0;
+pub(super) const FACET_ITEM_H: f32 = CONTROL_COMPACT;
 
 // ---- filters ---------------------------------------------------------------------------
 
@@ -172,7 +174,7 @@ pub(super) fn search_block(state: &State, kp: &str, width: f32, shown: usize, to
         .gap(SPACE_MD)
         .child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(16.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(
                     El::text(label, FS_SMALL, fg_text())
@@ -188,7 +190,7 @@ pub(super) fn search_block(state: &State, kp: &str, width: f32, shown: usize, to
             "settings.shortcuts_search_command_or_keys",
             width,
             32.0,
-            14.0,
+            FS_BODY,
         ))
 }
 

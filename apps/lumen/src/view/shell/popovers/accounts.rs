@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::widgets::inline_empty;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_LARGE, ROW_DETAIL_H};
 
 pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 296.0;
@@ -14,7 +15,7 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
         children.push(
             row()
                 .key("accounts.empty")
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .child(inline_empty(&tr("shell.popovers.no_accounts"), "", inner)),
         );
     }
@@ -38,7 +39,7 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
             ))
             .checked(account.active)
             .focusable(true)
-            .size(Size::Fixed(inner), Size::Fixed(40.0))
+            .size(Size::Fixed(inner), Size::Fixed(ROW_DETAIL_H))
             .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)
@@ -59,7 +60,7 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
             })
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(32.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                     .gap(0.0)
                     .justify(Justify::Center)
                     .child(fixed_label_medium(&account.name, FS_BODY, fg_text(), LINE_H_BODY))

@@ -15,19 +15,21 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::fit_text;
 use crate::view::theme::ALPHA_ROW_HOVER;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, dim, edges, fg_text, muted};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text, muted};
 use crate::view::widgets::spacer;
 use lumen_i18n::Arg;
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, SPACE_XS};
+use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn status_label(status: ItemStatus) -> String {
     tr(&format!("bots.item_status.{}", status.slug()))
 }
 
 const ITEM_LANE_PAD: f32 = SPACE_MD;
-const ITEM_HEADER_H: f32 = 22.0;
-const ITEM_CARD_H: f32 = 54.0;
+const ITEM_HEADER_H: f32 = CONTROL_COMPACT;
+const ITEM_CARD_H: f32 = 56.0;
 const ITEM_GAP: f32 = SPACE_SM;
-const ITEM_EMPTY_H: f32 = 28.0;
+const ITEM_EMPTY_H: f32 = CONTROL;
 
 pub(super) fn items_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
     if let Some(item) = state.bots_open_item() {
@@ -234,7 +236,7 @@ fn item_card(
         .child(
             col()
                 .size(Size::Fixed(text_w), Size::Fixed(ITEM_CARD_H - 14.0))
-                .gap(SPACE_2XS)
+                .gap(SPACE_XS)
                 .justify(Justify::Center)
                 .child(
                     El::text(
@@ -244,7 +246,7 @@ fn item_card(
                     )
                     .semibold()
                     .fit_content()
-                    .height(Size::Fixed(18.0)),
+                    .height(Size::Fixed(LINE_H_BODY)),
                 )
                 .child(
                     El::text(detail, FS_CAPTION, muted())
@@ -254,7 +256,7 @@ fn item_card(
         )
         .child(
             row()
-                .size(Size::Fixed(buttons_w), Size::Fixed(24.0))
+                .size(Size::Fixed(buttons_w), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .children(buttons),

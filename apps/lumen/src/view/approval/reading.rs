@@ -15,17 +15,19 @@ use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVaria
 use crate::view::widgets::spacer;
 use lumen_i18n::Arg;
 use lumen_provider::{ApprovalPreview, PreviewHunk};
+use crate::view::theme::{CONTROL, LINE_H_SMALL};
+use crate::view::theme::LINE_H_BODY;
 
 /// Height of one row of request text.
-pub(in crate::view) const ROW_H: f32 = 16.0;
+pub(in crate::view) const ROW_H: f32 = LINE_H_SMALL;
 /// The same in the body size, whose glyphs need more.
-const BODY_ROW_H: f32 = 18.0;
+const BODY_ROW_H: f32 = LINE_H_BODY;
 
 fn row_h(size: f32) -> f32 {
     if size > FS_SMALL { BODY_ROW_H } else { ROW_H }
 }
 /// Height of the row with "Show all" or the part controls.
-pub(in crate::view) const NAV_H: f32 = 28.0;
+pub(in crate::view) const NAV_H: f32 = CONTROL;
 /// Rows of a folded request.
 const FOLDED_ROWS: usize = 3;
 

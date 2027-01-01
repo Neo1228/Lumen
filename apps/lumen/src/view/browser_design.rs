@@ -15,6 +15,7 @@ use crate::view::theme::Elevation;
 use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_2XL, SPACE_MD, SPACE_LG, fg_text, muted, over};
 use crate::view::widgets::DialogScaffold;
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL, CONTROL_LARGE, LINE_H_SMALL};
 
 /// Widest the note card grows.
 const CARD_W: f32 = 420.0;
@@ -54,7 +55,7 @@ fn button(state: &State, key: &str, label: &str, primary: bool) -> El {
         } else {
             ButtonVariant::Secondary
         })
-        .height(28.0)
+        .height(CONTROL)
         .width((text_width_px(label, FS_SMALL, true) + 25.0).ceil())
         .font(FS_SMALL);
     Button::new(spec).build(state)
@@ -82,7 +83,7 @@ pub(in crate::view) fn design_card(
         .border(over(t().border, t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, 0.0))
-        .size(Size::Fixed(inner), Size::Fixed(32.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
         .on_input(|s: &mut State, text: &str| s.browser_design_note(text))
         .on_submit(|s: &mut State, text: &str| {
             s.browser_design_note(text);
@@ -127,7 +128,7 @@ pub(in crate::view) fn design_card(
         .child(row().size(Size::Fixed(inner), Size::Fixed(10.0)))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .justify(Justify::End)
                 .child(
@@ -184,10 +185,10 @@ pub(in crate::view) fn clear_confirm(
         )
         .child(row().size(Size::Fixed(inner), Size::Fixed(8.0)))
         .child(text)
-        .child(row().size(Size::Fixed(inner), Size::Fixed(16.0)))
+        .child(row().size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL)))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .justify(Justify::End)
                 .child(

@@ -17,19 +17,20 @@ use crate::view::theme::{FS_SMALL, FS_CAPTION, RADIUS_MD, accent, divider, fg_te
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, TARGET_MIN, edges};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
 
 /// Height of the tab strip row.
-pub(super) const TAB_STRIP_H: f32 = 32.0;
+pub(super) const TAB_STRIP_H: f32 = CONTROL_LARGE;
 /// Pill height of one tab.
-const TAB_PILL_H: f32 = 26.0;
+const TAB_PILL_H: f32 = CONTROL_COMPACT;
 /// Height of the breadcrumb row.
-pub(super) const BREADCRUMB_H: f32 = 20.0;
+pub(super) const BREADCRUMB_H: f32 = CONTROL_INNER;
 /// Height of one pane's title row while split.
-const PANE_HEAD_H: f32 = 24.0;
+const PANE_HEAD_H: f32 = CONTROL_COMPACT;
 /// Rows the Go to Symbol overlay shows at once.
 const PICKER_ROWS: usize = 8;
 /// Width of one picker row.
-const PICKER_ROW_H: f32 = 24.0;
+const PICKER_ROW_H: f32 = CONTROL_COMPACT;
 
 /// The strip of open buffers: title, dirty dot, close button; click switches, drag reorders.
 pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El> {

@@ -5,11 +5,12 @@ use crate::view::prelude::*;
 use crate::view::theme::{Elevation, FS_SMALL, SPACE_MD, SPACE_LG, over, wash};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Line height of a wrapped banner.
 const BANNER_LINE_H: f32 = LINE_H_SMALL;
 /// Height of a banner's action button.
-const BANNER_ACTION_H: f32 = 24.0;
+const BANNER_ACTION_H: f32 = CONTROL_COMPACT;
 
 /// A standard settings group card: `radius 14`, 1px `border/over card`, `card` fill, clipped.
 /// Callers add their own padding, rows and fixed size.

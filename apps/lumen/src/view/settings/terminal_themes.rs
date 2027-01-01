@@ -14,10 +14,11 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_SMALL, RADIUS_SM, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider, fg_text, muted, over, t};
 use crate::view::theme::{FS_CAPTION, SPACE_LG};
+use crate::view::theme::{LINE_H_SMALL};
 
 const MIN_CARD_W: f32 = 148.0;
 const SWATCH_H: f32 = 44.0;
-const CARD_H: f32 = 70.0;
+const CARD_H: f32 = 72.0;
 const GAP: f32 = SPACE_MD;
 const PAD_Y: f32 = SPACE_LG;
 
@@ -48,7 +49,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
         .gap(SPACE_XS)
         .child(
             El::mono("Aa ~/lumen", FS_CAPTION, rgb(scheme.foreground)) // i18n-ignore
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         )
         .child(dots);
     let name = fit_text(scheme.label, FS_SMALL, card_w - 16.0, false);

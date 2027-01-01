@@ -16,6 +16,7 @@ use crate::view::theme::ICON_MD;
 use crate::view::theme::{FS_SMALL, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, TAB_ACTION_W_PX, TAB_GAP_PX, TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
+use crate::view::theme::{CONTROL_INNER};
 
 pub(in crate::view) fn primary_tab_meta(
     state: &State,
@@ -184,7 +185,7 @@ fn primary_tab_overflow(state: &State, hidden: usize) -> El {
     )
     .build(
         row()
-            .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(20.0))
+            .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(CONTROL_INNER))
             .radius(RADIUS_SM)
             .then_if(hovered, |el| el.fill(t().hover))
             .center()

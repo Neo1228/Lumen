@@ -3,6 +3,10 @@
 use super::*;
 use crate::view::theme::{SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, ROW_DETAIL_H};
+use crate::view::theme::FS_TITLE;
+use crate::view::theme::LINE_H_TITLE;
+use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) -> El {
     let ui = state.browser();
@@ -106,7 +110,7 @@ fn viewport_content(state: &State, width: f32, height: f32, page_label: &str) ->
             .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, 0.0))
             .child(
                 row()
-                    .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                    .size(Size::Fixed(ROW_DETAIL_H), Size::Fixed(ROW_DETAIL_H))
                     .fill(over(wash(red(), 30), canvas()))
                     .border(over(wash(red(), 130), canvas()), 1.0)
                     .radius(RADIUS_MD)
@@ -117,7 +121,7 @@ fn viewport_content(state: &State, width: f32, height: f32, page_label: &str) ->
                 El::text(tr("browser.page_unavailable"), FS_SMALL, fg_text())
                     .medium()
                     .fit_content()
-                    .height(Size::Fixed(18.0)),
+                    .height(Size::Fixed(LINE_H_BODY)),
             )
             .child(
                 El::text(
@@ -188,7 +192,7 @@ fn viewport_content(state: &State, width: f32, height: f32, page_label: &str) ->
                     fg_body(),
                 )
                 .fit_content()
-                .height(Size::Fixed(18.0)),
+                .height(Size::Fixed(LINE_H_BODY)),
             )
             .child(
                 El::text(
@@ -217,7 +221,7 @@ fn foot_notes(state: &State, mut view: El, (width, height): (f32, f32), note: Op
         view = view.child(
             row()
                 .key("browser.preedit")
-                .size(Size::Fixed(banner_w), Size::Fixed(24.0))
+                .size(Size::Fixed(banner_w), Size::Fixed(CONTROL_COMPACT))
                 .absolute(
                     10.0,
                     (height
@@ -244,7 +248,7 @@ fn foot_notes(state: &State, mut view: El, (width, height): (f32, f32), note: Op
         view = view.child(
             row()
                 .key("browser.download")
-                .size(Size::Fixed(banner_w), Size::Fixed(24.0))
+                .size(Size::Fixed(banner_w), Size::Fixed(CONTROL_COMPACT))
                 .absolute(10.0, banner_y)
                 .fill(t().surface_side)
                 .border(over(divider(), canvas()), 1.0)
@@ -269,7 +273,7 @@ fn foot_notes(state: &State, mut view: El, (width, height): (f32, f32), note: Op
         view = view.child(
             row()
                 .key("browser.notice")
-                .size(Size::Fixed(banner_w), Size::Fixed(22.0))
+                .size(Size::Fixed(banner_w), Size::Fixed(CONTROL_COMPACT))
                 .absolute(10.0, (height - 32.0).max(10.0))
                 .fill(t().surface_side)
                 .border(divider(), 1.0)
@@ -294,7 +298,7 @@ fn agent_cursor_marks(
     marks.push(
         row()
             .key("browser.agent_cursor_glow")
-            .size(Size::Fixed(22.0), Size::Fixed(28.0))
+            .size(Size::Fixed(22.0), Size::Fixed(CONTROL))
             .absolute((cx - 4.0).max(0.0), (cy - 4.0).max(0.0))
             .border(accent(), 1.0)
             .radius(RADIUS_SM)
@@ -303,7 +307,7 @@ fn agent_cursor_marks(
     marks.push(
         row()
             .key("browser.agent_cursor")
-            .size(Size::Fixed(14.0), Size::Fixed(20.0))
+            .size(Size::Fixed(14.0), Size::Fixed(CONTROL_INNER))
             .absolute(cx, cy)
             .fill(accent())
             .border(over(crate::view::brand::white(235), accent()), 2.0)
@@ -315,7 +319,7 @@ fn agent_cursor_marks(
     marks.push(
         row()
             .key("browser.agent_cursor_label")
-            .size(Size::Fixed(label_w), Size::Fixed(18.0))
+            .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL))
             .absolute(lx, ly)
             .fill(t().surface_side)
             .border(accent(), 1.0)
@@ -433,21 +437,21 @@ pub(super) fn browser_load_failure(state: &State, failure: &LoadFailure, width: 
         .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, 0.0))
         .child(
             row()
-                .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                .size(Size::Fixed(ROW_DETAIL_H), Size::Fixed(ROW_DETAIL_H))
                 .fill(over(wash(red(), 30), canvas()))
                 .border(over(wash(red(), 130), canvas()), 1.0)
                 .radius(RADIUS_MD)
                 .center()
                 .child(El::icon(icons::svg(AppIcon::Globe), ICON_LG, red())),
         )
-        .child(centered_line(&title, 20.0, text_w, true, fg_text(), 26.0))
+        .child(centered_line(&title, FS_TITLE, text_w, true, fg_text(), LINE_H_TITLE))
         .child(centered_line(
             &description,
             FS_SMALL,
             text_w,
             false,
             muted(),
-            18.0,
+            LINE_H_BODY,
         ))
         .child(centered_line(
             &failure.url,
@@ -460,7 +464,7 @@ pub(super) fn browser_load_failure(state: &State, failure: &LoadFailure, width: 
         .child(
             row()
                 .gap(SPACE_MD)
-                .size(Size::Fixed(buttons_w), Size::Fixed(28.0))
+                .size(Size::Fixed(buttons_w), Size::Fixed(CONTROL))
                 .child(action_button(
                     state,
                     "browser.error.retry",

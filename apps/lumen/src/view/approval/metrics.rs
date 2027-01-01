@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{FS_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Height of everything that waits above the composer of a chat pane `pane_h` tall; `0` when
 /// nothing does.
@@ -36,7 +37,7 @@ fn shown_request<'a>(tool: &str, detail: &'a str) -> &'a str {
 }
 
 /// What of a tall pane stays with the transcript above a card. A short window gives it all.
-pub(super) const TRANSCRIPT_PEEK_H: f32 = 24.0;
+pub(super) const TRANSCRIPT_PEEK_H: f32 = CONTROL_COMPACT;
 
 /// The least of a preview that stays in view when the rest scrolls.
 pub(super) const PREVIEW_MIN_H: f32 = 46.0;

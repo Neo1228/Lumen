@@ -17,12 +17,16 @@ use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, LINE_H_BODY, LINE_H_SMAL
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 use lumen_i18n::Arg;
 use crate::view::theme::{SPACE_SM};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::FS_TITLE;
+use crate::view::theme::LINE_H_TITLE;
+use crate::view::theme::FS_EMPHASIS;
 
 const GAP_UNIT: f32 = SPACE_SM;
-const BUTTON_H: f32 = 32.0;
-const ROW_H: f32 = 44.0;
-const TABLE_ROW_H: f32 = 30.0;
-const FIELD_H: f32 = 32.0;
+const BUTTON_H: f32 = CONTROL_LARGE;
+const ROW_H: f32 = ROW_DETAIL_H;
+const TABLE_ROW_H: f32 = CONTROL;
+const FIELD_H: f32 = CONTROL_LARGE;
 const CODE_LINE_H: f32 = LINE_H_SMALL;
 
 fn tone_color(tone: Tone) -> Color {
@@ -102,7 +106,7 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
                     .build(
                         row()
                             .checked(panel.selected)
-                            .size(Size::Fixed(width - 16.0), Size::Fixed(26.0))
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL_COMPACT))
                             .padding(Edges::xy(SPACE_MD, 0.0))
                             .radius(RADIUS_SM)
                             .align(Align::Center)
@@ -212,9 +216,9 @@ fn render(
         } => text_block(text, *tone, *bold, *mono, width),
         UiNode::Heading { text, level } => {
             let (size, line) = match level {
-                1 => (20.0, 28.0),
-                2 => (16.0, 24.0),
-                _ => (14.0, 20.0),
+                1 => (FS_TITLE, LINE_H_TITLE),
+                2 => (FS_EMPHASIS, LINE_H_BODY),
+                _ => (FS_BODY, LINE_H_BODY),
             };
             let shown = fit_text(text, size, width, true);
             (fixed_label_semibold(&shown, size, fg_text(), line), line)
@@ -331,7 +335,7 @@ fn badge(text: &str, tone: Tone, width: f32) -> (El, f32) {
         Some((color, 1.0)),
         8.0,
         20.0,
-        10.0,
+        RADIUS_MD,
         None,
     );
     (el, 20.0)
@@ -559,7 +563,7 @@ fn key_value(items: &[(String, String)], width: f32) -> (El, f32) {
     for (label, value) in items {
         el = el.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(
@@ -823,7 +827,7 @@ fn editing_control(
             font: FS_BODY,
             color: fg_text(),
             placeholder_color: dim(),
-            height: 18.0,
+            height: LINE_H_BODY,
         },
         None,
     );

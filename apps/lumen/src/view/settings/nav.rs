@@ -20,6 +20,8 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::CONTROL;
 
 /// Width of the settings sidebar.
 pub(in crate::view) const SIDEBAR_W: f32 = 255.0;
@@ -30,7 +32,7 @@ pub(in crate::view) const HEADER_H: f32 = 52.0;
 pub(in crate::view) const NARROW_W: f32 = 816.0;
 /// Width of the left navigation sheet shown on a narrow pane.
 pub(in crate::view) const SHEET_W: f32 = 288.0;
-const ITEM_H: f32 = 32.0;
+const ITEM_H: f32 = CONTROL_LARGE;
 
 /// Room the window chrome takes from the settings window: the top of the sidebar on macOS (the
 /// traffic lights float there) and the right end of the page header elsewhere (the window
@@ -59,7 +61,7 @@ fn panes_in(group: SettingsGroup, shortcuts: bool) -> Vec<SettingsPane> {
 }
 
 /// Height and bands of the fade at the foot of a list that scrolls on.
-const NAV_FADE_H: f32 = 24.0;
+const NAV_FADE_H: f32 = CONTROL_COMPACT;
 const NAV_FADE_STEPS: u32 = 6;
 
 fn nav_item(
@@ -166,7 +168,7 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             continue;
         }
         if !first {
-            out.push(row().size(Size::Fixed(width), Size::Fixed(20.0)));
+            out.push(row().size(Size::Fixed(width), Size::Fixed(CONTROL_INNER)));
             height += 20.0;
         }
         first = false;
@@ -174,7 +176,7 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         let label = tr(group.title());
         out.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(16.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .padding(Edges::xy(SPACE_LG, 0.0))
                 .child(fixed_label_medium(&label, FS_SMALL, side_fg(65.0), LINE_H_SMALL)),
         );
@@ -297,12 +299,17 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
         Color::TRANSPARENT
     };
     // Title wraps at the text column; a snippet line (one line, cut) follows when the match was
-    // outside the title. The row grows with them. Results are a flat list: a 13px/18px title and,
+    // outside the title. The row grows with them. Results are a flat list: a body-size title and,
     // when the page differs from the title, a 12px line naming the page.
     let title_lines = wrap_to_width(&title, RESULT_TITLE_FS, text_w, false);
     let snippet = (context != title).then(|| context.clone());
-    let text_h = title_lines.len() as f32 * 18.0 + if snippet.is_some() { 16.0 } else { 0.0 };
-    let height = (text_h + 12.0).max(30.0);
+    let text_h = title_lines.len() as f32 * LINE_H_BODY
+        + if snippet.is_some() {
+            LINE_H_SMALL
+        } else {
+            0.0
+        };
+    let height = (text_h + 2.0 * SPACE_XS).max(CONTROL);
     let mut text_col = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))
         .justify(Justify::Start);
@@ -312,7 +319,7 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
             ui.query(),
             text_w,
             if selected { fg_text() } else { side_fg(85.0) },
-            18.0,
+            LINE_H_BODY,
             RESULT_TITLE_FS,
         ));
     }
@@ -332,12 +339,12 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
             row()
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(SPACE_LG, SPACE_SM))
+                .padding(Edges::xy(SPACE_LG, SPACE_XS))
                 .align(Align::Start)
                 .gap(SPACE_MD)
                 .child(
                     col()
-                        .size(Size::Fixed(16.0), Size::Fixed(18.0))
+                        .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL))
                         .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
                         .child(El::icon(
                             crate::view::panes::settings_view(hit.entry.pane).icon,
@@ -354,7 +361,7 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
                                 .justify(Justify::Center)
                                 .child(
                                     row()
-                                        .size(Size::Fixed(keycap_w), Size::Fixed(20.0))
+                                        .size(Size::Fixed(keycap_w), Size::Fixed(CONTROL_INNER))
                                         .fill(fg_u8(ALPHA_HOVER_STRONG))
                                         .radius(RADIUS_XS)
                                         .center()
@@ -471,11 +478,11 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
                 font: FS_BODY,
                 color: if has_text { fg_text() } else { side_fg(60.0) },
                 placeholder_color: side_fg(60.0),
-                height: 18.0,
+                height: LINE_H_BODY,
             },
             None,
         ),
-        None => row().size(Size::Fixed(budget), Size::Fixed(18.0)),
+        None => row().size(Size::Fixed(budget), Size::Fixed(LINE_H_SMALL)),
     };
     let fill = if t().dark {
         if hovered && !focused {

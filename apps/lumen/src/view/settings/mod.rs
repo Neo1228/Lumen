@@ -60,6 +60,7 @@ use crate::view::settings::rows::{SettingsCols, settings_group_cards};
 use crate::view::theme::{SPACE_XL, edges, fg_text, muted};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 use crate::view::theme::{FS_BODY, FS_EMPHASIS, LINE_H_BODY};
+use crate::view::theme::FS_DISPLAY;
 
 pub(super) fn settings_page(
     state: &State,
@@ -262,7 +263,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
             // 24px semibold on a 30px line, then 24px to the first group.
             .child(fixed_label_semibold(
                 &title,
-                24.0,
+                FS_DISPLAY,
                 fg_text(),
                 PAGE_TITLE_H_PX,
             )),

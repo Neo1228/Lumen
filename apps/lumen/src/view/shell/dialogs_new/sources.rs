@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_SM, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Icon-only source tabs: the active tab carries a 1px underline clipped directly above the 1px
 /// strip rule.
@@ -107,7 +108,7 @@ pub(super) fn field_action(
     let mut button = crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())
         .checked(checked)
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .fill(if checked {
             over(crate::view::theme::wash(t().accent, 34), t().surface_raised)

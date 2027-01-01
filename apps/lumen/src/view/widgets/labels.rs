@@ -13,6 +13,8 @@ pub(in crate::view) fn keycap(key: &str) -> El {
 
 /// One line that takes its own width at a fixed height.
 pub(in crate::view) fn text_line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
+    let text = text.into();
+    let h = h.max(line_box(&text, size));
     El::text(text, size, color)
         .fit_content()
         .height(Size::Fixed(h))
@@ -20,6 +22,7 @@ pub(in crate::view) fn text_line(text: impl Into<String>, size: f32, color: Colo
 
 /// One line cut to `width` with an ellipsis, in a box of that width.
 pub(in crate::view) fn fitted_line(text: &str, size: f32, color: Color, width: f32, h: f32) -> El {
+    let h = h.max(line_box(text, size));
     El::text(fit_text(text, size, width, false), size, color)
         .size(Size::Fixed(width), Size::Fixed(h))
 }
@@ -43,8 +46,14 @@ pub(in crate::view) fn paragraph(
     (block, height)
 }
 
+/// A label's box is never shorter than the line it draws.
+fn line_box(text: &str, size: f32) -> f32 {
+    lumen_framework::scale::line_height(lumen_framework::scale::drawn_size(text, size))
+}
+
 /// Regular label sized to its measured width (+1px slack) and fixed height `h`.
 pub(in crate::view) fn fixed_label(text: &str, size: f32, color: Color, h: f32) -> El {
+    let h = h.max(line_box(text, size));
     El::text(text, size, color).size(
         Size::Fixed(text_width_px(text, size, false)),
         Size::Fixed(h),
@@ -53,6 +62,7 @@ pub(in crate::view) fn fixed_label(text: &str, size: f32, color: Color, h: f32) 
 
 /// Medium-weight label measured at its medium width (matches the painted run).
 pub(in crate::view) fn fixed_label_medium(text: &str, size: f32, color: Color, h: f32) -> El {
+    let h = h.max(line_box(text, size));
     El::text(text, size, color).medium().size(
         Size::Fixed(text_width_px_weight(
             text,
@@ -193,18 +203,14 @@ pub(in crate::view) fn badge_pill_glyph(
     el.child(
         El::text(shown, font, fg)
             .medium()
-            .size(Size::Fixed(text_w), Size::Fixed((font * 1.4).ceil())),
+            .size(Size::Fixed(text_w), Size::Fixed(lumen_framework::scale::line_height(font))),
     )
 }
 
 /// Line box for a single-line text control: clamped to the 1.3–1.7 font ratio band and never
 /// taller than the control box, so vertical centring leaves equal slack above and below.
 pub(in crate::view) fn text_line_height(font: f32, box_h: f32) -> f32 {
-    let lo = (font * 1.3).ceil();
-    let hi = (font * 1.7).floor().max(lo);
-    ((font * 1.45).ceil().clamp(lo, hi))
-        .min(box_h)
-        .max(lo.min(box_h))
+    lumen_framework::scale::line_height(font).min(box_h)
 }
 
 /// Label sized from the face it is painted with: the width follows `weight`.
@@ -216,6 +222,7 @@ pub(in crate::view) fn sized_label(
     weight: lumen_framework::FontWeight,
 ) -> El {
     let text = text.into();
+    let h = h.max(line_box(&text, size));
     let width = text_width_px_weight(&text, size, weight) + 1.0;
     El::text(text, size, color)
         .weight(weight)
@@ -224,6 +231,7 @@ pub(in crate::view) fn sized_label(
 
 /// Semibold label measured at semibold width.
 pub(in crate::view) fn fixed_label_semibold(text: &str, size: f32, color: Color, h: f32) -> El {
+    let h = h.max(line_box(text, size));
     El::text(text, size, color)
         .semibold()
         .size(Size::Fixed(text_width_px(text, size, true)), Size::Fixed(h))

@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 pub(in crate::view) fn bots_templates_overlay(
     state: &State,
@@ -75,7 +76,7 @@ pub(super) fn header_button(
         .ink(fg_text())
         .icon(icon)
         .icon_size(ICON_LG)
-        .height(36.0)
+        .height(CONTROL_LARGE)
         .width(width)
         .font(FS_BODY);
     if label == "Blank bot" {
@@ -113,7 +114,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         .child(
             El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(close);
     let avatar_n = state.bots_new_avatar();
@@ -142,14 +143,14 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
     };
     let field_row = |label: &str, field: SettingsField, placeholder: &str| {
         col()
-            .size(Size::Fixed(content_w), Size::Fixed(62.0))
+            .size(Size::Fixed(content_w), Size::Fixed(64.0))
             .gap(SPACE_XS)
             .child(field_label(&tr(label)))
             .child(text_field(state, "", field, placeholder, content_w - 2.0))
     };
     let meta_row = |label: &str, value: &str| {
         row()
-            .size(Size::Fixed(content_w), Size::Fixed(28.0))
+            .size(Size::Fixed(content_w), Size::Fixed(CONTROL))
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(
@@ -193,7 +194,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
             El::text(tr("settings_a.bot_new.create_hint"), FS_SMALL, muted())
                 .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL))
         } else {
-            row().size(Size::Fixed(content_w), Size::Fixed(18.0))
+            row().size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL))
         });
     let footer = vec![
         footer_button(
@@ -260,7 +261,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
         .child(
             El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(close);
     let source_btn = crate::view::widgets::press::Pressable::new(
@@ -269,7 +270,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     )
     .build(
         row()
-            .size(Size::Fixed(content_w), Size::Fixed(36.0))
+            .size(Size::Fixed(content_w), Size::Fixed(CONTROL_LARGE))
             .padding(Edges::xy(SPACE_LG, 0.0))
             .radius(RADIUS_MD)
             .border(control_border(), 1.0)
@@ -303,7 +304,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                 .child(label(tr("settings_a.bot_new.host")))
                 .child(
                     row()
-                        .size(Size::Fixed(half), Size::Fixed(34.0))
+                        .size(Size::Fixed(half), Size::Fixed(CONTROL_LARGE))
                         .padding(Edges::xy(SPACE_MD, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)
@@ -322,7 +323,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                 .child(label(tr("settings_a.bot_new.agent")))
                 .child(
                     row()
-                        .size(Size::Fixed(half), Size::Fixed(34.0))
+                        .size(Size::Fixed(half), Size::Fixed(CONTROL_LARGE))
                         .padding(Edges::xy(SPACE_MD, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)
@@ -425,19 +426,19 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         .child(
             El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(close);
     let check = |key: String, label: String, on: bool, press: fn(&mut State)| {
         crate::view::widgets::press::Pressable::new(key, label.clone()).build(
             row()
-                .size(Size::Fixed(content_w), Size::Fixed(32.0))
+                .size(Size::Fixed(content_w), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .radius(RADIUS_MD)
                 .child(
                     row()
-                        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
                         .radius(RADIUS_XS)
                         .border(control_border(), 1.0)
                         .fill(if on { t().selected } else { Color::TRANSPARENT })
@@ -454,7 +455,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     };
     let info = |label: &str, value: &str| {
         row()
-            .size(Size::Fixed(content_w), Size::Fixed(28.0))
+            .size(Size::Fixed(content_w), Size::Fixed(CONTROL))
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(
@@ -504,12 +505,12 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     if active {
         body = body.child(
             row()
-                .size(Size::Fixed(content_w), Size::Fixed(34.0))
+                .size(Size::Fixed(content_w), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(
                     row()
-                        .size(Size::Grow(1.0), Size::Fixed(32.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                         .padding(Edges::xy(SPACE_MD, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)

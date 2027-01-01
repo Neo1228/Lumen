@@ -1,10 +1,11 @@
 //! One workspace card with its status marks.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XS, SPACE_XS};
 use crate::theme_tokens::{SPACE_LG, SPACE_MD};
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Tone of the attention state: the "Needs you" pill and its orange status dot.
 pub(super) fn attention_ink() -> Color {
@@ -207,7 +208,7 @@ pub(super) fn needs_you_pill() -> El {
     let pill = tr("shell.workspaces.needs_you");
     let text_w = pill_width() - 17.0;
     row()
-        .size(Size::Fixed(pill_width()), Size::Fixed(16.0))
+        .size(Size::Fixed(pill_width()), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_SM)
         .fill(attention_fill())
         .center()
@@ -289,7 +290,7 @@ pub(super) fn workspace_card(
     };
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .child(row1);
     if two_line {
         body = body.child(status_row(row_view, index, row2_h));
@@ -460,7 +461,7 @@ fn status_row(row_view: &WorkspaceRowView, index: usize, row2_h: f32) -> El {
         row2 = row2.child(
             row()
                 .key(format!("ws.pr.{index}"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                 .center()
                 .child(El::icon(pr_view_glyph(pr), ICON_MD, pr_view_color(pr))),
         );

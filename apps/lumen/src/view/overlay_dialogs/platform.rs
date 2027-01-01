@@ -5,11 +5,12 @@
 use super::*;
 use crate::icons::{self, AppIcon};
 use crate::state::{TelemetryPane, UpdateAction, UpdatePill, UpdateStage};
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
 use crate::view::theme::wash;
 use crate::view::theme::{ICON_MD, RADIUS_SM};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, ROW_DETAIL_H};
 
 /// A bordered block of wrapped mono-spaced text lines, at most `max_lines` tall.
 fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
@@ -292,7 +293,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
             action_label.clone(),
         )
         .frame(row())
-        .size(Size::Fixed(action_w.max(44.0)), Size::Fixed(24.0))
+        .size(Size::Fixed(action_w.max(44.0)), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .fill(if failed {
             wash(tone, if action_enabled { 31 } else { 18 })
@@ -325,7 +326,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
                     .build(
                         row()
                             .enter(crate::view::widgets::enter::update_card("sidebar.update"))
-                            .size(Size::Grow(1.0), Size::Fixed(28.0))
+                            .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                             .radius(RADIUS_MD)
                             .border(wash(tone, if failed { 120 } else { 90 }), 1.0)
                             .padding(Edges::xy(SPACE_MD, 0.0))
@@ -360,12 +361,12 @@ fn data_folder_row(state: &State, width: f32) -> El {
     let text_w = (width - button_w - 8.0).max(80.0);
     let path = state.data_dir().display().to_string();
     row()
-        .size(Size::Fixed(width), Size::Fixed(40.0))
+        .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             col()
-                .size(Size::Fixed(text_w), Size::Fixed(40.0))
+                .size(Size::Fixed(text_w), Size::Fixed(ROW_DETAIL_H))
                 .child(fixed_label_medium(
                     &tr("ui_polish.data_folder"),
                     FS_SMALL,
@@ -418,8 +419,8 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
     };
     let info = |name: &str, value: &str| {
         col()
-            .size(Size::Fixed(inner_w), Size::Fixed(40.0))
-            .gap(SPACE_2XS)
+            .size(Size::Fixed(inner_w), Size::Fixed(ROW_DETAIL_H))
+            .gap(SPACE_XS)
             .child(fixed_label_medium(name, FS_SMALL, muted(), LINE_H_SMALL))
             .child(fixed_label(
                 &fit_text(value, FS_BODY, inner_w, false),

@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_LG};
 use lumen_core::pricing::format_usd;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 // ---- usage ------------------------------------------------------------------------------------
 
@@ -35,7 +36,7 @@ pub(super) fn coarse_span(seconds: u64) -> String {
 }
 
 /// Section caption row height in the usage popover.
-pub(super) const USAGE_GROUP_H: f32 = 24.0;
+pub(super) const USAGE_GROUP_H: f32 = CONTROL_COMPACT;
 
 /// One line of the usage popover: a section caption or a label/value row.
 pub(super) enum UsageLine {
@@ -358,7 +359,7 @@ fn external_lines(state: &State, lines: &mut Vec<UsageLine>) {
 
 fn usage_header(state: &State, total_cost: f64) -> El {
     row()
-        .size(Size::Grow(1.0), Size::Fixed(30.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
@@ -366,7 +367,7 @@ fn usage_header(state: &State, total_cost: f64) -> El {
             &tr("shell.popovers.usage"),
             FS_SMALL,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
         .child(spacer())
         .child(fixed_label(&format_usd(total_cost), FS_CAPTION, dim(), LINE_H_SMALL))
@@ -413,7 +414,7 @@ fn offer_line(state: &State, note: &[String], inner: f32) -> El {
                 ButtonSpec::new("usage.show_limits", &label)
                     .variant(ButtonVariant::Outline)
                     .size(ButtonSize::Md32)
-                    .height(24.0)
+                    .height(CONTROL_COMPACT)
                     .width((inner - 16.0).max(80.0))
                     .font(FS_CAPTION)
                     .radius(RADIUS_SM),

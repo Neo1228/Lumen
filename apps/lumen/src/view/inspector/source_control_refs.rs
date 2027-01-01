@@ -19,10 +19,11 @@ use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{inline_empty, loading_pane, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 const STASH_ROW_H: f32 = 56.0;
-const BRANCH_ROW_H: f32 = 40.0;
-const TOOLBAR_H: f32 = 44.0;
+const BRANCH_ROW_H: f32 = ROW_DETAIL_H;
+const TOOLBAR_H: f32 = ROW_DETAIL_H;
 
 fn failed_note(width: f32, title: &str, said: &str) -> El {
     let message = format!("{title}: {said}");
@@ -159,7 +160,7 @@ fn stash_row(state: &State, width: f32, stash: &StashEntry) -> El {
         .size(Size::Fixed(width), Size::Fixed(STASH_ROW_H))
         .key(key)
         .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_XS))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(
             El::text(
                 fit_text(&message, FS_SMALL, inner, false),
@@ -415,7 +416,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         format!("{} · {}", branch.subject, age(state, branch.time))
     };
     let mut text_col = col()
-        .size(Size::Fixed(name_w), Size::Fixed(32.0))
+        .size(Size::Fixed(name_w), Size::Fixed(CONTROL_LARGE))
         .gap(0.0)
         .justify(Justify::Center)
         .child({
@@ -452,7 +453,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
         el = el.fill(mix_alpha(t().selected, 40.0, 255));
     }
     el.child(spacer())
-        .child(right.size(Size::Fixed(right_w.max(1.0)), Size::Fixed(26.0)))
+        .child(right.size(Size::Fixed(right_w.max(1.0)), Size::Fixed(CONTROL_COMPACT)))
 }
 
 /// Tooltips of the stash and branch controls.

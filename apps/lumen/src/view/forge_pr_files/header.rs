@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, ROW_DETAIL_H};
 
 pub(super) fn status_kind(status: &str) -> ScmKind {
     match status {
@@ -106,12 +107,12 @@ pub(super) fn file_header(
     let viewed_hover = is_hovered(state, &format!("{key}.viewed"));
     let path_row = path_row(name, &dir_prefix, dir_w, toggle_w);
     let mut right = row()
-        .size(Size::Auto, Size::Fixed(24.0))
+        .size(Size::Auto, Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_XS);
     if counts_w > 0.0 {
         let mut counts = row()
-            .size(Size::Fixed(counts_w), Size::Fixed(16.0))
+            .size(Size::Fixed(counts_w), Size::Fixed(LINE_H_SMALL))
             .align(Align::Center)
             .gap(SPACE_XS);
         if file.additions > 0 {
@@ -187,7 +188,7 @@ pub(super) fn file_header(
                             .align(Align::Center)
                             .child(
                                 row()
-                                    .size(Size::Fixed(toggle_w), Size::Fixed(16.0))
+                                    .size(Size::Fixed(toggle_w), Size::Fixed(LINE_H_SMALL))
                                     .clip()
                                     .align(Align::Center)
                                     .child(path_row),
@@ -195,7 +196,7 @@ pub(super) fn file_header(
                         move |s: &mut State| s.pr_toggle_file(index),
                     ),
                 )
-                .child(right.size(Size::Fixed(right_w), Size::Fixed(24.0))),
+                .child(right.size(Size::Fixed(right_w), Size::Fixed(CONTROL_COMPACT))),
         )
         .child(hairline(divider(), 1.0))
 }
@@ -237,7 +238,7 @@ fn path_row(name: &str, dir_prefix: &str, dir_w: f32, toggle_w: f32) -> El {
     let name_shown_w = text_width(&shown_name, FS_SMALL, false).ceil() + 1.0;
     if shown_dir.is_empty() {
         row()
-            .size(Size::Fixed(name_shown_w), Size::Fixed(16.0))
+            .size(Size::Fixed(name_shown_w), Size::Fixed(LINE_H_SMALL))
             .align(Align::Center)
             .child(
                 El::text(shown_name, FS_SMALL, fg_text())
@@ -280,7 +281,7 @@ fn file_buttons(
         )
         .build(row(), move |s: &mut State| s.copy_text(&copy_path, "path")),
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .fill(if copy_hover {
                 t().selected
             } else {
@@ -297,7 +298,7 @@ fn file_buttons(
         )
         .build(row(), move |s: &mut State| s.pr_toggle_file(index)),
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .fill(if link_hover {
                 t().selected
             } else {
@@ -313,7 +314,7 @@ fn file_buttons(
                 s.pr_toggle_file(index)
             }),
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .fill(if toggle_hover {
                 t().selected
             } else {
@@ -338,7 +339,7 @@ pub(super) fn red_text() -> Color {
     red()
 }
 
-pub(super) const TOOLBAR_H: f32 = 40.0;
+pub(super) const TOOLBAR_H: f32 = ROW_DETAIL_H;
 
 pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
     let files = &state.forge_pr().files;
@@ -424,7 +425,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         seg_w += *w;
     }
     let mut group = row()
-        .size(Size::Fixed(seg_w), Size::Fixed(28.0))
+        .size(Size::Fixed(seg_w), Size::Fixed(CONTROL))
         .fill(canvas())
         .border(divider(), 1.0)
         .radius(RADIUS_MD)
@@ -444,7 +445,7 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
         if i > 0 {
             group = group.child(
                 row()
-                    .size(Size::Fixed(1.0), Size::Fixed(26.0))
+                    .size(Size::Fixed(1.0), Size::Fixed(CONTROL_COMPACT))
                     .fill(divider()),
             );
         }

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 /// Glyph, title, badge, "Choose parts" and Stop. The layout switch and the answers of each file
 /// and hunk come with the choosing: the card asks one question until then.
@@ -63,13 +64,13 @@ pub(super) fn preview_header(
         inner_w - 14.0 - 5.0 * SPACE_SM - layout_w - parts_w - badge_w - stop_run_width();
     let header_title = fit_text(title_text, FS_BODY, title_room.max(24.0), true);
     row()
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_SM)
         .child(shield_icon(dim(), ICON_MD))
         .child(
             sized_label(header_title, FS_BODY, fg_body(), LINE_H_BODY, FontWeight::Medium)
-                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)),
         )
         .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))
         .child(if has_layout { layout_button } else { row() })

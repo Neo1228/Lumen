@@ -18,6 +18,7 @@ use crate::view::widgets::{
 };
 use std::cell::Cell;
 use crate::view::theme::{SPACE_XL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, LINE_H_SMALL};
 
 thread_local! {
     static CONTENT_W: Cell<f32> = const { Cell::new(560.0) };
@@ -245,12 +246,12 @@ pub(in crate::view) fn list_entry_row(
     col()
         .size(Size::Grow(1.0), Size::Fixed(text_h + 6.0 + 28.0 + 16.0))
         .justify(Justify::Center)
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .padding(Edges::xy(SPACE_2XL, 0.0))
         .child(text(inner))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .justify(Justify::End)
                 .gap(SPACE_SM)
@@ -458,7 +459,7 @@ pub(in crate::view) fn settings_switch_row(
         .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
     // The switch sits in a 25px line box, 2.5px above the row's centre, level with the label.
     let control = col()
-        .size(Size::Fixed(36.0), Size::Fixed(25.0))
+        .size(Size::Fixed(36.0), Size::Fixed(CONTROL_COMPACT))
         .child(control);
     settings_control_row(cols, &title, &description, control, 36.0, 25.0)
 }
@@ -485,7 +486,7 @@ pub(in crate::view) fn settings_switch_row_ex(
     }
     .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
     let control = col()
-        .size(Size::Fixed(36.0), Size::Fixed(25.0))
+        .size(Size::Fixed(36.0), Size::Fixed(CONTROL_COMPACT))
         .child(control);
     let content_w = cols.content_w;
     let beside_w = content_w - 36.0 - LABEL_CONTROL_GAP_PX;
@@ -520,7 +521,7 @@ pub(in crate::view) fn settings_switch_row_ex(
             );
         }
         let icon_el = El::icon(crate::icons::svg(icon), ICON_LG, muted())
-            .size(Size::Fixed(16.0), Size::Fixed(16.0));
+            .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL));
         let title_row = row()
             .size(Size::Fixed(width), Size::Fixed(title_h.max(20.0)))
             .align(Align::Center)
@@ -919,7 +920,7 @@ pub(in crate::view) fn disclosure_row(
         .access(lumen_framework::AccessInfo::default().with_expanded(open))
         .build(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .then_if(hovered, |el| {
@@ -928,7 +929,7 @@ pub(in crate::view) fn disclosure_row(
                 .child(
                     El::text(label, crate::view::theme::FS_BODY, fg_text())
                         .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)),
                 )
                 .child(crate::view::widgets::disclosure_chevron(
                     format!("{key}.chevron"),

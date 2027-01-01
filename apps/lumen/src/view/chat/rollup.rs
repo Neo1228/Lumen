@@ -2,6 +2,7 @@
 //! list and `+/-` stats, a chevron per file that unfolds the file's real line diff (read from the
 //! turn's checkpoint snapshots), and the turn actions Review and Restore files.
 
+use crate::view::theme::LINE_H_BODY;
 use crate::icons::{self, AppIcon};
 use crate::state::ScmKind;
 use crate::state::{FileAction, State};
@@ -13,13 +14,13 @@ use crate::view::prelude::*;
 use crate::view::text::{
     file_lang, fit_mono_head, fit_text, mono_width, text_width_px, wrap_to_width,
 };
-use crate::view::theme::ICON_XL;
 use crate::view::theme::{FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash};
 use crate::view::theme::{ICON_MD, RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{blank, fixed_label, is_hovered};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL, RADIUS_MD, SPACE_3XL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER};
 
 /// Files listed before "Show N more".
 const FILE_LIMIT: usize = 20;
@@ -28,14 +29,14 @@ const CARD_RADIUS: f32 = RADIUS_MD;
 const CARD_PAD: f32 = SPACE_MD;
 const BORDER: f32 = 1.0;
 /// Header: one 16px text line with 4px below it, inside the card's padding.
-const HEADER_H: f32 = 24.0;
+const HEADER_H: f32 = CONTROL_COMPACT;
 /// Space between the header's actions and the first file row.
 const HEADER_GAP: f32 = SPACE_MD;
 const HEADER_PAD_X: f32 = SPACE_XS;
 /// File row, 2px apart; the chevron button beside it is 24px.
-const ROW_H: f32 = 24.0;
+const ROW_H: f32 = CONTROL_COMPACT;
 const ROW_GAP: f32 = SPACE_2XS;
-const CHEVRON_W: f32 = ICON_XL;
+const CHEVRON_W: f32 = CONTROL_COMPACT;
 /// Type badge; the row pads it 6px left and 8px right, with 8px gaps.
 const BADGE: f32 = 20.0;
 const ROW_PAD_L: f32 = SPACE_SM;
@@ -48,11 +49,11 @@ const FOLD_MARGIN: f32 = SPACE_XS;
 const BODY_INDENT: f32 = SPACE_3XL;
 const BODY_PAD_Y: f32 = SPACE_XS;
 const HUNK_GAP: f32 = SPACE_MD;
-const MORE_ROW_H: f32 = 20.0;
+const MORE_ROW_H: f32 = CONTROL_INNER;
 const MAX_BODY_LINES: usize = 60;
-const SHOW_MORE_H: f32 = 24.0;
-const CONFIRM_H: f32 = 28.0;
-const WARNING_LINE_H: f32 = LINE_H_SMALL;
+const SHOW_MORE_H: f32 = CONTROL_COMPACT;
+const CONFIRM_H: f32 = CONTROL;
+const WARNING_LINE_H: f32 = LINE_H_BODY;
 
 /// What the layout cache must see change: the turn, its file count, the restore prompt and every
 /// unfolded file.
@@ -274,7 +275,7 @@ fn file_row(
     let row_w = width - (CHEVRON_W + ROW_GAP) * if open { 2.0 } else { 1.0 };
     let open_key = format!("msg.roll.{turn_id}.file.{n}");
     let hovered = is_hovered(state, &open_key);
-    let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, 16.0, 0.0);
+    let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, LINE_H_SMALL, 0.0);
     let tag = if file.action == FileAction::Deleted {
         tr("chat.turn_diff.deleted")
     } else {
@@ -313,15 +314,15 @@ fn file_row(
         let shown = fit_mono_head(dir, FS_SMALL, dir_budget);
         let w = mono_width(&shown, FS_SMALL).ceil() + 1.0;
         row()
-            .size(Size::Grow(1.0), Size::Fixed(16.0))
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
             .justify(Justify::End)
             .child(El::mono(shown, FS_SMALL, dim()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)))
     } else {
-        row().size(Size::Grow(1.0), Size::Fixed(16.0))
+        row().size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
     };
     line = line.child(dir_el).child(
         row()
-            .size(Size::Fixed(meta_w), Size::Fixed(16.0))
+            .size(Size::Fixed(meta_w), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(counts_el)
@@ -429,7 +430,7 @@ pub(in crate::view) fn rollup_item(
         turn.added_total(),
         turn.removed_total(),
         FS_SMALL,
-        16.0,
+        LINE_H_SMALL,
         0.0,
     );
     let review_key = format!("msg.roll.{}.review", turn.id);
@@ -502,8 +503,8 @@ pub(in crate::view) fn rollup_item(
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(El::text(title, FS_SMALL, dim()).size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL)))
-        .child(totals.size(Size::Fixed(totals_w), Size::Fixed(16.0)))
-        .child(row().size(Size::Grow(1.0), Size::Fixed(16.0)))
+        .child(totals.size(Size::Fixed(totals_w), Size::Fixed(LINE_H_SMALL)))
+        .child(row().size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)))
         .child(review)
         .child(restore)
         .child(hide);

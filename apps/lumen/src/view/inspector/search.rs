@@ -21,17 +21,18 @@ use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 use lumen_i18n::Arg;
 use crate::view::theme::{SPACE_SM};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
-const FIELD_H: f32 = 28.0;
-const GLOB_H: f32 = 28.0;
-const GLOB_LABEL_H: f32 = 16.0;
+const FIELD_H: f32 = CONTROL;
+const GLOB_H: f32 = CONTROL;
+const GLOB_LABEL_H: f32 = LINE_H_SMALL;
 const GLOB_GAP: f32 = SPACE_XS;
 const FILTERS_GAP: f32 = SPACE_SM;
-const TOGGLE_H: f32 = 24.0;
-const SUMMARY_H: f32 = 24.0;
-const FILE_ROW_H: f32 = 26.0;
-const MATCH_ROW_H: f32 = 24.0;
-const PREVIEW_ROW_H: f32 = 18.0;
+const TOGGLE_H: f32 = CONTROL_COMPACT;
+const SUMMARY_H: f32 = CONTROL_COMPACT;
+const FILE_ROW_H: f32 = CONTROL_COMPACT;
+const MATCH_ROW_H: f32 = CONTROL_COMPACT;
+const PREVIEW_ROW_H: f32 = LINE_H_SMALL;
 const PAD_X: f32 = SPACE_MD;
 const ROW_INSET: f32 = SPACE_MD;
 
@@ -57,9 +58,9 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
         .gap(0.0);
     body = body
         .child(field(state, SearchField::Query, inner_w, FIELD_H))
-        .child(spacer_h(6.0))
+        .child(spacer_h(SPACE_SM))
         .child(toggles_row(state, inner_w))
-        .child(spacer_h(4.0));
+        .child(spacer_h(SPACE_XS));
     if panel.filters_open {
         body = body
             .child(spacer_h(FILTERS_GAP))
@@ -81,13 +82,13 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     body = body.child(summary_row(state, inner_w));
     if panel.replace_open {
         body = body
-            .child(spacer_h(6.0))
+            .child(spacer_h(SPACE_SM))
             .child(field(state, SearchField::Replace, inner_w, FIELD_H))
-            .child(spacer_h(4.0))
+            .child(spacer_h(SPACE_XS))
             .child(replace_row(state, inner_w));
     }
     body = body
-        .child(spacer_h(6.0))
+        .child(spacer_h(SPACE_SM))
         .child(result_list(state, inner_w, list_h));
     let widths = state.layout_widths();
     let origin = (state.panels().viewport.0.max(1.0) - widths.inspector, 36.0);
@@ -643,7 +644,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         .build(
             row()
                 .checked(!collapsed)
-                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                 .gap(SPACE_XS)
@@ -689,7 +690,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
             .focusable(true)
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(
@@ -759,7 +760,7 @@ fn match_row(
             .focusable(true)
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(

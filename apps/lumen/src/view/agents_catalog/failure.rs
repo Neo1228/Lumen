@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_INNER, SPACE_XS};
 
 /// Catalog id of the label for a failure kind.
 fn kind_key(kind: crate::state::AgentFailureKind) -> &'static str {
@@ -62,11 +63,11 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
         .border(over(red(), t().surface_raised), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::all(SPACE_XL))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .absolute(left, top)
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(20.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_INNER))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(dot(red()))
@@ -84,7 +85,7 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
         )
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
                 .fill(t().surface)
                 .border(divider(), 1.0)
                 .radius(RADIUS_SM)
@@ -126,7 +127,7 @@ pub(super) fn failure_overlay(state: &State, width: f32, height: f32) -> Option<
         card = card.child(output);
     }
     let mut buttons = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(30.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
         .gap(SPACE_MD)
         .justify(Justify::End)
         .align(Align::Center);

@@ -3,13 +3,13 @@
 pub const APP_HEADER_H: f32 = 36.0;
 pub const STATUS_H: f32 = 24.0;
 /// In-window menu bar height above the header while shown.
-pub const MENU_BAR_H: f32 = 26.0;
+pub const MENU_BAR_H: f32 = 24.0;
 pub const RAIL_W: f32 = 40.0;
 pub const LEFT_SIDEBAR_MIN: f32 = 220.0;
 pub const LEFT_SIDEBAR_MAX: f32 = 500.0;
 /// 46rem chat column.
 pub const CHAT_MAX_WIDTH: f32 = 736.0;
-pub const PANE_CARD_GAP: f32 = 6.0;
+pub const PANE_CARD_GAP: f32 = 8.0;
 /// Tab strip of a split pane.
 pub const TAB_STRIP_H: f32 = 36.0;
 
@@ -17,8 +17,10 @@ pub const TAB_STRIP_H: f32 = 36.0;
 
 /// Gap of the sidebar column (`gap(4.0)` in the view).
 pub const SIDEBAR_GAP: f32 = 4.0;
+/// One rail button and the gap under it.
+pub const RAIL_PITCH: f32 = 40.0;
 /// Session row and "N more" row heights in the sidebar.
-pub const SIDEBAR_SESSION_ROW_H: f32 = 38.0;
+pub const SIDEBAR_SESSION_ROW_H: f32 = 28.0;
 pub const SIDEBAR_OVERFLOW_ROW_H: f32 = 28.0;
 /// Fixed sidebar chrome counted next to the section blocks (header rows and padding).
 pub const SIDEBAR_CHROME_H: f32 = 26.0;
@@ -32,18 +34,18 @@ pub const PAGE_HEADER_H: f32 = 44.0;
 pub const PAGE_HAIRLINE_H: f32 = 1.0;
 
 /// File-tree row height in the inspector; one wheel step moves one row.
-pub const FILES_ROW_H: f32 = 26.0;
+pub const FILES_ROW_H: f32 = 24.0;
 
 /// Wheel step of the Inbox page, in pixels per `inbox_scroll` unit.
 pub const INBOX_SCROLL_STEP: f32 = 28.0;
-/// Inbox row: 6px padding, a text column with 2px gaps, 20px title/preview lines, 11px context
+/// Inbox row: 8px padding, a text column with 4px gaps, 20px title/preview lines, a 16px context
 /// line.
-pub const INBOX_ROW_PAD: f32 = 6.0;
-pub const INBOX_ROW_GAP: f32 = 2.0;
+pub const INBOX_ROW_PAD: f32 = 8.0;
+pub const INBOX_ROW_GAP: f32 = 4.0;
 pub const INBOX_LINE_H: f32 = 20.0;
-pub const INBOX_CONTEXT_H: f32 = 2.0 + 16.5;
+pub const INBOX_CONTEXT_H: f32 = 16.0;
 /// Spacer after every row.
-pub const INBOX_ROW_SPACER_H: f32 = 2.0;
+pub const INBOX_ROW_SPACER_H: f32 = 4.0;
 /// Preview lines an Inbox row shows at most.
 pub const INBOX_MAX_PREVIEW_LINES: usize = 2;
 
@@ -163,9 +165,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_line_inbox_row_is_74_5px() {
-        assert_eq!(inbox_row_height(1), 74.5);
-        assert_eq!(inbox_row_height(0), 52.5);
+    fn one_line_inbox_row_is_80px() {
+        assert_eq!(inbox_row_height(1), 80.0);
+        assert_eq!(inbox_row_height(0), 56.0);
     }
 
     #[test]

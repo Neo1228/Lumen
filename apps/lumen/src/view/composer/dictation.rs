@@ -15,6 +15,7 @@ use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_framework::AccessInfo;
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// The microphone button at rest, with the chord that does the same.
 pub(in crate::view) fn idle_label(state: &State) -> String {
@@ -145,7 +146,7 @@ pub(super) fn dictation_indicator(state: &State, bar_w: f32) -> El {
         .focusable(true)
         .role("button")
         .label(tr("chat.composer.dictation_cancel"))
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_LG)
         .center()
         .fill(if cancel_hover {

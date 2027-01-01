@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{FS_TITLE};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// The pairing code, the QR code and the certificate of a running companion.
 pub(super) fn pairing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -28,7 +29,7 @@ pub(super) fn pairing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     let mut controls = vec![
         El::mono(code_text, FS_TITLE, fg_text())
             .semibold()
-            .size(Size::Fixed(code_w), Size::Fixed(26.0)),
+            .size(Size::Fixed(code_w), Size::Fixed(CONTROL_COMPACT)),
     ];
     if mobile.code().is_some() {
         controls.push(action_button(

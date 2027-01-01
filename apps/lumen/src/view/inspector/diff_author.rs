@@ -13,7 +13,7 @@ use crate::view::theme::{SPACE_MD};
 
 /// Width of the marker column, when the diff has authorship to show.
 pub(super) const MARK_W: f32 = ICON_MD;
-const LEGEND_H: f32 = 18.0;
+const LEGEND_H: f32 = LINE_H_SMALL;
 const PAD_X: f32 = SPACE_MD;
 
 fn options(filter: AuthorFilter) -> [(String, &'static str, bool, AuthorFilter); 3] {

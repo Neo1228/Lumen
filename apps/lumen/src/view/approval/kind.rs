@@ -1,6 +1,7 @@
 //! What kind of request a card shows, with its badge and context line.
 
 use super::*;
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// What the pending approval asks about. A tool call is a small row in the transcript. A plan, a
 /// sign-in or a terminal prompt gets the full card, because each has a title and answers of its own.
@@ -120,7 +121,7 @@ pub(super) fn undo_badge(undo: Undo) -> El {
         .view();
     // Centred on the 24px header line.
     row()
-        .size(Size::Fixed(badge_width(&words)), Size::Fixed(24.0))
+        .size(Size::Fixed(badge_width(&words)), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .child(chip)
 }

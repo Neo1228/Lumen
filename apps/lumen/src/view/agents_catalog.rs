@@ -27,22 +27,23 @@ mod failure;
 
 use failure::failure_overlay;
 use crate::view::theme::{LINE_H_SMALL, SPACE_2XL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 const ICON_MARK: f32 = ICON_LG;
 
 const PANEL_W: f32 = 760.0;
 const PANEL_MAX_H: f32 = 720.0;
-const HEADER_H: f32 = 62.0;
+const HEADER_H: f32 = 64.0;
 const PAD_X: f32 = SPACE_2XL;
 const BODY_PAD_Y: f32 = SPACE_MD;
 const BLOCK_GAP: f32 = SPACE_MD;
-const SECTION_H: f32 = 28.0;
-const AGENT_ROW_H: f32 = 54.0;
+const SECTION_H: f32 = CONTROL;
+const AGENT_ROW_H: f32 = 56.0;
 const SETTINGS_H: f32 = 312.0;
 const FIELD_H: f32 = 56.0;
 const INSTALL_H: f32 = 74.0;
 const SESSION_ROW_H: f32 = 52.0;
-const EMPTY_H: f32 = 32.0;
+const EMPTY_H: f32 = CONTROL_LARGE;
 
 /// The catalog dialog while it is open, otherwise the agent command-failure card.
 pub(in crate::view) fn agents_catalog_overlay(
@@ -140,8 +141,8 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
         .align(Align::Center)
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(42.0))
-                .gap(SPACE_2XS)
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
+                .gap(SPACE_XS)
                 .child(El::text(title.clone(), FS_TITLE, fg_text()).semibold().size(
                     Size::Fixed(text_width_px(&title, FS_TITLE, true) + 1.0),
                     Size::Fixed(24.0),
@@ -280,7 +281,7 @@ fn section_header(title: &str, note: Option<&str>, content_w: f32) -> El {
         .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(title, FS_SMALL, fg_text(), 16.0));
+        .child(fixed_label_semibold(title, FS_SMALL, fg_text(), LINE_H_SMALL));
     if let Some(note) = note {
         line = line.child(fixed_label(
             &fit_text(note, FS_CAPTION, (content_w - 220.0).max(60.0), false),
@@ -362,9 +363,9 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         )
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
-                .gap(SPACE_2XS)
-                .child(fixed_label_semibold(cli.name, FS_SMALL, name_color, 18.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                .gap(SPACE_XS)
+                .child(fixed_label_semibold(cli.name, FS_SMALL, name_color, LINE_H_SMALL))
                 .child(
                     El::text(
                         fit_text_owned(detail, FS_CAPTION, detail_w, false),
@@ -435,7 +436,7 @@ pub(in crate::view) fn primary_button(
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Primary)
-        .height(26.0)
+        .height(CONTROL_COMPACT)
         .width(width)
         .font(FS_SMALL)
         .radius(RADIUS_SM);
@@ -454,19 +455,19 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
         .key(format!("agents.install.{}", cli.id))
         .size(Size::Fixed(content_w), Size::Fixed(INSTALL_H))
         .padding(edges(SPACE_XL, SPACE_2XS, 0.0, SPACE_2XS))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .child(
             El::text(fit_text(&note, FS_SMALL, inner_w, false), FS_SMALL, muted())
                 .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
                     row()
-                        .size(Size::Fixed(command_w), Size::Fixed(32.0))
+                        .size(Size::Fixed(command_w), Size::Fixed(CONTROL_LARGE))
                         .fill(t().surface)
                         .border(divider(), 1.0)
                         .radius(RADIUS_SM)
@@ -524,7 +525,7 @@ fn settings_card(
 ) -> (El, f32) {
     let inner_w = (content_w - 24.0).max(120.0);
     let mut model_row = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(fixed_label_medium(
@@ -557,7 +558,7 @@ fn settings_card(
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(chip_w), Size::Fixed(24.0))
+                        .size(Size::Fixed(chip_w), Size::Fixed(CONTROL_COMPACT))
                         .border(if selected { t().ring } else { control_border() }, 1.0)
                         .radius(RADIUS_SM)
                         .center()
@@ -617,7 +618,7 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
         .role("text")
         .label(label)
         .focusable(true)
-        .size(Size::Fixed(box_w), Size::Fixed(32.0))
+        .size(Size::Fixed(box_w), Size::Fixed(CONTROL_LARGE))
         .fill(select_fill())
         .border(if focused { t().ring } else { control_border() }, 1.0)
         .radius(RADIUS_SM)
@@ -655,14 +656,14 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
         .gap(SPACE_XS)
         .child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(16.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(fixed_label_semibold(
                     field.label(),
                     FS_SMALL,
                     fg_text(),
-                    16.0,
+                    LINE_H_SMALL,
                 ))
                 .child(
                     El::text(
@@ -709,8 +710,8 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
         .child(dot(t().info))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
-                .gap(SPACE_2XS)
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
+                .gap(SPACE_XS)
                 .child(
                     El::text(
                         fit_text(title, FS_SMALL, text_w, false),

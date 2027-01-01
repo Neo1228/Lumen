@@ -5,6 +5,7 @@ use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::ICON_MD;
 use crate::view::theme::{SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
@@ -37,7 +38,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Fixed(field_w), Size::Fixed(26.0))
+                .size(Size::Fixed(field_w), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .child(find),
         );
@@ -89,7 +90,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
 /// A 1px vertical rule separating control groups in the find row.
 pub(super) fn find_divider() -> El {
     row()
-        .size(Size::Fixed(1.0), Size::Fixed(16.0))
+        .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
         .fill(divider())
 }
 

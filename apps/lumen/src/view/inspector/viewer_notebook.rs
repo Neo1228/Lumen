@@ -19,15 +19,17 @@ use crate::view::theme::{FS_SMALL, RADIUS_XS, SPACE_SM, SPACE_XS, divider, fg_bo
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{is_hovered, small_button};
 use lumen_i18n::Arg;
-use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL, LINE_H_TITLE, SPACE_2XL, SPACE_LG};
+use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL, SPACE_2XL, SPACE_LG};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
 
 const PAD: f32 = SPACE_2XL;
-const TOOLBAR_H: f32 = 32.0;
-const HEAD_H: f32 = 26.0;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
+const HEAD_H: f32 = CONTROL_COMPACT;
 const CELL_GAP: f32 = SPACE_LG;
 const BODY_SIZE: f32 = FS_EMPHASIS;
 const HEADING_SIZE: f32 = FS_EMPHASIS;
-const HEADING_LINE_H: f32 = LINE_H_TITLE;
+const HEADING_LINE_H: f32 = LINE_H_BODY;
 /// Longest reading column.
 const MEASURE: f32 = 860.0;
 /// Cells drawn; a longer notebook says so and is edited as text.
@@ -64,7 +66,7 @@ fn button(state: &State, label: &str, key: &str) -> (El, f32) {
 }
 
 fn line(text: &str, color: Color, width: f32) -> El {
-    fitted_line(text, FS_SMALL, color, width, 16.0)
+    fitted_line(text, FS_SMALL, color, width, LINE_H_SMALL)
 }
 
 fn clipped(text: &str) -> String {
@@ -115,7 +117,7 @@ fn output_items(state: &State, output: &Output, width: f32) -> Vec<(f32, El)> {
             }
             // Still decoding, or a picture that cannot be read.
             None => vec![(
-                18.0,
+                LINE_H_BODY,
                 line(
                     &tr_args(
                         "editor_files.notebook.output_hidden",
@@ -127,7 +129,7 @@ fn output_items(state: &State, output: &Output, width: f32) -> Vec<(f32, El)> {
             )],
         },
         Output::Other(mime) => vec![(
-            18.0,
+            LINE_H_BODY,
             line(
                 &tr_args(
                     "editor_files.notebook.output_hidden",

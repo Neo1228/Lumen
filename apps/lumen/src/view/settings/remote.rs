@@ -16,6 +16,7 @@ use crate::view::theme::{FS_SMALL, FS_CAPTION, FS_TITLE, SPACE_MD, SPACE_XS};
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_PAD, footer_button};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Most remote folders listed for one host; the rest are counted.
 const WORKSPACE_ROWS: usize = 40;
@@ -462,7 +463,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     // The whole question shows: a host key prompt ends with the fingerprint to compare.
     let lines = crate::view::text::wrap_to_width(&question.prompt, FS_SMALL, inner, false);
     let shown = lines.len().clamp(1, 10);
-    let line_h = (FS_SMALL * 1.35).ceil();
+    let line_h = LINE_H_SMALL;
     let text_h = 30.0 + line_h * shown as f32;
     let text = col()
         .size(Size::Fixed(inner), Size::Fixed(text_h))
@@ -470,7 +471,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
         .child(
             El::text(title.clone(), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Fixed(inner), Size::Fixed(26.0)),
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(
             El::text(question.prompt.clone(), FS_SMALL, muted())
@@ -554,7 +555,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .child(
             El::text(title, FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(crate::view::widgets::controls::dialog_close(
             state,

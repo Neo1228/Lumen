@@ -287,6 +287,7 @@ pub(in crate::view) fn warm_shape(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::theme::{FS_BODY, FS_SMALL};
     use crate::view::text::{mono_width, text_width};
 
     #[test]
@@ -295,9 +296,9 @@ mod tests {
         let advance = |ch: char, mono: bool| {
             let run = ch.to_string().repeat(40);
             if mono {
-                mono_width(&run, 12.0) / 40.0
+                mono_width(&run, FS_SMALL) / 40.0
             } else {
-                text_width(&run, 13.0, false) / 40.0
+                text_width(&run, FS_BODY, false) / 40.0
             }
         };
         for code in 0x20_u8..=0x7e {
@@ -417,17 +418,17 @@ mod tests {
         let shape = Shape::of(&msg, false, false);
         let parts = shape.parts(760.0, false, &|_| false);
         assert_eq!(parts.wrapped, 0.0, "a code block never wraps");
-        // 12 top margin + (2 border + 30 header + 14 padding + 2 rows) + 12 + 22 spacer.
+        // 12 top margin + (2 border + 28 header + 14 padding + 2 rows) + 12 + 22 spacer.
         assert_eq!(
             parts.fixed,
-            12.0 + 2.0 + 30.0 + 14.0 + 2.0 * 16.0 + 12.0 + 22.0
+            12.0 + 2.0 + 28.0 + 14.0 + 2.0 * 16.0 + 12.0 + 22.0
         );
         // A row wider than the lane reserves the 12 px scroll track.
         let wide = Msg::assistant(format!("```rust\n{}\n```", "x".repeat(400)));
         let shape = Shape::of(&wide, false, false);
         assert_eq!(
             shape.parts(760.0, false, &|_| false).fixed,
-            12.0 + 2.0 + 30.0 + 14.0 + CODE_ROW_H + TRACK + 12.0 + 22.0
+            12.0 + 2.0 + 28.0 + 14.0 + CODE_ROW_H + TRACK + 12.0 + 22.0
         );
     }
 

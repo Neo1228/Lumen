@@ -11,6 +11,7 @@ use crate::state::{FieldBox, field_display, line_scroll};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{dim, fg_text};
+use crate::view::theme::LINE_H_BODY;
 
 /// Look of one single-line field.
 #[derive(Clone, Copy)]
@@ -28,7 +29,7 @@ impl FieldLook {
             font,
             color,
             placeholder_color: dim(),
-            height: font + 5.0,
+            height: lumen_framework::scale::line_height(font),
         }
     }
 
@@ -37,7 +38,7 @@ impl FieldLook {
             font: crate::view::theme::FS_SMALL,
             color: fg_text(),
             placeholder_color: dim(),
-            height: 16.0,
+            height: LINE_H_BODY,
         }
     }
 }

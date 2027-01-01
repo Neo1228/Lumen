@@ -5,6 +5,7 @@ use crate::theme_tokens::{HAIRLINE, SPACE_XS};
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG};
 use crate::view::widgets::inline_empty;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
     let ui = state.browser();
@@ -18,7 +19,7 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
         .gap(0.0);
     let header = row()
         .key("browser.tabs.header")
-        .size(Size::Fixed(TABS_W), Size::Fixed(32.0))
+        .size(Size::Fixed(TABS_W), Size::Fixed(CONTROL_LARGE))
         .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
@@ -104,10 +105,10 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
                     .gap(HAIRLINE)
                     .child(
                         row()
-                            .size(Size::Grow(1.0), Size::Fixed(24.0))
+                            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                             .gap(SPACE_XS)
                             .align(Align::Center)
-                            .child(favicon_tile(&letter, 14.0))
+                            .child(favicon_tile(&letter, 16.0))
                             .child(
                                 El::text(
                                     title,

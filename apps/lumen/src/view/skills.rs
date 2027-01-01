@@ -29,7 +29,8 @@ pub(in crate::view) use dialogs::skills_overlay;
 pub(super) use list::skills_body;
 use review::{cost_label, finding_label, kind_column_width, kind_label, review_block};
 use crate::view::theme::{SPACE_MD};
+use crate::view::theme::{CONTROL_LARGE};
 
-const TOOLBAR_H: f32 = 34.0;
-const ROW_H: f32 = 62.0;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
+const ROW_H: f32 = 64.0;
 const GAP: f32 = SPACE_MD;

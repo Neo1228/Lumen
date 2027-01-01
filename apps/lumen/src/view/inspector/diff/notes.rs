@@ -4,6 +4,8 @@ use super::*;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{FS_CAPTION};
+use crate::view::theme::{CONTROL_COMPACT, LINE_H_SMALL};
+use crate::view::theme::FS_SMALL;
 
 impl Ctx<'_> {
     /// Whether `line` lies inside the range of a saved note.
@@ -79,7 +81,7 @@ impl Ctx<'_> {
             return None;
         }
         let budget = (inner - 14.0).max(40.0);
-        let cols = (budget / mono_width("0", 11.0).max(1.0)).floor().max(4.0) as usize;
+        let cols = (budget / mono_width("0", FS_CAPTION).max(1.0)).floor().max(4.0) as usize;
         let height = lines.len() as f32 * QUOTE_LINE_H;
         let mut block = col().size(Size::Fixed(budget), Size::Fixed(height));
         for line in lines {
@@ -126,13 +128,13 @@ impl Ctx<'_> {
             place.push_str(&tr("inspector.diff.note_sent"));
         }
         let first = note.body.lines().next().unwrap_or("");
-        let body = fit_text(first, FS_CAPTION + 0.5, self.width - 16.0 - 16.0 - 8.0, false);
+        let body = fit_text(first, FS_SMALL, self.width - 16.0 - 16.0 - 8.0, false);
         let del_key = format!("scm.diff.note.{id}|note-delete");
         let extra = self.diff.note_extra.get(index).copied().unwrap_or(0.0);
         let quote = self.quote_block(&note.quote, self.width - 16.0 - 16.0);
         let mut card = self.card_shell(NOTE_H - 8.0 + extra).gap(SPACE_2XS).child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .child(
                     El::text(place, FS_CAPTION, muted())
@@ -151,7 +153,7 @@ impl Ctx<'_> {
                         ICON_SM,
                         if note.resolved { green() } else { muted() },
                     )
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .on_press(move |s: &mut State| s.note_toggle_resolved(id)),
                 )
                 .child(
@@ -163,7 +165,7 @@ impl Ctx<'_> {
                         ICON_SM,
                         muted(),
                     )
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .on_press(move |s: &mut State| s.note_edit(id)),
                 )
                 .child(
@@ -175,7 +177,7 @@ impl Ctx<'_> {
                         ICON_SM,
                         muted(),
                     )
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .on_press(move |s: &mut State| s.note_delete(id)),
                 ),
         );
@@ -185,7 +187,7 @@ impl Ctx<'_> {
                 .child(row().size(Size::Fixed(1.0), Size::Fixed(4.0)));
         }
         card = card.child(
-            El::text(body, FS_CAPTION + 0.5, fg_text()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+            El::text(body, FS_SMALL, fg_text()).size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
         );
         row()
             .size(Size::Fixed(self.width), Size::Fixed(NOTE_H + extra))
@@ -233,7 +235,7 @@ impl Ctx<'_> {
             ))
             .child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(24.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                     .gap(SPACE_SM)
                     .justify(Justify::End)
                     .align(Align::Center)
@@ -249,7 +251,7 @@ impl Ctx<'_> {
                         })
                         .build(
                             row()
-                                .size(Size::Fixed(56.0), Size::Fixed(24.0))
+                                .size(Size::Fixed(56.0), Size::Fixed(CONTROL_COMPACT))
                                 .radius(RADIUS_MD)
                                 .center()
                                 .child(
@@ -274,7 +276,7 @@ impl Ctx<'_> {
                         })
                         .build(
                             row()
-                                .size(Size::Fixed(68.0), Size::Fixed(24.0))
+                                .size(Size::Fixed(68.0), Size::Fixed(CONTROL_COMPACT))
                                 .radius(RADIUS_MD)
                                 .center()
                                 .child(

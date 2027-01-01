@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 /// The HEAD row (branch or detached badge, ahead/behind, refresh) and a quiet status line with the
 /// comparison base.
@@ -30,7 +31,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
     };
     let branch_budget = (inner - if has_branch { pr_w + 8.0 } else { 0.0 } - 4.0).max(40.0);
     let mut head = row()
-        .size(Size::Fixed(inner), Size::Fixed(28.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL))
         .align(Align::Center)
         .gap(SPACE_2XS);
     match snapshot {
@@ -65,7 +66,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
                     })
                     .build(
                         row()
-                            .size(Size::Fixed(shown_w + 30.0), Size::Fixed(24.0))
+                            .size(Size::Fixed(shown_w + 30.0), Size::Fixed(CONTROL_COMPACT))
                             .radius(RADIUS_MD)
                             .padding(edges(0.0, 0.0, 0.0, 0.0))
                             .align(Align::Center)
@@ -96,7 +97,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
         let mut button =
             crate::view::widgets::press::Pressable::new("scm.create-pr", pr_label.clone())
                 .frame(row())
-                .size(Size::Fixed(pr_w), Size::Fixed(24.0))
+                .size(Size::Fixed(pr_w), Size::Fixed(CONTROL_COMPACT))
                 .fill(fill)
                 .radius(RADIUS_MD)
                 .center();

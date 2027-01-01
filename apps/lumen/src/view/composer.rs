@@ -20,6 +20,7 @@ use dictation::{dictation_indicator, mic_button};
 use field::{composer_access, composer_field, composer_image_chips};
 use footer::workspace_footer;
 use send::send_button;
+use crate::view::theme::CONTROL_LARGE;
 
 /// Height of the whole composer row for a lane `chat_w` wide in a pane `body_h` tall: the field
 /// grows with its text up to the field cap, then scrolls.
@@ -49,12 +50,12 @@ pub(in crate::view) fn selection_ink() -> Color {
 }
 
 /// Composer card: 6px padding and a 1px border around a 32px control row, 8px between selectors.
-const CARD_PAD_PX: f32 = SPACE_MD;
+const CARD_PAD_PX: f32 = SPACE_SM + HAIRLINE;
 
 /// Border 1 and padding 6: the card edge to its controls.
-const CARD_BORDER_PAD_PX: f32 = SPACE_MD;
+const CARD_BORDER_PAD_PX: f32 = SPACE_SM + HAIRLINE;
 
-const CONTROL_ROW_H_PX: f32 = 32.0;
+const CONTROL_ROW_H_PX: f32 = CONTROL_LARGE;
 
 const CONTROLS_GAP_PX: f32 = SPACE_SM;
 

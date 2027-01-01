@@ -1,6 +1,7 @@
 //! What surrounds the source rows: sticky symbol, footer, marks and popups.
 
 use super::*;
+use crate::view::theme::{CONTROL};
 
 /// Characters that fit on one wrapped row.
 pub(super) fn wrap_chars(width: f32, font_size: f32) -> usize {
@@ -105,7 +106,7 @@ pub(super) fn truncated_note(is_binary: bool, line_count: usize, size: u64, widt
         FS_SMALL,
         muted(),
     )
-    .size(Size::Grow(1.0), Size::Fixed(28.0))
+    .size(Size::Grow(1.0), Size::Fixed(CONTROL))
     .padding(Edges::xy(SPACE_LG, 0.0))
 }
 

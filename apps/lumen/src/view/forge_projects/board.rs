@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{CONTROL_COMPACT, LINE_H_SMALL, ROW_DETAIL_H};
 
 pub(super) fn board_view(
     state: &State,
@@ -154,7 +155,7 @@ fn board_lane(
     let count_text = format!("{}", col_rows.len());
     column = column.child(
         row()
-            .size(Size::Fixed(col_w - 16.0), Size::Fixed(26.0))
+            .size(Size::Fixed(col_w - 16.0), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_SM)
             .align(Align::Center)
             .child(
@@ -170,18 +171,18 @@ fn board_lane(
                     .height(Size::Fixed(16.0)),
             )
             .child(spacer())
-            .child(text_line(count_text, FS_CAPTION, muted(), 14.0)),
+            .child(text_line(count_text, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     if col_rows.is_empty() {
         column = column.child(
             row()
-                .size(Size::Fixed(col_w - 16.0), Size::Fixed(40.0))
+                .size(Size::Fixed(col_w - 16.0), Size::Fixed(ROW_DETAIL_H))
                 .center()
                 .child(text_line(
                     tr("forge.projects.no_items"),
                     FS_CAPTION,
                     dim(),
-                    14.0,
+                    LINE_H_SMALL,
                 )),
         );
     }
@@ -272,7 +273,7 @@ pub(super) fn board_card(
             crate::view::widgets::press::Pressable::new(title_key, project_row.title.clone())
                 .build(
                     row()
-                        .size(Size::Fixed(width - 16.0), Size::Fixed(18.0))
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(LINE_H_SMALL))
                         .align(Align::Center)
                         .child(
                             El::text(title, FS_SMALL, fg_text())
@@ -285,9 +286,9 @@ pub(super) fn board_card(
         )
         .child(
             row()
-                .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
+                .size(Size::Fixed(width - 16.0), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
-                .child(text_line(meta, FS_CAPTION, muted(), 14.0)),
+                .child(text_line(meta, FS_CAPTION, muted(), LINE_H_SMALL)),
         )
         .child(
             crate::view::widgets::press::Pressable::new(move_key, tr("forge.projects.move"))
@@ -298,7 +299,7 @@ pub(super) fn board_card(
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(width - 16.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL_COMPACT))
                         .border(composer_border(), 1.0)
                         .radius(RADIUS_SM)
                         .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
@@ -308,7 +309,7 @@ pub(super) fn board_card(
                             tr("forge.projects.move"),
                             FS_CAPTION,
                             fg_text(),
-                            14.0,
+                            LINE_H_SMALL,
                         ))
                         .child(spacer())
                         .child(El::icon(ARROW_RIGHT, ICON_SM, muted())),

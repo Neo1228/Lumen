@@ -25,8 +25,9 @@ use lumen_framework::{FontWeight, HitTarget, Rect};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Font sizes accepted by the interface type scale.
+/// The type scale; 10 px appears only in miniature drawings of the app.
 const TYPE_SCALE: &[f32] = &[
-    10.0, 11.0, 11.5, 12.0, 12.5, 13.0, 14.0, 15.0, 16.0, 18.0, 20.0, 22.0, 24.0, 28.0, 48.0,
+    10.0, 11.0, 12.0, 13.0, 14.0, 18.0, 24.0, 48.0,
 ];
 
 /// Inset values that sit off the 4/8 px rhythm when they appear as a direct parent-to-child step.
@@ -414,7 +415,7 @@ pub(super) fn audit_runtime(
         }
         let family = text.family.as_deref();
         let size = text.size;
-        let line_h = (size * 1.35).ceil().max(size);
+        let line_h = lumen_framework::scale::line_height(size).max(size);
         let shaped_w = text
             .content
             .split('\n')

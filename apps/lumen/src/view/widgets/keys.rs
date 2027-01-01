@@ -4,6 +4,7 @@ use crate::theme_tokens::mix;
 use crate::view::prelude::*;
 use crate::view::text::text_width_px_weight;
 use crate::view::theme::{ALPHA_STRONG, FS_CAPTION, FS_SMALL, RADIUS_PILL, RADIUS_XS, fg_text, muted, over, wash};
+use crate::view::theme::LINE_H_BODY;
 
 /// Look of one key cap.
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +24,7 @@ impl KeyStyle {
     /// The rounded footer pill.
     pub(in crate::view) fn pill() -> Self {
         Self {
-            height: 18.0,
+            height: LINE_H_BODY,
             font: FS_CAPTION,
             radius: RADIUS_PILL,
             pad_x: 7.5,
@@ -75,7 +76,7 @@ impl KeyStyle {
 /// One key cap.
 pub(in crate::view) fn key_cap(key: &str, style: KeyStyle) -> El {
     let width = style.width(key);
-    let line = (style.font * 1.4).ceil();
+    let line = lumen_framework::scale::line_height(style.font);
     row()
         .size(Size::Fixed(width), Size::Fixed(style.height))
         .fill(style.fill)

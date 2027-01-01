@@ -23,10 +23,11 @@ fn item_h() -> f32 {
 /// Confirmation modal metrics: 20px padding, 15px title, 13px description, 32px buttons.
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_GAP, DIALOG_PAD, DialogButton};
 use crate::view::theme::{FS_TITLE, LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 const DIALOG_TITLE_FS: f32 = FS_TITLE;
 const DIALOG_TITLE_LH: f32 = LINE_H_TITLE;
 const DIALOG_DESC_LH: f32 = LINE_H_BODY;
-const DIALOG_BTN_H: f32 = 32.0;
+const DIALOG_BTN_H: f32 = CONTROL_LARGE;
 
 /// A click-away layer under a popover.
 fn scrim(width: f32, height: f32) -> El {
@@ -257,7 +258,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
+                    .size(Size::Fixed(w - 10.0), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .padding(edges(SPACE_3XL, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
@@ -277,7 +278,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
         };
         menu = menu.child(
             El::text(&message, FS_CAPTION, muted())
-                .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
+                .size(Size::Fixed(w - 10.0), Size::Fixed(CONTROL_COMPACT))
                 .padding(edges(SPACE_3XL, SPACE_XS, 0.0, 0.0)),
         );
     }
@@ -285,7 +286,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
         let key = format!("scm.base.{name}");
         let hovered = is_hovered(state, &key);
         let selected = current.as_deref() == Some(*name);
-        let label = fit_mono_head(name, FS_CAPTION + 0.5, w - 50.0);
+        let label = fit_mono_head(name, FS_SMALL, w - 50.0);
         let pick = (*name).to_owned();
         menu = menu.child(
             crate::view::widgets::press::Pressable::new(key, (*name).to_owned())
@@ -297,7 +298,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                 .build(
                     row()
                         .checked(selected)
-                        .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
+                        .size(Size::Fixed(w - 10.0), Size::Fixed(CONTROL_COMPACT))
                         .radius(RADIUS_SM)
                         .padding(edges(SPACE_SM, 0.0, SPACE_MD, 0.0))
                         .gap(SPACE_XS)
@@ -308,9 +309,9 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                             row().size(Size::Fixed(12.0), Size::Fixed(12.0))
                         })
                         .child({
-                            let label_w = mono_width(&label, FS_CAPTION + 0.5) + 1.0;
-                            El::mono(label, FS_CAPTION + 0.5, fg_text())
-                                .size(Size::Fixed(label_w), Size::Fixed(16.0))
+                            let label_w = mono_width(&label, FS_SMALL) + 1.0;
+                            El::mono(label, FS_SMALL, fg_text())
+                                .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL))
                         }),
                     move |s: &mut State| s.scm_pick_base(Some(pick.clone())),
                 ),

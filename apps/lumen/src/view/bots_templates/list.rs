@@ -5,6 +5,7 @@ use crate::theme_tokens::{HAIRLINE, SPACE_XS, SPACE_MD};
 use crate::view::theme::{SPACE_XL};
 use crate::view::widgets::chip::Chip;
 use crate::view::theme::{FS_BODY, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, ROW_DETAIL_H};
 
 pub(super) fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
@@ -22,7 +23,7 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
         .child(
             El::text(title, FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(header_button(
             state,
@@ -172,7 +173,7 @@ pub(super) fn list_pane(
     if rows.is_empty() {
         rows.push(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(40.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(ROW_DETAIL_H))
                 .align(Align::Center)
                 .child(fixed_label(
                     &tr("No templates match."),
@@ -266,7 +267,7 @@ pub(super) fn template_row(
     let button_w = (use_w + 20.0).max(44.0);
     let text_w = row_text_width(w);
     let mut title_row = row()
-        .size(Size::Fixed(text_w), Size::Fixed(20.0))
+        .size(Size::Fixed(text_w), Size::Fixed(CONTROL_INNER))
         .align(Align::Center)
         .gap(SPACE_MD);
     title_row = title_row.child(fixed_label_medium(
@@ -280,7 +281,7 @@ pub(super) fn template_row(
         let label_w = text_width_px(&label, FS_SMALL, false) + 1.0;
         title_row = title_row.child(
             row()
-                .size(Size::Fixed(label_w + 12.0), Size::Fixed(18.0))
+                .size(Size::Fixed(label_w + 12.0), Size::Fixed(LINE_H_SMALL))
                 .fill(select_fill())
                 .radius(RADIUS_XS)
                 .center()
@@ -324,7 +325,7 @@ pub(super) fn template_row(
             crate::view::widgets::press::Pressable::new(use_key, use_label.clone())
                 .build(
                     row()
-                        .size(Size::Fixed(button_w), Size::Fixed(24.0))
+                        .size(Size::Fixed(button_w), Size::Fixed(CONTROL_COMPACT))
                         .border(control_border(), 1.0)
                         .radius(RADIUS_MD)
                         .center()

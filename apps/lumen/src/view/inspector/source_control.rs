@@ -32,13 +32,14 @@ mod tabs;
 
 use branch::branch_block;
 use commit::{commit_block, commit_button_y, status_line};
+use crate::view::theme::{CONTROL_LARGE};
 pub(in crate::view) use list::inspector_source_control;
 pub(in crate::view) use tabs::activity_tabs;
 
 /// Height of the branch context block: the HEAD row and the status line.
 pub(super) const BRANCH_H: f32 = 52.0;
 /// Height of the History/Stashes/Branches sub-view header row.
-pub(super) const SUBVIEW_HEAD_H: f32 = 36.0;
+pub(super) const SUBVIEW_HEAD_H: f32 = CONTROL_LARGE;
 
 /// Git status colours for a status letter and its row icon.
 pub(in crate::view) fn git_color(kind: ScmKind) -> Color {

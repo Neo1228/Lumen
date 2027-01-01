@@ -20,8 +20,9 @@ use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
-const FIELD_H: f32 = 28.0;
+const FIELD_H: f32 = CONTROL;
 
 fn label(text: String, inner: f32) -> El {
     El::text(fit_text(&text, FS_CAPTION, inner, true), FS_CAPTION, muted())
@@ -89,7 +90,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     panel = panel
         .child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(36.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                 .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_XS)
@@ -151,7 +152,7 @@ fn base_picker(state: &State, mut body: El, inner: f32, y: &mut f32) -> El {
         crate::view::widgets::press::Pressable::new("scm.pr.base", tr("nav_flows.pr.base_choose"))
             .build(
                 row()
-                    .size(Size::Fixed(inner), Size::Fixed(24.0))
+                    .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                     .align(Align::Center)
                     .gap(SPACE_XS)
                     .child(El::mono(shown.clone(), FS_CAPTION, muted()).size(
@@ -179,7 +180,7 @@ fn base_picker(state: &State, mut body: El, inner: f32, y: &mut f32) -> El {
                     .build(
                         row()
                             .checked(name == dialog.base)
-                            .size(Size::Fixed(inner), Size::Fixed(24.0))
+                            .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                             .radius(RADIUS_MD)
                             .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                             .align(Align::Center)
@@ -314,7 +315,7 @@ fn draft_toggle(state: &State, inner: f32) -> Option<El> {
             .build(
                 row()
                     .checked(dialog.draft)
-                    .size(Size::Fixed(inner), Size::Fixed(26.0))
+                    .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_MD)
                     .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                     .gap(SPACE_MD)
@@ -339,7 +340,7 @@ fn error_card(error: &str, inner: f32) -> El {
         .key("scm.pr.error")
         .size(
             Size::Fixed(inner),
-            Size::Fixed(lines.len() as f32 * 15.0 + 16.0),
+            Size::Fixed(lines.len() as f32 * LINE_H_SMALL + 16.0),
         )
         .fill(mix_alpha(tone, 8.0, 255))
         .border(mix_alpha(tone, 40.0, 255), 1.0)

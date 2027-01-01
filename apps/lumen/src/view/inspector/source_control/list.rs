@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Everything under the activity bar while the Source Control tab shows.
 pub(in crate::view) fn inspector_source_control(state: &State, width: f32, height: f32) -> El {
@@ -162,7 +163,7 @@ pub(super) fn subview_header(state: &State, width: f32) -> El {
                         })
                         .build(
                             row()
-                                .size(Size::Fixed(back_w + 30.0), Size::Fixed(24.0))
+                                .size(Size::Fixed(back_w + 30.0), Size::Fixed(CONTROL_COMPACT))
                                 .radius(RADIUS_SM)
                                 .padding(edges(SPACE_XS, 0.0, SPACE_SM, 0.0))
                                 .gap(SPACE_XS)

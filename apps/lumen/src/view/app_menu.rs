@@ -20,6 +20,7 @@ use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA, edges, fg_body, fg_text, fr
 use crate::view::widgets::{elevate, fixed_label, is_hovered, overlay_root, popover_surface};
 use lumen_framework::AccessInfo;
 use crate::view::theme::{HAIRLINE, LINE_H_SMALL, SPACE_MD};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Height of the menu bar band above the 36px header.
 pub(in crate::view) const MENU_BAR_H: f32 = lumen_core::layout::MENU_BAR_H;
@@ -28,11 +29,11 @@ fn title_of(id: AppMenuId) -> String {
     lumen_i18n::tr_source(id.title())
 }
 
-const BAR_H: f32 = 25.0;
+const BAR_H: f32 = CONTROL_COMPACT;
 const TITLE_H: f32 = 24.0;
 const TITLE_PAD_X: f32 = SPACE_MD;
 const BAR_GAP: f32 = HAIRLINE;
-const ROW_H: f32 = 26.0;
+const ROW_H: f32 = CONTROL_COMPACT;
 const SEP_H: f32 = 13.0;
 const PANEL_PAD: f32 = SPACE_MD;
 const MENU_W: f32 = 248.0;

@@ -20,10 +20,11 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of the notes shelf header.
-const SHELF_HEAD_H: f32 = 32.0;
-const NOTE_ROW_H: f32 = 26.0;
+const SHELF_HEAD_H: f32 = CONTROL_LARGE;
+const NOTE_ROW_H: f32 = CONTROL_COMPACT;
 const SHELF_ROWS: usize = 5;
 
 pub(super) fn row_hovered(state: &State, key: &str) -> bool {
@@ -124,7 +125,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
     let mut actions = row()
         .gap(0.0)
         .align(Align::Center)
-        .size(Size::Auto, Size::Fixed(24.0));
+        .size(Size::Auto, Size::Fixed(CONTROL_COMPACT));
     let action = |suffix: &str, glyph: &'static str, label: &str| {
         glyph_button(
             state,
@@ -202,7 +203,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
     let toggle = crate::view::widgets::press::Pressable::new(key, area_label).build(
         row()
             .checked(!collapsed)
-            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .padding(edges(SPACE_MD, 0.0, 0.0, 0.0))
             .gap(SPACE_XS)
             .align(Align::Center)
@@ -225,7 +226,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
         move |s: &mut State| s.scm_toggle_section(area),
     );
     let head = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
         .fill(if hovered {
             t().selected
         } else {
@@ -235,7 +236,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
         .padding(edges(0.0, 0.0, SPACE_XS, 0.0))
         .align(Align::Center)
         .child(toggle)
-        .child(actions.size(Size::Fixed(actions_w), Size::Fixed(24.0)));
+        .child(actions.size(Size::Fixed(actions_w), Size::Fixed(CONTROL_COMPACT)));
     col()
         .size(Size::Fixed(width), Size::Fixed(crate::state::SECTION_H))
         .padding(edges(SPACE_XS, SPACE_LG, SPACE_LG, SPACE_XS))
@@ -275,7 +276,7 @@ fn dir_row(
     let mut actions = row()
         .gap(0.0)
         .align(Align::Center)
-        .size(Size::Auto, Size::Fixed(24.0));
+        .size(Size::Auto, Size::Fixed(CONTROL_COMPACT));
     let mut actions_w = 0.0;
     if hovered {
         let folder = path.to_owned();
@@ -470,11 +471,11 @@ fn entry_row(
     } else {
         if notes > 0 {
             let text = notes.to_string();
-            let text_w = text_width(&text, 10.0, false) + 1.0;
+            let text_w = text_width(&text, FS_CAPTION, false) + 1.0;
             let w = 12.0 + 2.0 + text_w;
             right_parts.push((
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(24.0))
+                    .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                     .gap(SPACE_2XS)
                     .align(Align::Center)
                     .child(El::icon(
@@ -490,7 +491,7 @@ fn entry_row(
             ));
         }
         if let Some(label) = state.scm_submodule_label(&entry.path) {
-            let w = text_width(&label, 10.0, false) + 2.0;
+            let w = text_width(&label, FS_CAPTION, false) + 2.0;
             right_parts.push((
                 El::text(label, FS_CAPTION, muted()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
                 w,
@@ -518,7 +519,7 @@ fn entry_row(
                     ),
                 ] {
                     let Some(tone) = tone else { continue };
-                    let tw = text_width(&text, 10.0, false) + 1.0;
+                    let tw = text_width(&text, FS_CAPTION, false) + 1.0;
                     if w > 0.0 {
                         w += 3.0;
                     }
@@ -528,12 +529,12 @@ fn entry_row(
                             .size(Size::Fixed(tw), Size::Fixed(LINE_H_SMALL)),
                     );
                 }
-                right_parts.push((counts.size(Size::Fixed(w), Size::Fixed(24.0)), w));
+                right_parts.push((counts.size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT)), w));
             }
             let letter = entry.kind.letter().to_string();
             right_parts.push((
                 row()
-                    .size(Size::Fixed(16.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(16.0), Size::Fixed(CONTROL_COMPACT))
                     .center()
                     .child(
                         El::text(letter, FS_CAPTION, color)
@@ -551,7 +552,7 @@ fn entry_row(
     let mut right = row()
         .gap(gap)
         .align(Align::Center)
-        .size(Size::Fixed(parts_w), Size::Fixed(24.0));
+        .size(Size::Fixed(parts_w), Size::Fixed(CONTROL_COMPACT));
     for (part, _) in right_parts {
         right = right.child(part);
     }
@@ -563,7 +564,7 @@ fn entry_row(
     let mut label = row()
         .gap(SPACE_SM)
         .align(Align::Center)
-        .size(Size::Grow(1.0), Size::Fixed(16.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
         .clip();
     let name_ink = if viewed { muted() } else { fg_text() };
     label = label.child(fixed_label(&shown_name, FS_SMALL, name_ink, LINE_H_SMALL));
@@ -582,7 +583,7 @@ fn entry_row(
             })
     } else {
         row()
-            .size(Size::Fixed(24.0), Size::Fixed(24.0))
+            .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
             .justify(Justify::End)
             .align(Align::Center)
             .child(El::icon(
@@ -666,7 +667,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                 .build(
                     row()
                         .checked(open)
-                        .size(Size::Grow(1.0), Size::Fixed(24.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                         .radius(RADIUS_MD)
                         .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
                         .gap(SPACE_XS)
@@ -733,7 +734,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(send_w), Size::Fixed(24.0))
+                        .size(Size::Fixed(send_w), Size::Fixed(CONTROL_COMPACT))
                         .border(
                             crate::view::theme::over(t().border_raised, inspector_surface()),
                             1.0,
@@ -791,7 +792,7 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
         },
         note.line
     );
-    let chip_text_w = text_width(&chip, 10.0, false) + 1.0;
+    let chip_text_w = text_width(&chip, FS_CAPTION, false) + 1.0;
     let chip_w = chip_text_w + 9.0;
     let id = note.id;
     let sent_tag = tr("scm.sent_tag");
@@ -821,7 +822,7 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(chip_w), Size::Fixed(16.0))
+                    .size(Size::Fixed(chip_w), Size::Fixed(LINE_H_SMALL))
                     .fill(mix_alpha(t().text_muted, 18.0, 255))
                     .radius(RADIUS_SM)
                     .center()

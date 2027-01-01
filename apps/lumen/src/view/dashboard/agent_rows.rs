@@ -15,13 +15,14 @@ use crate::view::theme::{ALPHA_HOVER, FS_CAPTION, RADIUS_XS, SPACE_XS, dim, fg_t
 use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{SPACE_2XS};
+use crate::view::theme::{CONTROL_COMPACT, LINE_H_SMALL};
 
 /// Text line with name, model and age.
 const TITLE_H: f32 = 16.0;
 /// Line with the preview.
-const ACTION_H: f32 = 24.0;
+const ACTION_H: f32 = CONTROL_COMPACT;
 const ROW_H: f32 = TITLE_H + ACTION_H;
-const MORE_H: f32 = 16.0;
+const MORE_H: f32 = LINE_H_SMALL;
 const GAP: f32 = SPACE_2XS;
 const BUTTON_W: f32 = 24.0;
 

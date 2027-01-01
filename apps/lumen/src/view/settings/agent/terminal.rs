@@ -1,11 +1,12 @@
 //! The terminal pane.
 
 use super::*;
-use crate::view::theme::{Elevation, SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::view::theme::{Elevation, SPACE_MD, SPACE_LG};
 
 mod look;
 use look::{look_rows, scrollback_rows};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER, SPACE_XS};
 
 pub(super) fn speed_label(x100: u16) -> String {
     if x100.is_multiple_of(100) {
@@ -45,7 +46,7 @@ pub(super) fn scroll_mini_card(
         );
     }
     let value_pill = row()
-        .size(Size::Fixed(52.0), Size::Fixed(20.0))
+        .size(Size::Fixed(52.0), Size::Fixed(CONTROL_INNER))
         .radius(RADIUS_SM)
         .fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
         .border(t().border, 1.0)
@@ -115,7 +116,7 @@ pub(super) fn scroll_mini_card(
                     f64::from(step),
                 ),
         )
-        .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
         .on_press(move |s: &mut State| s.set_terminal_scroll_speed(which, next))
         .on_adjust(move |s: &mut State, dir: i32| s.step_terminal_scroll_speed(which, dir > 0))
         .child(
@@ -144,7 +145,7 @@ pub(super) fn scroll_mini_card(
     let min_label = speed_label(min);
     let max_label = speed_label(max);
     let range = row()
-        .size(Size::Grow(1.0), Size::Fixed(14.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
         .child(
             El::mono(min_label, FS_CAPTION, crate::view::theme::muted())
                 .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
@@ -324,7 +325,7 @@ fn rendering_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.bold_bright"),
             State::set_terminal_bold_bright,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows.push(taller(
         settings_switch_row(
@@ -336,7 +337,7 @@ fn rendering_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.inline_images"),
             State::set_terminal_inline_images,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows.push(taller(
         settings_switch_row(
@@ -348,7 +349,7 @@ fn rendering_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.image_previews"),
             State::set_terminal_image_previews,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows
 }
@@ -371,7 +372,7 @@ fn floating_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.floating_enabled"),
             State::set_floating_terminal_enabled,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows.push(taller(
         settings_switch_row(
@@ -383,7 +384,7 @@ fn floating_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             &format!("{kp}settings.term.floating_status_button"),
             State::set_floating_terminal_status_button,
         ),
-        15.0,
+        LINE_H_SMALL,
     ));
     rows
 }
@@ -755,7 +756,7 @@ pub(super) fn scrollback_row(
                 Size::Fixed(group_w.max(field_w)),
                 Size::Fixed(group_h + 6.0 + 36.0),
             )
-            .gap(SPACE_SM)
+            .gap(SPACE_XS)
             .child(control)
             .child(text_field(
                 state,

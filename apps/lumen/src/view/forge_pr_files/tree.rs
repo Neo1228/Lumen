@@ -3,8 +3,9 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
 
-pub(super) const TREE_ROW_H: f32 = 24.0;
+pub(super) const TREE_ROW_H: f32 = CONTROL_COMPACT;
 
 pub(super) struct PrTreeDir {
     pub(super) name: String,
@@ -148,7 +149,7 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
     let head_key = format!("{key_prefix}pr.tree.collapse");
     let head_hover = is_hovered(state, &head_key);
     let header = row()
-        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
         .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
         .child(
@@ -164,7 +165,7 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
             )
             .build(row(), |s: &mut State| s.pr_toggle_file_tree()),
             row()
-                .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
                 .fill(if head_hover {
                     t().selected
                 } else {
@@ -348,7 +349,7 @@ fn tree_filter_row(state: &State, (width, filter_h): (f32, f32), key_prefix: &st
         .role("textbox")
         .label(tr("inspector.files.filter"))
         .focusable(true)
-        .size(Size::Fixed(field_w), Size::Fixed(28.0))
+        .size(Size::Fixed(field_w), Size::Fixed(CONTROL))
         .fill(if t().dark {
             over(t().wash, canvas())
         } else {

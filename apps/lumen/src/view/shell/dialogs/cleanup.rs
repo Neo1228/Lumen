@@ -5,6 +5,7 @@ use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::theme::{ICON_MD, field_edge};
 use crate::view::widgets::inline_empty;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 // ---- cleanup ---------------------------------------------------------------------------------
 
@@ -18,11 +19,11 @@ pub(super) const CLEANUP_PANEL_H: f32 = 720.0;
 pub(super) const CLEANUP_HEADER_H: f32 = 52.0;
 
 /// A row of 28px pills, 16px sides and 8px below, and the 28px search row under it.
-pub(super) const CLEANUP_PILLS_H: f32 = 44.0;
+pub(super) const CLEANUP_PILLS_H: f32 = ROW_DETAIL_H;
 
-pub(super) const CLEANUP_SEARCH_H: f32 = 36.0;
+pub(super) const CLEANUP_SEARCH_H: f32 = CONTROL_LARGE;
 
-pub(super) const CLEANUP_FIELD_H: f32 = 28.0;
+pub(super) const CLEANUP_FIELD_H: f32 = CONTROL;
 
 pub(super) const CLEANUP_FOOTER_H: f32 = 56.0;
 
@@ -52,7 +53,7 @@ pub(super) fn cleanup_row(
         format!("{} · {}", row_view.project, row_view.branch)
     };
     let branch = fit_text(&detail, FS_SMALL, inner * 0.4, false);
-    let mut tags = row().size(Size::Grow(1.0), Size::Fixed(15.0)).gap(0.0);
+    let mut tags = row().size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)).gap(0.0);
     let mut used = 0.0;
     let budget = inner - 16.0 - 16.0 - 12.0;
     for (i, tag) in row_view.tags.iter().enumerate() {
@@ -94,14 +95,14 @@ pub(super) fn cleanup_row(
     }
     line = line.child(
         col()
-            .size(Size::Grow(1.0), Size::Fixed(36.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
             .gap(SPACE_XS)
             .child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(18.0))
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY))
                     .gap(SPACE_MD)
                     .align(Align::Center)
-                    .child(fixed_label_semibold(&name, FS_BODY, fg_text(), 18.0))
+                    .child(fixed_label_semibold(&name, FS_BODY, fg_text(), LINE_H_SMALL))
                     .child(fixed_label(&branch, FS_SMALL, muted(), LINE_H_SMALL))
                     .then_if(row_view.blocked.is_some(), |r| {
                         r.child(fixed_label(
@@ -150,7 +151,7 @@ pub(super) fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, heig
             ));
             blocks.push((
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(40.0))
+                    .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                     .align(Align::Center)
                     .gap(SPACE_MD)
                     .child(crate::view::widgets::loading_spinner(ICON_MD, cyan()))
@@ -216,7 +217,7 @@ pub(super) fn cleanup_review_panel(
                 .build(
                     row()
                         .checked(view.all_selected)
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                         .center()
                         .child(checkbox(view.all_selected, view.total == 0)),
                     |s: &mut State| s.cleanup_toggle_all(),
@@ -454,7 +455,7 @@ pub(super) fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, a
         .build(
             row()
                 .checked(active)
-                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .radius(RADIUS_LG)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_SM)
@@ -475,7 +476,7 @@ pub(super) fn cleanup_refresh_button(state: &State, scanning: bool) -> El {
         .icon(AppIcon::Refresh)
         .icon_size(ICON_MD)
         .busy(scanning)
-        .height(28.0)
+        .height(CONTROL)
         .width(width)
         .font(FS_SMALL);
     Button::new(spec)
@@ -512,7 +513,7 @@ pub(super) fn cleanup_confirm(
     if view.selected > view.rows.len() {
         blocks.push((
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .child(fixed_label(
                     &tr_args(
                         "cleanup.and_more",

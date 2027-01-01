@@ -24,20 +24,23 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
+use crate::view::theme::{CONTROL_LARGE};
+use crate::view::theme::{HAIRLINE};
+use crate::view::theme::FS_DISPLAY;
 
 /// Height of the sub-page title row.
-const TITLE_ROW_H: f32 = 32.0;
+const TITLE_ROW_H: f32 = CONTROL_LARGE;
 
 /// Input of a sub-page row.
-pub(super) const INPUT_H: f32 = 36.0;
+pub(super) const INPUT_H: f32 = CONTROL_LARGE;
 
 /// Height of an outline button and of a list row's ghost button.
-pub(super) const BUTTON_H: f32 = 32.0;
+pub(super) const BUTTON_H: f32 = CONTROL_LARGE;
 
 pub(super) const ICON_BUTTON: f32 = CONTROL;
 
 /// Padding above and below a pane row.
-pub(super) const PAD_Y: f32 = SPACE_MD;
+pub(super) const PAD_Y: f32 = SPACE_MD + HAIRLINE;
 
 /// The title row of a sub-page. The header's parent crumb leads back.
 pub(super) fn sub_title(kp: &str, sub: SettingsSub) -> El {
@@ -54,7 +57,7 @@ pub(super) fn sub_title(kp: &str, sub: SettingsSub) -> El {
                 .align(Align::Center)
                 .child(fixed_label_semibold(
                     &title,
-                    24.0,
+                    FS_DISPLAY,
                     fg_text(),
                     PAGE_TITLE_H_PX,
                 )),

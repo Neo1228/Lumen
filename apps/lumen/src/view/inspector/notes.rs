@@ -12,9 +12,10 @@ use crate::view::widgets::{
     ScrollThumb, inline_empty, scroll_thumb, small_button, small_button_with_icon, spacer,
     thumb_len,
 };
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
-const ROW_H: f32 = 26.0;
-const TOOLBAR_H: f32 = 34.0;
+const ROW_H: f32 = CONTROL_COMPACT;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
 
 /// The inspector's Notes tab: new-note and split controls over the note list.
 pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f32) -> El {

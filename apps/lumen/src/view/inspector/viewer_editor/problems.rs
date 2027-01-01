@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// The problems list under the text (opened from the footer).
 pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> El {
@@ -25,7 +26,7 @@ pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> E
                 FS_SMALL,
                 muted(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .padding(Edges::xy(SPACE_MD, SPACE_XS)),
         );
     if rows.is_empty() {

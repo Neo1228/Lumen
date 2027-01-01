@@ -24,6 +24,7 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, ROW_DETAIL_H};
 
 const W: f32 = 480.0;
 const ROW_H: f32 = 52.0;
@@ -31,9 +32,9 @@ const ROW_H: f32 = 52.0;
 const PITCH: f32 = 56.0;
 /// 9px top inset (border, panel padding and the search wrapper's inset), 44px search row and the
 /// 1px divider under it.
-const SEARCH_H: f32 = 54.0;
+const SEARCH_H: f32 = 56.0;
 /// 1px divider, 4px padding, 30px row, 4px padding and the 6px panel bottom padding.
-const FOOT_H: f32 = 45.0;
+const FOOT_H: f32 = ROW_DETAIL_H;
 const ROWS_MAX: usize = 5;
 const NONE_H: f32 = 48.0;
 
@@ -108,7 +109,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, 0.0))
         .child(
             row()
-                .size(Size::Fixed(content), Size::Fixed(44.0))
+                .size(Size::Fixed(content), Size::Fixed(ROW_DETAIL_H))
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_MD)
                 .align(Align::Center)
@@ -120,7 +121,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         .placeholder(tr("terminal_browser.quick.search"))
                         .on_input(|s: &mut State, text: &str| s.quick_set_query(text))
                         .on_submit(|s: &mut State, _: &str| s.quick_run_first_match())
-                        .size(Size::Grow(1.0), Size::Fixed(28.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL)),
                 ),
         );
     let mut list = col()
@@ -162,7 +163,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         let mut actions = row()
             .gap(SPACE_2XS)
             .align(Align::Center)
-            .size(Size::Fixed(76.0), Size::Fixed(24.0));
+            .size(Size::Fixed(76.0), Size::Fixed(CONTROL_COMPACT));
         if reveal {
             actions = actions
                 .child(icon_button(
@@ -230,7 +231,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                                 ))
                                 .child(
                                     col()
-                                        .size(Size::Grow(1.0), Size::Fixed(40.0))
+                                        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                                         .child(fixed_label_medium(
                                             &label,
                                             FS_SMALL,
@@ -262,7 +263,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         .role("button")
                         .label(add.clone())
                         .focusable(true)
-                        .size(Size::Grow(1.0), Size::Fixed(30.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                         .radius(RADIUS_SM)
                         .padding(Edges::xy(SPACE_MD, 0.0))
                         .gap(SPACE_MD)
@@ -317,7 +318,7 @@ fn switch_line(
 ) -> El {
     let shown = fit_text(label, FS_SMALL, inner - 44.0, false);
     row()
-        .size(Size::Fixed(inner), Size::Fixed(24.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(switch_control(state, key, label, on, toggle))

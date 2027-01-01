@@ -31,14 +31,15 @@ use row_menu::{row_menu, start_buttons};
 pub(in crate::view) use table::state_label;
 use table::{columns, provider_icon, provider_key, tab_kind_key, task_row};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_3XL, SPACE_LG};
+use crate::view::theme::{CONTROL, CONTROL_LARGE, ROW_DETAIL_H};
 
 const GUTTER: f32 = SPACE_3XL;
-const HEADER_H: f32 = 51.0;
-const TABS_H: f32 = 41.0;
-const NOTICE_H: f32 = 32.0;
-const THEAD_H: f32 = 32.0;
+const HEADER_H: f32 = 48.0;
+const TABS_H: f32 = ROW_DETAIL_H;
+const NOTICE_H: f32 = CONTROL_LARGE;
+const THEAD_H: f32 = CONTROL_LARGE;
 const ROW_H: f32 = 60.0;
-const CONTROL_H: f32 = 28.0;
+const CONTROL_H: f32 = CONTROL;
 const GAP: f32 = SPACE_LG;
 
 const ID_W: f32 = 72.0;
@@ -292,7 +293,7 @@ fn tasks_header(state: &State, main_w: f32, key_prefix: &str) -> El {
         })
         .child(spacer())
         .child(if loading {
-            text_line(tr("forge.loading"), FS_SMALL, muted(), 17.0)
+            text_line(tr("forge.loading"), FS_SMALL, muted(), LINE_H_SMALL)
         } else {
             row().size(Size::Fixed(1.0), Size::Fixed(1.0))
         })
@@ -587,7 +588,7 @@ fn source_notices(state: &State, main_w: f32) -> Vec<El> {
             "forge.tasks.unavailable",
             &[("source", Arg::Str(name)), ("detail", Arg::Str(&error))],
         );
-        let shown = fit_text(&text, FS_BODY - 0.5, inner - 24.0, false);
+        let shown = fit_text(&text, FS_SMALL, inner - 24.0, false);
         notices.push(
             row()
                 .size(Size::Fixed(main_w), Size::Fixed(NOTICE_H))
@@ -595,7 +596,7 @@ fn source_notices(state: &State, main_w: f32) -> Vec<El> {
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(El::icon(CIRCLE_ALERT, ICON_MD, muted()))
-                .child(text_line(shown, FS_BODY - 0.5, muted(), 18.0)),
+                .child(text_line(shown, FS_SMALL, muted(), LINE_H_SMALL)),
         );
     }
     notices

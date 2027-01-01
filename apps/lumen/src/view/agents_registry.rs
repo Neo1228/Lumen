@@ -13,9 +13,10 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_LARGE};
 
-const HEADER_H: f32 = 32.0;
-const NOTE_H: f32 = 28.0;
+const HEADER_H: f32 = CONTROL_LARGE;
+const NOTE_H: f32 = CONTROL;
 const ROW_H: f32 = 68.0;
 const BUTTON_W: f32 = 84.0;
 const CHANGE_W: f32 = 600.0;
@@ -39,13 +40,13 @@ pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El
         .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 16.0))
+        .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), LINE_H_SMALL))
         .child(line(
             &tr("agents.registry.hint"),
             FS_CAPTION,
             muted(),
             hint_w,
-            15.0,
+            LINE_H_SMALL,
         ))
         .child(
             small_button(state, &label, "agents.registry.browse", button_w)
@@ -126,7 +127,7 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
         RegistryStatus::Available | RegistryStatus::Added | RegistryStatus::Update => {
             let lines = command_lines(&last, text_w);
             let extra = 15.0 * lines.len().saturating_sub(1) as f32;
-            let mut block = col().size(Size::Fixed(text_w), Size::Fixed(15.0 + extra));
+            let mut block = col().size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL + extra));
             for text in lines {
                 block = block.child(
                     El::mono(text, FS_CAPTION, fg_body()).size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL)),
@@ -134,7 +135,7 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
             }
             (block, extra)
         }
-        _ => (line(&last, FS_CAPTION, yellow(), text_w, 15.0), 0.0),
+        _ => (line(&last, FS_CAPTION, yellow(), text_w, LINE_H_SMALL), 0.0),
     };
     let mut out = row()
         .key(format!("agents.registry.row.{}", entry.id))
@@ -148,7 +149,7 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
                 .gap(SPACE_XS)
                 .child(
                     row()
-                        .size(Size::Fixed(text_w), Size::Fixed(18.0))
+                        .size(Size::Fixed(text_w), Size::Fixed(LINE_H_SMALL))
                         .gap(SPACE_MD)
                         .align(Align::Center)
                         .child(
@@ -165,10 +166,10 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
                             FS_CAPTION,
                             muted(),
                             (text_w - name_w - 8.0).max(20.0),
-                            15.0,
+                            LINE_H_SMALL,
                         )),
                 )
-                .child(line(&entry.description, FS_CAPTION, muted(), text_w, 15.0))
+                .child(line(&entry.description, FS_CAPTION, muted(), text_w, LINE_H_SMALL))
                 .child(last),
         );
     let id = entry.id.clone();
@@ -297,7 +298,7 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
                 .child(row().size(Size::Fixed(inner_w), Size::Fixed(14.0)))
                 .child(
                     row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(30.0))
+                        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
                         .gap(SPACE_MD)
                         .justify(Justify::End)
                         .align(Align::Center)

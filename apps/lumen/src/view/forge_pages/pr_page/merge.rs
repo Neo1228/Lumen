@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, ROW_DETAIL_H};
+use crate::view::theme::FS_SMALL;
 
 /// The statuses a tracker issue can move to.
 pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &str) -> El {
@@ -9,7 +11,7 @@ pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &
     let inner = (main_w - gutter * 2.0).max(120.0);
     let mut bar = row()
         .key(format!("{key_prefix}pr.moves"))
-        .size(Size::Fixed(main_w), Size::Fixed(44.0))
+        .size(Size::Fixed(main_w), Size::Fixed(ROW_DETAIL_H))
         .fill(if t().dark {
             crate::view::brand::black(77)
         } else {
@@ -23,7 +25,7 @@ pub(super) fn pr_move_bar(state: &State, main_w: f32, gutter: f32, key_prefix: &
     bar = bar.child(El::text(lead, FS_BODY, muted()).size(Size::Fixed(lead_w), Size::Fixed(LINE_H_BODY)));
     let mut room = inner - lead_w - 8.0;
     for (index, target) in pr.moves.iter().enumerate() {
-        let w = text_width(&target.name, 12.0, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
+        let w = text_width(&target.name, FS_SMALL, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
         if w > room {
             break;
         }
@@ -63,7 +65,7 @@ pub(super) fn pr_merge_bar(
     let status_text = tr(&format!("forge.pr.merge.status.{}", decision.status));
     let mut bar = row()
         .key(format!("{key_prefix}pr.actions"))
-        .size(Size::Fixed(main_w), Size::Fixed(44.0))
+        .size(Size::Fixed(main_w), Size::Fixed(ROW_DETAIL_H))
         .fill(if t().dark {
             crate::view::brand::black(77)
         } else {
@@ -129,7 +131,7 @@ pub(super) fn pr_lifecycle_offers(
     }
     offers.retain(|(op, _)| state.forge_pr_lifecycle_supported(*op));
     for (op, label) in offers {
-        let w = text_width(&label, 12.0, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
+        let w = text_width(&label, FS_SMALL, true).ceil() + 1.0 + 16.0 + 2.0 + 8.0;
         if w > room {
             break;
         }
@@ -199,7 +201,7 @@ pub(super) fn pr_merge_split(
             MergeMethod::Rebase => tr("forge.pr.merge_rebase"),
         }
     };
-    let merge_w = text_width(&merge_label, 12.0, true).ceil() + 1.0 + 16.0;
+    let merge_w = text_width(&merge_label, FS_SMALL, true).ceil() + 1.0 + 16.0;
     let mhover = is_hovered(state, &format!("{key_prefix}pr.merge"));
     let chover = is_hovered(state, &format!("{key_prefix}pr.method"));
     // Success fill (theme token, so it follows dark/light/high contrast); hover pulls
@@ -221,7 +223,7 @@ pub(super) fn pr_merge_split(
     };
     // One split button: the halves 1px apart, as the Commit button draws it.
     row()
-        .size(Size::Fixed(merge_w + 1.0 + 28.0), Size::Fixed(28.0))
+        .size(Size::Fixed(merge_w + 1.0 + 28.0), Size::Fixed(CONTROL))
         .gap(HAIRLINE)
         .child(
             crate::view::widgets::press::Pressable::new(
@@ -231,7 +233,7 @@ pub(super) fn pr_merge_split(
             .rest(merge_fill(mhover))
             .build(
                 row()
-                    .size(Size::Fixed(merge_w), Size::Fixed(28.0))
+                    .size(Size::Fixed(merge_w), Size::Fixed(CONTROL))
                     .radius_corners([8.0, 0.0, 0.0, 8.0])
                     .center()
                     .child(

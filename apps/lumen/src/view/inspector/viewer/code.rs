@@ -6,6 +6,7 @@ use crate::view::theme::{SPACE_MD, SPACE_SM, TARGET_MIN, code_line_h};
 
 mod chrome;
 use chrome::{caret_popup, scroll_marks, sticky_row, truncated_note, visible_lines, wrap_chars};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Most scrollbar markers drawn for one file (search hits and diagnostics).
 pub(super) const MAX_SCROLL_MARKS: usize = 200;
@@ -213,7 +214,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
     if viewer.lines.is_empty() && !extra_row {
         children.push(
             El::text(tr("inspector.viewer.empty_file"), FS_SMALL, muted())
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .padding(Edges::xy(SPACE_LG, 0.0)),
         );
     } else {

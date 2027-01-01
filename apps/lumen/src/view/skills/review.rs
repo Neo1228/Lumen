@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{SPACE_LG, SPACE_SM};
+use crate::view::theme::{CONTROL};
 
 /// Inner side padding of the kind badge.
 pub(super) const KIND_PAD: f32 = SPACE_SM;
@@ -180,7 +181,7 @@ pub(super) fn review_block(
         let approve = tr("sidebar_home.pins.approve");
         rows.push(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .justify(Justify::End)
                 .child(

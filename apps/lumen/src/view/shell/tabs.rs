@@ -18,6 +18,7 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 pub(in crate::view) fn group_tab_meta(
     state: &State,
@@ -291,7 +292,7 @@ pub(super) fn tab_color_bar(tab_w: f32, index: u8) -> El {
 /// The 2px insertion bar shown on the tab a dragged tab would land next to.
 pub(super) fn tab_drop_bar(bar_x: f32) -> El {
     row()
-        .size(Size::Fixed(2.0), Size::Fixed(18.0))
+        .size(Size::Fixed(2.0), Size::Fixed(LINE_H_SMALL))
         .absolute(bar_x, 4.0)
         .fill(t().accent)
         .radius(RADIUS_XS)
@@ -305,7 +306,7 @@ pub(super) fn tab_label_row(leading: AppIcon, title: &str, active: bool) -> El {
 /// The unsaved-changes dot of a pill, in the slot the close button takes on hover.
 pub(super) fn tab_dirty_dot() -> El {
     row()
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .center()
         .child(
             row()
@@ -318,7 +319,7 @@ pub(super) fn tab_dirty_dot() -> El {
 /// The pin shown in a pinned pill's close slot until the pill is hovered.
 pub(super) fn tab_pin_glyph(active: bool) -> El {
     row()
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .center()
         .child(El::icon(
             icons::svg(AppIcon::Pin),
@@ -362,7 +363,7 @@ pub(super) fn tab_close_button(
 ) -> El {
     row()
         .key(key)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .center()
         .role("button")
@@ -401,7 +402,7 @@ pub(super) fn tab_close_placeholder(
 ) -> El {
     row()
         .key(key)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .center()
         .role("button")
@@ -528,7 +529,7 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
         .clip();
     panel = panel.child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(22.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .padding(Edges::xy(SPACE_SM, 0.0))
             .align(Align::Center)
             .child(
@@ -573,7 +574,7 @@ pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f
         if item.preview {
             label_el = label_el.italic();
         }
-        tab_row = tab_row.child(label_el.size(Size::Grow(1.0), Size::Fixed(16.0)));
+        tab_row = tab_row.child(label_el.size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)));
         if !item.detail.is_empty() {
             tab_row = tab_row.child(
                 El::text(

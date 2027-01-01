@@ -3,6 +3,8 @@
 use super::*;
 use crate::view::theme::{SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::theme::{FS_BODY, FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, SPACE_XL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::RADIUS_LG;
 
 pub(super) fn catalog_pill(
     state: &State,
@@ -16,7 +18,7 @@ pub(super) fn catalog_pill(
     crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
         .frame(crate::view::widgets::badge_pill(
             label,
-            12.0,
+            FS_SMALL,
             true,
             fg_body(),
             if hovered {
@@ -27,7 +29,7 @@ pub(super) fn catalog_pill(
             None,
             10.0,
             26.0,
-            13.0,
+            RADIUS_LG,
             None,
         ))
         .on_press(on_press)
@@ -46,7 +48,7 @@ pub(super) fn catalog_chip(
     crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
         .frame(crate::view::widgets::badge_pill(
             label,
-            13.0,
+            FS_BODY,
             true,
             if selected { t().surface } else { fg_body() },
             if selected {
@@ -59,7 +61,7 @@ pub(super) fn catalog_chip(
             None,
             12.0,
             28.0,
-            14.0,
+            RADIUS_LG,
             None,
         ))
         .on_press(on_press)
@@ -122,7 +124,7 @@ pub(super) fn catalog_entry_row(
             .gap(SPACE_LG)
             .child(
                 row()
-                    .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                    .size(Size::Fixed(ROW_DETAIL_H), Size::Fixed(ROW_DETAIL_H))
                     .radius(RADIUS_MD)
                     .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
                     .border(t().border, 1.0)
@@ -140,7 +142,7 @@ pub(super) fn catalog_entry_row(
             )
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(36.0))
+                    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(
@@ -267,7 +269,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
         .child(
             El::text(tr("settings_a.mcp.add_title"), FS_TITLE, fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(24.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child({
             let count = ui.entries().len();
@@ -280,7 +282,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
             )
             .frame(row())
             .then_if(count > 0, |el| {
-                el.size(Size::Fixed(78.0), Size::Fixed(28.0))
+                el.size(Size::Fixed(78.0), Size::Fixed(CONTROL))
                     .radius(RADIUS_MD)
                     .fill(if selected {
                         t().selected
@@ -381,11 +383,11 @@ fn category_chips(state: &State, panel_w: f32) -> (El, f32) {
     let mut chips = col()
         .size(Size::Fixed(panel_w), Size::Fixed(chips_h))
         .padding(Edges::xy(SPACE_3XL, SPACE_XS))
-        .gap(SPACE_SM);
+        .gap(SPACE_XS);
     for chip_row in chip_rows {
         chips = chips.child(
             row()
-                .size(Size::Fixed(chip_inner), Size::Fixed(28.0))
+                .size(Size::Fixed(chip_inner), Size::Fixed(CONTROL))
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .children(chip_row),
@@ -430,7 +432,7 @@ fn mine_servers(state: &State, mut list: El, grid: &Grid, query: &str) -> El {
     if servers.is_empty() {
         list = list.child(
             El::text(tr("settings_a.mcp.no_added"), FS_BODY, dim())
-                .size(Size::Fixed(inner_w), Size::Fixed(24.0)),
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT)),
         );
     } else {
         for chunk in servers.chunks(col_count) {
@@ -469,7 +471,7 @@ fn mine_row(state: &State, server_name: &str, target: &str, cell_w: f32) -> El {
             .gap(SPACE_LG)
             .child(
                 row()
-                    .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                    .size(Size::Fixed(ROW_DETAIL_H), Size::Fixed(ROW_DETAIL_H))
                     .radius(RADIUS_MD)
                     .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
                     .border(t().border, 1.0)
@@ -491,7 +493,7 @@ fn mine_row(state: &State, server_name: &str, target: &str, cell_w: f32) -> El {
             )
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(38.0))
+                    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(
@@ -635,7 +637,7 @@ fn custom_server_row(state: &State, inner_w: f32, line_gap: f32) -> El {
             .gap(SPACE_LG)
             .child(
                 row()
-                    .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                    .size(Size::Fixed(ROW_DETAIL_H), Size::Fixed(ROW_DETAIL_H))
                     .radius(RADIUS_MD)
                     .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
                     .border(t().border, 1.0)
@@ -648,7 +650,7 @@ fn custom_server_row(state: &State, inner_w: f32, line_gap: f32) -> El {
             )
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(36.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                     .justify(Justify::Center)
                     .gap(line_gap)
                     .child(

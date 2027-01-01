@@ -31,7 +31,7 @@ mod platform;
 pub(in crate::view) use platform::{crash_overlay, update_pill_row};
 
 use crate::view::widgets::controls::{DIALOG_GAP, DIALOG_PAD as PANEL_PAD};
-const BUTTON_H: f32 = 32.0;
+const BUTTON_H: f32 = CONTROL_LARGE;
 
 fn snap4(value: f32) -> f32 {
     (value / 4.0).ceil() * 4.0
@@ -77,12 +77,13 @@ use notifications::notifications_overlay;
 use shortcuts::shortcuts_overlay;
 use trust::trust_overlay;
 use updates::{update_overlay, update_popover_overlay, whats_new_overlay};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 fn title_line(title: &str, width: f32) -> El {
     let title = fit_text(title, FS_TITLE, width, true);
     El::text(title, FS_TITLE, fg_text())
         .semibold()
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
 }
 
 fn wrapped_lines(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
@@ -306,10 +307,11 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
 
 #[cfg(test)]
 mod path_wrap_tests {
+    use crate::view::theme::FS_CAPTION;
     #[test]
     fn a_path_breaks_after_separators_and_keeps_every_character() {
         let path = "/Users/dev/project/exports/session-transcript.md";
-        let lines = super::wrap_path(path, 11.0, 150.0);
+        let lines = super::wrap_path(path, FS_CAPTION, 150.0);
         assert!(lines.len() > 1, "{lines:?}");
         assert_eq!(lines.concat(), path);
         for line in &lines[..lines.len() - 1] {

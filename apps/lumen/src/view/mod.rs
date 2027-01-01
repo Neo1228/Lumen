@@ -27,6 +27,7 @@ use self::theme::{FS_BODY, FS_SMALL, RADIUS_MD, fg_text, muted};
 use self::theme::{bg, canvas};
 use self::widgets::{fixed_label, fixed_label_medium, is_hovered, lift};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER};
 
 pub(crate) mod about_dialog;
 pub(crate) mod access;
@@ -338,7 +339,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             preview = preview.child(
                 row()
                     .key("ws.drag.count")
-                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
                     .fill(t().accent)
                     .radius(RADIUS_MD)
                     .center()

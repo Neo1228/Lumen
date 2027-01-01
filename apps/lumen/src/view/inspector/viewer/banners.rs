@@ -3,12 +3,13 @@
 use super::*;
 use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Height of the unsaved/conflict banner above the editor.
 pub(super) const PROMPT_H: f32 = 68.0;
 
 /// Height of the line saying what is off for a large file.
-const LIMIT_NOTICE_H: f32 = 22.0;
+const LIMIT_NOTICE_H: f32 = CONTROL_COMPACT;
 
 /// What is off for the open file (when anything is), then the editor/viewer body.
 pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
@@ -136,7 +137,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
         );
     }
     let mut actions_row = row()
-        .size(Size::Fixed(actions_w), Size::Fixed(24.0))
+        .size(Size::Fixed(actions_w), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_XS)
         .align(Align::Center);
     for ((label, key, choice), w) in actions.into_iter().zip(widths) {
@@ -144,7 +145,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
         let ghost = choice == PromptChoice::Cancel;
         let mut btn = crate::view::widgets::press::Pressable::new(key, &label)
             .frame(row())
-            .size(Size::Fixed(w), Size::Fixed(24.0))
+            .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .center();
         if ghost {
@@ -314,7 +315,7 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
         ),
     };
     let mut buttons_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_SM)
         .align(Align::Center);
     for (label, key, choice) in buttons {
@@ -343,7 +344,7 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
             255,
         ))
         .padding(Edges::xy(SPACE_MD, SPACE_MD))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .child(
             El::text(
                 fit_text(&message, FS_SMALL, (width - 20.0).max(80.0), false),

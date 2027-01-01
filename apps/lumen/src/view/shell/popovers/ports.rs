@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, ROW_DETAIL_H};
 
 // ---- ports -----------------------------------------------------------------------------------
 
@@ -15,13 +16,13 @@ pub(super) const PORTS_ROWS_MAX: usize = 8;
 pub(super) const PORT_ROW_H: f32 = 52.0;
 
 /// Two-line row of a forward.
-pub(super) const FORWARD_ROW_H: f32 = 40.0;
+pub(super) const FORWARD_ROW_H: f32 = ROW_DETAIL_H;
 
-pub(super) const PORT_SECTION_H: f32 = 22.0;
+pub(super) const PORT_SECTION_H: f32 = CONTROL_COMPACT;
 
 pub(super) const PORTS_EMPTY_H: f32 = 96.0;
 
-pub(super) const PORTS_HEADER_H: f32 = 30.0;
+pub(super) const PORTS_HEADER_H: f32 = CONTROL;
 
 /// Gap above and height of the footer button.
 pub(super) const PORTS_FOOT_H: f32 = 8.0 + 28.0;
@@ -39,7 +40,7 @@ pub(super) fn port_action(
         .role("button")
         .label(label)
         .focusable(true)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .center()
         .child(El::icon(
@@ -182,7 +183,7 @@ fn ports_header(state: &State, listening: usize) -> El {
             &tr("shell.popovers.ports").to_uppercase(),
             FS_CAPTION,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ))
         .child(spacer())
         .child(fixed_label(
@@ -213,7 +214,7 @@ fn section_row(inner: f32, title: String) -> El {
             &fit_text(&title.to_uppercase(), FS_CAPTION, inner - 16.0, true),
             FS_CAPTION,
             dim(),
-            14.0,
+            LINE_H_SMALL,
         ))
 }
 
@@ -265,7 +266,7 @@ fn forward_row(state: &State, entry: &crate::state::PortForward, inner: f32) -> 
                             &fit_text(&head, FS_SMALL, text_w, true),
                             FS_SMALL,
                             fg_text(),
-                            16.0,
+                            LINE_H_SMALL,
                         ))
                         .child(fixed_label(
                             &fit_text(&sub, FS_CAPTION, text_w, false),
@@ -347,14 +348,14 @@ fn port_row(
         .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 8.0))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(fixed_label_semibold(
                     &label_shown,
                     FS_SMALL,
                     fg_text(),
-                    16.0,
+                    LINE_H_SMALL,
                 ))
                 .child(fixed_label(&process_shown, FS_SMALL, muted(), LINE_H_SMALL)),
         )
@@ -449,7 +450,7 @@ fn forward_footer(state: &State) -> El {
                 .role("button")
                 .label(forward_label.clone())
                 .focusable(true)
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .radius(RADIUS_MD)
                 .gap(SPACE_SM)
                 .center()
@@ -467,7 +468,7 @@ fn forward_footer(state: &State) -> El {
 /// Most detected remote ports listed; the rest are counted.
 pub(super) const REMOTE_PORT_ROWS: usize = 6;
 
-pub(super) const REMOTE_PORT_ROW_H: f32 = 28.0;
+pub(super) const REMOTE_PORT_ROW_H: f32 = CONTROL;
 
 /// A section per connected host with its listening ports, each with one-click forwarding, and
 /// the height they take.
@@ -489,7 +490,7 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
                     &fit_text(&title.to_uppercase(), FS_CAPTION, inner - 16.0, true),
                     FS_CAPTION,
                     dim(),
-                    14.0,
+                    LINE_H_SMALL,
                 )),
         );
         height += PORT_SECTION_H;
@@ -510,7 +511,7 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
                     .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
                     .child(
                         row()
-                            .size(Size::Grow(1.0), Size::Fixed(16.0))
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                             .gap(SPACE_MD)
                             .child(fixed_label(&address, FS_SMALL, fg_text(), LINE_H_SMALL))
                             .child(fixed_label(

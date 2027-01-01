@@ -38,7 +38,7 @@ Audit a module for dead code, duplicated helpers and missing bounds checks.
 Audit dependency advisories and open a PR for safe updates.
 Autumn Maple
 Blueberry Night
-Break the goal into small, independent tasks. Return one JSON object: {"tasks":[{"id":"t1","title":"short
+Break the goal into small, independent tasks. Return one JSON object: {"tasks":[{"id":"t1","title":"short title","prompt":"what
 Browser guide · Lumen Docs
 Browser guide · Lumen Docs — https://docs.lumen.test/guide/browser
 Browser guide · Lume…
@@ -188,10 +188,11 @@ p1 · notes: cargo fmt --all
 precheck failed (exit code 1): no package.json
 re
 retry.rs (diff)
-retry.rs · Jitter should use a seeded rng so tests …
+retry.rs · Jitter should use a seeded rng so tests…
+Last row of many
 test -f package.json
 thread: main
-title","prompt":"what the worker must do","deps":[],"gate":"tests|review|none"}]} with acyclic dependencies.
+the worker must do","deps":[],"gate":"tests|review|none"}]} with acyclic dependencies.
 with "hello".
 worker exited 1: screenshot tool unavailable
 ws

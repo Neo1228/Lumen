@@ -23,24 +23,27 @@ use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
 use lumen_provider::ModelSpec;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::{HAIRLINE};
+use crate::view::theme::FS_EMPHASIS;
 
 /// Model popover: wide enough for a model name beside its badge.
 const MODEL_W: f32 = 440.0;
 const SEARCH_H: f32 = 48.0;
-const ROW_H: f32 = 32.0;
-const HEADER_H: f32 = 24.0;
+const ROW_H: f32 = CONTROL_LARGE;
+const HEADER_H: f32 = CONTROL_COMPACT;
 /// A header that carries the button to connect its provider.
-const HEADER_FIX_H: f32 = 28.0;
+const HEADER_FIX_H: f32 = CONTROL;
 /// Tallest model list, and its padding.
 const LIST_MAX_H: f32 = 233.0;
 const LIST_PAD: f32 = SPACE_XS;
 const SIDE_OFFSET: f32 = 4.0;
 /// Permission menu.
 const MODE_W: f32 = 288.0;
-const MODE_ROW_H: f32 = 46.0;
+const MODE_ROW_H: f32 = ROW_DETAIL_H;
 
 /// The composer card's bottom inset under its control row.
-const CARD_PAD: f32 = SPACE_MD;
+const CARD_PAD: f32 = SPACE_SM + HAIRLINE;
 
 macro_rules! lucide {
     ($body:expr) => {
@@ -410,7 +413,7 @@ fn model_panel(state: &State, width: f32) -> (El, f32) {
 fn query_header(state: &State, w: f32) -> El {
     let query = state.picker().query;
     let preedit = state.picker().preedit;
-    let font = FS_BODY + 1.0;
+    let font = FS_EMPHASIS;
     let chip = account_chip(state);
     let chip_w = chip.as_ref().map_or(0.0, |_| ACCOUNT_W + 10.0);
     let budget = (w - 32.0 - 16.0 - 12.0 - chip_w).max(20.0);
@@ -492,7 +495,7 @@ fn account_chip(state: &State) -> Option<El> {
         })
         .build(
             row()
-                .size(Size::Fixed(ACCOUNT_W), Size::Fixed(24.0))
+                .size(Size::Fixed(ACCOUNT_W), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(SPACE_SM, 0.0))
                 .align(Align::Center)
@@ -541,7 +544,7 @@ fn header_row(
             &fit_text(&text, FS_CAPTION, w - 24.0 - button_w, true),
             FS_CAPTION,
             dim(),
-            16.0,
+            LINE_H_SMALL,
         ));
     if let Some((provider, title, fix)) = fix {
         let key = format!("pick.group.fix.{provider}");
@@ -557,7 +560,7 @@ fn header_row(
             })
             .build(
                 row()
-                    .size(Size::Fixed(button_w), Size::Fixed(24.0))
+                    .size(Size::Fixed(button_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(fixed_label_medium(&title, FS_SMALL, fg_text(), LINE_H_SMALL)),
@@ -599,7 +602,7 @@ fn model_item(
     };
     let label = fit_text(
         &model.label,
-        FS_BODY + 1.0,
+        FS_EMPHASIS,
         w - 16.0 - 24.0 - note_w - 8.0,
         false,
     );
@@ -636,16 +639,16 @@ fn model_item(
         })
         .child(fixed_label(
             &label,
-            FS_BODY + 1.0,
+            FS_EMPHASIS,
             if model.available { fg_text() } else { dim() },
-            20.0,
+            LINE_H_BODY,
         ))
         .child(spacer());
     if !note.is_empty() {
         let text = fixed_label(&note, FS_SMALL, yellow(), LINE_H_SMALL);
         let chip_key = format!("pick.fix.{}::{}", model.provider, model.id);
         let chip = row()
-            .size(Size::Fixed(note_w), Size::Fixed(22.0))
+            .size(Size::Fixed(note_w), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .center()
             .fill(if is_hovered(state, &chip_key) {
@@ -675,7 +678,7 @@ fn model_item(
         let ink = if model.available { fg_text() } else { dim() };
         El::icon(icons::svg(AppIcon::Check), ICON_LG, ink)
     } else {
-        row().size(Size::Fixed(16.0), Size::Fixed(16.0))
+        row().size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
     });
     if active || hovered {
         item = item.fill(t().selected);
@@ -734,7 +737,7 @@ fn mode_panel(state: &State) -> (El, f32) {
                 desc.iter().fold(
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(row_h(value) - 12.0))
-                        .gap(SPACE_2XS)
+                        .gap(SPACE_XS)
                         .child(fixed_label_medium(
                             &name,
                             FS_BODY,
@@ -747,7 +750,7 @@ fn mode_panel(state: &State) -> (El, f32) {
         item = item.child(if current {
             El::icon(icons::svg(AppIcon::Check), ICON_LG, fg_text())
         } else {
-            row().size(Size::Fixed(16.0), Size::Fixed(16.0))
+            row().size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
         });
         if let Some(reason) = lock {
             item = item.access(

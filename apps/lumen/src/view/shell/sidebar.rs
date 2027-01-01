@@ -23,16 +23,17 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{HAIRLINE, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
 
 /// Gap between the sidebar's edge and its rows: every block pads itself by this, so the one
 /// full-bleed rule (under the agents block) can run edge to edge.
 pub(in crate::view) const SIDEBAR_INSET: f32 = SPACE_MD;
 /// Height of the search field and of the checklist row under it.
-const NAV_ROW_H: f32 = 32.0;
+const NAV_ROW_H: f32 = CONTROL_LARGE;
 /// Gap between the search field and the checklist row.
 const NAV_ROW_GAP: f32 = HAIRLINE;
 /// Height of a section header row.
-pub(in crate::view) const SECTION_HEAD_H: f32 = 32.0;
+pub(in crate::view) const SECTION_HEAD_H: f32 = CONTROL_LARGE;
 
 pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     let mut side = col()
@@ -81,7 +82,7 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
         .fill(t().selected)
         .radius(RADIUS_MD)
         .center()
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .absolute(8.0, 8.0)
         .child(El::icon(
             include_str!("../../../../../assets/icons/folder-plus.svg"),
@@ -179,7 +180,7 @@ fn checklist_row(state: &State, width: f32) -> El {
     let hide_button = if compact_hide {
         crate::view::widgets::press::Pressable::new("sidebar.checklist.hide", hide).build(
             row()
-                .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+                .size(Size::Fixed(hide_w), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_MD)
                 .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                 .center()
@@ -193,7 +194,7 @@ fn checklist_row(state: &State, width: f32) -> El {
     } else {
         crate::view::widgets::press::Pressable::new("sidebar.checklist.hide", hide.clone()).build(
             row()
-                .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+                .size(Size::Fixed(hide_w), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_MD)
                 .then_if(hide_hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                 .center()
@@ -271,11 +272,11 @@ pub(in crate::view) fn section_head(
                     &shown_title,
                     FS_SMALL,
                     if hovered { fg_text() } else { tone },
-                    17.0,
+                    LINE_H_SMALL,
                 ))
                 .child(
                     row()
-                        .size(Size::Fixed(22.0), Size::Fixed(20.0))
+                        .size(Size::Fixed(22.0), Size::Fixed(CONTROL_INNER))
                         .padding(edges(SPACE_2XS, 0.0, 0.0, 0.0))
                         .center()
                         .then_if(collapsed || reveal, |el| {
@@ -623,7 +624,7 @@ fn remote_file_row(state: &State, width: f32, index: usize, entry: &RemoteEntry)
     let hovered = is_hovered(state, &key);
     let color = if hovered { fg_text() } else { muted() };
     let mut line = row()
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_XS)
         .padding(edges(indent, 0.0, SPACE_MD, 0.0));
@@ -720,7 +721,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
         if has_clear {
             empty = empty.child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(30.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                     .align(Align::End)
                     .child(clear_search_button(state, "sessions.clear_search")),
             );
@@ -752,7 +753,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
         out.push(inset(
             crate::view::widgets::press::Pressable::new("sessions.more", label.clone()).build(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)

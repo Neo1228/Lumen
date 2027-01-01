@@ -14,13 +14,14 @@ use crate::view::prelude::*;
 use crate::view::text::mono_width;
 use crate::view::theme::{FS_CAPTION, LINE_H_SMALL, RADIUS_SM, SPACE_SM, SPACE_XS, dim, divider_strong, edges, fg_text, muted, over, wash};
 use crate::view::theme::{FS_SMALL, LINE_H_BODY};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 /// Height of one preview row.
 pub(in crate::view) const PREVIEW_LINE_H: f32 = LINE_H_BODY;
 /// Height of a hunk header row inside a preview card.
-pub(in crate::view) const PREVIEW_HUNK_H: f32 = 28.0;
+pub(in crate::view) const PREVIEW_HUNK_H: f32 = CONTROL;
 /// A full hit target that sits inside its row, so the ones in stacked rows do not touch.
-pub(in crate::view) const PREVIEW_BUTTON_H: f32 = 24.0;
+pub(in crate::view) const PREVIEW_BUTTON_H: f32 = CONTROL_COMPACT;
 /// The line-count column, shared by the file row and the hunk rows.
 pub(in crate::view) const PREVIEW_COUNTS_W: f32 = 56.0;
 
@@ -97,7 +98,7 @@ fn clip_line(text: &str, budget: f32, char_w: f32) -> String {
 
 fn code_cell(text: &str, lang: &str, budget: f32, char_w: f32) -> El {
     let shown = clip_line(text, budget, char_w);
-    code_line_el_sized(&shown, lang, 12.0, PREVIEW_LINE_H)
+    code_line_el_sized(&shown, lang, FS_SMALL, PREVIEW_LINE_H)
         .size(Size::Fixed(budget), Size::Fixed(PREVIEW_LINE_H))
 }
 
@@ -111,7 +112,7 @@ pub(in crate::view) fn inline_row(
 ) -> El {
     let _ = state;
     let (bg, gutter_bg) = tint(line.kind);
-    let char_w = mono_width("0", 12.0).max(1.0);
+    let char_w = mono_width("0", FS_SMALL).max(1.0);
     let gutter = (mono_width("0", FS_CAPTION).max(1.0) * digits as f32 + 12.0).ceil();
     let text_x = gutter * 2.0 + 14.0;
     let marker = match line.kind {
@@ -232,7 +233,7 @@ pub(in crate::view) fn split_row(
     digits: usize,
 ) -> El {
     let half_w = ((width - 1.0) / 2.0).floor();
-    let char_w = mono_width("0", 12.0).max(1.0);
+    let char_w = mono_width("0", FS_SMALL).max(1.0);
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_LINE_H))
         .clip()
@@ -269,7 +270,7 @@ pub(in crate::view) fn hunk_header(
     let counts = format!("+{added} −{removed}");
     let counts_w = PREVIEW_COUNTS_W;
     let budget = (width - counts_w - action_w - GAP * 2.0 - PAD_LEFT - PAD_RIGHT - 2.0).max(40.0);
-    let shown = crate::view::text::fit_mono_head(header, 11.0, budget);
+    let shown = crate::view::text::fit_mono_head(header, FS_CAPTION, budget);
     // (`fit_mono_head` shows hidden characters.)
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_HUNK_H))

@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_LG};
 use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, ROW_DETAIL_H};
 
 /// Left conversation column: description card, comments list and the comment composer.
 pub(super) fn conversation_left(
@@ -29,7 +30,7 @@ pub(super) fn conversation_left(
     } else {
         wrap_to_width(detail.body.trim(), FS_EMPHASIS, (width - 34.0).max(80.0), false)
     };
-    let desc_body_h = body_lines.len().max(1) as f32 * 23.0 + 32.0;
+    let desc_body_h = body_lines.len().max(1) as f32 * LINE_H_BODY + 32.0;
     let body_reactions = super::super::forge_pr_edit::reaction_bar(
         state,
         crate::state::ReactSpot::Body,
@@ -51,7 +52,7 @@ pub(super) fn conversation_left(
         .clip()
         .child(
             row()
-                .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
+                .size(Size::Fixed(width - 2.0), Size::Fixed(ROW_DETAIL_H))
                 .padding(Edges::xy(SPACE_LG, SPACE_MD))
                 .gap(SPACE_MD)
                 .align(Align::Center)
@@ -79,7 +80,7 @@ pub(super) fn conversation_left(
                 .gap(0.0);
             for text in body_lines {
                 body_col = body_col.child(
-                    El::text(text, FS_EMPHASIS, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
+                    El::text(text, FS_EMPHASIS, fg_text()).size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY)),
                 );
             }
             body_col
@@ -107,7 +108,7 @@ pub(super) fn conversation_left(
     let comments_label = tr("git.forge.pr.comments");
     let comments_w = text_width(&comments_label, FS_BODY, true).ceil() + 2.0;
     let heading = row()
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(
@@ -127,7 +128,7 @@ pub(super) fn conversation_left(
         column = column.child(
             row()
                 .key(format!("{key_prefix}pr.comments_empty"))
-                .size(Size::Fixed(width), Size::Fixed(70.0))
+                .size(Size::Fixed(width), Size::Fixed(72.0))
                 .border(divider(), 1.0)
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_LG, 0.0))
@@ -135,7 +136,7 @@ pub(super) fn conversation_left(
                 .child(
                     El::text(tr("git.forge.pr.no_comments"), FS_BODY, muted())
                         .fit_content()
-                        .height(Size::Fixed(18.0)),
+                        .height(Size::Fixed(LINE_H_BODY)),
                 ),
         );
         total_h += 70.0;
@@ -177,16 +178,16 @@ pub(super) fn conversation_left(
             .padding(Edges::xy(SPACE_LG, SPACE_MD))
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(58.0))
+                    .size(Size::Grow(1.0), Size::Fixed(56.0))
                     .child(
                         El::text(tr("git.forge.pr.add_comment"), FS_BODY, muted())
                             .fit_content()
-                            .height(Size::Fixed(18.0)),
+                            .height(Size::Fixed(LINE_H_BODY)),
                     )
                     .child(spacer())
                     .child(
                         row()
-                            .size(Size::Grow(1.0), Size::Fixed(24.0))
+                            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                             .justify(Justify::End)
                             .child(
                                 crate::view::widgets::press::Pressable::new(
@@ -194,7 +195,7 @@ pub(super) fn conversation_left(
                                     tr("git.forge.pr.send_comment"),
                                 )
                                 .frame(row())
-                                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                                .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                                 .fill(t().fill)
                                 .radius(RADIUS_MD)
                                 .center()
@@ -269,7 +270,7 @@ pub(super) fn comment_block(
         .clip()
         .child(
             row()
-                .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
+                .size(Size::Fixed(width - 2.0), Size::Fixed(ROW_DETAIL_H))
                 .padding(Edges::xy(SPACE_XL, SPACE_MD))
                 .align(Align::Center)
                 .child(
@@ -294,7 +295,7 @@ pub(super) fn comment_block(
                 .gap(0.0);
             for text in lines {
                 body = body.child(
-                    El::text(text, FS_EMPHASIS, fg_text()).size(Size::Grow(1.0), Size::Fixed(23.0)),
+                    El::text(text, FS_EMPHASIS, fg_text()).size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
                 );
             }
             body

@@ -33,6 +33,8 @@ use header::{TITLE_ROW_H, close_button, title_row};
 use options::{also_section, create_button, disclosure, property_row, rule, setup_detail};
 use sources::{field_action, source_tabs};
 use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::LINE_H_BODY;
 
 const FOLDER_PLUS: &str = include_str!("../../../../../assets/icons/folder-plus.svg");
 const SMILE: &str = include_str!("../../../../../assets/icons/smile.svg");
@@ -41,18 +43,18 @@ const LINK: &str = include_str!("../../../../../assets/icons/link.svg");
 const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
 
 /// Input and select.
-const FIELD_H: f32 = 36.0;
+const FIELD_H: f32 = CONTROL_LARGE;
 /// Input text.
 const INPUT_FS: f32 = FS_EMPHASIS;
 /// Property key column of the Advanced rows.
 const KEY_W: f32 = 107.0;
 /// An Advanced row below its 1px rule.
-const ROW_H: f32 = 37.0;
+const ROW_H: f32 = CONTROL_LARGE;
 const TAB_W: f32 = 30.0;
 /// A project row of the task list: name over branch and folder.
-const ALSO_ROW_H: f32 = 40.0;
+const ALSO_ROW_H: f32 = ROW_DETAIL_H;
 /// Tab strip: 24px tab body, 2px active underline inside it, 1px rule below.
-const TABS_H: f32 = 27.0;
+const TABS_H: f32 = CONTROL;
 
 /// Vertical stack of fixed-height blocks with the running y inside the panel.
 struct Stack {
@@ -180,7 +182,7 @@ fn base_chip(state: &State, view: &NewWorkspaceView) -> El {
         })
         .build(
             row()
-                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_MD)
                 .border(over(control_border(), t().surface_raised), 1.0)
                 .padding(Edges::xy(SPACE_MD, 0.0))
@@ -217,7 +219,7 @@ fn project_badge(name: &str) -> El {
     let tint = tints[(hash as usize) % tints.len()];
     let text_w = text_width_px(&letter, FS_CAPTION, true);
     row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_SM)
         .fill(crate::view::theme::wash(tint, 46))
         .center()
@@ -231,7 +233,7 @@ fn project_badge(name: &str) -> El {
 fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
     let focused = view.focus == CreateField::Repo;
     let room = (width - 2.0 - 24.0 - 16.0 - 14.0 - 16.0).max(40.0);
-    let name = fit_text(&view.repo_name, FS_BODY + 1.0, room, false);
+    let name = fit_text(&view.repo_name, FS_EMPHASIS, room, false);
     control(
         "newws.repo",
         &tr("newws.repository"),
@@ -244,7 +246,7 @@ fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
     .hover_wash(state)
     .size(Size::Fixed(width), Size::Fixed(FIELD_H))
     .child(project_badge(&view.repo_name))
-    .child(fixed_label(&name, FS_BODY + 1.0, fg_text(), 20.0))
+    .child(fixed_label(&name, FS_EMPHASIS, fg_text(), LINE_H_BODY))
     .child(spacer())
     .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted()))
 }
@@ -265,9 +267,9 @@ fn run_target_select(state: &State) -> El {
     ))
     .child(fixed_label(
         &tr("newws.run_local"),
-        FS_BODY + 1.0,
+        FS_EMPHASIS,
         fg_text(),
-        20.0,
+        LINE_H_BODY,
     ))
     .child(spacer())
     .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted()))

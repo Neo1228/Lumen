@@ -18,6 +18,8 @@ use crate::view::widgets::{
     thumb_len,
 };
 use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
 
 pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     let controls_inset = if cfg!(not(target_os = "macos")) {
@@ -32,7 +34,7 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     // icon, close toggle at the far end.
     let pill = super::source_control::activity_tabs(state, state.inspector_tab(), tabs_w);
     row()
-        .size(Size::Grow(1.0), Size::Fixed(35.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
         .fill(sidebar_surface())
         .padding(edges(SPACE_MD, 0.0, SPACE_MD + controls_inset, 0.0))
         .gap(SPACE_SM)
@@ -64,14 +66,14 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
         .to_owned();
     let leaf = fit_text(&leaf, FS_SMALL, (width - 8.0 - 96.0 - 8.0).max(40.0), true);
     row()
-        .size(Size::Grow(1.0), Size::Fixed(28.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             // Repo name is a plain label: no button semantics.
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .child(fixed_label_medium(&leaf, FS_SMALL, fg_text(), LINE_H_SMALL)),
         )
@@ -133,7 +135,7 @@ fn toolbar_glyph(
     let hovered = enabled && is_hovered(state, key);
     let mut el = crate::view::widgets::press::Pressable::new(key, label.to_owned())
         .frame(row())
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .fill(if hovered {
             crate::view::widgets::ghost_hover_fill()
         } else {
@@ -216,7 +218,7 @@ fn filter_box(state: &State, width: f32) -> El {
     .rest(t().selected)
     .build(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .padding(edges(SPACE_SM, SPACE_2XS, SPACE_SM, SPACE_2XS))
             .gap(SPACE_XS)
@@ -254,7 +256,7 @@ fn inline_row(view: &FileInlineView, width: f32, indent: f32) -> El {
         .role("text")
         .label(tr("inspector.files.new_file_name"))
         .focusable(true)
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .padding(edges(indent, SPACE_2XS, SPACE_MD, SPACE_2XS))
         .gap(SPACE_XS)
@@ -300,7 +302,7 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
     body = body.child(
         col()
             .key("files.filter.panel")
-            .size(Size::Grow(1.0), Size::Fixed(32.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
             .collapse(filter_open)
             .clip()
             .child(filter_box(state, width)),
@@ -338,7 +340,7 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
                 .child(
                     El::text(message, FS_SMALL, muted())
                         .fit_content()
-                        .height(Size::Fixed(18.0)),
+                        .height(Size::Fixed(LINE_H_BODY)),
                 ),
         );
         return body;
@@ -470,7 +472,7 @@ fn inspector_file_row_with(
         };
         let leading = if let Some(view) = inline {
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(fixed_label(&view.text, FS_SMALL, fg_text(), LINE_H_SMALL))
@@ -549,7 +551,7 @@ fn inspector_file_row_with(
     };
     let leading = if let Some(view) = inline {
         row()
-            .size(Size::Grow(1.0), Size::Fixed(16.0))
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(fixed_label(&view.text, FS_SMALL, fg_text(), LINE_H_SMALL))

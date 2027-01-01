@@ -21,6 +21,9 @@ use crate::view::theme::{FS_EMPHASIS, ICON_LG, ICON_MD, ICON_XL, RADIUS_MD, RADI
 use crate::view::theme::{control_border, fg_text, muted, over, red, select_fill, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
 use crate::view::theme::{FS_BODY, FS_SMALL, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::FS_CAPTION;
+use crate::view::theme::RADIUS_PILL;
 
 /// Skill setup card: icon tile, status pill, error, description, action.
 const SKILL_PAD_Y_PX: f32 = SPACE_XL;
@@ -28,28 +31,28 @@ const SKILL_TOP_PX: f32 = 5.0;
 const SKILL_TILE_PX: f32 = 40.0;
 const SKILL_GAP_PX: f32 = SPACE_XL;
 const SKILL_TITLE_FS_PX: f32 = FS_EMPHASIS;
-const PILL_H_PX: f32 = 22.0;
+const PILL_H_PX: f32 = CONTROL_COMPACT;
 const SKILL_ERROR_LINE_PX: f32 = LINE_H_SMALL;
 const SKILL_DESC_FS_PX: f32 = FS_BODY;
 const SKILL_DESC_LINE_PX: f32 = LINE_H_BODY;
-const RECHECK_H_PX: f32 = 32.0;
+const RECHECK_H_PX: f32 = CONTROL_LARGE;
 
 /// The status pill: 11px medium text in a bordered pill with a 6px dot.
 fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
     let card = t().surface_raised;
     let fill = over(wash(base, 26), card);
     let border = over(wash(base, 102), card);
-    let w = crate::view::widgets::badge_pill_width(text, 11.0, true, 8.0, true);
+    let w = crate::view::widgets::badge_pill_width(text, FS_CAPTION, true, 8.0, true);
     let pill = crate::view::widgets::badge_pill(
         text,
-        11.0,
+        FS_CAPTION,
         true,
         tone,
         fill,
         Some((border, 1.0)),
         8.0,
         22.0,
-        999.0,
+        RADIUS_PILL,
         Some(base),
     );
     (pill, w)
@@ -117,7 +120,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         .gap(SPACE_LG);
     let title_el = El::text(title, SKILL_TITLE_FS_PX, fg_text())
         .semibold()
-        .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(20.0));
+        .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(CONTROL_INNER));
     if wraps {
         title_row = col()
             .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
@@ -268,7 +271,7 @@ fn starter_card(
         summary_col = summary_col.child(fixed_label(line, FS_SMALL, muted(), DESC_LINE_H_PX));
     }
     let tile = row()
-        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+        .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
         .radius(RADIUS_SM)
         .fill(t().surface)
         .border(over(t().border, t().surface), 1.0)

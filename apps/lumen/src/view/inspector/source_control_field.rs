@@ -10,6 +10,7 @@ use crate::view::prelude::*;
 use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, dim, edges, fg_text, inspector_surface, muted, over};
 use lumen_core::textfield::wrap::layout;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL};
 
 /// Line height of the 12px field text.
 pub(super) const FIELD_LINE_H: f32 = LINE_H_SMALL;
@@ -265,7 +266,7 @@ pub(super) fn scm_filter_field_labeled(
         .role("textbox")
         .label(label.to_owned())
         .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .fill(field_fill())
         .border(
             if focused {

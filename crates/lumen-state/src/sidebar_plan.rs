@@ -57,8 +57,8 @@ impl State {
     /// usage]`. The four fixed buttons (sessions, inbox, more, settings) always stay; the rest
     /// fold into the More menu from the end, so the column never runs under the status bar.
     pub fn rail_shown(&self, height: f32) -> [bool; 7] {
-        // Rail padding 8 + 4, 28px buttons 14px apart (the spacer adds one gap).
-        let slots = (((height - 12.0) / 42.0).floor().max(0.0)) as usize;
+        // Rail padding 8 + 4, 28px buttons 12px apart (the spacer adds one gap).
+        let slots = (((height - 12.0) / layout::RAIL_PITCH).floor().max(0.0)) as usize;
         let mut extras = slots.saturating_sub(5);
         let prefs = self.pane_prefs();
         let wanted = [

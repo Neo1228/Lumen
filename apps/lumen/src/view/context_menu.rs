@@ -22,13 +22,14 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{SPACE_MD, SPACE_XL};
+use crate::view::theme::{SPACE_SM};
 
 /// The 1px separator with its 6px margins (5px compact).
 fn group_gap() -> f32 {
     13.0
 }
 /// 6px of padding with the 1px border folded in.
-const PANEL_PAD: f32 = SPACE_MD;
+const PANEL_PAD: f32 = SPACE_SM + HAIRLINE;
 /// Row inset from the panel edge: the 6px padding and the 1px border, widened to the 8px step.
 const SIDE_PAD: f32 = SPACE_MD;
 fn panel_pad() -> f32 {

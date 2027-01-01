@@ -8,6 +8,7 @@ use crate::view::theme::{ALPHA_HOVER, CONTROL_INNER, FS_SMALL, FS_CAPTION, ICON_
 use crate::view::widgets::is_hovered;
 use crate::view::widgets::press::Pressable;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Colour family of a chip.
 #[derive(Clone, Copy, Debug)]
@@ -46,7 +47,7 @@ impl<'a> Chip<'a> {
     /// Height of a static chip.
     const HEIGHT: f32 = CONTROL_INNER;
     /// Height of a filter chip.
-    const FILTER_HEIGHT: f32 = 26.0;
+    const FILTER_HEIGHT: f32 = CONTROL_COMPACT;
 
     pub(in crate::view) fn new(label: &'a str) -> Self {
         Self {

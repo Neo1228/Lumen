@@ -7,9 +7,10 @@ use crate::view::text::fit_text;
 use crate::view::theme::{FS_CAPTION, RADIUS_MD, SPACE_MD, SPACE_LG, divider_strong, edges, fg_text, muted, over};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 /// Height of a text pill.
-pub(super) const PILL_H: f32 = 24.0;
+pub(super) const PILL_H: f32 = CONTROL_COMPACT;
 
 /// Look of a text pill.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,7 +85,7 @@ pub(super) fn pill(
 /// A muted section label row (`Local`, `Remote`, `Changed files`).
 pub(super) fn section_label(width: f32, text: &str) -> El {
     row()
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, 0.0))
         .align(Align::Center)
         .child(

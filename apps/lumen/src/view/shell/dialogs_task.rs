@@ -17,19 +17,21 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL, SPACE_XS};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
 
 const TASK_W: f32 = 640.0;
 /// A card's title, summary and action rows.
 const TITLE_H: f32 = 22.0;
-const SUMMARY_H: f32 = 18.0;
-const FILE_H: f32 = 18.0;
+const SUMMARY_H: f32 = LINE_H_SMALL;
+const FILE_H: f32 = LINE_H_SMALL;
 /// Line box of the caption size.
 const CAPTION_LINE_H: f32 = LINE_H_SMALL;
-const ACTIONS_H: f32 = 32.0;
+const ACTIONS_H: f32 = CONTROL_LARGE;
 const CARD_PAD: f32 = SPACE_LG;
 const CARD_GAP: f32 = SPACE_XS;
-const FIELD_H: f32 = 36.0;
-const LABEL_H: f32 = 16.0;
+const FIELD_H: f32 = CONTROL_LARGE;
+const LABEL_H: f32 = LINE_H_SMALL;
 
 /// Lines of `text` that fit `width`, at most `max`.
 fn lines(text: &str, width: f32, max: usize) -> Vec<String> {
@@ -66,7 +68,7 @@ fn member_card(
         .size(Size::Grow(1.0), Size::Fixed(TITLE_H))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&label, FS_BODY, fg_text(), 18.0))
+        .child(fixed_label_semibold(&label, FS_BODY, fg_text(), LINE_H_SMALL))
         .child(fixed_label(&branch, FS_SMALL, muted(), LINE_H_SMALL))
         .child(spacer());
     if let Some(current) = current {
@@ -232,9 +234,9 @@ fn confirm_blocks(state: &State, view: &TaskGroupView, inner: f32) -> Vec<(El, f
     let title = fit_text(&tr("task.confirm.title"), FS_BODY, inner, true);
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(18.0))
-            .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 18.0)),
-        18.0,
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
+            .child(fixed_label_semibold(&title, FS_BODY, fg_text(), LINE_H_SMALL)),
+        LINE_H_BODY,
     ));
     let mut said: Vec<(String, Color)> = Vec::new();
     if confirm.destructive {
@@ -246,7 +248,7 @@ fn confirm_blocks(state: &State, view: &TaskGroupView, inner: f32) -> Vec<(El, f
         for line in lines(&text, inner, 3) {
             blocks.push((
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0))
+                    .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                     .child(fixed_label(&line, FS_SMALL, color, LINE_H_SMALL)),
                 16.0,
             ));
@@ -303,7 +305,7 @@ pub(super) fn task_group_dialog(
         .size(Size::Grow(1.0), Size::Fixed(head_h))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .child(El::text(title.clone(), FS_TITLE, fg_text()).semibold().size(
                     Size::Fixed(text_width_px(&title, FS_TITLE, true) + 1.0),
@@ -348,7 +350,7 @@ pub(super) fn task_group_dialog(
     blocks.push((
         col()
             .size(Size::Grow(1.0), Size::Fixed(LABEL_H + 6.0 + FIELD_H))
-            .gap(SPACE_SM)
+            .gap(SPACE_XS)
             .child(fixed_label_medium(
                 &tr("task.message.label"),
                 FS_SMALL,
@@ -361,7 +363,7 @@ pub(super) fn task_group_dialog(
     if let Some(label) = &view.busy {
         blocks.push((
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(crate::view::widgets::loading_spinner(ICON_MD, muted()))

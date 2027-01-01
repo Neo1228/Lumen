@@ -44,13 +44,14 @@ use prompt::{action_button, action_button_width, browser_prompt_layer};
 use tabs::browser_tabs;
 use toolbar::{browser_address_row, browser_lib_button, browser_reload_menu, browser_suggestions};
 use viewport::browser_viewport;
+use crate::view::theme::{CONTROL_LARGE, LINE_H_SMALL, ROW_DETAIL_H};
 
 /// Width of the open-pages list (the state layout reserves the same).
 const TABS_W: f32 = 216.0;
 const HEADER_H: f32 = 0.0;
-const ADDRESS_H: f32 = 41.0;
-const FIND_H: f32 = 38.0;
-const LOG_ROW_H: f32 = 18.0;
+const ADDRESS_H: f32 = ROW_DETAIL_H;
+const FIND_H: f32 = CONTROL_LARGE;
+const LOG_ROW_H: f32 = LINE_H_SMALL;
 
 /// Cached decode: buffer pointer, length, the PNG bytes and the decoded image.
 type ShotCacheEntry = (usize, usize, Vec<u8>, Arc<Image>);
@@ -167,7 +168,7 @@ fn favicon_tile(letter: &str, size: f32) -> El {
         .child(
             El::text(
                 letter,
-                if size < 16.0 { FS_CAPTION } else { FS_CAPTION },
+                FS_CAPTION,
                 fg_text(),
             )
             .fit_content(),

@@ -44,7 +44,7 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
                 // Two columns: values start on one edge beside their labels.
                 .child(
                     row()
-                        .size(Size::Fixed(label_budget), Size::Fixed(16.0))
+                        .size(Size::Fixed(label_budget), Size::Fixed(LINE_H_SMALL))
                         .child(fixed_label(&label, FS_CAPTION, muted(), LINE_H_SMALL)),
                 )
                 .child(fixed_label(

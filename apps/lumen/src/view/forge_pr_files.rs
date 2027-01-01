@@ -33,13 +33,14 @@ use header::{TOOLBAR_H, file_header, files_toolbar, pr_file_icon, status_kind, s
 pub(super) use threads::{reaction_word, thread_card, threads_section};
 use tree::pr_tree_sidebar;
 use crate::view::theme::{SPACE_MD};
+use crate::view::theme::{CONTROL, CONTROL_LARGE, LINE_H_SMALL};
 
-const FILE_HEAD_H: f32 = 36.0;
-const THREAD_HEAD_H: f32 = 28.0;
-const META_H: f32 = 18.0;
+const FILE_HEAD_H: f32 = CONTROL_LARGE;
+const THREAD_HEAD_H: f32 = CONTROL;
+const META_H: f32 = LINE_H_SMALL;
 const BLOCK_GAP: f32 = SPACE_MD;
 const DRAFT_H: f32 = 64.0;
-const ACTION_H: f32 = 28.0;
+const ACTION_H: f32 = CONTROL;
 
 fn small_button(
     state: &State,
@@ -159,7 +160,7 @@ pub(super) fn files_tab(
                 _ => {
                     block = block.child(
                         row()
-                            .size(Size::Fixed(right_w), Size::Fixed(32.0))
+                            .size(Size::Fixed(right_w), Size::Fixed(CONTROL_LARGE))
                             .padding(Edges::xy(SPACE_LG, 0.0))
                             .align(Align::Center)
                             .child(line(tr("forge.pr.files.no_patch"), FS_SMALL, muted(), 16.0)),

@@ -508,7 +508,7 @@ fn every_control_of_a_filter_row_is_the_same_height() {
         let (_dir, runtime) = scene_sized(name, WINDOW);
         for key in keys {
             let rect = tree_rect(runtime.tree_text(), key);
-            assert_eq!(rect.3, 26.0, "{name} {key}: {rect:?}");
+            assert_eq!(rect.3, 24.0, "{name} {key}: {rect:?}");
         }
     }
 }

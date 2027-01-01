@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{FS_SMALL, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_LARGE};
 
 /// Each project with its repositories, then the repositories outside any project.
 pub(super) fn project_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -18,7 +19,7 @@ pub(super) fn project_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     for project in projects {
         out.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
                 .padding(Edges::xy(SPACE_2XL, 0.0))
                 .child(
@@ -59,7 +60,7 @@ pub(super) fn project_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )
             .build(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(38.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                     .align(Align::Center)
                     .padding(Edges::xy(SPACE_4XL + SPACE_XS, 0.0))
                     .gap(SPACE_MD)
@@ -132,7 +133,7 @@ fn repo_row(
             .gap(SPACE_MD)
             .child(
                 row()
-                    .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                    .size(Size::Fixed(CONTROL), Size::Fixed(CONTROL))
                     .radius(RADIUS_SM)
                     .fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
                     .border(crate::view::theme::control_border(), 1.0)
@@ -145,7 +146,7 @@ fn repo_row(
             )
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(36.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                     .justify(Justify::Center)
                     .gap(0.0)
                     .child(
@@ -163,7 +164,7 @@ fn repo_row(
                             crate::view::theme::FS_SMALL,
                             crate::view::theme::muted(),
                         )
-                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     ),
             )
             .child(

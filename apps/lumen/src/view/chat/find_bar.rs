@@ -12,9 +12,10 @@ use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::{elevate, is_hovered};
 use lumen_framework::{AccessInfo, Live};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 const FIND_W: f32 = 340.0;
-const FIND_H: f32 = 34.0;
+const FIND_H: f32 = CONTROL_LARGE;
 const BTN: f32 = 24.0;
 
 fn find_button(
@@ -84,7 +85,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .role("searchbox")
         .label(tr("chat.find_in"))
         .focusable(true)
-        .size(Size::Fixed(field_w), Size::Fixed(24.0))
+        .size(Size::Fixed(field_w), Size::Fixed(CONTROL_COMPACT))
         .clip()
         .align(Align::Center)
         .on_press(|s: &mut State| s.chat_find_focus());
@@ -122,18 +123,18 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     if bar.focused {
         field = field.child(
             row()
-                .size(Size::Fixed(1.0), Size::Fixed(16.0))
+                .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
                 .fill(t().text)
                 .absolute((caret_px - scroll).round(), 4.0),
         );
     }
     let divider = || {
         row()
-            .size(Size::Fixed(5.0), Size::Fixed(16.0))
+            .size(Size::Fixed(5.0), Size::Fixed(LINE_H_SMALL))
             .center()
             .child(
                 row()
-                    .size(Size::Fixed(1.0), Size::Fixed(16.0))
+                    .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
                     .fill(over(t().border, page)),
             )
     };
@@ -160,7 +161,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                 .role("status")
                 .label(status.clone())
                 .access(AccessInfo::default().with_live(Live::Polite))
-                .size(Size::Fixed(status_w), Size::Fixed(16.0))
+                .size(Size::Fixed(status_w), Size::Fixed(LINE_H_SMALL))
                 .padding(Edges::xy(SPACE_XS, 0.0))
                 .align(Align::Center)
                 .child(El::text(shown, FS_CAPTION, muted()).size(
@@ -201,7 +202,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .absolute(x, 8.0)
         .layer(2)
         .enter(enter::panel("chat.find.bar", Side::Bottom));
-    for layer in elevate(Elevation::Popover, 0.0, 0.0, width, FIND_H, 8.0) {
+    for layer in elevate(Elevation::Popover, 0.0, 0.0, width, FIND_H, RADIUS_MD) {
         outer = outer.child(layer);
     }
     Some(outer.child(panel))

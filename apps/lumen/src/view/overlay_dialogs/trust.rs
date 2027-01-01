@@ -3,10 +3,11 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 // ---- workspace trust ---------------------------------------------------------------
 
-pub(super) const TRUST_ROW_H: f32 = 40.0;
+pub(super) const TRUST_ROW_H: f32 = ROW_DETAIL_H;
 
 pub(super) const TRUST_LINE_H: f32 = LINE_H_SMALL;
 
@@ -67,7 +68,7 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
         .on_press(move |s: &mut State| s.trust_toggle_item(index))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .child(fixed_label_medium(&heading, FS_SMALL, fg_text(), LINE_H_SMALL))
                 .child(fixed_label(&gate, FS_CAPTION, muted(), TRUST_LINE_H)),
         );
@@ -131,7 +132,7 @@ pub(super) fn trust_overlay(
         .child(intro_el)
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .fill(t().surface)
                 .border(over(t().border_raised, t().surface), 1.0)

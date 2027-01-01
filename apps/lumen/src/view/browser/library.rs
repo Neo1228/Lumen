@@ -6,6 +6,7 @@ use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::widgets::inline_empty;
 use crate::view::widgets::list_row::ListRow;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_LARGE};
 
 /// Library drawer over the page viewport: history, bookmarks or downloads.
 pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: f32) -> Option<El> {
@@ -37,7 +38,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
         .on_press(|_s: &mut State| {})
         .child(
             row()
-                .size(Size::Fixed(w), Size::Fixed(36.0))
+                .size(Size::Fixed(w), Size::Fixed(CONTROL_LARGE))
                 .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
                 .gap(SPACE_SM)
                 .align(Align::Center)
@@ -80,11 +81,11 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
             .border(crate::view::theme::control_border(), 1.0)
             .radius(RADIUS_MD)
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-            .size(Size::Grow(1.0), Size::Fixed(28.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL))
             .on_input(|s: &mut State, text: &str| s.browser_history_set_query(text));
             body = body.child(
                 row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+                    .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
                     .child(field),
             );
             let rows = ui.filtered_history();
@@ -105,7 +106,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                     ListRow::new(key, title, inner_w)
                         .detail(&entry.url)
                         .access_label(&label)
-                        .height(36.0)
+                        .height(CONTROL_LARGE)
                         .build(state, move |s: &mut State| s.browser_navigate_to(&url)),
                 );
             }
@@ -124,7 +125,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                 let label = tr_args("browser.row.open", &[("name", Arg::Str(title))]);
                 body = body.child(
                     row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(36.0))
+                        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
                         .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(
@@ -135,7 +136,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                             )
                             .detail(&bookmark.url)
                             .access_label(&label)
-                            .height(36.0)
+                            .height(CONTROL_LARGE)
                             .build(state, move |s: &mut State| s.browser_bookmark_open(index)),
                         )
                         .child(
@@ -187,13 +188,13 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                 let text_w = inner_w - 8.0 - show_w - if done { 6.0 } else { 0.0 };
                 let mut line = row()
                     .key(format!("browser.downloads.row.{index}"))
-                    .size(Size::Fixed(inner_w), Size::Fixed(36.0))
+                    .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
                     .padding(Edges::xy(SPACE_SM, SPACE_2XS))
                     .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(
                         col()
-                            .size(Size::Fixed(text_w), Size::Fixed(32.0))
+                            .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
                             .child(
                                 El::text(
                                     fit_text(&label, FS_SMALL, text_w, false),
@@ -224,7 +225,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
             if !ui.downloads.is_empty() {
                 body = body.child(
                     row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+                        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
                         .align(Align::Center)
                         .child(
                             small_button(

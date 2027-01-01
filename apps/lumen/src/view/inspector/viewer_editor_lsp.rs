@@ -12,11 +12,12 @@ use crate::view::theme::{ALPHA_DIM, ALPHA_PRESSED, ALPHA_TINT, ALPHA_TRACK, SPAC
 use crate::view::theme::{FS_SMALL, RADIUS_XS, divider, fg_text, muted};
 use crate::view::widgets::hairline;
 use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER};
 
 /// Height of one row of popup text.
-const ROW_H: f32 = 17.0;
+const ROW_H: f32 = LINE_H_SMALL;
 /// Height of one row of a list.
-const MENU_ROW_H: f32 = 20.0;
+const MENU_ROW_H: f32 = CONTROL_INNER;
 /// Space between blocks of a document.
 const GAP_H: f32 = 6.0;
 /// Height of a rule between blocks.
@@ -35,7 +36,7 @@ pub(super) fn popup_shell(width: f32, height: f32) -> El {
 /// Width of a run of Markdown text in its style.
 fn measure(text: &str, style: MdStyle) -> f32 {
     match style {
-        MdStyle::Code => mono_width(text, 12.0),
+        MdStyle::Code => mono_width(text, FS_SMALL),
         MdStyle::Bold => text_width_px(text, FS_SMALL, true),
         MdStyle::Plain | MdStyle::Italic | MdStyle::Link => text_width_px(text, FS_SMALL, false),
     }
@@ -141,7 +142,7 @@ pub(super) fn markdown_row(line: &MdLine) -> El {
 pub(super) fn signature_popup(sig: &SignaturePopup, width: f32, x: f32, y: f32) -> El {
     let max_w = (width - 40.0).clamp(160.0, 560.0);
     let docs = layout(&sig.documentation, max_w - 16.0, 8);
-    let label_w = mono_width(&format!("{}{}{}", sig.before, sig.active, sig.after), 12.0);
+    let label_w = mono_width(&format!("{}{}{}", sig.before, sig.active, sig.after), FS_SMALL);
     let count_w = if sig.count > 1 { 40.0 } else { 0.0 };
     let w =
         (label_w.max(rows_width(&docs)) + count_w + 18.0).clamp(140.0, (width - 16.0).max(140.0));
@@ -155,7 +156,7 @@ pub(super) fn signature_popup(sig: &SignaturePopup, width: f32, x: f32, y: f32) 
         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
         .align(Align::Center)
         .child(El::mono(sig.before.clone(), FS_SMALL, muted()).size(
-            Size::Fixed(mono_width(&sig.before, 12.0).ceil() + 1.0),
+            Size::Fixed(mono_width(&sig.before, FS_SMALL).ceil() + 1.0),
             Size::Fixed(ROW_H),
         ));
     if !sig.active.is_empty() {
@@ -164,13 +165,13 @@ pub(super) fn signature_popup(sig: &SignaturePopup, width: f32, x: f32, y: f32) 
                 .fill(fg_u8(ALPHA_PRESSED))
                 .radius(RADIUS_XS)
                 .size(
-                    Size::Fixed(mono_width(&sig.active, 12.0).ceil() + 1.0),
+                    Size::Fixed(mono_width(&sig.active, FS_SMALL).ceil() + 1.0),
                     Size::Fixed(ROW_H),
                 ),
         );
     }
     label = label.child(El::mono(sig.after.clone(), FS_SMALL, muted()).size(
-        Size::Fixed(mono_width(&sig.after, 12.0).ceil() + 1.0),
+        Size::Fixed(mono_width(&sig.after, FS_SMALL).ceil() + 1.0),
         Size::Fixed(ROW_H),
     ));
     if sig.count > 1 {

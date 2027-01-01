@@ -5,6 +5,7 @@ use super::code::{LineFlags, gutter_number, viewer_line_row, with_gutter_dot, wi
 use super::*;
 use crate::state::{EditorMarks, SplitView};
 use crate::view::theme::{SPACE_MD, SPACE_XS, code_line_h};
+use crate::view::theme::{CONTROL_COMPACT};
 
 pub(in crate::view::inspector) fn split_code_body(
     state: &State,
@@ -117,7 +118,7 @@ pub(in crate::view::inspector) fn split_code_body(
     if total == 0 {
         lines = lines.child(
             El::text(tr("inspector.tabs.empty_file"), FS_SMALL, muted())
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .padding(Edges::xy(SPACE_MD, 0.0)),
         );
     }

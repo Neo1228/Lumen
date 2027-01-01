@@ -11,6 +11,7 @@ use crate::view::theme::{cyan, dim, green, muted, yellow};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
 use crate::view::theme::{SPACE_XL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Size of the square pet hit area.
 const PET_SIZE: f32 = 56.0;
@@ -115,7 +116,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
     // Body.
     pet = pet.child(
         row()
-            .size(Size::Fixed(32.0), Size::Fixed(26.0))
+            .size(Size::Fixed(32.0), Size::Fixed(CONTROL_COMPACT))
             .absolute(12.0, 16.0 + lift)
             .radius(RADIUS_MD)
             .fill(body),

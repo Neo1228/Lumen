@@ -17,13 +17,14 @@ use lumen_core::visible::reveal_prose;
 use lumen_i18n::Arg;
 use lumen_state::secret_field_key;
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, LINE_H_SMALL};
 
 /// Lines of the agent's reason or instructions shown.
 const TEXT_LINES: usize = 8;
 const LINE_H: f32 = LINE_H_BODY;
-const NOTE_H: f32 = 16.0;
-const FIELD_H: f32 = 32.0;
-const BUTTON_H: f32 = 32.0;
+const NOTE_H: f32 = LINE_H_SMALL;
+const FIELD_H: f32 = CONTROL_LARGE;
+const BUTTON_H: f32 = CONTROL_LARGE;
 
 /// What one card shows, measured once for its height and its drawing.
 struct Content {
@@ -119,11 +120,11 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
         .gap(0.0)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(shield_icon(muted(), ICON_LG))
-                .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 20.0))
+                .child(fixed_label_semibold(&title, FS_BODY, fg_text(), LINE_H_BODY))
                 .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                 .child(cancel),
         )

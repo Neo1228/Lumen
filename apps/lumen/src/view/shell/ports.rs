@@ -103,7 +103,7 @@ fn details_panel(state: &State, view: &PortView) -> (El, f32) {
         list = list.child(
             row()
                 .gap(TERM_GAP)
-                .size(Size::Fixed(INNER), Size::Fixed(16.0))
+                .size(Size::Fixed(INNER), Size::Fixed(LINE_H_SMALL))
                 .child(
                     El::text(fit_text(&term, FS_SMALL, TERM_W, false), FS_SMALL, muted())
                         .size(Size::Fixed(TERM_W), Size::Fixed(LINE_H_SMALL)),

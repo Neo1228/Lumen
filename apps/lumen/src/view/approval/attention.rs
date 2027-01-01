@@ -21,14 +21,15 @@ use lumen_i18n::Arg;
 use super::reading::{ROW_H, excerpt_within};
 use super::{Excerpt, foreign_height, shield_icon};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
-const HEADER_H: f32 = 24.0;
+const HEADER_H: f32 = CONTROL_COMPACT;
 const LINE_H: f32 = LINE_H_SMALL;
-const ACTIONS_H: f32 = 32.0;
+const ACTIONS_H: f32 = CONTROL_LARGE;
 const PAD_Y: f32 = SPACE_MD;
 /// Gap between the card and what sits above it.
 const GAP: f32 = SPACE_SM;
-const RESOLVED_H: f32 = 30.0;
+const RESOLVED_H: f32 = CONTROL;
 /// The requests of bots and workers; chat and agent cards are drawn as cards of their own.
 fn external(state: &State) -> Vec<AttentionItem> {
     state

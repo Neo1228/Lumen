@@ -20,6 +20,7 @@ use crate::view::widgets::{
     disclosure_chevron, fixed_label, is_hovered, section_header, working_spinner,
 };
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_3XL};
+use crate::view::theme::{CONTROL_INNER, CONTROL_LARGE};
 
 /// Side of the avatar tile.
 const AVATAR: f32 = 32.0;
@@ -52,7 +53,7 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
         let card_w = (width - 16.0).max(120.0);
         let inner_w = card_w - 24.0;
         let faces = row()
-            .size(Size::Fixed(52.0), Size::Fixed(20.0))
+            .size(Size::Fixed(52.0), Size::Fixed(CONTROL_INNER))
             .align(Align::Center)
             .gap(-4.0)
             .child(crate::view::bot_avatar::avatar(
@@ -124,7 +125,7 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
             .border(t().border, 1.0)
             .child(
                 row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(20.0))
+                    .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_INNER))
                     .align(Align::Center)
                     .gap(SPACE_MD)
                     .child(faces)
@@ -370,10 +371,10 @@ fn bot_row(state: &State, bot: &BotRow, inner: f32, now: u64) -> El {
             .child(avatar_tile(state, bot))
             .child(
                 col()
-                    .size(Size::Fixed(text_w), Size::Fixed(36.0))
+                    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_LARGE))
                     .child(
                         row()
-                            .size(Size::Fixed(text_w), Size::Fixed(20.0))
+                            .size(Size::Fixed(text_w), Size::Fixed(CONTROL_INNER))
                             .align(Align::Center)
                             .gap(SPACE_MD)
                             .child(name_el)

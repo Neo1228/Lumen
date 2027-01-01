@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::SPACE_XS;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 /// Hover group of a message row: any of its hit rows or its own action buttons
 /// (`msg.hit.{index}.{session_id}.…` / `msg.act.{index}.{session_id}.…`), matched in place
@@ -119,7 +120,7 @@ pub(super) fn copy_action_button(
 pub(in crate::view) const USER_ACTIONS_H: f32 = 4.0 + 24.0 + 16.0;
 
 /// Height of the control row under a response.
-pub(in crate::view) const ASSISTANT_ACTIONS_H: f32 = 28.0;
+pub(in crate::view) const ASSISTANT_ACTIONS_H: f32 = CONTROL;
 
 /// The action row under a prompt, 24px high with 4px gaps and end-aligned: Copy, Reply, timestamp,
 /// Rewind, revealed on row hover or focus.
@@ -169,7 +170,7 @@ pub(in crate::view) fn user_actions_item(
                 .role("label")
                 .label(label.clone())
                 .focusable(true)
-                .size(Size::Fixed(stamp_w), Size::Fixed(16.0))
+                .size(Size::Fixed(stamp_w), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(El::text(
                     label,
@@ -193,7 +194,7 @@ pub(in crate::view) fn user_actions_item(
         },
     ));
     let buttons_w = 24.0 * 3.0 + 8.0 + if stamp_w > 0.0 { stamp_w + 4.0 } else { 0.0 };
-    let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(24.0));
+    let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(CONTROL_COMPACT));
     let height = USER_ACTIONS_H;
     (
         height,
@@ -298,7 +299,7 @@ pub(in crate::view) fn assistant_actions_item(
     } else {
         Size::Fixed(buttons_w)
     };
-    let buttons = buttons.size(lane, Size::Fixed(24.0));
+    let buttons = buttons.size(lane, Size::Fixed(CONTROL_COMPACT));
     let mut item = col().size(Size::Grow(1.0), Size::Fixed(ASSISTANT_ACTIONS_H));
     // A failed latest turn also offers Retry (a small outline button), 8px after the icon actions.
     let mut x = buttons_w + 8.0;

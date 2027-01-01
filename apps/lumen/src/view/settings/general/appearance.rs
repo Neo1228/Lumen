@@ -4,6 +4,8 @@ use super::*;
 use crate::view::theme::ICON_LG;
 use crate::view::theme::SPACE_MD;
 use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY};
+use crate::view::theme::{CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::FS_BODY;
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -125,7 +127,7 @@ pub(in super::super) fn zoom_button(
         .svg(icon)
         .icon_size(ICON_SM)
         .enabled(enabled)
-        .height(32.0)
+        .height(CONTROL_LARGE)
         .width(width)
         .font(FS_EMPHASIS);
     if hovered {
@@ -464,7 +466,7 @@ fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                         &tr("settings_a.appearance.import_ghostty"),
                         AppIcon::Ghost,
                         crate::view::widgets::TextButtonTone::Outline,
-                        14.0,
+                        FS_BODY,
                         32.0,
                         56.0,
                         |s| {
@@ -477,7 +479,7 @@ fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                         &tr("settings_a.appearance.import_kitty"),
                         AppIcon::Cat,
                         crate::view::widgets::TextButtonTone::Outline,
-                        14.0,
+                        FS_BODY,
                         32.0,
                         56.0,
                         |s| {
@@ -637,7 +639,7 @@ pub(super) fn advanced_row(state: &State, kp: &str) -> El {
         .access(lumen_framework::AccessInfo::default().with_expanded(open))
         .build(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(44.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .padding(Edges::xy(0.0, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)

@@ -1,6 +1,7 @@
 //! What the run's results ask of a person: a held result to accept, what each finished task
 //! changed and what to doubt about it, and applying the work to their files.
 
+use crate::view::theme::LINE_H_BODY;
 use super::{button_width, decision_button};
 use crate::state::{
     ORCHESTRATION_BUDGET_STEP, OrchestrationRun as Run, OrchestrationSpend as Spend,
@@ -13,12 +14,12 @@ use crate::view::text::text_width_px;
 use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, edges, fg_text, muted, over, red, yellow};
 use crate::view::widgets::{fixed_label, paragraph, spacer};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL};
 
 /// Paths named on one line.
 const NAMED: usize = 5;
-const LINE_H: f32 = LINE_H_SMALL;
-const BUTTON_ROW_H: f32 = 28.0;
+const LINE_H: f32 = LINE_H_BODY;
+const BUTTON_ROW_H: f32 = CONTROL;
 
 fn listed(paths: &[String]) -> String {
     let mut text = paths

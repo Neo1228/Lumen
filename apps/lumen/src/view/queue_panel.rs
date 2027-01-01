@@ -18,16 +18,17 @@ use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, LINE_H_TITLE};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of one queue row: a 13px text on a 20px line, 4px above and below, plus the 8px row
 /// padding.
-const ROW_H: f32 = 36.0;
+const ROW_H: f32 = CONTROL_LARGE;
 /// Header line height.
-const HEADER_H: f32 = 32.0;
+const HEADER_H: f32 = CONTROL_LARGE;
 /// Full row cap: up to six rows before "+N more".
 const MAX_ROWS: usize = 6;
 /// Height of the "+N more" button row.
-const MORE_H: f32 = 28.0;
+const MORE_H: f32 = CONTROL;
 /// Gap under the tray.
 const GAP_BELOW: f32 = SPACE_XS;
 /// The transcript keeps this much while the pane allows it: the trays give up rows for it.
@@ -620,7 +621,7 @@ fn row_actions(state: &State, index: usize, total: usize, (tools_w, tool_alpha):
         )
     };
     let mut actions = row()
-        .size(Size::Fixed(tools_w), Size::Fixed(24.0))
+        .size(Size::Fixed(tools_w), Size::Fixed(CONTROL_COMPACT))
         .gap(0.0)
         .align(Align::Center)
         .child(

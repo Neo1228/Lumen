@@ -15,6 +15,8 @@ use lumen_framework::FontWeight;
 use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
 use crate::view::theme::{FS_DISPLAY, FS_EMPHASIS};
+use crate::view::theme::{CONTROL_INNER, CONTROL_LARGE, LINE_H_SMALL};
+use crate::view::theme::LINE_H_BODY;
 
 /// `min(26rem, calc(100vw - 2rem))`.
 const TOAST_W: f32 = 416.0;
@@ -26,11 +28,11 @@ const PAD_TOP: f32 = SPACE_XL;
 const PAD_LEFT: f32 = SPACE_LG;
 const PAD_RIGHT: f32 = SPACE_XL;
 const ROW_GAP: f32 = SPACE_LG;
-const TITLE_H: f32 = 18.0;
+const TITLE_H: f32 = LINE_H_BODY;
 const DESC_H: f32 = 19.0;
 const CONTENT_GAP: f32 = SPACE_SM;
 const ACTIONS_GAP: f32 = SPACE_LG;
-const ACTION_H: f32 = 32.0;
+const ACTION_H: f32 = CONTROL_LARGE;
 const ACTION_RADIUS: f32 = RADIUS_MD;
 const ACTION_FONT: f32 = FS_EMPHASIS;
 const CLOSE_SIZE: f32 = FS_DISPLAY;
@@ -265,7 +267,7 @@ fn toast_card(
         }
         text_col = text_col.child(body_col);
     }
-    let icon_box = row().size(Size::Fixed(16.0), Size::Fixed(16.0)).child(
+    let icon_box = row().size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL)).child(
         if toast.kind == ToastKind::Test {
             // The icon turns while the test is under way.
             crate::view::widgets::loading_spinner(ICON_LG, fg_text())
@@ -462,6 +464,6 @@ fn disabled_button(key: &str, label: &str) -> El {
         .child(
             El::text(label.to_owned(), ACTION_FONT, muted())
                 .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(CONTROL_INNER)),
         )
 }

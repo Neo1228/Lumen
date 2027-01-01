@@ -21,6 +21,7 @@ use lumen_i18n::Arg;
 
 mod data;
 use data::{clear_rows, data_rows};
+use crate::view::theme::{CONTROL_LARGE, ROW_DETAIL_H};
 
 /// The quiet "Open ›" at the end of a permission row: nine rows share one look, so none of them
 /// competes with the row's own title, and its name says which permission it opens.
@@ -37,7 +38,7 @@ fn permission_link(
     let spec = ButtonSpec::new(&key, &label)
         .variant(ButtonVariant::Ghost)
         .size(ButtonSize::Md32)
-        .height(32.0)
+        .height(CONTROL_LARGE)
         .width(width)
         .font(FS_BODY)
         .radius(RADIUS_MD);
@@ -685,7 +686,7 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
         };
         rows.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(44.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .padding(Edges::xy(SPACE_2XL, 0.0))

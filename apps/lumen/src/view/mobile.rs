@@ -285,7 +285,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
             &tr("settings_a.mobile_page.paired"),
             FS_SMALL,
             muted(),
-            18.0,
+            LINE_H_BODY,
         ));
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

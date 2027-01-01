@@ -2,7 +2,7 @@
 //! page thumbnails and an information bar. A document that cannot be opened shows why, with a
 //! button for the default application.
 use crate::view::theme::ALPHA_ROW_HOVER;
-use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, SPACE_MD, SPACE_LG, SPACE_XS};
 
 use super::viewer::{
     FAILURE_H, IMAGE_BAR_H, IMAGE_TOOL_H, document_error_text, document_image, failure_line,
@@ -370,7 +370,7 @@ fn thumb_strip(state: &State, page: usize, pages: usize, height: f32) -> El {
                     .child(tile_box)
                     .child(
                         row()
-                            .size(Size::Fixed(THUMB_W), Size::Fixed(16.0))
+                            .size(Size::Fixed(THUMB_W), Size::Fixed(LINE_H_SMALL))
                             .center()
                             .child(
                                 El::text(
@@ -427,7 +427,7 @@ fn pdf_fallback_card(
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
         .padding(Edges::xy(SPACE_LG, SPACE_LG))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .child(
             El::text(
                 fit_text(&title, FS_SMALL, card_w - 28.0, false),

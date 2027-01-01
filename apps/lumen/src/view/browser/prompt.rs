@@ -3,6 +3,8 @@
 use super::*;
 use crate::theme_tokens::SPACE_LG;
 use crate::view::theme::SPACE_MD;
+use crate::view::theme::{CONTROL};
+use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn action_button_width(label: &str) -> f32 {
     (text_width_px(label, FS_SMALL, true) + 28.0).max(72.0)
@@ -17,7 +19,7 @@ pub(super) fn action_button(
 ) -> El {
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let mut spec = ButtonSpec::new(key, label)
-        .height(28.0)
+        .height(CONTROL)
         .width(action_button_width(label))
         .font(FS_SMALL)
         .radius(RADIUS_SM);
@@ -50,7 +52,7 @@ pub(super) fn browser_prompt_layer(
             .border(over(t().border, field_fill), 1.0)
             .radius(RADIUS_SM)
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
-            .size(Size::Fixed(inner_w), Size::Fixed(28.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL))
     };
     let (title, body) = prompt_text(prompt, ui.file_chooser);
     // Absolute cards do not size to their content: add the child heights up front. When the page
@@ -63,7 +65,7 @@ pub(super) fn browser_prompt_layer(
         .max(1);
     let measure = |gap: f32, pad: f32, body_max: usize, realm: bool| {
         let mut heights = vec![
-            18.0 * title_lines as f32,
+            LINE_H_BODY * title_lines as f32,
             17.0 * body_lines.min(body_max).max(1) as f32,
             28.0, // buttons
         ];
@@ -112,7 +114,7 @@ pub(super) fn browser_prompt_layer(
                 .medium()
                 .wrap()
                 .max_lines(2)
-                .size(Size::Fixed(inner_w), Size::Fixed(18.0 * title_lines as f32)),
+                .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_BODY * title_lines as f32)),
         )
         .child(
             El::text(body, FS_SMALL, fg_body())
@@ -275,7 +277,7 @@ fn prompt_buttons(state: &State, prompt: &PagePrompt, inner_w: f32) -> El {
     let mut buttons = row()
         .gap(SPACE_MD)
         .justify(Justify::End)
-        .size(Size::Fixed(inner_w), Size::Fixed(28.0));
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL));
     if let Some(cancel) = cancel {
         buttons = buttons.child(action_button(
             state,

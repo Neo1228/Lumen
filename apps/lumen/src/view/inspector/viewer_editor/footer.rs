@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{FS_SMALL, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 /// The line under the editor text.
 pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Option<El> {
@@ -15,7 +16,7 @@ pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Op
         let chip_w = text_width_px(mode, FS_SMALL, true) + 12.0;
         left = left.child(
             row()
-                .size(Size::Fixed(chip_w), Size::Fixed(16.0))
+                .size(Size::Fixed(chip_w), Size::Fixed(LINE_H_SMALL))
                 .radius(RADIUS_XS)
                 .fill(fg_u8(ALPHA_TRACK))
                 .center()
@@ -106,7 +107,7 @@ pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Op
     .build(
         row()
             .label(tr("inspector.editor.toggle_problems"))
-            .size(Size::Fixed(problems_w), Size::Fixed(24.0))
+            .size(Size::Fixed(problems_w), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_XS)
             .align(Align::Center)
             .padding(Edges::xy(SPACE_XS, 0.0))
@@ -209,7 +210,7 @@ pub(super) fn status_segment(
                 "inspector.editor.change_segment",
                 &[("label", Arg::Str(label))],
             ))
-            .size(Size::Fixed(width), Size::Fixed(24.0))
+            .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
             .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
             .radius(RADIUS_XS)
             .center()
@@ -235,7 +236,7 @@ pub(in crate::view::inspector) fn editor_status_picker_bar(state: &State, width:
         .key("editor.status.picker")
         .role("listbox")
         .label(title.clone())
-        .size(Size::Grow(1.0), Size::Fixed(28.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
         .fill(fg_u8(ALPHA_SOFT))
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_SM)
@@ -272,7 +273,7 @@ pub(in crate::view::inspector) fn editor_status_picker_bar(state: &State, width:
             })
             .build(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(24.0))
+                    .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                     .border(
                         if *active {
                             accent()
@@ -296,7 +297,7 @@ pub(in crate::view::inspector) fn editor_status_picker_bar(state: &State, width:
         crate::view::widgets::press::Pressable::new("editor.status.close", tr("picker.close"))
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_XS)
                     .center()
                     .child(

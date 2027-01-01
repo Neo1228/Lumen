@@ -20,11 +20,12 @@ use crate::view::widgets::text_area::text_area;
 use crate::view::widgets::{is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER};
 
 /// Height of a button row.
-const BUTTON_H: f32 = 28.0;
+const BUTTON_H: f32 = CONTROL;
 /// Height of one row of reaction chips.
-const CHIP_ROW_H: f32 = 24.0;
+const CHIP_ROW_H: f32 = CONTROL_COMPACT;
 
 /// The pencil that opens the editor of `scope` (`size` px square), or nothing when the page
 /// cannot be edited (a tracker issue, an unsupported host).
@@ -231,7 +232,7 @@ pub(super) fn list_editor(
         .role("group")
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(height))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .child(field)
         .child(buttons);
     Some((el, height))
@@ -286,7 +287,7 @@ pub(super) fn reaction_bar(
             ))
         };
         chip = chip
-            .size(Size::Fixed(w), Size::Fixed(20.0))
+            .size(Size::Fixed(w), Size::Fixed(CONTROL_INNER))
             .fill(over(t().wash, canvas()))
             .radius(RADIUS_MD)
             .center()
@@ -308,7 +309,7 @@ pub(super) fn reaction_bar(
                 .build(
                     row()
                         .checked(picker_open)
-                        .size(Size::Fixed(28.0), Size::Fixed(20.0))
+                        .size(Size::Fixed(28.0), Size::Fixed(CONTROL_INNER))
                         .radius(RADIUS_MD)
                         .center()
                         .child(
@@ -357,7 +358,7 @@ pub(super) fn reaction_bar(
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(w), Size::Fixed(20.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL_INNER))
                         .border(divider(), 1.0)
                         .radius(RADIUS_MD)
                         .center()

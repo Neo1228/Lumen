@@ -1,10 +1,11 @@
 //! Confirm and rename dialogs.
 
 use super::*;
-use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG};
 use crate::view::dialog_scroll::scroll_body;
 use crate::view::theme::ICON_XL;
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL_LARGE, SPACE_XS};
 
 // ---- confirmation ------------------------------------------------------------------
 
@@ -143,7 +144,7 @@ const CONSENT_CHROME_H: f32 = 240.0;
 pub(super) const CONFIRM_FILE_ROWS: usize = 8;
 
 pub(super) fn confirm_file_list(files: &[String], width: f32) -> (El, f32) {
-    let line_h = 18.0;
+    let line_h = LINE_H_BODY;
     let mut lines: Vec<String> = files
         .iter()
         .take(CONFIRM_FILE_ROWS)
@@ -205,7 +206,7 @@ pub(super) fn confirm_overlay(
         .child(
             col()
                 .size(Size::Fixed(inner_w), Size::Fixed(header_h))
-                .gap(SPACE_2XS)
+                .gap(SPACE_XS)
                 .child(
                     El::text(title_fit, FS_TITLE, fg_text())
                         .semibold()
@@ -252,7 +253,7 @@ pub(super) fn confirm_overlay(
                 .role("textbox")
                 .label(tr("overlay.confirm.rename_label"))
                 .focusable(true)
-                .size(Size::Fixed(inner_w), Size::Fixed(36.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
                 .radius(RADIUS_MD)
                 .fill(t().surface)
                 .border(border, 1.0)
@@ -268,7 +269,7 @@ pub(super) fn confirm_overlay(
     }
     if let Some(error) = &confirm.error {
         // A path and the system's reason are read whole.
-        let (el, h) = wrapped_lines(error, FS_BODY, red(), inner_w, 18.0);
+        let (el, h) = wrapped_lines(error, FS_BODY, red(), inner_w, LINE_H_BODY);
         content = content.child(el);
         used_h += 12.0 + h;
     }

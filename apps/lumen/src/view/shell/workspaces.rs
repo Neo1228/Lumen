@@ -36,17 +36,19 @@ use filter::filter_row;
 pub(in crate::view) use headers::workspaces_scanning;
 use headers::{empty_row, group_header, note_row, section_header};
 use crate::view::theme::{SPACE_SM};
+use crate::view::theme::{CONTROL, CONTROL_INNER};
+use crate::view::theme::LINE_H_SMALL;
 
 /// Height of the title row of a card and the hit height of a group header.
-const TITLE_ROW_H: f32 = 20.0;
+const TITLE_ROW_H: f32 = CONTROL_INNER;
 /// The Run / Stop button of a card whose repository has a run script.
 const RUN_BUTTON_W: f32 = 20.0;
 /// Height of a group header row inside its slot.
-const GROUP_ROW_H: f32 = 28.0;
+const GROUP_ROW_H: f32 = CONTROL;
 /// Width the elapsed time is right-aligned in: 2.5em at 10px.
 const TIME_W: f32 = 25.0;
 /// Height of the time label's box (the 10px text has no extra leading).
-const TIME_H: f32 = 14.0;
+const TIME_H: f32 = LINE_H_SMALL;
 /// Space between the cluster at the right of a row and the card's inner edge.
 const CLUSTER_PAD: f32 = SPACE_SM;
 

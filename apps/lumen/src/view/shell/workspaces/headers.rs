@@ -5,6 +5,8 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::text::monogram;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{FS_CAPTION, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::ICON_MD;
 
 pub(super) fn empty_text(section: &WorkspaceSection) -> String {
     if section.view.scanning {
@@ -93,7 +95,7 @@ pub(super) fn sidebar_text_button(
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Ghost)
-        .height(24.0)
+        .height(CONTROL_COMPACT)
         .width((text_width_px(label, FS_CAPTION, false) + 1.0).ceil() + 12.0)
         .font(FS_CAPTION)
         .radius(RADIUS_SM);
@@ -205,7 +207,7 @@ pub(super) fn section_header(
             },
             "workspaces.group",
             group_label,
-            14.0,
+            ICON_MD,
             grouped,
             |s| s.toggle_workspace_group_by(),
         ));
@@ -216,7 +218,7 @@ pub(super) fn section_header(
             nav_icons::ARROW_UP_DOWN,
             "workspaces.sort",
             sort_label.to_owned(),
-            14.0,
+            ICON_MD,
             false,
             |s| s.cycle_workspace_sort(),
         ));
@@ -227,7 +229,7 @@ pub(super) fn section_header(
             nav_icons::BOARD,
             "workspaces.board",
             tr("shell.workspaces.board"),
-            14.0,
+            ICON_MD,
             false,
             |s| s.open_board(),
         ));
@@ -238,7 +240,7 @@ pub(super) fn section_header(
             nav_icons::BRUSH_CLEANING,
             "workspaces.cleanup",
             tr("shell.workspaces.cleanup"),
-            14.0,
+            ICON_MD,
             false,
             |s| s.open_cleanup(),
         ));
@@ -249,7 +251,7 @@ pub(super) fn section_header(
             icons::svg(AppIcon::Plus),
             "workspaces.new",
             tr("shell.workspaces.add_menu"),
-            14.0,
+            ICON_MD,
             false,
             State::open_projects_add_menu,
         ));
@@ -297,7 +299,7 @@ pub(super) fn group_header(
     let letters_w = crate::view::text::text_width_px_weight(&letters, FS_CAPTION, FontWeight::SemiBold);
     let badge = row()
         .key(format!("workspaces.repo.badge.{index}"))
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_XS)
         .fill(monogram_fill())
         .center()

@@ -1,11 +1,12 @@
 //! Metrics of the Settings page: the row height, the row label line boxes, the
 //! group card and its heading.
 use crate::view::theme::{FS_EMPHASIS, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_LG, SPACE_2XL, SPACE_LG};
+use crate::view::theme::{CONTROL_INNER, ROW_DETAIL_H};
 
 /// Row height: `9px` above and below the label block.
-pub(in crate::view) const ROW_H_PX: f32 = 59.0;
+pub(in crate::view) const ROW_H_PX: f32 = 60.0;
 /// Height of the two-line label column inside a row (20px title, 4px gap, 16px description).
-pub(in crate::view) const LABEL_H_PX: f32 = 41.0;
+pub(in crate::view) const LABEL_H_PX: f32 = ROW_DETAIL_H;
 /// Row title: 14px medium on a 20px line.
 pub(in crate::view) const TITLE_FS_PX: f32 = FS_EMPHASIS;
 pub(in crate::view) const TITLE_LINE_H_PX: f32 = LINE_H_BODY;
@@ -21,7 +22,7 @@ pub(in crate::view) const CARD_RADIUS_PX: f32 = RADIUS_LG;
 pub(in crate::view) const CARD_PAD_X_PX: f32 = SPACE_2XL;
 /// Group heading: 15px on a 21px line.
 pub(in crate::view) const GROUP_HEADING_FS_PX: f32 = FS_EMPHASIS;
-pub(in crate::view) const GROUP_HEADING_H_PX: f32 = 21.0;
+pub(in crate::view) const GROUP_HEADING_H_PX: f32 = CONTROL_INNER;
 /// Gap after a group heading, and between groups.
 pub(in crate::view) const GROUP_GAP_PX: f32 = SPACE_LG;
 pub(in crate::view) const GROUP_SPACING_PX: f32 = 40.0;

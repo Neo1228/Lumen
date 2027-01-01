@@ -49,6 +49,7 @@ use errors::{
 pub(in crate::view) use tool_run::worked_fold;
 use tool_run::{ToolRunHeader, tool_run_header};
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL, CONTROL_INNER};
 
 #[expect(
     clippy::too_many_arguments,
@@ -92,7 +93,7 @@ pub(in crate::view) fn assistant_items(
     if !intro.is_empty() {
         let mark = select::mark();
         let built =
-            build_markdown_items_in(state, intro, chat_w, 13.0, fg_body(), chat, items.rest());
+            build_markdown_items_in(state, intro, chat_w, FS_BODY, fg_body(), chat, items.rest());
         select::shift(mark, items.len(), 0);
         items.append(built);
     }
@@ -115,7 +116,7 @@ pub(in crate::view) fn assistant_items(
     if msg.text.trim().is_empty() && streaming {
         items.push(30.0, |_| {
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
@@ -136,7 +137,7 @@ pub(in crate::view) fn assistant_items(
             state,
             blocks,
             chat_w,
-            13.0,
+            FS_BODY,
             text_color,
             InChat {
                 first_code: intro
@@ -254,7 +255,7 @@ fn process_summary(
             for line in wrapped_plain(msg.thought.trim(), FS_BODY, chat_w - 22.0).iter() {
                 items.push(20.0, |_| {
                     row()
-                        .size(Size::Grow(1.0), Size::Fixed(20.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                         .padding(edges(SPACE_3XL, 0.0, 0.0, 0.0))
                         .child(fixed_label(line, FS_BODY, dim(), LINE_H_BODY))
                 });

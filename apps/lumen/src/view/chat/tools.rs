@@ -10,6 +10,7 @@ use crate::view::theme::{FS_BODY, FS_SMALL, dim, fg_body, fg_text, red, wash};
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Phase of a tool call, from the free-form status word the provider reports.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -323,7 +324,7 @@ pub(in crate::view) fn activity_row_from_note(
         .role("button")
         .checked(expanded)
         .focusable(true)
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_SM)
         .align(Align::Center)
         .label(lumen_core::visible::reveal(&tool.name).into_owned())
@@ -395,7 +396,7 @@ pub(in crate::view) fn activity_row_from_note(
                     row()
                         .role("link")
                         .label(lumen_core::visible::reveal(path_detail).into_owned())
-                        .size(Size::Fixed(target_w.min(room)), Size::Fixed(24.0))
+                        .size(Size::Fixed(target_w.min(room)), Size::Fixed(CONTROL_COMPACT))
                         .align(Align::Center)
                         .child(fixed_label(
                             &target,

@@ -5,6 +5,8 @@ use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{SPACE_XL, SPACE_SM, SPACE_XS};
 use crate::view::widgets::paragraph;
 use crate::view::theme::{FS_CAPTION, FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL, SPACE_LG, SPACE_MD};
+use crate::view::theme::{ROW_DETAIL_H};
+use crate::view::theme::RADIUS_SM;
 
 /// Row geometry of the narrow layout (title, chip line, chords).
 pub(super) const ROW_PAD_TOP: f32 = SPACE_LG;
@@ -191,13 +193,13 @@ pub(super) fn list_column(
         let border = control_border();
         let dashed = wash(border, (f32::from(border.a) * 0.7).round() as u8);
         let box_el = col()
-            .size(Size::Fixed(width), Size::Fixed(40.0))
+            .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
             .center()
             .radius(RADIUS_SM)
             .padding(edges4(8.0, 8.0, 8.0, 8.0))
             .child(fixed_label(&text, FS_SMALL, muted(), LINE_H_SMALL))
             .child(crate::view::widgets::dashed_outline(
-                width, 40.0, 6.0, 1.0, dashed,
+                width, 40.0, RADIUS_SM, 1.0, dashed,
             ));
         column = column.child(box_el);
         height = 40.0;

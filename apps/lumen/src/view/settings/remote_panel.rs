@@ -11,23 +11,24 @@ use crate::view::shell::dialog_kit::{
     BUTTON_H, FIELD_BLOCK_H, PAD, button, field, footer, frame, surface,
 };
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_EMPHASIS, FS_SMALL, FS_CAPTION, SPACE_2XS, fg_text, muted, red};
+use crate::view::theme::{FS_EMPHASIS, FS_SMALL, FS_CAPTION, fg_text, muted, red};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, segment_group, segment_group_height, spacer,
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_MD};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, SPACE_XS};
 
 const PANEL_W: f32 = 640.0;
 const PANEL_H: f32 = 560.0;
 /// A result or file row: a name and a detail line.
-const ROW_H: f32 = 38.0;
+const ROW_H: f32 = CONTROL_LARGE;
 /// A single line of text in the body.
-const LINE_H: f32 = LINE_H_SMALL;
+const LINE_H: f32 = LINE_H_BODY;
 const GAP: f32 = SPACE_MD;
 /// A changed-file row and its group heading.
-const CHANGE_H: f32 = 28.0;
+const CHANGE_H: f32 = CONTROL;
 
 /// What pressing a row does, and the name it is read as.
 type Press = (String, Box<dyn Fn(&mut State)>);
@@ -533,7 +534,7 @@ fn change_row(
     let name = fit_text(name, FS_SMALL, text_w, false);
     let folder_w = text_w - text_width_px(&name, FS_SMALL, false) - GAP;
     let mut text = row()
-        .size(Size::Fixed(text_w), Size::Fixed(24.0))
+        .size(Size::Fixed(text_w), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(GAP)
         .child(fixed_label(&name, FS_SMALL, fg_text(), LINE_H));
@@ -564,7 +565,7 @@ fn change_row(
         .gap(GAP)
         .child(
             row()
-                .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
                 .center()
                 .child(fixed_label_medium(
                     &kind.letter().to_string(),
@@ -821,7 +822,7 @@ fn wrapped(text: &str, color: Color, width: f32) -> El {
     let count = crate::view::text::wrap_to_width(text, FS_SMALL, width, false)
         .len()
         .clamp(1, 8);
-    let line_h = (FS_SMALL * 1.35).ceil();
+    let line_h = LINE_H_SMALL;
     El::text(text.to_owned(), FS_SMALL, color)
         .wrap()
         .max_lines(count as u16)
@@ -885,7 +886,7 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
     let gap = GAP + 2.0;
     let used: f32 = blocks.iter().map(|(_, h)| h + gap).sum::<f32>() + BUTTON_H;
     let view_h = (panel_h - used - 2.0 * PAD - 2.0).max(40.0);
-    let body = col().gap(SPACE_2XS).children(rows);
+    let body = col().gap(SPACE_XS).children(rows);
     let (body, _, _) = scroll_body(state, "remote.panel.body", body, inner, view_h);
 
     let mut dialog = surface("remote.panel").gap(gap);

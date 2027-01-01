@@ -8,6 +8,7 @@ use crate::view::theme::ICON_MD;
 use crate::view::theme::{FS_CAPTION, RADIUS_MD, disabled, wash};
 use crate::view::widgets::is_hovered;
 use crate::view::theme::{SPACE_MD, SPACE_XL};
+use crate::view::theme::LINE_H_SMALL;
 
 const CHEVRON: f32 = ICON_MD;
 const PAD_X: f32 = SPACE_MD;
@@ -212,7 +213,7 @@ impl<'a> MenuItem<'a> {
         }
         el = el.child(El::text(shown, self.font, ink).size(
             Size::Fixed(shown_w),
-            Size::Fixed((self.font * 1.35).round()),
+            Size::Fixed(lumen_framework::scale::line_height(self.font)),
         ));
         // The detail gives way before it can push the shortcut or chevron off the panel.
         let room = self.panel_width - reserved - shown_w - GAP;
@@ -221,7 +222,7 @@ impl<'a> MenuItem<'a> {
             let detail_w = text_width_px(&detail, FS_CAPTION, false) + 1.0;
             el = el.child(
                 El::text(detail, FS_CAPTION, secondary)
-                    .size(Size::Fixed(detail_w), Size::Fixed((FS_CAPTION * 1.35).round())),
+                    .size(Size::Fixed(detail_w), Size::Fixed(LINE_H_SMALL)),
             );
         }
         if shortcut_w > 0.0 || self.submenu.is_some() || self.checked {
@@ -230,7 +231,7 @@ impl<'a> MenuItem<'a> {
         if shortcut_w > 0.0 {
             el = el.child(El::text(self.shortcut, self.font, secondary).size(
                 Size::Fixed(shortcut_w),
-                Size::Fixed((self.font * 1.35).round()),
+                Size::Fixed(lumen_framework::scale::line_height(self.font)),
             ));
         }
         if self.checked {

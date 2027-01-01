@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 /// The row's More menu: open in browser, copy the link.
 pub(super) fn row_menu(
@@ -51,11 +52,11 @@ pub(super) fn row_menu(
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                        .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL))
                         .radius(RADIUS_MD)
                         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)
-                        .child(text_line(label, FS_SMALL, fg_text(), 16.0)),
+                        .child(text_line(label, FS_SMALL, fg_text(), LINE_H_SMALL)),
                     move |s: &mut State| press(s, index),
                 ),
         );
@@ -94,7 +95,7 @@ pub(super) fn start_buttons(state: &State, index: usize, task: &ForgeTask, key_p
     let border = over(t().border_raised, t().surface);
     let start_w = (label_w + 12.0 + 12.0 + 4.0).max(72.0);
     let group = row()
-        .size(Size::Fixed(start_w + 24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(start_w + 24.0), Size::Fixed(CONTROL_COMPACT))
         .gap(0.0)
         .align(Align::Center)
         .child(
@@ -115,7 +116,7 @@ pub(super) fn start_buttons(state: &State, index: usize, task: &ForgeTask, key_p
             })
             .build(
                 row()
-                    .size(Size::Fixed(start_w), Size::Fixed(24.0))
+                    .size(Size::Fixed(start_w), Size::Fixed(CONTROL_COMPACT))
                     .border(border, 1.0)
                     .radius_left(RADIUS_MD)
                     .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
@@ -139,7 +140,7 @@ pub(super) fn start_buttons(state: &State, index: usize, task: &ForgeTask, key_p
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                         .border(border, 1.0)
                         .radius_right(RADIUS_MD)
                         .center()
@@ -152,7 +153,7 @@ pub(super) fn start_buttons(state: &State, index: usize, task: &ForgeTask, key_p
                 ),
         );
     row()
-        .size(Size::Fixed(ACTIONS_W), Size::Fixed(24.0))
+        .size(Size::Fixed(ACTIONS_W), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .child(spacer())
         .child(group)

@@ -20,6 +20,8 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL, RADIUS_LG};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body_h: f32) -> El {
     let Some(id) = state.panels().worker_sheet else {
@@ -127,16 +129,16 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
         .gap(0.0)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(
                     row()
-                        .size(Size::Fixed(10.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(10.0), Size::Fixed(CONTROL_COMPACT))
                         .center()
                         .child(dot(status_color)),
                 )
-                .child(fixed_label_semibold(&title, FS_BODY, t().text, 20.0))
+                .child(fixed_label_semibold(&title, FS_BODY, t().text, LINE_H_BODY))
                 .child(spacer())
                 .then_if(active, |row_el| {
                     row_el.child(
@@ -177,7 +179,7 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
         )
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
                 .child(fixed_label(&meta, FS_SMALL, dim(), LINE_H_SMALL)),
         )
@@ -267,7 +269,7 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     let mut row_el =
         crate::view::widgets::press::Pressable::new(key, format!("{} {}", role, run.title)).build(
             row()
-                .size(Size::Fixed(chat_w), Size::Fixed(34.0))
+                .size(Size::Fixed(chat_w), Size::Fixed(CONTROL_LARGE))
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(SPACE_SM, SPACE_XS))
                 .gap(SPACE_MD)

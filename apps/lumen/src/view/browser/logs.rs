@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
     let ui = state.browser();
@@ -10,7 +11,7 @@ pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
     let tab_w = ((width - 18.0 - 48.0 - 24.0 - 4.0 * 4.0 - 4.0) / 2.0).clamp(56.0, 150.0);
     let header = row()
         .key("browser.logs.header")
-        .size(Size::Fixed(width), Size::Fixed(30.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .fill(t().surface_side)
         .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_XS)
@@ -88,7 +89,7 @@ pub(super) fn log_tab_button(
     let shown = fit_text(label, FS_SMALL, (width - 16.0).max(24.0), active);
     crate::view::widgets::press::Pressable::new(key, label)
         .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .fill(if active {
             fg_u8(ALPHA_HOVER)
         } else if hovered {
@@ -196,7 +197,7 @@ pub(super) fn browser_footer(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
     let mut presets = row()
         .key("browser.devices")
-        .size(Size::Grow(1.0), Size::Fixed(28.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
         .gap(SPACE_XS)
         .align(Align::Center);
     let desktop = tr("browser.desktop");
@@ -249,7 +250,7 @@ pub(super) fn browser_footer(state: &State, panel_w: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(width), Size::Fixed(24.0))
+                    .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                     .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
                     .radius(RADIUS_SM)
                     .center()
@@ -269,7 +270,7 @@ pub(super) fn browser_footer(state: &State, panel_w: f32) -> El {
     }
     col()
         .key("browser.footer")
-        .size(Size::Grow(1.0), Size::Fixed(36.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
         .fill(canvas())
         .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_XS))
         .gap(SPACE_XS)

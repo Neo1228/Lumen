@@ -25,6 +25,8 @@ use crate::view::theme::{FS_SMALL, cyan, fg_text, green, muted, red, yellow};
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::fixed_label_semibold;
+use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::LINE_H_BODY;
 
 fn state_color(state: TaskState) -> Color {
     match state {
@@ -58,9 +60,9 @@ fn pill(text: &str, color: Color, width: f32) -> El {
 
 fn section_title(text: &str, width: f32) -> El {
     row()
-        .size(Size::Fixed(width), Size::Fixed(26.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
-        .child(fixed_label_semibold(text, FS_SMALL, fg_text(), 20.0))
+        .child(fixed_label_semibold(text, FS_SMALL, fg_text(), LINE_H_BODY))
 }
 
 /// The width a button label asks for, never under `min` and never past `max`.

@@ -8,8 +8,9 @@ use crate::view::theme::RADIUS_MD;
 use crate::view::theme::{FS_BODY, SPACE_XL, SPACE_MD, fg_text, red};
 use crate::view::widgets::fixed_label;
 use crate::view::theme::{LINE_H_BODY, SPACE_2XL};
+use crate::view::theme::{CONTROL_LARGE};
 
-const PILL_H: f32 = 32.0;
+const PILL_H: f32 = CONTROL_LARGE;
 const BOTTOM_GAP: f32 = SPACE_2XL;
 
 /// The pill for the current status message, `None` while the line is idle.

@@ -1,6 +1,7 @@
 //! Forge pages: the Tasks list (GitHub/GitLab/Linear/Jira issues and pull requests) and the
 //! pull/merge request page (description, comments, checks, merge with confirmation).
 
+use crate::view::theme::LINE_H_BODY;
 use crate::icons::{self, AppIcon};
 use crate::state::PrTab;
 use crate::state::{AutoMerge, MergeButton, MergeTone, PrEditScope, PrLifecycle, ReviewKind};
@@ -34,19 +35,20 @@ use conversation::conversation_left;
 pub(super) use conversation::short_stamp;
 use details::pr_detail_sections;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL};
 pub(super) use pr_page::{header_button, pr_page};
 
-pub(super) const LINE_H: f32 = LINE_H_SMALL;
+pub(super) const LINE_H: f32 = LINE_H_BODY;
 
 pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
     row()
         .key(key.to_owned())
         .heading(2)
         .label(title.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(title, FS_SMALL, fg_text(), 18.0))
+        .child(fixed_label_semibold(title, FS_SMALL, fg_text(), LINE_H_SMALL))
 }
 
 pub(super) use crate::view::widgets::feedback::error_box;

@@ -19,6 +19,7 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 /// `N lines · size · flags` summary of the open file, as shown under its path.
 pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
     if let Some(note) = media_note(state) {
@@ -105,9 +106,9 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
 }
 
 /// Height of the header above a buffer in the centre pane (31px row and its hairline).
-pub(in crate::view) const CENTRE_HEADER_H: f32 = 32.0;
+pub(in crate::view) const CENTRE_HEADER_H: f32 = CONTROL_LARGE;
 /// Height of the facts footer under a buffer shown for reading.
-pub(in crate::view) const CENTRE_FOOTER_H: f32 = 28.0;
+pub(in crate::view) const CENTRE_FOOTER_H: f32 = CONTROL;
 
 /// File facts (lines, size, encoding), the read-only chip and Copy under a buffer in the
 /// centre pane; editing swaps it for the editor footer.
@@ -193,7 +194,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
     // A copy of a remote file is named by its host, not by where the copy lies.
     let remote = state.remote_file_label(raw_path);
     let shown_path = remote.as_deref().unwrap_or(raw_path);
-    let (path_prefix, path_name) = header_path_parts(shown_path, path_budget, 12.5);
+    let (path_prefix, path_name) = header_path_parts(shown_path, path_budget, FS_SMALL);
     let meta_label = if state.inspector().edit_mode {
         tr_args(
             "inspector.viewer.editing",
@@ -251,7 +252,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
         .clip()
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .fill(sidebar_surface())
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
@@ -259,7 +260,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
         )
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
                 .align(Align::Center)
                 .child(meta_row),
@@ -341,7 +342,7 @@ fn viewer_title_row(
 ) -> El {
     let move_close = controls_inset > 0.0;
     let mut row1 = row()
-        .size(Size::Grow(1.0), Size::Fixed(30.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
         .padding(edges(0.0, 0.0, controls_inset, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
@@ -360,7 +361,7 @@ fn viewer_title_row(
         });
     // The path in 12px monospace, muted, normal weight.
     let mut path = row()
-        .size(Size::Auto, Size::Fixed(18.0))
+        .size(Size::Auto, Size::Fixed(LINE_H_SMALL))
         .gap(0.0)
         .align(Align::Center);
     if !path_prefix.is_empty() {
@@ -416,7 +417,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
     };
     let mut cluster = row()
         .key("viewer.modes")
-        .size(Size::Fixed(cluster_w), Size::Fixed(24.0))
+        .size(Size::Fixed(cluster_w), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_SM)
         .align(Align::Center);
     if state.inspector().edit_mode {
@@ -565,7 +566,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                         tr("inspector.viewer.show_as_table")
                     })
                     .checked(table_on)
-                    .size(Size::Fixed(26.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(26.0), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(El::icon(
@@ -679,7 +680,7 @@ fn viewer_meta_row(
 ) -> El {
     let compact = modes.is_some();
     let mut row2 = row()
-        .size(Size::Grow(1.0), Size::Fixed(30.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
         .gap(SPACE_SM)
         .align(Align::Center);
     if let Some(modes) = modes {

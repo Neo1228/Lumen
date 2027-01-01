@@ -14,6 +14,7 @@ use crate::view::theme::{Elevation, FS_SMALL, ICON_MD, RADIUS_MD};
 use crate::view::theme::{control_border, dim, fg_text, muted, wash};
 use unicode_segmentation::UnicodeSegmentation;
 use crate::view::theme::{FS_EMPHASIS, SPACE_LG};
+use crate::view::theme::{CONTROL_LARGE};
 
 /// Fill of a settings control: a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
@@ -26,7 +27,7 @@ pub(in crate::view) fn control_fill() -> Color {
 }
 
 /// Height of a field in a settings row.
-pub(in crate::view) const FIELD_H: f32 = 36.0;
+pub(in crate::view) const FIELD_H: f32 = CONTROL_LARGE;
 /// Text size of a field.
 pub(in crate::view) const FIELD_FS: f32 = FS_EMPHASIS;
 /// Horizontal padding of a field, inside its 1px border.
@@ -192,7 +193,7 @@ fn input(
     };
     let el = el.child(body);
     if focused {
-        crate::view::widgets::input_frame(el, width, height, 8.0)
+        crate::view::widgets::input_frame(el, width, height, RADIUS_MD)
     } else {
         el
     }
@@ -267,7 +268,7 @@ pub(in crate::view) fn muted_line(text: String, budget: f32) -> El {
 }
 
 /// Height of a button in a settings row.
-pub(in crate::view) const BUTTON_H: f32 = 32.0;
+pub(in crate::view) const BUTTON_H: f32 = CONTROL_LARGE;
 
 /// An outline button of a settings row: the input border on the field fill, 12px sides, a 13px
 /// medium label; hover swaps the fill to the accent and the border to the ring colour.

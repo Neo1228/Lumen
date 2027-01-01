@@ -7,6 +7,7 @@ use crate::view::theme::ICON_SM;
 use crate::view::theme::{TOPBAR_H, fg_text, muted};
 use crate::view::widgets::is_hovered;
 use crate::view::theme::{SPACE_MD};
+use crate::view::theme::ICON_MD;
 
 /// Window command button geometry shared by the three custom window controls.
 const BUTTON_W: f32 = 46.0;
@@ -50,7 +51,7 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
             "window.minimize",
             &tr("shell.window.minimize"),
             AppIcon::Minus,
-            14.0,
+            ICON_MD,
             lumen_framework::WindowCommand::Minimize,
             (neutral, fg_text()),
         ))
@@ -59,7 +60,7 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
             "window.maximize",
             &tr("shell.window.maximize"),
             AppIcon::Maximize,
-            13.0,
+            ICON_SM,
             lumen_framework::WindowCommand::ToggleMaximize,
             (neutral, fg_text()),
         ))
@@ -68,7 +69,7 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
             "window.close",
             &tr("shell.window.close"),
             AppIcon::Close,
-            14.0,
+            ICON_MD,
             lumen_framework::WindowCommand::Close,
             (Color::rgb(0xc4, 0x2b, 0x1c), Color::rgb(255, 255, 255)),
         ))

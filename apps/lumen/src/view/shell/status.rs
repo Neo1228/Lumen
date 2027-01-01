@@ -9,22 +9,22 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, format_tokens, text_width_px, text_width_px_weight};
-use crate::view::theme::ICON_XL;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{ALPHA_HOVER, FS_CAPTION, LINE_H_SMALL, RADIUS_SM, STATUS_H, dim, edges, fg_text, muted};
 use crate::view::theme::{ALPHA_SOFT, ALPHA_TINT, RADIUS_XS, RADIUS_MD};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{SPACE_LG};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Side padding of the bar.
 const BAR_PAD: f32 = SPACE_LG;
 /// Gap inside the right strip; the buttons' own padding widens it to 12px.
 const SEG_GAP: f32 = SPACE_XS;
 /// Icon-only segment button: 24x24 pointer target centered in the 24px bar.
-const ICON_BTN: f32 = ICON_XL;
+const ICON_BTN: f32 = CONTROL_COMPACT;
 const SEG_ICON: f32 = ICON_SM;
-const CHIP_H: f32 = 24.0;
+const CHIP_H: f32 = CONTROL_COMPACT;
 const CHIP_PAD: f32 = SPACE_XS;
 const CHIP_GAP: f32 = SPACE_XS;
 
@@ -162,7 +162,7 @@ fn icon_button(
         .on_press(press)
         .child(
             row()
-                .size(Size::Fixed(20.0), Size::Fixed(16.0))
+                .size(Size::Fixed(20.0), Size::Fixed(LINE_H_SMALL))
                 .radius(RADIUS_SM)
                 .fill(if hovered {
                     fg_u8(ALPHA_HOVER)
@@ -451,7 +451,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
             .on_press(|s: &mut State| s.show_files())
             .child(
                 row()
-                    .size(Size::Fixed(20.0), Size::Fixed(16.0))
+                    .size(Size::Fixed(20.0), Size::Fixed(LINE_H_SMALL))
                     .radius(RADIUS_SM)
                     .fill(if hovered_files {
                         fg_u8(ALPHA_HOVER)
@@ -599,7 +599,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
                 .on_press(|s: &mut State| s.toggle_pet_visible())
                 .child(
                     row()
-                        .size(Size::Fixed(20.0), Size::Fixed(16.0))
+                        .size(Size::Fixed(20.0), Size::Fixed(LINE_H_SMALL))
                         .radius(RADIUS_SM)
                         .fill(if hovered {
                             fg_u8(ALPHA_HOVER)

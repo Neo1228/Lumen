@@ -18,6 +18,8 @@ use crate::view::text::text_width_px;
 use crate::view::theme::{RADIUS_MD, SPACE_MD, SPACE_LG};
 use crate::view::theme::{divider, edges, fg_text, muted};
 use crate::view::widgets::{blank, fixed_label_medium, is_hovered, switch_control_with};
+use crate::view::theme::FS_BODY;
+use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let width = cols.content_w;
@@ -119,7 +121,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                             .radius(RADIUS_MD)
                             .padding(Edges::xy(SPACE_LG, 0.0))
                             .align(Align::Center)
-                            .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0)),
+                            .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), LINE_H_BODY)),
                         |s: &mut State| s.pick_settings_folder(SettingsField::WorktreeRoot),
                     ),
             ),
@@ -142,7 +144,7 @@ pub(super) fn worktree_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                     "/absolute/folder",
                     width - add_btn_w - 8.0,
                     INPUT_H,
-                    14.0,
+                    FS_BODY,
                 ))
                 .child(
                     outline_button(

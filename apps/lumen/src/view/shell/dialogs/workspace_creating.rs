@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::theme::ICON_MD;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_3XL, SPACE_LG};
+use crate::view::theme::{CONTROL};
 
 // ---- new workspace ---------------------------------------------------------------------------
 
@@ -53,7 +54,7 @@ pub(in super::super) fn new_workspace_creating(
     let progress = fit_text(&view.progress, FS_BODY, inner - 24.0, false);
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(28.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL))
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(crate::view::widgets::loading_spinner(ICON_MD, cyan()))

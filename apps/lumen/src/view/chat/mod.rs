@@ -49,6 +49,7 @@ use crate::view::worker::subagent_row;
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_LARGE};
 
 pub(super) fn transcript_row(
     state: &State,
@@ -225,7 +226,7 @@ fn transcript_column_scrolled(
             })
             .build(
                 row()
-                    .size(Size::Fixed(width), Size::Fixed(32.0))
+                    .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                     .absolute(
                         (chat_w * 0.5 - width * 0.5).max(4.0),
                         (view_h - 42.0).max(4.0),
@@ -618,7 +619,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
             let mut header = row()
                 .button("subagents.toggle", label.clone()) // token-ignore: disclosure header row
                 .checked(expanded)
-                .size(Size::Fixed(chat_w), Size::Fixed(28.0))
+                .size(Size::Fixed(chat_w), Size::Fixed(CONTROL))
                 .radius(crate::view::theme::RADIUS_MD)
                 .gap(SPACE_MD)
                 .align(Align::Center)

@@ -20,9 +20,10 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of the bar above the file list while files are selected.
-pub(super) const BULK_H: f32 = 34.0;
+pub(super) const BULK_H: f32 = CONTROL_LARGE;
 
 /// The bulk-action bar, when files are selected.
 pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
@@ -68,7 +69,7 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
             let hovered = is_hovered(state, key) && enabled;
             let el = crate::view::widgets::press::Pressable::new(key.to_owned(), tip)
                 .frame(row())
-                .size(Size::Fixed(26.0), Size::Fixed(26.0))
+                .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                 .fill(if hovered {
                     t().selected
                 } else {
@@ -151,7 +152,7 @@ pub(super) fn select_box(state: &State, key: &str, selected: bool, tone: Color) 
     crate::view::widgets::press::Pressable::new(key.to_owned(), tr("git.bulk.select"))
         .frame(row())
         .checked(selected)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .justify(Justify::End)
         .align(Align::Center)
         .child(el)
@@ -220,7 +221,7 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         .into_iter()
         .take(2)
         .collect();
-    let h = 10.0 + 18.0 + hint_lines.len() as f32 * 15.0 + 6.0 + PILL_H + 10.0;
+    let h = 10.0 + 18.0 + hint_lines.len() as f32 * LINE_H_SMALL + 6.0 + PILL_H + 10.0;
     let mut card = col()
         .key("scm.op")
         .size(Size::Fixed(inner), Size::Fixed(h))
@@ -230,7 +231,7 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
         .child(
             row()
-                .size(Size::Fixed(inner - 20.0), Size::Fixed(18.0))
+                .size(Size::Fixed(inner - 20.0), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::icon(glyphs::WARNING, ICON_SM, tone))
@@ -352,7 +353,7 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
         .child(row().size(Size::Fixed(1.0), Size::Fixed(8.0)));
     for line in lines {
         let mut r = row()
-            .size(Size::Fixed(avail), Size::Fixed(28.0))
+            .size(Size::Fixed(avail), Size::Fixed(CONTROL))
             .gap(SPACE_SM)
             .align(Align::Center);
         for action in line {

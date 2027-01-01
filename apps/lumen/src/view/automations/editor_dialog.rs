@@ -3,6 +3,9 @@
 use super::*;
 use crate::view::theme::{SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::LINE_H_TITLE;
 
 /// Overlay layer for the editor dialog and the delete confirmation.
 pub(in crate::view) fn automations_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -44,7 +47,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
         .padding(edges(SPACE_2XL, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(fixed_label_semibold(&title, FS_TITLE, fg_text(), 24.0))
+        .child(fixed_label_semibold(&title, FS_TITLE, fg_text(), LINE_H_TITLE))
         .child(spacer())
         .child(crate::view::widgets::controls::dialog_close(
             state,
@@ -193,7 +196,7 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
     let prompt_body = state
         .automation_editor_field(AutomationField::Prompt)
         .map_or_else(
-            || row().size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
+            || row().size(Size::Fixed(main_inner - 20.0), Size::Fixed(LINE_H_SMALL)),
             |field| {
                 let mut display = field.clone();
                 if !focused {
@@ -214,7 +217,7 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
                         font: FS_BODY,
                         color: if display.is_empty() { dim() } else { fg_text() },
                         placeholder_color: dim(),
-                        height: 18.0,
+                        height: LINE_H_BODY,
                     },
                     None,
                 )
@@ -237,7 +240,7 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
             .build(
                 row()
                     .role("text")
-                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(CONTROL_COMPACT))
                     .absolute(10.0, 7.0),
                 |_s: &mut State| {},
             ),
@@ -250,7 +253,7 @@ fn prompt_block(state: &State, focused: bool, main_inner: f32) -> (El, f32) {
             &prompt_label,
             FS_SMALL,
             fg_text(),
-            17.0,
+            LINE_H_SMALL,
         ))
         .child(prompt_card);
     (prompt_block, prompt_field_h + 26.0)
@@ -298,13 +301,13 @@ pub(super) fn agent_block(state: &State, width: f32) -> El {
         &[("agent", Arg::Str(&label))],
     );
     col()
-        .size(Size::Fixed(width), Size::Fixed(51.0))
+        .size(Size::Fixed(width), Size::Fixed(48.0))
         .gap(SPACE_XS)
-        .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 17.0))
+        .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), LINE_H_SMALL))
         .child(
             row()
                 .key("automations.editor.agent")
-                .size(Size::Fixed(width), Size::Fixed(30.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .child(crate::view::settings::select::menu_button(
                     state,
@@ -329,7 +332,7 @@ pub(super) fn field_block(
     field_h: f32,
 ) -> El {
     let Some(value) = state.field_by_key(field_key) else {
-        return row().size(Size::Fixed(width), Size::Fixed(54.0));
+        return row().size(Size::Fixed(width), Size::Fixed(56.0));
     };
     let _ = field;
     let body = single_line_body(
@@ -343,23 +346,23 @@ pub(super) fn field_block(
             font: FS_BODY,
             color: if value.is_empty() { dim() } else { fg_text() },
             placeholder_color: dim(),
-            height: 18.0,
+            height: LINE_H_BODY,
         },
         None,
     );
     let _ = field_h;
     col()
         .key(key)
-        .size(Size::Fixed(width), Size::Fixed(54.0))
+        .size(Size::Fixed(width), Size::Fixed(56.0))
         .gap(SPACE_XS)
-        .child(fixed_label_semibold(label, FS_SMALL, fg_text(), 17.0))
+        .child(fixed_label_semibold(label, FS_SMALL, fg_text(), LINE_H_SMALL))
         .child(
             crate::view::widgets::press::Pressable::new(field_key, label.to_owned())
                 .rest(t().surface)
                 .build(
                     row()
                         .role("text")
-                        .size(Size::Fixed(width), Size::Fixed(34.0))
+                        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                         .border(if focused { t().ring } else { t().border_strong }, 1.0)
                         .radius(RADIUS_MD)
                         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))

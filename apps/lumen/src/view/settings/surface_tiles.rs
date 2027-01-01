@@ -16,6 +16,10 @@ use crate::view::theme::{RADIUS_LG, RADIUS_XS};
 use crate::view::theme::{accent, accent_ink, fg_text, muted, over, raised, wash};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
 use lumen_state::AgentSurface;
+use crate::view::theme::FS_EMPHASIS;
+use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::FS_SMALL;
+use crate::view::theme::LINE_H_SMALL;
 
 /// Height of the preview well.
 const WELL_H: f32 = 292.0;
@@ -477,7 +481,7 @@ fn tile(
         .gap(SPACE_MD)
         .padding(Edges::xy(SPACE_XS, 0.0))
         .child(radio)
-        .child(fixed_label_semibold(title, 15.0, fg_text(), 22.0));
+        .child(fixed_label_semibold(title, FS_EMPHASIS, fg_text(), LINE_H_BODY));
     let desc_lines = description_lines(description, tile_w);
     let mut desc = col().size(
         Size::Fixed(tile_w - 22.0),
@@ -493,7 +497,7 @@ fn tile(
                     right: 0.0,
                     bottom: 0.0,
                 })
-                .child(fixed_label(line, 12.5, muted(), 18.0)),
+                .child(fixed_label(line, FS_SMALL, muted(), LINE_H_SMALL)),
         );
     }
     let body = col()
@@ -534,7 +538,7 @@ fn tile(
 
 /// The description wrapped to the room beside the radio mark.
 fn description_lines(description: &str, tile_w: f32) -> Vec<String> {
-    wrap_to_width(description, 12.5, tile_w - 2.0 - 20.0 - 34.0 - 4.0, false)
+    wrap_to_width(description, FS_SMALL, tile_w - 2.0 - 20.0 - 34.0 - 4.0, false)
 }
 
 fn blank_h(h: f32) -> El {

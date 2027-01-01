@@ -10,20 +10,21 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::ALPHA_FAINT;
 use crate::view::theme::ALPHA_HOVER_STRONG;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, dim, edges, fg_body, fg_text, muted, over};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_XS, dim, edges, fg_body, fg_text, muted, over};
 use crate::view::theme::{ICON_LG, ICON_MD};
 use crate::view::widgets::{
     ScrollThumb, is_hovered, loading_spinner, scroll_thumb, spacer, thumb_len,
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_INNER, CONTROL_LARGE};
 
 /// One suggestion row height.
-const ROW_H: f32 = 34.0;
+const ROW_H: f32 = CONTROL_LARGE;
 /// Vertical gap between rows.
 const ROW_GAP: f32 = SPACE_2XS;
 /// Status line: 12px text with 6px above and below.
-const STATUS_H: f32 = 28.0;
+const STATUS_H: f32 = CONTROL;
 /// Panel padding and border.
 const PAD: f32 = SPACE_XS;
 const BORDER: f32 = 1.0;
@@ -156,7 +157,7 @@ pub(in crate::view) fn mention_popup(
             .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
             .gap(GLYPH_GAP)
             .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
-            .radius(RADIUS_MD)
+            .radius(RADIUS_XS)
             .align(Align::Center)
             .fill(if is_selected {
                 fg_u8(ALPHA_HOVER_STRONG)
@@ -286,5 +287,5 @@ fn name_runs(name: &str, query: &str) -> El {
         }
         line = line.child(label);
     }
-    line.size(Size::Fixed(total), Size::Fixed(20.0))
+    line.size(Size::Fixed(total), Size::Fixed(CONTROL_INNER))
 }

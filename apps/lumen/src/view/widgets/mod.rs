@@ -117,6 +117,7 @@ pub(super) fn blank(height: f32) -> El {
 #[cfg(test)]
 mod align_tests {
     use super::*;
+    use crate::view::theme::FS_CAPTION;
     use crate::theme_tokens::set_dark;
     use crate::view::theme::fg_text;
     use crate::view::widgets::labels::text_line_height;
@@ -126,7 +127,7 @@ mod align_tests {
         set_dark(true);
         let pill = badge_pill(
             "Beta",
-            10.0,
+            FS_CAPTION,
             true,
             fg_text(),
             Color::TRANSPARENT,
@@ -148,7 +149,7 @@ mod align_tests {
         let Size::Fixed(h) = pill.style.height else {
             panic!("pill height fixed");
         };
-        assert_eq!(w, badge_pill_width("Beta", 10.0, true, 5.0, false));
+        assert_eq!(w, badge_pill_width("Beta", FS_CAPTION, true, 5.0, false));
         let child = &pill.children[0];
         let Size::Fixed(child_w) = child.style.width else {
             panic!("text width fixed");
@@ -198,7 +199,7 @@ mod align_tests {
         set_dark(true);
         let pill = badge_pill_sized(
             "Beta",
-            10.0,
+            FS_CAPTION,
             true,
             fg_text(),
             Color::TRANSPARENT,

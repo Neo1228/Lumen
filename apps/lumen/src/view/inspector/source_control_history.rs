@@ -19,9 +19,11 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::FS_BODY;
 
 /// Height of one commit row.
-pub(super) const COMMIT_ROW_H: f32 = 24.0;
+pub(super) const COMMIT_ROW_H: f32 = CONTROL_COMPACT;
 /// Width of one graph lane.
 const LANE_W: f32 = 11.0;
 /// Line thickness.
@@ -35,7 +37,7 @@ const MERGE_HOLE: f32 = 4.0;
 /// radius 1.5.
 const HEAD_NODE: f32 = 13.0;
 const HEAD_DOT: f32 = 3.0;
-const FILE_ROW_H: f32 = 26.0;
+const FILE_ROW_H: f32 = CONTROL_COMPACT;
 /// Space between a commit's author line and its actions.
 const PILL_GAP: f32 = SPACE_MD;
 
@@ -153,7 +155,7 @@ fn ref_chip(name: &str, kind: RefKind, max_w: f32) -> (El, f32) {
     let w = tw + 10.0;
     (
         row()
-            .size(Size::Fixed(w), Size::Fixed(16.0))
+            .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
             .fill(fill)
             .radius(RADIUS_SM)
             .center()
@@ -206,7 +208,7 @@ fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &C
         chips = chips.child(chip);
         chips_w += w + 4.0;
     }
-    let chips = chips.size(Size::Fixed((chips_w - 4.0).max(0.0)), Size::Fixed(16.0));
+    let chips = chips.size(Size::Fixed((chips_w - 4.0).max(0.0)), Size::Fixed(LINE_H_SMALL));
     let subject_w = (inner - chips_w).max(40.0);
     let subject = fit_text(&commit.subject, FS_SMALL, subject_w, false);
     let selected = state.scm_depth().selected_commit() == Some(commit.id.as_str());
@@ -232,7 +234,7 @@ fn commit_row(state: &State, width: f32, columns: usize, when_w: f32, commit: &C
     }
     el.child(
         row()
-            .size(Size::Fixed(inner), Size::Fixed(18.0))
+            .size(Size::Fixed(inner), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_SM)
             .align(Align::Center)
             .clip()
@@ -299,7 +301,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(scope_w), Size::Fixed(24.0))
+                        .size(Size::Fixed(scope_w), Size::Fixed(CONTROL_COMPACT))
                         .border(
                             crate::view::theme::over(t().border_raised, inspector_surface()),
                             1.0,
@@ -380,7 +382,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
         &|index| match commits.get(index) {
             Some(commit) => commit_row(state, width, columns, when_w, commit),
             None => row()
-                .size(Size::Fixed(width), Size::Fixed(40.0))
+                .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
                 .center()
                 .child(pill(
                     state,
@@ -401,7 +403,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
     let inner = width - 24.0;
     let shown_id = fit_middle(&id, FS_SMALL, (inner - 88.0).max(60.0), false);
     let header = row()
-        .size(Size::Fixed(width), Size::Fixed(34.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(SPACE_XS)
@@ -460,7 +462,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
     let mut lines = detail.message.lines();
     let subject = lines.next().unwrap_or("").to_owned();
     let body_text: String = lines.collect::<Vec<_>>().join("\n").trim().to_owned();
-    let subject_lines = wrap_to_width(&subject, FS_SMALL + 1.0, inner, true);
+    let subject_lines = wrap_to_width(&subject, FS_BODY, inner, true);
     let subject_lines: Vec<String> = subject_lines.into_iter().take(3).collect();
     let body_lines: Vec<String> = if body_text.is_empty() {
         Vec::new()
@@ -511,9 +513,9 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                 .gap(0.0);
             for line in &subject_lines {
                 c = c.child(
-                    El::text(line.clone(), FS_SMALL + 1.0, fg_text())
+                    El::text(line.clone(), FS_BODY, fg_text())
                         .semibold()
-                        .size(Size::Fixed(inner), Size::Fixed(19.0)),
+                        .size(Size::Fixed(inner), Size::Fixed(CONTROL_INNER)),
                 );
             }
             let commit_id = detail.id.clone();
@@ -529,7 +531,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                 .child(row().size(Size::Fixed(1.0), Size::Fixed(PILL_GAP)))
                 .child(
                     row()
-                        .size(Size::Fixed(inner), Size::Fixed(26.0))
+                        .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                         .align(Align::Center)
                         .gap(SPACE_XS)
                         .child(pill(
@@ -580,7 +582,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
         if !parents.is_empty() {
             if index == next {
                 let mut row_el = row()
-                    .size(Size::Fixed(width), Size::Fixed(24.0))
+                    .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                     .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                     .align(Align::Center)
                     .gap(SPACE_XS)
@@ -630,7 +632,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
         }
         if detail.files.is_empty() {
             return row()
-                .size(Size::Fixed(width), Size::Fixed(26.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                 .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(
@@ -678,7 +680,7 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
     let counts_w = if counts.is_empty() {
         0.0
     } else {
-        text_width(&counts, 10.0, false).ceil() + 1.0
+        text_width(&counts, FS_CAPTION, false).ceil() + 1.0
     };
     let letter = entry.kind.letter().to_string();
     let budget = (width - 12.0 - 16.0 - 4.0 - counts_w - 12.0 - 8.0).max(40.0);
@@ -692,7 +694,7 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
     let mut label = row()
         .gap(SPACE_SM)
         .align(Align::Center)
-        .size(Size::Grow(1.0), Size::Fixed(16.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
         .clip();
     label = label.child(fixed_label(&shown, FS_SMALL, fg_text(), LINE_H_SMALL));
     if !dir.is_empty() && dir_budget > 24.0 {
@@ -728,7 +730,7 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
                 continue;
             }
             let text = format!("{sign}{count}");
-            let w = text_width(&text, 10.0, false).ceil() + 1.0;
+            let w = text_width(&text, FS_CAPTION, false).ceil() + 1.0;
             el = el.child(
                 El::text(text, FS_CAPTION, git_color(kind)).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
             );
@@ -736,7 +738,7 @@ fn file_row(state: &State, width: f32, index: usize, entry: &crate::state::ScmEn
     }
     el = el.child(
         row()
-            .size(Size::Fixed(16.0), Size::Fixed(24.0))
+            .size(Size::Fixed(16.0), Size::Fixed(CONTROL_COMPACT))
             .center()
             .child(
                 El::text(letter, FS_CAPTION, color)

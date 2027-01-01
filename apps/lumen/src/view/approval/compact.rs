@@ -5,6 +5,7 @@ use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::{SPACE_XL, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_LG};
 use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM, code_bg, code_border, over};
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 /// Space between the code surface's edge and the request on it.
 pub(super) const REQUEST_PAD_X: f32 = SPACE_MD;
@@ -36,11 +37,11 @@ pub(super) fn approval_card_full(
 ) -> El {
     // Glyph, title and the 24 px button share one centre line.
     let header = row()
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(shield_icon(muted(), ICON_LG))
-        .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), 20.0))
+        .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), LINE_H_BODY))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(cancel);
     let ctx_h = ctx.height();
@@ -84,7 +85,7 @@ pub(super) fn approval_card_full(
         let tool_name = lumen_core::visible::reveal(&humanize_tool(tool)).into_owned();
         top = top.child(blank(8.0)).child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Start)
                 .child(fixed_label_medium(&tool_label, FS_BODY, fg_text(), LINE_H_BODY))
                 .child(fixed_label(&tool_name, FS_BODY, muted(), LINE_H_BODY)),
@@ -116,7 +117,7 @@ pub(super) fn approval_card_compact(
     (badge, cancel): (Option<El>, El),
 ) -> El {
     let header = row()
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_SM)
         .child(shield_icon(dim(), ICON_MD))
@@ -167,7 +168,7 @@ pub(super) fn approval_card_compact(
     if !extra.is_empty() {
         top = top.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .padding(edges(SPACE_2XL, SPACE_SM, 0.0, 0.0))
                 .child(fixed_label(extra, FS_BODY, dim(), LINE_H_BODY)),
         );

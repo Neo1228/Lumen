@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::state::UpdateAction;
-use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_LG};
+use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG};
 use crate::view::theme::ICON_MD;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, SPACE_XS};
 
 // ---- what's new --------------------------------------------------------------------
 
@@ -65,7 +66,7 @@ pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(row_h))
                         .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
-                        .gap(SPACE_2XS)
+                        .gap(SPACE_XS)
                         .child(fixed_label_medium(&title, FS_BODY, fg_text(), LINE_H_BODY))
                         .child(text),
                 ),
@@ -167,7 +168,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
         )
     });
     let header = row()
-        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(36.0))
+        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(CONTROL_LARGE))
         .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
@@ -179,7 +180,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
             )
             .build(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                     .padding(edges(0.0, 0.0, 0.0, 0.0))
                     .align(Align::Center)
                     .child(fixed_label_medium(
@@ -199,7 +200,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
         ))
         .children(action);
     let footer = row()
-        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(34.0))
+        .size(Size::Fixed(panel_w - 2.0), Size::Fixed(CONTROL_LARGE))
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
         .child(notes_link("update.popover.notes"))
@@ -211,7 +212,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
             )
             .build(
                 row()
-                    .size(Size::Fixed(56.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(56.0), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(fixed_label(
@@ -307,7 +308,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
-        .child(fixed_label_medium(&heading, FS_BODY, outcome_color, 22.0))
+        .child(fixed_label_medium(&heading, FS_BODY, outcome_color, LINE_H_BODY))
         .child(body_el);
     if url.is_some_and(|url| !url.is_empty()) {
         content = content.child(notes_link("update.notes"));
@@ -469,7 +470,7 @@ fn stage_line(state: &State) -> Option<(String, Color)> {
     }
 }
 
-const LINK_H: f32 = 24.0;
+const LINK_H: f32 = CONTROL_COMPACT;
 
 /// The link to the notes of the offered version.
 fn notes_link(key: &str) -> El {

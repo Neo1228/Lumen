@@ -13,6 +13,8 @@ use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::is_hovered;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::FS_BODY;
 
 const SEARCH: &str = include_str!("../../../../../assets/icons/search.svg");
 const SMILE: &str = include_str!("../../../../../assets/icons/smile.svg");
@@ -24,9 +26,9 @@ const EMOJIS: [&str; 24] = [
 ];
 
 /// Display name input.
-const NAME_H: f32 = 32.0;
+const NAME_H: f32 = CONTROL_LARGE;
 /// The framed reference search input.
-const SEARCH_H: f32 = 50.0;
+const SEARCH_H: f32 = 48.0;
 /// The notes textarea (`rows={3}`).
 const NOTES_H: f32 = 76.0;
 
@@ -88,7 +90,7 @@ impl Flow {
 fn caret_text(text: &str, cursor: usize, size: f32, color: Color, focused: bool, w: f32) -> El {
     if !focused {
         return El::text(fit_text(text, size, w, false), size, color)
-            .size(Size::Fixed(w), Size::Fixed(size + 5.0));
+            .size(Size::Fixed(w), Size::Fixed(lumen_framework::scale::line_height(size)));
     }
     let cursor = cursor.min(text.len());
     let cursor = if text.is_char_boundary(cursor) {
@@ -99,14 +101,14 @@ fn caret_text(text: &str, cursor: usize, size: f32, color: Color, focused: bool,
     let (head, tail) = text.split_at(cursor);
     let head_w = text_width_px(head, size, false);
     let line = row()
-        .size(Size::Fixed(w), Size::Fixed(size + 5.0))
+        .size(Size::Fixed(w), Size::Fixed(lumen_framework::scale::line_height(size)))
         .align(Align::Center);
     let line = if head.is_empty() {
         line
     } else {
         line.child(
             El::text(head.to_owned(), size, color)
-                .size(Size::Fixed((head_w + 1.0).min(w)), Size::Fixed(size + 5.0)),
+                .size(Size::Fixed((head_w + 1.0).min(w)), Size::Fixed(lumen_framework::scale::line_height(size))),
         )
     };
     let line = line.child(
@@ -120,7 +122,7 @@ fn caret_text(text: &str, cursor: usize, size: f32, color: Color, focused: bool,
         let room = (w - head_w - 1.0).max(8.0);
         line.child(
             El::text(fit_text(tail, size, room, false), size, color)
-                .size(Size::Fixed(room), Size::Fixed(size + 5.0)),
+                .size(Size::Fixed(room), Size::Fixed(lumen_framework::scale::line_height(size))),
         )
     }
 }
@@ -167,7 +169,7 @@ fn name_field(state: &State, confirm: &ConfirmState, inner_w: f32) -> El {
         caret_text(
             &value,
             confirm.input_cursor,
-            14.0,
+            FS_EMPHASIS,
             fg_text(),
             focused,
             text_w,
@@ -208,12 +210,12 @@ fn source_tab(
     crate::view::widgets::press::Pressable::new(key, label)
         .focusable(false)
         .build(
-            row().size(Size::Fixed(32.0), Size::Fixed(27.0)).child(
+            row().size(Size::Fixed(32.0), Size::Fixed(CONTROL)).child(
                 col()
-                    .size(Size::Fixed(32.0), Size::Fixed(27.0))
+                    .size(Size::Fixed(32.0), Size::Fixed(CONTROL))
                     .child(
                         row()
-                            .size(Size::Fixed(32.0), Size::Fixed(24.0))
+                            .size(Size::Fixed(32.0), Size::Fixed(CONTROL_COMPACT))
                             .center()
                             .child(El::icon(
                                 glyph,
@@ -241,7 +243,7 @@ fn source_tab(
 
 fn source_tabs(state: &State, tab: LinkTab) -> El {
     row()
-        .size(Size::Grow(1.0), Size::Fixed(27.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL))
         .padding(edges(SPACE_XS, 0.0, 0.0, 0.0))
         .gap(SPACE_XS)
         .child(source_tab(
@@ -273,32 +275,32 @@ fn search_field(
     let body = if details.link_query.is_empty() && !focused {
         El::text(
             tr("overlay.details.links.placeholder"),
-            FS_BODY + 1.0,
+            FS_EMPHASIS,
             dim(),
         )
-        .size(Size::Fixed(text_w), Size::Fixed(FS_BODY + 6.0))
+        .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY))
     } else if details.link_query.is_empty() {
         row()
-            .size(Size::Fixed(text_w), Size::Fixed(FS_BODY + 6.0))
+            .size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY))
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(1.0), Size::Fixed(FS_BODY + 3.0))
+                    .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
                     .fill(fg_text()),
             )
             .child(
                 El::text(
                     tr("overlay.details.links.placeholder"),
-                    FS_BODY + 1.0,
+                    FS_EMPHASIS,
                     dim(),
                 )
-                .size(Size::Fixed(text_w - 1.0), Size::Fixed(FS_BODY + 6.0)),
+                .size(Size::Fixed(text_w - 1.0), Size::Fixed(LINE_H_BODY)),
             )
     } else {
         caret_text(
             &details.link_query,
             details.link_cursor,
-            FS_BODY + 1.0,
+            FS_EMPHASIS,
             fg_text(),
             true,
             text_w,
@@ -365,7 +367,7 @@ fn link_row(
     };
     let label_w = text_width_px(&label, FS_SMALL, true) + 2.0;
     let mut line = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
         .gap(SPACE_XS)
         .align(Align::Center)
         .child(El::icon(icon, ICON_MD, muted()))
@@ -395,7 +397,7 @@ fn link_row(
         focus == ConfirmFocus::Unlink(index),
     ));
     col()
-        .size(Size::Fixed(inner_w), Size::Fixed(33.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
         .child(if first {
             row().size(Size::Fixed(inner_w), Size::Fixed(1.0))
         } else {
@@ -438,7 +440,7 @@ fn linked_groups(
             .to_uppercase(),
             members.len()
         );
-        out = out.child(fixed_label_semibold(&title, FS_CAPTION, muted(), 16.0));
+        out = out.child(fixed_label_semibold(&title, FS_CAPTION, muted(), LINE_H_SMALL));
         total += 16.0;
         for (at, (index, link)) in members.iter().enumerate() {
             out = out.child(link_row(state, *index, link, inner_w, at == 0, focus));
@@ -450,7 +452,7 @@ fn linked_groups(
 
 fn empty_hint(inner_w: f32) -> El {
     row()
-        .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(LINK, ICON_LG, muted()))
@@ -494,7 +496,7 @@ fn query_result(
             let row_el =
                 crate::view::widgets::press::Pressable::new("details.link.add", text.clone())
                     .frame(row())
-                    .size(Size::Fixed(inner_w), Size::Fixed(32.0))
+                    .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
                     .radius(RADIUS_MD)
                     .fill(fg_u8(ALPHA_HOVER))
                     .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
@@ -534,22 +536,22 @@ fn notes_field(
     let text_w = inner_w - 24.0;
     let body = if details.notes.is_empty() {
         let mut line = row()
-            .size(Size::Fixed(text_w), Size::Fixed(20.0))
+            .size(Size::Fixed(text_w), Size::Fixed(CONTROL_INNER))
             .align(Align::Center);
         if focused {
             line = line.child(
                 row()
-                    .size(Size::Fixed(1.0), Size::Fixed(FS_BODY + 3.0))
+                    .size(Size::Fixed(1.0), Size::Fixed(LINE_H_SMALL))
                     .fill(fg_text()),
             );
         }
         line.child(
             El::text(
                 tr("overlay.details.notes_placeholder"),
-                FS_BODY + 1.0,
+                FS_EMPHASIS,
                 dim(),
             )
-            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+            .size(Size::Fixed(text_w), Size::Fixed(CONTROL_INNER)),
         )
     } else {
         let shown = if focused {
@@ -563,10 +565,10 @@ fn notes_field(
         } else {
             details.notes.clone()
         };
-        let lines = wrap_to_width(&shown, FS_BODY + 1.0, text_w, false)
+        let lines = wrap_to_width(&shown, FS_EMPHASIS, text_w, false)
             .len()
             .clamp(1, 3) as f32;
-        El::text(shown, FS_BODY + 1.0, fg_text())
+        El::text(shown, FS_EMPHASIS, fg_text())
             .wrap()
             .max_lines(3)
             .size(Size::Fixed(text_w), Size::Fixed(lines * 20.0))
@@ -628,7 +630,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
                             .center()
                             .child(
                                 El::text((*glyph).to_owned(), FS_EMPHASIS, fg_text())
-                                    .size(Size::Fixed(20.0), Size::Fixed(22.0)),
+                                    .size(Size::Fixed(20.0), Size::Fixed(CONTROL_COMPACT)),
                             ),
                         move |s: &mut State| s.confirm_insert_emoji(&glyph_owned),
                     ),
@@ -638,7 +640,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
     }
     let swatches = {
         let mut s = row()
-            .size(Size::Fixed(w - 16.0), Size::Fixed(20.0))
+            .size(Size::Fixed(w - 16.0), Size::Fixed(CONTROL_INNER))
             .gap(SPACE_MD)
             .align(Align::Center);
         for (index, hex) in crate::state::WORKSPACE_COLORS.iter().enumerate() {
@@ -654,7 +656,7 @@ fn emoji_popover(state: &State, current: &str, inner_w: f32) -> El {
                 .build(
                     row()
                         .checked(selected)
-                        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                        .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
                         .radius(RADIUS_MD)
                         .center()
                         .border(
@@ -726,12 +728,12 @@ pub(super) fn workspace_details_overlay(
 
     flow.add(
         row()
-            .size(Size::Fixed(inner_w), Size::Fixed(19.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_INNER))
             .child(title_line(&confirm.title, inner_w - 28.0).absolute(0.0, -2.5)),
         19.0,
     );
     flow.gap(SPACE_LG);
-    let (desc_el, desc_h) = wrapped_lines(&confirm.body, 14.0, muted(), inner_w, 20.0);
+    let (desc_el, desc_h) = wrapped_lines(&confirm.body, FS_EMPHASIS, muted(), inner_w, 20.0);
     flow.add(desc_el, desc_h);
     // Every later row sits at its offset from the first desc line; a longer description pushes it.
     let shift = desc_h - 20.0;
@@ -761,7 +763,7 @@ pub(super) fn workspace_details_overlay(
     flow.at(178.75 + shift);
     flow.add(
         row()
-            .size(Size::Fixed(inner_w), Size::Fixed(20.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_INNER))
             .align(Align::Center)
             .child(fixed_label_medium(
                 &tr("overlay.details.links.title"),
@@ -823,7 +825,7 @@ pub(super) fn workspace_details_overlay(
     };
     flow.add(
         row()
-            .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
             .align(Align::Center)
             .child(note_head)
             .child(spacer())
@@ -895,7 +897,7 @@ pub(super) fn workspace_details_overlay(
                 &tr("overlay.action.cancel"),
                 ButtonTone::Outline,
                 confirm.focus == ConfirmFocus::Cancel,
-                14.0,
+                FS_BODY,
                 |s: &mut State| s.confirm_cancel(),
             ))
             .child(dialog_button_sized(
@@ -904,7 +906,7 @@ pub(super) fn workspace_details_overlay(
                 &confirm.confirm_label,
                 ButtonTone::Primary,
                 confirm.focus == ConfirmFocus::Confirm,
-                14.0,
+                FS_BODY,
                 |s: &mut State| s.confirm_accept(),
             )),
         BUTTON_H,
@@ -956,7 +958,7 @@ fn add_notes_button(state: &State) -> El {
         .ink(fg_text())
         .icon(AppIcon::Plus)
         .icon_size(ICON_MD)
-        .height(24.0)
+        .height(CONTROL_COMPACT)
         .width(text_width_px(&label, FS_SMALL, true) + 8.0 + 14.0 + 6.0 + 8.0)
         .font(FS_SMALL);
     Button::new(spec)

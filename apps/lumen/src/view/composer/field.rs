@@ -18,7 +18,9 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::spacer;
 use lumen_framework::{AccessInfo, TextLine, TextLines};
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL, SPACE_MD};
+use crate::view::theme::LINE_H_SMALL;
+use crate::view::theme::{CONTROL};
+use crate::view::theme::{HAIRLINE};
 
 /// Staged image chips above the composer field: name, size and a remove button.
 pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
@@ -89,7 +91,7 @@ pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
                     "chat.composer.image_aria",
                     &[("name", Arg::Str(&image.name)), ("size", Arg::Str(&size))],
                 ))
-                .size(Size::Fixed(chip_w), Size::Fixed(28.0))
+                .size(Size::Fixed(chip_w), Size::Fixed(CONTROL))
                 .gap(SPACE_XS)
                 .align(Align::Center)
                 .padding(edges(SPACE_SM, 0.0, SPACE_2XS, 0.0))
@@ -105,7 +107,7 @@ pub(super) fn composer_image_chips(state: &State, chat_w: f32) -> El {
                 .child(if show_size {
                     El::text(size, FS_CAPTION, dim()).size(Size::Fixed(size_w), Size::Fixed(LINE_H_SMALL))
                 } else {
-                    spacer().size(Size::Fixed(0.0), Size::Fixed(16.0))
+                    spacer().size(Size::Fixed(0.0), Size::Fixed(LINE_H_SMALL))
                 })
                 .child(remove),
         );
@@ -156,7 +158,7 @@ pub(super) fn composer_access(paint: &ComposerPaint) -> AccessInfo {
 /// Key of the painted text area, which line boxes are measured from.
 const FIELD_KEY: &str = "composer.field";
 /// 8px of editor padding inside the card's 7 px edge, less [`FIELD_EDGE`].
-const FIELD_PAD_X: f32 = SPACE_MD;
+const FIELD_PAD_X: f32 = SPACE_SM + HAIRLINE;
 /// Brings the card's edge to the 8 px step around the field.
 const FIELD_EDGE: f32 = 1.0;
 
@@ -326,7 +328,7 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
         if y >= top - 2.0 && y + 16.0 <= top + geometry.viewport_h() + 2.0 {
             field = field.child(
                 row()
-                    .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                    .size(Size::Fixed(1.5), Size::Fixed(LINE_H_SMALL))
                     .fill(fg_text())
                     .absolute(((x0 + caret_x - lead) * 2.0).round() / 2.0, y)
                     .blink(),

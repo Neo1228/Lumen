@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::SPACE_3XL;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 /// A text-only button in the Retry button's style, with its width.
 pub(super) fn recovery_button(
@@ -15,7 +16,7 @@ pub(super) fn recovery_button(
     let width = 16.0 + text_width_px(label, FS_SMALL, true).ceil() + 1.0;
     let spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Outline)
-        .height(24.0)
+        .height(CONTROL_COMPACT)
         .width(width)
         .font(FS_SMALL);
     (Button::new(spec).on_press(on_press).build(state), width)
@@ -32,7 +33,7 @@ pub(super) fn retry_button(state: &State, on: FailedOn) -> El {
         .variant(ButtonVariant::Outline)
         .icon(AppIcon::Refresh)
         .icon_size(ICON_SM)
-        .height(24.0)
+        .height(CONTROL_COMPACT)
         .width(width)
         .font(FS_SMALL);
     Button::new(spec)
@@ -43,7 +44,7 @@ pub(super) fn retry_button(state: &State, on: FailedOn) -> El {
 }
 
 /// Height of one "You allowed …" line under a reply.
-pub(in crate::view) const DECISION_H: f32 = 20.0;
+pub(in crate::view) const DECISION_H: f32 = CONTROL_INNER;
 
 /// The "Worked for" line with its failed calls after the label, in the destructive colour so a
 /// failure is not as faint as the rest; assistive technology hears both.
@@ -105,7 +106,7 @@ pub(super) fn error_items(
     for line in raw.iter() {
         items.push(20.0, |_| {
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .padding(edges(SPACE_3XL, 0.0, 0.0, 0.0))
                 .child(fixed_label(line, FS_BODY, dim(), LINE_H_BODY))
         });

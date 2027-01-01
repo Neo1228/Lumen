@@ -22,6 +22,7 @@ use lumen_state::QUESTION_TYPED_PREFIX;
 mod question_parts;
 use question_parts::{footer_shadow, option_list, question_header, typed_answer};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, RADIUS_LG};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Plan body lines shown before the rest is summarised.
 const PLAN_LINES: usize = 10;
@@ -77,7 +78,7 @@ fn card_width(chat_w: f32) -> f32 {
 /// Tallest plan body before it is cut.
 const PLAN_BODY_MAX_H: f32 = 288.0;
 /// Content sits 17px from the card's sides: 16px padding and the 1px border.
-const PLAN_SIDE: f32 = 17.0;
+const PLAN_SIDE: f32 = SPACE_XL + HAIRLINE;
 
 /// The plan rendered as the chat's Markdown at 14px, cut at the body's 288px with a trailing "more
 /// lines" note. Returns the rows and their total height.
@@ -87,8 +88,8 @@ fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>
         state,
         &blocks,
         (chat_w - 2.0 * PLAN_SIDE).max(80.0),
-        // 14px body: the headings follow at 18, 16 and 15 px.
-        14.0,
+        // Body text: the headings follow on the title and emphasis steps.
+        FS_BODY,
         fg_body(),
     );
     let total = items.len();
@@ -172,11 +173,11 @@ fn question_head_h(lines: usize) -> f32 {
     2.0 * Q_HEAD_PAD + (lines as f32 * 20.0 + 4.0).max(24.0)
 }
 const Q_SIDE: f32 = 14.0;
-const Q_OPTION_H: f32 = 42.0;
+const Q_OPTION_H: f32 = ROW_DETAIL_H;
 const Q_OPTION_DESC_H: f32 = 58.0;
 const Q_OPTION_GAP: f32 = SPACE_SM;
-const Q_TYPED_H: f32 = 38.0;
-const Q_FOOTER_H: f32 = 58.0;
+const Q_TYPED_H: f32 = CONTROL_LARGE;
+const Q_FOOTER_H: f32 = 56.0;
 const Q_RADIUS: f32 = RADIUS_LG;
 
 /// Width of the header's pager group (`1 of 2`, previous, next, cancel) or of the lone cancel.
@@ -398,7 +399,7 @@ fn option_row(
         fg_text()
     };
     let mut badge = row()
-        .size(Size::Fixed(22.0), Size::Fixed(22.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .fill(badge_fill)
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .center();
@@ -413,7 +414,7 @@ fn option_row(
             .size(Size::Fixed(8.0), Size::Fixed(LINE_H_SMALL))
     });
     let mut label_row = row()
-        .size(Size::Fixed(text_w), Size::Fixed(20.0))
+        .size(Size::Fixed(text_w), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(fixed_label_medium(&label, FS_BODY, ink, LINE_H_BODY));
@@ -421,7 +422,7 @@ fn option_row(
         let success = t().success;
         label_row = label_row.child(
             row()
-                .size(Size::Fixed(pill_w), Size::Fixed(16.0))
+                .size(Size::Fixed(pill_w), Size::Fixed(LINE_H_SMALL))
                 .fill(wash(success, 41))
                 .radius(RADIUS_MD)
                 .center()
@@ -434,7 +435,7 @@ fn option_row(
     }
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(height - 20.0))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(label_row);
     if !option.description.is_empty() {
         let description = lumen_core::visible::reveal_prose(&option.description);
@@ -503,11 +504,11 @@ fn option_row(
 
 fn header(title: &str, cancel: El) -> El {
     row()
-        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(shield_icon(muted(), ICON_LG))
-        .child(fixed_label_semibold(title, FS_BODY, fg_text(), 20.0))
+        .child(fixed_label_semibold(title, FS_BODY, fg_text(), LINE_H_BODY))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(cancel)
 }
@@ -570,7 +571,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     let hint = current_answered && !question.multi_select;
     let confirm_key = format!("agent.question.submit.{id}");
     let confirm_hovered = is_hovered(state, &confirm_key);
-    let size = FS_SMALL + 1.0;
+    let size = FS_BODY;
     let label_w = text_width_px(&label, size, true).ceil() + 1.0;
     let confirm_w = (label_w + if hint { 6.0 + 8.0 } else { 0.0 } + 28.0).max(92.0);
     let (fill, ink) = if answered_look {
@@ -596,14 +597,14 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .rest(fill)
         .build(
             row()
-                .size(Size::Fixed(confirm_w), Size::Fixed(32.0))
+                .size(Size::Fixed(confirm_w), Size::Fixed(CONTROL_LARGE))
                 .radius(RADIUS_MD)
                 .center()
                 .gap(SPACE_SM)
                 .child(
                     El::text(&label, size, ink)
                         .semibold()
-                        .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+                        .size(Size::Fixed(label_w), Size::Fixed(CONTROL_INNER)),
                 ),
             move |s: &mut State| s.question_confirm(id),
         );
@@ -639,7 +640,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(back_w + 24.0), Size::Fixed(32.0))
+                        .size(Size::Fixed(back_w + 24.0), Size::Fixed(CONTROL_LARGE))
                         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
                         .center()
                         .child(
@@ -649,7 +650,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                                 if back_hovered { fg_text() } else { muted() },
                             )
                             .semibold()
-                            .size(Size::Fixed(back_w), Size::Fixed(20.0)),
+                            .size(Size::Fixed(back_w), Size::Fixed(CONTROL_INNER)),
                         ),
                     move |s: &mut State| s.question_back(id),
                 ),

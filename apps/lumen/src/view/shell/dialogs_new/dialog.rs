@@ -4,6 +4,8 @@ use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
 use crate::theme_tokens::{SPACE_MD, SPACE_LG};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+use crate::view::theme::FS_EMPHASIS;
 
 /// Key, top, left inset and width of each text field, for the input method.
 type Fields = Vec<(&'static str, f32, f32, f32)>;
@@ -118,11 +120,11 @@ fn project_rows(state: &State, view: &NewWorkspaceView, inner: f32, stack: &mut 
     stack.at(73.0);
     stack.push(
         row()
-            .size(Size::Fixed(inner), Size::Fixed(24.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_LG)
             .child(
                 row()
-                    .size(Size::Fixed(col_w), Size::Fixed(24.0))
+                    .size(Size::Fixed(col_w), Size::Fixed(CONTROL_COMPACT))
                     .child(label_row_with(
                         &tr("newws.repository"),
                         false,
@@ -138,7 +140,7 @@ fn project_rows(state: &State, view: &NewWorkspaceView, inner: f32, stack: &mut 
             )
             .child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(24.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                     .child(label_row_with(&tr("newws.run_on"), false, 24.0, None)),
             ),
         24.0,
@@ -190,7 +192,7 @@ fn source_rows(
         stack.gap(SPACE_XS);
         stack.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .child(fixed_label(
                     &text,
                     FS_CAPTION,
@@ -368,10 +370,10 @@ fn agent_rows(
         })
         .hover_wash(state)
         .child(fixed_label(
-            &fit_text(&agent_label, FS_BODY + 1.0, inner - 60.0, false),
-            FS_BODY + 1.0,
+            &fit_text(&agent_label, FS_EMPHASIS, inner - 60.0, false),
+            FS_EMPHASIS,
             fg_text(),
-            20.0,
+            LINE_H_BODY,
         ))
         .child(spacer())
         .child(El::icon(icons::svg(AppIcon::ChevronDown), ICON_MD, muted())),
@@ -542,11 +544,11 @@ fn base_rows(
         stack.push(
             row()
                 .key("newws.base.behind")
-                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                 .padding(edges(KEY_W, 0.0, 0.0, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(&text, FS_CAPTION, yellow(), LINE_H_SMALL)),
-            18.0,
+            LINE_H_BODY,
         );
     }
     stack.push(rule(), 1.0);
@@ -644,7 +646,7 @@ fn queue_rows(
         let text = fit_text(&listed.join("  "), FS_CAPTION, inner - KEY_W, false);
         stack.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .padding(edges(KEY_W, 0.0, 0.0, 0.0))
                 .child(fixed_label(&text, FS_CAPTION, muted(), LINE_H_SMALL)),
             20.0,
@@ -663,7 +665,7 @@ fn sparse_row(view: &NewWorkspaceView, inner: f32) -> El {
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(KEY_W), Size::Fixed(18.0))
+                    .size(Size::Fixed(KEY_W), Size::Fixed(LINE_H_SMALL))
                     .align(Align::Center)
                     .child(fixed_label(
                         &fit_text(&tr("newws.sparse_preset"), FS_BODY, KEY_W - 8.0, false),
@@ -697,7 +699,7 @@ fn footer_row(state: &State, view: &NewWorkspaceView, stack: &mut Stack) {
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(110.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(110.0), Size::Fixed(CONTROL_COMPACT))
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(switch_control(

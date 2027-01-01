@@ -20,9 +20,10 @@ use crate::view::text::fit_text;
 use crate::view::theme::{control_border, dim, fg_text, green, red};
 use crate::view::widgets::chip::{Chip as StatusChip, ChipTone};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Height of a provider row, the divider included.
-const ROW_H: f32 = 57.0;
+const ROW_H: f32 = 56.0;
 
 /// The provider's mark; `assets/brand-marks/SOURCES.tsv` records where each one comes from.
 fn provider_icon(provider: Provider) -> El {
@@ -92,7 +93,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     if cut {
         let rest = desc_lines.split_off(1).join(" ");
         desc_lines.push(crate::view::settings::fields::fill_text(
-            &rest, 12.5, text_w,
+            &rest, FS_SMALL, text_w,
         ));
     }
     row()
@@ -137,7 +138,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(
             row()
-                .size(Size::Fixed(chip_w), Size::Fixed(24.0))
+                .size(Size::Fixed(chip_w), Size::Fixed(CONTROL_COMPACT))
                 .justify(Justify::End)
                 .child(connection_chip(status)),
         )
@@ -180,7 +181,7 @@ fn secret_field(
         .role("text")
         .label(tr(placeholder))
         .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(36.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
         .fill(control_fill())
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
@@ -221,7 +222,7 @@ fn account_row(
         ))
     };
     row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(

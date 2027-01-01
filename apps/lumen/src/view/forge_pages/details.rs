@@ -4,6 +4,8 @@ use super::*;
 use crate::view::theme::{SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::FS_TITLE;
 
 pub(super) fn pr_detail_sections(
     state: &State,
@@ -148,12 +150,12 @@ fn assignee_section(
     // Assignees.
     let assignees_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Assignees, width, key_prefix);
-    let mut assignees = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
+    let mut assignees = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_XS);
     assignees = assignees.child(section_heading(
         &format!("{key_prefix}pr.assignees_heading"),
         &tr("git.forge.pr.assignees"),
         width,
-        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Assignees, key_prefix, 20.0),
+        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Assignees, key_prefix, FS_TITLE),
     ));
     let assignees_editor_h = assignees_editor.as_ref().map(|(_, h)| *h);
     if let Some((editor, _)) = assignees_editor {
@@ -169,7 +171,7 @@ fn assignee_section(
             .key(format!("{key_prefix}pr.assignees"))
             .role("list")
             .label(tr("git.forge.pr.assignees"))
-            .gap(SPACE_SM);
+            .gap(SPACE_XS);
         for (index, assignee) in detail.assignees.iter().enumerate() {
             list = list.child(avatar_row(
                 &format!("{key_prefix}pr.assignee.{index}"),
@@ -202,12 +204,12 @@ fn reviewer_section(
     // Reviewers (pull requests only).
     let reviewers_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Reviewers, width, key_prefix);
-    let mut reviewers = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
+    let mut reviewers = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_XS);
     reviewers = reviewers.child(section_heading(
         &format!("{key_prefix}pr.reviewers_heading"),
         &tr("forge.pr.reviewers.heading"),
         width,
-        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Reviewers, key_prefix, 20.0),
+        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Reviewers, key_prefix, FS_TITLE),
     ));
     let reviewers_editor_h = reviewers_editor.as_ref().map(|(_, h)| *h);
     if let Some((editor, _)) = reviewers_editor {
@@ -223,7 +225,7 @@ fn reviewer_section(
             .key(format!("{key_prefix}pr.reviewers"))
             .role("list")
             .label(tr("forge.pr.reviewers.heading"))
-            .gap(SPACE_SM);
+            .gap(SPACE_XS);
         for (index, reviewer) in detail.reviewers.iter().enumerate() {
             let word_key = format!("forge.pr.reviewers.{}", reviewer.state);
             let word = {
@@ -275,12 +277,12 @@ fn label_section(
     // Labels.
     let labels_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Labels, width, key_prefix);
-    let mut labels = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
+    let mut labels = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_XS);
     labels = labels.child(section_heading(
         &format!("{key_prefix}pr.labels_heading"),
         &tr("git.forge.pr.labels"),
         width,
-        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Labels, key_prefix, 20.0),
+        super::super::forge_pr_edit::edit_pencil(state, PrEditScope::Labels, key_prefix, FS_TITLE),
     ));
     let label_rows = labels_wrap(&detail.labels, width);
     let labels_h = if let Some((editor, editor_h)) = labels_editor {
@@ -299,10 +301,10 @@ fn label_section(
             .key(format!("{key_prefix}pr.labels"))
             .role("list")
             .label(tr("git.forge.pr.labels"))
-            .gap(SPACE_SM);
+            .gap(SPACE_XS);
         for (index, names) in label_rows.iter().enumerate() {
             let mut line_el = row()
-                .size(Size::Fixed(width), Size::Fixed(22.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_SM);
             for (offset, name) in names.iter().enumerate() {
                 let shown = fit_text(name, FS_CAPTION, width - 14.0, false);
@@ -312,7 +314,7 @@ fn label_section(
                         .key(format!("{key_prefix}pr.label.{}", index * 1000 + offset))
                         .role("listitem")
                         .label(name.clone())
-                        .size(Size::Fixed(w), Size::Fixed(22.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                         .fill(over(t().wash, canvas()))
                         .border(divider(), 1.0)
                         .radius(RADIUS_LG)
@@ -381,7 +383,7 @@ fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
                 ))
                 .child(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(34.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                         .gap(0.0)
                         .child({
                             let title = tr("forge.checks.checks");
@@ -415,7 +417,7 @@ fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
                     )
                     .build(
                         row()
-                            .size(Size::Fixed(rerun_w), Size::Fixed(24.0))
+                            .size(Size::Fixed(rerun_w), Size::Fixed(CONTROL_COMPACT))
                             .border(t().border_raised, 1.0)
                             .radius(RADIUS_MD)
                             .gap(SPACE_XS)
@@ -537,7 +539,7 @@ pub(super) fn section_heading(key: &str, label: &str, width: f32, edit: Option<E
     let upper_w = text_width(&upper, FS_CAPTION, true).ceil() + 2.0;
     row()
         .key(key.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(20.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(
@@ -557,7 +559,7 @@ pub(super) fn avatar_row(key: &str, name: &str) -> El {
     row()
         .key(key.to_owned())
         .role("listitem")
-        .size(Size::Fixed(1.0), Size::Fixed(24.0))
+        .size(Size::Fixed(1.0), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(crate::view::widgets::blob::blob_avatar(name, name, 24.0))
@@ -585,7 +587,7 @@ pub(super) fn avatar_row_with_state(
             "forge.comment_meta",
             &[("author", Arg::Str(name)), ("created_at", Arg::Str(word))],
         ))
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(crate::view::widgets::blob::blob_avatar(name, name, 24.0))

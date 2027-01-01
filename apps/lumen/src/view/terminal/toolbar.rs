@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Title (standalone terminal only), tabs, split controls, floating toggle, quick commands,
 /// history, broadcast, find, copy, restart and the overflow menu. A terminal in its own centre
@@ -133,7 +134,7 @@ fn title_parts(
             })
             .build(
                 row()
-                    .size(Size::Fixed(title_budget), Size::Fixed(24.0))
+                    .size(Size::Fixed(title_budget), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_XS, 0.0))
                     .gap(SPACE_XS)
@@ -215,7 +216,7 @@ fn tab_cells(state: &State, key_prefix: &str, title_budget: f32) -> Vec<El> {
         })
         .build(
             row()
-                .size(Size::Fixed(w), Size::Fixed(24.0))
+                .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_XS)
                 .radius(RADIUS_SM)
@@ -448,7 +449,7 @@ pub(super) fn broadcast_button(state: &State, key_prefix: &str) -> El {
         .name(&name)
         .variant(ButtonVariant::Ghost)
         .semantics(ButtonSemantics::Checked, on)
-        .height(24.0)
+        .height(CONTROL_COMPACT)
         .width(76.0)
         .font(FS_SMALL)
         .radius(RADIUS_SM);

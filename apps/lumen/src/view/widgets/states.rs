@@ -8,7 +8,8 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::ICON_LG;
 use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XS, TextRole, dim, edges, fg_text, muted};
-use crate::view::theme::{LINE_H_SMALL, SPACE_3XL, SPACE_LG, SPACE_SM, SPACE_XL};
+use crate::view::theme::{LINE_H_SMALL, SPACE_3XL, SPACE_LG, SPACE_XL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Skeleton row height and gap.
 pub(in crate::view) const SKELETON_ROW_H: f32 = 12.0;
@@ -167,7 +168,7 @@ pub(in crate::view) fn empty_state(
         .enter(super::enter::state_swap(&format!("empty.state:{title}")))
         .size(Size::Fixed(width), Size::Fixed(height))
         .center()
-        .gap(SPACE_SM);
+        .gap(SPACE_XS);
     body = body.child(
         El::text(title, FS_BODY, muted())
             .fit_content()
@@ -187,7 +188,7 @@ pub(in crate::view) fn empty_state(
         body = body.child(
             row()
                 .button(key, label)
-                .size(Size::Auto, Size::Fixed(24.0))
+                .size(Size::Auto, Size::Fixed(CONTROL_COMPACT))
                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .fill(Color::TRANSPARENT)
                 .fade_fill()
@@ -219,7 +220,7 @@ pub(in crate::view) fn panel_note(
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .padding(edges(SPACE_XL, SPACE_3XL, SPACE_XL, 0.0))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .child(
             El::text(title, FS_SMALL, fg_text())
                 .medium()
@@ -236,7 +237,7 @@ pub(in crate::view) fn panel_note(
         body = body.child(
             crate::view::widgets::press::Pressable::new(key, label)
                 .frame(row())
-                .size(Size::Fixed(64.0), Size::Fixed(24.0))
+                .size(Size::Fixed(64.0), Size::Fixed(CONTROL_COMPACT))
                 .border(t().border, 1.0)
                 .radius(RADIUS_MD)
                 .center()

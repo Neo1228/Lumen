@@ -1,9 +1,10 @@
 //! The skills list and its filters.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::widgets::search_box;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
 pub(super) use crate::view::widgets::text_line as line;
 
 /// Why the list is empty: a search that matches nothing, or nothing installed yet.
@@ -64,7 +65,7 @@ pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
         .gap(SPACE_XS);
     for line in lines {
         let mut strip = row()
-            .size(Size::Fixed(width), Size::Fixed(32.0))
+            .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
             .align(Align::Center)
             .gap(SPACE_SM);
         for tab in line {
@@ -285,7 +286,7 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
         .hover_wash(state)
         .child(
             row()
-                .size(Size::Fixed(kind_w), Size::Fixed(20.0))
+                .size(Size::Fixed(kind_w), Size::Fixed(CONTROL_INNER))
                 // A foreground wash stays visible on the plain, hovered and selected row.
                 .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT))
                 .radius(RADIUS_MD)
@@ -300,7 +301,7 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
         .child(skill_text(entry, &shown_path, text_budget))
         .child(
             row()
-                .size(Size::Fixed(cluster_w), Size::Fixed(26.0))
+                .size(Size::Fixed(cluster_w), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .gap(SPACE_XS)
                 .justify(Justify::End)
@@ -412,12 +413,12 @@ fn skill_text(entry: &SkillEntry, shown_path: &str, text_budget: f32) -> El {
         )
     };
     col()
-        .size(Size::Grow(1.0), Size::Fixed(58.0))
+        .size(Size::Grow(1.0), Size::Fixed(56.0))
         .justify(Justify::Center)
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(19.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(fixed_label_medium(&name, FS_BODY, fg_text(), LINE_H_BODY))

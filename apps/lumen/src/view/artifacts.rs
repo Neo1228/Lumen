@@ -13,7 +13,7 @@ use crate::view::text::{
     fit_mono_left, fit_text, format_bytes, humanize_tool, mono_width, text_width_px,
 };
 use crate::view::theme::ALPHA_HOVER;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, accent, cyan, dim, fg_text, green, muted, red};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, LINE_H_SMALL, RADIUS_MD, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, accent, cyan, dim, fg_text, green, muted, red};
 use crate::view::widgets::chip::Chip;
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::search_frame;
@@ -23,9 +23,10 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
-const TOOLBAR_H: f32 = 34.0;
-const ITEM_H: f32 = 54.0;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
+const ITEM_H: f32 = 56.0;
 const GAP: f32 = SPACE_MD;
 const PREVIEW_LINE_H: f32 = LINE_H_SMALL;
 const ITEM_LIMIT: usize = 60;
@@ -144,7 +145,7 @@ fn search_row(state: &State, width: f32) -> El {
             font: FS_BODY,
             color: if field.is_empty() { dim() } else { fg_text() },
             placeholder_color: dim(),
-            height: 18.0,
+            height: LINE_H_BODY,
         },
         None,
     );
@@ -152,7 +153,7 @@ fn search_row(state: &State, width: f32) -> El {
         Pressable::new("artifacts.field.search", placeholder).build(
             row()
                 .role("text")
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .child(body),
             |_s: &mut State| {},
@@ -265,7 +266,7 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
         .role("status")
         .label(label.clone())
         .access(lumen_framework::AccessInfo::default().with_live(lumen_framework::Live::Polite))
-        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
         .fill(t().surface_raised)
         .border(t().border_raised, 1.0)
         .radius(RADIUS_MD)
@@ -319,11 +320,11 @@ fn table_header(width: f32) -> El {
     let (name_w, session_w, action_w) = artifact_columns(width);
     row()
         .key("artifacts.table.header")
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
-        .child(row().size(Size::Fixed(24.0), Size::Fixed(16.0)))
+        .child(row().size(Size::Fixed(24.0), Size::Fixed(LINE_H_SMALL)))
         .child(
             fixed_label(
                 &fit_text(&tr("artifacts.column.name"), FS_CAPTION, name_w, false),
@@ -331,7 +332,7 @@ fn table_header(width: f32) -> El {
                 muted(),
                 LINE_H_SMALL,
             )
-            .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+            .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             fixed_label(
@@ -340,11 +341,11 @@ fn table_header(width: f32) -> El {
                 muted(),
                 LINE_H_SMALL,
             )
-            .size(Size::Fixed(session_w), Size::Fixed(16.0)),
+            .size(Size::Fixed(session_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(
             fixed_label(&tr("artifacts.column.action"), FS_CAPTION, muted(), LINE_H_SMALL)
-                .size(Size::Fixed(action_w), Size::Fixed(16.0)),
+                .size(Size::Fixed(action_w), Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -385,7 +386,7 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
         )
         .build(
             row()
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                 .center()
                 .child(checkbox(checked, false)),
             move |s: &mut State| s.artifacts_toggle_checked(&check_path),
@@ -393,9 +394,9 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
     )
     .child(
         col()
-            .size(Size::Fixed(name_w), Size::Fixed(38.0))
+            .size(Size::Fixed(name_w), Size::Fixed(CONTROL_LARGE))
             .justify(Justify::Center)
-            .gap(SPACE_2XS)
+            .gap(SPACE_XS)
             .child(fixed_label_medium(&path, FS_BODY, fg_text(), LINE_H_BODY))
             .child(fixed_label(
                 &fit_text(&humanize_tool(&artifact.tool), FS_CAPTION, name_w, false),
@@ -406,7 +407,7 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
     )
     .child(
         row()
-            .size(Size::Fixed(session_w), Size::Fixed(24.0))
+            .size(Size::Fixed(session_w), Size::Fixed(CONTROL_COMPACT))
             .align(Align::Center)
             .child(fixed_label(
                 &fit_text(&session, FS_SMALL, session_w - 8.0, false),
@@ -417,7 +418,7 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
     )
     .child(
         row()
-            .size(Size::Fixed(action_w), Size::Fixed(24.0))
+            .size(Size::Fixed(action_w), Size::Fixed(CONTROL_COMPACT))
             .align(Align::Center)
             .child(fixed_label(
                 &fit_text(&action, FS_SMALL, action_w, false),
@@ -459,7 +460,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             .gap(SPACE_MD)
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(36.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                     .justify(Justify::Center)
                     .gap(HAIRLINE)
                     .child(fixed_label_medium(
@@ -550,7 +551,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
         .border(t().border_raised, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_MD, SPACE_MD))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .children(rows);
     (panel, total)
 }
@@ -581,7 +582,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
                 fit_text(error, FS_SMALL, width - 8.0, false),
                 FS_SMALL,
                 red(),
-                18.0,
+                LINE_H_BODY,
             ))
             .child(line(
                 format!("{} · {}", preview.path, format_bytes(preview.bytes)),
@@ -603,7 +604,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
                     &tr("artifacts.binary"),
                     FS_BODY,
                     fg_text(),
-                    20.0,
+                    LINE_H_BODY,
                 ))
                 .child(fixed_label(
                     &tr_args(

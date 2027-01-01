@@ -9,9 +9,10 @@ use crate::view::theme::{FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, cyan, edges, f
 use crate::view::widgets::{fixed_label, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, ROW_DETAIL_H};
 
 /// Height of a task waiting for a review, with its two answers.
-pub(super) const REVIEW_H: f32 = 40.0;
+pub(super) const REVIEW_H: f32 = ROW_DETAIL_H;
 
 /// What a task waiting on a gate is waiting for.
 pub(super) fn gate_line(task: &Task) -> String {
@@ -41,7 +42,7 @@ pub(super) fn gate_line(task: &Task) -> String {
 /// One task whose tests are running: nothing for a person to answer.
 pub(super) fn gate_row(line: &str, width: f32) -> El {
     row()
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .align(Align::Center)
         .child(fixed_label(
             &fit_text(line, FS_SMALL, width - 8.0, false),

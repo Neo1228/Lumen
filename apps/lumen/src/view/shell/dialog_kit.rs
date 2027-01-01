@@ -14,12 +14,14 @@ use crate::view::widgets::controls::{
 };
 use crate::view::widgets::feedback::error_box;
 use crate::view::widgets::{dialog_surface, elevate, modal_overlay, scrim};
+use crate::view::theme::{CONTROL, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
 
 pub(in crate::view) use crate::view::widgets::controls::{DIALOG_GAP as GAP, DIALOG_PAD as PAD};
 /// Height of a field block: 16px label, 2px gap, 30px input.
 pub(in crate::view) const FIELD_BLOCK_H: f32 = 48.0;
 /// Button height.
-pub(in crate::view) const BUTTON_H: f32 = 32.0;
+pub(in crate::view) const BUTTON_H: f32 = CONTROL_LARGE;
 
 /// Rows `text` takes when wrapped to `width`, between 1 and `max`.
 pub(in crate::view) fn lines(text: &str, size: f32, width: f32, max: usize) -> usize {
@@ -68,7 +70,7 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
     let mut height = DIALOG_TITLE_LINE;
     if rows > 0 {
         // One line of 12px text shapes to 17px (ceil(12 * 1.35)).
-        let line_h = (FS_BODY * 1.35).ceil();
+        let line_h = LINE_H_BODY;
         block = block.child(wrapped(description, FS_BODY, muted(), inner, line_h, rows));
         height += 4.0 + line_h * rows as f32;
     }
@@ -101,7 +103,7 @@ pub(in crate::view) fn field(
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .on_input(move |s: &mut State, text: &str| on_input(s, text))
         .on_submit(move |s: &mut State, _: &str| on_submit(s))
-        .size(Size::Fixed(inner), Size::Fixed(30.0));
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL));
     crate::view::widgets::forms::Field::new(label, inner)
         .build(input, 30.0)
         .0
@@ -205,7 +207,7 @@ pub(in crate::view) fn frame_role(
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
     let mut overlay = modal_overlay(width, height, scrim_el, panel);
-    let shadow = elevate(Elevation::Floating, left, top, panel_w, panel_h, 10.0);
+    let shadow = elevate(Elevation::Floating, left, top, panel_w, panel_h, RADIUS_MD);
     let at = overlay.children.len().saturating_sub(1);
     for (offset, layer) in shadow.into_iter().enumerate() {
         overlay.children.insert(at + offset, layer);

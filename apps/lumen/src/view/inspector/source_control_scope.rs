@@ -16,15 +16,17 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{hairline, hit_target, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
 
 /// Height of the scope row.
-pub(super) const SCOPE_H: f32 = 34.0;
+pub(super) const SCOPE_H: f32 = CONTROL_LARGE;
 /// Height of one two-line menu item.
-const ITEM_H: f32 = 38.0;
+const ITEM_H: f32 = CONTROL_LARGE;
 /// Commits the menu shows before it scrolls.
 const MENU_COMMITS: usize = 8;
 /// Height of the footer button that opens the History view.
-const OLDER_H: f32 = 28.0;
+const OLDER_H: f32 = CONTROL;
 
 fn count_text(n: usize) -> String {
     let key = if n == 1 {
@@ -83,7 +85,7 @@ fn scope_tool(
         crate::view::widgets::press::Pressable::new(key, label)
             .build(row().checked(active), on_press),
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .fill(if hovered || active {
                 t().selected
             } else {
@@ -158,7 +160,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
         .build(
             row()
                 .checked(open)
-                .size(Size::Fixed(shown_w + 4.0 + 12.0 + 2.0), Size::Fixed(24.0))
+                .size(Size::Fixed(shown_w + 4.0 + 12.0 + 2.0), Size::Fixed(CONTROL_COMPACT))
                 .padding(edges(SPACE_2XS, 0.0, SPACE_2XS, 0.0))
                 .radius(RADIUS_MD)
                 .align(Align::Center)
@@ -183,7 +185,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
             crate::view::widgets::press::Pressable::new("scm.scope.clear", tr("scm.scope.clear"))
                 .build(row(), |s: &mut State| s.scm_set_scope(ChangeScope::All)),
             row()
-                .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
                 .fill(if clear_hover {
                     t().selected
                 } else {
@@ -253,7 +255,7 @@ fn micro_row(width: f32, height: f32, text: El) -> El {
         .size(Size::Fixed(width), Size::Fixed(height))
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
-        .child(text.size(Size::Fixed(width - 16.0), Size::Fixed(14.0)))
+        .child(text.size(Size::Fixed(width - 16.0), Size::Fixed(LINE_H_SMALL)))
 }
 
 fn item(
@@ -479,7 +481,7 @@ pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El 
         )
         .child(micro_row(
             w - 8.0,
-            18.0,
+            LINE_H_BODY,
             El::text(
                 fit_text(&tr("scm.scope.hint"), FS_CAPTION, w - 24.0, false),
                 FS_CAPTION,

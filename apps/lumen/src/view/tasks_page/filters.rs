@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, SPACE_XS};
 
 /// Label of the repository scope button.
 pub(super) fn scope_label(state: &State) -> String {
@@ -64,7 +65,7 @@ pub(super) fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &s
                     .child(El::text(tr("forge.tasks.scope.all"), FS_SMALL, fg_text()))
                     .child(spacer())
                     .child(if all_active {
-                        text_line("✓", FS_SMALL, fg_text(), 16.0)
+                        text_line("✓", FS_SMALL, fg_text(), LINE_H_SMALL)
                     } else {
                         row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                     }),
@@ -101,7 +102,7 @@ pub(super) fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &s
                         ))
                         .child(spacer())
                         .child(if active {
-                            text_line("✓", FS_SMALL, fg_text(), 16.0)
+                            text_line("✓", FS_SMALL, fg_text(), LINE_H_SMALL)
                         } else {
                             row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                         }),
@@ -195,7 +196,7 @@ pub(super) fn query_box(state: &State, key: &str, width: f32) -> El {
     if editing {
         field = field.child(
             row()
-                .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                .size(Size::Fixed(1.5), Size::Fixed(LINE_H_SMALL))
                 .fill(fg_text())
                 .blink(),
         );
@@ -256,7 +257,7 @@ pub(super) fn filter_chip(
         .build(
             row()
                 .checked(active)
-                .size(Size::Fixed(w), Size::Fixed(24.0))
+                .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .border(
                     if active {
@@ -296,10 +297,10 @@ pub(super) fn wrap_filters(chips: Vec<(El, f32)>, width: f32) -> (El, f32) {
         }
     }
     let h = rows.len() as f32 * 24.0 + (rows.len() as f32 - 1.0) * 6.0;
-    let mut block = col().size(Size::Fixed(width), Size::Fixed(h)).gap(SPACE_SM);
+    let mut block = col().size(Size::Fixed(width), Size::Fixed(h)).gap(SPACE_XS);
     for items in rows {
         let mut line = row()
-            .size(Size::Fixed(width), Size::Fixed(24.0))
+            .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_SM)
             .align(Align::Center);
         for item in items {
@@ -476,7 +477,7 @@ fn people_filters(
                 tr("forge.tasks.filter.none"),
                 FS_SMALL,
                 dim(),
-                16.0,
+                LINE_H_SMALL,
             ));
             h += 16.0 + 8.0;
             continue;

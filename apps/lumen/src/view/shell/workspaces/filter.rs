@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER};
 
 /// Active / Sleeping / Archived chips with the counts the other views hold.
 pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {
@@ -57,7 +58,7 @@ pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {
                 .build(
                     row()
                         .checked(selected)
-                        .size(Size::Fixed(text_w + 12.0), Size::Fixed(20.0))
+                        .size(Size::Fixed(text_w + 12.0), Size::Fixed(CONTROL_INNER))
                         .radius(RADIUS_SM)
                         .center()
                         .child(

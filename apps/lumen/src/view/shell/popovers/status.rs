@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 // ---- terminal header button --------------------------------------------------------------------
 
@@ -30,7 +31,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
     let mut run =
         crate::view::widgets::press::Pressable::new(run_key, tr("shell.popovers.quick_run_aria"))
             .frame(row())
-            .size(Size::Fixed(uncounted_run_w()), Size::Fixed(24.0))
+            .size(Size::Fixed(uncounted_run_w()), Size::Fixed(CONTROL_COMPACT))
             .radius_corners([RADIUS_SM, 0.0, 0.0, RADIUS_SM])
             .fill(if run_hovered {
                 ghost_hover_fill()
@@ -77,7 +78,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
     )
     .radius_corners([0.0, RADIUS_SM, RADIUS_SM, 0.0]);
     row()
-        .size(Size::Fixed(uncounted_run_w() + 27.0), Size::Fixed(24.0))
+        .size(Size::Fixed(uncounted_run_w() + 27.0), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_MD)
         .border(over(t().border, header_surface(state)), 1.0)
         .clip()
@@ -121,11 +122,11 @@ pub(super) fn status_popover(
         .label(title.to_owned())
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(30.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(fixed_label_semibold(title, FS_SMALL, muted(), 16.0))
+                .child(fixed_label_semibold(title, FS_SMALL, muted(), LINE_H_SMALL))
                 .child(spacer())
                 .child(fixed_label(detail, FS_CAPTION, dim(), LINE_H_SMALL)),
         );
@@ -238,7 +239,7 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
                 ))
                 .checked(selected)
                 .focusable(true)
-                .size(Size::Fixed(inner), Size::Fixed(46.0))
+                .size(Size::Fixed(inner), Size::Fixed(ROW_DETAIL_H))
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_MD)
@@ -256,7 +257,7 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
                 })
                 .child(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(34.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                         .gap(0.0)
                         .justify(Justify::Center)
                         .child(fixed_label_medium(&label, FS_BODY, fg_text(), LINE_H_BODY))

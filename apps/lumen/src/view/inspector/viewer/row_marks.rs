@@ -1,6 +1,8 @@
 //! Selection highlight and caret of the editor on one wrapped row.
 
 use super::*;
+use crate::view::theme::{CONTROL_INNER, LINE_H_SMALL};
+use crate::view::theme::FS_BODY;
 
 /// Where one wrapped row sits inside its line.
 #[derive(Clone, Copy)]
@@ -42,7 +44,7 @@ pub(super) fn editor_row_marks(
         if a < b {
             let (left, right) = (x_at(a), x_at(b));
             let mut mark = row()
-                .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(18.0))
+                .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(LINE_H_SMALL))
                 .radius(RADIUS_XS)
                 .fill(if span.current {
                     t().warning.alpha(110)
@@ -98,7 +100,7 @@ pub(super) fn editor_row_marks(
             let right = x_at(b.max(a)) + if continues { 6.0 } else { 0.0 };
             line_row = line_row.child(
                 row()
-                    .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(20.0))
+                    .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(CONTROL_INNER))
                     .fill(selection_fill())
                     .absolute(left, 0.0),
             );
@@ -118,7 +120,7 @@ pub(super) fn editor_row_marks(
                 let right = x_at(b.max(a)) + if continues { 6.0 } else { 0.0 };
                 line_row = line_row.child(
                     row()
-                        .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(20.0))
+                        .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(CONTROL_INNER))
                         .fill(selection_fill())
                         .absolute(left, 0.0),
                 );
@@ -133,7 +135,7 @@ pub(super) fn editor_row_marks(
         {
             line_row = line_row.child(
                 row()
-                    .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                    .size(Size::Fixed(1.5), Size::Fixed(LINE_H_SMALL))
                     .fill(fg_text())
                     .absolute(x_at(caret_col), 2.0)
                     .blink(),
@@ -160,12 +162,12 @@ pub(super) fn editor_row_marks(
                 .chars()
                 .nth(caret_col - chunk_range.0)
                 .map_or_else(|| "m".to_owned(), |c| c.to_string()),
-            13.0,
+            FS_BODY,
         )
         .max(7.0);
         return line_row.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(18.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .fill(fg_text().alpha(150))
                 .absolute(x_at(caret_col), 1.0)
                 .blink(),
@@ -177,7 +179,7 @@ pub(super) fn editor_row_marks(
     {
         line_row = line_row.child(
             row()
-                .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                .size(Size::Fixed(1.5), Size::Fixed(LINE_H_SMALL))
                 .fill(fg_text())
                 .absolute(x_at(caret_col), 2.0)
                 .blink(),

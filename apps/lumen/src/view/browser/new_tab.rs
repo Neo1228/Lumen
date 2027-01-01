@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::SPACE_4XL;
 use crate::view::theme::{SPACE_MD, SPACE_LG};
 use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 /// New Tab page: a centered empty state, or Suggested tiles from bookmarks and recent visits.
 pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
@@ -30,7 +31,7 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
             .gap(0.0);
         for line in lines {
             hint_col = hint_col
-                .child(El::text(line, FS_EMPHASIS, muted()).size(Size::Fixed(hint_w), Size::Fixed(22.0)));
+                .child(El::text(line, FS_EMPHASIS, muted()).size(Size::Fixed(hint_w), Size::Fixed(CONTROL_COMPACT)));
         }
         return col()
             .key("browser.newtab")
@@ -136,7 +137,7 @@ pub(super) fn newtab_section(
                     ))
                     .child(
                         row()
-                            .size(Size::Fixed(label_w), Size::Fixed(20.0))
+                            .size(Size::Fixed(label_w), Size::Fixed(CONTROL_INNER))
                             .justify(Justify::Center)
                             .child(El::text(shown, FS_EMPHASIS, fg_text()).fit_content()),
                     ),

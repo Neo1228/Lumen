@@ -3,6 +3,7 @@
 use super::*;
 use crate::state::{DOCUMENT_MEMORY_MIB, DOCUMENT_SECONDS, DocumentBitmap, DocumentError};
 use crate::view::theme::SPACE_MD;
+use crate::view::theme::{CONTROL_COMPACT};
 
 pub(in crate::view) fn document_error_text(error: DocumentError) -> String {
     match error {
@@ -51,7 +52,7 @@ pub(super) fn held_document(state: &State, width: f32, body_h: f32) -> El {
 }
 
 /// Height of [`failure_line`].
-pub(in crate::view) const FAILURE_H: f32 = 24.0;
+pub(in crate::view) const FAILURE_H: f32 = CONTROL_COMPACT;
 
 /// Under a picture that is still good: why there is none of the size asked for.
 pub(in crate::view) fn failure_line(text: &str, width: f32) -> El {

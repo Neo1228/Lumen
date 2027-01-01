@@ -5,14 +5,15 @@ use crate::state::CheckLog;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text, green, muted, red, sidebar_surface};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, SPACE_MD, SPACE_SM, SPACE_XS, edges, fg_text, green, muted, red, sidebar_surface};
 use crate::view::theme::{ICON_SM, ICON_MD};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{icon_button, inline_empty, loading_row, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_LARGE, ROW_DETAIL_H};
 
-const CHECK_ROW_H: f32 = 46.0;
+const CHECK_ROW_H: f32 = ROW_DETAIL_H;
 
 pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El {
     let checks = state.forge_checks();
@@ -23,14 +24,14 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
     };
     let title_w = (width - controls_inset - 78.0).max(60.0);
     row()
-        .size(Size::Grow(1.0), Size::Fixed(35.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
         .fill(sidebar_surface())
         .padding(edges(SPACE_MD, 0.0, SPACE_MD + controls_inset, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(El::icon(icons::svg(AppIcon::ListChecks), ICON_MD, muted()))
@@ -139,9 +140,9 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
             .child(El::icon(icons::svg(tone.icon()), ICON_MD, status_color))
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(38.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                     .justify(Justify::Center)
-                    .gap(SPACE_2XS)
+                    .gap(SPACE_XS)
                     .child(
                         El::text(
                             crate::view::inspector::fit_path::fit_middle(
@@ -199,7 +200,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
     body
 }
 
-const LOG_HEAD_H: f32 = 28.0;
+const LOG_HEAD_H: f32 = CONTROL;
 const LOG_LINE_H: f32 = LINE_H_SMALL;
 
 /// The log tail of one check, with its back and paging buttons.

@@ -40,6 +40,7 @@ use panel::{picker_listbox, picker_panel_shell};
 use quick_open::quick_open_row;
 use row::picker_dock_row;
 use crate::view::theme::{SPACE_MD};
+use crate::view::theme::{CONTROL, ROW_DETAIL_H};
 pub(super) use row::{
     PICKER_EMPTY_H, picker_empty, picker_panel_height, picker_row, picker_total_height,
 };
@@ -48,9 +49,9 @@ pub(super) use row::{
 const LIST_FILTER: &str = include_str!("../../../../../assets/icons/list-filter.svg");
 
 /// Quick Open: 28px rows with no gap, under a 44px input and above a 36px keycap footer.
-const QUICK_ROW_H: f32 = 28.0;
-const QUICK_HEADER_H: f32 = 45.0;
-const QUICK_FOOTER_H: f32 = 42.0;
+const QUICK_ROW_H: f32 = CONTROL;
+const QUICK_HEADER_H: f32 = ROW_DETAIL_H;
+const QUICK_FOOTER_H: f32 = ROW_DETAIL_H;
 const QUICK_LIST_PAD: f32 = SPACE_MD;
 /// Header + rule + list padding + footer rule + footer.
 const QUICK_CHROME_H: f32 = QUICK_HEADER_H + 1.0 + 2.0 * QUICK_LIST_PAD + 1.0 + QUICK_FOOTER_H;

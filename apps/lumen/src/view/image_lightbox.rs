@@ -18,6 +18,7 @@ use crate::view::theme::{FS_SMALL, RADIUS_MD, edges};
 use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_LARGE};
 
 /// Scrim darkness behind the picture.
 pub(in crate::view) const SCRIM_A: u8 = 200;
@@ -29,7 +30,7 @@ pub(in crate::view) const ON_SCRIM: Color = Color::rgb(255, 255, 255); // token-
 /// The secondary line (dimensions, position, zoom) on the scrim.
 pub(in crate::view) const ON_SCRIM_MUTED: Color = Color::rgb(200, 200, 200); // token-ignore: the scrim is dark in both themes
 /// Caption bar height.
-const BAR_H: f32 = 36.0;
+const BAR_H: f32 = CONTROL_LARGE;
 
 type Cached = (Arc<[u8]>, Arc<Image>);
 
@@ -174,7 +175,7 @@ fn unreadable_stage(state: &State, stage: El, avail_w: f32) -> El {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(retry_w), Size::Fixed(28.0))
+                        .size(Size::Fixed(retry_w), Size::Fixed(CONTROL))
                         .radius(RADIUS_MD)
                         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)

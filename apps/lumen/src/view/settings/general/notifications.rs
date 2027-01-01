@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_2XL, SPACE_MD, SPACE_SM};
 use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY};
+use crate::view::theme::{ROW_DETAIL_H};
 
 /// One edge of the quiet-hours window: earlier, time value, later (30 minute steps).
 pub(super) fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start: bool) -> El {
@@ -561,7 +562,7 @@ fn system_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         let target = path.clone();
         rows.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(44.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .padding(Edges::xy(SPACE_2XL, 0.0))

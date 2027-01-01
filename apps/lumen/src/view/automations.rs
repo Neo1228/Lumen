@@ -2,6 +2,7 @@
 //! tab with run history and open-run actions, the editor dialog with schedule builder (preset,
 //! time, IANA time zone, catch-up policy, fresh worktree per run) and the delete confirmation.
 
+use crate::view::theme::LINE_H_BODY;
 use crate::icons::{self, AppIcon};
 use crate::state::{AutomationField, AutomationPreset, AutomationTab, State};
 use crate::view::dialog_scroll::scroll_body;
@@ -24,15 +25,15 @@ use crate::view::widgets::{
 use lumen_i18n::Arg;
 
 const HEADER_H: f32 = 48.0;
-const ROW_H: f32 = 58.0;
-const GROUP_H: f32 = 32.0;
-const RUN_ROW_H: f32 = 54.0;
+const ROW_H: f32 = 56.0;
+const GROUP_H: f32 = CONTROL_LARGE;
+const RUN_ROW_H: f32 = 56.0;
 const EMPTY_H: f32 = 176.0;
 const GAP: f32 = SPACE_LG;
 /// Line height of the delete confirmation's wrapped sentence.
-const DETAIL_LINE_H: f32 = LINE_H_SMALL;
+const DETAIL_LINE_H: f32 = LINE_H_BODY;
 /// Height of a dialog's footer buttons.
-const FOOTER_H: f32 = 32.0;
+const FOOTER_H: f32 = CONTROL_LARGE;
 
 fn tab_label(tab: AutomationTab) -> String {
     match tab {
@@ -70,7 +71,7 @@ fn primary_button(state: &State, label: &str, key: &str, icon: Option<AppIcon>, 
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let mut spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Primary)
-        .height(30.0)
+        .height(CONTROL)
         .width(width)
         .font(FS_SMALL);
     if let Some(icon) = icon {
@@ -85,7 +86,7 @@ fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
         .variant(ButtonVariant::Ghost)
         .ink(fg_text())
         .border(divider())
-        .height(28.0)
+        .height(CONTROL)
         .width(width)
         .font(FS_SMALL);
     Button::new(spec).build(state)
@@ -98,7 +99,7 @@ fn checkable_button(state: &State, label: &str, key: &str, active: bool, width: 
         .variant(ButtonVariant::Ghost)
         .semantics(ButtonSemantics::Checked, active)
         .border(divider())
-        .height(26.0)
+        .height(CONTROL_COMPACT)
         .width(width)
         .font(FS_SMALL)
         .radius(RADIUS_SM);
@@ -115,7 +116,8 @@ pub(in crate::view) use editor_dialog::automations_overlay;
 pub(super) use list::automations_body;
 use list::schedule_summary;
 use sidebar::editor_sidebar;
-use crate::view::theme::{LINE_H_SMALL, SPACE_LG};
+use crate::view::theme::SPACE_LG;
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Explanatory text on as many lines as `width` needs, so no language loses its ending.
 fn wrapped_text(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {

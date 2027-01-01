@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::{HAIRLINE, SPACE_LG};
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Text of a message without its reply quote header.
 pub(in crate::view) fn message_body(text: &str) -> &str {
@@ -27,7 +28,7 @@ pub(super) fn reply_label(head: &str) -> String {
 /// and a 24px button).
 pub(in crate::view) const USER_FOLD_MAX_H: f32 = 176.0;
 
-pub(in crate::view) const USER_FOLD_BTN_H: f32 = 28.0;
+pub(in crate::view) const USER_FOLD_BTN_H: f32 = CONTROL;
 
 // The prompt bubble: at most 80% of the lane, 14px corners, 14px by 10px padding; the 1px border
 // adds to the padding because Lumen borders paint only.
@@ -121,7 +122,7 @@ pub(in crate::view) fn user_item(
         bubble = bubble
             .child(
                 row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+                    .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
                     .gap(SPACE_XS)
                     .align(Align::Center)
                     .label(excerpt)
@@ -185,7 +186,7 @@ pub(in crate::view) fn user_item(
         let toggle = button_key.clone();
         bubble = bubble.child(blank(4.0)).child(
             row()
-                .size(Size::Fixed((bubble_w - 30.0).max(20.0)), Size::Fixed(24.0))
+                .size(Size::Fixed((bubble_w - 30.0).max(20.0)), Size::Fixed(CONTROL_COMPACT))
                 .justify(Justify::End)
                 .child(
                     crate::view::widgets::press::Pressable::new(button_key, label.clone())
@@ -198,7 +199,7 @@ pub(in crate::view) fn user_item(
                         .build(
                             row()
                                 .checked(expanded)
-                                .size(Size::Fixed(label_w + 16.0), Size::Fixed(24.0))
+                                .size(Size::Fixed(label_w + 16.0), Size::Fixed(CONTROL_COMPACT))
                                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                                 .radius(RADIUS_MD)
                                 .align(Align::Center)
@@ -264,7 +265,7 @@ pub(super) fn bubble_text(body: &str, text_w: f32) -> std::rc::Rc<BubbleText> {
 }
 
 /// Height of the attachment chip row above a user bubble: 28px chips and a 6px gap.
-pub(in crate::view) const ATTACH_ROW_H: f32 = 34.0;
+pub(in crate::view) const ATTACH_ROW_H: f32 = CONTROL_LARGE;
 
 /// Chips for a user message's stored images, end-aligned; pressing one opens the lightbox.
 pub(super) fn attachment_row(msg: &Msg, chat_w: f32) -> El {
@@ -299,7 +300,7 @@ pub(super) fn attachment_row(msg: &Msg, chat_w: f32) -> El {
                 ),
             )
             .frame(row())
-            .size(Size::Fixed(chip_w), Size::Fixed(28.0))
+            .size(Size::Fixed(chip_w), Size::Fixed(CONTROL))
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .gap(SPACE_SM)
             .align(Align::Center)

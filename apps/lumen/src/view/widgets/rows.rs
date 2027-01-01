@@ -9,10 +9,11 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, slug, text_width_px};
 use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, ICON_MD, PICKER_ROW_H, RADIUS_MD, TextRole, dim, edges, fg_text, muted, sidebar_surface};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Sidebar section header: a 32px row with 8px above it (the sidebar's 4px stack gap plus 4px of
 /// top padding); the title is 12px semibold in the muted tone at 80%.
-pub(in crate::view) const SECTION_HEADER_H: f32 = 36.0;
+pub(in crate::view) const SECTION_HEADER_H: f32 = CONTROL_LARGE;
 
 pub(in crate::view) fn section_header(title: &str, right: &str) -> El {
     let group = TextRole::GroupTitle.style();
@@ -39,14 +40,14 @@ pub(in crate::view) fn section_header(title: &str, right: &str) -> El {
         .child(
             El::text(right, FS_CAPTION, dim())
                 .fit_content()
-                .height(Size::Fixed(15.0)),
+                .height(Size::Fixed(LINE_H_SMALL)),
         )
 }
 
 /// Reasoning / tool-run header: 6px gaps, 14px faint glyph, a 13px faint label on a 21px line (a
 /// 25px row) that turns to the foreground on hover. Only the reasoning row carries a trailing 14px
 /// chevron: hidden until hover, always shown and rotated 90deg while open.
-pub(in crate::view) const META_TOGGLE_H: f32 = 25.0;
+pub(in crate::view) const META_TOGGLE_H: f32 = CONTROL_COMPACT;
 
 pub(in crate::view) fn meta_toggle(
     icon: AppIcon,

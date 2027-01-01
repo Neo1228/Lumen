@@ -14,6 +14,7 @@ use crate::view::text::{file_lang, mono_width};
 use crate::view::theme::{FS_SMALL, canvas, fg_text, muted};
 use lumen_i18n::Arg;
 use crate::view::theme::{FS_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL};
 
 /// The diff or conflict view of the Source Control tab, drawn in the centre pane.
 pub(in crate::view) fn diff_pane(state: &State, width: f32, height: f32) -> El {
@@ -52,7 +53,7 @@ fn peek_pane(
     width: f32,
     height: f32,
 ) -> El {
-    const HEAD_H: f32 = 28.0;
+    const HEAD_H: f32 = CONTROL;
     let row_h = state.editor_row_height();
     let body_h = (height - HEAD_H - 1.0).max(row_h);
     let first = (peek.scroll / row_h).floor().max(0.0) as usize;
@@ -74,7 +75,7 @@ fn peek_pane(
             if chunk.is_empty() {
                 continue;
             }
-            let w = mono_width(&chunk, 13.0) + 0.35;
+            let w = mono_width(&chunk, FS_BODY) + 0.35;
             text = text.child(
                 El::mono(chunk, FS_BODY, color).size(Size::Fixed(w.max(1.0)), Size::Fixed(row_h)),
             );

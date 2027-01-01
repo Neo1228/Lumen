@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 // ---- session export ----------------------------------------------------------------
 
@@ -66,7 +67,7 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
         .child(note_el)
         .child(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(switch_control(

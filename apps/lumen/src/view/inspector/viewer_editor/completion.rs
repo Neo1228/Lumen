@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_SM, SPACE_XS};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER};
 
 /// Wrap `text` to lines of at most `chars` characters (hover text is prose and code).
 pub(super) fn wrap_lines(text: &str, chars: usize, max_lines: usize) -> Vec<String> {
@@ -64,7 +65,7 @@ pub(in crate::view::inspector) fn completion_popup(
         + if docs.is_empty() {
             0.0
         } else {
-            docs.len() as f32 * 15.0 + 8.0
+            docs.len() as f32 * LINE_H_SMALL + 8.0
         };
     let mut shell = popup_shell(w, h)
         .key("editor.completion")
@@ -77,7 +78,7 @@ pub(in crate::view::inspector) fn completion_popup(
         let label_w = w - 8.0 - 22.0 - detail_w - 8.0;
         shell = shell.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .radius(RADIUS_XS)
                 .fill(if row_item.selected {
                     fg_u8(ALPHA_TRACK)

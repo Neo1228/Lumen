@@ -26,6 +26,8 @@ use crate::view::widgets::{
 use lumen_i18n::Arg;
 
 use super::super::source_control::git_color;
+use crate::view::theme::{CONTROL_COMPACT};
+use crate::view::theme::FS_SMALL;
 
 pub(in crate::view) fn inspector_conflict(state: &State, width: f32, height: f32) -> El {
     let Some(view) = state.conflict() else {
@@ -216,7 +218,7 @@ fn header_action(state: &State, key: &str, label: &str) -> El {
     let w = text_width(label, FS_CAPTION, true) + 20.0;
     crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
         .frame(row())
-        .size(Size::Fixed(w), Size::Fixed(24.0))
+        .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
         .border(over(t().border_raised, inspector_surface()), 1.0)
         .fill(if hovered {
             mix_alpha(t().wash, 50.0, t().wash.a)
@@ -282,7 +284,7 @@ fn body(state: &State, view: &ConflictView, width: f32, height: f32) -> El {
         view,
         width,
         lang: file_lang(&view.path),
-        char_w: mono_width("0", 12.0).max(1.0),
+        char_w: mono_width("0", FS_SMALL).max(1.0),
     };
     for index in view.window(scroll, height) {
         let y = view.row_top(index) - scroll;
@@ -341,7 +343,7 @@ impl Ctx<'_> {
             .key(format!("scm.conflict.line.{index}"))
             .child(El::mono(number, FS_CAPTION, dim()).size(Size::Fixed(gutter_w), Size::Fixed(LINE_H_SMALL)))
             .child(
-                code_line_el_sized(&shown, self.lang, 12.0, CONFLICT_LINE_H)
+                code_line_el_sized(&shown, self.lang, FS_SMALL, CONFLICT_LINE_H)
                     .size(Size::Fixed(budget), Size::Fixed(CONFLICT_LINE_H)),
             )
     }
@@ -351,10 +353,10 @@ impl Ctx<'_> {
         let head = label.to_uppercase();
         out.push(
             row()
-                .size(Size::Fixed(content_w), Size::Fixed(16.0))
+                .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(El::text(head.clone(), FS_CAPTION, color).semibold().size(
-                    Size::Fixed(text_width(&head, 10.0, true) + 2.0),
+                    Size::Fixed(text_width(&head, FS_CAPTION, true) + 2.0),
                     Size::Fixed(LINE_H_SMALL),
                 )),
         );
@@ -365,7 +367,7 @@ impl Ctx<'_> {
                     .size(Size::Fixed(content_w), Size::Fixed(CONFLICT_LINE_H))
                     .clip()
                     .child(
-                        code_line_el_sized(&shown, self.lang, 12.0, CONFLICT_LINE_H)
+                        code_line_el_sized(&shown, self.lang, FS_SMALL, CONFLICT_LINE_H)
                             .size(Size::Fixed(content_w), Size::Fixed(CONFLICT_LINE_H)),
                     ),
             );
@@ -398,7 +400,7 @@ impl Ctx<'_> {
         );
         card = card.child(
             row()
-                .size(Size::Fixed(content_w), Size::Fixed(18.0))
+                .size(Size::Fixed(content_w), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(El::icon(
@@ -451,7 +453,7 @@ impl Ctx<'_> {
         }
         let resolving = self.view.resolving;
         let mut actions = row()
-            .size(Size::Fixed(content_w), Size::Fixed(26.0))
+            .size(Size::Fixed(content_w), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_SM)
             .align(Align::Center)
             .justify(Justify::End);
@@ -473,7 +475,7 @@ impl Ctx<'_> {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(w), Size::Fixed(24.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                         .border(over(t().border_raised, inspector_surface()), 1.0)
                         .radius(RADIUS_SM)
                         .center()

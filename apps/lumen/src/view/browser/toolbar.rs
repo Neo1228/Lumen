@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Right-click menu of the reload button: normal, hard and cache-clearing reload.
 pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El {
@@ -223,7 +224,7 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
         .child(
             row()
                 .key("browser.address.pill")
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .fill(input_fill)
                 // The outline appears while the field has focus.
                 .border(
@@ -239,7 +240,7 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::icon(icons::svg(AppIcon::Globe), ICON_MD, muted()))
-                .child(input.size(Size::Grow(1.0), Size::Fixed(28.0))),
+                .child(input.size(Size::Grow(1.0), Size::Fixed(CONTROL))),
         )
         .child(spacer().size(Size::Fixed(0.0), Size::Fixed(1.0)))
         .child(browser_bookmark_button(state))
@@ -292,7 +293,7 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
                         .key("browser.header.status")
                         .role("status")
                         .label(crate::state::browser_status_text(&ui.status))
-                        .size(Size::Fixed(16.0), Size::Fixed(24.0))
+                        .size(Size::Fixed(16.0), Size::Fixed(CONTROL_COMPACT))
                         .center()
                         .child(dot(status_color(state))),
                 )

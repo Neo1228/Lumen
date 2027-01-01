@@ -8,7 +8,7 @@ use crate::state::{
     CleanupView, EvidenceTone, FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
 };
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_XS};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel, scroll_body};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
@@ -36,14 +36,15 @@ mod workspace_creating;
 use cleanup::cleanup_dialog;
 use quick::quick_manage_dialog;
 use crate::view::theme::{LINE_H_TITLE};
+use crate::view::theme::{CONTROL_LARGE, LINE_H_SMALL, ROW_DETAIL_H};
 pub(super) use workspace_creating::{NEW_PAD, NEW_W, new_workspace_creating};
-pub(super) const FIELD_H: f32 = 36.0;
-pub(super) const LABEL_H: f32 = 16.0;
-pub(super) const BUTTON_H: f32 = 32.0;
+pub(super) const FIELD_H: f32 = CONTROL_LARGE;
+pub(super) const LABEL_H: f32 = LINE_H_SMALL;
+pub(super) const BUTTON_H: f32 = CONTROL_LARGE;
 /// Dialog title: 18px semibold on a 22px line above an 18px description.
 const TITLE_FS_PX: f32 = FS_TITLE;
 const TITLE_LINE_H_PX: f32 = LINE_H_TITLE;
-const TITLE_BLOCK_H_PX: f32 = 46.0;
+const TITLE_BLOCK_H_PX: f32 = ROW_DETAIL_H;
 
 /// The open workspace dialog, as an overlay over the whole window.
 pub(in crate::view) fn nav_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -233,7 +234,7 @@ pub(super) fn labelled_field(
     (
         col()
             .size(Size::Grow(1.0), Size::Fixed(LABEL_H + 6.0 + height))
-            .gap(SPACE_SM)
+            .gap(SPACE_XS)
             .child(fixed_label_medium(label, FS_SMALL, fg_body(), LABEL_H))
             .child(field),
         LABEL_H + 6.0 + height,

@@ -1,6 +1,7 @@
 //! The Mobile page's device screen: pick a simulator or AVD, watch it, click to tap and type to
 //! send text.
 
+use crate::view::theme::LINE_H_BODY;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -14,14 +15,14 @@ use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SPACE_XL, SPACE_MD, SPACE_SM, divider, fg_text, muted, red};
 use crate::view::widgets::small_button;
 use lumen_i18n::Arg;
-use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL};
 
 /// The element whose place on screen turns a click into a point of the device.
 pub(in crate::view) const SCREEN_KEY: &str = "emulator.screen";
 const MAX_SCREEN_H: f32 = 620.0;
-const ROW_H: f32 = 30.0;
+const ROW_H: f32 = CONTROL;
 const GAP: f32 = SPACE_MD;
-const LINE_H: f32 = LINE_H_SMALL;
+const LINE_H: f32 = LINE_H_BODY;
 /// Devices offered; a longer list is narrowed in Settings.
 const MAX_DEVICES: usize = 12;
 

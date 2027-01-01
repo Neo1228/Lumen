@@ -18,6 +18,9 @@ use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE
 use crate::view::theme::{control_border, edges, fg_text, muted, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER, ROW_DETAIL_H};
+use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::FS_BODY;
 
 /// A one-line glyph tile for an app: 28px, rounded, with a faint border.
 fn app_tile(app: &OpenInApp) -> El {
@@ -47,14 +50,14 @@ fn app_tile(app: &OpenInApp) -> El {
 fn pill(text: &str, color: Color) -> El {
     crate::view::widgets::badge_pill(
         text,
-        11.0,
+        FS_CAPTION,
         true,
         color,
         Color::TRANSPARENT,
         Some((color, 1.0)),
         6.0,
-        18.0,
-        6.0,
+        LINE_H_BODY,
+        RADIUS_SM,
         None,
     )
 }
@@ -92,7 +95,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_SM)
-                .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), 20.0))
+                .child(fixed_label_medium(&add_label, TITLE_FS_PX, fg_text(), LINE_H_BODY))
                 .child(El::icon(
                     icons::svg(AppIcon::ChevronDown),
                     ICON_MD,
@@ -177,7 +180,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                             preset.label,
                             TITLE_FS_PX,
                             if added { muted() } else { fg_text() },
-                            20.0,
+                            LINE_H_BODY,
                         ))
                         .child(spacer()),
                     move |s: &mut State| s.add_open_in_preset(id),
@@ -205,7 +208,7 @@ pub(super) fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                         .align(Align::Center)
                         .gap(SPACE_MD)
                         .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
-                        .child(fixed_label(&tr("Custom app"), TITLE_FS_PX, fg_text(), 20.0)),
+                        .child(fixed_label(&tr("Custom app"), TITLE_FS_PX, fg_text(), LINE_H_BODY)),
                     |s: &mut State| s.add_open_in_custom(),
                 ),
         );
@@ -280,10 +283,10 @@ fn app_row(
         app.command.clone()
     };
     let mut title_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .align(Align::Center)
         .gap(SPACE_MD);
-    title_row = title_row.child(fixed_label_medium(&title, TITLE_FS_PX, fg_text(), 20.0));
+    title_row = title_row.child(fixed_label_medium(&title, TITLE_FS_PX, fg_text(), LINE_H_BODY));
     if is_default && total > 1 {
         title_row = title_row.child(pill(&tr("Default"), muted()));
     }
@@ -324,7 +327,7 @@ fn app_row(
         .child(app_tile(app))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(39.0))
+                .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                 .gap(SPACE_XS)
                 .child(title_row)
                 .child(
@@ -359,7 +362,7 @@ fn app_row(
                 let mut c = col()
                     .size(Size::Fixed(col_w), Size::Fixed(0.0))
                     .gap(SPACE_XS);
-                let mut h = 15.0 + 4.0 + INPUT_H;
+                let mut h = LINE_H_SMALL + 4.0 + INPUT_H;
                 c = c.child(fixed_label(&tr(name), FS_CAPTION, muted(), LINE_H_SMALL));
                 c = c.child(text_field_sized(
                     state,
@@ -368,7 +371,7 @@ fn app_row(
                     placeholder,
                     col_w,
                     INPUT_H,
-                    14.0,
+                    FS_BODY,
                 ));
                 if !hint.is_empty() {
                     c = c.child(fixed_label(&tr(hint), FS_CAPTION, muted(), LINE_H_SMALL));

@@ -4,9 +4,12 @@
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::theme::RADIUS_PILL;
-use crate::view::theme::{SPACE_2XS, fg_text, muted, over, wash};
+use crate::view::theme::{fg_text, muted, over, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold};
 use crate::view::theme::{FS_EMPHASIS, FS_SMALL, SPACE_LG, SPACE_XL};
+use crate::view::theme::{SPACE_XS};
+use crate::view::theme::FS_CAPTION;
+use crate::view::theme::LINE_H_SMALL;
 
 const BADGE_PX: f32 = 24.0;
 const STEP_GAP_PX: f32 = SPACE_LG;
@@ -39,7 +42,7 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
     }
     let text = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(title_col)
         .child(desc_col);
     let card = t().surface_raised;
@@ -51,9 +54,9 @@ fn step(number: usize, title: &str, desc: &str, text_w: f32) -> (El, f32) {
         .center()
         .child(fixed_label_semibold(
             &number.to_string(),
-            11.0,
+            FS_CAPTION,
             muted(),
-            16.0,
+            LINE_H_SMALL,
         ));
     let item = row()
         .size(Size::Grow(1.0), Size::Fixed(text_h.max(BADGE_PX)))

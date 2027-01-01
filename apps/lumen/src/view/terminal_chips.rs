@@ -17,10 +17,12 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_SMALL, RADIUS_XS, divider, fg_text, muted, over};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
+use crate::view::theme::SPACE_2XS;
 
 /// Height of the chip row.
-pub(super) const CHIP_ROW_H: f32 = 30.0;
-const CHIP_H: f32 = 24.0;
+pub(super) const CHIP_ROW_H: f32 = CONTROL;
+const CHIP_H: f32 = CONTROL_COMPACT;
 const THUMB: f32 = 16.0;
 const CHIP_MAX_W: f32 = 150.0;
 /// Largest file decoded for a thumbnail.
@@ -68,7 +70,7 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
         .role("list")
         .label(tr("terminal.chips.label"))
         .size(Size::Grow(1.0), Size::Fixed(CHIP_ROW_H))
-        .padding(Edges::xy(SPACE_MD, SPACE_XS))
+        .padding(Edges::xy(SPACE_MD, SPACE_2XS))
         .gap(SPACE_SM)
         .align(Align::Center)
         .clip();

@@ -215,7 +215,6 @@ pub(super) fn text_width(text: &str, size: f32, bold: bool) -> f32 {
     } else {
         lumen_framework::FontWeight::Regular
     };
-    let size = lumen_framework::scale::drawn_size(text, size);
     lumen_framework::render::measure_text_weight(text, size, false, weight)
 }
 
@@ -233,7 +232,6 @@ pub(super) fn text_width_px_weight(
     size: f32,
     weight: lumen_framework::FontWeight,
 ) -> f32 {
-    let size = lumen_framework::scale::drawn_size(text, size);
     lumen_framework::render::measure_text_weight(text, size, false, weight).ceil()
 }
 
@@ -596,6 +594,7 @@ mod token_tests {
 #[cfg(test)]
 mod duration_tests {
     use super::{fit_text_weight, format_duration};
+    use crate::view::theme::FS_EMPHASIS;
 
     #[test]
     fn durations_follow_native_chat_duration() {
@@ -611,8 +610,8 @@ mod duration_tests {
         let weight = lumen_framework::FontWeight::Medium;
         let label = "Refresh catalogs";
         let width = lumen_framework::render::measure_text_weight(label, 14.0, false, weight).ceil();
-        assert_eq!(fit_text_weight(label, 14.0, width, weight), label);
-        let cut = fit_text_weight(label, 14.0, width - 1.0, weight);
+        assert_eq!(fit_text_weight(label, FS_EMPHASIS, width, weight), label);
+        let cut = fit_text_weight(label, FS_EMPHASIS, width - 1.0, weight);
         assert!(cut.ends_with('…'), "{cut}");
         assert!(
             lumen_framework::render::measure_text_weight(&cut, 14.0, false, weight) <= width - 1.0,

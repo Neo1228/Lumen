@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::widgets::inline_empty;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_LARGE, ROW_DETAIL_H};
 
 pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 360.0;
@@ -15,7 +16,7 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
         children.push(
             row()
                 .key("attention.empty")
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .child(inline_empty(&tr("shell.status.no_attention"), "", inner)),
         );
     }
@@ -30,7 +31,7 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
             .role("menuitem")
             .label(format!("{} · {}", item.title, item.detail))
             .focusable(true)
-            .size(Size::Fixed(inner), Size::Fixed(44.0))
+            .size(Size::Fixed(inner), Size::Fixed(ROW_DETAIL_H))
             .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)
@@ -39,7 +40,7 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
             .child(El::icon(icons::svg(AppIcon::CircleAlert), ICON_MD, muted()))
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(34.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                     .gap(0.0)
                     .justify(Justify::Center)
                     .child(fixed_label_medium(&title, FS_BODY, fg_text(), LINE_H_BODY))

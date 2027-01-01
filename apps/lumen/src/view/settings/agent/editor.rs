@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL_COMPACT};
 
 pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = editor_import_rows(state, cols, kp);
@@ -745,7 +746,7 @@ pub(super) fn value_stepper_controls(
     vec![
         step("down", dec_label, AppIcon::Minus, dec),
         row()
-            .size(Size::Fixed(56.0), Size::Fixed(24.0))
+            .size(Size::Fixed(56.0), Size::Fixed(CONTROL_COMPACT))
             .center()
             .child(
                 El::text(value, FS_BODY, tone)

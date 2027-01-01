@@ -13,14 +13,15 @@ use crate::view::theme::{ALPHA_SOFT, FS_SMALL, RADIUS_XS, fg_text, muted};
 use crate::view::widgets::{small_button, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER};
 
-const ROW_H: f32 = 20.0;
+const ROW_H: f32 = CONTROL_INNER;
 const LINE_H: f32 = LINE_H_SMALL;
-const CONTROLS_H: f32 = 28.0;
-const TABS_H: f32 = 24.0;
-const INPUT_H: f32 = 26.0;
+const CONTROLS_H: f32 = CONTROL;
+const TABS_H: f32 = CONTROL_COMPACT;
+const INPUT_H: f32 = CONTROL_COMPACT;
 /// Height of the session switcher row (shown when a run has several sessions).
-const SESSIONS_H: f32 = 22.0;
+const SESSIONS_H: f32 = CONTROL_COMPACT;
 pub(super) const DEBUG_PANEL_H: f32 = 260.0;
 /// Panels at least this wide put the console beside the list instead of below it.
 const SIDE_BY_SIDE_W: f32 = 560.0;

@@ -1,8 +1,10 @@
 //! The card with the usage of other agents' history.
 
+use crate::view::theme::CONTROL_COMPACT;
 use super::*;
 use lumen_core::pricing::format_usd;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
     let inner_w = width - CARD_PAD * 2.0;
@@ -17,7 +19,7 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             fit_text(&text, FS_SMALL, inner_w, false),
             FS_SMALL,
             color,
-            18.0,
+            LINE_H_BODY,
         ));
     };
     let busy = !prefs.enabled.is_empty() && state.agent_history_busy();
@@ -33,10 +35,10 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             state,
             "stats.agent.open_pane",
             &message,
-            24.0,
+            CONTROL_COMPACT,
         ) {
             lines.push(open);
-            extra = 24.0 - 18.0;
+            extra = CONTROL_COMPACT - LINE_H_BODY;
         }
     } else {
         for (text, color) in usage_lines(usage) {
@@ -47,7 +49,7 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
         }
     }
     let count = lines.len().max(1);
-    let height = CARD_PAD_Y * 2.0 + CARD_TITLE_H + count as f32 * (18.0 + CARD_GAP) + extra;
+    let height = CARD_PAD_Y * 2.0 + CARD_TITLE_H + count as f32 * (LINE_H_BODY + CARD_GAP) + extra;
     let mut rows: Vec<El> = vec![
         row()
             .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))
@@ -57,7 +59,7 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
                 &tr("stats.agent_external"),
                 FS_SMALL,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
             ))
             .child(spacer())
             // A zero count next to "enable a source" says nothing.

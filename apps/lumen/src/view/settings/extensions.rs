@@ -22,6 +22,7 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::small_button;
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Plugin rows: the wide plugin manager (filters, search, sort, list or empty state).
 pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
@@ -120,7 +121,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         ));
     }
     // The installed list ends flush; the catalog heading must not read as its last row.
-    rows.push(row().size(Size::Grow(1.0), Size::Fixed(24.0)));
+    rows.push(row().size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)));
     rows.extend(crate::view::settings::plugin_detail::gallery_rows(
         state, cols, kp, &search,
     ));
@@ -134,12 +135,12 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
     // Filter tabs, search field and refresh on one line.
     let inactive = crate::view::theme::muted();
     let mut filter_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(36.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
         .align(Align::Center)
         .gap(SPACE_MD);
     let mut tab_group_w = 8.0 - 2.0;
     let mut tab_group = row()
-        .size(Size::Fixed(0.0), Size::Fixed(36.0))
+        .size(Size::Fixed(0.0), Size::Fixed(CONTROL_LARGE))
         .align(Align::Center)
         .fill(fg_u8(ALPHA_SOFT))
         .border(t().border, 1.0)
@@ -172,7 +173,7 @@ fn plugin_toolbar(state: &State, content_w: f32, kp: &str) -> El {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(w), Size::Fixed(28.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
@@ -425,7 +426,7 @@ fn icon_outline_button(
         })
         .build(
             row()
-                .size(Size::Fixed(width), Size::Fixed(32.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                 .border(
                     if hovered {
                         t().ring
@@ -481,7 +482,7 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
     );
     row()
         .key(format!("{kp}settings.plugins.actions"))
-        .size(Size::Fixed(add_w + 6.0 + 32.0), Size::Fixed(32.0))
+        .size(Size::Fixed(add_w + 6.0 + 32.0), Size::Fixed(CONTROL_LARGE))
         .align(Align::Center)
         .gap(SPACE_SM)
         .child(add)
@@ -563,7 +564,7 @@ pub(in crate::view) fn projects_rows(state: &State, content_w: f32, kp: &str) ->
 /// A 44px list row with its trailing controls (6px gaps, 20px side inset).
 fn extension_row() -> El {
     row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
         .align(Align::Center)
         .gap(SPACE_SM)
         .padding(Edges::xy(SPACE_2XL, 0.0))

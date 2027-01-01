@@ -18,6 +18,7 @@ use lumen_core::layout::{
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 /// Inbox row card: borderless, 10px corners, 6px padding; a 16px avatar slot and a column of title
 /// (13px/20px, semibold unread, medium read, full colour either way) with the age at its end (12px
@@ -95,7 +96,7 @@ pub(super) fn inbox_row(
                 crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
             } else {
                 row()
-                    .size(Size::Fixed(28.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(28.0), Size::Fixed(CONTROL_INNER))
                     .padding(edges(SPACE_SM, SPACE_2XS, 0.0, 0.0))
                     .child(El::icon(
                         icons::svg(avatar_icon),
@@ -153,7 +154,7 @@ fn inbox_text_column(
     // The same height `max_inbox_scroll` uses, so the page and its scroll range agree.
     let column_h = inbox_row_height(preview_lines.len()) - INBOX_PAD * 2.0;
     let title_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY))
         .gap(SPACE_MD)
         .align(Align::Start)
         .child(sized_label(
@@ -179,7 +180,7 @@ fn inbox_text_column(
                 },
             )
             .medium()
-            .size(Size::Fixed(age_w + 1.0), Size::Fixed(LINE_H_SMALL)),
+            .size(Size::Fixed(age_w + 1.0), Size::Fixed(LINE_H_BODY)),
         );
     let mut column = col()
         .size(Size::Grow(1.0), Size::Fixed(column_h))
@@ -190,8 +191,7 @@ fn inbox_text_column(
     }
     column = column.child(
         row()
-            .size(Size::Grow(1.0), Size::Fixed(2.0 + 16.5))
-            .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
             .gap(SPACE_SM)
             .align(Align::Center)
             .child(El::icon(icons::svg(inbox_icon(kind)), ICON_SM, muted()))
@@ -223,7 +223,7 @@ fn inbox_action_pill(
     };
     let pill_w = 20.0 * 3.0 + 2.0 * 2.0 + 2.0;
     row()
-        .size(Size::Fixed(pill_w), Size::Fixed(24.0))
+        .size(Size::Fixed(pill_w), Size::Fixed(CONTROL_COMPACT))
         .absolute(inner_w - pill_w, 4.0 - INBOX_PAD)
         .padding(Edges::all(HAIRLINE))
         .gap(SPACE_2XS)

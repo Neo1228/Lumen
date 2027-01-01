@@ -6,14 +6,15 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{pill_button, pill_width};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, short_time_ago};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM, cyan, dim, divider, fg_text, muted};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, SPACE_SM, cyan, dim, divider, fg_text, muted};
 use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, SPACE_XS};
 
-const MODE_H: f32 = 30.0;
-const FILTER_H: f32 = 30.0;
+const MODE_H: f32 = CONTROL;
+const FILTER_H: f32 = CONTROL;
 const ROW_H: f32 = 60.0;
 const ROW_H_STACKED: f32 = 96.0;
 const ROW_TEXT_MIN: f32 = 160.0;
@@ -113,7 +114,7 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
         blocks.push(
             row()
                 .key("history.cli.notice")
-                .size(Size::Fixed(width), Size::Fixed(18.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(fixed_label(
                     &fit_text(&notice, FS_CAPTION, width - 8.0, false),
@@ -150,7 +151,7 @@ pub(super) fn cli_blocks(state: &State, width: f32) -> (Vec<El>, f32) {
             .key("history.cli.empty")
             .size(Size::Fixed(width), Size::Fixed(h))
             .center()
-            .gap(SPACE_SM)
+            .gap(SPACE_XS)
             .child(fixed_label_medium(
                 &fit_text(&tr(title), FS_BODY, width - 16.0, false),
                 FS_BODY,
@@ -239,7 +240,7 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
             Size::Fixed(if stacked { 46.0 } else { 44.0 }),
         )
         .justify(Justify::Center)
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(fixed_label_medium(
             &fit_text(&title, FS_BODY, text_w, false),
             FS_BODY,
@@ -256,10 +257,10 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
             fit_text(&meta, FS_CAPTION, text_w, false),
             FS_CAPTION,
             cyan(),
-            15.0,
+            LINE_H_SMALL,
         ));
     let actions = row()
-        .size(Size::Fixed(actions_w), Size::Fixed(28.0))
+        .size(Size::Fixed(actions_w), Size::Fixed(CONTROL))
         .align(Align::Center)
         .justify(Justify::End)
         .gap(SPACE_SM)
@@ -304,11 +305,11 @@ fn session_row(state: &State, width: f32, item: &CliSessionRow, now: u64, stacke
             .key(format!("history.cli.row.{index}"))
             .size(Size::Fixed(width), Size::Fixed(ROW_H_STACKED))
             .padding(Edges::xy(SPACE_MD, SPACE_MD))
-            .gap(SPACE_SM)
+            .gap(SPACE_XS)
             .child(content)
             .child(
                 row()
-                    .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                    .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL))
                     .justify(Justify::End)
                     .child(actions),
             )

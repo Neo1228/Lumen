@@ -20,8 +20,10 @@ use lumen_core::visible::reveal;
 use lumen_i18n::Arg;
 use lumen_provider::approval_risk::{ApprovalRisk, classify};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL};
+use crate::view::theme::LINE_H_BODY;
 
-const ROW_H: f32 = 28.0;
+const ROW_H: f32 = CONTROL;
 
 /// The card's blocks and their height.
 struct Blocks {
@@ -92,7 +94,7 @@ fn settings_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, block
     } else {
         "orchestration.start.kind_command"
     });
-    let (help, help_h) = paragraph(&help, FS_SMALL, muted(), width, 18.0);
+    let (help, help_h) = paragraph(&help, FS_SMALL, muted(), width, LINE_H_SMALL);
     blocks.push(help, help_h);
     let budget = match form.budget_microusd {
         0 => tr("orchestration.settings.budget_off"),
@@ -153,7 +155,7 @@ fn plan_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, blocks: &
             .size(Size::Fixed(width), Size::Fixed(ROW_H))
             .gap(SPACE_MD)
             .align(Align::Center)
-            .child(fixed_label_semibold(&id, FS_SMALL, fg_text(), 18.0))
+            .child(fixed_label_semibold(&id, FS_SMALL, fg_text(), LINE_H_SMALL))
             .child(fixed_label(
                 &fit_text(&title, FS_SMALL, title_w, false),
                 FS_SMALL,
@@ -199,7 +201,7 @@ fn command_block(line: &str, risk: Option<ApprovalRisk>, width: f32) -> (El, f32
             .child(El::mono(line, FS_SMALL, fg_text()).size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL)));
     }
     if let Some(risk) = risk {
-        let (warning, h) = paragraph(&tr(risk.message_key()), FS_SMALL, red(), width, 18.0);
+        let (warning, h) = paragraph(&tr(risk.message_key()), FS_SMALL, red(), width, LINE_H_SMALL);
         height += h;
         block = block.child(warning.role("alert"));
     }
@@ -214,7 +216,7 @@ pub(super) fn commands_card(state: &State, run: &Run, width: f32) -> Option<(El,
     }
     let inner = width - 2.0 * SPACE_LG;
     let title = tr("orchestration.commands.title");
-    let (title, mut height) = paragraph(&title, FS_SMALL, fg_text(), inner, 18.0);
+    let (title, mut height) = paragraph(&title, FS_SMALL, fg_text(), inner, LINE_H_SMALL);
     let mut rows = vec![title];
     let mut shown: Vec<String> = Vec::new();
     for (task, line) in waiting {
@@ -223,7 +225,7 @@ pub(super) fn commands_card(state: &State, run: &Run, width: f32) -> Option<(El,
                 &reveal(&task),
                 FS_SMALL,
                 fg_text(),
-                18.0,
+                LINE_H_BODY,
             ));
             height += 18.0;
             shown.push(task);
@@ -263,7 +265,7 @@ fn agent_row(review: &PlanTaskReview, width: f32, blocks: &mut Blocks) {
     if let Some(agent) = &review.agent {
         let agent = reveal(agent);
         let text = tr_args("orchestration.start.agent", &[("agent", Arg::Str(&agent))]);
-        let (text, h) = paragraph(&text, FS_SMALL, fg_text(), width, 18.0);
+        let (text, h) = paragraph(&text, FS_SMALL, fg_text(), width, LINE_H_SMALL);
         blocks.push(text, h);
     }
 }
@@ -441,7 +443,7 @@ pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
     );
     blocks.push(goal.0, goal.1);
     if let Some(error) = form.error {
-        let (text, h) = paragraph(error, FS_SMALL, red(), inner, 18.0);
+        let (text, h) = paragraph(error, FS_SMALL, red(), inner, LINE_H_SMALL);
         blocks.push(text.role("alert").label(error), h);
     }
     blocks.push(
@@ -464,7 +466,7 @@ pub(super) fn start_card(state: &State, width: f32) -> Option<(El, f32)> {
         let line = tr("orchestration.start.planning");
         blocks.push(
             fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL).role("status"),
-            18.0,
+            LINE_H_BODY,
         );
     }
     plan_rows(state, &form, inner, &mut blocks);

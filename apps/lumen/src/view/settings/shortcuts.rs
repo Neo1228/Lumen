@@ -37,13 +37,14 @@ use recorder::{
     menu_button, recorder, shortcut_pill,
 };
 use crate::view::theme::{SPACE_3XL};
+use crate::view::theme::{CONTROL_INNER};
 
 const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");
 
 /// Page width from which the filter panel sits beside the list.
 const WIDE_MIN_W: f32 = 700.0;
 const COL_GAP: f32 = SPACE_3XL;
-const CHIP_H: f32 = 21.0;
+const CHIP_H: f32 = CONTROL_INNER;
 
 thread_local! {
     /// Translations already looked up: the catalog scan is linear, the pane asks hundreds of times a frame.

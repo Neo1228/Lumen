@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, LINE_H_SMALL, ROW_DETAIL_H};
 
 /// The picker popover: search, accessible projects, and add-by-URL/paste.
 pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
@@ -77,7 +78,7 @@ fn picker_search(state: &State, width: f32, key_prefix: &str) -> El {
         .role("text")
         .label(tr("forge.projects.picker_search"))
         .focusable(true)
-        .size(Size::Fixed(inner), Size::Fixed(32.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
         .border(
             if searching {
                 t().ring
@@ -116,7 +117,7 @@ fn picker_search(state: &State, width: f32, key_prefix: &str) -> El {
     }
 
     row()
-        .size(Size::Fixed(width), Size::Fixed(44.0))
+        .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .child(search)
@@ -133,14 +134,14 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
     if projects.loading_list && rows.is_empty() {
         panel = panel.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(34.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                 .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(text_line(
                     tr("forge.projects.loading"),
                     FS_SMALL,
                     muted(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
     } else if let Some(error) = &projects.list_error
@@ -149,23 +150,23 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
         let shown = fit_text(error, FS_SMALL, width - 24.0, false);
         panel = panel.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(40.0))
+                .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
                 .padding(Edges::xy(SPACE_LG, 0.0))
                 .fill(mix(yellow(), t().surface, 10.0))
                 .align(Align::Center)
-                .child(text_line(shown, FS_SMALL, yellow(), 16.0)),
+                .child(text_line(shown, FS_SMALL, yellow(), LINE_H_SMALL)),
         );
     } else if rows.is_empty() {
         panel = panel.child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(34.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                 .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(text_line(
                     tr("forge.projects.picker_none"),
                     FS_SMALL,
                     dim(),
-                    16.0,
+                    LINE_H_SMALL,
                 )),
         );
     } else {
@@ -196,11 +197,11 @@ fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) ->
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(width), Size::Fixed(44.0))
+                        .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
                         .padding(Edges::xy(SPACE_LG, 0.0))
                         .child(
                             col()
-                                .size(Size::Fixed(width - 24.0), Size::Fixed(34.0))
+                                .size(Size::Fixed(width - 24.0), Size::Fixed(CONTROL_LARGE))
                                 .justify(Justify::Center)
                                 .gap(HAIRLINE)
                                 .child(
@@ -247,7 +248,7 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
         .role("text")
         .label(tr("forge.projects.paste_placeholder"))
         .focusable(true)
-        .size(Size::Fixed(inner - 52.0), Size::Fixed(28.0))
+        .size(Size::Fixed(inner - 52.0), Size::Fixed(CONTROL))
         .border(
             if pasting {
                 t().ring
@@ -287,7 +288,7 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
     let add_label = tr("forge.projects.add");
     let add_w = label_w(&add_label, FS_SMALL, true) + 20.0;
     let paste_row = row()
-        .size(Size::Fixed(width), Size::Fixed(44.0))
+        .size(Size::Fixed(width), Size::Fixed(ROW_DETAIL_H))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
@@ -302,7 +303,7 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(add_w), Size::Fixed(28.0))
+                        .size(Size::Fixed(add_w), Size::Fixed(CONTROL))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
@@ -321,9 +322,9 @@ fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> E
             row()
                 .key(k("projects.picker.paste_error"))
                 .role("status")
-                .size(Size::Fixed(width), Size::Fixed(18.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .padding(Edges::xy(SPACE_MD, 0.0))
-                .child(text_line(shown, FS_CAPTION, red(), 14.0)),
+                .child(text_line(shown, FS_CAPTION, red(), LINE_H_SMALL)),
         );
     }
 
@@ -365,7 +366,7 @@ pub(super) fn option_overlay(
         .gap(0.0);
     panel = panel.child(
         row()
-            .size(Size::Fixed(width - 16.0), Size::Fixed(24.0))
+            .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL_COMPACT))
             .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(
@@ -376,7 +377,7 @@ pub(super) fn option_overlay(
                 )
                 .medium()
                 .fit_content()
-                .height(Size::Fixed(14.0)),
+                .height(Size::Fixed(LINE_H_SMALL)),
             ),
     );
     let mut rows = 0usize;
@@ -400,7 +401,7 @@ pub(super) fn option_overlay(
                     .build(
                         row()
                             .checked(active)
-                            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL))
                             .radius(RADIUS_SM)
                             .padding(Edges::xy(SPACE_MD, 0.0))
                             .gap(SPACE_MD)
@@ -422,7 +423,7 @@ pub(super) fn option_overlay(
                             )
                             .child(spacer())
                             .child(if active {
-                                text_line("✓", FS_SMALL, fg_text(), 16.0)
+                                text_line("✓", FS_SMALL, fg_text(), LINE_H_SMALL)
                             } else {
                                 row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                             }),
@@ -450,7 +451,7 @@ pub(super) fn option_overlay(
                     .build(
                         row()
                             .checked(active)
-                            .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                            .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL))
                             .radius(RADIUS_SM)
                             .padding(Edges::xy(SPACE_MD, 0.0))
                             .align(Align::Center)
@@ -465,7 +466,7 @@ pub(super) fn option_overlay(
                             )
                             .child(spacer())
                             .child(if active {
-                                text_line("✓", FS_SMALL, fg_text(), 16.0)
+                                text_line("✓", FS_SMALL, fg_text(), LINE_H_SMALL)
                             } else {
                                 row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                             }),
@@ -486,7 +487,7 @@ pub(super) fn option_overlay(
             })
             .build(
                 row()
-                    .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                    .size(Size::Fixed(width - 16.0), Size::Fixed(CONTROL))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
@@ -494,7 +495,7 @@ pub(super) fn option_overlay(
                         tr("forge.projects.clear_field"),
                         FS_SMALL,
                         muted(),
-                        16.0,
+                        LINE_H_SMALL,
                     )),
                 |s: &mut State| s.projects_clear_edit_field(),
             ),

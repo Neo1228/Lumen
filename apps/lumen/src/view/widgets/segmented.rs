@@ -5,6 +5,7 @@ use crate::view::prelude::*;
 use crate::view::theme::{ICON_MD, RADIUS_MD, RADIUS_XS, fg_text, muted, over, wash};
 use crate::view::widgets::is_hovered;
 use crate::view::theme::{SPACE_2XS, SPACE_XS};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, LINE_H_SMALL};
 
 /// Segmented control (regular size): an inline bordered group with 2px padding around 14px options;
 /// the active one takes the accent colours and medium weight, idle ones are muted and turn to the
@@ -150,7 +151,7 @@ pub(in crate::view) fn segment_group_locked<T: Copy + 'static>(
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::all(SPACE_2XS))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .align(Align::Start);
     for line in lines {
         let mut line_row = row()
@@ -169,10 +170,10 @@ pub(in crate::view) fn segment_group_locked<T: Copy + 'static>(
 /// track when off. The thumb is inset 3px: 2px of padding and the pixel of a border, which takes no
 /// layout space in Lumen.
 pub(in crate::view) const SWITCH_W: f32 = 36.0;
-const SWITCH_H: f32 = 20.0;
+const SWITCH_H: f32 = CONTROL_INNER;
 /// The pointer target around the 20px track (WCAG 2.5.8).
-const SWITCH_TARGET_H: f32 = 24.0;
-const SWITCH_INSET: f32 = SPACE_XS;
+const SWITCH_TARGET_H: f32 = CONTROL_COMPACT;
+const SWITCH_INSET: f32 = 3.0;
 const SWITCH_THUMB: f32 = 14.0;
 
 fn switch_track_fill(on: bool, hovered: bool) -> Color {
@@ -383,7 +384,7 @@ pub(in crate::view) fn checkbox(checked: bool, disabled: bool) -> El {
         }
     };
     let mut boxed = row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_XS)
         .shadow(lumen_framework::Shadow::xs())
         .center();

@@ -9,7 +9,7 @@ use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
 use crate::view::settings::select;
 use crate::view::text::{fit_text, format_tokens, short_time_ago, text_width_px_weight};
-use crate::view::theme::{ALPHA_HOVER, CONTROL, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::view::theme::{ALPHA_HOVER, CONTROL, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_MD, SPACE_SM};
 use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, accent, dim, divider, fg_text, muted, red};
 use crate::view::widgets::SEARCH_BOX_H;
 use crate::view::widgets::controls::ConfirmButton;
@@ -20,9 +20,10 @@ use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, is_hovered
 use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, SPACE_XS};
 
-const FILTER_H: f32 = 34.0;
-const BULK_H: f32 = 34.0;
+const FILTER_H: f32 = CONTROL_LARGE;
+const BULK_H: f32 = CONTROL_LARGE;
 const ROW_H: f32 = 68.0;
 const GAP: f32 = SPACE_MD;
 
@@ -61,7 +62,7 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
         blocks.push(
             row()
                 .key("history.action")
-                .size(Size::Fixed(width), Size::Fixed(18.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .child(fixed_label(
                     &fit_text(&action, FS_CAPTION, width - 8.0, false),
@@ -409,7 +410,7 @@ fn select_box(
         muted()
     };
     let mark = row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
         .fill(if selected {
             t().text
         } else {
@@ -426,7 +427,7 @@ fn select_box(
     crate::view::widgets::press::Pressable::new(format!("history.select.{id}"), label)
         .build(
             row()
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .center()
                 .child(mark),
@@ -462,10 +463,10 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
     let mut content = col()
         .size(Size::Fixed(text_w), Size::Fixed(52.0))
         .justify(Justify::Center)
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(fixed_label_medium(
@@ -502,7 +503,7 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
             fit_text(&meta, FS_CAPTION, text_w, false),
             FS_CAPTION,
             muted(),
-            15.0,
+            LINE_H_SMALL,
         ));
     if item.selected {
         content = content.child(

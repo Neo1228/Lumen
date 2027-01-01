@@ -4,6 +4,7 @@ use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::widgets::inline_empty;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 300.0;
@@ -17,7 +18,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
         children.push(
             row()
                 .key("ssh.empty")
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .child(inline_empty(&tr("shell.status.ssh_none"), "", inner)),
         );
     }
@@ -53,7 +54,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
         let detail = fit_text(&detail, FS_CAPTION, budget, false);
         let label = fit_text(&label, FS_BODY, budget, true);
         let mut line = row()
-            .size(Size::Fixed(inner), Size::Fixed(44.0))
+            .size(Size::Fixed(inner), Size::Fixed(ROW_DETAIL_H))
             .radius(RADIUS_MD)
             .align(Align::Center)
             .gap(SPACE_XS)
@@ -69,7 +70,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                         ],
                     ))
                     .focusable(true)
-                    .size(Size::Grow(1.0), Size::Fixed(44.0))
+                    .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
                     .radius(RADIUS_MD)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_MD)
@@ -81,7 +82,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                     .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
                     .child(
                         col()
-                            .size(Size::Grow(1.0), Size::Fixed(34.0))
+                            .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                             .gap(0.0)
                             .justify(Justify::Center)
                             .child(fixed_label_medium(&label, FS_BODY, fg_text(), LINE_H_BODY))
@@ -96,7 +97,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                     .role("button")
                     .label(disconnect.clone())
                     .focusable(true)
-                    .size(Size::Fixed(disconnect_w), Size::Fixed(24.0))
+                    .size(Size::Fixed(disconnect_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .fill(if is_hovered(state, &key) {
@@ -117,7 +118,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
             .role("button")
             .label(add_label.clone())
             .focusable(true)
-            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL))
             .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)

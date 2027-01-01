@@ -24,6 +24,8 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL, SPACE_2XS, SPACE_3XL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::LINE_H_TITLE;
 
 const SETUP_W: f32 = 1080.0;
 const SETUP_H: f32 = 780.0;
@@ -31,9 +33,9 @@ const SETUP_H: f32 = 780.0;
 const HEAD_H: f32 = 85.0;
 const PAD_X: f32 = SPACE_3XL;
 const NAV_W: f32 = 256.0;
-const NAV_ROW_H: f32 = 36.0;
+const NAV_ROW_H: f32 = CONTROL_LARGE;
 const NAV_GAP: f32 = SPACE_2XS;
-const GROUP_H: f32 = 28.0;
+const GROUP_H: f32 = CONTROL;
 const STEP_GAP: f32 = SPACE_3XL;
 
 fn glyph(svg: SetupAction) -> &'static str {
@@ -73,7 +75,7 @@ pub(in crate::view) fn setup_guide_dialog(
         .steps
         .iter()
         .map(|step| {
-            text_width_px(&tr(&step.milestone.text_id("title")), FS_BODY + 1.0, false) + 80.0
+            text_width_px(&tr(&step.milestone.text_id("title")), FS_EMPHASIS, false) + 80.0
         })
         .fold(0.0, f32::max);
     let nav_w = if panel_w < 760.0 {
@@ -84,7 +86,7 @@ pub(in crate::view) fn setup_guide_dialog(
     let detail_w = inner_w - 2.0 * PAD_X - nav_w - STEP_GAP * 2.0 - 1.0;
     let body = row()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .padding(Edges::xy(PAD_X, SPACE_XL + HAIRLINE))
+        .padding(Edges::xy(PAD_X, SPACE_XL))
         .gap(STEP_GAP)
         .child(nav_column(state, view, nav_w, body_h - 38.0))
         .child(
@@ -134,7 +136,7 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
                         .semibold()
                         .size(
                             Size::Fixed(text_width_px(&tr("setup.title"), FS_TITLE, true) + 1.0),
-                            Size::Fixed(28.0),
+                            Size::Fixed(LINE_H_TITLE),
                         ),
                 )
                 .child(fixed_label(
@@ -157,7 +159,7 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
                         })
                         .build(
                             row()
-                                .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+                                .size(Size::Fixed(hide_w), Size::Fixed(CONTROL_COMPACT))
                                 .radius(RADIUS_MD)
                                 .center()
                                 .child(fixed_label_medium(&hide_label, FS_SMALL, fg_body(), LINE_H_SMALL)),
@@ -214,14 +216,14 @@ fn group_label(title: &str, done: usize, total: usize) -> El {
 fn step_mark(done: bool, number: usize) -> El {
     if done {
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .radius(RADIUS_MD)
             .fill(fg_text())
             .center()
             .child(El::icon(icons::svg(AppIcon::Check), ICON_SM, t().surface))
     } else {
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .radius(RADIUS_MD)
             .center()
             .child(fixed_label(&number.to_string(), FS_CAPTION, muted(), LINE_H_SMALL))
@@ -278,8 +280,8 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
                         .child(row().size(Size::Fixed(0.0), Size::Fixed(1.0)))
                         .child(step_mark(step.done, step.number))
                         .child(fixed_label(
-                            &fit_text(&title, FS_BODY + 1.0, width - 52.0, false),
-                            FS_BODY + 1.0,
+                            &fit_text(&title, FS_EMPHASIS, width - 52.0, false),
+                            FS_EMPHASIS,
                             if step.selected {
                                 t().text
                             } else if step.done {
@@ -287,7 +289,7 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
                             } else {
                                 fg_text()
                             },
-                            20.0,
+                            LINE_H_BODY,
                         )),
                     move |s: &mut State| s.setup_guide_select(milestone),
                 ),
@@ -307,7 +309,7 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
     };
     let fact = fact_text(view);
     let mut status = row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
         .radius(RADIUS_MD)
         .border(over(t().border, t().surface_raised), 1.0)
         .padding(Edges::xy(SPACE_XL, 0.0))
@@ -355,22 +357,22 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
         .gap(SPACE_LG)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                 .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(El::icon(glyph(view.action), ICON_XL, muted()))
                 .child(fixed_label_semibold(
                     &fit_text(&title, FS_TITLE, width - 40.0, true),
-                    20.0,
+                    FS_TITLE,
                     fg_text(),
-                    28.0,
+                    LINE_H_TITLE,
                 )),
         )
         .child(desc_el.size(Size::Grow(1.0), Size::Fixed(desc_h)))
         .child(status)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                 .child(action)
                 .child(spacer()),
         )

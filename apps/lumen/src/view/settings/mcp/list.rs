@@ -5,6 +5,9 @@ use crate::view::settings::fields::fill_text;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::SPACE_2XL;
 use crate::view::theme::{SPACE_SM};
+use crate::view::theme::{CONTROL_COMPACT, ROW_DETAIL_H};
+use crate::view::theme::LINE_H_BODY;
+use crate::view::theme::LINE_H_SMALL;
 
 pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
     let toggle_name = entry.name.clone();
@@ -70,11 +73,11 @@ pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &Mcp
     ));
     list_entry_row(
         cols.content_w,
-        44.0,
-        38.0,
+        ROW_DETAIL_H,
+        LINE_H_BODY + LINE_H_SMALL,
         move |budget| {
             col()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H_BODY + LINE_H_SMALL))
                 .justify(Justify::Center)
                 .child(
                     El::text(
@@ -86,7 +89,7 @@ pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &Mcp
                 )
                 .child(
                     El::text(fill_text(&detail, FS_SMALL, budget), FS_SMALL, dim())
-                        .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX + 1.0)),
+                        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                 )
         },
         trailing,
@@ -122,7 +125,7 @@ pub(super) fn sign_in_controls(state: &State, kp: &str, entry: &McpEntry) -> Vec
     // Every row reserves the same two columns, so rows wrap alike and their buttons line up.
     let status_w = crate::view::widgets::column_width(&AUTH_WORDS, status_word_width);
     let button_w = crate::view::widgets::column_width(&AUTH_ACTIONS, action_button_width);
-    let slot = |width: f32| row().size(Size::Fixed(width), Size::Fixed(24.0));
+    let slot = |width: f32| row().size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT));
     let word = |text: &str, color: Color| status_word(text, color, status_w);
     let sized = |control: El| slot(button_w).child(control);
     match state.mcp_auth(&entry.name) {
@@ -494,7 +497,7 @@ pub(in crate::view) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 FS_SMALL,
                 yellow(),
             )
-            .size(Size::Grow(1.0), Size::Fixed(44.0))
+            .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
             .padding(Edges::xy(SPACE_2XL, 0.0)),
         );
     }

@@ -8,7 +8,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, bar, pill_toolbar};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_tokens, text_width_px};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS, accent, cyan, dim, divider, fg_text, green, muted, red};
+use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, SPACE_MD, SPACE_SM, SPACE_XS, accent, cyan, dim, divider, fg_text, green, muted, red};
 use crate::view::theme::{RADIUS_MD, RADIUS_XS};
 use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
@@ -16,6 +16,8 @@ use external::external_usage_card;
 use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
 use crate::view::theme::{FS_TITLE, LINE_H_BODY, LINE_H_SMALL, SPACE_LG};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::LINE_H_TITLE;
 
 const BLOCK_GAP: f32 = SPACE_LG;
 const CARD_PAD: f32 = SPACE_LG;
@@ -30,9 +32,9 @@ const CARD_TITLE_H: f32 = 22.0;
 const CHART_H: f32 = 116.0;
 const CHART_LABEL_H: f32 = 18.0;
 const SUMMARY_H: f32 = 84.0;
-const TOOLBAR_H: f32 = 38.0;
-const MODEL_ROW_H: f32 = 42.0;
-const SESSION_ROW_H: f32 = 44.0;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
+const MODEL_ROW_H: f32 = ROW_DETAIL_H;
+const SESSION_ROW_H: f32 = ROW_DETAIL_H;
 
 fn card(key: String, width: f32, height: f32, rows: Vec<El>) -> El {
     col()
@@ -172,9 +174,9 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
                 ))
                 .child(fixed_label_semibold(
                     &fit_text(&value, FS_TITLE, card_w - pad_x * 2.0, true),
-                    20.0,
+                    FS_TITLE,
                     tone,
-                    28.0,
+                    LINE_H_TITLE,
                 )),
         );
     }
@@ -187,7 +189,7 @@ fn empty_card(width: f32, height: f32) -> El {
         width,
         height,
         vec![
-            fixed_label_semibold(&tr("stats.empty_title"), FS_BODY, fg_text(), 22.0),
+            fixed_label_semibold(&tr("stats.empty_title"), FS_BODY, fg_text(), LINE_H_BODY),
             line(tr("stats.empty_detail"), FS_SMALL, muted(), 18.0),
         ],
     )
@@ -221,7 +223,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
     let cache_color = crate::view::brand::USAGE_CACHE;
     let mut values = row()
         .key("stats.chart.tokens.values")
-        .size(Size::Fixed(inner_w), Size::Fixed(18.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
         .align(Align::End)
         .gap(gap);
     let mut chart = row()
@@ -285,7 +287,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         };
         values = values.child(
             row()
-                .size(Size::Fixed(bar_w), Size::Fixed(18.0))
+                .size(Size::Fixed(bar_w), Size::Fixed(LINE_H_SMALL))
                 .justify(Justify::Center)
                 .child(line(value_label, FS_CAPTION, muted(), 16.0)),
         );
@@ -303,7 +305,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
     }
     let mut legend = row()
         .key("stats.chart.tokens.legend")
-        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_SM);
     for (label, color) in [
@@ -314,7 +316,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         let label_w = text_width_px(&label, FS_SMALL, false) + 1.0;
         legend = legend.child(
             row()
-                .size(Size::Fixed(label_w + 34.0), Size::Fixed(24.0))
+                .size(Size::Fixed(label_w + 34.0), Size::Fixed(CONTROL_COMPACT))
                 .fill(t().selected)
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(SPACE_MD, 0.0))
@@ -342,7 +344,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                     &tr("stats.tokens_per_day"),
                     FS_SMALL,
                     fg_text(),
-                    20.0,
+                    LINE_H_BODY,
                 )),
             values,
             chart,
@@ -368,7 +370,7 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         .gap(gap);
     let mut values = row()
         .key("stats.chart.cost.values")
-        .size(Size::Fixed(inner_w), Size::Fixed(18.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(LINE_H_SMALL))
         .align(Align::End)
         .gap(gap);
     for day in days {
@@ -379,7 +381,7 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         };
         values = values.child(
             row()
-                .size(Size::Fixed(bar_w), Size::Fixed(18.0))
+                .size(Size::Fixed(bar_w), Size::Fixed(LINE_H_SMALL))
                 .justify(Justify::Center)
                 .child(line(value, FS_CAPTION, muted(), 16.0)),
         );
@@ -409,7 +411,7 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                     &tr("stats.cost_per_day"),
                     FS_SMALL,
                     fg_text(),
-                    20.0,
+                    LINE_H_BODY,
                 )),
             values,
             chart,
@@ -451,7 +453,7 @@ fn models_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 &tr("stats.by_model"),
                 FS_SMALL,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
             ))
             .child(spacer())
             .child(fixed_label(
@@ -490,7 +492,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
         .gap(SPACE_XS)
         .child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(20.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(fixed_label_medium(
@@ -507,7 +509,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                 .child(spacer())
                 .child(
                     row()
-                        .size(Size::Fixed(64.0), Size::Fixed(17.0))
+                        .size(Size::Fixed(64.0), Size::Fixed(LINE_H_SMALL))
                         .justify(Justify::End)
                         .child(fixed_label(
                             &tr_args(
@@ -521,7 +523,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                 )
                 .child(
                     row()
-                        .size(Size::Fixed(40.0), Size::Fixed(17.0))
+                        .size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL))
                         .justify(Justify::End)
                         .child(fixed_label(
                             &format_usd(model.cost),
@@ -533,7 +535,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
         )
         .child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(16.0))
+                .size(Size::Fixed(width), Size::Fixed(LINE_H_SMALL))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(bar(bar_w, 8.0, divider()).align(Align::Start).child(bar(
@@ -574,7 +576,7 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 &tr("stats.by_session"),
                 FS_SMALL,
                 fg_text(),
-                20.0,
+                LINE_H_BODY,
             ))
             .child(spacer())
             .child(fixed_label(
@@ -626,9 +628,9 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 .padding(Edges::xy(0.0, 0.0))
                 .child(
                     col()
-                        .size(Size::Grow(1.0), Size::Fixed(36.0))
+                        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
                         .justify(Justify::Center)
-                        .gap(SPACE_2XS)
+                        .gap(SPACE_XS)
                         .child(fixed_label_medium(
                             &fit_text(&title, FS_BODY, title_w, false),
                             FS_BODY,
@@ -637,7 +639,7 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                         ))
                         .child(
                             row()
-                                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                                .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL))
                                 .gap(SPACE_SM)
                                 .align(Align::Center)
                                 .child(fixed_label(
@@ -662,7 +664,7 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
             if show_usage {
                 row_el = row_el.child(
                     row()
-                        .size(Size::Fixed(usage_w), Size::Fixed(16.0))
+                        .size(Size::Fixed(usage_w), Size::Fixed(LINE_H_SMALL))
                         .justify(Justify::End)
                         .child(fixed_label(&usage_text, FS_CAPTION, cyan(), LINE_H_SMALL)),
                 );
@@ -670,13 +672,13 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
             row_el = row_el
                 .child(
                     row()
-                        .size(Size::Fixed(tok_w), Size::Fixed(17.0))
+                        .size(Size::Fixed(tok_w), Size::Fixed(LINE_H_SMALL))
                         .justify(Justify::End)
                         .child(fixed_label(&tok_text, FS_SMALL, fg_text(), LINE_H_SMALL)),
                 )
                 .child(
                     row()
-                        .size(Size::Fixed(cost_w), Size::Fixed(17.0))
+                        .size(Size::Fixed(cost_w), Size::Fixed(LINE_H_SMALL))
                         .justify(Justify::End)
                         .child(fixed_label(&cost_text, FS_SMALL, green(), LINE_H_SMALL)),
                 );

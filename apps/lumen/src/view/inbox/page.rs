@@ -22,6 +22,7 @@ use lumen_core::layout::{INBOX_ROW_SPACER_H, INBOX_SCROLL_STEP};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
 
 /// Room a header action needs for its label in the weight the button paints.
 fn action_width(label: &str) -> f32 {
@@ -36,7 +37,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
     let has_actions = !actions.is_empty();
     let actions_row = row()
         .key(format!("{key_prefix}inbox.actions"))
-        .size(Size::Grow(1.0), Size::Fixed(32.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_LARGE))
         .align(Align::Center)
         .gap(SPACE_MD)
         .padding(Edges::xy(SPACE_XS, 0.0))
@@ -80,7 +81,7 @@ pub(in crate::view) fn inbox_page(state: &State, main_w: f32, height: f32, key_p
         row()
             .key(format!("{key_prefix}inbox.search"))
             // The field and 8px under it, clear of the detail card.
-            .size(Size::Grow(1.0), Size::Fixed(44.0))
+            .size(Size::Grow(1.0), Size::Fixed(ROW_DETAIL_H))
             .child(crate::view::settings::fields::search_field(
                 state,
                 key_prefix,
@@ -224,7 +225,7 @@ fn inbox_list(
         .size(Size::Fixed(left_w), Size::Fixed(list_h))
         .gap(0.0)
         .clip();
-    const BUCKET_H: f32 = 26.0;
+    const BUCKET_H: f32 = CONTROL_COMPACT;
     let bucket_counts = [
         entries.iter().filter(|(_, e)| inbox_bucket(e) == 0).count(),
         entries.iter().filter(|(_, e)| inbox_bucket(e) == 1).count(),
@@ -328,7 +329,7 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
     if let Some(entry) = state.inbox_selected_entry() {
         let is_bot = entry.kind == "bot";
         let head = row()
-            .size(Size::Fixed(right_w - 28.0), Size::Fixed(36.0))
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(CONTROL_LARGE))
             .align(Align::Center)
             .gap(SPACE_MD)
             .child(if is_bot {
@@ -364,7 +365,7 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
             .child(head)
             .child(
                 row()
-                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(22.0))
+                    .size(Size::Fixed(right_w - 28.0), Size::Fixed(CONTROL_COMPACT))
                     .align(Align::Center)
                     .gap(SPACE_MD)
                     .child(
@@ -386,7 +387,7 @@ fn detail_card(state: &State, (right_w, detail_h): (f32, f32), key_prefix: &str)
                             muted(),
                         )
                         .fit_content()
-                        .height(Size::Fixed(18.0)),
+                        .height(Size::Fixed(LINE_H_BODY)),
                     ),
             )
             .child(
@@ -445,7 +446,7 @@ fn reply_rows(state: &State, right_w: f32, key_prefix: &str) -> Vec<El> {
         El::text(tr("settings_a.inbox.quick_replies"), FS_SMALL, muted())
             .size(Size::Fixed(right_w - 28.0), Size::Fixed(LINE_H_SMALL)),
         row()
-            .size(Size::Fixed(right_w - 28.0), Size::Fixed(28.0))
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(CONTROL))
             .align(Align::Center)
             .gap(SPACE_SM)
             .child({
@@ -469,7 +470,7 @@ fn reply_rows(state: &State, right_w: f32, key_prefix: &str) -> Vec<El> {
                 })
             }),
         row()
-            .size(Size::Fixed(right_w - 28.0), Size::Fixed(32.0))
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(CONTROL_LARGE))
             .align(Align::Center)
             .gap(SPACE_SM)
             .child(text_field(
@@ -487,7 +488,7 @@ fn reply_rows(state: &State, right_w: f32, key_prefix: &str) -> Vec<El> {
                 .rest(t().accent)
                 .build(
                     row()
-                        .size(Size::Fixed(68.0), Size::Fixed(30.0))
+                        .size(Size::Fixed(68.0), Size::Fixed(CONTROL))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
@@ -497,7 +498,7 @@ fn reply_rows(state: &State, right_w: f32, key_prefix: &str) -> Vec<El> {
                 ),
             ),
         row()
-            .size(Size::Fixed(right_w - 28.0), Size::Fixed(30.0))
+            .size(Size::Fixed(right_w - 28.0), Size::Fixed(CONTROL))
             .justify(Justify::End)
             .child(action_button(
                 state,
@@ -529,7 +530,7 @@ fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> E
             .key(format!("{key_prefix}inbox.bucket.working"))
             .heading(2)
             .label(label.clone())
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
             .align(Align::End)
             .gap(SPACE_SM)
@@ -550,7 +551,7 @@ fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> E
             )
             .build(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)

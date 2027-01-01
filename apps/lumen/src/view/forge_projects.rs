@@ -25,12 +25,12 @@ use lumen_integrations::forge::{
 };
 
 const GUTTER: f32 = SPACE_3XL;
-const TOOLBAR_H: f32 = 44.0;
-const VIEWS_H: f32 = 34.0;
-const HEAD_H: f32 = 32.0;
-const ROW_H: f32 = 44.0;
-const GROUP_H: f32 = 28.0;
-const CONTROL_H: f32 = 28.0;
+const TOOLBAR_H: f32 = ROW_DETAIL_H;
+const VIEWS_H: f32 = CONTROL_LARGE;
+const HEAD_H: f32 = CONTROL_LARGE;
+const ROW_H: f32 = ROW_DETAIL_H;
+const GROUP_H: f32 = CONTROL;
+const CONTROL_H: f32 = CONTROL;
 const GAP: f32 = SPACE_LG;
 const ACTION_W: f32 = 36.0;
 
@@ -54,6 +54,9 @@ use pickers::{option_overlay, picker_overlay};
 use roadmap::roadmap_view;
 use table::table_view;
 use crate::view::theme::{SPACE_3XL, SPACE_LG};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H, SPACE_XS};
+use crate::view::theme::LINE_H_SMALL;
+use crate::view::theme::LINE_H_BODY;
 
 const EXTERNAL_LINK: &str = lucide!(
     r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#
@@ -107,7 +110,7 @@ fn avatar(login: &str) -> El {
     let color = palette[hash % palette.len()];
     let initials = monogram(login);
     row()
-        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
         .fill(mix(color, t().surface, 22.0))
         .border(t().surface, 2.0)
         .radius(RADIUS_MD)
@@ -116,7 +119,7 @@ fn avatar(login: &str) -> El {
             El::text(initials, FS_CAPTION, mix(t().text, color, 45.0))
                 .semibold()
                 .fit_content()
-                .height(Size::Fixed(14.0)),
+                .height(Size::Fixed(LINE_H_SMALL)),
         )
 }
 
@@ -337,7 +340,7 @@ fn row_count(state: &State, key_prefix: &str) -> Option<El> {
                 El::text(count_text, FS_CAPTION, muted())
                     .medium()
                     .fit_content()
-                    .height(Size::Fixed(15.0)),
+                    .height(Size::Fixed(LINE_H_SMALL)),
             ),
     )
 }
@@ -430,7 +433,7 @@ fn view_tabs(state: &State, main_w: f32, key_prefix: &str) -> El {
                 .build(
                     row()
                         .checked(active)
-                        .size(Size::Fixed(w), Size::Fixed(24.0))
+                        .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                         .radius(RADIUS_SM)
                         .center()
                         .child(
@@ -462,7 +465,7 @@ fn projects_body(state: &State, (main_w, body_h): (f32, f32), key_prefix: &str) 
             let key = k("projects.mutation.error");
             content = content.child(
                 row()
-                    .size(Size::Fixed(main_w), Size::Fixed(32.0))
+                    .size(Size::Fixed(main_w), Size::Fixed(CONTROL_LARGE))
                     .padding(Edges::xy(GUTTER, 0.0))
                     .child(Banner::new(&key, error, inner).build()),
             );
@@ -501,18 +504,18 @@ fn projects_body(state: &State, (main_w, body_h): (f32, f32), key_prefix: &str) 
             .label(tr("forge.projects.choose_hint"))
             .size(Size::Fixed(main_w), Size::Fixed(body_h))
             .center()
-            .gap(SPACE_SM)
+            .gap(SPACE_XS)
             .child(text_line(
                 tr("forge.projects.choose_hint"),
                 FS_BODY,
                 muted(),
-                20.0,
+                LINE_H_BODY,
             ))
             .child(text_line(
                 tr("forge.projects.choose_sub"),
                 FS_SMALL,
                 dim(),
-                18.0,
+                LINE_H_BODY,
             ))
     } else {
         col()
@@ -522,7 +525,7 @@ fn projects_body(state: &State, (main_w, body_h): (f32, f32), key_prefix: &str) 
                 tr("forge.projects.loading"),
                 FS_SMALL,
                 muted(),
-                18.0,
+                LINE_H_BODY,
             ))
     }
 }

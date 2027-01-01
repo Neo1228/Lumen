@@ -9,6 +9,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight};
 use crate::view::theme::{ALPHA_HOVER, FS_SMALL, ICON_MD, ICON_SM, RADIUS_MD, RADIUS_SM, dim, fg_text, muted, wash};
 use crate::view::theme::{LINE_H_SMALL, SPACE_XS};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// The quiet 24px button: [`controls::Button`] without fill or border. Its ink is full strength,
 /// so it never reads like a disabled control.
@@ -33,7 +34,7 @@ pub(in crate::view) fn icon_button(
     let hovered = is_hovered(state, key);
     row()
         .button(key, label)
-        .size(Size::Fixed((size + 12.0).max(24.0)), Size::Fixed(24.0))
+        .size(Size::Fixed((size + 12.0).max(24.0)), Size::Fixed(CONTROL_COMPACT))
         .fill(if hovered {
             ghost_hover_fill()
         } else {
@@ -69,7 +70,7 @@ pub(in crate::view) fn ghost_svg_button(
     let hovered = is_hovered(state, &key);
     row()
         .button(key, label)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_SM)
         .fill(if hovered {
             fg_u8(ALPHA_HOVER)
@@ -112,7 +113,7 @@ pub(in crate::view) fn small_button_with_icon(
     let color = if hovered { fg_text() } else { muted() };
     row()
         .button(key, label)
-        .size(Size::Fixed(width.max(24.0)), Size::Fixed(24.0))
+        .size(Size::Fixed(width.max(24.0)), Size::Fixed(CONTROL_COMPACT))
         .fill(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
@@ -157,11 +158,11 @@ pub(in crate::view) fn msg_action_button_toned(
     let hovered = is_hovered(state, &key);
     if !(shown || hovered) {
         // Hidden actions keep their slot but carry no key, focus or press target.
-        return row().size(Size::Fixed(24.0), Size::Fixed(24.0));
+        return row().size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT));
     }
     row()
         .button(key, label)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .fill(if hovered {
             t().selected
         } else {
@@ -279,7 +280,7 @@ pub(in crate::view) fn xs_button(
         .variant(tone.variant())
         .size(controls::ButtonSize::Sm24)
         .font(FS_SMALL)
-        .width(xs_button_width(label, 12.0, icon.is_some()));
+        .width(xs_button_width(label, FS_SMALL, icon.is_some()));
     if let Some(icon) = icon {
         spec = spec.icon(icon);
     }
@@ -434,7 +435,7 @@ pub(in crate::view) fn text_button_icon(
 /// the 24px floor.
 pub(in crate::view) fn hit_target(button: El, chip: El) -> El {
     button
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
         .center()
         .child(chip)
 }

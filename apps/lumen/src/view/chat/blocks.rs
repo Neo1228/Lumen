@@ -25,6 +25,9 @@ use crate::view::theme::muted;
 use crate::view::widgets::blank;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
+use crate::view::theme::FS_DISPLAY;
+use crate::view::theme::FS_TITLE;
+use crate::view::theme::FS_EMPHASIS;
 
 /// Inputs every markdown block builder shares.
 pub(super) struct MarkdownCtx<'a> {
@@ -56,9 +59,9 @@ fn markdown_ctx<'a>(
         body_color,
         lane_w: (blocks_w - LANE_INSET_PX).max(LANE_MIN_W_PX),
         line_h: if mermaid {
-            (body_size * DOC_LINE_HEIGHT_RATIO * 2.0).round() / 2.0
+            (body_size * DOC_LINE_HEIGHT_RATIO).floor()
         } else {
-            (body_size * BODY_LINE_HEIGHT_RATIO).ceil()
+            lumen_framework::scale::line_height(body_size)
         },
         mermaid,
         owner: None,
@@ -472,9 +475,9 @@ fn heading_items(
     // scale (24 / 18 / 15 px at 13 px body).
     let (heading_size, heading_h) = if ctx.mermaid {
         let size = match level {
-            1 => 24.0,
-            2 => 18.0,
-            3 => 15.0,
+            1 => FS_DISPLAY,
+            2 => FS_TITLE,
+            3 => FS_EMPHASIS,
             _ => body_size,
         };
         (size, (size * 1.3_f32).ceil())

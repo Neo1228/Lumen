@@ -11,11 +11,13 @@ use crate::view::approval::{Excerpt, excerpt};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight};
-use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_LG, edges, fg_text, muted, over};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SPACE_MD, SPACE_LG, edges, fg_text, muted, over};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
 use lumen_framework::FontWeight;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{SPACE_XS};
+use crate::view::theme::LINE_H_BODY;
 
 /// How an answered request reads: who answered it, or that nobody did in time.
 pub(super) fn decided_line(request: &Permission) -> String {
@@ -85,12 +87,12 @@ pub(super) fn permission_card(
     };
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(height - 16.0))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(fixed_label_semibold(
             &fit_text(&title, FS_BODY, text_w, true),
             FS_BODY,
             fg_text(),
-            20.0,
+            LINE_H_BODY,
         ));
     if let Some(action) = &action {
         let rows = col()

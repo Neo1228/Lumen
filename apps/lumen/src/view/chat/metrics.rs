@@ -12,6 +12,10 @@ use crate::view::widgets::is_hovered;
 pub(in crate::view) use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
 use crate::view::theme::{RADIUS_XS, SPACE_3XL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, LINE_H_SMALL};
+use crate::view::theme::FS_TITLE;
+use crate::view::theme::FS_BODY;
+use crate::view::theme::FS_EMPHASIS;
 
 /// Body line height as a multiple of the body font size.
 pub(super) const BODY_LINE_HEIGHT_RATIO: f32 = 1.5;
@@ -26,9 +30,9 @@ pub(super) const BLOCK_MARGIN_PX: f32 = SPACE_MD;
 /// Space a heading adds above itself, on top of the previous block's margin.
 pub(super) const HEADING_MARGIN_PX: f32 = SPACE_MD;
 /// Heading scale (18 / 16 / 15 px at 14 px body) and its tight line height.
-pub(super) const HEADING_H1_EM: f32 = 1.2857143;
-pub(super) const HEADING_H2_EM: f32 = 1.1428571;
-pub(super) const HEADING_H3_EM: f32 = 1.0714286;
+pub(super) const HEADING_H1_EM: f32 = FS_TITLE / FS_BODY;
+pub(super) const HEADING_H2_EM: f32 = FS_EMPHASIS / FS_BODY;
+pub(super) const HEADING_H3_EM: f32 = 1.0;
 pub(super) const HEADING_LINE_HEIGHT_RATIO: f32 = 1.25;
 /// Heading wraps slightly narrower than the lane.
 pub(super) const HEADING_WIDTH_RATIO: f32 = 0.88;
@@ -51,8 +55,8 @@ pub(super) const QUOTE_VERTICAL_INSET_PX: f32 = 0.0;
 
 /// Fenced code block geometry.
 pub(super) const CODE_FONT_PX: f32 = FS_SMALL;
-pub(super) const CODE_ROW_H_PX: f32 = 16.0;
-pub(super) const CODE_HEADER_H_PX: f32 = 30.0;
+pub(super) const CODE_ROW_H_PX: f32 = LINE_H_SMALL;
+pub(super) const CODE_HEADER_H_PX: f32 = CONTROL;
 pub(super) const CODE_BORDER_PX: f32 = 1.0;
 /// Floating actions column of an untagged block (`mr-17` = 68px).
 pub(super) const CODE_FLOATING_ACTIONS_W_PX: f32 = 68.0;
@@ -198,7 +202,7 @@ pub(super) fn turn_usage(state: &State, msg: &Msg, key: String, shown: bool) -> 
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
         // A 24px press target with the line centred in it.
         .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
-        .size(lane, Size::Fixed(24.0));
+        .size(lane, Size::Fixed(CONTROL_COMPACT));
     Some((item, width))
 }
 

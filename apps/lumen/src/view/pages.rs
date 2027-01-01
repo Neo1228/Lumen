@@ -18,8 +18,11 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL, SPACE_MD};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::FS_EMPHASIS;
+use crate::view::theme::LINE_H_BODY;
 
-const PAGE_HEADER_H: f32 = 51.0;
+const PAGE_HEADER_H: f32 = 48.0;
 /// Gap between the page header's hairline and the first control of the page.
 pub(in crate::view) const PAGE_BODY_TOP: f32 = 16.0;
 
@@ -113,7 +116,7 @@ pub(in crate::view) fn page_overlay(state: &State, height: f32) -> Option<El> {
 /// Back and forward over every destination and chat, shared by all page headers.
 pub(in crate::view) fn history_pair(state: &State) -> El {
     row()
-        .size(Size::Fixed(48.0), Size::Fixed(24.0))
+        .size(Size::Fixed(48.0), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .child(history_button(state, HistoryDir::Back))
         .child(history_button(state, HistoryDir::Forward))
@@ -175,7 +178,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
             row()
                 .heading(1)
                 .label(title.clone())
-                .child(fixed_label_semibold(&title, 15.0, fg_text(), 22.0)),
+                .child(fixed_label_semibold(&title, FS_EMPHASIS, fg_text(), LINE_H_BODY)),
         )
         .child(spacer())
         .then_if(kind == PageKind::Skills, |el| {
@@ -224,7 +227,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                     .rest(t().accent)
                     .build(
                         row()
-                            .size(Size::Fixed(new_w), Size::Fixed(32.0))
+                            .size(Size::Fixed(new_w), Size::Fixed(CONTROL_LARGE))
                             .radius(RADIUS_MD)
                             .center()
                             .gap(SPACE_SM)
@@ -297,8 +300,8 @@ pub(super) fn pill_button_capped(
                 },
                 1.0,
             )),
-            12.0,
-            26.0,
+            SPACE_LG,
+            CONTROL_COMPACT,
             RADIUS_MD,
             width,
             None,

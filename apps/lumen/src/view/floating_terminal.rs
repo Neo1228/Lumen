@@ -16,8 +16,9 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use crate::view::widgets::{elevate, icon_button, is_hovered, overlay_root, spacer};
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
-const HEADER_H: f32 = 36.0;
+const HEADER_H: f32 = CONTROL_LARGE;
 const BODY_PAD: f32 = 0.0;
 /// Panel corner.
 const PANEL_RADIUS: f32 = RADIUS_MD;
@@ -206,7 +207,7 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
     ];
     let mut column = col()
         .size(Size::Fixed(column_w), Size::Fixed(5.0 * 32.0 + 4.0 * 6.0))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .align(Align::Center);
     for (index, (key, icon, label_id, shortcut_id)) in entries.into_iter().enumerate() {
         let label = tr(label_id);
@@ -224,13 +225,13 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
         let mut chips = row()
             .gap(SPACE_XS)
             .align(Align::Center)
-            .size(Size::Fixed(keys_w), Size::Fixed(22.0));
+            .size(Size::Fixed(keys_w), Size::Fixed(CONTROL_COMPACT));
         for part in &keys {
             chips = chips.child(shortcut_keycap(part));
         }
         let mut action = crate::view::widgets::press::Pressable::new(key.to_owned(), label)
             .frame(row())
-            .size(Size::Fixed(column_w), Size::Fixed(32.0))
+            .size(Size::Fixed(column_w), Size::Fixed(CONTROL_LARGE))
             .radius(RADIUS_SM)
             .padding(Edges::xy(SPACE_LG, 0.0))
             .gap(SPACE_MD)
@@ -366,7 +367,7 @@ fn floating_header(state: &State, width: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(28.0))
+                    .size(Size::Fixed(w), Size::Fixed(CONTROL))
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(SPACE_SM)
                     .radius(RADIUS_SM)

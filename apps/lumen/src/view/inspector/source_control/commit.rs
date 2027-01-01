@@ -3,11 +3,12 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS, disabled};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 pub(super) fn status_line(state: &State, inner: f32) -> El {
     let snapshot = state.scm_snapshot();
     let mut line = row()
-        .size(Size::Fixed(inner), Size::Fixed(20.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_INNER))
         .align(Align::Center)
         .gap(SPACE_SM);
     if let Some(operation) = snapshot.and_then(|s| s.operation) {
@@ -159,7 +160,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
             s.scm_ai_commit()
         }),
         row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
             .fill(if ai_hover {
                 mix_alpha(t().wash, 60.0, t().wash.a)
             } else {
@@ -240,7 +241,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         t().surface
     };
     let buttons = row()
-        .size(Size::Fixed(inner), Size::Fixed(24.0))
+        .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
         .fill(chrome_fill)
         .radius(RADIUS_MD)
         .clip_rounded()
@@ -253,7 +254,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(primary_w), Size::Fixed(24.0))
+                        .size(Size::Fixed(primary_w), Size::Fixed(CONTROL_COMPACT))
                         .center()
                         .child(label_row),
                     |s: &mut State| s.scm_primary_press(),
@@ -261,7 +262,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         )
         .child(
             row()
-                .size(Size::Fixed(1.0), Size::Fixed(24.0))
+                .size(Size::Fixed(1.0), Size::Fixed(CONTROL_COMPACT))
                 .fill(button_border),
         )
         .child(
@@ -273,7 +274,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
                 })
                 .build(
                     row()
-                        .size(Size::Fixed(chevron_w), Size::Fixed(24.0))
+                        .size(Size::Fixed(chevron_w), Size::Fixed(CONTROL_COMPACT))
                         .center()
                         .child(El::icon(
                             icons::svg(AppIcon::ChevronDown),
@@ -286,7 +287,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         // The outline sits above the segments so their 24px hit areas keep the full height.
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(24.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                 .border(button_border, 1.0)
                 .radius(RADIUS_MD)
                 .absolute(0.0, 0.0),
@@ -310,7 +311,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
             .into_iter()
             .take(6)
             .collect();
-        let notice_h = lines.len() as f32 * 15.0;
+        let notice_h = lines.len() as f32 * LINE_H_SMALL;
         let mut text = col().size(Size::Fixed(text_w), Size::Fixed(notice_h));
         for line in lines {
             text =

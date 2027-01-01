@@ -1,13 +1,16 @@
 //! The detail pane of the chosen template.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::widgets::paragraph;
 use crate::view::theme::{FS_TITLE, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::FS_EMPHASIS;
+use crate::view::theme::LINE_H_TITLE;
 
 pub(super) fn section_title(text: &str, w: f32) -> El {
     row()
-        .size(Size::Fixed(w), Size::Fixed(18.0))
+        .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
         .align(Align::Center)
         .child(fixed_label(&tr(text), FS_SMALL, muted(), LINE_H_SMALL))
 }
@@ -32,18 +35,18 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
             .child(avatar(template.id, &title, 56.0))
             .child(
                 col()
-                    .size(Size::Fixed(inner_w - 68.0), Size::Fixed(42.0))
+                    .size(Size::Fixed(inner_w - 68.0), Size::Fixed(ROW_DETAIL_H))
                     .justify(Justify::Center)
-                    .gap(SPACE_2XS)
+                    .gap(SPACE_XS)
                     .child(fixed_label_semibold(
                         &fit_text(&title, FS_TITLE, inner_w - 68.0, true),
-                        18.0,
+                        FS_TITLE,
                         fg_text(),
-                        24.0,
+                        LINE_H_TITLE,
                     ))
                     .child(
                         row()
-                            .size(Size::Fixed(inner_w - 68.0), Size::Fixed(18.0))
+                            .size(Size::Fixed(inner_w - 68.0), Size::Fixed(LINE_H_SMALL))
                             .align(Align::Center)
                             .gap(SPACE_XS)
                             .child(fixed_label(
@@ -62,7 +65,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
                                 let label_w = text_width_px(&label, FS_SMALL, false) + 1.0;
                                 row_el.child(
                                     row()
-                                        .size(Size::Fixed(label_w + 12.0), Size::Fixed(18.0))
+                                        .size(Size::Fixed(label_w + 12.0), Size::Fixed(LINE_H_SMALL))
                                         .fill(select_fill())
                                         .radius(RADIUS_XS)
                                         .center()
@@ -75,7 +78,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
                     ),
             ),
     );
-    pane = pane.child(wrapped(&summary(template), inner_w, 15.0, fg_text()));
+    pane = pane.child(wrapped(&summary(template), inner_w, FS_EMPHASIS, fg_text()));
     let hovered = is_hovered(state, "bots.templates.use_selected");
     let use_label = tr("Use template…");
     let label_w = text_width_px(&use_label, FS_BODY, true) + 1.0;
@@ -91,7 +94,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
         })
         .build(
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(38.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
                 .radius(RADIUS_MD)
                 .center()
                 .child(
@@ -117,7 +120,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
         .gap(SPACE_MD)
         .child(
             row()
-                .size(Size::Fixed(inner_w - 30.0), Size::Fixed(20.0))
+                .size(Size::Fixed(inner_w - 30.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .gap(SPACE_SM)
                 .child(avatar(template.id, &title, 16.0))
@@ -181,12 +184,12 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
 
 /// Height of `text` wrapped to `w` by [`wrapped`].
 pub(super) fn wrapped_h(text: &str, w: f32, font: f32) -> f32 {
-    (font * 1.45).round() * wrap_to_width(text, font, w, false).len() as f32
+    lumen_framework::scale::line_height(font) * wrap_to_width(text, font, w, false).len() as f32
 }
 
 /// Text wrapped to `w`, one fixed-height line per row.
 pub(super) fn wrapped(text: &str, w: f32, font: f32, color: Color) -> El {
-    paragraph(text, font, color, w, (font * 1.45).round()).0
+    paragraph(text, font, color, w, lumen_framework::scale::line_height(font)).0
 }
 
 pub(super) fn comes_with(
@@ -211,7 +214,7 @@ pub(super) fn comes_with(
     };
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(20.0 + detail_h))
-        .gap(SPACE_2XS);
+        .gap(SPACE_XS);
     let shown = fit_text(title, FS_BODY, text_w, false);
     text = text.child(if mono {
         El::mono(shown, FS_BODY, fg_text()).size(Size::Fixed(text_w), Size::Fixed(LINE_H_BODY))
@@ -227,7 +230,7 @@ pub(super) fn comes_with(
         .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
         .child(
             col()
-                .size(Size::Fixed(16.0), Size::Fixed(20.0))
+                .size(Size::Fixed(16.0), Size::Fixed(CONTROL_INNER))
                 .child(El::icon(icons::svg(icon), ICON_LG, muted())),
         )
         .child(text);

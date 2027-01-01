@@ -11,12 +11,13 @@ use crate::view::widgets::ElExt as _;
 use crate::view::widgets::hairline;
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
-const TABLE_ROW_H: f32 = 24.0;
+const TABLE_ROW_H: f32 = CONTROL_COMPACT;
 /// Height of the toolbar above an editable grid.
-const TABLE_TOOL_H: f32 = 28.0;
+const TABLE_TOOL_H: f32 = CONTROL;
 /// Text box of a cell: 11.5px type on a 16px line, centred in the row.
-const TABLE_CELL_H: f32 = 16.0;
+const TABLE_CELL_H: f32 = LINE_H_SMALL;
 
 /// One toolbar button of the editable table.
 fn table_tool(state: &State, label: String, key: &str, enabled: bool) -> El {
@@ -25,7 +26,7 @@ fn table_tool(state: &State, label: String, key: &str, enabled: bool) -> El {
     let width = (text_w + 16.0).max(26.0);
     crate::view::widgets::press::Pressable::new(key, label.as_str())
         .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_XS)
         .center()
         .hover_wash(state)
@@ -338,7 +339,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     body.child(
         row()
             .key("table.summary")
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .padding(Edges::xy(SPACE_LG, 0.0))
             .gap(SPACE_SM)
             .align(Align::Center)
@@ -393,7 +394,7 @@ pub(in crate::view) fn viewer_image_metadata(
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
         .padding(Edges::xy(SPACE_LG, SPACE_LG))
-        .gap(SPACE_SM);
+        .gap(SPACE_XS);
     card = card
         .child(
             El::text(
@@ -405,7 +406,7 @@ pub(in crate::view) fn viewer_image_metadata(
                 fg_text(),
             )
             .medium()
-            .size(Size::Grow(1.0), Size::Fixed(22.0)),
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(
             El::text(

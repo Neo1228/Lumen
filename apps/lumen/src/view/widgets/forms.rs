@@ -8,6 +8,8 @@ use crate::view::settings::fields::control_fill;
 use crate::view::text::fit_text;
 use crate::view::theme::{FOCUS_RING_W, FS_BODY, ICON_MD, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_LG, TextRole, control_border, dim, fg_text, focus_ring, muted};
 use lumen_framework::AccessInfo;
+use crate::view::theme::{CONTROL_LARGE, SPACE_XS};
+use crate::view::theme::LINE_H_BODY;
 
 /// Wrap a focused text field in a 3px outer ring at half strength (opaque under High Contrast),
 /// as `focus-visible:ring-[3px]` paints outside the 1px border.
@@ -27,7 +29,7 @@ pub(in crate::view) fn input_frame(field: El, width: f32, height: f32, radius: f
 }
 
 /// Height of a page's search bar.
-pub(in crate::view) const SEARCH_BOX_H: f32 = 34.0;
+pub(in crate::view) const SEARCH_BOX_H: f32 = CONTROL_LARGE;
 
 /// The bordered bar of a page's search: the glyph, then what the caller adds.
 pub(in crate::view) fn search_frame(width: f32) -> El {
@@ -60,7 +62,7 @@ pub(in crate::view) fn search_box(
         fit_text(shown, FS_BODY, (width - 110.0).max(60.0), false),
         FS_BODY,
         color,
-        18.0,
+        LINE_H_BODY,
     );
     let mut el = search_frame(width)
         .key(key)
@@ -94,7 +96,7 @@ impl<'a> Field<'a> {
         let role = TextRole::Caption.style();
         let height = role.line + SPACE_2XS + control_h;
         let block = col()
-            .gap(SPACE_2XS)
+            .gap(SPACE_XS)
             .size(Size::Fixed(self.width), Size::Fixed(height))
             .child(
                 El::text(self.label.to_owned(), role.size, muted())

@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 // ---- keyboard shortcut sheet -------------------------------------------------------
 
@@ -24,7 +25,7 @@ pub(super) fn shortcuts_overlay(
     let categories = state.shortcuts_sheet_categories();
 
     let header = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(26.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(title_line(&label, inner_w - 40.0))
@@ -146,7 +147,7 @@ fn category_chips(
             })
             .build(
                 row()
-                    .size(Size::Fixed(chip_w), Size::Fixed(24.0))
+                    .size(Size::Fixed(chip_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(
@@ -172,7 +173,7 @@ fn category_chips(
         .justify(Justify::Center)
         .children(chip_lines.into_iter().map(|line| {
             row()
-                .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+                .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_XS)
                 .children(line)
         }));

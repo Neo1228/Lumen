@@ -4,6 +4,8 @@ use super::*;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::{SPACE_XL, SPACE_MD, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
 
 pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     let Some(draft) = state.automation_editor() else {
@@ -42,14 +44,14 @@ fn workspace_mode_rows(state: &State, fresh: bool, inner: f32) -> Vec<El> {
         &tr("automations.editor.workspace_mode"),
         FS_SMALL,
         fg_text(),
-        17.0,
+        LINE_H_SMALL,
     ));
     rows.push(
         row()
             .key("automations.editor.workspace_mode")
             .role("group")
             .label(tr("automations.editor.workspace_mode"))
-            .size(Size::Fixed(inner), Size::Fixed(32.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
             .gap(SPACE_XS)
             .child(
                 checkable_button(
@@ -96,7 +98,7 @@ fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
         &tr("automations.editor.schedule"),
         FS_SMALL,
         fg_text(),
-        17.0,
+        LINE_H_SMALL,
     ));
     // Chips take their label's width and wrap, then each line shares what is left over, so
     // the group keeps both edges and no label is cut.
@@ -133,7 +135,7 @@ fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
             .max(0.0)
             .floor();
         let mut line_row = row()
-            .size(Size::Fixed(inner), Size::Fixed(26.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_XS);
         for (preset, label, chip_w) in line {
             let key = format!("automations.editor.preset.{}", preset.key());
@@ -164,7 +166,7 @@ fn time_rows(
             &tr("automations.editor.cron"),
             FS_SMALL,
             fg_text(),
-            17.0,
+            LINE_H_SMALL,
         ));
         rows.push(field_row(
             state,
@@ -182,7 +184,7 @@ fn time_rows(
             }),
             FS_SMALL,
             fg_text(),
-            17.0,
+            LINE_H_SMALL,
         ));
         let hourly = preset == AutomationPreset::Hourly;
         let step_minutes = if hourly { 5 } else { 60 };
@@ -197,7 +199,7 @@ fn time_rows(
         rows.push(
             row()
                 .key("automations.editor.time_row")
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                 .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(
@@ -241,13 +243,13 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
         &tr("automations.editor.weekday"),
         FS_SMALL,
         fg_text(),
-        17.0,
+        LINE_H_SMALL,
     ));
     let label = weekday_label(day);
     rows.push(
         row()
             .key("automations.editor.weekday")
-            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL))
             .gap(SPACE_XS)
             .align(Align::Center)
             .child(
@@ -268,7 +270,7 @@ fn weekday_rows(state: &State, day: u8, inner: f32) -> Vec<El> {
             )
             .child(
                 row()
-                    .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
+                    .size(Size::Fixed(inner - 56.0), Size::Fixed(CONTROL))
                     .fill(t().surface)
                     .border(t().border_raised, 1.0)
                     .radius(RADIUS_MD)
@@ -302,13 +304,13 @@ fn timezone_rows(state: &State, zone: &str, inner: f32) -> Vec<El> {
         &tr("automations.editor.timezone"),
         FS_SMALL,
         fg_text(),
-        17.0,
+        LINE_H_SMALL,
     ));
     let zone = zone.to_owned();
     rows.push(
         row()
             .key("automations.editor.timezone")
-            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL))
             .align(Align::Center)
             .child(crate::view::settings::select::menu_button(
                 state,
@@ -332,7 +334,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
         &tr("automations.editor.catchup"),
         FS_SMALL,
         fg_text(),
-        17.0,
+        LINE_H_SMALL,
     ));
     let policy_w = (inner - 8.0) / 3.0;
     rows.push(
@@ -340,7 +342,7 @@ fn catchup_rows(state: &State, chosen: crate::state::CatchUp, inner: f32) -> Vec
             .key("automations.editor.catchup")
             .role("group")
             .label(tr("automations.editor.catchup"))
-            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL))
             .gap(SPACE_XS)
             .child(
                 checkable_button(
@@ -400,7 +402,7 @@ pub(super) fn field_row(
     width: f32,
 ) -> El {
     let Some(value) = state.field_by_key(field_key) else {
-        return row().size(Size::Fixed(width), Size::Fixed(30.0));
+        return row().size(Size::Fixed(width), Size::Fixed(CONTROL));
     };
     let body = single_line_body(
         state,
@@ -413,7 +415,7 @@ pub(super) fn field_row(
             font: FS_SMALL,
             color: if value.is_empty() { dim() } else { fg_text() },
             placeholder_color: dim(),
-            height: 16.0,
+            height: LINE_H_BODY,
         },
         None,
     );
@@ -422,7 +424,7 @@ pub(super) fn field_row(
         .build(
             row()
                 .role("text")
-                .size(Size::Fixed(width), Size::Fixed(30.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .border(if focused { t().ring } else { t().border_strong }, 1.0)
                 .radius(RADIUS_MD)
                 .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))

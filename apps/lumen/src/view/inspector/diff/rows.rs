@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_XL, SPACE_3XL, SPACE_MD, SPACE_XS};
 use crate::view::theme::{FS_CAPTION, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 pub(in crate::view::inspector) fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
     let mut body = col()
@@ -86,7 +87,7 @@ pub(super) fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> E
         scroll = 0.0;
     }
     let char_w = mono_width("0", CODE_SIZE).max(1.0);
-    let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
+    let gutter = (mono_width("0", FS_CAPTION).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
     let author_w = author_width(diff);
     let inline_budget = (width - (gutter * 2.0 + 16.0 + author_w) - 8.0).max(20.0);
     let half_w = ((width - 1.0) / 2.0).floor();
@@ -728,7 +729,7 @@ impl Ctx<'_> {
                 let w = text_width(label, FS_CAPTION, true) + 14.0;
                 let el = crate::view::widgets::press::Pressable::new(k, label)
                     .frame(row())
-                    .size(Size::Fixed(w), Size::Fixed(24.0))
+                    .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                     .border(over(t().border_raised, inspector_surface()), 1.0)
                     .fill(if hovered {
                         mix_alpha(t().wash, 50.0, t().wash.a)
@@ -775,7 +776,7 @@ impl Ctx<'_> {
         let counts = format!("+{} −{}", h.added, h.removed);
         let counts_w = text_width(&counts, FS_CAPTION, false) + 1.0;
         let budget = (self.width - 16.0 - counts_w - actions_w - 16.0).max(30.0);
-        let max = (budget / mono_width("0", 11.0).max(1.0)).floor().max(4.0) as usize;
+        let max = (budget / mono_width("0", FS_CAPTION).max(1.0)).floor().max(4.0) as usize;
         let header: String = if h.header.chars().count() > max {
             let mut cut: String = h.header.chars().take(max - 1).collect();
             cut.push('…');
@@ -794,7 +795,7 @@ impl Ctx<'_> {
                 El::text(counts, FS_CAPTION, muted())
                     .size(Size::Fixed(counts_w), Size::Fixed(LINE_H_SMALL)),
             )
-            .child(actions.size(Size::Fixed(actions_w), Size::Fixed(24.0)))
+            .child(actions.size(Size::Fixed(actions_w), Size::Fixed(CONTROL_COMPACT)))
     }
 }
 
@@ -809,7 +810,7 @@ pub(in crate::view) fn embedded_rows(
     height: f32,
 ) -> El {
     let char_w = mono_width("0", CODE_SIZE).max(1.0);
-    let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
+    let gutter = (mono_width("0", FS_CAPTION).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
     let author_w = author_width(diff);
     let inline_budget = (width - (gutter * 2.0 + 16.0 + author_w) - 8.0).max(20.0);
     let half_budget = (((width - 1.0) / 2.0).floor() - gutter - author_w - 12.0).max(20.0);

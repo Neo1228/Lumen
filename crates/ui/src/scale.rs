@@ -30,7 +30,7 @@ pub const LINE_H_DISPLAY: f32 = 32.0;
 #[must_use]
 pub fn drawn_size(content: &str, size: f32) -> f32 {
     let hangul = |c: char| matches!(c, '\u{1100}'..='\u{11ff}' | '\u{3130}'..='\u{318f}' | '\u{ac00}'..='\u{d7af}');
-    if size < FS_SMALL && content.chars().any(hangul) {
+    if (FS_CAPTION..FS_SMALL).contains(&size) && content.chars().any(hangul) {
         FS_SMALL
     } else {
         size

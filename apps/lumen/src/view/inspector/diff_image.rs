@@ -16,9 +16,10 @@ use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
-const CAPTION_H: f32 = 26.0;
-const TOOLBAR_H: f32 = 34.0;
+const CAPTION_H: f32 = CONTROL_COMPACT;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
 
 fn dims(image: Option<&lumen_editor::image_decode::DecodedImage>) -> Option<(u32, u32)> {
     image.map(|decoded| (decoded.width, decoded.height))

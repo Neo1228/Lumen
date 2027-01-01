@@ -19,6 +19,8 @@ use crate::view::widgets::{
 use lumen_framework::{AccessInfo, Live};
 use lumen_provider::{Effort, ModelSpec};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, CONTROL_LARGE};
+use crate::view::theme::FS_EMPHASIS;
 /// First visible row so the selection stays centred once the list scrolls.
 fn picker_window_start(state: &State, len: usize, max_rows: usize) -> usize {
     state
@@ -89,7 +91,7 @@ pub(super) fn connect_empty(state: &State, width: f32) -> El {
                 ButtonSpec::new("picker.connect", &label)
                     .variant(ButtonVariant::Outline)
                     .size(ButtonSize::Md32)
-                    .height(32.0)
+                    .height(CONTROL_LARGE)
                     .width(button_w)
                     .font(FS_SMALL)
                     .radius(RADIUS_MD),
@@ -280,7 +282,7 @@ fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message
         .access(AccessInfo::default().with_live(Live::Assertive))
         .size(Size::Grow(1.0), Size::Fixed(68.0))
         .padding(Edges::xy(SPACE_LG, 0.0))
-        .gap(SPACE_SM)
+        .gap(SPACE_XS)
         .justify(Justify::Center)
         .child(fixed_label(
             &fit_text(&text, FS_SMALL, (inner_w - 24.0).max(40.0), false),
@@ -289,7 +291,7 @@ fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message
             LINE_H_SMALL,
         ));
     let mut actions = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+        .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(
@@ -526,7 +528,7 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
 
 /// The dot (or kind glyph) in the row's 16px leading slot.
 fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
-    let slot = row().size(Size::Fixed(16.0), Size::Fixed(20.0)).center();
+    let slot = row().size(Size::Fixed(16.0), Size::Fixed(CONTROL_INNER)).center();
     let glyph_color = if selected { fg_text() } else { muted() };
     match entry.kind() {
         JumpKind::Workspace => {
@@ -593,7 +595,7 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     // The sidebar's repository badge: violet ink on a violet wash.
     let badge = crate::view::brand::MONOGRAM_INK.get();
     let chip = row()
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
         .radius(RADIUS_MD)
         .border(over(t().border, t().surface_raised), 1.0)
         .fill(fg_u8(ALPHA_FAINT))
@@ -602,7 +604,7 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Fixed(18.0), Size::Fixed(18.0))
+                .size(Size::Fixed(LINE_H_SMALL), Size::Fixed(LINE_H_SMALL))
                 .radius(RADIUS_XS)
                 .fill(wash(badge, 60))
                 .center()
@@ -611,7 +613,7 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
                     Size::Fixed(LINE_H_SMALL),
                 )),
         )
-        .child(fixed_label_semibold(&name, FS_CAPTION, fg_text(), 16.0));
+        .child(fixed_label_semibold(&name, FS_CAPTION, fg_text(), LINE_H_SMALL));
     Some((chip, width))
 }
 
@@ -632,14 +634,14 @@ fn jump_option_row(
     let chord_w = chord.as_ref().map_or(0.0, |_| 30.0);
     let text_budget = (row_inner - 16.0 - 12.0 - chip_w - 12.0 - chord_w).max(80.0);
     // Name first (up to 62% of the line), then age and the second text in what is left.
-    let name = fit_text(&entry.label, FS_BODY + 1.0, text_budget * 0.62, true);
-    let mut used = text_width_px(&name, FS_BODY + 1.0, true) + 2.0;
+    let name = fit_text(&entry.label, FS_EMPHASIS, text_budget * 0.62, true);
+    let mut used = text_width_px(&name, FS_EMPHASIS, true) + 2.0;
     let name_color = if selected { t().text } else { fg_text() };
     let mut line = row()
-        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&name, FS_BODY + 1.0, name_color, 20.0));
+        .child(fixed_label_semibold(&name, FS_EMPHASIS, name_color, LINE_H_BODY));
     if !entry.meta.age.is_empty() {
         let age_w = text_width_px(&entry.meta.age, FS_CAPTION, true) + 1.0;
         used += 8.0 + age_w;
@@ -651,7 +653,7 @@ fn jump_option_row(
         used += 8.0 + w;
         line = line.child(
             row()
-                .size(Size::Fixed(w), Size::Fixed(16.0))
+                .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
                 .radius(RADIUS_SM)
                 .border(over(t().border, t().surface_raised), 1.0)
                 .center()
@@ -695,14 +697,14 @@ fn jump_option_row(
         .then_if(selected, |el| el.fill(t().selected))
         .on_press(move |s: &mut State| s.picker_pick(index))
         .child(jump_leading(entry, selected))
-        .child(line.size(Size::Grow(1.0), Size::Fixed(20.0)));
+        .child(line.size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER)));
     if let Some(chip) = chip {
         item = item.child(chip);
     }
     if let Some(chord) = chord {
         item = item.child(
             row()
-                .size(Size::Fixed(26.0), Size::Fixed(20.0))
+                .size(Size::Fixed(26.0), Size::Fixed(CONTROL_INNER))
                 .radius(RADIUS_SM)
                 .border(over(t().border, t().surface_raised), 1.0)
                 .center()

@@ -17,6 +17,7 @@ use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_state::APPROVAL_REPLY_KEY;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_INNER};
 
 /// Minimum width of the field: less than this shows too few words of a reply.
 const FIELD_MIN_W: f32 = 192.0;
@@ -249,7 +250,7 @@ fn answer_drawn(
 /// The Enter keycap: a rounded chip with a faint white border and a 12px return glyph.
 fn enter_keycap(ink: Color) -> El {
     row()
-        .size(Size::Fixed(HINT_W), Size::Fixed(18.0))
+        .size(Size::Fixed(HINT_W), Size::Fixed(LINE_H_SMALL))
         .radius(RADIUS_XS)
         .border(crate::view::brand::white(51), 1.0)
         .center()
@@ -404,7 +405,7 @@ pub(super) fn reply_footer(
         .fill(Color::TRANSPARENT)
         .border(Color::TRANSPARENT, 0.0)
         .padding(edges(0.0, 0.0, 0.0, 0.0))
-        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
         .on_input(move |s: &mut State, text: &str| s.set_approval_reply(id, text))
         .on_submit(move |s: &mut State, _text: &str| s.send_approval_reply(id));
     let field_row = row()

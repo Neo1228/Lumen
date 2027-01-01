@@ -1,6 +1,7 @@
 //! The new-tab popover under the tab strip's plus button: a row of create icons, a filter field and
 //! the agent launch rows with model submenus.
 
+use crate::view::theme::LINE_H_BODY;
 use crate::icons::{self, AppIcon};
 use crate::state::{NewTabAction, NewTabRow, NewTabRowKind};
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_LG};
@@ -12,7 +13,7 @@ use crate::view::shell::nav_icons;
 use crate::view::text::fit_text;
 use crate::view::theme::Elevation;
 use crate::view::theme::{FS_CAPTION, FS_BODY, FS_SMALL, LINE_H_SMALL, dim, edges, fg_text, muted, over};
-use crate::view::theme::{ICON_XL, CONTROL, SPACE_XS};
+use crate::view::theme::{CONTROL, SPACE_XS};
 use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
 use crate::view::theme::{RADIUS_LG, RADIUS_MD};
 use crate::view::widgets::menu::MenuItem;
@@ -20,16 +21,17 @@ use crate::view::widgets::{
     elevate, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
 };
 use crate::view::theme::{HAIRLINE, SPACE_XL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 const PANEL_W: f32 = 288.0;
 const PANEL_PAD: f32 = SPACE_XS;
-const ICON_BTN_W: f32 = ICON_XL + SPACE_XS;
+const ICON_BTN_W: f32 = CONTROL_LARGE;
 const ICON_BTN_H: f32 = CONTROL;
-const ROW_H: f32 = 36.0;
+const ROW_H: f32 = CONTROL_LARGE;
 const ROW_GAP: f32 = HAIRLINE;
 const SEPARATOR_ABOVE: f32 = 6.0;
 const INPUT_TOP_GAP: f32 = SPACE_MD;
-const INPUT_H: f32 = 36.0;
+const INPUT_H: f32 = CONTROL_LARGE;
 const INPUT_INSET_X: f32 = SPACE_XL;
 const SUB_W: f32 = 208.0;
 const CORNER: f32 = 11.0;
@@ -179,7 +181,7 @@ fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El
     if item.kind == NewTabRowKind::Header {
         return row()
             .key(item.key.clone())
-            .size(Size::Fixed(width), Size::Fixed(26.0))
+            .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
             .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(fixed_label_medium(&item.label, FS_CAPTION, dim(), LINE_H_SMALL));
@@ -197,7 +199,7 @@ fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El
     entry.build(state, move |s: &mut State| s.new_tab_click_row(&row_key))
 }
 
-const LINE_H_BODY_CONST: f32 = LINE_H_SMALL;
+const LINE_H_BODY_CONST: f32 = LINE_H_BODY;
 
 fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limit: f32) -> El {
     let rows = state.new_tab_submenu_rows(agent_id);
@@ -229,7 +231,7 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
             .label(sub_row.label.clone())
             .checked(active && rows.len() > 1 && sub_row.detail.is_empty())
             .focusable(true)
-            .size(Size::Fixed(inner_w), Size::Fixed(36.0))
+            .size(Size::Fixed(inner_w), Size::Fixed(CONTROL_LARGE))
             .radius(RADIUS_MD)
             .padding(Edges::xy(SPACE_MD, 0.0))
             .gap(SPACE_MD)
@@ -334,7 +336,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
             font: FS_SMALL,
             color: fg_text(),
             placeholder_color: muted(),
-            height: 16.0,
+            height: LINE_H_BODY,
         },
         Some((input_x + 13.0, input_outer_top + 10.0)),
         Some(crate::view::widgets::enter::tab_entry_caret()),

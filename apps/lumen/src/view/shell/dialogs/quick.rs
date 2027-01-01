@@ -4,10 +4,12 @@ use super::*;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::widgets::inline_empty;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::ICON_SM;
 
 // ---- quick commands --------------------------------------------------------------------------
 
-pub(super) const QUICK_ROW_H: f32 = 32.0;
+pub(super) const QUICK_ROW_H: f32 = CONTROL_LARGE;
 
 pub(super) const QUICK_VISIBLE: usize = 5;
 
@@ -62,7 +64,7 @@ pub(super) fn quick_manage_dialog(
         crate::view::widgets::press::Pressable::new(key, label.clone())
             .frame(row())
             .checked(on)
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .radius(RADIUS_SM)
             .fill(if on {
                 t().selected
@@ -85,7 +87,7 @@ pub(super) fn quick_manage_dialog(
     let half = (inner - 6.0) / 2.0;
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_SM)
             .align(Align::Center)
             .child(
@@ -121,7 +123,7 @@ pub(super) fn quick_manage_dialog(
     ));
     blocks.push((
         row()
-            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_LG)
             .align(Align::Center)
             .radius(RADIUS_SM)
@@ -347,7 +349,7 @@ pub(super) fn quick_row(
             Color::TRANSPARENT
         })
         .child(El::icon(nav_icons::ZAP, ICON_MD, muted()))
-        .child(fixed_label_semibold(&label, FS_BODY, fg_text(), 18.0))
+        .child(fixed_label_semibold(&label, FS_BODY, fg_text(), LINE_H_SMALL))
         .child(fixed_label(&command, FS_SMALL, muted(), LINE_H_SMALL))
         .child(spacer())
         .then_if(saved.enter, |r| {
@@ -358,7 +360,7 @@ pub(super) fn quick_row(
             icons::svg(AppIcon::Close),
             key,
             tr_args("quick.remove_aria", &[("label", Arg::Str(&saved.label))]),
-            12.0,
+            ICON_SM,
             false,
             move |s: &mut State| s.remove_quick_command(index),
         ))

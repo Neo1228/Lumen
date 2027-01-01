@@ -4,6 +4,8 @@ use super::*;
 use crate::view::text::monogram;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{FS_CAPTION, LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER, ROW_DETAIL_H};
+use crate::view::theme::RADIUS_MD;
 
 /// The brand mark of a source.
 pub(super) fn provider_icon(source: TaskSourceFilter) -> &'static str {
@@ -55,14 +57,14 @@ pub(super) fn pill(label: &str, glyph: Option<&'static str>, tone: Tone, max_w: 
     let g = glyph.map(|key| (key, tone.fg));
     crate::view::widgets::badge_pill_glyph(
         label,
-        FS_CAPTION - 1.0,
+        FS_CAPTION,
         g,
         tone.fg,
         tone.fill,
         Some((tone.border, 1.0)),
         8.0,
         20.0,
-        10.0,
+        RADIUS_MD,
         max_w,
     )
 }
@@ -85,7 +87,7 @@ pub(super) fn avatar(login: &str) -> El {
     let initials = monogram(login);
     let w = text_width_px(&initials, FS_CAPTION, true).ceil() + 1.0;
     row()
-        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .size(Size::Fixed(CONTROL_INNER), Size::Fixed(CONTROL_INNER))
         .fill(mix(color, t().surface, 22.0))
         .border(t().surface, 2.0)
         .radius(RADIUS_MD)
@@ -100,7 +102,7 @@ pub(super) fn avatar(login: &str) -> El {
 /// Overlapping avatars (up to three) and a `+n` for the rest.
 pub(super) fn avatar_stack(people: &[String], empty: &str, width: f32) -> El {
     if people.is_empty() {
-        return text_line(empty, FS_SMALL, dim(), 16.0);
+        return text_line(empty, FS_SMALL, dim(), LINE_H_SMALL);
     }
     let shown = people.iter().take(3);
     let count = people.len().min(3) as f32;
@@ -115,7 +117,7 @@ pub(super) fn avatar_stack(people: &[String], empty: &str, width: f32) -> El {
         stack = stack.child(avatar(login));
     }
     let mut out = row()
-        .size(Size::Fixed(width), Size::Fixed(20.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_INNER))
         .gap(SPACE_MD)
         .align(Align::Center)
         .child(stack);
@@ -124,7 +126,7 @@ pub(super) fn avatar_stack(people: &[String], empty: &str, width: f32) -> El {
             format!("+{}", people.len() - 3),
             FS_CAPTION,
             muted(),
-            14.0,
+            LINE_H_SMALL,
         ));
     }
     out
@@ -384,20 +386,20 @@ pub(super) fn task_row(
     );
     meta_used += author_w;
     if !task.repo.is_empty() {
-        let shown = fit_text(&task.repo, FS_CAPTION - 1.0, 110.0, false);
-        let w = text_width_px(&shown, FS_CAPTION - 1.0, false).ceil() + 1.0 + 12.0;
+        let shown = fit_text(&task.repo, FS_CAPTION, 110.0, false);
+        let w = text_width_px(&shown, FS_CAPTION, false).ceil() + 1.0 + 12.0;
         if meta_used + 10.0 + w <= title_w {
             meta_used += 10.0 + w;
             meta = meta.child(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(16.0))
+                    .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
                     .fill(mix(t().selected, t().surface, 18.0))
                     .border(mix(t().selected, t().surface, 30.0), 1.0)
                     .radius(RADIUS_MD)
                     .center()
                     .child(
-                        El::text(shown, FS_CAPTION - 1.0, fg_body())
-                            .size(Size::Fixed(w - 12.0), Size::Fixed(13.0)),
+                        El::text(shown, FS_CAPTION, fg_body())
+                            .size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)),
                     ),
             );
         }
@@ -412,22 +414,22 @@ pub(super) fn task_row(
         }
     }
     for label in task.labels.iter().take(3) {
-        let shown = fit_text(label, FS_CAPTION - 1.0, 120.0, false);
-        let w = text_width_px(&shown, FS_CAPTION - 1.0, false).ceil() + 1.0 + 12.0;
+        let shown = fit_text(label, FS_CAPTION, 120.0, false);
+        let w = text_width_px(&shown, FS_CAPTION, false).ceil() + 1.0 + 12.0;
         if meta_used + 10.0 + w > title_w {
             break;
         }
         meta_used += 10.0 + w;
         meta = meta.child(
             row()
-                .size(Size::Fixed(w), Size::Fixed(16.0))
+                .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
                 .fill(mix(muted(), t().surface, 12.0))
                 .border(over(divider(), t().surface), 1.0)
                 .radius(RADIUS_MD)
                 .center()
                 .child(
-                    El::text(shown, FS_CAPTION - 1.0, muted())
-                        .size(Size::Fixed(w - 12.0), Size::Fixed(13.0)),
+                    El::text(shown, FS_CAPTION, muted())
+                        .size(Size::Fixed(w - 12.0), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
@@ -455,21 +457,21 @@ pub(super) fn task_row(
             .align(Align::Center)
             .child(
                 row()
-                    .size(Size::Fixed(ID_W), Size::Fixed(22.0))
+                    .size(Size::Fixed(ID_W), Size::Fixed(CONTROL_COMPACT))
                     .align(Align::Center)
                     .child(id_pill),
             )
             .child(
                 col()
-                    .size(Size::Fixed(title_w), Size::Fixed(40.0))
-                    .gap(SPACE_2XS)
+                    .size(Size::Fixed(title_w), Size::Fixed(ROW_DETAIL_H))
+                    .gap(SPACE_XS)
                     .justify(Justify::Center)
                     .child(
                         El::text(title, FS_BODY, fg_text())
                             .medium()
                             .size(Size::Fixed(title_w), Size::Fixed(LINE_H_BODY)),
                     )
-                    .child(meta.size(Size::Fixed(title_w), Size::Fixed(18.0))),
+                    .child(meta.size(Size::Fixed(title_w), Size::Fixed(LINE_H_SMALL))),
             ),
         move |s: &mut State| s.open_forge_task(index),
     );
@@ -497,7 +499,7 @@ pub(super) fn task_row(
         };
         row_el = row_el.child(
             row()
-                .size(Size::Fixed(w), Size::Fixed(24.0))
+                .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .child(cell),
         );

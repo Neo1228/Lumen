@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_LG};
+use crate::view::theme::{SPACE_XS};
 
 pub(in super::super) fn picker_rows_cols(state: &State) -> (usize, usize) {
     match state.picker().kind {
@@ -85,7 +86,7 @@ pub(super) fn picker_listbox(title: &str, count: usize, items: Vec<El>, role: &s
         .label(label)
         .access(AccessInfo::default().with_live(Live::Polite))
         .size(Size::Grow(1.0), Size::Grow(1.0))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .children(items)
 }
 

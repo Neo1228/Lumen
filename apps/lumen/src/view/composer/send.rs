@@ -9,6 +9,7 @@ use crate::view::theme::RADIUS_LG;
 use crate::view::theme::{accent, accent_ink, composer_fill, fg_text, muted};
 use crate::view::widgets::is_hovered;
 use lumen_framework::AccessInfo;
+use crate::view::theme::{CONTROL_LARGE};
 
 fn composer_is_empty(state: &State) -> bool {
     state.composer().draft.trim().is_empty() && state.pending_images().is_empty()
@@ -65,7 +66,7 @@ pub(super) fn send_button(state: &State) -> El {
         .key("ctrl.send")
         .focusable(!send_disabled)
         .access(AccessInfo::default().with_disabled(send_disabled))
-        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+        .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
         .fill(send_bg)
         .radius(RADIUS_LG)
         .center()

@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::ICON_MD;
 use crate::view::theme::SPACE_MD;
+use crate::view::theme::{CONTROL_LARGE};
 
 pub(super) fn checks_card_summary(
     checks: &[lumen_integrations::forge::CheckItem],
@@ -43,7 +44,7 @@ pub(super) fn check_row(
         .key(format!("{key_prefix}pr.check.{index}"))
         .role("listitem")
         .label(format!("{} · {}", check.name, label))
-        .size(Size::Fixed(width), Size::Fixed(36.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
         .padding(Edges::xy(SPACE_MD, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)

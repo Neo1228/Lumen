@@ -10,6 +10,7 @@ use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_LG, SPACE_XS};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT};
 
 /// Paired clients section at the end of the Activity page: phones/devices paired through the
 /// companion server, newest seen first, or a short hint when none are paired.
@@ -27,14 +28,14 @@ pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) ->
             .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
             .align(Align::Center)
             .gap(SPACE_SM)
-            .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 17.0))
+            .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), LINE_H_SMALL))
             .child(fixed_label(&count_text, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     if devices.is_empty() {
         rows.push(
             row()
                 .key("inbox.paired.empty")
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(
@@ -53,7 +54,7 @@ pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) ->
         ) {
             rows.push(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                     .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                     .align(Align::Center)
                     .child(open),
@@ -73,7 +74,7 @@ pub(super) fn paired_clients_section(state: &State, content_w: f32, now: u64) ->
             rows.push(
                 row()
                     .key(format!("inbox.paired.device.{index}"))
-                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .size(Size::Grow(1.0), Size::Fixed(CONTROL))
                     .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                     .align(Align::Center)
                     .gap(SPACE_MD)

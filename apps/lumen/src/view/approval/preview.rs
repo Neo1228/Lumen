@@ -8,10 +8,12 @@ use crate::view::theme::ICON_MD;
 mod rows;
 use rows::{file_row, hunk_row, preview_header, preview_viewport};
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL, LINE_H_SMALL};
+use crate::view::theme::FS_SMALL;
 
-pub(super) const PREVIEW_FILE_H: f32 = 28.0;
+pub(super) const PREVIEW_FILE_H: f32 = CONTROL;
 
-pub(super) const PREVIEW_NOTE_H: f32 = 18.0;
+pub(super) const PREVIEW_NOTE_H: f32 = LINE_H_SMALL;
 
 pub(super) enum PreviewItem<'a> {
     File {
@@ -44,7 +46,7 @@ pub(super) enum PreviewItem<'a> {
     Note(String),
 }
 
-pub(super) const PREVIEW_OPEN_H: f32 = 28.0;
+pub(super) const PREVIEW_OPEN_H: f32 = CONTROL;
 
 /// The rows that stand for the content of `file` no card draws, for a card `inner_w` wide.
 /// Empty for a file shown whole.
@@ -296,7 +298,7 @@ pub(super) fn preview_screen(
     glance: usize,
     rows: usize,
 ) -> Option<DiffScreen> {
-    let code_w = mono_width("0", 12.0).max(1.0);
+    let code_w = mono_width("0", FS_SMALL).max(1.0);
     let micro_w = mono_width("0", FS_CAPTION).max(1.0);
     let cells = |hunk: &PreviewHunk| {
         let budget = inline_budget(inner_w, micro_w, diff_preview::hunk_digits(hunk));
@@ -389,7 +391,7 @@ pub(super) fn preview_is_cut(
     glance: usize,
     choosing: bool,
 ) -> bool {
-    let code_w = mono_width("0", 12.0).max(1.0);
+    let code_w = mono_width("0", FS_SMALL).max(1.0);
     let micro_w = mono_width("0", FS_CAPTION).max(1.0);
     // A short window draws fewer lines than the usual bound.
     let lines: usize = preview

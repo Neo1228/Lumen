@@ -12,6 +12,7 @@ use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 use lumen_provider::ApprovalContext;
 use crate::view::theme::{LINE_H_BODY};
+use crate::view::theme::{CONTROL_INNER};
 
 /// Most lines one paragraph shows before it ends in an ellipsis.
 const MAX_LINES: usize = 6;
@@ -93,7 +94,7 @@ impl ContextBlock {
                 .padding(crate::view::theme::edges(indent, self.gap, 0.0, 0.0))
                 .gap(0.0);
             for (index, line) in p.lines.iter().enumerate() {
-                let mut line_row = row().size(Size::Grow(1.0), Size::Fixed(20.0));
+                let mut line_row = row().size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER));
                 let mut rest = line.clone();
                 if index == 0
                     && let Some(lead) = &p.lead

@@ -18,6 +18,8 @@ use lumen_i18n::Arg;
 mod links;
 use links::{link_rows, profile_rows};
 use crate::view::theme::{FS_CAPTION, FS_EMPHASIS, LINE_H_BODY, LINE_H_SMALL, SPACE_LG, SPACE_XL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
+use crate::view::theme::FS_BODY;
 
 const ZOOMS: [(&str, &str); 7] = [
     ("50%", "50%"),
@@ -83,13 +85,13 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
             icons::svg(AppIcon::Copy),
             format!("{kp}settings.browser.prompt.{i}"),
             tr("Copy prompt starter"),
-            14.0,
+            ICON_MD,
             false,
             move |s: &mut State| s.copy_text(&text_owned, "prompt"),
         );
         let card_el = prompt_card(
             &lines,
-            11.0,
+            FS_CAPTION,
             LINE_H,
             BOX_PAD_X,
             BOX_PAD_Y,
@@ -116,7 +118,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
         .padding(Edges::xy(0.0, PAD))
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_INNER))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Sparkles), ICON_MD, muted()))
@@ -548,7 +550,7 @@ fn browser_modal_button(
         } else {
             crate::view::widgets::TextButtonTone::Outline
         },
-        13.0,
+        FS_BODY,
         32.0,
         64.0,
         on_press,
@@ -582,7 +584,7 @@ pub(in crate::view) fn browser_dialog_overlay(
         .child(
             El::text(tr(title), FS_TITLE, crate::view::theme::fg_text())
                 .semibold()
-                .size(Size::Grow(1.0), Size::Fixed(26.0)),
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT)),
         )
         .child(crate::view::widgets::controls::dialog_close(
             state,

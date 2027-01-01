@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Middle-ellipsis a directory prefix so its root and its last folder stay visible.
 pub(in crate::view::inspector) fn fit_path_tail(text: &str, size: f32, max_width: f32) -> String {
@@ -273,7 +274,7 @@ pub(super) fn header(state: &State, diff: &DiffView, width: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(w), Size::Fixed(24.0))
+                    .size(Size::Fixed(w), Size::Fixed(CONTROL_COMPACT))
                     .border(over(t().border_raised, inspector_surface()), 1.0)
                     .radius(RADIUS_MD)
                     .center()

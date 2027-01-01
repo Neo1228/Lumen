@@ -18,6 +18,7 @@ use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{SPACE_LG, edges, fg_body, muted, over, t};
 use crate::view::widgets::ElExt as _;
 use crate::view::theme::{FS_BODY, FS_SMALL, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, SPACE_3XL, SPACE_4XL, SPACE_MD, SPACE_XL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Body type size of the preview.
 const BODY_SIZE: f32 = FS_BODY;
@@ -31,7 +32,7 @@ const PAD_Y: f32 = SPACE_3XL;
 /// `#f6f8fa` in light) capped at 192px, with 16px below the card.
 const FRONT_PAD_X: f32 = SPACE_LG;
 const FRONT_PAD_Y: f32 = SPACE_MD;
-const FRONT_LABEL_H: f32 = 24.0;
+const FRONT_LABEL_H: f32 = CONTROL_COMPACT;
 const FRONT_GAP: f32 = SPACE_XL;
 const PRE_MARGIN_Y: f32 = SPACE_LG;
 const PRE_PAD_X: f32 = SPACE_XL;

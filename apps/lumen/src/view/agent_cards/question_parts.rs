@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 /// The question, which one of how many, and the way to step or stop.
 pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El> {
@@ -46,7 +47,7 @@ pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El>
                 row()
                     .role("img")
                     .label(tr("chat_agents.question.answered"))
-                    .size(Size::Fixed(12.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(12.0), Size::Fixed(CONTROL_INNER))
                     .align(Align::Center)
                     .child(El::icon(icons::svg(AppIcon::Check), ICON_SM, t().success)),
             );
@@ -97,7 +98,7 @@ pub(super) fn question_header(state: &State, chat_w: f32, id: u64) -> Option<El>
             .align(Align::Start)
             .child(
                 row()
-                    .size(Size::Fixed(ICON_MD), Size::Fixed(24.0))
+                    .size(Size::Fixed(ICON_MD), Size::Fixed(CONTROL_COMPACT))
                     .center()
                     .child(El::icon(
                         icons::svg(AppIcon::MessageCircleQuestion),
@@ -200,7 +201,7 @@ pub(super) fn typed_answer(state: &State, chat_w: f32, id: u64) -> Option<El> {
     let text_w = (width - 12.0 - 22.0 - 10.0 - 12.0).max(40.0);
     let badge = if chosen {
         row()
-            .size(Size::Fixed(22.0), Size::Fixed(22.0))
+            .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
             .fill(accent())
             .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
             .center()
@@ -211,7 +212,7 @@ pub(super) fn typed_answer(state: &State, chat_w: f32, id: u64) -> Option<El> {
             ))
     } else {
         row()
-            .size(Size::Fixed(22.0), Size::Fixed(22.0))
+            .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
             .center()
             .child(El::icon(icons::svg(AppIcon::Pencil), ICON_MD, dim()))
     };
@@ -231,7 +232,7 @@ pub(super) fn typed_answer(state: &State, chat_w: f32, id: u64) -> Option<El> {
     .fill(Color::TRANSPARENT)
     .border(Color::TRANSPARENT, 0.0)
     .padding(edges(0.0, 0.0, 0.0, 0.0))
-    .size(Size::Fixed(text_w), Size::Fixed(20.0))
+    .size(Size::Fixed(text_w), Size::Fixed(CONTROL_INNER))
     .on_input(move |s: &mut State, text: &str| s.set_question_typed(id, text))
     .on_submit(move |s: &mut State, _text: &str| s.question_confirm(id));
     Some(

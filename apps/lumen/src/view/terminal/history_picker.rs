@@ -3,6 +3,7 @@
 use super::*;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Command history palette floating at the top left of the grid.
 pub(super) fn history_picker_el(
@@ -26,7 +27,7 @@ pub(super) fn history_picker_el(
         .key(format!("{key_prefix}terminal.history.field"))
         .role("searchbox")
         .label(tr("terminal.history.filter_aria"))
-        .size(Size::Fixed(field_w), Size::Fixed(26.0))
+        .size(Size::Fixed(field_w), Size::Fixed(CONTROL_COMPACT))
         .padding(Edges::xy(SPACE_SM, 0.0))
         .border(t().accent, 1.0)
         .radius(RADIUS_SM)
@@ -55,7 +56,7 @@ pub(super) fn history_picker_el(
         .gap(SPACE_XS)
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(field)
@@ -77,7 +78,7 @@ pub(super) fn history_picker_el(
         let shown = shorten(&command.replace('\n', " ⏎ "), 90);
         panel = panel.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_COMPACT))
                 .padding(Edges::xy(SPACE_SM, 0.0))
                 .radius(RADIUS_XS)
                 .align(Align::Center)

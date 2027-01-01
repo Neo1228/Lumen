@@ -19,14 +19,17 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL, SPACE_2XL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE, ROW_DETAIL_H};
+use crate::view::theme::FS_TITLE;
+use crate::view::theme::LINE_H_TITLE;
 
 const BOARD_W: f32 = 920.0;
 const BOARD_PAD: f32 = SPACE_2XL;
 const BOARD_GAP: f32 = SPACE_MD;
-const BOARD_ROW_H: f32 = 46.0;
+const BOARD_ROW_H: f32 = ROW_DETAIL_H;
 const BOARD_TITLE_H: f32 = 48.0;
-const BOARD_PROMPT_H: f32 = 36.0;
-const BOARD_ERROR_H: f32 = 24.0;
+const BOARD_PROMPT_H: f32 = CONTROL_LARGE;
+const BOARD_ERROR_H: f32 = CONTROL_COMPACT;
 const COL_AGENT_W: f32 = 104.0;
 const COL_PR_W: f32 = 110.0;
 const COL_ACTIVITY_W: f32 = 74.0;
@@ -98,10 +101,10 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     let name_px = text_width_px(&name, FS_BODY, true);
     let comment_w = name_w - name_px - 8.0;
     let mut title = row()
-        .size(Size::Fixed(name_w), Size::Fixed(18.0))
+        .size(Size::Fixed(name_w), Size::Fixed(LINE_H_BODY))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&name, 13.0, fg_text(), 18.0));
+        .child(fixed_label_semibold(&name, FS_BODY, fg_text(), LINE_H_SMALL));
     if !card.comment.is_empty() && comment_w > 40.0 {
         let comment = card.comment.replace('\n', " ");
         title = title.child(fixed_label(
@@ -112,7 +115,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         ));
     }
     let mut agent_col = col()
-        .size(Size::Fixed(COL_AGENT_W), Size::Fixed(32.0))
+        .size(Size::Fixed(COL_AGENT_W), Size::Fixed(CONTROL_LARGE))
         .justify(Justify::Center)
         .child(fixed_label(
             &fit_text(&card.agent_state, FS_SMALL, COL_AGENT_W, false),
@@ -130,7 +133,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     }
     let open_path = card.path.clone();
     let mut pr_col = col()
-        .size(Size::Fixed(COL_PR_W), Size::Fixed(32.0))
+        .size(Size::Fixed(COL_PR_W), Size::Fixed(CONTROL_LARGE))
         .gap(0.0);
     if let Some(pr) = &card.pr {
         let pr_color = match pr.state.as_str() {
@@ -210,7 +213,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                     .align(Align::Center)
                     .child(
                         col()
-                            .size(Size::Fixed(name_w), Size::Fixed(32.0))
+                            .size(Size::Fixed(name_w), Size::Fixed(CONTROL_LARGE))
                             .gap(HAIRLINE)
                             .child(title)
                             .child(fixed_label(&subtitle, FS_SMALL, muted(), LINE_H_SMALL)),
@@ -220,7 +223,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                     .then_if(!compact, |el| {
                         el.child(
                             row()
-                                .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(24.0))
+                                .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(CONTROL_COMPACT))
                                 .align(Align::Center)
                                 .child(fixed_label(
                                     &fit_text(
@@ -243,7 +246,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         )
         .child(
             row()
-                .size(Size::Fixed(actions_w), Size::Fixed(32.0))
+                .size(Size::Fixed(actions_w), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
                 .child(row_overflow(
                     state,
@@ -282,9 +285,9 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             .gap(SPACE_XS)
             .child(fixed_label_semibold(
                 &tr("board.title"),
-                18.0,
+                FS_TITLE,
                 fg_text(),
-                24.0,
+                LINE_H_TITLE,
             ))
             .child(fixed_label(&description, FS_BODY, muted(), LINE_H_BODY)),
         BOARD_TITLE_H,
@@ -356,7 +359,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     let prompt_focus = !view.rows_focus;
     let field = state.field_by_key("board.prompt");
     let body = field.map_or_else(
-        || row().size(Size::Fixed(field_w), Size::Fixed(18.0)),
+        || row().size(Size::Fixed(field_w), Size::Fixed(LINE_H_SMALL)),
         |field| {
             single_line_body(
                 state,
@@ -369,23 +372,23 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                     font: FS_BODY,
                     color: if field.is_empty() { dim() } else { fg_text() },
                     placeholder_color: dim(),
-                    height: 18.0,
+                    height: LINE_H_BODY,
                 },
                 None,
             )
         },
     );
     let prompt_label = row()
-        .size(Size::Fixed(label_w), Size::Fixed(16.0))
+        .size(Size::Fixed(label_w), Size::Fixed(LINE_H_SMALL))
         .align(Align::Center)
-        .child(fixed_label_semibold(&target, FS_SMALL, fg_body(), 16.0));
+        .child(fixed_label_semibold(&target, FS_SMALL, fg_body(), LINE_H_SMALL));
     let prompt_field =
         crate::view::widgets::press::Pressable::new("board.prompt", tr("board.prompt_aria"))
             .rest(t().surface)
             .build(
                 row()
                     .role("text")
-                    .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
+                    .size(Size::Fixed(field_w + 22.0), Size::Fixed(CONTROL_LARGE))
                     .radius(RADIUS_MD)
                     .border(over(field_edge(prompt_focus), t().surface), 1.0)
                     .padding(Edges::xy(SPACE_MD, 0.0))
@@ -417,7 +420,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             .gap(SPACE_MD)
             .child(
                 row()
-                    .size(Size::Fixed(inner), Size::Fixed(32.0))
+                    .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(prompt_label)
@@ -425,7 +428,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             )
             .child(
                 row()
-                    .size(Size::Fixed(inner), Size::Fixed(36.0))
+                    .size(Size::Fixed(inner), Size::Fixed(CONTROL_LARGE))
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .justify(Justify::End)

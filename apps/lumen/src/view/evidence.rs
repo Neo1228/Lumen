@@ -17,13 +17,14 @@ use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of one claim note under a reply.
-pub(in crate::view) const CLAIM_H: f32 = 28.0;
-const ROW_H: f32 = 22.0;
+pub(in crate::view) const CLAIM_H: f32 = CONTROL;
+const ROW_H: f32 = CONTROL_COMPACT;
 const CARD_PAD: f32 = SPACE_LG;
 const CARD_GAP: f32 = SPACE_MD;
-const TOOLBAR_H: f32 = 38.0;
+const TOOLBAR_H: f32 = CONTROL_LARGE;
 /// Most record rows drawn; older ones are reachable through the export.
 const SHOWN_ROWS: usize = 400;
 
@@ -74,7 +75,7 @@ pub(in crate::view) fn claim_items(
             let session = session_id.to_owned();
             let button = Pressable::new(key, open.clone()).build(
                 row()
-                    .size(Size::Fixed(button_w), Size::Fixed(24.0))
+                    .size(Size::Fixed(button_w), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_MD)
                     .border(t().border, 1.0)
                     .center()
@@ -495,7 +496,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
         width,
         TOOLBAR_H,
         pills,
-        Some((summary, FS_SMALL, muted(), 18.0)),
+        Some((summary, FS_SMALL, muted(), LINE_H_SMALL)),
     )];
     let mut total = TOOLBAR_H + CARD_GAP;
 

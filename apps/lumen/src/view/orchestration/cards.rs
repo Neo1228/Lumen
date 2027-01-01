@@ -13,6 +13,7 @@ use crate::view::theme::{FS_BODY, FS_SMALL, FS_CAPTION, RADIUS_MD, SPACE_MD, dim
 use crate::view::widgets::{fixed_label, fixed_label_semibold, spacer};
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_INNER};
 
 pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El, f32) {
     let state_text = state_label(task.state);
@@ -97,7 +98,7 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
             &fit_text(&task.id, FS_BODY, id_w, true),
             FS_BODY,
             fg_text(),
-            20.0,
+            LINE_H_BODY,
         ),
         fixed_label(
             &fit_text(&title, FS_BODY, title_w, false),
@@ -116,7 +117,7 @@ pub(super) fn task_card(task: &Task, reason: Option<String>, width: f32) -> (El,
     }
     col = col.child(
         row()
-            .size(Size::Fixed(width - 28.0), Size::Fixed(22.0))
+            .size(Size::Fixed(width - 28.0), Size::Fixed(CONTROL_COMPACT))
             .gap(SPACE_MD)
             .align(Align::Center)
             .children(header_children)
@@ -140,7 +141,7 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
     let inner = width - 28.0;
     let line = |text: &str, color: Color| {
         row()
-            .size(Size::Fixed(inner), Size::Fixed(20.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_INNER))
             .align(Align::Center)
             .child(fixed_label(
                 &fit_text(text, FS_SMALL, inner, false),
@@ -152,13 +153,13 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
     let title = tr_args("chat_agents.spec.title", &[("task", Arg::Str(&task.id))]);
     let mut rows = vec![
         row()
-            .size(Size::Fixed(inner), Size::Fixed(20.0))
+            .size(Size::Fixed(inner), Size::Fixed(CONTROL_INNER))
             .align(Align::Center)
             .child(fixed_label_semibold(
                 &fit_text(&title, FS_SMALL, inner, true),
                 FS_SMALL,
                 fg_text(),
-                18.0,
+                LINE_H_BODY,
             )),
     ];
     let mut height = 20.0;
@@ -195,7 +196,7 @@ pub(super) fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
         let text = format!("{number}. {}", criterion.text);
         rows.push(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(24.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL_COMPACT))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(fixed_label(

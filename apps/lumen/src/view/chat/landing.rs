@@ -6,7 +6,7 @@
 
 use crate::icons::AppIcon;
 use crate::theme_tokens::fg_u8;
-use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_LG, SPACE_XS};
+use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
@@ -19,6 +19,8 @@ use crate::view::widgets::keys::{KeyStyle, key_cap};
 use lumen_framework::FontWeight;
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::LINE_H_DISPLAY;
 
 macro_rules! lucide {
     ($body:expr) => {
@@ -43,8 +45,8 @@ const LOGO: f32 = 80.0;
 /// Below this window height the full landing does not fit above the composer.
 const SHORT_VIEWPORT_H: f32 = 700.0;
 const GAP: f32 = SPACE_XL;
-const BUTTON_H: f32 = 36.0;
-const KEYCAP_H: f32 = 22.0;
+const BUTTON_H: f32 = CONTROL_LARGE;
+const KEYCAP_H: f32 = CONTROL_COMPACT;
 const SHEET_W: f32 = 320.0;
 
 /// True when the landing replaces the empty-chat intro: no project in the workspace list, with no
@@ -132,14 +134,14 @@ pub(in crate::view) fn no_project_landing(state: &State, width: f32) -> (f32, El
     )
 }
 
-/// The wordmark: bold 28 px, the largest step of the type scale, on a 40 px line.
+/// The wordmark: the display step, the largest of the type scale.
 fn wordmark() -> El {
     let label = tr("sidebar_home.landing.wordmark");
     let width = text_width_px_weight(&label, FS_DISPLAY, FontWeight::Bold) + 1.0;
     El::text(label, FS_DISPLAY, fg_text())
         .bold()
         .key("home.landing.wordmark")
-        .size(Size::Fixed(width), Size::Fixed(40.0))
+        .size(Size::Fixed(width), Size::Fixed(LINE_H_DISPLAY))
 }
 
 fn centered(text: &str, size: f32, color: Color, height: f32, width: f32) -> El {
@@ -171,7 +173,7 @@ fn git_banner(width: f32) -> (f32, El) {
     let title = tr("sidebar_home.landing.git_missing");
     let desc_lines = wrap_to_width(
         &tr("sidebar_home.landing.git_missing_desc"),
-        FS_SMALL + 0.0,
+        FS_SMALL,
         inner,
         false,
     );
@@ -179,7 +181,7 @@ fn git_banner(width: f32) -> (f32, El) {
     let height = 24.0 + 18.0 + 2.0 + (16.0 + 2.0) * desc_lines.len() as f32 + 2.0 + 16.0 + 2.0;
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 24.0))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .child(
             El::text(fit_text(&title, FS_SMALL, inner, true), FS_SMALL, fg_text())
                 .medium()
@@ -194,7 +196,7 @@ fn git_banner(width: f32) -> (f32, El) {
         .child(
             crate::view::widgets::press::Pressable::new("home.landing.install_git", link.clone())
                 .frame(row())
-                .size(Size::Fixed(link_w + 4.0 + 12.0 + 2.0), Size::Fixed(16.0))
+                .size(Size::Fixed(link_w + 4.0 + 12.0 + 2.0), Size::Fixed(LINE_H_SMALL))
                 .gap(SPACE_XS)
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.open_git_download_page())
@@ -217,7 +219,7 @@ fn git_banner(width: f32) -> (f32, El) {
             .gap(SPACE_LG)
             .child(
                 col()
-                    .size(Size::Fixed(16.0), Size::Fixed(18.0))
+                    .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL))
                     .padding(Edges {
                         left: 0.0,
                         top: 2.0,
@@ -241,16 +243,16 @@ fn landing_action(
     // 24px of padding and an 18px icon slot around the label.
     let label = fit_text(
         label,
-        ButtonSize::Lg36.font(),
+        ButtonSize::Md32.font(),
         (max_w - 44.0).max(24.0),
         true,
     );
-    let width = (text_width_px_weight(&label, ButtonSize::Lg36.font(), FontWeight::Medium) + 43.0)
+    let width = (text_width_px_weight(&label, ButtonSize::Md32.font(), FontWeight::Medium) + 43.0)
         .ceil()
         .min(max_w);
     let spec = ButtonSpec::new(key, &label)
         .variant(variant)
-        .size(ButtonSize::Lg36)
+        .size(ButtonSize::Md32)
         .icon(icon)
         .width(width);
     (width, Button::new(spec).on_press(press).build(state))
@@ -263,7 +265,7 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
     if let Some(name) = state.launch_folder_name() {
         let name = fit_text(
             &name,
-            ButtonSize::Lg36.font(),
+            ButtonSize::Md32.font(),
             (width * 0.4).max(40.0),
             false,
         );

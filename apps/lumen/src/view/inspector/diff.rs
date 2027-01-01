@@ -35,7 +35,7 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
-use crate::view::theme::{FS_CAPTION, FS_SMALL, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, divider_strong, edges, fg_text, green, inspector_surface, muted, over};
+use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, dim, divider_strong, edges, fg_text, green, inspector_surface, muted, over};
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };

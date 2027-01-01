@@ -1,8 +1,9 @@
 //! The browser menu.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// One row of the toolbar overflow menu.
 pub(super) fn browser_menu_item(
@@ -29,7 +30,7 @@ pub(super) fn browser_menu_item(
         })
         .build(
             row()
-                .size(Size::Fixed(menu_w - 12.0), Size::Fixed(26.0))
+                .size(Size::Fixed(menu_w - 12.0), Size::Fixed(CONTROL_COMPACT))
                 .radius(RADIUS_SM)
                 .padding(Edges::xy(SPACE_MD, 0.0))
                 .gap(SPACE_SM)
@@ -70,7 +71,7 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::xy(SPACE_SM, SPACE_SM))
-        .gap(SPACE_2XS)
+        .gap(SPACE_XS)
         .on_press(|_s: &mut State| {});
     browser_menu_item(
         state,
@@ -234,7 +235,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(El::text("−", FS_SMALL, muted())),
@@ -258,7 +259,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(El::text("+", FS_SMALL, muted())),
@@ -277,7 +278,7 @@ fn zoom_row(state: &State, menu_w: f32, row_h: f32) -> El {
             })
             .build(
                 row()
-                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .size(Size::Fixed(CONTROL_COMPACT), Size::Fixed(CONTROL_COMPACT))
                     .radius(RADIUS_SM)
                     .center()
                     .child(El::text("↺", FS_SMALL, muted())),

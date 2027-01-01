@@ -25,6 +25,8 @@ use crate::view::widgets::{
 use lumen_i18n::Arg;
 use lumen_i18n::current;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
+use crate::view::theme::LINE_H_BODY;
 
 fn run_state_label(state: RunState) -> String {
     match state {
@@ -185,7 +187,7 @@ fn empty_page(state: &State, width: f32) -> (El, f32) {
     let open = tr("orchestration.start.open");
     let open_w = button_width(&open, 96.0, width / 2.0);
     let mut actions = row()
-        .size(Size::Fixed(width.min(480.0)), Size::Fixed(24.0))
+        .size(Size::Fixed(width.min(480.0)), Size::Fixed(CONTROL_COMPACT))
         .gap(SPACE_MD)
         .justify(Justify::Center)
         .child(decision_button(
@@ -257,17 +259,17 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     let heading_w = if below { width } else { beside - SPACE_MD };
     let goal = fit_text(&run.meta.goal, FS_EMPHASIS, heading_w, true);
     let mut heading = row()
-        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .size(Size::Fixed(width), Size::Fixed(CONTROL))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(fixed_label_semibold(&goal, FS_EMPHASIS, fg_text(), 22.0))
+        .child(fixed_label_semibold(&goal, FS_EMPHASIS, fg_text(), LINE_H_BODY))
         .child(spacer());
     let buttons: Vec<El> = actions.into_iter().map(|(button, _)| button).collect();
     if below {
         stack.blocks.push(heading);
         stack.blocks.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .children(buttons),
         );
@@ -307,7 +309,7 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     } else {
         Vec::new()
     };
-    let (text, text_h) = paragraph(&about, FS_SMALL, muted(), width, 18.0);
+    let (text, text_h) = paragraph(&about, FS_SMALL, muted(), width, LINE_H_SMALL);
     stack.blocks.push(
         row()
             .key("orchestration.summary")
@@ -319,7 +321,7 @@ fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         stack.blocks.push(
             row()
                 .key("orchestration.controls")
-                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .children(picker),
@@ -350,7 +352,7 @@ fn task_graph(state: &State, run: &Run, width: f32, stack: &mut Stack) {
         let button_w = button_width(&label, 96.0, width / 2.0);
         stack.blocks.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL))
                 .align(Align::Center)
                 .child(
                     crate::view::widgets::small_button(
@@ -367,7 +369,7 @@ fn task_graph(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     if run.tasks.is_empty() {
         stack.blocks.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(32.0))
+                .size(Size::Fixed(width), Size::Fixed(CONTROL_LARGE))
                 .align(Align::Center)
                 .child(fixed_label(
                     &tr("orchestration.no_tasks"),
@@ -428,7 +430,7 @@ fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
             let text = fit_text(&line, FS_SMALL, width - 170.0, false);
             stack.blocks.push(
                 row()
-                    .size(Size::Fixed(width), Size::Fixed(24.0))
+                    .size(Size::Fixed(width), Size::Fixed(CONTROL_COMPACT))
                     .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(fixed_label(

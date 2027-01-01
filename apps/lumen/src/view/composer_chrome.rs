@@ -23,9 +23,10 @@ use crate::view::widgets::{
 };
 use lumen_i18n::Arg;
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Banner row: 33px with its padding, then a 1 px rule.
-pub(super) const BANNER_ROW_H: f32 = 34.0;
+pub(super) const BANNER_ROW_H: f32 = CONTROL_LARGE;
 /// Box of every ghost button and chip in the composer toolbar, so that they share one height
 /// and one centre line. Only the filled send button is larger.
 pub(super) const TOOL_PX: f32 = 28.0;
@@ -431,7 +432,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
             &title_shown,
             FS_SMALL,
             fg_body(),
-            16.0,
+            LINE_H_SMALL,
         ));
     if !status.is_empty() {
         bar = bar.child(El::text(status.clone(), FS_SMALL, dim()).size(
@@ -524,7 +525,7 @@ fn usage_limit_button(
     )
 }
 
-const MENU_ROW_H: f32 = 28.0;
+const MENU_ROW_H: f32 = CONTROL;
 const MENU_W: f32 = 168.0;
 const MENU_PAD: f32 = SPACE_MD;
 
@@ -668,11 +669,11 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         } else {
             fit_text(line, FS_SMALL, layout.text_w, false)
         };
-        let mut line_row = row().size(Size::Fixed(layout.text_w), Size::Fixed(16.0));
+        let mut line_row = row().size(Size::Fixed(layout.text_w), Size::Fixed(LINE_H_SMALL));
         if index == 0 {
             let head: String = line.chars().take(layout.label_chars).collect();
             let tail: String = line.chars().skip(layout.label_chars).collect();
-            line_row = line_row.child(fixed_label_semibold(&head, FS_SMALL, fg_text(), 16.0));
+            line_row = line_row.child(fixed_label_semibold(&head, FS_SMALL, fg_text(), LINE_H_SMALL));
             if !tail.is_empty() {
                 line_row = line_row.child(fixed_label(&tail, FS_SMALL, muted(), LINE_H_SMALL));
             }
@@ -691,7 +692,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         .align(Align::Start)
         .child(
             row()
-                .size(Size::Fixed(ICON_MD), Size::Fixed(24.0))
+                .size(Size::Fixed(ICON_MD), Size::Fixed(CONTROL_COMPACT))
                 .center()
                 .child(El::icon(icons::svg(AppIcon::Goal), ICON_MD, muted())),
         )
@@ -700,7 +701,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         let checks_w = text_width_px(&checks, FS_SMALL, false).ceil() + 1.0;
         bar = bar.child(
             row()
-                .size(Size::Fixed(checks_w), Size::Fixed(24.0))
+                .size(Size::Fixed(checks_w), Size::Fixed(CONTROL_COMPACT))
                 .align(Align::Center)
                 .child(
                     El::text(&checks, FS_SMALL, muted())
@@ -714,7 +715,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             "goal.clear",
             tr("chat.goal.clear"),
             icons::svg(AppIcon::Trash),
-            14.0,
+            ICON_MD,
             false,
             |s: &mut State| s.exit_goal_mode(),
         ))
@@ -724,7 +725,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                 "goal.resume",
                 tr("chat.goal.resume"),
                 icons::svg(AppIcon::Play),
-                14.0,
+                ICON_MD,
                 false,
                 |s: &mut State| s.resume_goal(),
             )
@@ -734,7 +735,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                 "goal.pause",
                 tr("chat.goal.pause"),
                 icons::svg(AppIcon::Pause),
-                14.0,
+                ICON_MD,
                 false,
                 |s: &mut State| s.pause_goal(),
             )
@@ -752,7 +753,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             } else {
                 AppIcon::ChevronDown
             }),
-            14.0,
+            ICON_MD,
             expanded,
             |s: &mut State| s.toggle_goal_expanded(),
         ));
@@ -775,7 +776,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                 &tr("chat.goal.last_check"),
                 FS_SMALL,
                 muted(),
-                16.0,
+                LINE_H_SMALL,
             ))
             .child(blank(4.0));
         for line in &layout.check_lines {

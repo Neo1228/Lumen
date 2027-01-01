@@ -1,8 +1,9 @@
 //! The notification setup card.
 
 use super::*;
-use crate::theme_tokens::{SPACE_XL, SPACE_2XS, SPACE_MD, SPACE_LG};
+use crate::theme_tokens::{SPACE_XL, SPACE_MD, SPACE_LG};
 use crate::view::theme::{LINE_H_BODY, LINE_H_SMALL};
+use crate::view::theme::{SPACE_XS};
 
 // ---- notification setup ------------------------------------------------------------
 
@@ -87,7 +88,7 @@ pub(super) fn notifications_overlay(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(22.0 + detail_h))
                 .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
-                .gap(SPACE_2XS)
+                .gap(SPACE_XS)
                 .child(fixed_label_medium(&head, FS_BODY, fg_text(), LINE_H_BODY))
                 .child(detail_el),
         );

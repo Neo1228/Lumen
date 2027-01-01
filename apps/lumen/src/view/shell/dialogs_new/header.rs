@@ -1,9 +1,10 @@
 //! The title row of the new workspace dialog.
 
 use super::*;
+use crate::view::theme::{CONTROL_COMPACT};
 
 /// Height of the dialog title line.
-pub(super) const TITLE_ROW_H: f32 = 26.0;
+pub(super) const TITLE_ROW_H: f32 = CONTROL_COMPACT;
 
 pub(super) fn title_row(inner: f32) -> El {
     // The menu item, the sidebar button and the dialog all say "New workspace".

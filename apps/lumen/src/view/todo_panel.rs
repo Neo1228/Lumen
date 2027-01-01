@@ -16,9 +16,10 @@ use lumen_i18n::Arg;
 
 use lumen_provider::todo::TodoStatus;
 use crate::view::theme::{LINE_H_SMALL};
+use crate::view::theme::{CONTROL_COMPACT, CONTROL_LARGE};
 
 /// Height of one todo row.
-pub(in crate::view) const TODO_ROW_H: f32 = 22.0;
+pub(in crate::view) const TODO_ROW_H: f32 = CONTROL_COMPACT;
 /// The closed card and the 8 px under it.
 pub(in crate::view) const TODO_CLOSED_H: f32 = PAD_Y * 2.0 + HEADER_H + 8.0;
 /// Page keys of a list too long for the window.
@@ -29,7 +30,7 @@ pub(in crate::view) fn todo_expanded(state: &State) -> bool {
     state.is_detail_expanded(EXPANDED_KEY)
 }
 /// Header line height: a 16px line, 8px above and below.
-const HEADER_H: f32 = 32.0;
+const HEADER_H: f32 = CONTROL_LARGE;
 /// Vertical padding of the panel card.
 const PAD_Y: f32 = SPACE_MD;
 /// Detail key that expands the list.

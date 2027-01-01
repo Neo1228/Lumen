@@ -20,6 +20,7 @@ use crate::view::widgets::small_button;
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
 use lumen_i18n::Arg;
 use crate::view::theme::{FS_EMPHASIS, LINE_H_SMALL};
+use crate::view::theme::{CONTROL, CONTROL_INNER};
 
 fn button_w(label: &str) -> f32 {
     (text_width_px(label, FS_SMALL, false) + 24.0).ceil().max(58.0)
@@ -186,7 +187,7 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
     let words = lines.iter().fold(
         col()
             .size(Size::Fixed(text_w), Size::Fixed(68.0))
-            .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 18.0)),
+            .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), LINE_H_SMALL)),
         |words, line| words.child(fixed_label(line, FS_CAPTION, muted(), LINE_H_SMALL)),
     );
     let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
@@ -206,11 +207,11 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
                 .align(Align::Start)
                 .child(
                     row()
-                        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+                        .size(Size::Fixed(CONTROL_LARGE), Size::Fixed(CONTROL_LARGE))
                         .radius(RADIUS_MD)
                         .fill(fg_u8(ALPHA_SOFT))
                         .center()
-                        .child(fixed_label_semibold(&initial, FS_SMALL, fg_text(), 18.0)),
+                        .child(fixed_label_semibold(&initial, FS_SMALL, fg_text(), LINE_H_SMALL)),
                 )
                 .child(words),
         )
@@ -222,14 +223,14 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
         ))
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .size(Size::Fixed(inner), Size::Fixed(CONTROL))
                 .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
                     row()
                         .role("note")
                         .label(permissions)
-                        .size(Size::Fixed(badge_w), Size::Fixed(20.0))
+                        .size(Size::Fixed(badge_w), Size::Fixed(CONTROL_INNER))
                         .align(Align::Center)
                         .child(
                             row()

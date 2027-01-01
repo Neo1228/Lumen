@@ -33,7 +33,6 @@ pub(in crate::view) enum ButtonSize {
     Sm24,
     #[default]
     Md32,
-    Lg36,
 }
 
 impl ButtonSize {
@@ -41,14 +40,13 @@ impl ButtonSize {
         match self {
             Self::Sm24 => CONTROL_COMPACT,
             Self::Md32 => CONTROL_LARGE,
-            Self::Lg36 => CONTROL_LARGE,
         }
     }
 
     pub(in crate::view) const fn font(self) -> f32 {
         match self {
             Self::Sm24 => FS_SMALL,
-            Self::Md32 | Self::Lg36 => FS_EMPHASIS,
+            Self::Md32 => FS_EMPHASIS,
         }
     }
 }
@@ -319,7 +317,7 @@ impl<'a> Button<'a> {
         if spec.semantics == ButtonSemantics::Checked {
             button = button.checked(spec.active);
         }
-        let line_h = if font >= 14.0 { font + 6.0 } else { font + 4.0 };
+        let line_h = lumen_framework::scale::line_height(lumen_framework::scale::drawn_size(&shown, font));
         if !spec.label.is_empty() {
             button = button.child(
                 El::text(shown, font, ink)
@@ -330,7 +328,7 @@ impl<'a> Button<'a> {
         if let Some(hint) = spec.hint {
             button = button.child(
                 row()
-                    .size(Size::Fixed(20.0), Size::Fixed(16.0))
+                    .size(Size::Fixed(20.0), Size::Fixed(LINE_H_SMALL))
                     .radius(RADIUS_XS)
                     .border(Color::rgba(ink.r, ink.g, ink.b, 64), 1.0)
                     .center()
@@ -708,7 +706,7 @@ impl<'a> DialogButton<'a> {
         let mut spec = ButtonSpec::new(self.key, self.label)
             .variant(self.variant)
             .size(ButtonSize::Md32)
-            .height(32.0)
+            .height(CONTROL_LARGE)
             .width(width)
             .font(self.font)
             .enabled(self.enabled)
@@ -770,7 +768,7 @@ impl DialogFooter {
             Size::Fixed(self.width)
         };
         let mut row_el = row()
-            .size(width, Size::Fixed(32.0))
+            .size(width, Size::Fixed(CONTROL_LARGE))
             .gap(SPACE_MD)
             .align(Align::Center)
             .child(crate::view::widgets::spacer());
@@ -926,7 +924,7 @@ mod tests {
         for (size, height) in [
             (ButtonSize::Sm24, 24.0),
             (ButtonSize::Md32, 32.0),
-            (ButtonSize::Lg36, 36.0),
+            
         ] {
             assert_eq!(size.height(), height);
         }

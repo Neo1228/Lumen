@@ -110,6 +110,8 @@ pub fn measure_text_numeric(text: &str, size: f32, mono: bool, weight: u16) -> f
 }
 
 fn measure_text_weight_value(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+    // Measured as it will be drawn (`El::text` raises small Hangul).
+    let size = lumen_ui::scale::drawn_size(text, size);
     measure_text_weight_family(text, size, mono, weight, None)
 }
 

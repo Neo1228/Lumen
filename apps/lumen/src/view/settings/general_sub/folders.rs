@@ -16,6 +16,7 @@ use crate::view::text::text_width_px;
 use crate::view::theme::{ICON_MD, SPACE_MD};
 use crate::view::theme::{edges, fg_text, muted};
 use crate::view::widgets::fixed_label_medium;
+use crate::view::theme::FS_BODY;
 
 /// An outline button with a leading icon and a label (`Browse`).
 fn icon_text_button(
@@ -83,7 +84,7 @@ pub(super) fn folder_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     "Next to the repository",
                     field_w,
                     INPUT_H,
-                    14.0,
+                    FS_BODY,
                 ))
                 .child(browse),
         )
