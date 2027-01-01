@@ -32,7 +32,7 @@ if [ ! -f "$BINARY" ]; then
   exit 1
 fi
 
-ICON_SRC="$ROOT/assets/lumen-app-icon-512.png"
+ICON_SRC="$ROOT/assets/app-icon/png/512.png"
 if [ ! -f "$ICON_SRC" ]; then
   echo "package_windows: missing app icon: $ICON_SRC" >&2
   exit 1

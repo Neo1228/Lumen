@@ -71,7 +71,7 @@ while IFS= read -r asset; do
         fail "$asset: assets/brand-marks/README.md lacks the trademark notice"
       ;;
     # Lumen's own artwork, under the project licences.
-    assets/blobs/* | assets/lumen*) ;;
+    assets/blobs/* | assets/lumen* | assets/app-icon/*) ;;
     *) fail "$asset: no licence rule; add its notice and a rule in scripts/check_licenses.sh" ;;
   esac
 done < <(git ls-files --cached --others --exclude-standard -- assets)

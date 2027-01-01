@@ -1,5 +1,18 @@
 # Packaging
 
+## App icons
+
+`scripts/app_icons.py` writes every icon file from the four paths of `assets/lumen-logo.svg`:
+the system icons in `assets/app-icon/`, the small cut `assets/lumen-mark-small.svg` and the phone
+page's icons in `crates/lumen-companion/assets/`. The script needs only Python's standard library.
+`scripts/ci/app_icons_test.py` fails when a committed file differs from its output.
+
+- The icon is a `#17171a` tile with an `#e6e6e6` mark. The margin is 100 of 1024 and the corner
+  radius 185. The mark is 60 percent of the tile. Phone icons are full-bleed squares.
+- Windows and the Linux sizes up to 48 px drop the margin. Up to 24 px the mark takes 75 percent.
+- Under 24 px the mark is the small cut: each of the four channels is widened to 1.25 px at the
+  target size by clipping the two petals beside it. Nothing else changes.
+
 ## macOS
 
 `scripts/package_macos.sh` builds the release binary, assembles `Lumen.app`, generates the icon, signs, and creates a DMG.
@@ -9,7 +22,7 @@
 | Build | `cargo build --release --locked -p lumen` |
 | Bundle path | `target/release/bundle/osx/Lumen.app` |
 | Executable | `Contents/MacOS/lumen` |
-| Icon | Ten sizes rendered from `assets/lumen-app-icon-1024.png` with `sips`, then `iconutil` into `Contents/Resources/Lumen.icns` |
+| Icon | `assets/app-icon/lumen.icns` (16 to 512 px at 1x and 2x), copied to `Contents/Resources/Lumen.icns` |
 | Info.plist | Bundle ID `com.lumen.lumen`, `CFBundleShortVersionString` = workspace version, `CFBundleVersion` = `BUILD_NUMBER` or numeric version, `LSMinimumSystemVersion` 13.4, `NSHighResolutionCapable`, `NSMicrophoneUsageDescription`, `CFBundleDocumentTypes` for Markdown/tabular documents (`.md`, `.markdown`, `.mdx`, `.csv`, `.tsv`; Markdown/CSV/TSV UTI), `CFBundleURLTypes` scheme `lumen` |
 | Validation | `plutil -lint` when available |
 | Signing | ad-hoc by default: `codesign --force --sign "-" --timestamp=none`, then `codesign --verify --strict`. A non-`-` `CODESIGN_IDENTITY` signs with `--options runtime --timestamp` (hardened runtime plus secure timestamp) and minimal entitlements (app-sandbox false, network client/server, audio input for dictation; no JIT or unsigned-executable-memory entitlements for this native app); the entitlements plist is linted and duplicate keys are rejected |
@@ -62,7 +75,7 @@ Steps when the secrets exist:
 | Layout | `AppRun`, `usr/bin/lumen`, `lumen.desktop` at the root and in `usr/share/applications/`, `lumen.png` at the root and in hicolor icon directories (16, 24, 32, 48, 64, 128, 256, 512 px), `usr/share/metainfo/lumen.metainfo.xml`, `usr/share/lumen/version.txt`, `usr/share/doc/lumen/licenses/` |
 | Archive | `Lumen-<arch>-<version>.tar.gz` containing `Lumen.AppDir/` |
 | Desktop file | `Lumen-<arch>-<version>.desktop` (same file as inside the AppDir) |
-| Icon source | `assets/lumen-app-icon-512.png` |
+| Icon source | `assets/app-icon/`: PNG sizes, `lumen.svg` (scalable), `lumen-symbolic.svg` (symbolic) and `.DirIcon` (256 px) |
 | Entry contents | `Exec=lumen %U`, `TryExec=lumen`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;text/csv;text/tab-separated-values;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
 | AppRun | No shell interpolation: `exec "$HERE/usr/bin/lumen" "$@"` |
 | Debian package | `Lumen-<arch>-<version>.deb` built with `dpkg-deb --root-owner-group`; installs `usr/bin/lumen`, the desktop entry, the hicolor icons, AppStream metainfo, `usr/share/lumen/version.txt` and `usr/share/doc/lumen/licenses/`; depends on `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, ca-certificates`; `postinst` refreshes the desktop and icon caches when those tools exist |
@@ -110,7 +123,7 @@ Without `appimagetool`, the script stops after the AppDir, tar.gz, desktop entry
 
 ### Windows
 
-`scripts/package_windows.sh` (run from Git Bash on Windows) builds the release binary and stages `target/release/bundle/windows/Lumen/` with `lumen.exe` (embedded icon and version resource via `apps/lumen/build.rs` and `assets/lumen.ico` when `rc.exe` is available), `lumen.png`, `version.txt`, `lumen.cmd`, `register-associations.ps1`, `unregister-associations.ps1` and `licenses/` (project and bundled-font licenses). `OFFLINE=1` adds `--offline`; `SKIP_BUILD=1` with `BINARY=path` stages an existing executable; `BUNDLE_DIR` overrides the output directory. The release workflow packs the staged directory into `Lumen-<version>-windows-x86_64.zip` and verifies that the archive contains `lumen.exe` and `version.txt` and that `lumen.exe --version` runs.
+`scripts/package_windows.sh` (run from Git Bash on Windows) builds the release binary and stages `target/release/bundle/windows/Lumen/` with `lumen.exe` (embedded icon and version resource via `apps/lumen/build.rs` and `assets/app-icon/lumen.ico` when `rc.exe` is available), `lumen.png`, `version.txt`, `lumen.cmd`, `register-associations.ps1`, `unregister-associations.ps1` and `licenses/` (project and bundled-font licenses). `OFFLINE=1` adds `--offline`; `SKIP_BUILD=1` with `BINARY=path` stages an existing executable; `BUNDLE_DIR` overrides the output directory. The release workflow packs the staged directory into `Lumen-<version>-windows-x86_64.zip` and verifies that the archive contains `lumen.exe` and `version.txt` and that `lumen.exe --version` runs.
 
 Windows Authenticode signing is optional. When `WINDOWS_CERTIFICATE_PFX` (base64-encoded `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD` are set, the workflow signs the staged `lumen.exe` with the Windows SDK `signtool.exe` before zipping. Without the secrets the archive stays unsigned.
 

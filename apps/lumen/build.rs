@@ -12,7 +12,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=WindowsSdkVerBinPath");
     println!("cargo:rerun-if-env-changed=WindowsSDKVersion");
     println!("cargo:rerun-if-env-changed=LUMEN_REQUIRE_WINDOWS_RESOURCE");
-    println!("cargo:rerun-if-changed=../../assets/lumen.ico");
+    println!("cargo:rerun-if-changed=../../assets/app-icon/lumen.ico");
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -23,7 +23,7 @@ fn main() {
         .parent()
         .and_then(std::path::Path::parent)
         .map_or_else(|| manifest.clone(), std::path::Path::to_path_buf);
-    let icon = root.join("assets/lumen.ico");
+    let icon = root.join("assets/app-icon/lumen.ico");
     let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     let parts: Vec<u16> = version.split('.').filter_map(|p| p.parse().ok()).collect();
     let (a, b, c, d) = (

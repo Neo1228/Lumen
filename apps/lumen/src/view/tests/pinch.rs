@@ -3,7 +3,7 @@
 use super::*;
 use crate::state::PdfZoom;
 
-const ICON: &[u8] = include_bytes!("../../../../../assets/lumen-app-icon-1024.png");
+const ICON: &[u8] = include_bytes!("../../../../../assets/app-icon/png/1024.png");
 
 fn scene(name: &str) -> Runtime<State> {
     scene_of(name, (1512.0, 948.0))

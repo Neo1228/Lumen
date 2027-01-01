@@ -1,4 +1,4 @@
-const CACHE = 'lumen-companion-v7';
+const CACHE = 'lumen-companion-v8';
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data.json(); } catch (_) {}
