@@ -100,10 +100,9 @@ pub(super) fn request(
             .map(str::to_owned)
             .ok_or("a folder name is not valid text")
     };
-    let writable = std::iter::once(&policy.workspace)
-        .chain(&policy.writable)
-        .chain(policy.git_dirs.iter().filter(|dir| !closed.contains(dir)))
-        .chain(&policy.git_worktree);
+    let git_dirs = policy.git_dirs.iter().filter(|dir| !closed.contains(dir));
+    let git_dirs = git_dirs.chain(&policy.git_worktree);
+    let writable = policy.open().chain(git_dirs.filter(|_| !policy.read_only));
     let mut writable = writable
         .map(|path| text(path))
         .collect::<Result<Vec<String>, _>>()?;

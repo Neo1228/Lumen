@@ -165,13 +165,80 @@ fn operation_label(kind: OperationKind) -> &'static str {
         OperationKind::Rebase => "git.op.rebase",
         OperationKind::CherryPick => "git.op.cherry_pick",
         OperationKind::Revert => "git.op.revert",
+        OperationKind::Bisect => "git.op.bisect",
     }
+}
+
+/// A card that says what state the repository is in, with what can be done about it.
+fn operation_card(title: &str, lines: Vec<String>, pills: El, inner: f32) -> (El, f32) {
+    let tone = git_color(ScmKind::Modified);
+    let h = 10.0 + 18.0 + lines.len() as f32 * 15.0 + 6.0 + PILL_H + 10.0;
+    let mut card = col()
+        .key("scm.op")
+        .size(Size::Fixed(inner), Size::Fixed(h))
+        .fill(mix_alpha(tone, 10.0, 255))
+        .border(mix_alpha(tone, 45.0, 255), 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
+        .child(
+            row()
+                .size(Size::Fixed(inner - 20.0), Size::Fixed(18.0))
+                .gap(SPACE_SM)
+                .align(Align::Center)
+                .child(El::icon(glyphs::WARNING, ICON_SM, tone))
+                .child(
+                    El::text(
+                        fit_text(title, FS_SMALL, inner - 44.0, true),
+                        FS_SMALL,
+                        fg_text(),
+                    )
+                    .semibold()
+                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                ),
+        );
+    for line in lines {
+        card = card.child(
+            El::text(line, FS_TINY, muted()).size(Size::Fixed(inner - 20.0), Size::Fixed(15.0)),
+        );
+    }
+    card = card
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(6.0)))
+        .child(pills);
+    (card, h)
+}
+
+/// The banner of an operation nobody is known to have started: what it holds, and the one button
+/// that says it is the person's own.
+fn found_banner(state: &State, kind: OperationKind, contents: &[String], inner: f32) -> (El, f32) {
+    let what = tr(operation_label(kind));
+    let title = tr_args("git.op.found", &[("what", Arg::Str(&what))]);
+    let lines = contents
+        .iter()
+        .map(|line| fit_text(line, FS_TINY, inner - 20.0, false))
+        .collect();
+    let mine = tr("git.op.mine");
+    let pills = row()
+        .size(
+            Size::Fixed(pill_w(&mine).min(inner - 20.0)),
+            Size::Fixed(PILL_H),
+        )
+        .child(pill(
+            state,
+            "scm.op.mine",
+            &mine,
+            PillTone::Plain,
+            false,
+            |s: &mut State| s.scm_operation_is_mine(),
+        ));
+    operation_card(&title, lines, pills, inner)
 }
 
 /// The banner of an unfinished merge, rebase, cherry-pick or revert, with its steps.
 pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
     let kind = state.scm_operation()?;
-    let tone = git_color(ScmKind::Modified);
+    if let Some(found) = state.scm_unknown_operation() {
+        return Some(found_banner(state, kind, &found.contents, inner));
+    }
     let conflicts = state
         .scm_snapshot()
         .map_or(0, |s| s.count(crate::state::ScmArea::Conflicts));
@@ -185,15 +252,18 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
     };
     let title = tr(operation_label(kind));
     let mut pills = row().gap(SPACE_SM).align(Align::Center);
-    pills = pills.child(pill(
-        state,
-        "scm.op.continue",
-        &tr("git.op.continue"),
-        PillTone::Primary,
-        conflicts > 0,
-        |s: &mut State| s.scm_operation_step(OperationStep::Continue),
-    ));
-    if kind != OperationKind::Merge {
+    if kind != OperationKind::Bisect {
+        pills = pills.child(pill(
+            state,
+            "scm.op.continue",
+            &tr("git.op.continue"),
+            PillTone::Primary,
+            conflicts > 0,
+            |s: &mut State| s.scm_operation_step(OperationStep::Continue),
+        ));
+    }
+    let skips = !matches!(kind, OperationKind::Merge | OperationKind::Bisect);
+    if skips {
         pills = pills.child(pill(
             state,
             "scm.op.skip",
@@ -211,8 +281,11 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         false,
         |s: &mut State| s.scm_operation_step(OperationStep::Abort),
     ));
-    let mut pill_widths = vec![pill_w(&tr("git.op.continue"))];
-    if kind != OperationKind::Merge {
+    let mut pill_widths = Vec::new();
+    if kind != OperationKind::Bisect {
+        pill_widths.push(pill_w(&tr("git.op.continue")));
+    }
+    if skips {
         pill_widths.push(pill_w(&tr("git.op.skip")));
     }
     pill_widths.push(pill_w(&tr("git.op.abort")));
@@ -222,39 +295,7 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         .into_iter()
         .take(2)
         .collect();
-    let h = 10.0 + 18.0 + hint_lines.len() as f32 * 15.0 + 6.0 + PILL_H + 10.0;
-    let mut card = col()
-        .key("scm.op")
-        .size(Size::Fixed(inner), Size::Fixed(h))
-        .fill(mix_alpha(tone, 10.0, 255))
-        .border(mix_alpha(tone, 45.0, 255), 1.0)
-        .radius(RADIUS_MD)
-        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
-        .child(
-            row()
-                .size(Size::Fixed(inner - 20.0), Size::Fixed(18.0))
-                .gap(SPACE_SM)
-                .align(Align::Center)
-                .child(El::icon(glyphs::WARNING, ICON_SM, tone))
-                .child(
-                    El::text(
-                        fit_text(&title, FS_SMALL, inner - 44.0, true),
-                        FS_SMALL,
-                        fg_text(),
-                    )
-                    .semibold()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
-                ),
-        );
-    for line in hint_lines {
-        card = card.child(
-            El::text(line, FS_TINY, muted()).size(Size::Fixed(inner - 20.0), Size::Fixed(15.0)),
-        );
-    }
-    card = card
-        .child(row().size(Size::Fixed(1.0), Size::Fixed(6.0)))
-        .child(pills);
-    Some((card, h))
+    Some(operation_card(&title, hint_lines, pills, inner))
 }
 
 fn failure_title(kind: FailureKind, operation: &str) -> String {

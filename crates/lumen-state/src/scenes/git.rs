@@ -136,6 +136,9 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("scm-bulk", |state| state.scene_scm_bulk()),
     ("scm-recovery", |state| state.scene_scm_recovery()),
     ("scm-operation", |state| state.scene_scm_operation()),
+    ("scm-operation-found", |state| {
+        state.scene_scm_operation_found();
+    }),
     ("scm-pr", |state| state.scene_scm_pr()),
     ("scm-pr-done", |state| state.scene_scm_pr_done()),
     ("light-scm-history", |state| {

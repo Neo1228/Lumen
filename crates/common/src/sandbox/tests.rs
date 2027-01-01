@@ -304,6 +304,8 @@ mod enforced {
 
     /// A confined command sets the trap, then something outside the sandbox acts.
     mod attacks;
+    /// Programs that run for hours and only read the project.
+    mod readers;
 
     /// Skip only where the system offers no sandbox, which is the refusal tested elsewhere.
     fn available() -> bool {

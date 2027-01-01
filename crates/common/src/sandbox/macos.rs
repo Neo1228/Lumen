@@ -138,7 +138,7 @@ fn deny_later_run(text: &mut String, policy: &Policy) -> Result<(), String> {
             some.join("|")
         })
         .collect();
-    for root in std::iter::once(&policy.workspace).chain(&policy.writable) {
+    for root in policy.open() {
         let base = literal_regex(root)?;
         for names in &names {
             text.push_str(&format!(
@@ -252,12 +252,13 @@ pub fn profile(policy: &Policy) -> Result<String, String> {
         ));
     }
     let mut writable = String::new();
-    for path in std::iter::once(&policy.workspace).chain(&policy.writable) {
+    for path in policy.open() {
         writable.push_str(&format!(" (subpath {})", quoted(path)?));
     }
     text.push_str(&format!("(allow file-write*{writable})\n"));
     // Sockets a build or test creates for itself, inside the workspace or its temporary folder.
-    for path in [&policy.workspace, &policy.tmpdir] {
+    let workspace = (!policy.read_only).then_some(&policy.workspace);
+    for path in workspace.into_iter().chain([&policy.tmpdir]) {
         let dir = quoted(path)?;
         text.push_str(&format!(
             "(allow network-bind (local unix-socket (subpath {dir})))\n\
@@ -265,7 +266,9 @@ pub fn profile(policy: &Policy) -> Result<String, String> {
              (allow network-outbound (remote unix-socket (subpath {dir})))\n"
         ));
     }
-    for dir in &policy.git_dirs {
+    // Nothing of them is open to a program that only reads.
+    let git_dirs = policy.git_dirs.iter().filter(|_| !policy.read_only);
+    for dir in git_dirs {
         // Not the folder itself: a command must not move it aside and put another in its place.
         text.push_str(&format!("(deny file-write* (literal {}))\n", quoted(dir)?));
         deny_git_trusted(&mut text, dir)?;

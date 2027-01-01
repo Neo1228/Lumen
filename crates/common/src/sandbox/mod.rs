@@ -20,6 +20,7 @@ mod holds;
 pub(crate) mod inside;
 mod linux;
 mod macos;
+mod outputs;
 mod policy;
 mod proxy;
 #[cfg(target_os = "linux")]
@@ -40,6 +41,7 @@ use std::sync::LazyLock;
 pub use holds::Hold;
 pub use linux::{bwrap, bwrap_args};
 pub use macos::{profile, sbpl_quote};
+pub use outputs::{RefusedWrite, make_allowed, may_open, refused_write};
 pub use policy::Policy;
 pub use proxy::Proxy;
 pub use settings::{Options, load_level, load_options, parse_hosts, save_level, save_options};

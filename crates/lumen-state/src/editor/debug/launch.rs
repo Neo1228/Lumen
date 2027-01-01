@@ -574,7 +574,7 @@ impl State {
                 self.status = StatusMessage::error(text);
             }
             Err(StartError::Untrusted(adapter)) => {
-                self.tool_may_start(&adapter, ToolThen::Again);
+                self.tool_may_start(&adapter, ToolThen::AgainOutside);
             }
         }
     }
@@ -617,7 +617,7 @@ impl State {
                 self.status = StatusMessage::error(text);
             }
             Err(StartError::Untrusted(adapter)) => {
-                self.tool_may_start(&adapter, ToolThen::Again);
+                self.tool_may_start(&adapter, ToolThen::AgainOutside);
             }
         }
     }

@@ -77,7 +77,7 @@ impl State {
             let found = || find_python(&self.ws.cwd);
             let program = self.code.tools.ext.kernel.program.clone().or_else(found);
             if let Some((python, _)) = &program
-                && !self.tool_may_start(python, ToolThen::Again)
+                && !self.tool_may_start(python, ToolThen::AgainOutside)
             {
                 return;
             }

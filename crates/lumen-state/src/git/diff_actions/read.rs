@@ -107,6 +107,9 @@ impl State {
         );
         diff.job = Some(DiffJob {
             job: Job::spawn(lumen_i18n::inherit(move || {
+                // Asked first: what is read after it is at most more filtered than it says.
+                let unfiltered = matches!(source, DiffSource::Unstaged | DiffSource::Untracked)
+                    && lumen_common::proc::is_read_unfiltered(&root, &path);
                 let mut parsed = if let DiffSource::All(scope) = &source {
                     lumen_git::diff::read_all(&root, scope, ignore_ws, timeout)?
                 } else {
@@ -120,6 +123,7 @@ impl State {
                         timeout,
                     )?)
                 };
+                parsed.unfiltered = unfiltered;
                 if let Some(tracker) = tracker {
                     lumen_git::authorship::annotate(
                         &tracker,
@@ -186,6 +190,10 @@ impl State {
                 diff.lines = parsed.lines;
                 diff.hunks = parsed.hunks;
                 diff.truncated = parsed.truncated;
+                diff.unfiltered = parsed.unfiltered;
+                if diff.unfiltered {
+                    diff.summary.push(lumen_i18n::tr("git.filter.whole_file"));
+                }
                 diff.files = parsed.files;
                 diff.authors = parsed.authors;
                 if diff.authors.is_empty() {

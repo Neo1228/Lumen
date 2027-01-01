@@ -169,7 +169,8 @@ impl State {
                         Some("that language server is not the one being edited"),
                     ),
                     Event::Exited(reason) => lost.push((index, reason)),
-                    Event::Response { .. } => {}
+                    // It is asked about when its language is edited.
+                    Event::Response { .. } | Event::Refused(_) => {}
                 }
             }
         }

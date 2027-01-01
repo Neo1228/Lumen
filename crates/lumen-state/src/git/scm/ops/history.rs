@@ -2,7 +2,7 @@
 //! finishing or aborting an unfinished merge, rebase, cherry-pick or revert, and the bulk
 //! actions on the selected files.
 
-use super::{Effect, Step, StepKind, git_step, paths_step, strings};
+use super::{Effect, OperationStep, Step, StepKind, git_step, paths_step, strings};
 use std::path::Path;
 use std::time::Duration;
 
@@ -14,44 +14,6 @@ use lumen_git::scm::ScmArea;
 use lumen_git::scm::git_text;
 use lumen_git::scm::history::{BranchEdit, DepthConfirm, ScmView};
 use lumen_i18n::tr;
-
-/// The unfinished operation of a repository.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OperationKind {
-    Merge,
-    Rebase,
-    CherryPick,
-    Revert,
-}
-
-impl OperationKind {
-    pub(crate) fn from_label(label: &str) -> Option<Self> {
-        match label {
-            "Merge in progress" => Some(Self::Merge),
-            "Rebase in progress" => Some(Self::Rebase),
-            "Cherry-pick in progress" => Some(Self::CherryPick),
-            "Revert in progress" => Some(Self::Revert),
-            _ => None,
-        }
-    }
-
-    fn verb(self) -> &'static str {
-        match self {
-            Self::Merge => "merge",
-            Self::Rebase => "rebase",
-            Self::CherryPick => "cherry-pick",
-            Self::Revert => "revert",
-        }
-    }
-}
-
-/// What the banner of an unfinished operation does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OperationStep {
-    Continue,
-    Skip,
-    Abort,
-}
 
 /// Fast-forward `origin`'s copy of `upstream`'s default branch without touching the
 /// working tree. Refused when the fork has commits of its own on that branch.
@@ -130,7 +92,13 @@ impl State {
         self.scm.notice = Some(ScmNotice { kind, text });
     }
 
-    fn depth_run(&mut self, label: &str, steps: Vec<Step>, done: String, effect: Effect) {
+    pub(super) fn depth_run(
+        &mut self,
+        label: &str,
+        steps: Vec<Step>,
+        done: String,
+        effect: Effect,
+    ) {
         let op = self.scm_op(ScmBusy::Stage, label, steps, &done, effect);
         self.scm_queue(op);
     }
@@ -555,7 +523,7 @@ impl State {
             .collect()
     }
 
-    fn scm_head_id(&self) -> Option<String> {
+    pub(super) fn scm_head_id(&self) -> Option<String> {
         self.scm
             .snapshot
             .as_ref()
@@ -641,71 +609,6 @@ impl State {
             )],
         );
         self.depth_run("git rebase", steps, done, Effect::None);
-    }
-
-    /// The unfinished operation the repository records, if any.
-    pub fn scm_operation(&self) -> Option<OperationKind> {
-        self.scm
-            .snapshot
-            .as_ref()
-            .and_then(|s| s.operation)
-            .and_then(OperationKind::from_label)
-    }
-
-    /// Continue, skip or abort the unfinished operation.
-    pub fn scm_operation_step(&mut self, step: OperationStep) {
-        let Some(kind) = self.scm_operation() else {
-            return;
-        };
-        match step {
-            OperationStep::Abort => {
-                self.scm.depth.confirm = Some(DepthConfirm::AbortOperation);
-            }
-            OperationStep::Skip if kind != OperationKind::Merge => {
-                self.scm.depth.confirm_id = self.scm_head_id();
-                self.scm.depth.confirm = Some(DepthConfirm::SkipCommit);
-            }
-            _ => self.scm_operation_run(step),
-        }
-    }
-
-    fn scm_operation_run(&mut self, step: OperationStep) {
-        self.scm_operation_run_after(step, Vec::new());
-    }
-
-    fn scm_operation_run_after(&mut self, step: OperationStep, mut steps: Vec<Step>) {
-        let Some(kind) = self.scm_operation() else {
-            return;
-        };
-        if step == OperationStep::Continue
-            && self
-                .scm
-                .snapshot
-                .as_ref()
-                .is_some_and(|s| s.count(ScmArea::Conflicts) > 0)
-        {
-            self.depth_notice(NoticeKind::Error, tr("git.depth.resolve_first"));
-            return;
-        }
-        let verb = kind.verb();
-        let args: Vec<&str> = match (kind, step) {
-            (OperationKind::Merge, OperationStep::Continue) => {
-                vec!["-c", "core.editor=true", "commit", "--no-edit"]
-            }
-            (OperationKind::Merge, OperationStep::Skip) => {
-                self.depth_notice(NoticeKind::Info, tr("git.depth.no_skip"));
-                return;
-            }
-            (_, OperationStep::Continue) => vec!["-c", "core.editor=true", verb, "--continue"],
-            (_, OperationStep::Skip) => vec![verb, "--skip"],
-            (_, OperationStep::Abort) => vec![verb, "--abort"],
-        };
-        let done = match step {
-            OperationStep::Abort => tr("git.depth.operation_aborted"),
-            _ => tr("git.depth.operation_continued"),
-        };
-        steps.push(git_step("Operation", &args));
-        self.depth_run("git operation", steps, done, Effect::None);
     }
 
     // ---- bulk selection --------------------------------------------------------------------

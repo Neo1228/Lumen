@@ -234,6 +234,46 @@ pub fn grant_tool(data_dir: &Path, pending: &PendingTool) -> Result<(), String> 
     })
 }
 
+/// Let the program called `tool` write `path` in `workspace` although it only reads the project.
+///
+/// # Errors
+/// The grant cannot be stored.
+pub fn grant_write(
+    data_dir: &Path,
+    workspace: &Path,
+    tool: &str,
+    path: &Path,
+) -> Result<(), String> {
+    let key = writes_key(workspace, tool);
+    let path = path
+        .to_str()
+        .ok_or("the name of the file is not valid text")?;
+    update(data_dir, |store| {
+        let mut paths = text_list(store.get(&key));
+        if !paths.iter().any(|known| known == path) {
+            paths.push(path.to_owned());
+        }
+        store.insert(key, paths.into());
+    })
+}
+
+/// What [`grant_write`] allowed. The sandbox looks again whether it may be opened.
+#[must_use]
+pub fn granted_writes(data_dir: &Path, workspace: &Path, tool: &str) -> Vec<PathBuf> {
+    let paths = text_list(load(data_dir).get(&writes_key(workspace, tool)));
+    paths.into_iter().map(PathBuf::from).collect()
+}
+
+fn writes_key(workspace: &Path, tool: &str) -> String {
+    let real = crate::paths::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    format!("writes:{tool}:{}", real.display())
+}
+
+fn text_list(value: Option<&Value>) -> Vec<String> {
+    let items = value.and_then(Value::as_array).into_iter().flatten();
+    items.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
 fn tool_key(program: &Path) -> String {
     format!("tool:{}", program.display())
 }

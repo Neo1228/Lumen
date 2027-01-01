@@ -33,7 +33,10 @@ pub use env_policy::{
 };
 pub use git::{LOCATION_ENV, clear_location_env, run_git_bounded};
 pub(crate) use git_guard::named_files;
-pub use git_guard::{GitUse, engine_git, git_guard_env, git_guard_exports, git_in, guarded_args};
+pub use git_guard::{
+    GitUse, REFUSAL, blocked_by, engine_git, git_guard_env, git_guard_exports, git_in,
+    git_read_exports, guard_tool, guarded_args, is_read_unfiltered, with_filter,
+};
 pub use identity::{
     GroupState, ProcessStart, TERM_GRACE, Unreaped, ancestry, ask_unreaped_group, end_child,
     end_child_asking, end_group, group_state, leave_by, live_groups, machine_id, out_of_time,

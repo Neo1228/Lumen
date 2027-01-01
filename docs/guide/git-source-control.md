@@ -32,7 +32,13 @@ Hovering a changed file shows a checkbox where its icon is. Click it, or Cmd/Ctr
 
 ## Undo, rebase and unfinished operations
 
-The commit menu adds **Stash changes**, **Undo last commit**, **Rebase onto base** and **Create pull request…**. Undo asks first, then soft-resets: the commit's changes stay staged and its message returns to the commit box. Rebase replays the branch onto the comparison base; if it stops, a banner names the operation (merge, rebase, cherry-pick or revert) with **Continue** (blocked while conflicts remain), **Skip** and **Abort**. A rebase that would run commands (`exec` lines) is not continued from here, since Lumen writes none: the refusal shows them, and you continue in a terminal.
+The commit menu adds **Stash changes**, **Undo last commit**, **Rebase onto base** and **Create pull request…**. Undo asks first, then soft-resets: the commit's changes stay staged and its message returns to the commit box. Rebase replays the branch onto the comparison base; if it stops, a banner names the operation (merge, rebase, cherry-pick or revert) with **Continue** (blocked while conflicts remain), **Skip** and **Abort**. A bisect has only **Abort**, which ends it.
+
+An operation that Lumen did not start shows as **found, not started here**, with the steps and options it holds. An agent's command can leave such files behind, so the buttons appear only after you press **I started this**. If you did not, delete its files in `.git`: `rebase-merge`, `rebase-apply`, `sequencer`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` or `BISECT_LOG` and `BISECT_START`. An operation that could make git start a program (`exec` lines, a merge strategy that is not git's own) is refused in any case: the message names what it found, and you go on in a terminal.
+
+## Files with a filter
+
+When only the repository's own configuration defines the filter of a file (git-crypt, nbstripout), Lumen does not run it to show changes, since a program would start with every look. The row says **filter not applied**, and the file can show as changed although git would store the same. Stage or discard the whole file: that runs the filter. Single hunks are not offered, because they would bring what the filter removes into the commit.
 
 ## Failed push or pull
 

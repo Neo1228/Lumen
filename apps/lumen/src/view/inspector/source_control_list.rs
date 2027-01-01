@@ -493,7 +493,7 @@ fn entry_row(
                 w,
             ));
         }
-        if let Some(label) = state.scm_submodule_label(&entry.path) {
+        if let Some(label) = state.scm_entry_note(entry) {
             let w = text_width(&label, 10.0, false) + 2.0;
             right_parts.push((
                 El::text(label, FS_3XS, muted()).size(Size::Fixed(w), Size::Fixed(14.0)),

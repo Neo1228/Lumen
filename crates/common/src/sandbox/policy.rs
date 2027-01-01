@@ -181,6 +181,9 @@ pub struct Policy {
     /// Files and folders in the writable ones that the git configuration names: hooks, further
     /// configuration, programs. They stay read-only.
     pub(super) git_named: Vec<GitNamed>,
+    /// The workspace and its git directories can only be read: what may be written in them is
+    /// listed in `writable`. For programs that run for hours ([`Self::only_read_but`]).
+    pub(super) read_only: bool,
     /// The folder the command starts in, inside the workspace.
     pub cwd: PathBuf,
     /// A writable folder kept for temporary files and local sockets (`TMPDIR`).
@@ -272,6 +275,7 @@ impl Policy {
             network,
             proxy: None,
             git_named,
+            read_only: false,
             tmpdir,
         })
     }
@@ -292,6 +296,26 @@ impl Policy {
         }
         self.cwd = folder;
         Ok(())
+    }
+
+    /// Let the program only read the workspace and everything of git, and write `outputs`, which are
+    /// there, and its temporary folder.
+    ///
+    /// A command of an agent ends after minutes. A language server and what it starts run as long
+    /// as a file is open, and then neither way to keep a name closed lasts: a mount over
+    /// `.git/config` goes when somebody replaces that file, and a stand-in for a missing one is in
+    /// the person's way. With nothing to write there, nothing has to be kept closed.
+    pub(super) fn only_read_but(&mut self, outputs: Vec<PathBuf>) {
+        self.writable = outputs;
+        self.writable.push(self.tmpdir.clone());
+        self.git_named.clear();
+        self.read_only = true;
+    }
+
+    /// The folders, and a few files, it may write.
+    pub(super) fn open(&self) -> impl Iterator<Item = &PathBuf> {
+        let workspace = (!self.read_only).then_some(&self.workspace);
+        workspace.into_iter().chain(&self.writable)
     }
 
     /// Hide the folder `root` from the command, all but `own` inside it, which it may read.
@@ -371,11 +395,12 @@ fn git_named(
     roots: &[&Path],
     git_dirs: &[PathBuf],
 ) -> Result<Vec<GitNamed>, String> {
-    let named = crate::proc::named_files(workspace, home).ok_or_else(|| {
-        super::refusal(
-            "git cannot read the configuration of this repository, so the hooks and files it \
-             names cannot be kept closed; see what `git config --list` says",
-        )
+    let named = crate::proc::named_files(workspace, home).map_err(|at| {
+        super::refusal(&format!(
+            "git cannot read `{}`, so the hooks and files its configuration names cannot be kept \
+             closed; repair or remove it",
+            at.display()
+        ))
     })?;
     let all = named
         .hooks

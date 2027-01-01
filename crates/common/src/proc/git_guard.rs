@@ -24,15 +24,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use super::git_command;
 
-/// Nested repositories looked at before an action. Past this the action is refused.
-const MAX_NESTED: usize = 300;
-/// A setting git stops at, naming it in its message: for a repository whose settings, or those of
-/// one nested in it, cannot be read or are too many.
-const CANNOT_CHECK: &str = "the-settings-of-this-repository-cannot-be-checked";
+mod filters;
+mod look;
+
+use filters::filters_left_out;
+pub use filters::{is_read_unfiltered, with_filter};
+use look::{Look, MAX_NESTED, Refused, Why, check_files, named_modules, repository_root};
+
+/// How the name of the setting starts that stands for a refusal, before the reason and the path.
+/// Git prints it, and `lumen_i18n::error_text` knows it.
+pub const REFUSAL: &str = "lumen-cannot-check:";
+
 /// A hooks folder that cannot hold any hook.
 pub(super) const NO_HOOKS_DIR: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
@@ -236,41 +242,26 @@ struct Entry {
     file: PathBuf,
 }
 
-/// Output of a git command that runs nothing of the repository at `dir`.
-fn plain_git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let mut command = git_command();
-    command
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    let output = command.output().ok()?;
-    output.status.success().then_some(output.stdout)
-}
-
-/// The folder that holds `.git`, at or above `dir`.
-fn repository_root(dir: &Path) -> Option<&Path> {
-    dir.ancestors()
-        .find(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok())
-}
-
-/// Every setting git would use in `dir`, or `None` when git cannot say. Listing them runs nothing.
-fn settings(dir: &Path) -> Option<Vec<Entry>> {
+/// Every setting git would use in `dir`. Listing them runs nothing.
+fn settings(dir: &Path, look: &Look) -> Result<Vec<Entry>, Refused> {
+    let real = crate::paths::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let root = repository_root(&real);
+    if let Some(root) = root {
+        check_files(root)?;
+    }
     let scoped = ["config", "--list", "-z", "--show-scope", "--show-origin"];
-    if let Some(out) = plain_git(dir, &scoped) {
-        let dir = crate::paths::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-        let root = repository_root(&dir);
-        return Some(parse_scoped(&String::from_utf8_lossy(&out), root));
+    match look.git(dir, &scoped) {
+        Ok(out) => return Ok(parse_scoped(&String::from_utf8_lossy(&out), root)),
+        Err(refused) if refused.why == Why::Slow => return Err(refused),
+        Err(_) => {}
     }
     // Git before 2.26 cannot say where a setting comes from: none counts as the person's.
-    let out = plain_git(dir, &["config", "--list", "-z"])?;
+    let out = look.git(dir, &["config", "--list", "-z"])?;
     let listed = String::from_utf8_lossy(&out)
         .split_terminator('\0')
         .map(|entry| entry_of(entry, false))
         .collect();
-    Some(listed)
+    Ok(listed)
 }
 
 fn entry_of(text: &str, persons_own: bool) -> Entry {
@@ -370,33 +361,25 @@ pub(crate) struct Named {
     pub(crate) programs: Vec<PathBuf>,
 }
 
-/// Whether the `.git` of `root` leads to a repository, by the file git itself asks for first.
-fn holds_repository(root: &Path) -> bool {
-    let entry = root.join(".git");
-    let folder = match std::fs::read_to_string(&entry) {
-        Ok(text) => match text.trim_end().strip_prefix("gitdir: ") {
-            Some(target) => root.join(target),
-            None => return false,
-        },
-        Err(_) => entry,
-    };
-    std::fs::symlink_metadata(folder.join("HEAD")).is_ok()
-}
-
-/// [`Named`] for the repository `dir` lies in, or `None` when git cannot read its settings. Every
-/// path is absolute; links are not resolved.
-pub(crate) fn named_files(dir: &Path, home: &Path) -> Option<Named> {
+/// [`Named`] for the repository `dir` lies in. Every path is absolute; links are not resolved.
+///
+/// # Errors
+///
+/// The path whose settings git cannot read.
+pub(crate) fn named_files(dir: &Path, home: &Path) -> Result<Named, PathBuf> {
     let Some(root) = repository_root(dir) else {
-        return Some(Named::default());
+        return Ok(Named::default());
     };
     let at = |base: &Path, text: &str| match text.strip_prefix("~/") {
         Some(rest) => home.join(rest),
         None => base.join(text),
     };
     let mut named = Named::default();
-    let Some(found) = settings(dir) else {
+    let found = match settings(dir, &Look::new()) {
+        Ok(found) => found,
         // Nothing git names can run where there is no repository to read.
-        return (!holds_repository(root)).then(Named::default);
+        Err(_) if !look::holds_repository(root) => return Ok(Named::default()),
+        Err(refused) => return Err(refused.at),
     };
     for entry in found {
         let Entry { key, value, .. } = &entry;
@@ -426,17 +409,17 @@ pub(crate) fn named_files(dir: &Path, home: &Path) -> Option<Named> {
     named.files.dedup();
     named.programs.sort();
     named.programs.dedup();
-    Some(named)
+    Ok(named)
 }
 
-/// The repositories the index of the one at `dir` records, `.git` present. `None` when the index
-/// cannot be read, so that nobody takes that for "none".
-fn nested_in(dir: &Path) -> Option<Vec<PathBuf>> {
+/// The repositories the index of the one at `dir` records, `.git` present.
+fn nested_in(dir: &Path, look: &Look) -> Result<Vec<PathBuf>, Refused> {
     let dir = crate::paths::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let Some(top) = repository_root(&dir) else {
-        return Some(Vec::new());
+        return Ok(Vec::new());
     };
-    let listed = plain_git(top, &["ls-files", "--stage", "-z"])?;
+    check_files(top)?;
+    let listed = look.git(top, &["ls-files", "--stage", "-z"])?;
     let mut found: Vec<PathBuf> = listed
         .split(|byte| *byte == 0)
         .filter(|entry| entry.starts_with(b"160000 "))
@@ -445,16 +428,16 @@ fn nested_in(dir: &Path) -> Option<Vec<PathBuf>> {
         .filter(|path| std::fs::symlink_metadata(path.join(".git")).is_ok())
         .collect();
     found.dedup();
-    Some(found)
+    Ok(found)
 }
 
-/// What an action in the repository at `dir` overrules in the repositories nested in it. `None`
-/// when there are too many to look at, or one cannot be read.
+/// What an action in the repository at `dir` overrules in the repositories nested in it.
 fn nested_overrides(
     dir: &Path,
     top: &[Entry],
     mut waiting: Vec<PathBuf>,
-) -> Option<Vec<(String, String)>> {
+    look: &Look,
+) -> Result<Vec<(String, String)>, Refused> {
     let mut seen = BTreeSet::new();
     let mut keys = BTreeSet::new();
     while let Some(next) = waiting.pop() {
@@ -462,18 +445,19 @@ fn nested_overrides(
             continue;
         }
         if seen.len() > MAX_NESTED {
-            return None;
+            return Err(Refused::new(Why::TooMany, dir));
         }
-        let names = plain_git(&next, &["config", "--list", "-z", "--name-only"]);
+        check_files(&next)?;
+        let names = look.git(&next, &["config", "--list", "-z", "--name-only"])?;
         keys.extend(
-            String::from_utf8_lossy(&names?)
+            String::from_utf8_lossy(&names)
                 .split_terminator('\0')
                 .filter(|key| names_a_program(key))
                 .map(str::to_owned),
         );
-        waiting.extend(nested_in(&next)?);
+        waiting.extend(nested_in(&next, look)?);
     }
-    let mut all = vec![("core.hooksPath".to_owned(), hooks_dir(dir, top)?)];
+    let mut all = vec![("core.hooksPath".to_owned(), hooks_dir(dir, top, look)?)];
     for key in keys.iter().filter(|key| *key != "core.hookspath") {
         let of_top: Vec<&Entry> = top.iter().filter(|entry| entry.key == *key).collect();
         if key.ends_with(".helper") {
@@ -497,27 +481,27 @@ fn nested_overrides(
                 .map(|entry| (entry.key.clone(), entry.value.clone())),
         );
     }
-    Some(all)
+    Ok(all)
 }
 
 /// The hooks folder of the repository at `dir`, as a full path: a relative one would be looked
 /// up in each nested repository.
-fn hooks_dir(dir: &Path, settings: &[Entry]) -> Option<String> {
+fn hooks_dir(dir: &Path, settings: &[Entry], look: &Look) -> Result<String, Refused> {
     let line = |what: &str| {
-        let out = plain_git(dir, &["rev-parse", what])?;
+        let out = look.git(dir, &["rev-parse", what])?;
         let text = String::from_utf8_lossy(&out);
-        Some(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
+        Ok::<_, Refused>(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
     };
     let named = settings
         .iter()
         .rev()
         .find(|entry| entry.key == "core.hookspath" && !entry.value.is_empty());
     let hooks = match named {
-        Some(entry) if entry.value.starts_with('~') => return Some(entry.value.clone()),
+        Some(entry) if entry.value.starts_with('~') => return Ok(entry.value.clone()),
         Some(entry) => line("--show-toplevel")?.join(&entry.value),
         None => dir.join(line("--git-common-dir")?).join("hooks"),
     };
-    Some(hooks.to_string_lossy().into_owned())
+    Ok(hooks.to_string_lossy().into_owned())
 }
 
 /// What a partial clone may still fetch with while it reads: the person's own programs, over
@@ -572,37 +556,55 @@ struct Reach {
     hooks: bool,
 }
 
-/// The environment that closes what git could start for `what` in `dir`.
-#[must_use]
-pub fn git_guard_env(dir: &Path, what: GitUse) -> Vec<(String, String)> {
-    let reach = Reach {
+impl Reach {
+    const ALL: Self = Self {
         lookup: false,
         enters: true,
         hooks: true,
     };
-    guard_env(dir, what, reach)
 }
 
-fn guard_env(dir: &Path, what: GitUse, reach: Reach) -> Vec<(String, String)> {
+/// The environment that closes what git could start for `what` in `dir`.
+#[must_use]
+pub fn git_guard_env(dir: &Path, what: GitUse) -> Vec<(String, String)> {
+    guard_env(dir, what, Reach::ALL).env
+}
+
+/// What a guarded command gets, and what it therefore does not show.
+struct Guard {
+    env: Vec<(String, String)>,
+    /// The filters of the repository that do not run ([`filters_left_out`]).
+    left_out: Vec<String>,
+}
+
+fn guard_env(dir: &Path, what: GitUse, reach: Reach) -> Guard {
     let mut env = vec![("GIT_TERMINAL_PROMPT".to_owned(), "0".to_owned())];
     let mut set = |name: &str, value: &str| env.push((name.to_owned(), value.to_owned()));
     if what == GitUse::Read {
         set("GIT_OPTIONAL_LOCKS", "0");
         set("GIT_PAGER", "cat");
     }
+    let look = Look::new();
+    let mut left_out = Vec::new();
     let found = match what {
         GitUse::Read if reach.lookup => {
             set("GIT_ALLOW_PROTOCOL", "");
-            Some(Vec::new())
+            Ok(Vec::new())
         }
-        GitUse::Read => read_settings(dir, &mut set),
-        GitUse::Act => act_settings(dir, reach, &mut set),
+        GitUse::Read => read_settings(dir, &look, &mut set).map(|(all, names)| {
+            left_out = names;
+            all
+        }),
+        GitUse::Act => act_settings(dir, reach, &look, &mut set),
     };
-    let Some(found) = found else {
-        set("GIT_CONFIG_COUNT", "1");
-        set("GIT_CONFIG_KEY_0", CANNOT_CHECK);
-        set("GIT_CONFIG_VALUE_0", "");
-        return env;
+    let found = match found {
+        Ok(found) => found,
+        Err(refused) => {
+            set("GIT_CONFIG_COUNT", "1");
+            set("GIT_CONFIG_KEY_0", &refused.as_key());
+            set("GIT_CONFIG_VALUE_0", "");
+            return Guard { env, left_out };
+        }
     };
     let fixed: &[(&str, &str)] = match what {
         GitUse::Read => &READ_SETTINGS,
@@ -619,7 +621,7 @@ fn guard_env(dir: &Path, what: GitUse, reach: Reach) -> Vec<(String, String)> {
         set(&format!("GIT_CONFIG_KEY_{at}"), key);
         set(&format!("GIT_CONFIG_VALUE_{at}"), value);
     }
-    env
+    Guard { env, left_out }
 }
 
 /// Whether the repository leaves objects with its remote until they are needed.
@@ -630,10 +632,21 @@ fn is_partial(settings: &[Entry]) -> bool {
     })
 }
 
+/// Settings given to a git command, by name.
+type Settings = Vec<(String, String)>;
+
 /// What a read overrules. A partial clone fetches what it lacks while it reads, with the programs
 /// its remote names.
-fn read_settings(dir: &Path, set: &mut impl FnMut(&str, &str)) -> Option<Vec<(String, String)>> {
-    let found = settings(dir)?;
+fn read_settings(
+    dir: &Path,
+    look: &Look,
+    set: &mut impl FnMut(&str, &str),
+) -> Result<(Settings, Vec<String>), Refused> {
+    let found = settings(dir, look)?;
+    // Git asks a nested repository for its commit in a read too.
+    for nested in named_modules(dir) {
+        check_files(&nested)?;
+    }
     let mut all = read_overrides(&found);
     if is_partial(&found) {
         set("GIT_ALLOW_PROTOCOL", "https:http:ssh");
@@ -642,27 +655,28 @@ fn read_settings(dir: &Path, set: &mut impl FnMut(&str, &str)) -> Option<Vec<(St
         set("GIT_ALLOW_PROTOCOL", "");
         set("GIT_NO_LAZY_FETCH", "1");
     }
-    Some(all)
+    Ok((all, filters_left_out(&found)))
 }
 
 /// What an action overrules. The settings are listed only where something depends on them.
 fn act_settings(
     dir: &Path,
     reach: Reach,
+    look: &Look,
     set: &mut impl FnMut(&str, &str),
-) -> Option<Vec<(String, String)>> {
+) -> Result<Vec<(String, String)>, Refused> {
     let nested = if reach.enters {
-        nested_in(dir)?
+        nested_in(dir, look)?
     } else {
         Vec::new()
     };
     if nested.is_empty() && reach.hooks {
-        return Some(Vec::new());
+        return Ok(Vec::new());
     }
-    let found = settings(dir)?;
+    let found = settings(dir, look)?;
     let mut all = Vec::new();
     if !nested.is_empty() {
-        all.extend(nested_overrides(dir, &found, nested)?);
+        all.extend(nested_overrides(dir, &found, nested, look)?);
         if !is_partial(&found) {
             set("GIT_NO_LAZY_FETCH", "1");
         }
@@ -670,7 +684,7 @@ fn act_settings(
     if !reach.hooks {
         all.extend(hooks_off(&found));
     }
-    Some(all)
+    Ok(all)
 }
 
 fn reach_of(args: &[&str], hooks: bool) -> Reach {
@@ -688,7 +702,7 @@ pub fn git_in(dir: impl AsRef<Path>, args: &[&str]) -> Command {
     let mut command = git_command();
     command
         .current_dir(dir)
-        .envs(guard_env(dir, GitUse::of(args), reach_of(args, true)))
+        .envs(guard_env(dir, GitUse::of(args), reach_of(args, true)).env)
         .args(guarded_args(args).iter().map(OsStr::new));
     command
 }
@@ -708,23 +722,50 @@ pub fn engine_git(dir: impl AsRef<Path>, args: &[&str]) -> Command {
     }
     command
         .current_dir(dir)
-        .envs(guard_env(dir, GitUse::of(args), reach_of(args, false)))
+        .envs(guard_env(dir, GitUse::of(args), reach_of(args, false)).env)
         .args(guarded_args(args).iter().map(OsStr::new));
     command
+}
+
+/// Give `command`, a program that starts git by itself such as `gh`, what [`git_in`] gives git,
+/// and the folder to work in.
+pub fn guard_tool(command: &mut Command, dir: &Path) {
+    super::clear_location_env(command);
+    command
+        .current_dir(dir)
+        .envs(guard_env(dir, GitUse::Act, Reach::ALL).env);
 }
 
 /// Shell statements that give the git commands after them the environment of [`git_guard_env`]
 /// and the repository of the working directory.
 #[must_use]
 pub fn git_guard_exports(dir: &Path, what: GitUse) -> String {
+    exports(git_guard_env(dir, what))
+}
+
+/// [`git_guard_exports`] for reads, with the filters of the repository that do not run in them.
+#[must_use]
+pub fn git_read_exports(dir: &Path) -> (String, Vec<String>) {
+    let guard = guard_env(dir, GitUse::Read, Reach::ALL);
+    (exports(guard.env), guard.left_out)
+}
+
+fn exports(env: Vec<(String, String)>) -> String {
     use std::fmt::Write as _;
     let mut script = format!("unset {}; export", super::LOCATION_ENV.join(" "));
-    for (name, value) in git_guard_env(dir, what) {
+    for (name, value) in env {
         // Writing to a string cannot fail.
         let _ = write!(script, " {name}={}", super::shell_word(&value));
     }
     script.push_str("; ");
     script
+}
+
+/// What git may have waited on in the repository at `root` when it did not answer, as the text of a
+/// refusal; `None` when nothing was found.
+#[must_use]
+pub fn blocked_by(root: &Path) -> Option<String> {
+    look::blocking_file(root).map(|at| Refused::new(Why::NotAFile, &at).as_key())
 }
 
 #[cfg(all(test, unix))]
@@ -908,6 +949,65 @@ mod tests {
         assert!(ok && marker.exists(), "the repository's own filter: {text}");
     }
 
+    /// Git would wait for ever on a pipe in the place of a file it reads.
+    #[test]
+    fn a_pipe_in_the_place_of_a_git_file_is_refused_at_once() {
+        let pipe = |path: &Path| {
+            let _ = std::fs::remove_file(path);
+            let made = crate::proc::command("mkfifo").arg(path).status();
+            assert!(made.expect("mkfifo").success());
+        };
+        for name in [
+            "sub/.git/config",
+            "sub/.git/HEAD",
+            ".gitattributes",
+            ".git/index",
+        ] {
+            let dir = TestDir::with_prefix("lumen-git-guard", "pipe");
+            let (top, marker) = trapped(&dir);
+            pipe(&top.join(name));
+            for args in [
+                &["status"][..],
+                &["diff"],
+                &["add", "-A"],
+                &["commit", "-m", "a"],
+            ] {
+                let started = std::time::Instant::now();
+                let (ok, text) = run(&top, args);
+                assert!(!ok && text.contains(REFUSAL), "{name} {args:?}: {text}");
+                assert!(text.contains(name), "the message names the file: {text}");
+                assert!(started.elapsed() < std::time::Duration::from_secs(15));
+            }
+            assert!(!marker.exists());
+        }
+    }
+
+    #[test]
+    fn a_read_knows_which_files_it_shows_without_their_filter() {
+        let dir = TestDir::with_prefix("lumen-git-guard", "left-out");
+        let top = dir.join("top");
+        std::fs::create_dir_all(&top).expect("folder");
+        git(&top, &["init", "-q"]);
+        std::fs::write(
+            top.join(".gitattributes"),
+            "*.env filter=strip\n*.x filter=no\n",
+        )
+        .expect("attributes");
+        assert!(
+            !is_read_unfiltered(&top, "a.env"),
+            "nothing defines the filter"
+        );
+        git(&top, &["config", "filter.strip.clean", "sed d"]);
+        assert!(is_read_unfiltered(&top, "a.env"));
+        assert!(!is_read_unfiltered(&top, "a.x") && !is_read_unfiltered(&top, "a.txt"));
+        let found = with_filter(
+            &top,
+            &["strip".to_owned()],
+            &["a b.env", "c.txt", "d/e.env"],
+        );
+        assert_eq!(Vec::from_iter(found), ["a b.env", "d/e.env"]);
+    }
+
     /// What cannot be looked at is not taken for harmless.
     #[test]
     fn a_repository_that_cannot_be_checked_is_refused() {
@@ -915,10 +1015,10 @@ mod tests {
         let (top, marker) = trapped(&dir);
         std::fs::write(top.join("sub/.git/config"), "[core\n").expect("config");
         let (ok, text) = run(&top, &["add", "-A"]);
-        assert!(!ok && text.contains(CANNOT_CHECK), "{text}");
+        assert!(!ok && text.contains(REFUSAL), "{text}");
         std::fs::write(top.join(".git/index"), "no index").expect("index");
         let (ok, text) = run(&top, &["add", "-A"]);
-        assert!(!ok && text.contains(CANNOT_CHECK), "{text}");
+        assert!(!ok && text.contains(REFUSAL), "{text}");
         assert!(!marker.exists());
     }
 

@@ -107,6 +107,8 @@ pub enum Event {
         label: Option<String>,
         edit: Value,
     },
+    /// The sandbox refused it a write in the project, as it says itself.
+    Refused(lumen_common::sandbox::RefusedWrite),
     /// The server died.
     Exited(String),
 }

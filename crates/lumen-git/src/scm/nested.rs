@@ -3,7 +3,7 @@
 //! is read as a repository of its own, through [`git_text`].
 
 use std::path::{Component, Path};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{ScmArea, ScmEntry, ScmKind, ScmSnapshot, git_text};
 
@@ -23,13 +23,19 @@ pub(super) fn add(root: &Path, snapshot: &mut ScmSnapshot, timeout: Duration) {
         return;
     };
     let mut added = false;
+    // For all of them together.
+    let started = Instant::now();
     for path in paths(&text)
         .filter(|path| is_checked_out(root, path))
         .take(MAX_LOOKED_INTO)
     {
         let folder = root.join(path);
         let args = ["status", "--porcelain=v1", "-z", "--untracked-files=normal"];
-        let Ok(said) = git_text(&folder, &args, timeout) else {
+        let left = timeout.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        let Ok(said) = git_text(&folder, &args, left) else {
             continue;
         };
         let untracked = said.split('\0').any(|entry| entry.starts_with("??"));

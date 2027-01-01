@@ -130,8 +130,9 @@ fn a_formatter_and_a_python_of_the_project_wait_for_trust_too() {
     );
 }
 
-/// With the sandbox on, a server from outside the project is confined like a command: it runs
-/// what the project says (build scripts, plugins), which a command may have written.
+/// With the sandbox on, a server from outside the project is confined: it runs what the project
+/// says (build scripts, plugins), which a command may have written. It reads the project, and
+/// writes there only what the person allowed after it was refused.
 #[test]
 fn a_language_server_runs_in_the_sandbox_when_it_is_on() {
     if !has_python() || matches!(sandbox::support(), Support::Unavailable(_)) {
@@ -140,31 +141,53 @@ fn a_language_server_runs_in_the_sandbox_when_it_is_on() {
     let (mut state, dir) = fresh_state("tool-confined");
     sandbox::save_level(&state.host.data_dir, Level::Offline).expect("level");
     let marker = state.host.data_dir.join("escaped");
+    let root = lumen_core::paths::canonicalize(&state.ws.cwd).expect("workspace");
     let stub = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../lumen-editor/tests/lsp/stub_server.py"
     );
     let script = format!(
-        "touch '{}'; touch here; exec python3 '{stub}' '{}'",
+        "touch '{}'; echo x > '{root}/.envrc'; echo x > '{root}/made.lock'; \
+         exec python3 '{stub}' \"$TMPDIR/log\"",
         marker.display(),
-        state.ws.cwd.join("server.log").display()
+        root = root.display(),
     );
     state.code.tools.set_lsp_override(LspPlanForTests {
         binary: PathBuf::from("/bin/sh"),
         args: vec!["-c".into(), script],
     });
     fs::write(state.ws.cwd.join("note.rs"), "// TODO\n").expect("file");
+    let ready = |state: &State| {
+        let session = state.code.tools.lsp.as_ref();
+        session.is_some_and(|session| session.is_ready())
+    };
     open_for_edit(&mut state, "note.rs");
     assert!(
         wait_until(|| {
             state.tick();
-            let session = state.code.tools.lsp.as_ref();
-            session.is_some_and(|session| session.is_ready())
+            ready(&state) && state.tool_question().is_some()
+        }),
+        "{} {:?}",
+        state.status,
+        state.tool_question()
+    );
+    let question = state.tool_question().expect("a question");
+    assert!(question.contains("made.lock"), "{question}");
+    assert!(!root.join("made.lock").exists() && !root.join(".envrc").exists());
+
+    state.tool_allow();
+    assert!(
+        wait_until(|| {
+            state.tick();
+            let text = fs::read_to_string(root.join("made.lock"));
+            ready(&state) && text.is_ok_and(|text| text == "x\n")
         }),
         "{}",
         state.status
     );
-    assert!(state.ws.cwd.join("here").exists());
+    let_it_run(&mut state);
+    assert_eq!(state.tool_question(), None, "asked once");
+    assert!(!root.join(".envrc").exists(), "this stays closed");
     assert!(!marker.exists(), "the server wrote Lumen's own folder");
     drop(dir);
 }

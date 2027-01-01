@@ -109,6 +109,18 @@ fn the_operation_banner_blocks_continue_while_conflicts_remain() {
     assert!(is_pressable(&runtime, "scm.op.abort"));
 }
 
+/// Nobody is known to have started it: the one button says that the person did.
+#[test]
+fn an_operation_that_was_not_started_here_offers_no_step() {
+    let (_dir, runtime) = scene("scm-operation-found", "git-operation-found");
+    assert!(first_key(&runtime, "scm.op").is_some());
+    assert!(is_pressable(&runtime, "scm.op.mine"));
+    for step in ["continue", "skip", "abort"] {
+        let key = format!("scm.op.{step}");
+        assert!(first_key(&runtime, &key).is_none(), "{key}");
+    }
+}
+
 #[test]
 fn the_pull_request_dialog_edits_and_closes() {
     let (_dir, mut runtime) = scene("scm-pr", "git-pr");

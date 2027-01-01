@@ -70,6 +70,15 @@ pub struct Blocked {
     pub step: usize,
 }
 
+/// What git said, with a refusal of Lumen's guard as the sentence it stands for.
+pub(crate) fn said(text: &str) -> String {
+    if text.contains(lumen_common::proc::REFUSAL) {
+        lumen_i18n::error_text::localize(text)
+    } else {
+        text.to_owned()
+    }
+}
+
 /// Run a shell command in `cwd`; stdout and stderr are merged, a failure is the output.
 /// The git commands in it are guarded as an action.
 pub fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Result<String, GitError> {
@@ -111,7 +120,7 @@ fn run_merged(cwd: &Path, command: &str, timeout: Duration) -> Result<String, Gi
                     .unwrap_or_else(|| "timeout".into())
             )
         } else {
-            combined
+            said(&combined)
         }));
     }
     Ok(combined)

@@ -36,17 +36,25 @@ impl State {
     }
 
     pub(super) fn apply_hunk(&mut self, hunk: usize, args: &[&str], busy_label: &str, done: &str) {
+        let unfiltered = self.scm.diff.as_ref().is_some_and(|diff| diff.unfiltered);
         let Some(patch) = self.hunk_patch(hunk) else {
-            self.status = StatusMessage::error(lumen_i18n::tr(
-                "state.msg.this_diff_cannot_be_applied_hunk_by_hunk",
-            ));
+            self.status = StatusMessage::error(lumen_i18n::tr(if unfiltered {
+                "git.filter.whole_file"
+            } else {
+                "state.msg.this_diff_cannot_be_applied_hunk_by_hunk"
+            }));
             return;
         };
+        // The index against the last commit: both sides went through the filter.
+        let of_index = |diff: &&DiffView| diff.source == DiffSource::Staged;
+        let diff = self.scm.diff.as_ref().filter(|diff| !of_index(diff));
+        let on_disk = diff.map(|diff| diff.path.clone());
         let step = Step {
             label: "Apply hunk",
             kind: StepKind::Apply {
                 args: args.iter().map(|a| (*a).to_owned()).collect(),
                 patch,
+                on_disk,
             },
         };
         let op = ScmOp {

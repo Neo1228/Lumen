@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::process::run_bounded;
+use super::process::run_git;
 use super::{
     CheckItem, CommentItem, CreatedItem, Forge, ForgeCaps, ForgeKind, IssueItem, MergeMethod,
     PrCreate, PrDetail, PrEdit, PrFile, PrStatus, PrThreads, TaskKind,
@@ -329,10 +329,9 @@ pub(super) fn tail_lines(text: &str, max_lines: usize) -> String {
 
 /// Current branch of the repository at `cwd`.
 fn current_branch(cwd: &Path) -> Result<String, String> {
-    let out = run_bounded(
-        "git",
+    let out = run_git(
         &["rev-parse", "--abbrev-ref", "HEAD"],
-        Some(cwd),
+        cwd,
         Duration::from_secs(5),
         4096,
     )
@@ -373,10 +372,9 @@ impl HostedForge {
             return;
         }
         let range = format!("origin/{}...{}", review.pr.base_ref, review.head_sha);
-        let Ok(out) = run_bounded(
-            "git",
+        let Ok(out) = run_git(
             &["diff", "--no-color", &range],
-            Some(cwd),
+            cwd,
             Duration::from_secs(20),
             2 * 1024 * 1024,
         ) else {

@@ -7,6 +7,7 @@ use crate::util::keyword_arg;
 use lumen_common::proc::shell_word;
 use lumen_common::secrets::outgoing::Outgoing;
 use lumen_common::secrets::scan::Leak;
+use lumen_git::scm::operation;
 use lumen_git::{GitError, git_command, run_git_in, run_shell_in};
 
 const GIT_USAGE: &str = "Usage: /git status|panel|diff|log|stage [path]|unstage [path]|commit <msg>|amend [msg]|push|force-push|pull|fetch|sync|pr <title>";
@@ -269,6 +270,7 @@ impl State {
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         let command = git_command(&words);
         let (cwd, timeout) = (self.ws.cwd.clone(), self.ws.shell_timeout);
+        let data_dir = self.host.data_dir.clone();
         let cancel = std::sync::Arc::<std::sync::atomic::AtomicBool>::default();
         if lumen_git::scm::rewrites_work(&words) {
             self.scm.ops.cancel = Some(std::sync::Arc::clone(&cancel));
@@ -280,11 +282,14 @@ impl State {
                 let result =
                     secrets::git_gate(&cwd, &args, &accepted, &mut warnings).and_then(|()| {
                         let words: Vec<&str> = args.iter().map(String::as_str).collect();
-                        if lumen_git::scm::rewrites_work(&words) {
+                        let started = operation::before(&cwd, &words, &data_dir)?;
+                        let ran = if lumen_git::scm::rewrites_work(&words) {
                             lumen_git::scm::git_text_cancellable(&cwd, &words, &cancel)
                         } else {
                             run_git_in(&cwd, &words, timeout)
-                        }
+                        };
+                        operation::after(&cwd, &words, &data_dir, &started);
+                        ran
                     });
                 (args, result, warnings)
             },

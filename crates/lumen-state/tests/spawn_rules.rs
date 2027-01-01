@@ -8,6 +8,152 @@
 
 use std::path::{Path, PathBuf};
 
+/// The functions all others go through, with the looks of their own at processes and the sandbox.
+const STARTERS: [&str; 16] = [
+    "crates/common/src/isolate/mod.rs",
+    "crates/common/src/proc/detach.rs",
+    "crates/common/src/proc/git_guard.rs",
+    "crates/common/src/proc/git_guard/look.rs",
+    "crates/common/src/proc/identity.rs",
+    "crates/common/src/proc/launcher.rs",
+    "crates/common/src/proc/login_env.rs",
+    "crates/common/src/proc/mod.rs",
+    "crates/common/src/proc/posix.rs",
+    "crates/common/src/proc/shell_env.rs",
+    "crates/common/src/proc/tree.rs",
+    "crates/common/src/sandbox/handoff.rs",
+    "crates/common/src/sandbox/linux.rs",
+    "crates/common/src/sandbox/macos.rs",
+    "crates/common/src/sandbox/tools.rs",
+    "crates/common/src/sandbox/windows.rs",
+];
+
+/// `gh` and `glab`, which start git by themselves: each goes through `guard_tool`.
+const FORGE_TOOLS: [&str; 3] = [
+    "crates/lumen-integrations/src/forge/process.rs",
+    "crates/lumen-integrations/src/links/mod.rs",
+    "crates/lumen-share/src/destinations.rs",
+];
+
+/// Git without a repository of the project: a clone or `git init` into a new folder.
+const NEW_FOLDERS: [&str; 5] = [
+    "crates/lumen-share/src/skills/fetch.rs",
+    "crates/lumen-state/src/skills/install.rs",
+    "crates/lumen-state/src/workspaces/add_repo/worker.rs",
+    "crates/lumen-state/src/workspaces/scene_workspace.rs",
+    "crates/lumen-workspace/src/plugins/v2/install.rs",
+];
+
+/// What the editor starts over the files of a project ([`tools_of_the_editor_are_trusted_and_confined`]).
+const TOOLS: [&str; 8] = [
+    "crates/lumen-editor/src/debug.rs",
+    "crates/lumen-editor/src/diagnostics.rs",
+    "crates/lumen-editor/src/editor_tools/format.rs",
+    "crates/lumen-editor/src/env_probe.rs",
+    "crates/lumen-editor/src/lsp/servers.rs",
+    "crates/lumen-editor/src/lsp/session/mod.rs",
+    "crates/lumen-editor/src/mermaid.rs",
+    "crates/lumen-editor/src/notebook_kernel.rs",
+];
+
+/// What the person chose, set up or allowed, and what runs as they would run it in a terminal: agents,
+/// MCP servers, hooks, automations, plugins, other editors. These start git by themselves, as the
+/// person's own commands; `docs/architecture/security.md` says so.
+const OF_THE_PERSON: [&str; 25] = [
+    "crates/lumen-agents/src/detect.rs",
+    "crates/lumen-cli/src/cli/accounts.rs",
+    "crates/lumen-orchestration/src/agent.rs",
+    "crates/lumen-orchestration/src/check.rs",
+    "crates/lumen-terminal/src/daemon/pipe.rs",
+    "crates/lumen-terminal/src/terminal/integration.rs",
+    "crates/lumen-workspace/src/automations/run.rs",
+    "crates/lumen-workspace/src/hooks.rs",
+    "crates/lumen-workspace/src/open_in.rs",
+    "crates/lumen-workspace/src/plugins/v2/hostproc.rs",
+    "crates/lumen-workspace/src/plugins/v2/process.rs",
+    "crates/lumen-workspace/src/plugins/v2/sandbox.rs",
+    "crates/provider/src/agentproto/acp.rs",
+    "crates/provider/src/agentproto/acp/out_of_turn.rs",
+    "crates/provider/src/agentproto/acp_host.rs",
+    "crates/provider/src/agentproto/claude/turn.rs",
+    "crates/provider/src/agentproto/codex.rs",
+    "crates/provider/src/claude.rs",
+    "crates/provider/src/codex.rs",
+    "crates/provider/src/discovery.rs",
+    "crates/provider/src/mcp/client.rs",
+    "crates/provider/src/mcp/proxy/upstream_stdio.rs",
+    "crates/provider/src/native/command_sandbox.rs",
+    "crates/provider/src/native/shell.rs",
+    "crates/provider/src/process.rs",
+];
+
+/// Fixed tools of the system and Lumen itself. None starts git or a program of the project.
+const SYSTEM_TOOLS: [&str; 63] = [
+    "apps/lumen/build.rs",
+    "apps/lumen/src/main.rs",
+    "crates/common/src/admin_policy/load.rs",
+    "crates/common/src/admin_policy/mod.rs",
+    "crates/common/src/secrets/native.rs",
+    "crates/framework/src/startup_alert.rs",
+    "crates/framework/src/window/vibrancy_windows.rs",
+    "crates/lumen-agent-history/src/ratelimit.rs",
+    "crates/lumen-agent-status/src/presence.rs",
+    "crates/lumen-agents/src/launch.rs",
+    "crates/lumen-bots/src/connector/imessage.rs",
+    "crates/lumen-cli/src/cli/groups/artifacts.rs",
+    "crates/lumen-cli/src/cli/groups/terminal.rs",
+    "crates/lumen-cli/src/open.rs",
+    "crates/lumen-cli/src/remote/stdio.rs",
+    "crates/lumen-companion/src/mdns.rs",
+    "crates/lumen-companion/src/tailscale.rs",
+    "crates/lumen-companion/src/window_registry.rs",
+    "crates/lumen-computer/src/backend.rs",
+    "crates/lumen-computer/src/backend/apps.rs",
+    "crates/lumen-computer/src/linux_live.rs",
+    "crates/lumen-computer/src/windows_hotkey.rs",
+    "crates/lumen-dictation/src/detect.rs",
+    "crates/lumen-documents/src/work.rs",
+    "crates/lumen-integrations/src/browser/clipboard.rs",
+    "crates/lumen-integrations/src/browser/launch.rs",
+    "crates/lumen-orchestration/src/model/config.rs",
+    "crates/lumen-platform/src/desktop_notify.rs",
+    "crates/lumen-platform/src/emulator/runner.rs",
+    "crates/lumen-platform/src/notifier.rs",
+    "crates/lumen-platform/src/os_ui.rs",
+    "crates/lumen-platform/src/process.rs",
+    "crates/lumen-platform/src/updater/install.rs",
+    "crates/lumen-platform/src/url_scheme.rs",
+    "crates/lumen-state/src/clipboard_image.rs",
+    "crates/lumen-state/src/crash.rs",
+    "crates/lumen-state/src/editor/media.rs",
+    "crates/lumen-state/src/i18n/detect.rs",
+    "crates/lumen-state/src/menus/file_ops.rs",
+    "crates/lumen-state/src/os.rs",
+    "crates/lumen-state/src/perf_notices.rs",
+    "crates/lumen-state/src/platform/ipc_calls.rs",
+    "crates/lumen-state/src/platform/ipc_calls/events.rs",
+    "crates/lumen-state/src/remote_hosts/link.rs",
+    "crates/lumen-state/src/remote_hosts/state.rs",
+    "crates/lumen-state/src/status_bar.rs",
+    "crates/lumen-state/src/viewer_ext/media.rs",
+    "crates/lumen-state/src/viewer_ext/mod.rs",
+    "crates/lumen-state/src/workspace_info.rs",
+    "crates/lumen-state/src/workspaces/port_forward.rs",
+    "crates/lumen-state/src/workspaces/ports.rs",
+    "crates/lumen-terminal/src/daemon/client.rs",
+    "crates/lumen-terminal/src/terminal/cwd.rs",
+    "crates/lumen-terminal/src/terminal/shell.rs",
+    "crates/lumen-workspace/src/automations/zone/mod.rs",
+    "crates/lumen-workspace/src/build_cache.rs",
+    "crates/lumen-workspace/src/clipboard_files.rs",
+    "crates/lumen-workspace/src/command_binding.rs",
+    "crates/lumen-workspace/src/file_trash.rs",
+    "crates/lumen-workspace/src/ports.rs",
+    "crates/lumen-workspace/src/quick/mod.rs",
+    "crates/lumen-workspace/src/search/rg.rs",
+    "crates/lumen-workspace/src/watch/native.rs",
+];
+
 /// Every Rust file of the product with its text up to the first test module.
 fn sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -40,14 +186,13 @@ fn sources() -> Vec<(String, String)> {
 /// `text` up to its first test module.
 fn product_part(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
-    let end = lines
-        .windows(2)
-        .position(|pair| {
-            pair[0].starts_with("#[cfg(")
-                && pair[0].contains("test")
-                && !pair[0].contains("feature")
-                && pair[1].starts_with("mod ")
-                && pair[1].ends_with('{')
+    let end = (0..lines.len())
+        .find(|at| {
+            let gate = lines[*at];
+            let gated = gate.starts_with("#[cfg(") && gate.contains("test");
+            let item = lines[at + 1..].iter().find(|line| !line.starts_with("#["));
+            let module = item.is_some_and(|line| line.starts_with("mod ") && line.ends_with('{'));
+            gated && !gate.contains("feature") && module
         })
         .unwrap_or(lines.len());
     lines[..end].join("\n")
@@ -78,6 +223,7 @@ fn git_is_started_by_the_guarded_functions_only() {
         plain,
         [
             "crates/common/src/proc/git_guard.rs",
+            "crates/common/src/proc/git_guard/look.rs",
             "crates/common/src/proc/mod.rs",
             "crates/lumen-share/src/skills/fetch.rs",
             "crates/lumen-state/src/skills/install.rs",
@@ -92,8 +238,62 @@ fn git_is_started_by_the_guarded_functions_only() {
         "proc::command(\"git\")",
         "resolve_program(\"git\")",
         "script_command(\"git ",
+        "run_bounded(\"git\"",
+        "run_cli(\"git\"",
+        "program(\"git\")",
     ]);
     assert_eq!(by_name, ["crates/common/src/proc/mod.rs"]);
+}
+
+/// Each file that starts a program was looked at and stands in one of the lists. A new one does
+/// not, and somebody has to say which it is.
+#[test]
+fn every_place_that_starts_a_program_is_known() {
+    let started = users(&[
+        "proc::command(",
+        "git_command()",
+        "::agent_command(",
+        "script_command(",
+        "proc::shell_command(",
+        "agent_shell_command(",
+        "system_command(",
+        "powershell(",
+        "confined_command(",
+        "Command::new(",
+    ]);
+    let lists: [&[&str]; 6] = [
+        &STARTERS,
+        &FORGE_TOOLS,
+        &NEW_FOLDERS,
+        &TOOLS,
+        &OF_THE_PERSON,
+        &SYSTEM_TOOLS,
+    ];
+    let mut known: Vec<&str> = lists.concat();
+    known.sort_unstable();
+    assert_eq!(started, known);
+    let guarded = users(&["guard_tool("]);
+    for path in FORGE_TOOLS {
+        assert!(guarded.contains(&path.to_owned()), "{path}");
+    }
+}
+
+/// Every runner that takes the name of a program is given none of git's.
+#[test]
+fn no_runner_is_given_git_by_name() {
+    for (path, text) in sources() {
+        let plain: String = text.split_whitespace().collect();
+        for runner in [
+            "run_bounded(",
+            "run_cli(",
+            "run_program(",
+            "stdout_of(",
+            "host::program(",
+        ] {
+            let call = format!("{runner}\"git\"");
+            assert!(!plain.contains(&call), "{path}: {call}");
+        }
+    }
 }
 
 /// A shell line with git in it takes its environment from `git_guard_exports`.

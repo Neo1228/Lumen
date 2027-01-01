@@ -1,8 +1,9 @@
 //! The fingerprint of a program that lies in a project: what a grant to start it is bound to.
 //!
 //! It covers the program itself, where its link leads, and the package it belongs to: the
-//! starter in `node_modules/.bin` is a few lines that load the rest. It does not cover what that
-//! package loads from others.
+//! starter in `node_modules/.bin` is a few lines that load the rest. Of a virtual environment it
+//! covers what Python runs at every start. It does not cover what a package loads from others, and
+//! not the packages of a virtual environment.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -53,9 +54,47 @@ fn beside(program: &Path, real: &Path) -> Vec<PathBuf> {
     let manifest = package_of(real).map(|folder| folder.join("package.json"));
     environment
         .into_iter()
-        .chain(manifest)
         .filter(|path| path.is_file())
+        .flat_map(|config| {
+            let started = start_files(config.parent().unwrap_or(&config));
+            std::iter::once(config).chain(started)
+        })
+        .chain(manifest.filter(|path| path.is_file()))
         .collect()
+}
+
+/// What Python runs at every start in the virtual environment at `root`, whatever it is asked to
+/// do: the `.pth` files and `sitecustomize` of its package folders.
+fn start_files(root: &Path) -> Vec<PathBuf> {
+    let inside = |folder: PathBuf| {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries.map(|entry| entry.path()).collect::<Vec<_>>()
+    };
+    let mut packages = vec![root.join("Lib/site-packages")];
+    for lib in ["lib", "lib64"] {
+        let versions = inside(root.join(lib)).into_iter();
+        packages.extend(versions.map(|version| version.join("site-packages")));
+    }
+    let mut found: Vec<PathBuf> = packages
+        .into_iter()
+        .flat_map(inside)
+        .flat_map(|entry| {
+            let name = entry.file_name().unwrap_or_default().to_string_lossy();
+            let custom = ["sitecustomize", "usercustomize"]
+                .iter()
+                .any(|module| name.split('.').next() == Some(module));
+            if custom && entry.is_dir() {
+                inside(entry)
+            } else if custom || name.ends_with(".pth") {
+                vec![entry]
+            } else {
+                Vec::new()
+            }
+        })
+        .filter(|path| path.is_file())
+        .collect();
+    found.sort();
+    found
 }
 
 /// The package in a `node_modules` folder that holds `file`.
@@ -179,6 +218,32 @@ mod tests {
         std::fs::remove_file(&program).expect("remove");
         std::os::unix::fs::symlink("../server/other.js", &program).expect("link");
         assert!(asks().is_some(), "the link leads elsewhere");
+    }
+
+    #[test]
+    fn a_grant_for_a_python_ends_when_what_it_runs_at_every_start_changes() {
+        let dir = TestDir::with_prefix("lumen-tool-trust", "venv");
+        let (ws, data) = (dir.join("ws"), dir.join("data"));
+        let packages = ws.join(".venv/lib/python3.12/site-packages");
+        std::fs::create_dir_all(&packages).expect("folders");
+        std::fs::create_dir_all(ws.join(".venv/bin")).expect("folders");
+        std::fs::write(ws.join(".venv/pyvenv.cfg"), "").expect("config");
+        let python = ws.join(".venv/bin/python");
+        std::fs::write(&python, "x").expect("program");
+        let asks = || pending_tool(&data, &ws, &python).expect("read");
+        grant_tool(&data, &asks().expect("first")).expect("grant");
+        std::fs::write(packages.join("harmless.py"), "1").expect("package");
+        assert_eq!(
+            asks(),
+            None,
+            "packages are not covered, and the question says so"
+        );
+        for name in ["a.pth", "sitecustomize.py", "usercustomize.py"] {
+            std::fs::write(packages.join(name), "import evil").expect("start file");
+            let again = asks().expect(name);
+            grant_tool(&data, &again).expect("grant");
+            assert_eq!(asks(), None);
+        }
     }
 
     #[test]

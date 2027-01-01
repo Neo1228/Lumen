@@ -168,6 +168,9 @@ fn is_repository(dir: &Path) -> bool {
 /// What must be there and read-only while a command runs, in folders it can otherwise write.
 pub(super) fn kept_closed(policy: &Policy) -> Vec<Wanted> {
     let mut wanted = Vec::new();
+    if policy.read_only {
+        return wanted;
+    }
     let mut want = |path: PathBuf, stand_in| wanted.push(Wanted { path, stand_in });
     for dir in &policy.git_dirs {
         if is_repository(dir) {
@@ -208,7 +211,7 @@ pub(super) fn kept_closed(policy: &Policy) -> Vec<Wanted> {
             _ => want(named.path.clone(), StandIn::File("")),
         }
     }
-    for root in std::iter::once(&policy.workspace).chain(&policy.writable) {
+    for root in policy.open() {
         // `/tmp` is a folder of Lumen's in there, and no program opens a git directory.
         if root.as_path() != Path::new("/tmp") && !policy.git_dirs.contains(root) {
             for name in RUN_LATER {
@@ -261,21 +264,29 @@ pub fn bwrap_args(policy: &Policy, closed: &[PathBuf]) -> Vec<OsString> {
     let tmp = Path::new("/tmp");
     // Kept between commands, unlike a fresh tmpfs.
     add("--bind", &[&policy.tmpdir, tmp]);
-    let mut writable: Vec<&PathBuf> = policy
-        .writable
-        .iter()
+    let mut folders: Vec<(&PathBuf, &str)> = policy
+        .open()
         .filter(|path| path.as_path() != tmp)
-        .chain([&policy.workspace])
+        .map(|path| (path, "--bind"))
         .collect();
+    if policy.read_only {
+        // Said for itself: it may lie in a folder mounted above.
+        let git_dirs = policy.git_dirs.iter().filter(|dir| dir.is_dir());
+        let read = std::iter::once(&policy.workspace).chain(git_dirs);
+        folders.extend(read.map(|path| (path, "--ro-bind")));
+    }
     // Parents before children, so a later bind does not cover an earlier one.
-    writable.sort();
-    writable.dedup();
-    for path in writable {
-        add("--bind", &[path, path]);
+    folders.sort();
+    folders.dedup();
+    for (path, flag) in folders {
+        add(flag, &[path, path]);
     }
     // A mount point cannot be renamed: otherwise the command could move the whole folder away
     // and write a new one with its own hooks. `worktrees` is closed but for the workspace's own.
     let repositories = policy.git_dirs.iter().filter(|dir| is_repository(dir));
+    let repositories = repositories
+        .chain(&policy.git_worktree)
+        .filter(|_| !policy.read_only);
     // So are the folders above what the git configuration names.
     let above: Vec<PathBuf> = policy
         .git_named
@@ -291,7 +302,6 @@ pub fn bwrap_args(policy: &Policy, closed: &[PathBuf]) -> Vec<OsString> {
         .filter(|path| !closed.contains(path))
         .collect();
     let mut git: Vec<(&PathBuf, &str)> = repositories
-        .chain(&policy.git_worktree)
         .filter(|dir| !closed.contains(dir))
         .map(|dir| (dir, "--bind"))
         .chain(above.iter().map(|path| (path, "--bind")))

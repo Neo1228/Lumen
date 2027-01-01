@@ -13,6 +13,8 @@ pub struct ParsedDiff {
     pub hunks: Vec<DiffHunk>,
     pub binary: bool,
     pub truncated: bool,
+    /// Read without the filter the repository has for the file ([`super::DiffView::unfiltered`]).
+    pub unfiltered: bool,
     /// Sections of a combined diff; empty for a single file.
     pub files: Vec<super::DiffFile>,
     /// Who wrote each changed line, by line index; empty when nothing is known.

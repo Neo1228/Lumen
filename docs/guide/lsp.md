@@ -2,9 +2,9 @@
 
 When you open a file, Lumen finds a matching language server on `PATH` and in common install locations, then starts it automatically. Only the desktop app enables automatic startup; headless CLI runs never start servers on their own.
 
-A server that lies in the project (`node_modules/.bin`) is not started by itself: an agent's command could have written it. A line above the editor names it. **Allow** starts it and remembers this version; when it or its package changes, Lumen asks again. The same line asks about a formatter, a debug adapter and a notebook's Python of the project. **Settings → Privacy → Forget workspace trust** takes every answer back.
+A server that lies in the project (`node_modules/.bin`) is not started by itself: an agent's command could have written it. A line above the editor names it. **Allow** starts it and remembers this version; when it or its package changes, Lumen asks again. The line also says what access it gets: the sandbox, when that is on for it, or all the access you have. For a Python environment the answer does not cover the packages installed in it. The same line asks about a formatter, a debug adapter and a notebook's Python of the project. **Settings → Privacy → Forget workspace trust** takes every answer back.
 
-While the [command sandbox](agent-chat.md#command-sandbox) is on, servers run in it. They can write to the project and a cache of their own, not to your home folder, and at **No network** they have no network.
+While the [command sandbox](agent-chat.md#command-sandbox) is on, servers run in it. They read the project and write only its build folders (`target` of Cargo and Maven, `build` and `.gradle` of Gradle, `node_modules/.cache`, `.mypy_cache` and the like), when those exist, and a private temporary folder. At **No network** they have no network. When a server needs to write something else, such as a missing `Cargo.lock` or a generated file, a line above the editor names it once. **Allow** opens that file or folder for this server in this project and starts it again. Files that programs start from, such as `.git` and `.envrc`, cannot be allowed.
 
 ## Built-in server discovery
 

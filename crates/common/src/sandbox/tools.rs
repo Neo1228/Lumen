@@ -1,6 +1,7 @@
 //! Programs Lumen starts by itself over the files of a project: language servers, formatters and
 //! the compiler check. They read configuration and load plugins from the project, which a
-//! confined command may have written, so with the sandbox on they run in it as well.
+//! confined command may have written, so with the sandbox on they run in it as well, and only read
+//! the project: what they may write there is in `outputs.rs`.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -8,6 +9,7 @@ use std::process::Command;
 
 use crate::trust::PendingTool;
 
+use super::outputs::CARGO_TARGET;
 use super::{Hold, Level, Policy, confine, load_level, refusal, secret_root};
 
 /// Variables that name a cache, and the folder below the temporary one they are given in the
@@ -98,9 +100,7 @@ impl Tools {
                 confined: false,
             });
         }
-        let (level, data_dir) = (self.level, &self.data_dir);
-        let (mut command, mut hold) =
-            confined(&command, &self.workspace, level, data_dir, &CACHES)?;
+        let (mut command, mut hold) = self.read_only(&command)?;
         hold.complete(&mut command);
         Ok(Tool {
             command,
@@ -108,6 +108,51 @@ impl Tools {
             confined: true,
         })
     }
+
+    /// The name under which the person allows `program` to write something.
+    #[must_use]
+    pub fn name_of(program: &OsStr) -> String {
+        let name = Path::new(program).file_name().unwrap_or(program);
+        name.to_string_lossy().into_owned()
+    }
+
+    /// `command` with the project read-only but for its build folders and what the person allowed.
+    fn read_only(&self, command: &Command) -> Result<(Command, Hold), String> {
+        let mut outputs = super::outputs::build_folders(&self.workspace);
+        // Cargo has a place to build in, or gets one that is not in the project.
+        let builds = outputs.iter().any(|folder| folder.ends_with("target"))
+            || crate::proc::login_env::var_os(CARGO_TARGET).is_some();
+        let real = super::resolved(&self.workspace);
+        let name = Self::name_of(command.get_program());
+        let allowed = crate::trust::granted_writes(&self.data_dir, &self.workspace, &name);
+        let there = |path: &PathBuf| super::may_open(&real, path) && path.exists();
+        // Seatbelt opens a name; the others open what is there.
+        let by_name = |path: &PathBuf| cfg!(target_os = "macos") && super::may_open(&real, path);
+        outputs.extend(
+            allowed
+                .into_iter()
+                .filter(|path| there(path) || by_name(path)),
+        );
+        let mut private = CACHES.to_vec();
+        if !builds {
+            private.push(CARGO_TARGET);
+        }
+        let kind = Kind::Reads { outputs, private };
+        confined_as(command, &self.workspace, self.level, &self.data_dir, kind)
+    }
+}
+
+/// What a confined program may write.
+enum Kind<'a> {
+    /// The workspace, as a command of an agent. Each of the names that is not set is given a
+    /// folder it may write.
+    Works { caches: &'a [&'a str] },
+    /// Only `outputs`. Each of the names in `private` is given a folder it may write, also where
+    /// the person set one: that one is closed.
+    Reads {
+        outputs: Vec<PathBuf>,
+        private: Vec<&'a str>,
+    },
 }
 
 /// `command`, with its environment and folder, behind the sandbox helper at `level`. Complete
@@ -124,17 +169,35 @@ pub fn confined(
     data_dir: &Path,
     caches: &[&str],
 ) -> Result<(Command, Hold), String> {
+    confined_as(command, workspace, level, data_dir, Kind::Works { caches })
+}
+
+fn confined_as(
+    command: &Command,
+    workspace: &Path,
+    level: Level,
+    data_dir: &Path,
+    kind: Kind<'_>,
+) -> Result<(Command, Hold), String> {
     let home = crate::host::home_dir().ok_or_else(|| refusal("the home folder is unknown"))?;
     let mut policy = Policy::new(workspace, &home, data_dir, &[], level != Level::Offline)?;
     policy.seal(&secret_root()?, None);
+    let caches: Vec<&str> = match kind {
+        Kind::Works { caches } => {
+            let unset = |name: &&&str| crate::proc::login_env::var_os(name).is_none();
+            caches.iter().filter(unset).copied().collect()
+        }
+        Kind::Reads { outputs, private } => {
+            policy.only_read_but(outputs);
+            private
+        }
+    };
     let args: Vec<OsString> = command.get_args().map(OsStr::to_owned).collect();
     let confined = confine(command.get_program(), &args, &policy)?;
     let mut around = crate::proc::command(confined.program);
     around.args(confined.args);
     for name in caches {
-        if crate::proc::login_env::var_os(name).is_none() {
-            around.env(name, policy.tmpdir.join("cache").join(name));
-        }
+        around.env(name, policy.tmpdir.join("cache").join(name));
     }
     for (name, value) in command.get_envs() {
         match value {

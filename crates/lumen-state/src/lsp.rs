@@ -319,6 +319,11 @@ impl State {
                 result,
             } => self.lsp_response(kind, token, &path, version, result),
             Event::ApplyEdit { id, label, edit } => self.lsp_server_apply_edit(id, label, &edit),
+            Event::Refused(refused) => {
+                if let Some(plan) = self.code.tools.lsp_plan.clone() {
+                    self.tool_was_refused(refused, plan);
+                }
+            }
             Event::Exited(reason) => self.lsp_exited(&reason),
         }
     }

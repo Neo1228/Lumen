@@ -20,7 +20,10 @@ use crate::editor_tools::{
     decode_lsp_buffer, diagnostics_from_message, encode_lsp_message, path_to_uri,
 };
 
+mod answers;
+mod refusals;
 mod types;
+pub(super) use answers::server_request_result;
 use types::{Doc, Pending, is_ignored};
 pub use types::{Event, Kind, SessionState, is_transient_error};
 
@@ -70,9 +73,6 @@ pub struct Session {
     _hold: lumen_common::sandbox::Hold,
 }
 
-/// Where the YAML server's downloads are sent while remote schemas are off: nothing listens.
-const CLOSED_PROXY: &str = "http://127.0.0.1:9";
-
 impl Session {
     /// [`Self::spawn_with`] outside any sandbox and without schemas.
     #[cfg(test)]
@@ -104,7 +104,11 @@ impl Session {
         server
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(if confined {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            });
         let mut child = proc::spawn_group(&mut server)
             .map_err(|err| format!("failed to start language server `{name}`: {err}"))?;
         let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
@@ -125,6 +129,9 @@ impl Session {
             }
         });
         let (tx, rx) = mpsc::sync_channel::<Value>(MAX_INBOX_MESSAGES);
+        let project = root.to_path_buf();
+        let errors = child.stderr.take();
+        let errors = errors.map(|pipe| refusals::listen(pipe, project.clone(), tx.clone()));
         let reader = thread::spawn(move || {
             let mut buffer: Vec<u8> = Vec::new();
             let mut chunk = [0u8; crate::READ_CHUNK_BYTES];
@@ -137,6 +144,12 @@ impl Session {
                             let before = buffer.len();
                             match decode_lsp_buffer(&mut buffer) {
                                 Some(value) => {
+                                    if confined {
+                                        refusals::pass_on(&value, &project, &tx);
+                                    }
+                                    if confined {
+                                        refusals::pass_on(&value, &project, &tx);
+                                    }
                                     if is_ignored(&value) {
                                         continue;
                                     }
@@ -162,7 +175,7 @@ impl Session {
             child,
             writer: Some(out_tx),
             rx,
-            threads: vec![writer, reader],
+            threads: [writer, reader].into_iter().chain(errors).collect(),
             next_id: 1,
             init_id: 1,
             started: Instant::now(),
@@ -659,6 +672,10 @@ impl Session {
             self.die(note);
             return;
         }
+        if let Some(refused) = refusals::read(&message) {
+            events.push(Event::Refused(refused));
+            return;
+        }
         let method = message.get("method").and_then(Value::as_str);
         let id = message.get("id");
         match (method, id) {
@@ -793,50 +810,6 @@ impl Drop for Session {
         if !self.threads.is_empty() {
             self.shutdown();
         }
-    }
-}
-
-/// Answers to requests the server makes of us.
-pub(super) fn server_request_result(
-    method: &str,
-    params: Option<&Value>,
-    root: &Path,
-    offline_yaml: bool,
-) -> Option<Value> {
-    match method {
-        "workspace/configuration" => {
-            let items = params
-                .and_then(|p| p.get("items"))
-                .and_then(Value::as_array);
-            let answers = items.into_iter().flatten().map(|item| {
-                match item.get("section").and_then(Value::as_str) {
-                    // No schema catalog, and `$schema` addresses lead to a closed proxy.
-                    Some("yaml") if offline_yaml => json!({"schemaStore": {"enable": false}}),
-                    Some("http") if offline_yaml => {
-                        json!({"proxy": CLOSED_PROXY, "proxyStrictSSL": true})
-                    }
-                    _ => Value::Null,
-                }
-            });
-            Some(Value::Array(answers.collect()))
-        }
-        "client/registerCapability"
-        | "client/unregisterCapability"
-        | "window/workDoneProgress/create"
-        | "window/showMessageRequest"
-        | "workspace/semanticTokens/refresh"
-        | "workspace/inlayHint/refresh"
-        | "workspace/codeLens/refresh"
-        | "workspace/diagnostic/refresh" => Some(Value::Null),
-        "window/showDocument" => Some(json!({"success": false})),
-        "workspace/workspaceFolders" => {
-            let name = root
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("workspace");
-            Some(json!([{"uri": path_to_uri(root), "name": name}]))
-        }
-        _ => None,
     }
 }
 
