@@ -362,7 +362,7 @@ The same applies to tool rows, file names in the explorer and Source Control, to
 Text from a model or a file never fetches anything by being shown:
 
 - Markdown images are not loaded.
-- Mermaid diagrams are drawn by `mmdc` in a browser with no network. A diagram that names remote images or styles offers **Load remote content**, which draws that one diagram again with network access.
+- Mermaid diagrams are drawn in process. A diagram loads nothing: a remote image or style it names is not fetched, and no setting or button changes that.
 - The JSON and YAML language servers download no schemas unless **Settings → Editor → Download JSON and YAML schemas** is on. Local `file:` schemas always work.
 
 ## What child processes inherit

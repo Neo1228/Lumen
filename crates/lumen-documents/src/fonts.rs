@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use fontdb::{Database, Family, ID, Query, Source, Stretch, Style, Weight};
 use skrifa::MetadataProvider;
+use skrifa::instance::{LocationRef, Size};
 use usvg::{FontData, FontKey, FontResolver, FontStretch, FontStyle};
 
 use crate::Data;
@@ -64,6 +65,41 @@ pub(crate) fn face_with(c: char) -> Option<(Data, u32)> {
     let key = resolver.fallback_key(c, &[])?;
     let font = resolver.load(key)?;
     Some((font.data, font.index))
+}
+
+/// Width of `text` in Lumen's own faces at `size`, for layouts made before anything is drawn.
+pub(crate) fn line_width(text: &str, size: f64) -> Option<f64> {
+    static FACES: OnceLock<Vec<(Data, u32)>> = OnceLock::new();
+    let faces = FACES.get_or_init(|| {
+        ['a', '\u{d55c}']
+            .into_iter()
+            .filter_map(face_with)
+            .collect()
+    });
+    let fonts: Vec<_> = faces
+        .iter()
+        .filter_map(|(data, index)| skrifa::FontRef::from_index((**data).as_ref(), *index).ok())
+        .collect();
+    if fonts.is_empty() {
+        return None;
+    }
+    let width = text
+        .chars()
+        .map(|c| {
+            fonts
+                .iter()
+                .find_map(|font| {
+                    let glyph = font.charmap().map(c)?;
+                    let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
+                    let units = font.metrics(Size::unscaled(), LocationRef::default());
+                    let advance = metrics.advance_width(glyph)?;
+                    Some(f64::from(advance) / f64::from(units.units_per_em.max(1)))
+                })
+                // No face of Lumen's has it; a full square keeps the label inside its box.
+                .unwrap_or(1.0)
+        })
+        .sum::<f64>();
+    Some(width * size)
 }
 
 pub(crate) struct LumenFonts;

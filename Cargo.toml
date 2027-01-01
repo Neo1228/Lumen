@@ -123,6 +123,10 @@ usvg = { version = "0.51.0", default-features = false, features = ["text"] }
 hayro = { version = "0.10.0" }
 # Measures what a PDF's streams unpack to before they are unpacked; already in the lock through png.
 flate2 = "1.1"
+# Mermaid diagrams (`lumen_documents`), default features: every diagram family, compact SVG, the
+# Shoal layout (no EPL-licensed engine). Brings the MPL-2.0 crates cssparser, cssparser-macros
+# and dtoa-short.
+merman = "0.14.0"
 # Pixel size of a picture embedded in a document, read before it is decoded.
 imagesize = "0.15"
 # Which face has a character, for font fallback in documents; already in the lock through usvg.

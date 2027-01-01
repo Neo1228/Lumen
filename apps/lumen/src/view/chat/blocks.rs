@@ -10,6 +10,7 @@ use crate::view::chat::code_block::code_block_items;
 use crate::view::chat::inline::{
     rich_line, rich_line_boundaries_weighted, rich_line_weighted, wrap_inline_to_width,
 };
+use crate::view::chat::mermaid_block::Drawn;
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, BLOCK_MARGIN_PX, BODY_LINE_HEIGHT_RATIO, CODE_MARGIN_PX, HEADING_H1_EM,
     HEADING_H2_EM, HEADING_H3_EM, HEADING_LINE_HEIGHT_RATIO, HEADING_MARGIN_PX,
@@ -36,6 +37,8 @@ pub(super) struct MarkdownCtx<'a> {
     pub(super) line_h: f32,
     /// Draw Mermaid fences as rendered diagrams (the Markdown preview of a file).
     pub(super) mermaid: bool,
+    /// Draw Mermaid fences: a finished answer or a document, not one still streaming.
+    pub(super) diagrams: bool,
     /// The chat message these blocks are of.
     pub(super) owner: Option<Owner>,
     /// Where the active find match is in the block being built, when it is in this one.
@@ -61,6 +64,7 @@ fn markdown_ctx<'a>(
             (body_size * BODY_LINE_HEIGHT_RATIO).ceil()
         },
         mermaid,
+        diagrams: mermaid,
         owner: None,
         focus: Cell::new(None),
     }
@@ -74,6 +78,8 @@ pub(in crate::view) struct InChat {
     pub(in crate::view) focus: Option<usize>,
     /// Fenced blocks of the message before these ones.
     pub(in crate::view) first_code: usize,
+    /// Draw Mermaid fences (a finished answer).
+    pub(in crate::view) diagrams: bool,
     /// Where the first of these blocks starts in the message's plain text.
     pub(in crate::view) plain_start: usize,
 }
@@ -134,22 +140,30 @@ fn block_items(
             table_items(ctx, headers, rows, block_index, margin, span)
         }
         Block::Code { lang, source } => {
-            // A rendered diagram stands in for its fence in the preview of a file.
-            if ctx.mermaid
-                && super::mermaid_block::is_mermaid(lang)
-                && let Some(items) = super::mermaid_block::mermaid_items(ctx, source, margin)
-            {
-                *block_seq += 1;
-                let mut built = Items::default();
-                for (h, element) in items {
-                    built.add(h, element);
+            let mut built = Items::default();
+            if ctx.diagrams && super::mermaid_block::is_mermaid(lang) {
+                match super::mermaid_block::mermaid_items(ctx, source, margin) {
+                    // A drawn diagram stands in for its fence.
+                    Drawn::Picture(items) => {
+                        *block_seq += 1;
+                        for (h, element) in items {
+                            built.add(h, element);
+                        }
+                        return built;
+                    }
+                    Drawn::Failed(line) => {
+                        let (h, element) = *line;
+                        built.add(h, element);
+                    }
+                    Drawn::Pending => {}
                 }
-                return built;
             }
             // The margins collapse with the previous block's trailing margin.
-            let code = code_block_items(ctx, lang, source, *block_seq, margin, span);
+            built.append(code_block_items(
+                ctx, lang, source, *block_seq, margin, span,
+            ));
             *block_seq += 1;
-            code
+            built
         }
     }
 }
@@ -167,7 +181,10 @@ pub(in crate::view) fn build_markdown_items(
         chat_w,
         body_size,
         body_color,
-        InChat::default(),
+        InChat {
+            diagrams: true,
+            ..InChat::default()
+        },
         Span::ALL,
     )
     .into_pairs()
@@ -186,6 +203,7 @@ pub(in crate::view) fn build_markdown_items_in(
 ) -> Items {
     let mut ctx = markdown_ctx(state, chat_w, body_size, body_color, false);
     ctx.owner = chat.owner;
+    ctx.diagrams = chat.diagrams;
     let mut column = Column::new(span);
     let mut block_seq = chat.first_code;
     let mut start = chat.plain_start;

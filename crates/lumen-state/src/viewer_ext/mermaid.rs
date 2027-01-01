@@ -1,61 +1,47 @@
-//! Mermaid fences of the Markdown preview rendered through `mmdc`, with the code block kept as
-//! the fallback when the tool is missing or fails.
+//! Mermaid fences of chat answers and Markdown, drawn by `lumen_documents` on the viewer worker.
+//! A fence shows its code block until the drawing arrives, and keeps it when there is none.
 
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use lumen_editor::mermaid::{Network, loads_remote, render_png, source_hash};
+use lumen_documents::{Diagram, Error, Palette};
 
 use super::Request;
 use crate::State;
 
 /// Diagrams kept (oldest forgotten first).
-const MAX_DIAGRAMS: usize = 24;
+const MAX_DIAGRAMS: usize = 48;
 
 enum Entry {
     Pending,
-    Ready(Arc<[u8]>),
-    /// `mmdc` is not installed.
-    Missing,
-    Failed(String),
+    Drawn(Result<Arc<Diagram>, Error>),
 }
 
 #[derive(Default)]
 pub(crate) struct MermaidUi {
     entries: HashMap<u64, Entry>,
     order: Vec<u64>,
-    sequence: u64,
-    /// Bumped whenever an entry changes, so cached Markdown layouts rebuild.
+    /// Bumped whenever a drawing arrives, so cached Markdown layouts rebuild.
     revision: u64,
-    /// Diagrams the user asked to draw with their remote content.
-    remote: HashSet<u64>,
+}
+
+fn key(source: &str, palette: Palette) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (source, palette).hash(&mut hasher);
+    hasher.finish()
 }
 
 impl MermaidUi {
-    pub(crate) fn known(&self, source: &str) -> bool {
+    pub(crate) fn known(&self, source: &str, palette: Palette) -> bool {
         matches!(
-            self.entries.get(&source_hash(source)),
-            Some(Entry::Ready(_) | Entry::Missing | Entry::Failed(_))
+            self.entries.get(&key(source, palette)),
+            Some(Entry::Drawn(_))
         )
     }
 
-    pub(crate) fn mark_pending(&mut self, source: &str) {
-        self.insert(source_hash(source), Entry::Pending);
-    }
-
-    /// What the renderer may reach for `source`.
-    pub(crate) fn network(&self, source: &str) -> Network {
-        if self.remote.contains(&source_hash(source)) {
-            Network::Allowed
-        } else {
-            Network::Offline
-        }
-    }
-
-    pub(crate) fn next_sequence(&mut self) -> u64 {
-        self.sequence += 1;
-        self.sequence
+    pub(crate) fn mark_pending(&mut self, source: &str, palette: Palette) {
+        self.insert(key(source, palette), Entry::Pending);
     }
 
     fn insert(&mut self, key: u64, entry: Entry) {
@@ -67,74 +53,46 @@ impl MermaidUi {
             }
         }
         self.entries.insert(key, entry);
+    }
+
+    pub(crate) fn set(&mut self, source: &str, palette: Palette, drawn: Result<Diagram, Error>) {
+        self.insert(key(source, palette), Entry::Drawn(drawn.map(Arc::new)));
         self.revision += 1;
     }
-
-    pub(crate) fn set(&mut self, source: &str, result: Result<Option<Vec<u8>>, String>) {
-        let entry = match result {
-            Ok(Some(png)) => Entry::Ready(png.into()),
-            Ok(None) => Entry::Missing,
-            Err(err) => Entry::Failed(lumen_i18n::error_text::localize(&err)),
-        };
-        self.insert(source_hash(source), entry);
-    }
-}
-
-pub(crate) fn render(
-    source: &str,
-    dirs: &[PathBuf],
-    work_dir: &Path,
-    sequence: u64,
-    network: Network,
-) -> Result<Option<Vec<u8>>, String> {
-    std::fs::create_dir_all(work_dir).map_err(|err| format!("mermaid work dir: {err}"))?;
-    render_png(source, dirs, work_dir, sequence, network)
 }
 
 /// How one Mermaid fence should be drawn.
 #[derive(Clone, Debug)]
 pub enum MermaidBlockView {
-    /// Rendered PNG.
-    Ready(Arc<[u8]>),
-    /// Rendering is queued or running; the code block shows meanwhile.
+    Ready(Arc<Diagram>),
+    /// Drawing is queued or running; the code block shows meanwhile.
     Pending,
-    /// `mmdc` is not installed: the code block stays.
-    Unavailable,
-    /// `mmdc` failed with this message: the code block stays.
-    Failed(String),
+    /// The source cannot be drawn or is over a limit: the code block stays.
+    Failed(Error),
 }
 
 impl State {
-    /// How the Mermaid fence with `source` is drawn; asks for a render when it is new.
-    pub fn mermaid_block(&self, source: &str) -> MermaidBlockView {
-        let ui = &self.code.tools.ext.mermaid;
-        match ui.entries.get(&source_hash(source)) {
-            Some(Entry::Ready(png)) => MermaidBlockView::Ready(Arc::clone(png)),
-            Some(Entry::Missing) => MermaidBlockView::Unavailable,
-            Some(Entry::Failed(err)) => MermaidBlockView::Failed(err.clone()),
+    /// How the Mermaid fence with `source` is drawn in `palette`; asks for the drawing when new.
+    pub fn mermaid_block(&self, source: &str, palette: Palette) -> MermaidBlockView {
+        match self
+            .code
+            .tools
+            .ext
+            .mermaid
+            .entries
+            .get(&key(source, palette))
+        {
+            Some(Entry::Drawn(Ok(diagram))) => MermaidBlockView::Ready(Arc::clone(diagram)),
+            Some(Entry::Drawn(Err(error))) => MermaidBlockView::Failed(*error),
             Some(Entry::Pending) => MermaidBlockView::Pending,
             None => {
                 self.code.tools.ext.want(Request::Mermaid {
                     source: source.to_owned(),
+                    palette,
                 });
                 MermaidBlockView::Pending
             }
         }
-    }
-
-    /// Whether the diagram names remote content that was left out of the drawing.
-    pub fn mermaid_remote_blocked(&self, source: &str) -> bool {
-        self.code.tools.ext.mermaid.network(source) == Network::Offline && loads_remote(source)
-    }
-
-    /// Draw this diagram again with its remote content, because the user asked for it.
-    pub fn load_mermaid_remote(&mut self, source: &str) {
-        let ui = &mut self.code.tools.ext.mermaid;
-        let key = source_hash(source);
-        ui.remote.insert(key);
-        ui.entries.remove(&key);
-        ui.order.retain(|known| *known != key);
-        ui.revision += 1;
     }
 
     /// Changes whenever a diagram finished, for cache keys of laid-out Markdown.

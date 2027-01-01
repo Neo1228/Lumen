@@ -295,7 +295,9 @@ pub use lumen_companion::tailnet::{Diagnosis as TailnetDiagnosis, TailnetPeer};
 pub use lumen_companion::tailscale::TailscaleStatus;
 pub use lumen_dictation::detect::{DictationBackends, Recorder, RecorderKind};
 pub use lumen_documents::set_font_source as set_document_fonts;
-pub use lumen_documents::{Bitmap as DocumentBitmap, Error as DocumentError, PdfPage};
+pub use lumen_documents::{
+    Bitmap as DocumentBitmap, Error as DocumentError, Palette as DiagramPalette, PdfPage,
+};
 pub use lumen_editor::code_scan::{Carry, Syntax, indent_guides, indent_unit};
 pub use lumen_editor::debug::store::{BpMark, BpSpec, FunctionBp};
 pub use lumen_editor::image_info::ImageInfo;

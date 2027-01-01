@@ -37,17 +37,6 @@ impl Canvas {
             }
         }
     }
-
-    fn frame(&mut self, x: u32, y: u32, w: u32, h: u32, color: Rgba) {
-        self.rect(x, y, w, 1, color);
-        self.rect(x, y + h.saturating_sub(1), w, 1, color);
-        self.rect(x, y, 1, h, color);
-        self.rect(x + w.saturating_sub(1), y, 1, h, color);
-    }
-
-    fn png(&self) -> Vec<u8> {
-        encode_png(self.w, self.h, &self.px).unwrap_or_default()
-    }
 }
 
 /// A document of `count` letter-like pages: a heading, grey paragraph bars and a figure.
@@ -103,28 +92,6 @@ fn scene_page(page: usize) -> String {
     }
     content.push_str("0.85 0.9 0.96 rg\n34 60 238 90 re f\n");
     content
-}
-
-/// A small flowchart: three boxes joined by arrows, transparent around them (2x of 360x120).
-fn diagram_png() -> Vec<u8> {
-    let (w, h) = (720u32, 240u32);
-    let mut canvas = Canvas::new(w, h, [0, 0, 0, 0]);
-    let fill = [218, 232, 252, 255];
-    let edge = [108, 142, 191, 255];
-    let line = [140, 146, 156, 255];
-    for (index, x) in [40u32, 300, 560].into_iter().enumerate() {
-        canvas.rect(x, 80, 120, 80, fill);
-        canvas.frame(x, 80, 120, 80, edge);
-        canvas.frame(x + 1, 81, 118, 78, edge);
-        canvas.rect(x + 28, 112, 64, 8, [120, 130, 150, 255]);
-        canvas.rect(x + 28, 130, 40 + index as u32 * 8, 8, [120, 130, 150, 255]);
-    }
-    for (from, to) in [(160u32, 300u32), (420, 560)] {
-        canvas.rect(from, 119, to - from - 8, 2, line);
-        canvas.rect(to - 10, 113, 2, 14, line);
-        canvas.rect(to - 8, 116, 2, 8, line);
-    }
-    canvas.png()
 }
 
 /// Straight-alpha pixels of a coloured test card, for the image diff scenes.
@@ -314,10 +281,8 @@ impl State {
         }
     }
 
-    /// Markdown preview with a rendered diagram and a diagram the tool could not render.
+    /// Markdown preview with a drawn diagram and one that cannot be drawn.
     pub(crate) fn scene_viewer_mermaid(&mut self) {
-        let drawn = "graph LR\n  Editor --> State --> View";
-        let kept = "sequenceDiagram\n  User->>Lumen: open file";
         let lines: Vec<String> = [
             "# Rendering pipeline",
             "",
@@ -328,42 +293,17 @@ impl State {
             "  Editor --> State --> View",
             "```",
             "",
-            "Where `mmdc` is not installed the fence stays a code block:",
+            "A diagram that cannot be read stays a code block:",
             "",
             "```mermaid",
-            "sequenceDiagram",
-            "  User->>Lumen: open file",
+            "graph LR",
+            "  A[unclosed",
             "```",
         ]
         .iter()
         .map(|line| (*line).to_owned())
         .collect();
-        self.code.tools.ext.search_dirs = Some(Vec::new());
-        self.code
-            .tools
-            .ext
-            .mermaid
-            .set(drawn, Ok(Some(diagram_png())));
-        self.code.tools.ext.mermaid.set(kept, Ok(None));
         self.scene_viewer_file(plain_viewer("docs/pipeline.md", false, 330, lines));
-        self.preview.viewer_preview = true;
-    }
-
-    /// A Markdown preview holding one already drawn Mermaid diagram of `source`.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn preview_drawn_diagram(&mut self, source: &str) {
-        let lines: Vec<String> = std::iter::once("```mermaid")
-            .chain(source.lines())
-            .chain(std::iter::once("```"))
-            .map(str::to_owned)
-            .collect();
-        self.code.tools.ext.search_dirs = Some(Vec::new());
-        self.code
-            .tools
-            .ext
-            .mermaid
-            .set(source, Ok(Some(diagram_png())));
-        self.scene_viewer_file(plain_viewer("docs/diagram.md", false, 330, lines));
         self.preview.viewer_preview = true;
     }
 

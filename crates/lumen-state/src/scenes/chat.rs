@@ -119,6 +119,11 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_prompt_outline();
     }),
     ("chat-lightbox", |state| state.scene_chat_lightbox()),
+    ("chat-diagram", |state| state.scene_chat_diagram()),
+    ("dark-chat-diagram", |state| {
+        state.set_theme(true);
+        state.scene_chat_diagram();
+    }),
     ("approval-rule-stale", |state| {
         state.scene_approval_rule_stale();
     }),
@@ -255,6 +260,19 @@ impl State {
         self.open_pending_image(0);
         self.zoom_image_lightbox(1.25);
         self.rotate_image_lightbox(true);
+    }
+
+    /// An answer with a Mermaid diagram in it.
+    pub(crate) fn scene_chat_diagram(&mut self) {
+        self.new_session();
+        if let Some(session) = self.active_session_mut() {
+            session.messages = vec![
+                Msg::user("How does a key press reach the screen?"),
+                Msg::assistant(
+                    "The event goes one way:\n\n```mermaid\nflowchart LR\n  Window --> State\n  State --> View\n  View --> Renderer\n```\n\nThe view only reads the state.",
+                ),
+            ];
+        }
     }
 
     pub(super) fn scene_approval_delete(&mut self) {

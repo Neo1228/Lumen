@@ -101,9 +101,9 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 
 ## Mermaid diagrams
 
-In the Markdown preview a ```` ```mermaid ```` fence is drawn as a picture when the optional `mmdc` command (`@mermaid-js/mermaid-cli`) is on `PATH` (or in `/opt/homebrew/bin`, `/usr/local/bin`). Rendering runs once per diagram on the background worker (PNG at 2x, transparent background, cached by source) and the fence keeps its code block while it renders, when `mmdc` is missing and when it fails.
+A ```` ```mermaid ```` fence in a finished chat answer or in the Markdown preview is drawn as a picture, in the colours of the theme and with Lumen's fonts. Lumen draws it itself; no other program is needed. The code block shows while the drawing is made. A diagram that cannot be read, or that is over a limit (64 KB of source, the node and layout limits of the drawing library, 10 seconds), keeps its code block with a line saying so. A diagram loads nothing: a remote or local image it names is not read.
 
-The browser `mmdc` drives gets no network, so showing a diagram never contacts anyone. When a diagram names remote images or styles, its header says they were not loaded and offers **Load remote content**, which draws that diagram again with network access. Lumen passes `mmdc` its own `-p` browser settings for offline rendering; they replace settings a wrapper script passes earlier on the command line.
+All 25 diagram kinds of the Mermaid documentation are drawn. Labels written as HTML, and flowchart nodes that hold an image or an icon from outside, are not. In the dark theme ZenUML keeps a white ground and some thin labels (C4 relations, Venn sets) are faint.
 
 ## Minimap and inline blame
 

@@ -34,7 +34,6 @@ pub mod indent;
 pub mod intel;
 pub mod lsp;
 pub mod media_info;
-pub mod mermaid;
 pub mod metrics;
 pub mod minimap;
 pub mod notebook;

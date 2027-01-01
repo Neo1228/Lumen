@@ -204,6 +204,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_open_file("assets/lumen-mark.svg");
     }),
     ("viewer-mermaid", |state| state.scene_viewer_mermaid()),
+    ("dark-viewer-mermaid", |state| {
+        state.set_theme(true);
+        state.scene_viewer_mermaid();
+    }),
     ("editor-minimap", |state| {
         state.scene_editor_minimap_blame(false)
     }),

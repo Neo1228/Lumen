@@ -1,6 +1,6 @@
-//! State behind the PDF, media and Mermaid viewer surfaces: page navigation and zoom, the
+//! State behind the PDF, SVG, media and Mermaid viewer surfaces: page navigation and zoom, the
 //! metadata card with a play button, and rendered diagram blocks. Slow work (reading a document,
-//! rasterising a page, running `mmdc`) runs on one worker at a time; the views only read what
+//! rasterising a page, drawing a diagram) runs on one worker at a time; the views only read what
 //! has arrived and ask for what is missing through interior-mutable request lists.
 
 use std::cell::RefCell;
@@ -46,6 +46,7 @@ pub(crate) enum Request {
     },
     Mermaid {
         source: String,
+        palette: lumen_documents::Palette,
     },
     Svg {
         path: PathBuf,
@@ -77,7 +78,8 @@ pub(crate) enum Outcome {
     },
     Mermaid {
         source: String,
-        result: Result<Option<Vec<u8>>, String>,
+        palette: lumen_documents::Palette,
+        drawn: Result<lumen_documents::Diagram, lumen_documents::Error>,
     },
     Svg {
         key: String,
@@ -107,9 +109,6 @@ pub(crate) struct ViewerExt {
     /// Requests views made while drawing, served one at a time.
     pub(crate) queue: RefCell<VecDeque<Request>>,
     pub(crate) job: Option<ExtJob>,
-    /// Directories searched for `pdftoppm`, `mutool` and `mmdc`; `None` means PATH plus the
-    /// usual package-manager prefixes.
-    pub(crate) search_dirs: Option<Vec<PathBuf>>,
     pub(crate) launcher: Launcher,
 }
 
@@ -138,29 +137,12 @@ impl Default for ViewerExt {
             kernel: kernel::KernelUi::default(),
             queue: RefCell::new(VecDeque::new()),
             job: None,
-            search_dirs: None,
             launcher: launch_default,
         }
     }
 }
 
 impl ViewerExt {
-    pub(crate) fn tool_dirs(&self) -> Vec<PathBuf> {
-        if let Some(dirs) = &self.search_dirs {
-            return dirs.clone();
-        }
-        let mut dirs: Vec<PathBuf> = lumen_common::proc::login_env::var_os("PATH")
-            .map(|path| std::env::split_paths(&path).collect())
-            .unwrap_or_default();
-        for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-            let extra = PathBuf::from(extra);
-            if !dirs.contains(&extra) {
-                dirs.push(extra);
-            }
-        }
-        dirs
-    }
-
     /// Queue `request` once: skipped while it is already queued or running.
     pub(crate) fn want(&self, request: Request) {
         let mut queue = self.queue.borrow_mut();
@@ -171,11 +153,6 @@ impl ViewerExt {
 }
 
 impl State {
-    /// Directory for rendered pages and diagrams (inside the data directory).
-    pub(crate) fn viewer_cache_dir(&self, name: &str) -> PathBuf {
-        self.host.data_dir.join("viewer-cache").join(name)
-    }
-
     /// Whether viewer work is queued or running (keeps the tick loop awake).
     pub(crate) fn viewer_ext_pending(&self) -> bool {
         self.code.tools.ext.job.is_some()
@@ -220,7 +197,9 @@ impl State {
                 self.code.tools.ext.pdf.has_page(key, *page, *dpi)
             }
             Request::Media { key, .. } => self.code.tools.ext.media.has(key),
-            Request::Mermaid { source } => self.code.tools.ext.mermaid.known(source),
+            Request::Mermaid { source, palette } => {
+                self.code.tools.ext.mermaid.known(source, *palette)
+            }
             Request::Svg { key, .. } => self.code.tools.ext.svg.has_document(key),
             Request::SvgRaster { key, width, height } => {
                 self.code.tools.ext.svg.has_raster(key, (*width, *height))
@@ -229,7 +208,6 @@ impl State {
     }
 
     fn start_ext_request(&mut self, request: Request) {
-        let dirs = self.code.tools.ext.tool_dirs();
         match request {
             Request::PdfInfo { path, key } => {
                 self.code.tools.ext.job = Some(ExtJob {
@@ -259,15 +237,13 @@ impl State {
                     })),
                 });
             }
-            Request::Mermaid { source } => {
-                self.code.tools.ext.mermaid.mark_pending(&source);
-                let out = self.viewer_cache_dir("mermaid");
-                let sequence = self.code.tools.ext.mermaid.next_sequence();
-                let network = self.code.tools.ext.mermaid.network(&source);
+            Request::Mermaid { source, palette } => {
+                self.code.tools.ext.mermaid.mark_pending(&source, palette);
                 self.code.tools.ext.job = Some(ExtJob {
                     job: Job::spawn(lumen_i18n::inherit(move || Outcome::Mermaid {
-                        result: mermaid::render(&source, &dirs, &out, sequence, network),
+                        drawn: lumen_documents::render_mermaid(&source, palette),
                         source,
+                        palette,
                     })),
                 });
             }
@@ -309,7 +285,11 @@ impl State {
                 self.code.tools.ext.pdf.set_page(&key, page, dpi, result);
             }
             Outcome::Media { key, info } => self.code.tools.ext.media.set(&key, info),
-            Outcome::Mermaid { source, result } => self.code.tools.ext.mermaid.set(&source, result),
+            Outcome::Mermaid {
+                source,
+                palette,
+                drawn,
+            } => self.code.tools.ext.mermaid.set(&source, palette, drawn),
             Outcome::Svg { key, document } => self.code.tools.ext.svg.set_document(key, document),
             Outcome::SvgRaster { key, size, raster } => {
                 self.code.tools.ext.svg.set_raster(&key, size, raster);

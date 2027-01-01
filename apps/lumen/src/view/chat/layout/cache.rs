@@ -169,11 +169,17 @@ pub(super) fn claim_count(
     })
 }
 
-/// Current wrap toggle of every fenced block (read each frame: it lives in `State`).
+/// Current wrap toggle of every fenced block, and which diagrams have arrived: both change the
+/// height of a block and are read each frame, as they live in `State`.
 pub(super) fn wrap_signature(state: &State, code_keys: &[String]) -> u64 {
-    code_keys
-        .iter()
-        .fold(0, |sig, key| mix(sig, 1 + u64::from(state.code_wrap(key))))
+    let diagrams = if code_keys.is_empty() {
+        0
+    } else {
+        state.mermaid_revision()
+    };
+    code_keys.iter().fold(diagrams, |sig, key| {
+        mix(sig, 1 + u64::from(state.code_wrap(key)))
+    })
 }
 
 /// `code.wrap` keys of the fenced blocks of an assistant message; the numbering mirrors

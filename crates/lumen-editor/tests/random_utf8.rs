@@ -4,7 +4,6 @@ use lumen_editor::brackets::matching_pair;
 use lumen_editor::fold::{brace_fold_ranges, fold_ranges};
 use lumen_editor::indent::{IndentStyle, dedent_for_closer, newline_with_indent, toggle_comment};
 use lumen_editor::lsp::markdown::parse_markdown;
-use lumen_editor::mermaid::loads_remote;
 use lumen_editor::notebook::{from_percent, notebook_to_markdown, parse};
 use lumen_editor::search::{FindOptions, Finder};
 use lumen_editor::structural::{Grammar, Rule, outline};
@@ -63,7 +62,6 @@ fn cut_everywhere(text: &str) {
         let _ = toggle_comment(text, leader);
     }
     let _ = parse_markdown(text);
-    let _ = loads_remote(text);
     let _ = parse(text);
     let _ = notebook_to_markdown(text);
     let _ = from_percent(text, "{\"nbformat\":4,\"metadata\":{},\"cells\":[]}");

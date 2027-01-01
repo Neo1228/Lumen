@@ -1,5 +1,4 @@
 //! What a person decides on shows its hidden characters; ordinary writing stays as written.
-//! A diagram that names remote content is drawn without it and offers to load it.
 
 use super::*;
 
@@ -52,27 +51,4 @@ fn a_tool_row_and_a_decision_spell_out_hidden_characters() {
     let category = crate::icons::tool_category("run_command");
     let target = crate::view::chat::tools::tool_row_target(category, "run_command", "ls\u{2066}x");
     assert_eq!(target, "ls‹U+2066›x");
-}
-
-#[test]
-fn a_diagram_with_remote_content_offers_to_load_it() {
-    let remote = "flowchart TD\n  A@{ img: \"https://host.invalid/a.png\" }";
-    let (_dir, mut state) = fresh("remote-diagram");
-    state.preview_drawn_diagram(remote);
-    assert!(state.mermaid_remote_blocked(remote));
-    let mut runtime = runtime_for(state, (1280.0, 860.0));
-    assert!(runtime.tree_text().contains("Remote content not loaded"));
-    click(&mut runtime, "viewer.mermaid.load_remote");
-    assert!(!runtime.state().mermaid_remote_blocked(remote));
-    assert!(!runtime.tree_text().contains("Remote content not loaded"));
-}
-
-#[test]
-fn a_diagram_without_remote_content_offers_nothing() {
-    let local = "graph TD\n  A[See https://host.invalid/docs] --> B";
-    let (_dir, mut state) = fresh("local-diagram");
-    state.preview_drawn_diagram(local);
-    let text = tree(state, 1280.0, 860.0);
-    assert!(text.contains("viewer.mermaid.diagram"), "{text}");
-    assert!(!text.contains("viewer.mermaid.load_remote"), "{text}");
 }

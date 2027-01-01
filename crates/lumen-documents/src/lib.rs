@@ -10,10 +10,12 @@
 mod budget;
 mod fonts;
 mod guard;
+mod mermaid;
 mod pdf;
 mod svg;
 
 pub use fonts::set_font_source;
+pub use mermaid::{Diagram, Palette, render_mermaid};
 pub use pdf::{MAX_PDF_BYTES, PdfDocument, PdfPage, load_pdf};
 pub use svg::{SvgDocument, load_svg};
 
