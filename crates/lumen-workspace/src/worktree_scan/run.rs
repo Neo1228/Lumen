@@ -145,27 +145,30 @@ pub(super) fn all_or_nothing(
     let branch_before = git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok();
     // A folder with something in it, or a registration, is someone's: `add` refuses both.
     let empty_before = fs::read_dir(dest).map(|mut entries| entries.next().is_none());
-    let registered = list(root)?.iter().any(|entry| entry.path == dest);
+    // Git names a worktree by its real path, and that is what is removed: a link at `dest`
+    // stays.
+    let real = real_path(dest);
+    let registered = list(root)?.iter().any(|entry| entry.path == real);
     let theirs = registered || matches!(empty_before, Ok(false));
     add().map_err(|error| {
         let left = uncancelled(|| {
             let mut left = Vec::new();
-            let folder = dest.to_string_lossy().into_owned();
+            let folder = real.to_string_lossy().into_owned();
             if !theirs {
                 let registered =
-                    || list(root).is_ok_and(|all| all.iter().any(|entry| entry.path == dest));
+                    || list(root).is_ok_and(|all| all.iter().any(|entry| entry.path == real));
                 // Twice: git locks a worktree while it is being made.
                 let remove = ["worktree", "remove", "-f", "-f", folder.as_str()];
                 let _ = run(root, &remove);
-                let _ = fs::remove_dir_all(dest);
+                let _ = fs::remove_dir_all(&real);
                 // Stopped before the folder had its link to the repository, git refuses to
                 // remove what it cannot check. With the folder gone it only forgets it.
                 if registered() {
                     let _ = run(root, &remove);
                 }
                 if empty_before.is_ok() {
-                    let _ = fs::create_dir(dest);
-                } else if dest.exists() {
+                    let _ = fs::create_dir(&real);
+                } else if real.exists() {
                     left.push(folder.clone());
                 }
                 if registered() {
@@ -189,6 +192,18 @@ pub(super) fn all_or_nothing(
             }
         }
     })
+}
+
+/// `path` with the links on the way resolved, also when nothing is there yet.
+fn real_path(path: &Path) -> PathBuf {
+    if let Ok(real) = lumen_common::paths::canonicalize(path) {
+        return real;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => lumen_common::paths::canonicalize(parent)
+            .map_or_else(|_| path.to_path_buf(), |parent| parent.join(name)),
+        _ => path.to_path_buf(),
+    }
 }
 
 #[cfg(test)]
@@ -227,6 +242,39 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn repo_in(dir: &TestDir) -> PathBuf {
+        let repo = dir.join("repo");
+        fs::create_dir_all(&repo).expect("folder");
+        lumen_common::testutil::init_repo(&repo);
+        run(&repo, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        lumen_common::paths::canonicalize(&repo).expect("repo")
+    }
+
+    /// Git names a worktree by its real path, whatever way the folder was asked for.
+    #[cfg(unix)]
+    #[test]
+    fn a_half_made_worktree_behind_a_symlinked_folder_is_taken_back() {
+        let dir = TestDir::with_prefix("lumen-worktree", "linked");
+        let repo = repo_in(&dir);
+        fs::create_dir_all(dir.join("real")).expect("folder");
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).expect("link");
+        let dest = dir.join("link").join("dest");
+        let half_made = || {
+            let folder = dest.to_string_lossy().into_owned();
+            quiet_git_ok(&repo, &["worktree", "add", "-b", "made", &folder])?;
+            fs::write(repo.join(".git/worktrees/dest/locked"), "initializing").expect("lock");
+            fs::remove_file(dest.join(".git")).expect("link");
+            Err(WorkspaceError::Message("stopped".to_owned()))
+        };
+        let said = all_or_nothing(&repo, &dest, "made", quiet_git_ok, half_made)
+            .expect_err("stopped")
+            .to_string();
+        assert_eq!(said, "stopped", "something was left");
+        assert!(!dir.join("real/dest").exists());
+        let listed = list(&repo).expect("list");
+        assert_eq!(listed.len(), 1, "{listed:?}");
     }
 
     #[test]
