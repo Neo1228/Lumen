@@ -621,16 +621,16 @@ fn always_covers_the_approved_command_and_no_other() {
                 "toolCall": {"toolCallId": "c", "kind": "execute", "title": "Run", "rawInput": raw},
                 "options": [
                     {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
-                    {"optionId": "always", "name": "Always allow npm test", "kind": "allow_always"},
+                    {"optionId": "always", "name": "Always allow echo tested", "kind": "allow_always"},
                     {"optionId": "no", "name": "Reject", "kind": "reject_once"}]})
         };
         for (id, raw, expected) in [
-            (1, json!({"command": "npm test"}), "yes"),
-            (2, json!({"command": "npm test"}), "yes"),
+            (1, json!({"command": "echo tested"}), "yes"),
+            (2, json!({"command": "echo tested"}), "yes"),
             (3, json!({"command": "rm -rf build"}), "no"),
             (
                 4,
-                json!({"command": "npm test", "args": ["--force"]}),
+                json!({"command": "echo tested", "args": ["--force"]}),
                 "yes",
             ),
         ] {
@@ -639,9 +639,9 @@ fn always_covers_the_approved_command_and_no_other() {
         }
         for (id, command, args, runs) in [
             (11, "rm", json!(["-rf", "build"]), false),
-            (12, "rm", json!(["npm test"]), false),
-            (13, "sh", json!(["-c", "npm test; rm -rf build"]), false),
-            (14, "sh", json!(["-c", "npm test"]), true),
+            (12, "rm", json!(["echo tested"]), false),
+            (13, "sh", json!(["-c", "echo tested; rm -rf build"]), false),
+            (14, "sh", json!(["-c", "echo tested"]), true),
         ] {
             let reply = reply_to(
                 id,
@@ -653,7 +653,7 @@ fn always_covers_the_approved_command_and_no_other() {
         end_turn(&mut agent, &prompt, "end_turn");
     });
     let (hook, seen) = recording_hook(|request| {
-        if request.detail == "npm test" {
+        if request.detail == "echo tested" {
             ApprovalDecision::ApproveAlways
         } else {
             ApprovalDecision::Deny
@@ -667,7 +667,7 @@ fn always_covers_the_approved_command_and_no_other() {
     let asked: Vec<&str> = seen.iter().map(|one| one.detail.as_str()).collect();
     assert_eq!(
         asked[..3],
-        ["npm test", "rm -rf build", "npm test"],
+        ["echo tested", "rm -rf build", "echo tested"],
         "the second identical call is no card; the one with arguments is"
     );
     assert_eq!(asked.len(), 6);

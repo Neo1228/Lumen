@@ -2,7 +2,7 @@
 //! outside the project. And the opposite question: whether it is one of the everyday commands
 //! that read, build or test, so that a card need not say that Lumen does not know it.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use super::lexer::{Command, lex};
 use super::{MAX_DEPTH, is_assignment, skip_options, verb};
@@ -272,6 +272,8 @@ pub(super) fn overwrites_outside(call: &Call, cwd: Option<&Path>) -> bool {
     }
 }
 
+/// Read as text, not with the path rules of this system: a command line names `/etc/hosts` the
+/// same way in a shell on Windows.
 fn is_outside(path: &str, cwd: Option<&Path>) -> bool {
     const SCRATCH: [&str; 7] = [
         "/dev/",
@@ -282,14 +284,13 @@ fn is_outside(path: &str, cwd: Option<&Path>) -> bool {
         "$TMPDIR",
         "${TMPDIR",
     ];
+    let path = path.replace('\\', "/");
+    let head = path.split('/').next().unwrap_or_default();
+    let drive = head.len() == 2
+        && head.ends_with(':')
+        && head.starts_with(|c: char| c.is_ascii_alphabetic());
     // `>&2` leaves a number; `host:path` is another machine.
-    if path.is_empty()
-        || path.chars().all(|c| c.is_ascii_digit())
-        || SCRATCH.iter().any(|start| path.starts_with(start))
-        || path
-            .split('/')
-            .next()
-            .is_some_and(|head| head.len() > 1 && head.contains(':'))
+    if path.is_empty() || path.chars().all(|c| c.is_ascii_digit()) || (head.contains(':') && !drive)
     {
         return false;
     }
@@ -298,35 +299,48 @@ fn is_outside(path: &str, cwd: Option<&Path>) -> bool {
         .find_map(|name| path.strip_prefix(name))
         .filter(|rest| rest.is_empty() || rest.starts_with('/'));
     let full = match (home, cwd) {
-        (Some(rest), Some(_)) => {
-            let Ok(home) = lumen_common::proc::login_env::var("HOME") else {
-                return true;
-            };
-            PathBuf::from(home).join(rest.trim_start_matches('/'))
-        }
+        (Some(rest), Some(_)) => match lumen_common::proc::login_env::var("HOME") {
+            Ok(home) => format!("{}{rest}", home.replace('\\', "/")),
+            Err(_) => return true,
+        },
         (Some(_), None) => return true,
-        (None, _) => PathBuf::from(path),
+        (None, _) => path.clone(),
     };
-    let mut depth = 0_i32;
-    let mut lexical = PathBuf::new();
-    for part in full.components() {
+    let rooted = drive || full.starts_with('/') || home.is_some();
+    let Some(parts) = plain_parts(&full) else {
+        // More `..` than folders leads out of a relative path's folder, and to `/` from a root.
+        return true;
+    };
+    let plain = format!(
+        "{}{}",
+        if full.starts_with('/') { "/" } else { "" },
+        parts.join("/")
+    );
+    if SCRATCH.iter().any(|start| plain.starts_with(start)) {
+        return false;
+    }
+    rooted
+        && cwd.is_none_or(|cwd| {
+            let cwd = cwd.to_string_lossy().replace('\\', "/");
+            let inside = plain_parts(&cwd).is_some_and(|folder| parts.starts_with(&folder));
+            !inside
+        })
+}
+
+/// The folders and the file of `path` with `.` and `..` taken out; `None` when it climbs past
+/// its start.
+fn plain_parts(path: &str) -> Option<Vec<&str>> {
+    let mut parts = Vec::new();
+    for part in path.split('/') {
         match part {
-            Component::ParentDir => {
-                depth -= 1;
-                if depth < 0 && !full.is_absolute() {
-                    return true;
-                }
-                lexical.pop();
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
             }
-            Component::Normal(name) => {
-                depth += 1;
-                lexical.push(name);
-            }
-            Component::RootDir | Component::Prefix(_) => lexical.push(part),
-            Component::CurDir => {}
+            name => parts.push(name),
         }
     }
-    full.is_absolute() && cwd.is_none_or(|cwd| !lexical.starts_with(cwd))
+    Some(parts)
 }
 
 /// Whether every call only reads, builds or tests with a program Lumen knows.

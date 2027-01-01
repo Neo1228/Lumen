@@ -25,21 +25,27 @@ fn store_with(data: &std::path::Path, keys: &[(&str, &str)]) {
 /// server) saved last, and the two old keys are gone from the file and its journal.
 #[test]
 fn no_writer_drops_or_passes_on_the_old_settings() {
-    let pair = |mode, approval| vec![("mode", mode), ("approval", approval)];
-    let mut stores = Vec::new();
-    for mode in ["plan", "build", "accept-edits", "full"] {
-        for approval in ["auto", "ask", "deny"] {
-            stores.push(pair(mode, approval));
-            for newer in ["auto", "plan", "full"] {
-                let mut both = pair(mode, approval);
-                both.push(("permission", newer));
-                stores.push(both);
-            }
-        }
-    }
-    stores.push(vec![("permission", "refuse")]);
-    stores.push(vec![("permission", "everything")]);
-    stores.push(vec![]);
+    // Every pair and every clash is read in the provider's own test; here it is who writes.
+    let stores = [
+        vec![("mode", "plan"), ("approval", "ask")],
+        vec![("mode", "plan"), ("approval", "deny")],
+        vec![("mode", "build"), ("approval", "deny")],
+        vec![("mode", "full"), ("approval", "auto")],
+        // An older release wrote after a newer one.
+        vec![
+            ("permission", "auto"),
+            ("mode", "plan"),
+            ("approval", "ask"),
+        ],
+        vec![
+            ("permission", "auto"),
+            ("mode", "build"),
+            ("approval", "deny"),
+        ],
+        vec![("permission", "refuse")],
+        vec![("permission", "everything")],
+        vec![],
+    ];
     for keys in stores {
         let word = |key: &str| {
             keys.iter()
