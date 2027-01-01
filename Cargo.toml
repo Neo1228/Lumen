@@ -129,7 +129,7 @@ imagesize = "0.15"
 skrifa = "0.50"
 resvg = { version = "0.51.0", default-features = false, features = ["text", "raster-images"] }
 # The font database type glyphon uses, so its faces are shared, not scanned again.
-fontdb = { version = "0.23", default-features = false, features = ["std"] }
+fontdb = { version = "0.24", default-features = false, features = ["std"] }
 wgpu = "31.0.1"
 winit = "0.30.12"
 # X11 protocol in Rust (computer use).
