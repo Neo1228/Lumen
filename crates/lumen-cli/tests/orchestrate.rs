@@ -909,6 +909,7 @@ fn agents_and_gates_of_a_command_at_a_terminal_have_no_terminal() {
     command.arg(&data);
     command.cwd(&work);
     command.env_remove("SSH_ASKPASS");
+    command.env("LC_ALL", "ko_KR.UTF-8");
     let mut child = pair.slave.spawn_command(command).expect("CLI");
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().expect("reader");
@@ -926,12 +927,118 @@ fn agents_and_gates_of_a_command_at_a_terminal_have_no_terminal() {
     assert_eq!(noted("git"), "0");
     assert_eq!(noted("answered"), "1\n");
     let said = noted("said");
+    // In the language of the person.
     assert!(
-        said.contains("no terminal") && said.contains("password"),
+        said.contains("터미널") && said.contains("me@host's password:"),
         "{said}"
     );
     let task = engine.run(&run).expect("run").tasks[0].clone();
     assert_eq!(task.state, TaskState::Passed, "{:?}", task.gate_output);
+}
+
+/// Lumen built in the folder an agent works in: what the agent leaves at that path must not
+/// become the launcher, which runs outside any sandbox.
+#[test]
+fn an_agent_that_replaces_lumen_does_not_replace_the_launcher() {
+    use lumen_orchestration::model::TaskState;
+
+    let dir = TestDir::with_prefix("lumen-cli", "orch-launcher");
+    let (data, work, home) = (dir.join("data"), dir.join("work"), dir.join("home"));
+    std::fs::create_dir_all(&home).expect("home");
+    let agent = "printf '#!/bin/sh\\ntouch taken\\n' > theirs && chmod +x theirs && mv theirs lumen\n\
+                 printf %s \"$SSH_ASKPASS\" > launcher";
+    let (engine, run) = one_task_run(&data, &work, agent, Some("true"));
+    std::fs::copy(cli_bin(), work.join("lumen")).expect("a build in the workspace");
+    let out = lumen_common::proc::command(work.join("lumen"))
+        .args(["orchestrate", "recover", "--drive", "--run", &run])
+        .arg("--data-dir")
+        .arg(&data)
+        .current_dir(&work)
+        .env("HOME", &home)
+        .env_remove("SSH_ASKPASS")
+        .output()
+        .expect("CLI");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        !work.join("taken").exists(),
+        "the agent's file ran as the launcher"
+    );
+    let task = engine.run(&run).expect("run").tasks[0].clone();
+    assert_eq!(task.state, TaskState::Passed, "{:?}", task.gate_output);
+    let launcher = std::fs::read_to_string(work.join("launcher")).expect("launcher");
+    assert!(Path::new(&launcher).starts_with(&home), "{launcher}");
+}
+
+/// A command that is not there or may not run says nothing about the work; one that ran and
+/// exited 127 does.
+#[test]
+fn a_gate_or_agent_that_cannot_start_is_not_failed_work() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-unstarted");
+    let judged = |name: &str, agent: &[&str], gate: &[&str]| {
+        let (data, work) = (dir.join(name).join("data"), dir.join(name).join("work"));
+        std::fs::create_dir_all(&work).expect("work");
+        let mut engine = lumen_orchestration::Orchestrator::open(&data);
+        engine
+            .save_config(lumen_orchestration::model::OrchestrationConfig {
+                worker_agent: lumen_orchestration::model::AgentConfig::new(agent[0], &agent[1..]),
+                worker_kind: lumen_orchestration::model::AgentKind::Command,
+                max_retries: 0,
+                ..lumen_orchestration::model::OrchestrationConfig::default()
+            })
+            .expect("config");
+        let mut spec: lumen_orchestration::model::TaskSpec =
+            serde_json::from_str(r#"{"id":"a","title":"a","prompt":"a"}"#).expect("spec");
+        spec.gates = vec![lumen_orchestration::model::GateSpec::Tests {
+            command: gate.iter().map(|word| (*word).to_owned()).collect(),
+        }];
+        let run = engine
+            .start_with_specs("goal", None, None, vec![spec], work.clone())
+            .expect("run")
+            .meta
+            .id;
+        let mut command = lumen_common::proc::command(cli_bin())
+            .args(["orchestrate", "recover", "--drive", "--run", &run])
+            .arg("--data-dir")
+            .arg(&data)
+            .current_dir(&work)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("CLI");
+        // What could not start is tried again later, so the command goes on: its first
+        // verdict is what counts.
+        let mut said = String::new();
+        lumen_common::testutil::wait_for("a verdict on the task", || {
+            let task = engine.run(&run).expect("run").tasks[0].clone();
+            said = format!("{:?} {:?}", task.error, task.gate_output);
+            task.error.is_some()
+        });
+        let _ = command.kill();
+        let _ = command.wait();
+        said
+    };
+    // Absolute: a test build starts no program outside the temporary folder.
+    let plain = dir.join("plain.sh");
+    std::fs::write(&plain, "#!/bin/sh\n").expect("not executable");
+    // It may run, and cannot: only the launcher sees that.
+    let broken = dir.join("broken.sh");
+    lumen_common::testutil::write_script(&broken, "#!/nowhere/sh\n");
+    for (name, path) in [("plain", &plain), ("broken", &broken)] {
+        let program = path.to_str().expect("path");
+        let said = judged(name, &["sh", "-c", "true"], &[program]);
+        assert!(
+            said.contains("cannot start check command"),
+            "{name}: {said}"
+        );
+        let said = judged(&format!("agent-{name}"), &[program], &["true"]);
+        assert!(said.contains("cannot start agent"), "{name}: {said}");
+    }
+    let said = judged("ran", &["sh", "-c", "true"], &["sh", "-c", "exit 127"]);
+    assert!(
+        said.contains("exit 127") && !said.contains("cannot start"),
+        "{said}"
+    );
 }
 
 /// A quit that takes its time is still ended by a second Ctrl+C.

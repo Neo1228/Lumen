@@ -25,6 +25,8 @@ mod workspace_snapshot;
 
 #[cfg(test)]
 mod gate_tests;
+#[cfg(all(test, unix))]
+mod launcher_tests;
 #[cfg(test)]
 mod leak_tests;
 #[cfg(test)]

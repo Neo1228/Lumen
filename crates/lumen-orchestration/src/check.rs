@@ -198,6 +198,9 @@ impl RunningCheck {
                 if stop() { Watch::Stop } else { Watch::Go }
             },
         );
+        if let Some(why) = lumen_common::proc::launch_failure(output.code, &output.stderr) {
+            return CheckResult::unstarted(format!("cannot start check command {why}"));
+        }
         let passed = output.ok();
         let mut text = output.stdout.trim().to_owned();
         let err = output.stderr.trim();

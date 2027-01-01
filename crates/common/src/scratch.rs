@@ -92,12 +92,14 @@ impl Kept {
 
 struct State {
     holders: usize,
+    launcher: Option<CopyFolder>,
     kept: [Option<Kept>; Folder::ALL.len()],
 }
 
 fn state() -> MutexGuard<'static, State> {
     static STATE: Mutex<State> = Mutex::new(State {
         holders: 0,
+        launcher: None,
         kept: [const { None }; Folder::ALL.len()],
     });
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -117,7 +119,21 @@ impl CopyFolder {
     /// # Errors
     /// No private folder can be made in `data_dir`.
     pub fn make(data_dir: &Path) -> io::Result<Self> {
-        let root = data_dir.join(PLUGIN_COPIES);
+        Self::make_under(data_dir.join(PLUGIN_COPIES))
+    }
+
+    /// The folder in `home` that holds the copy Lumen starts agents through. No confined
+    /// command can write there: a workspace that holds the home folder is refused.
+    ///
+    /// # Errors
+    /// No private folder can be made there.
+    pub(crate) fn for_launcher(home: &Path) -> io::Result<Self> {
+        let cache = home.join(".cache");
+        std::fs::create_dir_all(&cache)?;
+        Self::make_under(cache.join("lumen-launcher"))
+    }
+
+    fn make_under(root: PathBuf) -> io::Result<Self> {
         match create_folder(&root) {
             Err(err) if err.kind() != io::ErrorKind::AlreadyExists => return Err(err),
             _ => {}
@@ -171,7 +187,14 @@ impl Drop for ProcessFolders {
     }
 }
 
+/// Keep the launcher's copy until this process's folders are removed.
+#[cfg(unix)]
+pub(crate) fn keep_launcher(folder: CopyFolder) {
+    state().launcher = Some(folder);
+}
+
 fn remove_kept(state: &mut State) {
+    state.launcher = None;
     for kept in state.kept.iter_mut().filter_map(Option::take) {
         remove(&kept.dir, kept.lock);
     }

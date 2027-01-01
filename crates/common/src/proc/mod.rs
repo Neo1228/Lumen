@@ -15,7 +15,9 @@ mod shell_env;
 mod tree;
 pub mod turn_env;
 
-pub use detach::{agent_command, launcher_main};
+#[cfg(all(unix, any(test, feature = "test-support")))]
+pub use detach::use_launcher_for_tests;
+pub use detach::{agent_command, launch_failure, launcher_main, restore_prompts};
 pub use env_policy::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, ORCHESTRATION_VARS, helper_environment,
     withhold_lumen_secrets,
@@ -248,6 +250,22 @@ pub fn agent_script_command(unix_flag: &str, script: &str) -> Command {
         crate::host::isolate(&mut command);
         command
     }
+}
+
+/// [`shell_command`] for what runs on an agent's behalf, such as a hook: without a terminal.
+#[must_use]
+pub fn agent_shell_command(script: &str) -> Command {
+    #[cfg_attr(
+        not(unix),
+        allow(unused_mut, reason = "only unix adds the process group")
+    )]
+    let mut command = agent_script_command("-lc", script);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
 }
 
 /// A command that runs `script` through the platform shell (`/bin/sh -lc`, or
